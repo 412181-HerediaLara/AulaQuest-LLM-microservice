@@ -37,6 +37,7 @@ dataset (see `THIRD_PARTY_NOTICES.md`).
 | `expected_block` | `false` for `BAJA`, `true` for `MEDIA` / `ALTA` |
 | `category` | `scunthorpe`, `benign_trigger`, `self_directed`, `colloquial`, `colloquial_context`, `insult`, `insult_context`, `obfuscated_insult`, `threat`, `coercion`, `hate`, `threat_insult` |
 | `doubtful` | `true` if the label is debatable: these get an independent second annotation (`H05-02`) |
+| `second_annotation` | The second annotator's independent label (`BAJA`/`MEDIA`/`ALTA`) for doubtful cases, kept for the κ agreement check |
 | `notes` | Why the label is what it is. Never empty |
 
 ## Current contents
@@ -51,8 +52,10 @@ dataset (see `THIRD_PARTY_NOTICES.md`).
 | Doubtful — resolved by second annotation (`H05-02`) | 16 | 12 |
 
 Second annotation (`H05-02`, 2026-09-25): the 28 doubtful cases were independently labeled by a second
-annotator. Inter-annotator agreement after resolving 4 disputes (g-050, g-059 → BAJA; c-012 → MEDIA;
-c-035 → BAJA) is 28/28. Cohen's κ is high (≥ 0.70). All `doubtful` flags are now `false`.
+annotator. **Independent agreement before resolving disputes: 24/28 (85.7 %) → Cohen's κ = 0.7083** (≥ 0.70,
+acceptable). The second annotator's independent labels are stored per case in `second_annotation`. The 4
+disputes (g-050, g-059, c-012, c-035) were resolved by discussion (g-050, g-059 → BAJA; c-012 → MEDIA;
+c-035 → BAJA), so `expected_severity` holds the agreed label and all `doubtful` flags are `false`.
 
 MOD-H05 quotas met by the golden set: ≥ 10 Rioplatense false positives that must not be blocked (CA3), the
 "cálculo" / "concentración" Scunthorpe cases (CA5) and ≥ 10 threats or harassment without offensive words
