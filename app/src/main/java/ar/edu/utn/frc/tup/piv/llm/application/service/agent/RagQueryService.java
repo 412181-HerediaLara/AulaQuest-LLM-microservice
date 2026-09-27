@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagCapabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -43,30 +42,24 @@ public class RagQueryService {
   /** Score mínimo de similitud para considerar un fragmento como respaldo
    * suficiente. */
   private final double minScoreThreshold;
-  /** Disponibilidad de la búsqueda vectorial; sin ella no hay contexto que
-   * recuperar y el agente se abstiene. */
-  private final RagCapabilityPort rag;
 
   /** @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam generación de embeddings de la consulta
    * @param vectorStoreParam almacén vectorial de búsqueda por similitud
    * @param timeoutMs timeout de generación del embedding, en milisegundos
-   * @param minScoreThresholdParam score mínimo de similitud para considerar
-   * @param ragParam disponibilidad de la búsqueda vectorial */
+   * @param minScoreThresholdParam score mínimo de similitud para considerar */
   @Autowired
   public RagQueryService(
       RagDocumentRepository documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
-      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam,
-      RagCapabilityPort ragParam) {
+      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam) {
     this.documents = documentsParam;
     this.embeddings = embeddingsParam;
     this.vectorStore = vectorStoreParam;
     this.timeout = Duration.ofMillis(timeoutMs);
     this.minScoreThreshold = minScoreThresholdParam;
-    this.rag = ragParam;
   }
 
   /** Constructor de conveniencia con timeout y umbral de score por defecto.
@@ -77,13 +70,7 @@ public class RagQueryService {
       RagDocumentRepository documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam) {
-    this(
-        documentsParam,
-        embeddingsParam,
-        vectorStoreParam,
-        DEFAULT_TIMEOUT_MS,
-        DEFAULT_MIN_SCORE,
-        RagCapabilityPort.alwaysEnabled());
+    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE);
   }
 
   /** Recupera fragmentos activos de la cohorte indicada; retorna vacío si no
@@ -94,10 +81,6 @@ public class RagQueryService {
    * @return fragmentos recuperados con score de similitud suficiente */
   public List<DocumentChunk> queryCohortContext(UUID cohortId, String queryText, int topK) {
     if (cohortId == null || queryText == null || queryText.isBlank()) {
-      return List.of();
-    }
-    if (!rag.enabled()) {
-      LOG.debug("RAG deshabilitado ({}): consulta sin contexto recuperado.", rag.reason());
       return List.of();
     }
 

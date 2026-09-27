@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.RagMigrationLocationCustomizer;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.UUID;
@@ -14,9 +13,6 @@ import org.testcontainers.containers.PostgreSQLContainer;
 
 @EnabledIfSystemProperty(named = "integration", matches = "true")
 class FlywaySchemaTest {
-  /** Cadena común; V28 vive aparte, en la carpeta de su variante (con o sin pgvector). */
-  private static final String MIGRATIONS = "classpath:db/migration";
-
   @Test
   void migratesPostgresAndArchivesV1BeforeEnforcingV2IntegrityRules() throws Exception {
     // pgvector/pgvector:pg16: V14 (EP-09, RAG) necesita la extensión `vector`, ausente en la
@@ -31,7 +27,6 @@ class FlywaySchemaTest {
           .schemas("llm")
           .defaultSchema("llm")
           .createSchemas(true)
-          .locations(MIGRATIONS, RagMigrationLocationCustomizer.WITH_PGVECTOR)
           .load()
           .migrate();
       try (var connection =
@@ -252,7 +247,6 @@ class FlywaySchemaTest {
               .schemas("llm")
               .defaultSchema("llm")
               .createSchemas(true)
-              .locations(MIGRATIONS, RagMigrationLocationCustomizer.WITH_PGVECTOR)
               .load();
       flyway.migrate();
       flyway.validate();

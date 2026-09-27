@@ -112,28 +112,6 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  /** RAG deshabilitado (base sin pgvector o {@code llm.rag.enabled=false}):
-   * 503 explícito en vez de un 500 genérico.
-   * @param exception motivo por el que RAG no está disponible
-   * @param request request en curso, para el {@code requestId}
-   * @return 503 problem+json con {@code error=rag_unavailable} */
-  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagUnavailableException.class)
-  org.springframework.http.ResponseEntity<ProblemDetail> ragUnavailable(
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.RagUnavailableException exception,
-      HttpServletRequest request) {
-    ProblemDetail p =
-        problem(
-            HttpStatus.SERVICE_UNAVAILABLE,
-            "La búsqueda sobre material del curso (RAG) no está disponible en este entorno. "
-                + exception.getMessage(),
-            request);
-    p.setTitle("RAG no disponible");
-    p.setProperty(PROP_ERROR, "rag_unavailable");
-    return org.springframework.http.ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-        .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
-        .body(p);
-  }
-
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException.class)
   ProblemDetail providerUnavailable(
       ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException exception,

@@ -76,7 +76,6 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 | `LLM_GATEWAY_BREAKER_MIN_CALLS` / `_FAILURE_RATE` / `_OPEN_WAIT_S` | 5 / 50 / 30 | Circuit breaker hacia proveedores |
 | `LLM_EVALUATION_RUBRIC_VERSION_ID` / `_TIMEOUT_MS` / `_RETRY_AFTER_MINUTES` | `10000000-0000-0000-0000-000000000002` / 8000 / 30 | Evaluación de intentos |
 | `LLM_MODERATION_CONTEXTUAL_URL` / `_API_KEY` / `_MODEL` | — | Clasificador contextual de moderación |
-| `LLM_RAG_ENABLED` | `auto` | RAG (búsqueda vectorial con pgvector). `auto`: habilitado si PostgreSQL tiene la extensión `vector`; sin ella el servicio arranca igual, con V28 aplicada en su variante `db/rag/sin-pgvector`, ingesta/chat RAG en 503 `rag_unavailable` y la mención al agente en abstención. `true`: exige RAG (no arranca sin pgvector). `false`: apagado aunque la base lo tenga. Estado en `/actuator/health/rag` (siempre UP) |
 | `NOTIFICATIONS_ENABLED` / `NOTIFICATIONS_MODERATION_EVENTS_PATH` | `true` / `/api/notifications/v1/moderation-events` | Aviso de decisiones de moderación |
 | `KAFKA_BOOTSTRAP` / `LLM_KAFKA_ENABLED` / `LLM_KAFKA_OUTBOX_POLL_MS` | `event-bus:29092` / `false` / `2000` | Broker Kafka; relay y consumidores solo corren con `LLM_KAFKA_ENABLED=true` (ADR-002) |
 | `MODERATION_RETENTION_ENABLED` / `_CRON` / `_DAYS` / `_REVERSED_DAYS` / `_UNRESOLVED_TIMEOUT_DAYS` | ver `application.yml` | Retención de moderación |
