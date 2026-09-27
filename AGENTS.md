@@ -396,6 +396,22 @@ git diff --check
 ./mvnw jacoco:report
 ```
 
+Antes de ejecutar el gate, el agente debe comprobar que su rama ya contiene el baseline de
+calidad versionado:
+
+```bash
+test -f .code_quality/checkstyle_rules.xml
+test -f .code_quality/pmd_rules.xml
+rg -n "maven-checkstyle-plugin|maven-pmd-plugin" pom.xml
+```
+
+Si cualquiera de estos controles falla, `verify` no demuestra cumplimiento de Checkstyle/PMD.
+El agente debe detener el cierre de la tarea, actualizar la feature con `origin/develop` después
+de que el PR de migración de calidad se integre, y repetir todo el gate. No debe instalar reglas
+en el equipo, copiar XML de forma aislada ni alterar el `pom.xml` de una feature sin autorización
+explícita; si `develop` todavía no contiene el baseline, debe reportarlo como bloqueo al dueño de
+la migración.
+
 Además, debe:
 
 1. Ejecutar la prueba focalizada de la clase o flujo modificado cuando exista y comunicar su
