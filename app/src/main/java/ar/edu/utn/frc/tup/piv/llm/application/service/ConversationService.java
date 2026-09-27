@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
@@ -144,7 +145,7 @@ public class ConversationService {
             .findById(conversationId)
             .orElseThrow(
                 () ->
-                    new IllegalArgumentException("Conversación no encontrada: " + conversationId));
+                    new ResourceNotFoundException("Conversación no encontrada: " + conversationId));
     if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
       throw new ConversationOwnershipException(conversationId);
     }
@@ -181,7 +182,7 @@ public class ConversationService {
   /** @param conversationId id de la conversación
    * @param requestingLearnerId alumno que consulta, para validar propiedad
    * @return mensajes de la conversación
-   * @throws IllegalArgumentException si la conversación no existe
+   * @throws ResourceNotFoundException si la conversación no existe
    * @throws ConversationOwnershipException si el alumno no es dueño */
   public List<Message> messages(UUID conversationId, UUID requestingLearnerId) {
     Conversation conversation =
@@ -189,7 +190,7 @@ public class ConversationService {
             .findById(conversationId)
             .orElseThrow(
                 () ->
-                    new IllegalArgumentException("Conversación no encontrada: " + conversationId));
+                    new ResourceNotFoundException("Conversación no encontrada: " + conversationId));
     if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
       throw new ConversationOwnershipException(conversationId);
     }

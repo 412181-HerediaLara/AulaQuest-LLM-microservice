@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
@@ -161,7 +162,7 @@ class ConversationH02BddTest {
     // Cuando se pide su historial
     // Entonces el sistema responde el caso "no encontrada" explícito, no un error genérico
     assertThatThrownBy(() -> conversationService.messages(idInexistente, learnerId))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(ResourceNotFoundException.class)
         .hasMessage("Conversación no encontrada: " + idInexistente);
   }
 
