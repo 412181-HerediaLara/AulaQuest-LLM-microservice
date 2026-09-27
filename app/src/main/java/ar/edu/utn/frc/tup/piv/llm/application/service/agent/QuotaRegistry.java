@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Registro y control de cuotas diarias por alumno y función (HU LLM-S18-H01 ·
@@ -31,12 +33,23 @@ public class QuotaRegistry {
   private final Map<String, Map<String, Integer>> customLimits = new ConcurrentHashMap<>();
   /** Consultas ya consumidas hoy, por clave función:alumno:fecha. */
   private final Map<String, Integer> usageCounters = new ConcurrentHashMap<>();
+  /** Reloj del que se toma el día UTC y la próxima medianoche. */
+  private final Clock clock;
   /** Último día UTC en que se resetearon los contadores. */
-  private volatile LocalDate lastResetDate = LocalDate.now(ZoneOffset.UTC);
+  private volatile LocalDate lastResetDate;
+
+  /** Registra las funciones conocidas con el reloj del sistema en UTC. */
+  public QuotaRegistry() {
+    this(Clock.systemUTC());
+  }
 
   /** Registra las funciones conocidas (agente y tutor) con sus límites diarios
-   * por defecto. */
-  public QuotaRegistry() {
+   * por defecto.
+   * @param clockParam reloj del que se deriva el día UTC y el Retry-After */
+  @Autowired
+  public QuotaRegistry(Clock clockParam) {
+    this.clock = clockParam;
+    this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
     registerFunction(FUNCTION_TUTOR, DEFAULT_TUTOR_DAILY_LIMIT);
   }
@@ -61,8 +74,7 @@ public class QuotaRegistry {
 
     if (current >= limit) {
       long retryAfter = calculateSecondsUntilMidnightUtc();
-      throw new QuotaExceededException(
-          fn, retryAfter, "Alcanzaste tu límite diario de consultas para la función '" + fn + "'.");
+      throw new QuotaExceededException(fn, retryAfter, exceededMessage(fn, retryAfter));
     }
 
     usageCounters.put(key, current + 1);
@@ -120,8 +132,17 @@ public class QuotaRegistry {
     return function + ":" + studentId + ":" + lastResetDate;
   }
 
+  private static String exceededMessage(String function, long retryAfter) {
+    if (FUNCTION_AGENT.equals(function)) {
+      return "Agotaste las consultas diarias del agente. Podés reintentar en "
+          + retryAfter
+          + " segundos.";
+    }
+    return "Alcanzaste tu límite diario de consultas para la función '" + function + "'.";
+  }
+
   private void checkDayRollover() {
-    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     if (!today.equals(lastResetDate)) {
       usageCounters.clear();
       lastResetDate = today;
@@ -129,7 +150,7 @@ public class QuotaRegistry {
   }
 
   private long calculateSecondsUntilMidnightUtc() {
-    ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
+    ZonedDateTime now = ZonedDateTime.now(clock.withZone(ZoneOffset.UTC));
     ZonedDateTime nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC);
     return Math.max(1, Duration.between(now, nextMidnight).toSeconds());
   }
