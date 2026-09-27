@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
@@ -28,13 +30,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** Pruebas de los tres escenarios BDD de la historia LLM-EP05-H03 (T7). El estado del desafío no
+/** Pruebas de los cuatro escenarios BDD de la historia LLM-EP05-H03 (T7). El estado del desafío no
  * se valida en llm-service: lo controla practice-service, que es quien invoca al tutor. */
 class ConversationH03BddTest {
 
   private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
   private InMemoryConversationRepository conversationRepo;
   private InMemoryMessageRepository messageRepo;
+  private IdempotencyRepository idempotency;
   private ConversationService conversationService;
   private CallerIdentity actor;
 
@@ -42,7 +45,7 @@ class ConversationH03BddTest {
   void setUp() {
     conversationRepo = new InMemoryConversationRepository();
     messageRepo = new InMemoryMessageRepository();
-    IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
+    idempotency = mock(IdempotencyRepository.class);
     when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
     AuditRepository audit = mock(AuditRepository.class);
 
@@ -173,6 +176,44 @@ class ConversationH03BddTest {
     assertThat(conversationService.list(learnerId, courseCohortId, desafioA))
         .extracting(Conversation::id)
         .containsExactly(propiaA.id());
+  }
+
+  @Test
+  @DisplayName("Escenario 4 — Conversación cerrada (caso que debe fallar)")
+  void escenario4_conversacionCerradaRechazaElMensajeYSuReintento() {
+    // Dado: un alumno autenticado con una conversación propia que está cerrada y un mensaje previo
+    UUID learnerId = actor.delegatedUserId();
+    Conversation cerrada =
+        conversationRepo.save(
+            Conversation.nueva(UUID.randomUUID(), learnerId, UUID.randomUUID(), "Cerrada")
+                .cerrar());
+    messageRepo.save(
+        new Message(
+            UUID.randomUUID(),
+            cerrada.id(),
+            Message.ROL_ALUMNO,
+            "Mensaje previo",
+            OffsetDateTime.now().minusMinutes(5)));
+    UUID idempotencyKey = UUID.randomUUID();
+
+    // Cuando: envía un mensaje nuevo y lo reintenta con la misma Idempotency-Key
+    // Entonces: las dos veces se rechaza por conversación cerrada (la API responde 409)
+    for (int intento = 0; intento < 2; intento++) {
+      assertThatThrownBy(
+              () ->
+                  conversationService.appendMessage(
+                      cerrada.id(), learnerId, "¿Sigo?", idempotencyKey, actor))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("cerrada");
+    }
+
+    // Y: no se agrega ningún mensaje
+    assertThat(messageRepo.findByConversationId(cerrada.id()))
+        .extracting(Message::contenido)
+        .containsExactly("Mensaje previo");
+
+    // Y: la Idempotency-Key nunca se reserva, por eso el reintento no queda "en curso"
+    verify(idempotency, never()).replay(any(), any(), any(), any());
   }
 
   // --- Implementaciones en memoria de repositorios para aislamiento total en tests ---
