@@ -1,0 +1,273 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con la función
+ * EVALUATOR y publica `SCORE_CALCULATED` (score 0-100 y desglose) o
+ * `SCORE_DEFERRED` si no se pudo evaluar. Fixture provisorio: el payload no
+ * está validado con Tema 05, y la rúbrica sale de config (no de la
+ * calibración del curso, porque no hay forma de mapear cohorte→curso). Debe
+ * llamarse dentro de la transacción del consumidor (encola en el outbox). */
+@Service
+public class AttemptEvaluationService {
+  /** Tipo de evento publicado cuando el intento se evaluó con éxito. */
+  public static final String SCORE_CALCULATED = "SCORE_CALCULATED";
+  /** Tipo de evento publicado cuando la evaluación se difiere para reintentar
+   * más tarde. */
+  public static final String SCORE_DEFERRED = "SCORE_DEFERRED";
+  /** Motivo de diferimiento: la rúbrica configurada no define las cinco
+   * dimensiones. */
+  static final String RUBRIC_UNAVAILABLE = "RUBRIC_UNAVAILABLE";
+  /** Motivo de diferimiento: la respuesta del modelo no se pudo interpretar como
+   * score válido. */
+  static final String INVALID_MODEL_RESPONSE = "INVALID_MODEL_RESPONSE";
+  /** Motivo de diferimiento: el modelo evaluador no estuvo disponible. */
+  static final String MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE";
+  /** Logger para los diferimientos de evaluación. */
+  private static final Logger LOG = LoggerFactory.getLogger(AttemptEvaluationService.class);
+
+  /** Repositorio de rúbricas, de donde se toman pesos y prompts de la versión
+   * configurada. */
+  private final RubricVersionRepository rubrics;
+  /** Invocación al modelo evaluador, vía AI Gateway. */
+  private final ModelInvocationService models;
+  /** Productor Kafka usado para publicar. */
+  private final KafkaEventProducer events;
+  /** Mapper Jackson usado para leer la respuesta del evaluador y armar el
+   * prompt. */
+  private final ObjectMapper mapper;
+  /** Versión de rúbrica configurada a usar (fixture provisorio, ver clase). */
+  private final UUID rubricVersionId;
+  /** Timeout aplicado a la invocación del modelo evaluador. */
+  private final Duration timeout;
+  /** Tiempo sugerido de reintento informado en `SCORE_DEFERRED`. */
+  private final Duration retryAfter;
+
+  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja tal cual
+   * llegó, sin truncar.
+   * @param attemptId id del intento cerrado a evaluar
+   * @param courseCohortId curso/cohorte al que pertenece el intento
+   * @param learnerId id del alumno que hizo el intento
+   * @param transcript transcripción completa del intento, tal cual llegó */
+  public record ClosedAttempt(
+      UUID attemptId, UUID courseCohortId, UUID learnerId, JsonNode transcript) { }
+
+  /** @param provider proveedor que evaluó el intento
+   * @param model modelo concreto usado para evaluar */
+  public record EvaluatorInfo(String provider, String model) { }
+
+  /** Identidad del intento evaluado.
+   * @param attemptId intento evaluado
+   * @param courseCohortId cohorte del intento
+   * @param learnerId alumno evaluado */
+  public record AttemptIdentity(UUID attemptId, UUID courseCohortId, UUID learnerId) { }
+
+  /** Resultado de la evaluación publicada.
+   * @param rubricVersionId versión de rúbrica aplicada
+   * @param score puntaje resultante
+   * @param dimensions puntajes por dimensión
+   * @param evaluator proveedor y modelo evaluadores */
+  public record ScoreDetails(
+      UUID rubricVersionId,
+      int score,
+      Map<String, Integer> dimensions,
+      EvaluatorInfo evaluator) { }
+
+  /** Evento con el puntaje calculado de un intento.
+   * @param identity identidad del intento
+   * @param details resultado de la evaluación */
+  public record ScoreCalculated(
+      @JsonUnwrapped AttemptIdentity identity, @JsonUnwrapped ScoreDetails details) {
+
+    /** @return intento evaluado */
+    public UUID attemptId() {
+      return identity.attemptId();
+    }
+
+    /** @return cohorte del intento */
+    public UUID courseCohortId() {
+      return identity.courseCohortId();
+    }
+
+    /** @return alumno evaluado */
+    public UUID learnerId() {
+      return identity.learnerId();
+    }
+
+    /** @return versión de rúbrica aplicada */
+    public UUID rubricVersionId() {
+      return details.rubricVersionId();
+    }
+
+    /** @return puntaje resultante */
+    public int score() {
+      return details.score();
+    }
+
+    /** @return puntajes por dimensión */
+    public Map<String, Integer> dimensions() {
+      return details.dimensions();
+    }
+
+    /** @return proveedor y modelo evaluadores */
+    public EvaluatorInfo evaluator() {
+      return details.evaluator();
+    }
+  }
+
+  /** @param attemptId intento cuya evaluación se difiere
+   * @param courseCohortId curso/cohorte del intento
+   * @param learnerId alumno que hizo el intento
+   * @param reason motivo del diferimiento (ver constantes `*_UNAVAILABLE`)
+   * @param retryFrom momento sugerido para reintentar */
+  public record ScoreDeferred(
+      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason, String retryFrom) { }
+
+  /** Parámetros configurables de la evaluación (fixture provisorio, ver
+   * clase), agrupados para no superar el máximo de parámetros del
+   * constructor.
+   * @param rubricVersionId versión de rúbrica configurada a usar
+   * @param timeout timeout de invocación al modelo evaluador
+   * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED` */
+  public record EvaluationConfig(UUID rubricVersionId, Duration timeout, Duration retryAfter) { }
+
+  /** @param rubricsParam repositorio de rúbricas
+   * @param modelsParam invocación al modelo evaluador
+   * @param eventsParam productor Kafka para los eventos de evaluación
+   * @param mapperParam mapper Jackson para prompt/respuesta
+   * @param config versión de rúbrica, timeout y tiempo de reintento */
+  public AttemptEvaluationService(
+      RubricVersionRepository rubricsParam,
+      ModelInvocationService modelsParam,
+      KafkaEventProducer eventsParam,
+      ObjectMapper mapperParam,
+      EvaluationConfig config) {
+    this.rubrics = rubricsParam;
+    this.models = modelsParam;
+    this.events = eventsParam;
+    this.mapper = mapperParam;
+    this.rubricVersionId = config.rubricVersionId();
+    this.timeout = config.timeout();
+    this.retryAfter = config.retryAfter();
+  }
+
+  /** Evalúa un intento cerrado y publica `SCORE_CALCULATED` o, si algo impide
+   * evaluarlo ahora, `SCORE_DEFERRED`. Debe llamarse dentro de la transacción
+   * del consumidor del evento.
+   * @param attempt intento cerrado a evaluar */
+  public void evaluate(ClosedAttempt attempt) {
+    var rubric = EvaluatorPrompt.render(rubrics.weightsAndPrompts(rubricVersionId));
+    try {
+      if (rubric.weights().size() != Dimension.values().length) {
+        throw new Deferral(
+            RUBRIC_UNAVAILABLE,
+            "la rúbrica " + rubricVersionId + " no define las cinco dimensiones");
+      }
+      var result = invokeModel(rubric, attempt);
+      publishScore(attempt, result, scoreFrom(result, rubric));
+    } catch (Deferral deferral) {
+      LOG.warn(
+          "Intento {} diferido [reason={}]: {}",
+          attempt.attemptId(),
+          deferral.reason,
+          deferral.getMessage());
+      events.enqueue(
+          KafkaTopics.EVALUATION_EVENTS,
+          attempt.courseCohortId().toString(),
+          SCORE_DEFERRED,
+          new ScoreDeferred(
+              attempt.attemptId(),
+              attempt.courseCohortId(),
+              attempt.learnerId(),
+              deferral.reason,
+              Instant.now().plus(retryAfter).toString()));
+    }
+  }
+
+  private ModelInvocationResult invokeModel(
+      EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt) {
+    var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), attempt.transcript());
+    try {
+      return models.invoke(ModelFunction.EVALUATOR, rubric.systemPrompt(), userPrompt, timeout);
+    } catch (InvalidModelResponseException invalid) {
+      throw new Deferral(INVALID_MODEL_RESPONSE, invalid.getMessage(), invalid);
+    } catch (RuntimeException unavailable) {
+      throw new Deferral(MODEL_UNAVAILABLE, unavailable.getMessage(), unavailable);
+    }
+  }
+
+  private AttemptScore scoreFrom(ModelInvocationResult result, EvaluatorPrompt.Rendered rubric) {
+    try {
+      return AttemptScore.of(
+          EvaluatorPrompt.scoresFrom(mapper.readTree(result.text())), rubric.weights());
+    } catch (Exception invalid) {
+      throw new Deferral(
+          INVALID_MODEL_RESPONSE,
+          "la respuesta del evaluador no tiene las cinco dimensiones: " + invalid.getMessage(),
+          invalid);
+    }
+  }
+
+  private void publishScore(
+      ClosedAttempt attempt, ModelInvocationResult result, AttemptScore score) {
+    Map<String, Integer> dimensions = new LinkedHashMap<>();
+    for (Dimension dimension : Dimension.values()) {
+      dimensions.put(dimension.name().toLowerCase(Locale.ROOT), score.dimensions().get(dimension));
+    }
+    events.enqueue(
+        KafkaTopics.EVALUATION_EVENTS,
+        attempt.courseCohortId().toString(),
+        SCORE_CALCULATED,
+        new ScoreCalculated(
+            new AttemptIdentity(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId()),
+            new ScoreDetails(
+                rubricVersionId,
+                score.overall(),
+                dimensions,
+                new EvaluatorInfo(result.provider(), result.model()))));
+    LOG.info(
+        "Intento {} evaluado [score={}, proveedor={}]",
+        attempt.attemptId(),
+        score.overall(),
+        result.provider());
+  }
+
+  /** Motivo por el que el intento no se pudo evaluar ahora; se traduce en
+   * `SCORE_DEFERRED`. */
+  private static final class Deferral extends RuntimeException {
+    /** Versión de serialización, fija porque la clase no persiste estado. */
+    private static final long serialVersionUID = 1L;
+    /** Código de motivo publicado en `SCORE_DEFERRED` (ver constantes
+     * `*_UNAVAILABLE`). */
+    private final String reason;
+
+    Deferral(String reasonParam, String detail) {
+      super(detail);
+      this.reason = reasonParam;
+    }
+
+    Deferral(String reasonParam, String detail, Throwable cause) {
+      super(detail, cause);
+      this.reason = reasonParam;
+    }
+  }
+}

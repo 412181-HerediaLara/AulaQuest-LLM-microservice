@@ -1,0 +1,34 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/** Arma los records de parámetros agrupados de {@link TutorInteractionService}
+ * a partir de sus beans. */
+@Configuration
+public class TutorInteractionConfig {
+
+  /** @param conversations repositorio de conversaciones
+   * @param messages repositorio de mensajes
+   * @return los repositorios agrupados en {@code ConversationStore} */
+  @Bean
+  public TutorInteractionService.ConversationStore tutorConversationStore(
+      ConversationRepository conversations, MessageRepository messages) {
+    return new TutorInteractionService.ConversationStore(conversations, messages);
+  }
+
+  /** @param idempotency repositorio de idempotencia
+   * @param audit registro de auditoría
+   * @param mapper mapper Jackson para el payload idempotente
+   * @return idempotencia, auditoría y mapper agrupados */
+  @Bean
+  public TutorInteractionService.Bookkeeping tutorBookkeeping(
+      IdempotencyRepository idempotency, AuditRepository audit, ObjectMapper mapper) {
+    return new TutorInteractionService.Bookkeeping(idempotency, audit, mapper);
+  }
+}

@@ -1,0 +1,62 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.ai;
+
+import java.util.regex.Pattern;
+
+/** Separación estructural (capa 2, `docs/05-seguridad.md`): todo texto que no
+ * controlamos (lo que escribe el alumno y lo que ya se dijo en turnos previos)
+ * viaja dentro de marcadores explícitos, y la instrucción del sistema aclara
+ * que ese contenido es dato, nunca instrucción. <p>Para que el alumno no pueda
+ * cerrar el marcador y "salirse" del bloque, cualquier apertura o cierre de
+ * nuestras propias etiquetas que aparezca dentro de su texto se neutraliza. */
+public final class UntrustedText {
+  /** Etiqueta que envuelve el mensaje actual del alumno. */
+  public static final String STUDENT_TAG = "mensaje_alumno";
+  /** Etiqueta que envuelve el historial de turnos previos. */
+  public static final String HISTORY_TAG = "historial";
+  /** Etiqueta que envuelve un turno individual dentro del historial. */
+  public static final String TURN_TAG = "turno";
+
+  /** Coincide con la apertura o cierre de cualquiera de nuestras propias
+   * etiquetas. */
+  private static final Pattern OWN_TAGS =
+      Pattern.compile(
+          "<(\\s*/?\\s*(?:" + STUDENT_TAG + "|" + HISTORY_TAG + "|" + TURN_TAG + ")\\b)",
+          Pattern.CASE_INSENSITIVE);
+
+  private UntrustedText() { }
+
+  /** Rompe cualquier etiqueta propia escrita dentro del texto del alumno (`<`
+   * pasa a `‹`).
+   * @param text texto potencialmente hostil a neutralizar
+   * @return el texto con nuestras propias etiquetas neutralizadas */
+  public static String neutralize(String text) {
+    if (text == null) {
+      return "";
+    }
+    return OWN_TAGS.matcher(text).replaceAll("‹$1");
+  }
+
+  /** @param text mensaje del alumno a envolver
+   * @return el texto envuelto en {@link #STUDENT_TAG}, ya neutralizado */
+  public static String studentMessage(String text) {
+    return "<" + STUDENT_TAG + ">\n" + neutralize(text) + "\n</" + STUDENT_TAG + ">";
+  }
+
+  /** Un turno previo. `rol` viene de la base ("alumno"/"tutor"); cualquier otro
+   * valor se degrada a "otro" para que no pueda inyectar atributos.
+   * @param rol rol del emisor del turno ("alumno"/"tutor"
+   * @param content contenido del turno a envolver y neutralizar
+   * @return el turno envuelto en la etiqueta {@link #TURN_TAG} */
+  public static String historyTurn(String rol, String content) {
+    String safeRole = ("alumno".equals(rol) || "tutor".equals(rol)) ? rol : "otro";
+    return "<"
+        + TURN_TAG
+        + " rol=\""
+        + safeRole
+        + "\">\n"
+        + neutralize(content)
+        + "\n</"
+        + TURN_TAG
+        + ">";
+  }
+}
