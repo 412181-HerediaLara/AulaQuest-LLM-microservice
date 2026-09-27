@@ -95,24 +95,9 @@ No se revelan datos ni existencia de mensajes ajenos.
 
 ---
 
-## Estado 4B: No Disponible / Desafío Cerrado o Inexistente (Error 404 Not Found - CA6, T5)
-Cuando el desafío asociado fue cerrado por tiempo o no existe en el sistema.
-Cuerpo de respuesta recibido: `HTTP 404 ProblemDetail` (`detail: "Desafío no encontrado o no disponible: {id}"`, `error: "challenge_not_found"`).
+## Estado 4B: Desafío cerrado — lo resuelve practice-service, no llm-service
 
-```text
-+-----------------------------------------------------------------------+
-|  <- Volver a Desafíos                                                 |
-+-----------------------------------------------------------------------+
-|                                                                       |
-|                       🔒 Desafío No Disponible                        |
-|                                                                       |
-|    El desafío asociado a esta conversación no se encuentra disponible |
-|    o el período de entrega ha finalizado. No es posible enviar        |
-|    nuevos mensajes al tutor en este ejercicio.                        |
-|                                                                       |
-|                  [ Ver solución / retroalimentación ]                 |
-|                                                                       |
-+-----------------------------------------------------------------------+
-|  [ Conversación cerrada — no admite más mensajes                   ]  |
-+-----------------------------------------------------------------------+
-```
+`llm-service` **no valida el estado del desafío** (decisión del equipo, 2026-09-26): decidir si el
+alumno puede usar el tutor en un desafío cerrado, vencido o repetido es de `practice-service`, que es
+quien invoca al tutor. Por eso `llm-service` ya no responde 404 por desafío cerrado o inexistente, y
+esta pantalla, si existe, la arma el front de Desafíos Prácticos con su propio dato del desafío.

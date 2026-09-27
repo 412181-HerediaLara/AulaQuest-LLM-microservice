@@ -222,7 +222,7 @@ si le pegan directo al servicio en una prueba local (sección 11).
 | `courseCohortId` | UUID | obligatorio | |
 | `learnerId` | UUID | obligatorio | |
 | `message` | string | obligatorio | No puede estar en blanco. Sin límite de largo validado hoy |
-| `riskLevel` | `low` \| `medium` \| `high` | obligatorio | Lo fijan ustedes según el tipo de desafío. Con `low` no corre el guardarraíl de salida |
+| `riskLevel` | `low` \| `medium` \| `high` | obligatorio | Lo fijan ustedes según el tipo de desafío. Con `low` solo se compara el `expectedSolution`; con `medium`/`high` además se rechaza cualquier respuesta con forma de código (ver «Guardarraíl de salida») |
 | `conversacionId` | UUID | opcional | Agrupa turnos. Si no viene se abre una conversación y se devuelve su id |
 | `expectedSolution` | string | opcional | Solución esperada del desafío. **Solo la usa el guardarraíl de salida, en memoria**: no se guarda, loguea, audita ni devuelve |
 
@@ -287,10 +287,16 @@ como fallo.
   después de un `unavailable`, usen una `Idempotency-Key` nueva.
 - **Guardarraíl de entrada.** Un intento de jailbreak devuelve un mensaje fijo con `state: completed`,
   sin llamar al modelo.
-- **Guardarraíl de salida** (solo `riskLevel` `medium`/`high`). Si la respuesta trae un bloque de
-  código de 7 o más líneas, o contiene literalmente el `expectedSolution` (sin distinguir
-  mayúsculas), se reemplaza por una redirección socrática y el `state` sigue en `completed`. Sin
-  `expectedSolution` solo actúa la regla del bloque de código.
+- **Guardarraíl de salida.** La respuesta se reemplaza por una redirección socrática, y el `state`
+  sigue en `completed`, si:
+  - **en cualquier `riskLevel`, también `low`:** contiene literalmente el `expectedSolution` (sin
+    distinguir mayúsculas y normalizando espacios);
+  - **solo en `medium`/`high`:** trae un bloque de código de más de 8 líneas, cualquier texto entre
+    backticks (por ejemplo `` `Arrays.sort` ``) o una línea con forma de código (que empieza con
+    `if`, `for`, `while`, `return`, `public`, `class`, `import`... o termina en `;`, `{` o `}`).
+
+  Sin `expectedSolution`, en `low` no se revisa la salida y en `medium`/`high` solo actúan las
+  reglas de forma de código.
 - **Timeout.** Cada llamada al modelo espera hasta 8 s y se reintenta hasta 3 veces: con un proveedor
   real que no responde, la respuesta puede tardar unos 25 s antes de llegar como `unavailable`. Con el
   bot es inmediata. Recomendamos un timeout de cliente de 30 s.
@@ -754,8 +760,9 @@ components:
           - low
           - medium
           - high
-          description: Lo fija Tema 05 según el tipo de desafío. Con `low` no corre
-            el guardarraíl de salida.
+          description: Lo fija Tema 05 según el tipo de desafío. Con `low` solo se
+            compara el `expectedSolution`; con `medium`/`high` además se rechaza
+            cualquier respuesta con forma de código.
         conversacionId:
           type: string
           format: uuid
@@ -765,7 +772,7 @@ components:
           type: string
           writeOnly: true
           description: 'Opcional. Material sensible M2M: solo lo usa el guardarraíl
-            de salida (con riskLevel medium o high), en memoria; no se persiste, loguea,
+            de salida (en cualquier riskLevel, también low), en memoria; no se persiste, loguea,
             audita ni devuelve. Si el mensaje del tutor la contiene, se reemplaza
             por una redirección socrática.'
     TutorInteractionResponse:

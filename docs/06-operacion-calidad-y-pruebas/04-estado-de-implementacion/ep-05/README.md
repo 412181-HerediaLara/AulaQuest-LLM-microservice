@@ -9,17 +9,23 @@
 > [`codigo-ejemplo/ms-evaluacion-llm`](../codigo-ejemplo/ms-evaluacion-llm.md) (carpeta ya
 > eliminada).
 
+> **Documento vigente del tutor:** [`tutor-como-funciona.md`](tutor-como-funciona.md) (flujo de
+> cada pedido, estado de las 6 capas de seguridad, responsabilidades de Tema 05 y pendientes,
+> verificado contra el código al 2026-09-27). Los archivos de abajo tienen el detalle por endpoint.
+
 ## Índice
 
 | Endpoint | Código | Estado | Nota |
 |---|---|---|---|
+| [cómo funciona el tutor](tutor-como-funciona.md) | — | 🟢 | Vista única y vigente del tutor y sus guardarraíles |
 | [interactions](interactions.md) | `TutorInteractionController`, `TutorInteractionService` | 🟡 | Camino síncrono completo con guardarraíles e histórico; streaming/SSE fuera de esta pasada |
 | [conversations](conversations.md) | `ConversationController`, `ConversationService` | 🟢 | CRUD + histórico multi-turno — revisita una decisión previa, ver el archivo |
 
 ## Pendiente (no se hizo en esta pasada, dejarlo dicho en vez de inventarlo)
 
-- **Historia de usuario formal** para EP-05 (`docs/historias/ep-05/`) — este código se adelantó
-  sin ficha, igual que pasó con golden set/calibración tras `605f381`.
+- ~~**Historia de usuario formal** para EP-05~~ — ya existe en
+  [`historias/ep-05/`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-05/README.md)
+  (H01 a H04).
 - **Cuota por alumno en el tutor** (revisado 2026-09-20) — `POST /tutor/interactions` **no aplica
   ningún límite por alumno**: ni `TutorInteractionController` ni `TutorInteractionService` llaman a
   `QuotaRegistry.consume`. Lo único que frena al tutor es `GatewayBudget.check(TUTOR)` dentro del
@@ -46,8 +52,9 @@
     el límite configurable desde el back office sigue en propuesta.
 - **Streaming SSE** (`POST /tutor/interactions/stream`, Buffer Interceptor PAR-11) — la adenda
   dice explícitamente que hasta que se fusione, el contrato ejecutable es solo el síncrono.
-- **Adaptador real a un proveedor** (langchain4j, ADR-016) — hoy `FakeModelAdapter`
-  ([`ep-02/h10.md`](../ep-02/h10.md)) es el único adaptador; ningún proveedor real está conectado.
+- ~~**Adaptador real a un proveedor**~~ — ya hay proveedores reales en los módulos `provider-*`
+  (OpenAI-compatible, que incluye Groq; Anthropic; Gemini). La demo con Groq está en
+  [`demo-h01.md`](demo-h01.md).
 - **Moderador** (`EP-08`) — el contrato de referencia se preservó en
   [`docs/contracts/llm-service-v1-moderacion-borrador.yaml`](../../../contracts/llm-service-v1-moderacion.openapi.yaml)
   pero no tiene código.

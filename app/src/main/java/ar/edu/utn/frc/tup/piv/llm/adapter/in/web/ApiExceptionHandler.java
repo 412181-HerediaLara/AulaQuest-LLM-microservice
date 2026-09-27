@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeNotActiveException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -35,14 +34,6 @@ public final class ApiExceptionHandler {
       ConversationOwnershipException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.FORBIDDEN, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "forbidden");
-    return p;
-  }
-
-  @ExceptionHandler(ChallengeNotActiveException.class)
-  ProblemDetail challengeNotActive(
-      ChallengeNotActiveException exception, HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
-    p.setProperty(PROP_ERROR, "challenge_not_found");
     return p;
   }
 

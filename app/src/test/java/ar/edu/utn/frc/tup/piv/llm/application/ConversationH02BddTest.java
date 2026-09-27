@@ -23,7 +23,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
-import ar.edu.utn.frc.tup.piv.llm.infrastructure.external.FakeChallengeStatusAdapter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -53,7 +52,6 @@ class ConversationH02BddTest {
   private InMemoryMessageRepository messageRepo;
   private AuditRepository auditRepo;
   private IdempotencyRepository idempotencyRepo;
-  private FakeChallengeStatusAdapter challengeStatusAdapter;
   private ConversationService conversationService;
   private ModelInvocationService modelInvocationService;
   private TutorInteractionService tutorInteractionService;
@@ -68,15 +66,13 @@ class ConversationH02BddTest {
     when(idempotencyRepo.replay(anyString(), any(), any(), anyString()))
         .thenReturn(Optional.empty());
 
-    challengeStatusAdapter = new FakeChallengeStatusAdapter();
     conversationService =
         new ConversationService(
             conversationRepo,
             messageRepo,
             idempotencyRepo,
             auditRepo,
-            mapper,
-            challengeStatusAdapter);
+            mapper);
 
     modelInvocationService = mock(ModelInvocationService.class);
     when(modelInvocationService.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
@@ -89,8 +85,7 @@ class ConversationH02BddTest {
             modelInvocationService,
             new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
             new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
-            2000,
-            challengeStatusAdapter);
+            2000);
 
     actor = new CallerIdentity("practice-service", UUID.randomUUID(), "req-h02", null);
   }
