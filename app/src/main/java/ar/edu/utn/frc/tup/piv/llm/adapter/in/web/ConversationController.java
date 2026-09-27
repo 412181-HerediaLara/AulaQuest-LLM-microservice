@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,15 +44,13 @@ public class ConversationController {
 
   /** @param body datos de la conversación a crear.
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con la conversación creada.
    * @throws ResponseStatusException 403 si actúa por otro alumno */
   @PostMapping
   public ResponseEntity<Conversation> create(
       @RequestBody CreateRequest body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorization.require();
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : body.learnerId();
     if (body.learnerId() != null
@@ -75,16 +72,14 @@ public class ConversationController {
   /** @param learnerId alumno a filtrar, o {@code null} para el delegado
    * @param courseCohortId cohorte a filtrar, o {@code null}
    * @param challengeId desafío a filtrar, o {@code null}
-   * @param headers cabeceras HTTP con la identidad del llamador
    * @return conversaciones que cumplen el filtro
    * @throws ResponseStatusException 403 si actúa por otro alumno */
   @GetMapping
   public List<Conversation> list(
       @RequestParam(required = false) UUID learnerId,
       @RequestParam(required = false) UUID courseCohortId,
-      @RequestParam(required = false) UUID challengeId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
+      @RequestParam(required = false) UUID challengeId) {
+    var actor = authorization.require();
     UUID effectiveLearnerId = learnerId != null ? learnerId : actor.delegatedUserId();
     if (learnerId != null
         && actor.delegatedUserId() != null
@@ -97,11 +92,10 @@ public class ConversationController {
 
   /** Lista los mensajes de una conversación.
    * @param id conversación a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return mensajes de la conversación. */
   @GetMapping("/{id}/messages")
-  public List<Message> messages(@PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
+  public List<Message> messages(@PathVariable UUID id) {
+    var actor = authorization.require();
     return service.messages(id, actor.delegatedUserId());
   }
 
@@ -109,15 +103,13 @@ public class ConversationController {
    * @param id conversación a la que se agrega el mensaje.
    * @param body contenido del mensaje.
    * @param idempotencyKey clave de idempotencia para evitar duplicados
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el mensaje agregado. */
   @PostMapping("/{id}/messages")
   public ResponseEntity<Message> appendMessage(
       @PathVariable UUID id,
       @RequestBody AppendMessageRequest body,
-      @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
+      @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
+    var actor = authorization.require();
     Message message =
         service.appendMessage(id, actor.delegatedUserId(), body.contenido(), idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(message);

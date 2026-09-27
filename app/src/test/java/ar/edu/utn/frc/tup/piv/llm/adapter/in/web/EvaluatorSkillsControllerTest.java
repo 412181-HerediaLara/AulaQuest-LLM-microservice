@@ -45,7 +45,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void listCatalog_requiresAuthAndReturnsSkills() {
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     when(repository.listCatalog())
         .thenReturn(
             List.of(
@@ -53,20 +53,20 @@ class EvaluatorSkillsControllerTest {
                     "rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true),
                 new EvaluatorSkill("code-syntax", "Sintaxis", "Desc2", "TOOL", "Inst2", false)));
 
-    List<EvaluatorSkillResponse> catalog = controller.listCatalog(headers);
+    List<EvaluatorSkillResponse> catalog = controller.listCatalog();
 
     assertThat(catalog).hasSize(2);
     assertThat(catalog.get(0).skillKey()).isEqualTo("rubric-alignment");
     assertThat(catalog.get(0).isActive()).isTrue();
     assertThat(catalog.get(1).skillKey()).isEqualTo("code-syntax");
     assertThat(catalog.get(1).isActive()).isFalse();
-    verify(authorization).require(headers);
+    verify(authorization).require();
   }
 
   @Test
   void listCourseSkills_authorizesTeacherAndReturnsSkillsWithStatus() {
     UUID courseId = UUID.randomUUID();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     when(repository.findCourseSkills(courseId))
         .thenReturn(
             List.of(
@@ -74,21 +74,21 @@ class EvaluatorSkillsControllerTest {
                     "rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true),
                 new CourseSkillView("code-syntax", "Sintaxis", "Desc2", "TOOL", "Inst2", false)));
 
-    List<EvaluatorSkillResponse> skills = controller.listCourseSkills(courseId, headers);
+    List<EvaluatorSkillResponse> skills = controller.listCourseSkills(courseId);
 
     assertThat(skills).hasSize(2);
     assertThat(skills.get(0).skillKey()).isEqualTo("rubric-alignment");
     assertThat(skills.get(0).isActive()).isTrue();
     assertThat(skills.get(1).skillKey()).isEqualTo("code-syntax");
     assertThat(skills.get(1).isActive()).isFalse();
-    verify(authorization).require(headers);
-    verify(courseAuthorization).requireTeacher(courseId, actor, headers);
+    verify(authorization).require();
+    verify(courseAuthorization).requireTeacher(courseId, actor);
   }
 
   @Test
   void updateCourseSkills_authorizesTeacherAndUpdatesSkills() {
     UUID courseId = UUID.randomUUID();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     List<String> activeKeys = List.of("rubric-alignment");
     when(repository.allKeysExist(activeKeys)).thenReturn(true);
     when(repository.findCourseSkills(courseId))
@@ -99,25 +99,25 @@ class EvaluatorSkillsControllerTest {
 
     UpdateCourseSkillsRequest request = new UpdateCourseSkillsRequest(activeKeys);
     List<EvaluatorSkillResponse> response =
-        controller.updateCourseSkills(courseId, request, headers);
+        controller.updateCourseSkills(courseId, request);
 
     assertThat(response).hasSize(1);
     assertThat(response.get(0).skillKey()).isEqualTo("rubric-alignment");
     assertThat(response.get(0).isActive()).isTrue();
     verify(repository).updateCourseSkills(courseId, activeKeys);
-    verify(courseAuthorization).requireTeacher(courseId, actor, headers);
+    verify(courseAuthorization).requireTeacher(courseId, actor);
   }
 
   @Test
   void updateCourseSkills_throwsUnknownSkillKeyExceptionWhenKeyDoesNotExist() {
     UUID courseId = UUID.randomUUID();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     List<String> activeKeys = List.of("invalid-skill-key");
     when(repository.allKeysExist(activeKeys)).thenReturn(false);
 
     UpdateCourseSkillsRequest request = new UpdateCourseSkillsRequest(activeKeys);
 
-    assertThatThrownBy(() -> controller.updateCourseSkills(courseId, request, headers))
+    assertThatThrownBy(() -> controller.updateCourseSkills(courseId, request))
         .isInstanceOf(UnknownSkillKeyException.class)
         .hasMessageContaining("UNKNOWN_SKILL_KEY");
   }
@@ -125,14 +125,14 @@ class EvaluatorSkillsControllerTest {
   @Test
   void accessDenied_throwsForbiddenWhenNotAuthorized() {
     UUID courseId = UUID.randomUUID();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "No autorizado"));
 
-    assertThatThrownBy(() -> controller.listCatalog(headers))
+    assertThatThrownBy(() -> controller.listCatalog())
         .isInstanceOf(ResponseStatusException.class)
         .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.FORBIDDEN);
 
-    assertThatThrownBy(() -> controller.listCourseSkills(courseId, headers))
+    assertThatThrownBy(() -> controller.listCourseSkills(courseId))
         .isInstanceOf(ResponseStatusException.class)
         .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.FORBIDDEN);
   }
@@ -140,12 +140,12 @@ class EvaluatorSkillsControllerTest {
   @Test
   void accessDenied_throwsForbiddenWhenNotTeacher() {
     UUID courseId = UUID.randomUUID();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "No es docente"))
         .when(courseAuthorization)
-        .requireTeacher(courseId, actor, headers);
+        .requireTeacher(courseId, actor);
 
-    assertThatThrownBy(() -> controller.listCourseSkills(courseId, headers))
+    assertThatThrownBy(() -> controller.listCourseSkills(courseId))
         .isInstanceOf(ResponseStatusException.class)
         .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.FORBIDDEN);
   }

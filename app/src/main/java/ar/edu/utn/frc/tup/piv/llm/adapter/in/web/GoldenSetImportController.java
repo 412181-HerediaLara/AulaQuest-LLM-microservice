@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -47,15 +46,13 @@ public class GoldenSetImportController {
    * @param courseId curso propietario del golden set.
    * @param r formato y filas a importar.
    * @param key clave de idempotencia para evitar lotes duplicados.
-   * @param h cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el lote creado. */
   @PostMapping
   public ResponseEntity<ImportBatch> create(
       @PathVariable UUID courseId,
       @RequestBody ImportRequest r,
-      @RequestHeader("Idempotency-Key") UUID key,
-      @RequestHeader MultiValueMap<String, String> h) {
-    var a = auth(courseId, h);
+      @RequestHeader("Idempotency-Key") UUID key) {
+    var a = auth(courseId);
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(
             service.create(
@@ -72,12 +69,11 @@ public class GoldenSetImportController {
    * datos.
    * @param courseId curso propietario del golden set.
    * @param batchId lote a validar.
-   * @param h cabeceras HTTP con la identidad del llamador.
    * @return el lote con su resultado de validación. */
   @PostMapping("/{batchId}/validate")
   public ImportBatch validate(
-      @PathVariable UUID courseId, @PathVariable UUID batchId, @RequestHeader MultiValueMap<String, String> h) {
-    auth(courseId, h);
+      @PathVariable UUID courseId, @PathVariable UUID batchId) {
+    auth(courseId);
     return service.validate(courseId, batchId);
   }
 
@@ -86,15 +82,14 @@ public class GoldenSetImportController {
    * @param batchId lote al que pertenece la fila.
    * @param rowNumber número de la fila a reemplazar.
    * @param p contenido corregido de la fila.
-   * @param h cabeceras HTTP con la identidad del llamador. */
+   */
   @PatchMapping("/{batchId}/rows/{rowNumber}")
   public void replace(
       @PathVariable UUID courseId,
       @PathVariable UUID batchId,
       @PathVariable int rowNumber,
-      @RequestBody JsonNode p,
-      @RequestHeader MultiValueMap<String, String> h) {
-    auth(courseId, h);
+      @RequestBody JsonNode p) {
+    auth(courseId);
     service.replaceRow(courseId, batchId, rowNumber, p);
   }
 
@@ -102,19 +97,18 @@ public class GoldenSetImportController {
    * set.
    * @param courseId curso propietario del golden set.
    * @param batchId lote a confirmar.
-   * @param h cabeceras HTTP con la identidad del llamador.
    * @return 201 Created. */
   @PostMapping("/{batchId}/commit")
   public ResponseEntity<Void> commit(
-      @PathVariable UUID courseId, @PathVariable UUID batchId, @RequestHeader MultiValueMap<String, String> h) {
-    auth(courseId, h);
+      @PathVariable UUID courseId, @PathVariable UUID batchId) {
+    auth(courseId);
     service.commit(courseId, batchId);
     return ResponseEntity.status(HttpStatus.CREATED).build();
   }
 
-  private CallerIdentity auth(UUID c, MultiValueMap<String, String> h) {
-    var a = identity.require(h);
-    courses.requireTeacher(c, a, h);
+  private CallerIdentity auth(UUID c) {
+    var a = identity.require();
+    courses.requireTeacher(c, a);
     return a;
   }
 

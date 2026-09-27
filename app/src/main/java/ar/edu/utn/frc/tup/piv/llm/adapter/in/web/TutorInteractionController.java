@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -38,16 +37,14 @@ public class TutorInteractionController {
 
   /** @param body datos de la interacción.
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la respuesta del tutor.
    * @throws IllegalArgumentException si faltan campos o {@code riskLevel}
    *     es inválido */
   @PostMapping("/interactions")
   public TutorInteractionService.Response create(
       @RequestBody Request body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorization.require();
     validate(body);
     var request =
         new TutorInteractionService.Request(

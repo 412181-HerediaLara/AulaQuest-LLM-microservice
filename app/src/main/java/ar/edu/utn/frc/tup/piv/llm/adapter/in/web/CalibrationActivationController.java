@@ -11,12 +11,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -67,12 +65,11 @@ public class CalibrationActivationController {
   /** Calcula qué desafíos son migrables a la calibración y emite un token.
    * @param courseId curso propietario de la calibración.
    * @param runId calibración a activar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return preview con el token y los desafíos migrables/bloqueados. */
   @PostMapping("/activate-preview")
   public ActivationPreview preview(
-      @PathVariable UUID courseId, @PathVariable UUID runId, @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @PathVariable UUID courseId, @PathVariable UUID runId) {
+    authorize(courseId);
     var preview = previews.preview(courseId, runId);
     String token = confirmations.issue(courseId, runId, Set.copyOf(preview.migrable()));
     return new ActivationPreview(token, preview.migrable(), preview.locked());
@@ -82,15 +79,13 @@ public class CalibrationActivationController {
    * @param courseId curso propietario de la calibración.
    * @param runId calibración a activar.
    * @param input token de confirmación y desafíos a migrar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la calibración activa resultante. */
   @PostMapping("/activate")
   public ResponseEntity<ActiveCalibration> activate(
       @PathVariable UUID courseId,
       @PathVariable UUID runId,
-      @RequestBody ActivationInput input,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorize(courseId, headers);
+      @RequestBody ActivationInput input) {
+    CallerIdentity actor = authorize(courseId);
     activation.activateAndMigrate(
         courseId, runId, actor, input.previewToken(), input.challengeIds());
     return status
@@ -100,9 +95,9 @@ public class CalibrationActivationController {
             () -> new IllegalStateException("No se pudo recuperar la calibración activada"));
   }
 
-  private CallerIdentity authorize(UUID courseId, MultiValueMap<String, String> headers) {
-    var actor = identity.require(headers);
-    courses.requireTeacher(courseId, actor, headers);
+  private CallerIdentity authorize(UUID courseId) {
+    var actor = identity.require();
+    courses.requireTeacher(courseId, actor);
     return actor;
   }
 

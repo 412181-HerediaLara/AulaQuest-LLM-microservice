@@ -6,10 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetUpdateProposalSer
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetUpdateProposal;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -42,13 +40,12 @@ public class GoldenSetUpdateProposalController {
   /** Lista las propuestas de actualización de golden set pendientes de revisión
    * del curso.
    * @param courseId curso a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return propuestas pendientes del curso. */
   @GetMapping
   public List<GoldenSetUpdateProposal> pending(
-      @PathVariable UUID courseId, @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @PathVariable UUID courseId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return service.pendingForCourse(courseId);
   }
 }

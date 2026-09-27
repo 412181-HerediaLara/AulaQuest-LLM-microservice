@@ -9,7 +9,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,12 +45,11 @@ public class InstitutionalCalibrationController {
 
   /** Obtiene el perfil de calibración institucional configurado (rúbrica y
    * golden set vigentes).
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el perfil configurado.
    * @throws IllegalStateException si no hay perfil institucional */
   @GetMapping("/profile")
-  public CalibrationRunRepository.Profile profile(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.requireInstitutionalManager(headers);
+  public CalibrationRunRepository.Profile profile() {
+    authorization.requireInstitutionalManager();
     return runs.profile()
         .orElseThrow(() -> new IllegalStateException("No hay perfil institucional configurado"));
   }
@@ -59,32 +57,30 @@ public class InstitutionalCalibrationController {
   /** Configura el perfil de calibración institucional (rúbrica y golden set a
    * usar).
    * @param request versión de rúbrica y de golden set a configurar.
-   * @param headers cabeceras HTTP con la identidad del llamador. */
+   */
   @PostMapping("/profile")
-  public void configure(@RequestBody ProfileRequest request, @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.requireInstitutionalManager(headers);
+  public void configure(@RequestBody ProfileRequest request) {
+    CallerIdentity actor = authorization.requireInstitutionalManager();
     runs.profile(request.goldenSetVersionId(), request.rubricVersionId(), actor.delegatedUserId());
   }
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con las corridas institucionales. */
   @GetMapping("/runs")
-  public Page list(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.requireInstitutionalManager(headers);
+  public Page list() {
+    authorization.requireInstitutionalManager();
     return new Page(runs.listPlatform());
   }
 
   /** Encola una nueva corrida de calibración institucional contra el perfil y
    * modelo candidato configurados.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @param key clave de idempotencia para evitar corridas duplicadas.
    * @return 202 Accepted con la corrida encolada.
    * @throws IllegalStateException si no hay perfil institucional */
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunRepository.Run> create(
-      @RequestHeader MultiValueMap<String, String> headers, @RequestHeader("Idempotency-Key") UUID key) {
-    CallerIdentity actor = authorization.requireInstitutionalManager(headers);
+      @RequestHeader("Idempotency-Key") UUID key) {
+    CallerIdentity actor = authorization.requireInstitutionalManager();
     var profile =
         runs.profile()
             .orElseThrow(
@@ -108,12 +104,11 @@ public class InstitutionalCalibrationController {
   /** Obtiene el detalle de una corrida de calibración institucional, con el
    * error por dimensión.
    * @param runId corrida institucional a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la corrida y sus errores por dimensión.
    * @throws IllegalStateException si no existe o no es institucional */
   @GetMapping("/runs/{runId}")
-  public RunDetail get(@PathVariable UUID runId, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.requireInstitutionalManager(headers);
+  public RunDetail get(@PathVariable UUID runId) {
+    authorization.requireInstitutionalManager();
     var run =
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))

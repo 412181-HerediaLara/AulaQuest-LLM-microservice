@@ -41,7 +41,7 @@ class ShadowRunControllerTest {
 
   @Test
   void createRequiresATeacherOfTheCourseAndAnswersAccepted() {
-    when(auth.require(headers)).thenReturn(actor);
+    when(auth.require()).thenReturn(actor);
     var candidate = UUID.randomUUID();
     var key = UUID.randomUUID();
     var queued = run(ShadowRun.State.QUEUED);
@@ -52,23 +52,22 @@ class ShadowRunControllerTest {
             course,
             new ShadowRunController.Request(
                 candidate, ShadowRun.Source.TUTOR_CONVERSATIONS, null, 10, null),
-            key,
-            headers);
+            key);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(response.getBody()).isEqualTo(queued);
-    verify(courses).requireTeacher(course, actor, headers);
+    verify(courses).requireTeacher(course, actor);
   }
 
   @Test
   void listAndGetAlsoRequireATeacherOfTheCourse() {
-    when(auth.require(headers)).thenReturn(actor);
+    when(auth.require()).thenReturn(actor);
     var r = run(ShadowRun.State.COMPLETED);
     when(service.list(course)).thenReturn(List.of(r));
     when(service.get(course, r.id())).thenReturn(r);
 
-    assertThat(controller.list(course, headers).items()).containsExactly(r);
-    assertThat(controller.get(course, r.id(), headers)).isEqualTo(r);
-    verify(courses, org.mockito.Mockito.times(2)).requireTeacher(course, actor, headers);
+    assertThat(controller.list(course).items()).containsExactly(r);
+    assertThat(controller.get(course, r.id())).isEqualTo(r);
+    verify(courses, org.mockito.Mockito.times(2)).requireTeacher(course, actor);
   }
 }

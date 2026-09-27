@@ -27,7 +27,7 @@ class ModelDeploymentControllerCoverageTest {
     var providers = mock(ProviderRegistry.class);
     var controller = new ModelDeploymentController(service, auth, courses, providers);
     HttpHeaders headers = new HttpHeaders();
-    when(auth.require(headers))
+    when(auth.require())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
 
     when(service.listEnabledDeployments())
@@ -43,7 +43,7 @@ class ModelDeploymentControllerCoverageTest {
                 new ProviderDescriptor("openai", "OpenAI", "1.0", List.of(), caps()),
                 new ProviderDescriptor("anthropic", "Anthropic", "1.0", List.of(), caps())));
 
-    var page = controller.listAdapters(headers);
+    var page = controller.listAdapters();
 
     assertThat(page.items()).hasSize(2);
     assertThat(page.items().get(0).deployments())

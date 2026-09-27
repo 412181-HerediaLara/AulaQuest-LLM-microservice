@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.shadow.application.ShadowRunService;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,11 +42,10 @@ public class ShadowRunController {
   /** Lista las corridas de shadow del curso. Requiere ser docente del curso. No
    * hay puntos de extensión pensados para subclases.
    * @param courseId curso cuyas corridas se listan
-   * @param headers headers de identidad inyectados por el Gateway
    * @return las corridas de shadow del curso */
   @GetMapping
-  public Page list(@PathVariable UUID courseId, @RequestHeader MultiValueMap<String, String> headers) {
-    auth(courseId, headers);
+  public Page list(@PathVariable UUID courseId) {
+    auth(courseId);
     return new Page(service.list(courseId));
   }
 
@@ -55,15 +53,13 @@ public class ShadowRunController {
    * @param courseId curso sobre el que se corre el shadow
    * @param request datos del pedido de corrida
    * @param key clave de idempotencia del pedido
-   * @param headers headers de identidad inyectados por el Gateway
    * @return 202 Accepted con la corrida encolada (o la existente */
   @PostMapping
   public ResponseEntity<ShadowRun> create(
       @PathVariable UUID courseId,
       @RequestBody Request request,
-      @RequestHeader("Idempotency-Key") UUID key,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = auth(courseId, headers);
+      @RequestHeader("Idempotency-Key") UUID key) {
+    var actor = auth(courseId);
     return ResponseEntity.accepted()
         .body(
             service.enqueue(
@@ -82,18 +78,17 @@ public class ShadowRunController {
    * No hay puntos de extensión pensados para subclases.
    * @param courseId curso al que debe pertenecer la corrida
    * @param runId identificador de la corrida
-   * @param headers headers de identidad inyectados por el Gateway
    * @return la corrida */
   @GetMapping("/{runId}")
   public ShadowRun get(
-      @PathVariable UUID courseId, @PathVariable UUID runId, @RequestHeader MultiValueMap<String, String> headers) {
-    auth(courseId, headers);
+      @PathVariable UUID courseId, @PathVariable UUID runId) {
+    auth(courseId);
     return service.get(courseId, runId);
   }
 
-  private CallerIdentity auth(UUID courseId, MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courses.requireTeacher(courseId, actor, headers);
+  private CallerIdentity auth(UUID courseId) {
+    var actor = authorization.require();
+    courses.requireTeacher(courseId, actor);
     return actor;
   }
 

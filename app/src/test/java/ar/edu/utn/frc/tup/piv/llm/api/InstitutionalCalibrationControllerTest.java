@@ -30,7 +30,7 @@ class InstitutionalCalibrationControllerTest {
   private final UUID actor = UUID.randomUUID();
 
   InstitutionalCalibrationControllerTest() {
-    when(auth.requireInstitutionalManager(any()))
+    when(auth.requireInstitutionalManager())
         .thenReturn(new CallerIdentity("svc", actor, "req", null));
   }
 
@@ -39,13 +39,13 @@ class InstitutionalCalibrationControllerTest {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
     when(runs.profile()).thenReturn(Optional.of(p));
-    assertThat(controller.profile(headers)).isSameAs(p);
+    assertThat(controller.profile()).isSameAs(p);
   }
 
   @Test
   void profileFailsWhenNotConfigured() {
     when(runs.profile()).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> controller.profile(headers))
+    assertThatThrownBy(() -> controller.profile())
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("perfil institucional");
   }
@@ -54,7 +54,7 @@ class InstitutionalCalibrationControllerTest {
   void configureSavesProfile() {
     var req =
         new InstitutionalCalibrationController.ProfileRequest(UUID.randomUUID(), UUID.randomUUID());
-    controller.configure(req, headers);
+    controller.configure(req);
     verify(runs).profile(req.goldenSetVersionId(), req.rubricVersionId(), actor);
   }
 
@@ -62,7 +62,7 @@ class InstitutionalCalibrationControllerTest {
   void listReturnsPlatformRuns() {
     var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 0);
     when(runs.listPlatform()).thenReturn(List.of(run));
-    assertThat(controller.list(headers).items()).containsExactly(run);
+    assertThat(controller.list().items()).containsExactly(run);
   }
 
   @Test
@@ -83,7 +83,7 @@ class InstitutionalCalibrationControllerTest {
             actor))
         .thenReturn(run);
 
-    var res = controller.create(headers, key);
+    var res = controller.create(key);
     assertThat(res.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(res.getBody()).isSameAs(run);
   }
@@ -91,7 +91,7 @@ class InstitutionalCalibrationControllerTest {
   @Test
   void createFailsWithoutProfile() {
     when(runs.profile()).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> controller.create(headers, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -101,7 +101,7 @@ class InstitutionalCalibrationControllerTest {
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
     when(runs.profile()).thenReturn(Optional.of(p));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> controller.create(headers, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -121,7 +121,7 @@ class InstitutionalCalibrationControllerTest {
             ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension.AUTONOMY,
             java.math.BigDecimal.TEN);
     when(runs.dimensionErrors(runId)).thenReturn(errors);
-    var detail = controller.get(runId, headers);
+    var detail = controller.get(runId);
     assertThat(detail.run()).isSameAs(run);
     assertThat(detail.dimensionErrors()).isEqualTo(errors);
   }

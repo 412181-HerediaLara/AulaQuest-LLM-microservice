@@ -26,7 +26,7 @@ class SyntheticGoldenSetControllerTest {
     UUID courseId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.require(headers)).thenReturn(actor);
+    when(auth.require()).thenReturn(actor);
 
     var mapper = new ObjectMapper();
     var proposal =
@@ -42,11 +42,11 @@ class SyntheticGoldenSetControllerTest {
     when(service.propose(courseId, 2)).thenReturn(jobResult);
 
     var response =
-        controller.propose(courseId, new SyntheticGoldenSetController.ProposeRequest(2), headers);
+        controller.propose(courseId, new SyntheticGoldenSetController.ProposeRequest(2));
 
     assertThat(response.getStatusCode().value()).isEqualTo(202);
     assertThat(response.getBody().items()).hasSize(1);
     assertThat(response.getBody().items().get(0).author()).isEqualTo("Generador Asistido / LLM");
-    verify(courses).requireTeacher(courseId, actor, headers);
+    verify(courses).requireTeacher(courseId, actor);
   }
 }

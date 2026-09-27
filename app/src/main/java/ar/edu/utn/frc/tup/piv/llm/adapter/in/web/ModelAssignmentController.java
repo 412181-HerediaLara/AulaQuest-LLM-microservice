@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Locale;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -34,13 +33,12 @@ public class ModelAssignmentController {
 
   /** Obtiene el modelo asignado a una función del gateway.
    * @param function nombre de la función (p. ej. "tutor", "evaluator").
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la asignación vigente para la función.
    * @throws IllegalStateException si la función no tiene modelo asignado.
    * @throws IllegalArgumentException si {@code function} no es una función */
   @GetMapping("/{function}")
-  public Assignment get(@PathVariable String function, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public Assignment get(@PathVariable String function) {
+    authorization.require();
     var config =
         configs
             .find(parse(function))
@@ -51,16 +49,14 @@ public class ModelAssignmentController {
   /** @param function nombre de la función a asignar.
    * @param body modelo a asignar.
    * @param idempotencyKey clave de idempotencia para evitar asignaciones
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la asignación aplicada.
    * @throws IllegalArgumentException si {@code function} no es una función */
   @PutMapping("/{function}")
   public Assignment put(
       @PathVariable String function,
       @RequestBody Assignment body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorization.require();
     if (body.modelDeploymentId() == null) {
       throw new IllegalArgumentException("modelDeploymentId es obligatorio");
     }

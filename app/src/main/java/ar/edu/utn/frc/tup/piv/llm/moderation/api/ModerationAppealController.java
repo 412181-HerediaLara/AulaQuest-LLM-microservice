@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.CreateModerationAppealRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationAppealResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper.ModerationAppealApiMapper;
@@ -13,12 +12,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -38,14 +35,12 @@ public class ModerationAppealController {
 
   /** Crea una apelación para el usuario autenticado. No pensado para extensión.
    * @param request payload con el incidente y motivo de la apelación
-   * @param headers headers HTTP de la solicitud, de donde se resuelve
    * @return 201 Created con la apelación creada */
   @PostMapping({"/moderation/v1/appeals", "${app.api.private-path:/api/llm}/moderation/v1/appeals"})
   public ResponseEntity<ModerationAppealResponse> createAppeal(
-      @Valid @RequestBody CreateModerationAppealRequest request,
-      @RequestHeader(required = false) MultiValueMap<String, String> headers) {
+      @Valid @RequestBody CreateModerationAppealRequest request) {
 
-    String userId = resolveUserId(headers);
+    String userId = resolveUserId();
     CreateModerationAppealCommand command = ModerationAppealApiMapper.toCommand(request, userId);
     ModerationAppeal created = useCase.createAppeal(command);
 
@@ -56,29 +51,20 @@ public class ModerationAppealController {
   /** Consulta una apelación validando que pertenezca al usuario autenticado. No
    * pensado para extensión.
    * @param appealId id de la apelación a consultar
-   * @param headers headers HTTP de la solicitud, de donde se resuelve
    * @return 200 OK con la apelación, si el usuario es su dueño */
   @GetMapping({
     "/moderation/v1/appeals/{appealId}",
     "${app.api.private-path:/api/llm}/moderation/v1/appeals/{appealId}"
   })
-  public ResponseEntity<ModerationAppealResponse> getAppeal(
-      @PathVariable UUID appealId, @RequestHeader(required = false) MultiValueMap<String, String> headers) {
+  public ResponseEntity<ModerationAppealResponse> getAppeal(@PathVariable UUID appealId) {
 
-    String userId = resolveUserId(headers);
+    String userId = resolveUserId();
     ModerationAppeal appeal = useCase.getAppeal(appealId, userId);
 
     return ResponseEntity.ok(ModerationAppealApiMapper.toResponse(appeal));
   }
 
-  private String resolveUserId(MultiValueMap<String, String> headers) {
-    if (headers != null) {
-      String headerUserId = headers.getFirst(IdentityHeaders.USER_ID);
-      if (headerUserId != null && !headerUserId.isBlank()) {
-        return headerUserId.trim();
-      }
-    }
-
+  private String resolveUserId() {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth != null
         && auth.isAuthenticated()

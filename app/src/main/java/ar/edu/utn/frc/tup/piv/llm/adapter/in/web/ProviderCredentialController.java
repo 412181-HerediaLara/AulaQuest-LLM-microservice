@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -28,7 +27,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -162,33 +160,30 @@ public class ProviderCredentialController {
   }
 
   /** Lista los adaptadores de proveedor instalados.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con los proveedores disponibles. */
   @GetMapping("/providers")
-  public ProviderPage providers(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public ProviderPage providers() {
+    authorization.require();
     return new ProviderPage(registry.descriptors());
   }
 
   /** Lista las credenciales de proveedor configuradas.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con las credenciales configuradas. */
   @GetMapping("/provider-credentials")
-  public CredentialPage credentials(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public CredentialPage credentials() {
+    authorization.require();
     return new CredentialPage(repository.list());
   }
 
   /** Crea una nueva credencial de proveedor, validándola contra el adaptador
    * correspondiente y cifrando sus secretos antes de persistirlos.
    * @param request proveedor, nombre visible, configuración y secretos
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la credencial creada (sin exponer los secretos).
    * @throws IllegalArgumentException si los secretos no se pueden */
   @PostMapping("/provider-credentials")
   public ProviderCredentialRepository.CredentialSummary create(
-      @Valid @RequestBody CreateCredential request, @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
+      @Valid @RequestBody CreateCredential request) {
+    var actor = authorization.require();
     var adapter = registry.required(request.providerKey());
     Map<String, String> configuration =
         request.configuration() == null ? Map.of() : Map.copyOf(request.configuration());
@@ -221,21 +216,20 @@ public class ProviderCredentialController {
 
   /** Deshabilita una credencial de proveedor.
    * @param id credencial a deshabilitar.
-   * @param headers cabeceras HTTP con la identidad del llamador. */
+   */
   @DeleteMapping("/provider-credentials/{id}")
-  public void disable(@PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public void disable(@PathVariable UUID id) {
+    authorization.require();
     repository.disable(id);
   }
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
    * @param id credencial activa a usar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return los modelos descubiertos.
    * @throws IllegalStateException si la credencial no está activa. */
   @PostMapping("/provider-credentials/{id}/discover-models")
-  public ModelPage discover(@PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public ModelPage discover(@PathVariable UUID id) {
+    authorization.require();
     var credential = credential(id);
     return new ModelPage(
         registry.required(credential.providerKey()).discoverModels(gateway.material(credential)));
@@ -244,15 +238,13 @@ public class ProviderCredentialController {
   /** Prueba la conexión con un modelo candidato enviándole un mensaje fijo.
    * @param id credencial activa a usar.
    * @param request modelo a probar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la respuesta del modelo a la prueba.
    * @throws IllegalStateException si la credencial no está activa */
   @PostMapping("/provider-credentials/{id}/test-model")
   public ChatResponse testModel(
       @PathVariable UUID id,
-      @Valid @RequestBody CreateDeployment request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @Valid @RequestBody CreateDeployment request) {
+    authorization.require();
     var credential = credential(id);
     String prueba = "Respondé únicamente: conexión operativa.";
     var reply =
@@ -274,15 +266,13 @@ public class ProviderCredentialController {
   /** Registra un modelo candidato (deployment) para la credencial, en el slot.
    * @param id credencial activa a usar.
    * @param request modelo y slot del candidato.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el candidato registrado.
    * @throws IllegalStateException si la credencial no está activa. */
   @PostMapping("/provider-credentials/{id}/deployments")
   public ProviderCredentialRepository.Deployment deployment(
       @PathVariable UUID id,
-      @Valid @RequestBody CreateDeployment request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @Valid @RequestBody CreateDeployment request) {
+    authorization.require();
     var credential = credential(id);
     var adapter = registry.required(credential.providerKey());
     var model =
@@ -296,56 +286,48 @@ public class ProviderCredentialController {
   }
 
   /** Lista todos los modelos candidatos (deployments) registrados.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con los modelos candidatos. */
   @GetMapping("/evaluator-models")
-  public DeploymentPage deployments(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public DeploymentPage deployments() {
+    authorization.require();
     return new DeploymentPage(repository.deployments());
   }
 
   /** Obtiene el modelo actualmente activo como evaluador.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/active")
-  public ResponseEntity<ProviderCredentialRepository.Deployment> active(
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public ResponseEntity<ProviderCredentialRepository.Deployment> active() {
+    authorization.require();
     return ResponseEntity.ok(repository.active().orElse(null));
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/calibration-target")
-  public ResponseEntity<ProviderCredentialRepository.Deployment> calibrationTarget(
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public ResponseEntity<ProviderCredentialRepository.Deployment> calibrationTarget() {
+    authorization.require();
     return ResponseEntity.ok(repository.calibrationTarget().orElse(null));
   }
 
   /** Se suscribe a los eventos de cambio de modelo activo, vía Server-Sent
    * Events.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el emitter suscrito. */
   @GetMapping(value = "/evaluator-models/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-  public SseEmitter subscribeToEvents(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public SseEmitter subscribeToEvents() {
+    authorization.require();
     return events.subscribe();
   }
 
   /** Envía un mensaje de prueba a un modelo candidato y registra el consumo.
    * @param id modelo candidato a usar.
    * @param request mensaje a enviar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la respuesta del modelo.
    * @throws ResourceNotFoundException si el modelo no existe. */
   @PostMapping("/evaluator-models/{id}/chat")
   public ChatResponse chat(
       @PathVariable UUID id,
-      @Valid @RequestBody ChatRequest request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @Valid @RequestBody ChatRequest request) {
+    authorization.require();
     var deployment =
         repository
             .deployment(id)
@@ -370,7 +352,6 @@ public class ProviderCredentialController {
   /** Envía un mensaje de prueba a un modelo candidato y transmite la respuesta.
    * @param id modelo candidato a usar.
    * @param request mensaje a enviar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el emitter con los eventos de la respuesta en streaming.
    * @throws ResourceNotFoundException si el modelo no existe. */
   @PostMapping(
@@ -378,9 +359,8 @@ public class ProviderCredentialController {
       produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter streamChat(
       @PathVariable UUID id,
-      @Valid @RequestBody ChatRequest request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @Valid @RequestBody ChatRequest request) {
+    authorization.require();
     var deployment =
         repository
             .deployment(id)
@@ -420,12 +400,11 @@ public class ProviderCredentialController {
   /** Activa un modelo candidato como el evaluador vigente y notifica el cambio
    * por SSE.
    * @param id modelo candidato a activar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el modelo activado. */
   @PostMapping("/evaluator-models/{id}/activate")
   public ProviderCredentialRepository.Deployment activate(
-      @PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @PathVariable UUID id) {
+    authorization.require();
     repository.activate(id);
     var active = repository.deployment(id).orElseThrow();
     events.activeModelChanged(active);
@@ -434,33 +413,31 @@ public class ProviderCredentialController {
 
   /** Archiva un modelo candidato, liberando su slot.
    * @param id modelo candidato a archivar.
-   * @param headers cabeceras HTTP con la identidad del llamador. */
+   */
   @DeleteMapping("/evaluator-models/{id}")
-  public void archiveCandidate(@PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public void archiveCandidate(@PathVariable UUID id) {
+    authorization.require();
     repository.archiveCandidate(id);
   }
 
   /** Selecciona un modelo candidato como objetivo de la próxima calibración.
    * @param id modelo candidato a seleccionar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el modelo seleccionado. */
   @PostMapping("/evaluator-models/{id}/select-for-calibration")
   public ProviderCredentialRepository.Deployment selectForCalibration(
-      @PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @PathVariable UUID id) {
+    authorization.require();
     repository.selectForCalibration(id);
     return repository.deployment(id).orElseThrow();
   }
 
   /** Consulta el consumo de tokens acumulado de un modelo candidato.
    * @param id modelo candidato a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el consumo acumulado del modelo. */
   @GetMapping("/evaluator-models/{id}/usage")
   public ProviderCredentialRepository.Usage usage(
-      @PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @PathVariable UUID id) {
+    authorization.require();
     return repository.usage(id);
   }
 

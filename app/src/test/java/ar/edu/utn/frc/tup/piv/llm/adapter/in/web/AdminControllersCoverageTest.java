@@ -88,7 +88,7 @@ class AdminControllersCoverageTest {
     when(service.copyFromPublishedBase(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(new CourseGoldenSetVersion(versionId, UUID.randomUUID(), 1, "DRAFT", null));
 
-    var response = controller.copyFromBase(course, UUID.randomUUID(), headers());
+    var response = controller.copyFromBase(course, UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().id()).isEqualTo(versionId);
@@ -106,7 +106,7 @@ class AdminControllersCoverageTest {
                 new CourseGoldenSetView(
                     UUID.randomUUID(), UUID.randomUUID(), "Golden", 1, "DRAFT", null, List.of())));
 
-    GoldenSetPage page = controller.list(UUID.randomUUID(), headers());
+    GoldenSetPage page = controller.list(UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
   }
@@ -120,7 +120,7 @@ class AdminControllersCoverageTest {
         .thenReturn(new CourseGoldenSetVersion(versionId, UUID.randomUUID(), 1, "DRAFT", null));
 
     var response =
-        controller.create(UUID.randomUUID(), new CreateGoldenSetDraft("Borrador"), headers());
+        controller.create(UUID.randomUUID(), new CreateGoldenSetDraft("Borrador"));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().id()).isEqualTo(versionId);
@@ -138,7 +138,7 @@ class AdminControllersCoverageTest {
             any(CallerIdentity.class)))
         .thenReturn(new GoldenSetCaseSummary(caseId, 3, "alumno", "DRAFT"));
 
-    var response = controller.addCase(UUID.randomUUID(), UUID.randomUUID(), caseInput(), headers());
+    var response = controller.addCase(UUID.randomUUID(), UUID.randomUUID(), caseInput());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().id()).isEqualTo(caseId);
@@ -153,7 +153,7 @@ class AdminControllersCoverageTest {
             new GoldenSetDetail(
                 UUID.randomUUID(), UUID.randomUUID(), "Golden", 1, "DRAFT", null, List.of()));
 
-    GoldenSetDetail detail = controller.get(UUID.randomUUID(), UUID.randomUUID(), headers());
+    GoldenSetDetail detail = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(detail.name()).isEqualTo("Golden");
   }
@@ -172,7 +172,7 @@ class AdminControllersCoverageTest {
         .thenReturn(new GoldenSetCaseSummary(caseId, 2, "alumno", "DRAFT"));
 
     var summary =
-        controller.updateCase(UUID.randomUUID(), UUID.randomUUID(), caseId, caseInput(), headers());
+        controller.updateCase(UUID.randomUUID(), UUID.randomUUID(), caseId, caseInput());
 
     assertThat(summary.id()).isEqualTo(caseId);
     assertThat(summary.order()).isEqualTo(2);
@@ -183,7 +183,7 @@ class AdminControllersCoverageTest {
     var service = mock(CourseGoldenSetService.class);
     var controller = new CourseGoldenSetController(service, auth(), courseAuth());
 
-    var response = controller.publish(UUID.randomUUID(), UUID.randomUUID(), headers());
+    var response = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
   }
@@ -196,7 +196,7 @@ class AdminControllersCoverageTest {
     when(service.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(new CourseGoldenSetVersion(versionId, UUID.randomUUID(), 2, "DRAFT", null));
 
-    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), headers());
+    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().version()).isEqualTo(2);
@@ -207,7 +207,7 @@ class AdminControllersCoverageTest {
     var service = mock(CourseGoldenSetService.class);
     var controller = new CourseGoldenSetController(service, auth(), courseAuth());
 
-    var response = controller.deleteUnusedDraft(UUID.randomUUID(), UUID.randomUUID(), headers());
+    var response = controller.deleteUnusedDraft(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
   }
@@ -225,7 +225,7 @@ class AdminControllersCoverageTest {
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
 
-    Profile profile = controller.profile(headers());
+    Profile profile = controller.profile();
 
     assertThat(profile.goldenSetVersionId()).isNotNull();
   }
@@ -238,7 +238,7 @@ class AdminControllersCoverageTest {
             runs, mock(ProviderCredentialRepository.class), auth());
     when(runs.profile()).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> controller.profile(headers()))
+    assertThatThrownBy(() -> controller.profile())
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No hay perfil institucional");
   }
@@ -252,7 +252,7 @@ class AdminControllersCoverageTest {
     UUID golden = UUID.randomUUID();
     UUID rubric = UUID.randomUUID();
 
-    controller.configure(new ProfileRequest(golden, rubric), headers());
+    controller.configure(new ProfileRequest(golden, rubric));
   }
 
   @Test
@@ -263,7 +263,7 @@ class AdminControllersCoverageTest {
             runs, mock(ProviderCredentialRepository.class), auth());
     when(runs.listPlatform()).thenReturn(List.of(run()));
 
-    var page = controller.list(headers());
+    var page = controller.list();
 
     assertThat(page.items()).hasSize(1);
   }
@@ -279,7 +279,7 @@ class AdminControllersCoverageTest {
     when(runs.createPlatform(any(CalibrationRunRepository.CalibrationTarget.class), any(UUID.class), any(UUID.class)))
         .thenReturn(run());
 
-    var response = controller.create(headers(), UUID.randomUUID());
+    var response = controller.create(UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
   }
@@ -292,7 +292,7 @@ class AdminControllersCoverageTest {
             runs, mock(ProviderCredentialRepository.class), auth());
     when(runs.profile()).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> controller.create(headers(), UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Configure el perfil institucional");
   }
@@ -306,7 +306,7 @@ class AdminControllersCoverageTest {
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> controller.create(headers(), UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("modelo candidato");
   }
@@ -330,7 +330,7 @@ class AdminControllersCoverageTest {
         new CalibrationRunRepository.RunAudit(theRun.reason(), theRun.createdAt(), theRun.finishedAt(), theRun.failureCode(), theRun.failureDetail(), theRun.expirationReason()))));
     when(runs.dimensionErrors(runId)).thenReturn(Map.of());
 
-    var detail = controller.get(runId, headers());
+    var detail = controller.get(runId);
 
     assertThat(detail.run().id()).isEqualTo(runId);
   }
@@ -346,8 +346,8 @@ class AdminControllersCoverageTest {
     when(templates.list()).thenReturn(List.of(version()));
     when(templates.get(any(UUID.class))).thenReturn(version());
 
-    TemplatePage page = controller.list(headers());
-    RubricVersion fetched = controller.get(UUID.randomUUID(), headers());
+    TemplatePage page = controller.list();
+    RubricVersion fetched = controller.get(UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
     assertThat(fetched).isNotNull();
@@ -359,7 +359,7 @@ class AdminControllersCoverageTest {
     var controller = new RubricTemplateController(templates, auth());
     when(templates.create(any(RubricInput.class), any(CallerIdentity.class))).thenReturn(version());
 
-    var response = controller.create(new RubricInput("Plantilla", List.of()), headers());
+    var response = controller.create(new RubricInput("Plantilla", List.of()));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
   }
@@ -373,8 +373,8 @@ class AdminControllersCoverageTest {
 
     RubricVersion updated =
         controller.update(
-            UUID.randomUUID(), 1L, new RubricInput("Plantilla", List.of()), headers());
-    controller.publish(UUID.randomUUID(), headers());
+            UUID.randomUUID(), 1L, new RubricInput("Plantilla", List.of()));
+    controller.publish(UUID.randomUUID());
 
     assertThat(updated).isNotNull();
   }
@@ -385,7 +385,7 @@ class AdminControllersCoverageTest {
     var controller = new RubricTemplateController(templates, auth());
     when(templates.next(any(UUID.class), any(CallerIdentity.class))).thenReturn(version());
 
-    var response = controller.next(UUID.randomUUID(), headers());
+    var response = controller.next(UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
   }
@@ -402,8 +402,8 @@ class AdminControllersCoverageTest {
     when(drafts.list(any(UUID.class))).thenReturn(List.of(version()));
     when(drafts.get(any(UUID.class), any(UUID.class))).thenReturn(version());
 
-    RubricPage page = controller.list(UUID.randomUUID(), headers());
-    RubricVersion fetched = controller.get(UUID.randomUUID(), UUID.randomUUID(), headers());
+    RubricPage page = controller.list(UUID.randomUUID());
+    RubricVersion fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
     assertThat(fetched).isNotNull();
@@ -421,8 +421,7 @@ class AdminControllersCoverageTest {
     var response =
         controller.create(
             UUID.randomUUID(),
-            new CreateFromTemplateRequest(UUID.randomUUID(), "Rúbrica"),
-            headers());
+            new CreateFromTemplateRequest(UUID.randomUUID(), "Rúbrica"));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
   }
@@ -445,8 +444,7 @@ class AdminControllersCoverageTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             2L,
-            new RubricInput("Rúbrica", List.of()),
-            headers());
+            new RubricInput("Rúbrica", List.of()));
 
     assertThat(saved).isNotNull();
   }
@@ -459,8 +457,8 @@ class AdminControllersCoverageTest {
     when(drafts.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(version());
 
-    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), headers());
-    var published = controller.publish(UUID.randomUUID(), UUID.randomUUID(), headers());
+    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID());
+    var published = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(published.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
@@ -489,7 +487,7 @@ class AdminControllersCoverageTest {
     when(confirmations.issue(any(UUID.class), any(UUID.class), any(Set.class)))
         .thenReturn("tok-abc");
 
-    var preview = controller.preview(UUID.randomUUID(), UUID.randomUUID(), headers());
+    var preview = controller.preview(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(preview.previewToken()).isEqualTo("tok-abc");
     assertThat(preview.migrableChallengeIds()).containsExactly(migrable);
@@ -515,7 +513,7 @@ class AdminControllersCoverageTest {
 
     var response =
         controller.activate(
-            course, runId, new ActivationInput("tok-abc", Set.of(UUID.randomUUID())), headers());
+            course, runId, new ActivationInput("tok-abc", Set.of(UUID.randomUUID())));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().calibrationRunId()).isEqualTo(runId);
@@ -539,8 +537,7 @@ class AdminControllersCoverageTest {
                 controller.activate(
                     UUID.randomUUID(),
                     UUID.randomUUID(),
-                    new ActivationInput("tok-abc", Set.of()),
-                    headers()))
+                    new ActivationInput("tok-abc", Set.of())))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No se pudo recuperar la calibración activada");
   }
@@ -575,7 +572,7 @@ class AdminControllersCoverageTest {
                     null,
                     List.of())));
 
-    var page = controller.list(headers());
+    var page = controller.list();
 
     assertThat(page.items()).hasSize(1);
     assertThat(page.items().get(0).name()).isEqualTo("Plantilla A");
@@ -604,9 +601,9 @@ class AdminControllersCoverageTest {
                     List.of(run()))));
     when(service.get(any(UUID.class), any(UUID.class))).thenReturn(run());
 
-    var page = controller.list(UUID.randomUUID(), headers());
-    var groups = controller.groups(UUID.randomUUID(), headers());
-    Run fetched = controller.get(UUID.randomUUID(), UUID.randomUUID(), headers());
+    var page = controller.list(UUID.randomUUID());
+    var groups = controller.groups(UUID.randomUUID());
+    Run fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
     assertThat(groups.items()).hasSize(1);
@@ -626,8 +623,7 @@ class AdminControllersCoverageTest {
         controller.create(
             UUID.randomUUID(),
             new Request(UUID.randomUUID(), UUID.randomUUID()),
-            UUID.randomUUID(),
-            headers());
+            UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
   }
@@ -645,8 +641,7 @@ class AdminControllersCoverageTest {
                 controller.create(
                     UUID.randomUUID(),
                     new Request(UUID.randomUUID(), UUID.randomUUID()),
-                    UUID.randomUUID(),
-                    headers()))
+                    UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("El administrador debe seleccionar un modelo candidato");
   }
@@ -657,9 +652,9 @@ class AdminControllersCoverageTest {
 
   private static GoldenSetAuthorization auth() {
     var auth = mock(GoldenSetAuthorization.class);
-    when(auth.require(any(HttpHeaders.class))).thenReturn(actor());
-    when(auth.requireInstitutionalManager(any(HttpHeaders.class))).thenReturn(actor());
-    when(auth.requireTemplateManager(any(HttpHeaders.class))).thenReturn(actor());
+    when(auth.require()).thenReturn(actor());
+    when(auth.requireInstitutionalManager()).thenReturn(actor());
+    when(auth.requireTemplateManager()).thenReturn(actor());
     return auth;
   }
 

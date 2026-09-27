@@ -6,9 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Arrays;
 import java.util.List;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,11 +41,10 @@ public class GatewayUsageController {
 
   /** Reporta el consumo del gateway agrupado por función, junto al estado de
    * presupuesto de cada una.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return resumen de uso y presupuesto por función. */
   @GetMapping("/usage")
-  public UsageReport usage(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public UsageReport usage() {
+    authorization.require();
     return new UsageReport(
         usageLog.summary(), Arrays.stream(ModelFunction.values()).map(budget::snapshot).toList());
   }
@@ -55,12 +52,11 @@ public class GatewayUsageController {
   /** Lista las últimas llamadas registradas al gateway.
    * @param limit cantidad de llamadas a devolver (se acota entre 1 y
    *     {@value #MAX_CALLS_LIMIT})
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return las últimas llamadas registradas, más recientes primero. */
   @GetMapping("/calls")
   public List<GatewayUsageLog.CallRecord> calls(
-      @RequestParam(defaultValue = "50") int limit, @RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+      @RequestParam(defaultValue = "50") int limit) {
+    authorization.require();
     return usageLog.recent(Math.min(Math.max(limit, 1), MAX_CALLS_LIMIT));
   }
 

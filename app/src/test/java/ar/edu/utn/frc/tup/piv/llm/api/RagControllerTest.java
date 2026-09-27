@@ -42,19 +42,19 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     List<RagDocument> expected = List.of(sampleDocument());
     when(ingestion.list(courseCohortId)).thenReturn(expected);
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
-    List<RagDocument> result = controller.listDocuments(courseCohortId, headers);
+    List<RagDocument> result = controller.listDocuments(courseCohortId);
 
     assertThat(result).isEqualTo(expected);
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
-    order.verify(authorization).require(headers);
-    order.verify(courses).requireTeacher(courseCohortId, actor, headers);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(courseCohortId, actor);
     order.verify(ingestion).list(courseCohortId);
   }
 
@@ -64,7 +64,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "docker.pdf", "application/pdf", "contenido".getBytes());
@@ -80,13 +80,13 @@ class RagControllerTest {
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
     ResponseEntity<RagDocument> response =
-        controller.uploadDocument(courseCohortId, file, UUID.randomUUID(), headers);
+        controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(expected);
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
-    order.verify(authorization).require(headers);
-    order.verify(courses).requireTeacher(courseCohortId, actor, headers);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(courseCohortId, actor);
     order
         .verify(ingestion)
         .upload(
@@ -103,7 +103,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     UUID idempotencyKey = UUID.randomUUID();
     RagDocument expected = sampleDocument();
@@ -112,12 +112,12 @@ class RagControllerTest {
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
     ResponseEntity<RagDocument> response =
-        controller.uploadSample(courseCohortId, idempotencyKey, headers);
+        controller.uploadSample(courseCohortId, idempotencyKey);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(expected);
-    verify(authorization).require(headers);
-    verify(courses).requireTeacher(courseCohortId, actor, headers);
+    verify(authorization).require();
+    verify(courses).requireTeacher(courseCohortId, actor);
     verify(ingestion).uploadSample(courseCohortId, idempotencyKey, actor);
   }
 
@@ -127,7 +127,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "docker.pdf", "application/pdf", "contenido".getBytes());
@@ -147,7 +147,7 @@ class RagControllerTest {
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
     ResponseEntity<RagDocument> response =
-        controller.uploadDocument(courseCohortId, file, UUID.randomUUID(), headers);
+        controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     RagDocument body = response.getBody();
@@ -157,7 +157,7 @@ class RagControllerTest {
     assertThat(body.pageCount()).isEqualTo(5);
     assertThat(body.chunkCount()).isEqualTo(3);
     assertThat(body.previewText()).isEqualTo("preview");
-    verify(courses).requireTeacher(courseCohortId, actor, headers);
+    verify(courses).requireTeacher(courseCohortId, actor);
   }
 
   @Test
@@ -166,18 +166,18 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     RagDocument document = sampleDocument();
     when(ingestion.get(document.id())).thenReturn(Optional.of(document));
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
-    var response = controller.deleteDocument(document.id(), headers);
+    var response = controller.deleteDocument(document.id());
 
     assertThat(response.getStatusCode().value()).isEqualTo(204);
     var order = Mockito.inOrder(authorization, courses, ingestion);
-    order.verify(authorization).require(headers);
-    order.verify(courses).requireTeacher(document.courseCohortId(), actor, headers);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(document.courseCohortId(), actor);
     order.verify(ingestion).retire(document.id(), document.courseCohortId());
   }
 
@@ -187,7 +187,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     RagDocument document = sampleDocument();
     when(ingestion.get(document.id())).thenReturn(Optional.of(document));
     Mockito.doThrow(
@@ -195,12 +195,12 @@ class RagControllerTest {
                 org.springframework.http.HttpStatus.FORBIDDEN,
                 "El actor no puede administrar este curso"))
         .when(courses)
-        .requireTeacher(document.courseCohortId(), actor, headers);
+        .requireTeacher(document.courseCohortId(), actor);
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
     // 404 y no 403: no se filtra la existencia de material de otra cohorte.
-    assertThatThrownBy(() -> controller.deleteDocument(document.id(), headers))
+    assertThatThrownBy(() -> controller.deleteDocument(document.id()))
         .isInstanceOf(RagDocumentNotFoundException.class);
     verify(ingestion, never()).retire(any(), any());
   }
@@ -211,17 +211,17 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.empty());
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
-    assertThatThrownBy(() -> controller.deleteDocument(id, headers))
+    assertThatThrownBy(() -> controller.deleteDocument(id))
         .isInstanceOf(RagDocumentNotFoundException.class)
         .hasMessageContaining(id.toString());
     verify(courses, never())
-        .requireTeacher(any(UUID.class), any(CallerIdentity.class), any(HttpHeaders.class));
+        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
     verify(ingestion, never()).retire(any(), any());
   }
 
@@ -231,19 +231,19 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     org.mockito.Mockito.doThrow(
             new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
         .when(courses)
-        .requireTeacher(any(UUID.class), any(CallerIdentity.class), any(HttpHeaders.class));
+        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
     // Tras #672 el 403 de requireTeacher se traduce a 404 para no filtrar existencia, y el retiro
     // pasa por retire(id, cohorte) en vez de deactivate(id).
-    assertThatThrownBy(() -> controller.deleteDocument(id, headers))
+    assertThatThrownBy(() -> controller.deleteDocument(id))
         .isInstanceOf(RagDocumentNotFoundException.class);
     verify(ingestion, never()).retire(any(), any());
   }
@@ -253,20 +253,20 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.empty());
     RagController controller =
         new RagController(
             ingestion, mock(RagChatService.class), authorization, mock(CourseAuthorization.class));
 
-    assertThatThrownBy(() -> controller.chunks(id, headers))
+    assertThatThrownBy(() -> controller.chunks(id))
         .isInstanceOf(ResponseStatusException.class);
-    assertThatThrownBy(() -> controller.images(id, headers))
+    assertThatThrownBy(() -> controller.images(id))
         .isInstanceOf(ResponseStatusException.class);
-    assertThatThrownBy(() -> controller.decodeImage(id, 0, headers))
+    assertThatThrownBy(() -> controller.decodeImage(id, 0))
         .isInstanceOf(ResponseStatusException.class);
-    assertThatThrownBy(() -> controller.indexDiagram(id, DiagramDecodeResult.vacio(0), headers))
+    assertThatThrownBy(() -> controller.indexDiagram(id, DiagramDecodeResult.vacio(0)))
         .isInstanceOf(ResponseStatusException.class);
   }
 
@@ -275,7 +275,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     var expected =
@@ -289,7 +289,7 @@ class RagControllerTest {
         new RagController(
             ingestion, mock(RagChatService.class), authorization, mock(CourseAuthorization.class));
 
-    assertThat(controller.chunks(id, headers)).isEqualTo(expected);
+    assertThat(controller.chunks(id)).isEqualTo(expected);
   }
 
   @Test
@@ -297,7 +297,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     byte[] bytes = "pdf".getBytes();
@@ -308,7 +308,7 @@ class RagControllerTest {
         new RagController(
             ingestion, mock(RagChatService.class), authorization, mock(CourseAuthorization.class));
 
-    assertThat(controller.images(id, headers)).isEqualTo(expected);
+    assertThat(controller.images(id)).isEqualTo(expected);
   }
 
   @Test
@@ -316,7 +316,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     when(ingestion.getPdfBytes(id)).thenReturn(Optional.empty());
@@ -324,7 +324,7 @@ class RagControllerTest {
         new RagController(
             ingestion, mock(RagChatService.class), authorization, mock(CourseAuthorization.class));
 
-    assertThatThrownBy(() -> controller.images(id, headers))
+    assertThatThrownBy(() -> controller.images(id))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("404");
     verify(ingestion, never()).detectImages(any());
@@ -335,7 +335,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     byte[] bytes = "pdf".getBytes();
@@ -346,7 +346,7 @@ class RagControllerTest {
         new RagController(
             ingestion, mock(RagChatService.class), authorization, mock(CourseAuthorization.class));
 
-    assertThat(controller.decodeImage(id, 0, headers)).isEqualTo(expected);
+    assertThat(controller.decodeImage(id, 0)).isEqualTo(expected);
   }
 
   @Test
@@ -354,7 +354,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     var result = DiagramDecodeResult.vacio(0);
@@ -362,7 +362,7 @@ class RagControllerTest {
         new RagController(
             ingestion, mock(RagChatService.class), authorization, mock(CourseAuthorization.class));
 
-    var response = controller.indexDiagram(id, result, headers);
+    var response = controller.indexDiagram(id, result);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     verify(ingestion).indexDiagram(id, result);
@@ -374,7 +374,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     var idempotencyKey = UUID.randomUUID();
     var body =
         new RagController.ChatRequest(
@@ -396,12 +396,12 @@ class RagControllerTest {
     RagController controller =
         new RagController(mock(RagIngestionService.class), chat, authorization, courses);
 
-    var response = controller.chat(body, idempotencyKey, headers);
+    var response = controller.chat(body, idempotencyKey);
 
     assertThat(response).isEqualTo(expected);
     var order = Mockito.inOrder(authorization, courses, chat);
-    order.verify(authorization).require(headers);
-    order.verify(courses).requireTeacher(body.courseCohortId(), actor, headers);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(body.courseCohortId(), actor);
     order
         .verify(chat)
         .responder(

@@ -29,12 +29,12 @@ class CourseEvaluationStatusControllerCoverageTest {
     var courses = mock(CourseAuthorization.class);
     var controller = new CourseEvaluationStatusController(status, identity, courses);
     UUID courseId = UUID.randomUUID();
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     var assignment =
         new ChallengeAssignment(UUID.randomUUID(), UUID.randomUUID(), OffsetDateTime.now());
     when(status.assignments(courseId)).thenReturn(List.of(assignment));
 
-    var page = controller.assignments(courseId, headers);
+    var page = controller.assignments(courseId);
 
     assertThat(page.items()).containsExactly(assignment);
   }
@@ -46,7 +46,7 @@ class CourseEvaluationStatusControllerCoverageTest {
     var courses = mock(CourseAuthorization.class);
     var controller = new CourseEvaluationStatusController(status, identity, courses);
     UUID courseId = UUID.randomUUID();
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     var pending =
         new PendingEvaluation(
             UUID.randomUUID(),
@@ -58,7 +58,7 @@ class CourseEvaluationStatusControllerCoverageTest {
             OffsetDateTime.now());
     when(status.pendingEvaluations(courseId)).thenReturn(List.of(pending));
 
-    var page = controller.pendingEvaluations(courseId, headers);
+    var page = controller.pendingEvaluations(courseId);
 
     assertThat(page.items()).containsExactly(pending);
   }
@@ -70,9 +70,9 @@ class CourseEvaluationStatusControllerCoverageTest {
     var courses = mock(CourseAuthorization.class);
     var controller = new CourseEvaluationStatusController(status, identity, courses);
     UUID courseId = UUID.randomUUID();
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     when(status.activeCalibration(courseId)).thenReturn(Optional.empty());
 
-    assertThat(controller.activeCalibration(courseId, headers).getBody()).isNull();
+    assertThat(controller.activeCalibration(courseId).getBody()).isNull();
   }
 }

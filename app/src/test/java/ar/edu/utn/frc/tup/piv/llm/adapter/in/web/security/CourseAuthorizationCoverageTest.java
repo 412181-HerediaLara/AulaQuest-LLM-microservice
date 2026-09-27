@@ -12,7 +12,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,7 +26,7 @@ class CourseAuthorizationCoverageTest {
     assertForbidden(
         () ->
             authorization.requireTeacher(
-                null, new CallerIdentity("x", UUID.randomUUID(), null, null), new HttpHeaders()));
+                null, new CallerIdentity("x", UUID.randomUUID(), null, null)));
     verify(memberships, never()).membership(any(), any(), any());
   }
 
@@ -35,7 +34,7 @@ class CourseAuthorizationCoverageTest {
   void rejectsANullActor() {
     var authorization = new CourseAuthorization(memberships);
 
-    assertForbidden(() -> authorization.requireTeacher(UUID.randomUUID(), null, new HttpHeaders()));
+    assertForbidden(() -> authorization.requireTeacher(UUID.randomUUID(), null));
     verify(memberships, never()).membership(any(), any(), any());
   }
 
@@ -46,7 +45,7 @@ class CourseAuthorizationCoverageTest {
     assertForbidden(
         () ->
             authorization.requireTeacher(
-                UUID.randomUUID(), new CallerIdentity("x", null, null, null), new HttpHeaders()));
+                UUID.randomUUID(), new CallerIdentity("x", null, null, null)));
     verify(memberships, never()).membership(any(), any(), any());
   }
 
@@ -60,8 +59,7 @@ class CourseAuthorizationCoverageTest {
         () ->
             authorization.requireTeacher(
                 UUID.randomUUID(),
-                new CallerIdentity("x", UUID.randomUUID(), null, null),
-                new HttpHeaders()));
+                new CallerIdentity("x", UUID.randomUUID(), null, null)));
   }
 
   private static void assertForbidden(

@@ -28,13 +28,13 @@ class EligibleInteractionsControllerCoverageTest {
     var courses = mock(CourseAuthorization.class);
     var controller = new EligibleInteractionsController(service, auth, courses);
     UUID courseId = UUID.randomUUID();
-    when(auth.require(headers)).thenReturn(actor);
+    when(auth.require()).thenReturn(actor);
     var summary =
         new EligibleInteractionsService.EligibleInteractionSummary(
             UUID.randomUUID(), "preview", "ch-x", "Tema");
     when(service.listEligible(courseId)).thenReturn(List.of(summary));
 
-    var page = controller.list(courseId, headers);
+    var page = controller.list(courseId);
 
     assertThat(page.items()).containsExactly(summary);
   }
@@ -47,10 +47,10 @@ class EligibleInteractionsControllerCoverageTest {
     var controller = new EligibleInteractionsController(service, auth, courses);
     UUID courseId = UUID.randomUUID();
     UUID interactionId = UUID.randomUUID();
-    when(auth.require(headers)).thenReturn(actor);
+    when(auth.require()).thenReturn(actor);
     when(service.anonymizePreview(courseId, interactionId)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> controller.preview(courseId, interactionId, headers))
+    assertThatThrownBy(() -> controller.preview(courseId, interactionId))
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             exception -> assertThat(exception.getStatusCode().value()).isEqualTo(404));

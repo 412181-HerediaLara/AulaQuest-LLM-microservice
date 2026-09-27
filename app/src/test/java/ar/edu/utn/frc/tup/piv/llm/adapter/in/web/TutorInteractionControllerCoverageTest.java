@@ -28,7 +28,7 @@ class TutorInteractionControllerCoverageTest {
         new TutorInteractionController.Request(
             null, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "hola", "low", null);
 
-    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), headers))
+    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID()))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -45,7 +45,7 @@ class TutorInteractionControllerCoverageTest {
             "extremo",
             null);
 
-    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), headers))
+    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID()))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -53,7 +53,7 @@ class TutorInteractionControllerCoverageTest {
   void mapsTheRequestBodyIntoTheServiceRequestAndDelegates() {
     var service = mock(TutorInteractionService.class);
     var authorization = mock(TutorGatewayAuthorization.class);
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     var controller = new TutorInteractionController(service, authorization);
     UUID attemptId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
@@ -66,7 +66,7 @@ class TutorInteractionControllerCoverageTest {
             new TutorInteractionController.Request.Content("¿cómo ordeno?", null),
             new TutorInteractionController.Request.Safety("medium", "return x;"));
 
-    controller.create(body, UUID.randomUUID(), headers);
+    controller.create(body, UUID.randomUUID());
 
     var captor = ArgumentCaptor.forClass(TutorInteractionService.Request.class);
     verify(service).respond(captor.capture(), any(), eq(actor));
@@ -81,7 +81,7 @@ class TutorInteractionControllerCoverageTest {
 
   private TutorInteractionController controllerWithValidIdentity() {
     var authorization = mock(TutorGatewayAuthorization.class);
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     return new TutorInteractionController(mock(TutorInteractionService.class), authorization);
   }
 }

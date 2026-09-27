@@ -4,9 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricTemplateService;
 import java.util.List;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,11 +28,10 @@ public class RubricTemplateCatalogController {
 
   /** Lista las plantillas de rúbrica publicadas, disponibles para iniciar una
    * rúbrica de curso.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con las plantillas publicadas. */
   @GetMapping
-  public TemplatePage list(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public TemplatePage list() {
+    authorization.require();
     return new TemplatePage(
         templates.list().stream().filter(item -> "PUBLISHED".equals(item.state())).toList());
   }

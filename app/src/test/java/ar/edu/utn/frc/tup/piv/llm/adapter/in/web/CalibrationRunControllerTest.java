@@ -30,18 +30,18 @@ class CalibrationRunControllerTest {
     UUID courseId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.require(headers)).thenReturn(actor);
+    when(auth.require()).thenReturn(actor);
 
     UUID runId = UUID.randomUUID();
     when(service.list(courseId))
         .thenReturn(List.of(new CalibrationRunRepository.Run(runId, "PASSED", 100)));
 
-    var result = controller.list(courseId, headers);
+    var result = controller.list(courseId);
 
     assertThat(result.items()).hasSize(1);
     assertThat(result.items().get(0).id()).isEqualTo(runId);
     assertThat(result.items().get(0).state()).isEqualTo("PASSED");
-    verify(courses).requireTeacher(courseId, actor, headers);
+    verify(courses).requireTeacher(courseId, actor);
   }
 
   @Test
@@ -59,7 +59,7 @@ class CalibrationRunControllerTest {
     UUID key = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.require(headers)).thenReturn(actor);
+    when(auth.require()).thenReturn(actor);
     when(deployments.calibrationTarget())
         .thenReturn(
             java.util.Optional.of(
@@ -73,10 +73,10 @@ class CalibrationRunControllerTest {
 
     var response =
         controller.create(
-            courseId, new CalibrationRunController.Request(rubricId, goldenId), key, headers);
+            courseId, new CalibrationRunController.Request(rubricId, goldenId), key);
 
     assertThat(response.getStatusCode().value()).isEqualTo(202);
     assertThat(response.getBody().id()).isEqualTo(runId);
-    verify(courses).requireTeacher(courseId, actor, headers);
+    verify(courses).requireTeacher(courseId, actor);
   }
 }

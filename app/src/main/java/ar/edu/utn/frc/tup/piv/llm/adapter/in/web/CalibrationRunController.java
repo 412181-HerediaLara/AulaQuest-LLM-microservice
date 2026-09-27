@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,37 +50,33 @@ public class CalibrationRunController {
 
   /** Lista las corridas de calibración del curso.
    * @param courseId curso a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con las corridas del curso. */
   @GetMapping
-  public CalibrationPage list(@PathVariable UUID courseId, @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+  public CalibrationPage list(@PathVariable UUID courseId) {
+    authorize(courseId);
     return new CalibrationPage(service.list(courseId));
   }
 
   /** Lista los grupos de estabilidad de las corridas del curso.
    * @param courseId curso a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con los grupos de estabilidad. */
   @GetMapping("/stability-groups")
-  public StabilityPage groups(@PathVariable UUID courseId, @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+  public StabilityPage groups(@PathVariable UUID courseId) {
+    authorize(courseId);
     return new StabilityPage(service.stabilityGroups(courseId));
   }
 
   /** @param courseId curso propietario de la corrida.
    * @param request rúbrica y golden set a calibrar.
    * @param idempotencyKey clave de idempotencia para evitar corridas
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 202 Accepted con la corrida encolada.
    * @throws IllegalStateException si el curso no tiene modelo candidato */
   @PostMapping
   public ResponseEntity<Run> create(
       @PathVariable UUID courseId,
       @RequestBody Request request,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorize(courseId, headers);
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorize(courseId);
     UUID target =
         deployments
             .calibrationTarget()
@@ -105,18 +100,17 @@ public class CalibrationRunController {
   /** Obtiene una corrida de calibración puntual.
    * @param courseId curso propietario de la corrida.
    * @param runId corrida a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la corrida solicitada. */
   @GetMapping("/{runId}")
   public Run get(
-      @PathVariable UUID courseId, @PathVariable UUID runId, @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @PathVariable UUID courseId, @PathVariable UUID runId) {
+    authorize(courseId);
     return service.get(courseId, runId);
   }
 
-  private CallerIdentity authorize(UUID courseId, MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+  private CallerIdentity authorize(UUID courseId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return actor;
   }
 

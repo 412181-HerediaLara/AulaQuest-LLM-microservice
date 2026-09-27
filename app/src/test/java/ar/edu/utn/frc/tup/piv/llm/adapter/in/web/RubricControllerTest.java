@@ -26,14 +26,14 @@ class RubricControllerTest {
     UUID versionId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("admin-service", UUID.randomUUID(), "request", null);
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
 
-    controller.publish(courseId, versionId, headers);
+    controller.publish(courseId, versionId);
 
     var order =
         org.mockito.Mockito.inOrder(identityAuthorization, courseAuthorization, publication);
-    order.verify(identityAuthorization).require(headers);
-    order.verify(courseAuthorization).requireTeacher(courseId, actor, headers);
+    order.verify(identityAuthorization).require();
+    order.verify(courseAuthorization).requireTeacher(courseId, actor);
     order.verify(publication).publish(courseId, versionId, actor);
   }
 }

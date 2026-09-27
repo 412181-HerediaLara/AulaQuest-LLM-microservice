@@ -4,12 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -37,20 +35,12 @@ class ModerationGatewayAuthorizationTest {
             UsernamePasswordAuthenticationToken.authenticated(
                 "chat-service", null, List.of(new SimpleGrantedAuthority("moderation:decide"))));
 
-    assertThatCode(() -> authorization.requireScope(new HttpHeaders())).doesNotThrowAnyException();
+    assertThatCode(authorization::requireScope).doesNotThrowAnyException();
   }
 
   @Test
-  void allowsWhenGatewayHeadersContainRequiredScope() {
-    HttpHeaders headers = new HttpHeaders();
-    headers.add(IdentityHeaders.SERVICE_SCOPES, "some.scope,moderation:decide");
-
-    assertThatCode(() -> authorization.requireScope(headers)).doesNotThrowAnyException();
-  }
-
-  @Test
-  void throws401WhenNoAuthenticationAndNoHeaders() {
-    assertThatThrownBy(() -> authorization.requireScope(new HttpHeaders()))
+  void throws401WhenNoAuthentication() {
+    assertThatThrownBy(authorization::requireScope)
         .isInstanceOf(ResponseStatusException.class)
         .satisfies(
             ex -> {
@@ -61,16 +51,13 @@ class ModerationGatewayAuthorizationTest {
   }
 
   @Test
-  void throws401WhenScopeIsMissingInContextAndHeaders() {
+  void throws401WhenScopeIsMissingInContext() {
     SecurityContextHolder.getContext()
         .setAuthentication(
             UsernamePasswordAuthenticationToken.authenticated(
                 "chat-service", null, List.of(new SimpleGrantedAuthority("other:scope"))));
 
-    HttpHeaders headers = new HttpHeaders();
-    headers.add(IdentityHeaders.SERVICE_SCOPES, "other:scope");
-
-    assertThatThrownBy(() -> authorization.requireScope(headers))
+    assertThatThrownBy(authorization::requireScope)
         .isInstanceOf(ResponseStatusException.class)
         .satisfies(
             ex -> {
@@ -83,6 +70,6 @@ class ModerationGatewayAuthorizationTest {
   void allowsInWorkbenchMode() {
     ModerationGatewayAuthorization workbenchAuth =
         new ModerationGatewayAuthorization("chat-service", "moderation:decide", true);
-    assertThatCode(() -> workbenchAuth.requireScope(new HttpHeaders())).doesNotThrowAnyException();
+    assertThatCode(workbenchAuth::requireScope).doesNotThrowAnyException();
   }
 }

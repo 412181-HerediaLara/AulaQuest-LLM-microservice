@@ -21,6 +21,13 @@ public final class IdentityHeaders {
   public static final String SERVICE_SCOPES = "X-Service-Scopes";
   /** Identificador de correlación de la request, propagado en trazas y logs. */
   public static final String REQUEST_ID = "X-Request-Id";
+  /** Usuario delegado en llamadas M2M (docente/alumno en cuyo nombre actúa el
+   * servicio confiable). */
+  public static final String DELEGATED_USER = "X-Delegated-User";
+  /** Cabecera W3C Trace Context, propagada en trazas y logs. */
+  public static final String TRACEPARENT = "traceparent";
+  /** Cursos asignados al docente autenticado, separados por coma/espacio. */
+  public static final String TEACHER_COURSE_IDS = "X-Teacher-Course-Ids";
 
   private IdentityHeaders() { }
 }

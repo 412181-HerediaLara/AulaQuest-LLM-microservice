@@ -33,20 +33,20 @@ class ChallengeRubricOverlayControllerTest {
   void listAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
     when(overlay.listByChallenge(course, challenge)).thenReturn(List.of());
 
-    var page = controller.list(course, challenge, headers);
+    var page = controller.list(course, challenge);
 
     assertThat(page.items()).isEmpty();
-    verify(courseAuthorization).requireTeacher(course, actor, headers);
+    verify(courseAuthorization).requireTeacher(course, actor);
   }
 
   @Test
   void getAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
     var ov =
         new ChallengeOverlayVersion(
             version,
@@ -61,7 +61,7 @@ class ChallengeRubricOverlayControllerTest {
             UUID.randomUUID());
     when(overlay.get(course, challenge, version)).thenReturn(ov);
 
-    var result = controller.get(course, challenge, version, headers);
+    var result = controller.get(course, challenge, version);
 
     assertThat(result.id()).isEqualTo(version);
   }
@@ -70,7 +70,7 @@ class ChallengeRubricOverlayControllerTest {
   void createAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), baseline = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
     var created =
         new ChallengeOverlayVersion(
             UUID.randomUUID(),
@@ -90,18 +90,17 @@ class ChallengeRubricOverlayControllerTest {
         controller.create(
             course,
             challenge,
-            new ChallengeRubricOverlayController.CreateOverlayRequest("Overlay", baseline),
-            headers);
+            new ChallengeRubricOverlayController.CreateOverlayRequest("Overlay", baseline));
 
     assertThat(response.getBody().name()).isEqualTo("Overlay");
-    verify(courseAuthorization).requireTeacher(course, actor, headers);
+    verify(courseAuthorization).requireTeacher(course, actor);
   }
 
   @Test
   void autosaveAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
     var input = new OverlayInput("Overlay", "Guía", List.of());
     var saved =
         new ChallengeOverlayVersion(
@@ -118,7 +117,7 @@ class ChallengeRubricOverlayControllerTest {
     when(overlay.autosave(any(ChallengeRubricOverlayService.AutosaveRequest.class)))
         .thenReturn(saved);
 
-    var result = controller.autosave(course, challenge, version, 5, input, headers);
+    var result = controller.autosave(course, challenge, version, 5, input);
 
     assertThat(result.revision()).isEqualTo(2);
   }
@@ -127,9 +126,9 @@ class ChallengeRubricOverlayControllerTest {
   void publishAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
 
-    var response = controller.publish(course, challenge, version, headers);
+    var response = controller.publish(course, challenge, version);
 
     assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
     verify(overlay).publish(course, challenge, version, actor);
@@ -139,7 +138,7 @@ class ChallengeRubricOverlayControllerTest {
   void createNextVersionAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
     var next =
         new ChallengeOverlayVersion(
             UUID.randomUUID(),
@@ -154,7 +153,7 @@ class ChallengeRubricOverlayControllerTest {
             UUID.randomUUID());
     when(overlay.createNextVersion(course, challenge, version, actor)).thenReturn(next);
 
-    var response = controller.createNextVersion(course, challenge, version, headers);
+    var response = controller.createNextVersion(course, challenge, version);
 
     assertThat(response.getBody().version()).isEqualTo(2);
   }
@@ -163,13 +162,13 @@ class ChallengeRubricOverlayControllerTest {
   void effectiveAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require(headers)).thenReturn(actor);
+    when(identityAuthorization.require()).thenReturn(actor);
     var dim =
         new EffectiveDimension(
             "a", "A", "c", null, BigDecimal.valueOf(100), EffectiveDimension.Origin.OVERLAY);
     when(overlay.getEffectiveProfile(course, challenge, version)).thenReturn(List.of(dim));
 
-    var profile = controller.effective(course, challenge, version, headers);
+    var profile = controller.effective(course, challenge, version);
 
     assertThat(profile.dimensions()).hasSize(1);
   }

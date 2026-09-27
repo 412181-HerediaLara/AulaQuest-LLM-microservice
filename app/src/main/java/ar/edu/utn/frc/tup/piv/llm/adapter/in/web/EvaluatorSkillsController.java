@@ -6,12 +6,10 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillReposito
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -42,11 +40,10 @@ public class EvaluatorSkillsController {
   }
 
   /** Lista el catálogo completo de skills disponibles para el evaluador.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el catálogo de skills, con si están habilitadas por defecto. */
   @GetMapping("/evaluator-skills")
-  public List<EvaluatorSkillResponse> listCatalog(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public List<EvaluatorSkillResponse> listCatalog() {
+    authorization.require();
     return repository.listCatalog().stream()
         .map(
             s ->
@@ -57,12 +54,11 @@ public class EvaluatorSkillsController {
 
   /** Lista las skills del evaluador con su estado de activación en el curso.
    * @param courseId curso a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return skills del curso, con si están activas. */
   @GetMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> listCourseSkills(
-      @PathVariable UUID courseId, @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @PathVariable UUID courseId) {
+    authorize(courseId);
     return repository.findCourseSkills(courseId).stream()
         .map(
             s ->
@@ -74,15 +70,13 @@ public class EvaluatorSkillsController {
   /** Reemplaza el conjunto de skills activas del evaluador para el curso.
    * @param courseId curso a actualizar.
    * @param request claves de las skills que deben quedar activas.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el estado actualizado de las skills del curso.
    * @throws UnknownSkillKeyException si alguna clave de skill no existe */
   @PutMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> updateCourseSkills(
       @PathVariable UUID courseId,
-      @RequestBody UpdateCourseSkillsRequest request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @RequestBody UpdateCourseSkillsRequest request) {
+    authorize(courseId);
     List<String> activeKeys =
         request != null && request.activeSkillKeys() != null
             ? request.activeSkillKeys()
@@ -103,9 +97,9 @@ public class EvaluatorSkillsController {
         .toList();
   }
 
-  private CallerIdentity authorize(UUID courseId, MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+  private CallerIdentity authorize(UUID courseId) {
+    CallerIdentity actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return actor;
   }
 

@@ -3,14 +3,19 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,6 +31,16 @@ class ModerationAuthorizationTest {
   @AfterEach
   void tearDown() {
     SecurityContextHolder.clearContext();
+  }
+
+  /** Simula lo que {@code GatewayIdentityFilter} deja en el SecurityContext
+   * para un request real con {@code X-Principal-Type: user}. */
+  private static void authenticateAsUser(String userId, String role, String... teacherCourseIds) {
+    List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role));
+    var token = UsernamePasswordAuthenticationToken.authenticated(userId, null, authorities);
+    token.setDetails(
+        new GatewayCallerDetails(null, null, null, Set.of(teacherCourseIds), Set.of(role)));
+    SecurityContextHolder.getContext().setAuthentication(token);
   }
 
   private String createTeacherJwt(String sub, String courseId) {
@@ -45,14 +60,11 @@ class ModerationAuthorizationTest {
   }
 
   @Test
-  void allowsTeacherWithAssignedCourseViaHeaders() {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set(IdentityHeaders.USER_ID, "prof-10");
-    headers.set(IdentityHeaders.USER_ROLES, "TEACHER");
-    headers.set("X-Teacher-Course-Ids", "curso-42,curso-100");
+  void allowsTeacherWithAssignedCourseViaSecurityContext() {
+    authenticateAsUser("prof-10", "TEACHER", "curso-42", "curso-100");
 
-    authorization.requireTeacherCourse("curso-42", headers);
-    assertThat(authorization.resolveUserId(headers)).isEqualTo("prof-10");
+    authorization.requireTeacherCourse("curso-42", new HttpHeaders());
+    assertThat(authorization.resolveUserId(new HttpHeaders())).isEqualTo("prof-10");
   }
 
   @Test
@@ -83,12 +95,9 @@ class ModerationAuthorizationTest {
 
   @Test
   void rejectsWith403WhenTeacherDoesNotBelongToCourse() {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set(IdentityHeaders.USER_ID, "prof-20");
-    headers.set(IdentityHeaders.USER_ROLES, "TEACHER");
-    headers.set("X-Teacher-Course-Ids", "curso-99");
+    authenticateAsUser("prof-20", "TEACHER", "curso-99");
 
-    assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", headers))
+    assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", new HttpHeaders()))
         .isInstanceOf(ResponseStatusException.class)
         .satisfies(
             ex -> {
@@ -100,12 +109,9 @@ class ModerationAuthorizationTest {
 
   @Test
   void rejectsWith403WhenUserIsNotTeacher() {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set(IdentityHeaders.USER_ID, "student-01");
-    headers.set(IdentityHeaders.USER_ROLES, "STUDENT");
-    headers.set("X-Teacher-Course-Ids", "curso-42");
+    authenticateAsUser("student-01", "STUDENT", "curso-42");
 
-    assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", headers))
+    assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", new HttpHeaders()))
         .isInstanceOf(ResponseStatusException.class)
         .satisfies(
             ex -> {

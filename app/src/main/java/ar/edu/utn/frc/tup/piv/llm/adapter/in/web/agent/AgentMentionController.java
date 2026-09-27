@@ -182,8 +182,9 @@ public class AgentMentionController {
     return handleMention(request, null);
   }
 
-  /** Arma la identidad del llamador a partir de las cabeceras de trazabilidad,
-   * con {@code studentId} como respaldo cuando no viene el header de usuario.
+  /** Arma la identidad del llamador, con {@code studentId} como respaldo.
+   * Se invoca en tests sin pasar por {@code GatewayIdentityFilter}, por eso
+   * envuelve {@code headers} case-insensitive en vez de leer SecurityContext.
    * @param headers cabeceras HTTP, o {@code null} si no se propagaron
    * @param studentId id del estudiante remitente, usado como fallback
    * @return identidad resuelta del llamador. */
@@ -191,16 +192,18 @@ public class AgentMentionController {
     if (headers == null) {
       return new CallerIdentity("chat-service", safeUuid(studentId), null, null);
     }
-    String serviceId = headers.getFirst("X-Caller-Service-Id");
+    MultiValueMap<String, String> caseInsensitive = new org.springframework.http.HttpHeaders();
+    caseInsensitive.addAll(headers);
+    String serviceId = caseInsensitive.getFirst("X-Caller-Service-Id");
     if (serviceId == null || serviceId.isBlank()) {
       serviceId = "chat-service";
     }
-    String userId = headers.getFirst(IdentityHeaders.USER_ID);
+    String userId = caseInsensitive.getFirst(IdentityHeaders.USER_ID);
     if (userId == null || userId.isBlank()) {
       userId = studentId;
     }
-    String requestId = headers.getFirst(IdentityHeaders.REQUEST_ID);
-    String traceparent = headers.getFirst("traceparent");
+    String requestId = caseInsensitive.getFirst(IdentityHeaders.REQUEST_ID);
+    String traceparent = caseInsensitive.getFirst(IdentityHeaders.TRACEPARENT);
     return new CallerIdentity(serviceId, safeUuid(userId), requestId, traceparent);
   }
 

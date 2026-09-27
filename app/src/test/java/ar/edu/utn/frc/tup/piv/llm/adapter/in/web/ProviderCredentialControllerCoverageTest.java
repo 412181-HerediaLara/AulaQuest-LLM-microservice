@@ -48,7 +48,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 class ProviderCredentialControllerCoverageTest {
@@ -61,8 +60,7 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway,
       GoldenSetAuthorization auth,
       EvaluatorModelEvents events,
-      ObjectMapper json,
-      HttpHeaders headers) {
+      ObjectMapper json) {
     static Harness build() {
       return build(new ObjectMapper());
     }
@@ -74,8 +72,7 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
       GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
       EvaluatorModelEvents events = mock(EvaluatorModelEvents.class);
-      HttpHeaders headers = new HttpHeaders();
-      when(auth.require(headers))
+      when(auth.require())
           .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
       var controller =
           new ProviderCredentialController(
@@ -84,7 +81,7 @@ class ProviderCredentialControllerCoverageTest {
               events,
               json);
       return new Harness(
-          controller, repository, crypto, registry, gateway, auth, events, json, headers);
+          controller, repository, crypto, registry, gateway, auth, events, json);
     }
   }
 
@@ -119,7 +116,7 @@ class ProviderCredentialControllerCoverageTest {
         .thenReturn(
             List.of(new ProviderDescriptor("openai", "OpenAI", "1.0", List.of(), capabilities())));
 
-    var page = h.controller().providers(h.headers());
+    var page = h.controller().providers();
 
     assertThat(page.items()).hasSize(1);
     assertThat(page.items().get(0).key()).isEqualTo("openai");
@@ -135,7 +132,7 @@ class ProviderCredentialControllerCoverageTest {
                 Map.of("baseUrl", "x"), "•••• total", "ACTIVE", Instant.now()));
     when(h.repository().list()).thenReturn(List.of(summary));
 
-    var page = h.controller().credentials(h.headers());
+    var page = h.controller().credentials();
 
     assertThat(page.items()).containsExactly(summary);
   }
@@ -155,8 +152,7 @@ class ProviderCredentialControllerCoverageTest {
         h.controller()
             .create(
                 new CreateCredential(
-                    "openai", "API OpenAI", Map.of("baseUrl", "x"), Map.of("apiKey", "k")),
-                h.headers());
+                    "openai", "API OpenAI", Map.of("baseUrl", "x"), Map.of("apiKey", "k")));
 
     assertThat(result.providerKey()).isEqualTo("openai");
     assertThat(result.state()).isEqualTo("ACTIVE");
@@ -187,7 +183,7 @@ class ProviderCredentialControllerCoverageTest {
             });
 
     var result =
-        h.controller().create(new CreateCredential("openai", "solo key ", null, null), h.headers());
+        h.controller().create(new CreateCredential("openai", "solo key ", null, null));
 
     assertThat(result.displayName()).isEqualTo("solo key");
   }
@@ -204,8 +200,7 @@ class ProviderCredentialControllerCoverageTest {
             () ->
                 h.controller()
                     .create(
-                        new CreateCredential("openai", "API", Map.of(), Map.of("k", "v")),
-                        h.headers()))
+                        new CreateCredential("openai", "API", Map.of(), Map.of("k", "v"))))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("secrets inválidos");
   }
@@ -215,7 +210,7 @@ class ProviderCredentialControllerCoverageTest {
     var h = Harness.build();
     UUID id = UUID.randomUUID();
 
-    h.controller().disable(id, h.headers());
+    h.controller().disable(id);
 
     verify(h.repository()).disable(id);
   }
@@ -233,7 +228,7 @@ class ProviderCredentialControllerCoverageTest {
     when(provider.discoverModels(any()))
         .thenReturn(List.of(new ModelDescriptor("m1", "M1", "r1", capabilities(), Map.of())));
 
-    var page = h.controller().discover(id, h.headers());
+    var page = h.controller().discover(id);
 
     assertThat(page.items()).extracting(ModelDescriptor::modelId).containsExactly("m1");
   }
@@ -244,7 +239,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     when(h.repository().get(id)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> h.controller().discover(id, h.headers()))
+    assertThatThrownBy(() -> h.controller().discover(id))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("no está activa");
 
@@ -256,7 +251,7 @@ class ProviderCredentialControllerCoverageTest {
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
         new CredentialStatus(Map.of(), "DISABLED", Instant.now()))));
 
-    assertThatThrownBy(() -> h.controller().discover(id, h.headers()))
+    assertThatThrownBy(() -> h.controller().discover(id))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("no está activa");
   }
@@ -270,7 +265,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.gateway().invoke(any(), any(), any(), any(), any()))
         .thenReturn(new ProviderReply("resp", 7, 3, "fp"));
 
-    var response = h.controller().testModel(id, new CreateDeployment("model-1", 1), h.headers());
+    var response = h.controller().testModel(id, new CreateDeployment("model-1", 1));
 
     assertThat(response.text()).isEqualTo("resp");
     assertThat(response.inputTokens()).isEqualTo(7);
@@ -288,7 +283,7 @@ class ProviderCredentialControllerCoverageTest {
     Deployment created = activeDeployment(credential.id());
     when(h.repository().createCandidate(any(), any(), eq(2))).thenReturn(created);
 
-    var result = h.controller().deployment(id, new CreateDeployment("model-1", 2), h.headers());
+    var result = h.controller().deployment(id, new CreateDeployment("model-1", 2));
 
     assertThat(result.modelId()).isEqualTo("gpt-4o-mini");
     verify(h.repository()).createCandidate(eq(id), any(ModelDescriptor.class), eq(2));
@@ -300,7 +295,7 @@ class ProviderCredentialControllerCoverageTest {
     Deployment deployment = activeDeployment(UUID.randomUUID());
     when(h.repository().deployments()).thenReturn(List.of(deployment));
 
-    var page = h.controller().deployments(h.headers());
+    var page = h.controller().deployments();
 
     assertThat(page.items()).containsExactly(deployment);
   }
@@ -311,15 +306,15 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().active()).thenReturn(Optional.empty());
     when(h.repository().calibrationTarget()).thenReturn(Optional.empty());
 
-    assertThat(h.controller().active(h.headers()).getBody()).isNull();
-    assertThat(h.controller().calibrationTarget(h.headers()).getBody()).isNull();
+    assertThat(h.controller().active().getBody()).isNull();
+    assertThat(h.controller().calibrationTarget().getBody()).isNull();
 
     Deployment deployment = activeDeployment(UUID.randomUUID());
     when(h.repository().active()).thenReturn(Optional.of(deployment));
     when(h.repository().calibrationTarget()).thenReturn(Optional.of(deployment));
 
-    assertThat(h.controller().active(h.headers()).getBody()).isEqualTo(deployment);
-    assertThat(h.controller().calibrationTarget(h.headers()).getBody()).isEqualTo(deployment);
+    assertThat(h.controller().active().getBody()).isEqualTo(deployment);
+    assertThat(h.controller().calibrationTarget().getBody()).isEqualTo(deployment);
   }
 
   @Test
@@ -328,7 +323,7 @@ class ProviderCredentialControllerCoverageTest {
     SseEmitter emitter = new SseEmitter(0L);
     when(h.events().subscribe()).thenReturn(emitter);
 
-    assertThat(h.controller().subscribeToEvents(h.headers())).isSameAs(emitter);
+    assertThat(h.controller().subscribeToEvents()).isSameAs(emitter);
   }
 
   @Test
@@ -342,7 +337,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.gateway().invoke(any(), eq("gpt-4o-mini"), any(), any(), any()))
         .thenReturn(new ProviderReply("resp", 10, 20, "fp"));
 
-    var response = h.controller().chat(id, new ChatRequest("hola"), h.headers());
+    var response = h.controller().chat(id, new ChatRequest("hola"));
 
     assertThat(response.text()).isEqualTo("resp");
     verify(h.repository()).recordUsage(id, "ADMIN_TEST", 10, 20);
@@ -354,7 +349,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     when(h.repository().deployment(id)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> h.controller().chat(id, new ChatRequest("hola"), h.headers()))
+    assertThatThrownBy(() -> h.controller().chat(id, new ChatRequest("hola")))
         .isInstanceOf(ResourceNotFoundException.class)
         .hasMessage("El modelo no existe");
   }
@@ -376,7 +371,7 @@ class ProviderCredentialControllerCoverageTest {
         .when(h.gateway())
         .stream(any(), any(), any());
 
-    SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"), h.headers());
+    SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"));
 
     assertThat(emitter).isNotNull();
     verify(h.gateway(), timeout(2000)).stream(any(), any(), any());
@@ -394,7 +389,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
     doThrow(new RuntimeException("boom")).when(h.gateway()).stream(any(), any(), any());
 
-    SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"), h.headers());
+    SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"));
 
     assertThat(emitter).isNotNull();
     verify(h.gateway(), timeout(2000)).stream(any(), any(), any());
@@ -409,7 +404,7 @@ class ProviderCredentialControllerCoverageTest {
     Deployment deployment = activeDeployment(UUID.randomUUID());
     when(h.repository().deployment(id)).thenReturn(Optional.of(deployment));
 
-    var result = h.controller().activate(id, h.headers());
+    var result = h.controller().activate(id);
 
     assertThat(result).isEqualTo(deployment);
     verify(h.repository()).activate(id);
@@ -422,7 +417,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     when(h.repository().deployment(id)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> h.controller().activate(id, h.headers()))
+    assertThatThrownBy(() -> h.controller().activate(id))
         .isInstanceOf(NoSuchElementException.class);
   }
 
@@ -431,7 +426,7 @@ class ProviderCredentialControllerCoverageTest {
     var h = Harness.build();
     UUID id = UUID.randomUUID();
 
-    h.controller().archiveCandidate(id, h.headers());
+    h.controller().archiveCandidate(id);
 
     verify(h.repository()).archiveCandidate(id);
   }
@@ -443,7 +438,7 @@ class ProviderCredentialControllerCoverageTest {
     Deployment deployment = activeDeployment(UUID.randomUUID());
     when(h.repository().deployment(id)).thenReturn(Optional.of(deployment));
 
-    var result = h.controller().selectForCalibration(id, h.headers());
+    var result = h.controller().selectForCalibration(id);
 
     assertThat(result).isEqualTo(deployment);
     verify(h.repository()).selectForCalibration(id);
@@ -455,7 +450,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     when(h.repository().deployment(id)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> h.controller().selectForCalibration(id, h.headers()))
+    assertThatThrownBy(() -> h.controller().selectForCalibration(id))
         .isInstanceOf(NoSuchElementException.class);
   }
 
@@ -465,7 +460,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     when(h.repository().usage(id)).thenReturn(new Usage(11, 22, 33, 44));
 
-    var result = h.controller().usage(id, h.headers());
+    var result = h.controller().usage(id);
 
     assertThat(result.inputTokens()).isEqualTo(11);
     assertThat(result.evaluations()).isEqualTo(44);

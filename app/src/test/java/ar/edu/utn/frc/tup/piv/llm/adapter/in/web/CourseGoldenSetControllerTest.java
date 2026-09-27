@@ -26,15 +26,15 @@ class CourseGoldenSetControllerTest {
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
     CourseGoldenSetVersion copy =
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 1, "DRAFT", base);
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     when(service.copyFromPublishedBase(course, base, actor)).thenReturn(copy);
 
-    var response = controller.copyFromBase(course, base, headers);
+    var response = controller.copyFromBase(course, base);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     var order = org.mockito.Mockito.inOrder(identity, courses, service);
-    order.verify(identity).require(headers);
-    order.verify(courses).requireTeacher(course, actor, headers);
+    order.verify(identity).require();
+    order.verify(courses).requireTeacher(course, actor);
     order.verify(service).copyFromPublishedBase(course, base, actor);
   }
 
@@ -47,10 +47,10 @@ class CourseGoldenSetControllerTest {
     UUID course = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     when(service.list(course)).thenReturn(java.util.List.of());
-    assertThat(controller.list(course, headers).items()).isEmpty();
-    verify(courses).requireTeacher(course, actor, headers);
+    assertThat(controller.list(course).items()).isEmpty();
+    verify(courses).requireTeacher(course, actor);
   }
 
   @Test
@@ -62,12 +62,12 @@ class CourseGoldenSetControllerTest {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
 
-    var response = controller.publish(course, version, headers);
+    var response = controller.publish(course, version);
 
     assertThat(response.getStatusCode().value()).isEqualTo(200);
-    verify(courses).requireTeacher(course, actor, headers);
+    verify(courses).requireTeacher(course, actor);
     verify(service).publish(course, version, actor);
   }
 
@@ -80,16 +80,16 @@ class CourseGoldenSetControllerTest {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     CourseGoldenSetVersion next =
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version);
     when(service.createNextVersion(course, version, actor)).thenReturn(next);
 
-    var response = controller.createNextVersion(course, version, headers);
+    var response = controller.createNextVersion(course, version);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(next);
-    verify(courses).requireTeacher(course, actor, headers);
+    verify(courses).requireTeacher(course, actor);
     verify(service).createNextVersion(course, version, actor);
   }
 }

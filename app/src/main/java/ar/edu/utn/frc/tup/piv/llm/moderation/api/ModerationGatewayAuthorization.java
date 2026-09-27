@@ -1,14 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
-import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Validador de identidad y alcance M2M para endpoints de moderación (POST
@@ -39,35 +36,21 @@ public class ModerationGatewayAuthorization {
 
   /** Valida que la petición cuente con la autenticación requerida y el scope
    * 'moderation:decide'. Si no cumple los requisitos, lanza
-   * ResponseStatusException con 401 UNAUTHORIZED según CA5.
-   * @param headers headers HTTP, de donde se extraen los scopes del Gateway */
-  public void requireScope(MultiValueMap<String, String> headers) {
+   * ResponseStatusException con 401 UNAUTHORIZED según CA5. */
+  public void requireScope() {
     if (workbench) {
       return;
     }
 
-    // 1. Verificar Authentication en el contexto de Spring Security
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (auth != null && auth.isAuthenticated()) {
-      boolean hasAuthority =
-          auth.getAuthorities().stream()
-              .map(GrantedAuthority::getAuthority)
-              .anyMatch(a -> requiredScope.equals(a) || ("ROLE_" + requiredScope).equals(a));
-      if (hasAuthority) {
-        return;
-      }
+    boolean hasAuthority =
+        auth != null
+            && auth.isAuthenticated()
+            && auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(a -> requiredScope.equals(a) || ("ROLE_" + requiredScope).equals(a));
+    if (!hasAuthority) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing scope: " + requiredScope);
     }
-
-    // 2. Verificar cabeceras directas de Gateway si están presentes
-    if (headers != null) {
-      String serviceScopes = headers.getFirst(IdentityHeaders.SERVICE_SCOPES);
-      if (serviceScopes != null
-          && Arrays.stream(serviceScopes.split("[,\\s]+")).anyMatch(requiredScope::equals)) {
-        return;
-      }
-    }
-
-    // 3. Si no cuenta con el scope requerido ni token válido
-    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing scope: " + requiredScope);
   }
 }

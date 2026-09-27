@@ -7,10 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelDeploymentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Consulta de despliegues de modelo habilitados por curso y de adapters admin. */
@@ -45,23 +43,21 @@ public class ModelDeploymentController {
 
   /** Lista los modelos habilitados disponibles para el curso.
    * @param courseId curso a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con los modelos habilitados. */
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-deployments")
   public ModelDeploymentPage listForCourse(
-      @PathVariable UUID courseId, @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @PathVariable UUID courseId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return new ModelDeploymentPage(service.listEnabledDeployments());
   }
 
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
    * de cada uno.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con los adaptadores y sus modelos. */
   @GetMapping("${app.api.private-path}/admin/model-adapters")
-  public ModelAdapterPage listAdapters(@RequestHeader MultiValueMap<String, String> headers) {
-    authorization.require(headers);
+  public ModelAdapterPage listAdapters() {
+    authorization.require();
     var deployments = service.listEnabledDeployments();
     return new ModelAdapterPage(
         providers.descriptors().stream()

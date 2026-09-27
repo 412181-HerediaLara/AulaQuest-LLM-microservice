@@ -11,7 +11,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -54,14 +53,12 @@ public class ChallengeRubricOverlayController {
   /** Lista las versiones de overlay de rúbrica de un desafío.
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con las versiones del overlay. */
   @GetMapping
   public ChallengeOverlayPage list(
       @PathVariable UUID courseId,
-      @PathVariable UUID challengeId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @PathVariable UUID challengeId) {
+    authorize(courseId);
     return new ChallengeOverlayPage(overlayService.listByChallenge(courseId, challengeId));
   }
 
@@ -69,15 +66,13 @@ public class ChallengeRubricOverlayController {
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la versión solicitada. */
   @GetMapping("/{versionId}")
   public ChallengeRubricOverlayService.ChallengeOverlayVersion get(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @PathVariable UUID versionId) {
+    authorize(courseId);
     return overlayService.get(courseId, challengeId, versionId);
   }
 
@@ -85,15 +80,13 @@ public class ChallengeRubricOverlayController {
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío al que se asocia el overlay.
    * @param input nombre y versión base del overlay.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con la versión de overlay creada. */
   @PostMapping
   public ResponseEntity<ChallengeRubricOverlayService.ChallengeOverlayVersion> create(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
-      @Valid @RequestBody CreateOverlayRequest input,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorize(courseId, headers);
+      @Valid @RequestBody CreateOverlayRequest input) {
+    var actor = authorize(courseId);
     var created =
         overlayService.createDraft(
             new ChallengeRubricOverlayService.CreateDraftRequest(
@@ -120,9 +113,8 @@ public class ChallengeRubricOverlayController {
       @PathVariable UUID challengeId,
       @PathVariable UUID versionId,
       @RequestHeader("If-Match") long revision,
-      @Valid @RequestBody ChallengeRubricOverlayService.OverlayInput input,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @Valid @RequestBody ChallengeRubricOverlayService.OverlayInput input) {
+    authorize(courseId);
     return overlayService.autosave(
         new ChallengeRubricOverlayService.AutosaveRequest(
             courseId, challengeId, versionId, revision, input));
@@ -132,15 +124,13 @@ public class ChallengeRubricOverlayController {
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a publicar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 204 No Content. */
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorize(courseId, headers);
+      @PathVariable UUID versionId) {
+    var actor = authorize(courseId);
     overlayService.publish(courseId, challengeId, versionId, actor);
     return ResponseEntity.noContent().build();
   }
@@ -149,15 +139,13 @@ public class ChallengeRubricOverlayController {
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión publicada de la que se parte.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el nuevo borrador. */
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<ChallengeRubricOverlayService.ChallengeOverlayVersion> createNextVersion(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorize(courseId, headers);
+      @PathVariable UUID versionId) {
+    var actor = authorize(courseId);
     var created = overlayService.createNextVersion(courseId, challengeId, versionId, actor);
     return ResponseEntity.created(
             java.net.URI.create(
@@ -174,22 +162,20 @@ public class ChallengeRubricOverlayController {
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a resolver.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return las dimensiones efectivas resultantes. */
   @GetMapping("/{versionId}/effective")
   public EffectiveProfileResponse effective(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    authorize(courseId, headers);
+      @PathVariable UUID versionId) {
+    authorize(courseId);
     return new EffectiveProfileResponse(
         overlayService.getEffectiveProfile(courseId, challengeId, versionId));
   }
 
-  private CallerIdentity authorize(UUID courseId, MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+  private CallerIdentity authorize(UUID courseId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return actor;
   }
 

@@ -30,18 +30,18 @@ class GoldenSetImportControllerTest {
         actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", actorId, null, null);
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     var row = JsonNodeFactory.instance.objectNode().put("author", "Docente");
     var request = new GoldenSetImportController.ImportRequest(version, "JSON", List.of(row));
     var expected = new ImportBatch(UUID.randomUUID(), version, "JSON", "DRAFT", 1);
     when(service.create(any(GoldenSetImportService.CreateRequest.class))).thenReturn(expected);
 
-    var response = controller.create(course, request, key, headers);
+    var response = controller.create(course, request, key);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(expected);
-    verify(identity).require(headers);
-    verify(courses).requireTeacher(course, actor, headers);
+    verify(identity).require();
+    verify(courses).requireTeacher(course, actor);
   }
 
   @Test
@@ -52,11 +52,11 @@ class GoldenSetImportControllerTest {
     var controller = new GoldenSetImportController(service, identity, courses);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identity.require(headers)).thenReturn(new CallerIdentity("gateway", actorId, null, null));
+    when(identity.require()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
     var expected = new ImportBatch(batch, null, null, "READY", 0);
     when(service.validate(course, batch)).thenReturn(expected);
 
-    var result = controller.validate(course, batch, headers);
+    var result = controller.validate(course, batch);
 
     assertThat(result.state()).isEqualTo("READY");
     verify(service).validate(course, batch);
@@ -70,10 +70,10 @@ class GoldenSetImportControllerTest {
     var controller = new GoldenSetImportController(service, identity, courses);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identity.require(headers)).thenReturn(new CallerIdentity("gateway", actorId, null, null));
+    when(identity.require()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
     var payload = JsonNodeFactory.instance.objectNode().put("author", "Nuevo autor");
 
-    controller.replace(course, batch, 1, payload, headers);
+    controller.replace(course, batch, 1, payload);
 
     verify(service).replaceRow(course, batch, 1, payload);
   }
@@ -86,9 +86,9 @@ class GoldenSetImportControllerTest {
     var controller = new GoldenSetImportController(service, identity, courses);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identity.require(headers)).thenReturn(new CallerIdentity("gateway", actorId, null, null));
+    when(identity.require()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
 
-    var response = controller.commit(course, batch, headers);
+    var response = controller.commit(course, batch);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     verify(service).commit(course, batch);

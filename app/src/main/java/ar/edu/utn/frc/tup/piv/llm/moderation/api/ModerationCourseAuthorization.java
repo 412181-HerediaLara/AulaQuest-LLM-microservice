@@ -1,8 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -22,8 +21,6 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class ModerationCourseAuthorization {
 
-  /** Header con los ids de curso asignados al docente. */
-  private static final String TEACHER_COURSES_HEADER = "X-Teacher-Course-Ids";
   /** Longitud del prefijo "Bearer " en el header Authorization. */
   private static final int BEARER_PREFIX_LENGTH = 7;
 
@@ -61,6 +58,19 @@ public class ModerationCourseAuthorization {
         && authHeader.regionMatches(true, 0, "Bearer ", 0, BEARER_PREFIX_LENGTH);
   }
 
+  /** {@code Authorization} solo importa acá para el bypass de dev/tests: se
+   * envuelve case-insensitive en vez de leer el header crudo directo.
+   * @param headers headers HTTP de la solicitud, o {@code null}
+   * @return el valor de {@code Authorization}, o {@code null} si no vino */
+  private String authorizationHeader(MultiValueMap<String, String> headers) {
+    if (headers == null) {
+      return null;
+    }
+    MultiValueMap<String, String> caseInsensitive = new HttpHeaders();
+    caseInsensitive.addAll(headers);
+    return caseInsensitive.getFirst(HttpHeaders.AUTHORIZATION);
+  }
+
   /** Valida que el llamador autenticado sea docente del curso especificado. Si
    * no cumple, lanza ResponseStatusException con 403 FORBIDDEN y detalle
    * específico.
@@ -94,20 +104,11 @@ public class ModerationCourseAuthorization {
     }
   }
 
-  /** Resuelve el id del usuario autenticado, probando en orden: header de
-   * identidad, contexto de seguridad de Spring, y claim {@code sub} de un
-   * Bearer sin firma en modo trust-unsigned-bearer. No pensado para extensión:
-   * subclases deben preservar ese orden de precedencia.
+  /** Resuelve el id del usuario: contexto de Spring Security primero, luego
+   * el claim {@code sub} de un Bearer sin firma en modo trust-unsigned-bearer.
    * @param headers headers HTTP de la solicitud, o {@code null}
-   * @return el id del usuario autenticado, o {@code null} si no se pudo resolver */
+   * @return el id del usuario autenticado, o {@code null} si no se resolvió */
   public String resolveUserId(MultiValueMap<String, String> headers) {
-    if (headers != null) {
-      String headerUserId = headers.getFirst(IdentityHeaders.USER_ID);
-      if (headerUserId != null && !headerUserId.isBlank()) {
-        return headerUserId.trim();
-      }
-    }
-
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth != null
         && auth.isAuthenticated()
@@ -116,13 +117,11 @@ public class ModerationCourseAuthorization {
       return auth.getName().trim();
     }
 
-    if (headers != null) {
-      String authHeader = headers.getFirst(HttpHeaders.AUTHORIZATION);
-      if (isTrustedBearer(authHeader)) {
-        String sub = claims.claim(authHeader.substring(BEARER_PREFIX_LENGTH).trim(), "sub");
-        if (sub != null && !sub.isBlank()) {
-          return sub.trim();
-        }
+    String authHeader = authorizationHeader(headers);
+    if (isTrustedBearer(authHeader)) {
+      String sub = claims.claim(authHeader.substring(BEARER_PREFIX_LENGTH).trim(), "sub");
+      if (sub != null && !sub.isBlank()) {
+        return sub.trim();
       }
     }
 
@@ -145,16 +144,6 @@ public class ModerationCourseAuthorization {
   private Set<String> extractRoles(MultiValueMap<String, String> headers) {
     Set<String> roles = new HashSet<>();
 
-    if (headers != null) {
-      String userRoles = headers.getFirst(IdentityHeaders.USER_ROLES);
-      if (userRoles != null && !userRoles.isBlank()) {
-        Arrays.stream(userRoles.split("[,\\s]+"))
-            .map(String::trim)
-            .filter(s -> !s.isEmpty())
-            .forEach(roles::add);
-      }
-    }
-
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth != null && auth.isAuthenticated()) {
       for (GrantedAuthority authority : auth.getAuthorities()) {
@@ -162,40 +151,33 @@ public class ModerationCourseAuthorization {
       }
     }
 
-    if (headers != null) {
-      String authHeader = headers.getFirst(HttpHeaders.AUTHORIZATION);
-      if (isTrustedBearer(authHeader)) {
-        roles.addAll(claims.listClaim(authHeader.substring(BEARER_PREFIX_LENGTH).trim(), "roles"));
-      }
+    String authHeader = authorizationHeader(headers);
+    if (isTrustedBearer(authHeader)) {
+      roles.addAll(claims.listClaim(authHeader.substring(BEARER_PREFIX_LENGTH).trim(), "roles"));
     }
 
     return roles;
   }
 
+  /** Cursos asignados al docente, resueltos por {@code GatewayIdentityFilter}
+   * (nunca releyendo {@code X-Teacher-Course-Ids} acá: era la causa de que un
+   * docente real recibiera 403 siempre en Tomcat real).
+   * @param headers headers HTTP de la solicitud, o {@code null}
+   * @return cursos asignados, más los de un Bearer sin firma en modo
+   *     trust-unsigned-bearer */
   private Set<String> extractAssignedCourses(MultiValueMap<String, String> headers) {
-    Set<String> courses = new HashSet<>();
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    Set<String> courses = new HashSet<>(GatewayIdentitySupport.detailsOf(auth).teacherCourseIds());
 
-    if (headers != null) {
-      String coursesHeader = headers.getFirst(TEACHER_COURSES_HEADER);
-      if (coursesHeader != null && !coursesHeader.isBlank()) {
-        Arrays.stream(coursesHeader.split("[,\\s]+"))
-            .map(String::trim)
-            .filter(s -> !s.isEmpty())
-            .forEach(courses::add);
-      }
-    }
-
-    if (headers != null) {
-      String authHeader = headers.getFirst(HttpHeaders.AUTHORIZATION);
-      if (isTrustedBearer(authHeader)) {
-        String token = authHeader.substring(BEARER_PREFIX_LENGTH).trim();
-        courses.addAll(claims.listClaim(token, "teacher_course_ids"));
-        courses.addAll(claims.listClaim(token, "courses"));
-        courses.addAll(claims.listClaim(token, "course_ids"));
-        String singleCourse = claims.claim(token, "course_id");
-        if (singleCourse != null && !singleCourse.isBlank()) {
-          courses.add(singleCourse.trim());
-        }
+    String authHeader = authorizationHeader(headers);
+    if (isTrustedBearer(authHeader)) {
+      String token = authHeader.substring(BEARER_PREFIX_LENGTH).trim();
+      courses.addAll(claims.listClaim(token, "teacher_course_ids"));
+      courses.addAll(claims.listClaim(token, "courses"));
+      courses.addAll(claims.listClaim(token, "course_ids"));
+      String singleCourse = claims.claim(token, "course_id");
+      if (singleCourse != null && !singleCourse.isBlank()) {
+        courses.add(singleCourse.trim());
       }
     }
 

@@ -3,10 +3,17 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 
 class TutorGatewayAuthorizationTest {
@@ -14,19 +21,28 @@ class TutorGatewayAuthorizationTest {
   private final TutorGatewayAuthorization authorization =
       new TutorGatewayAuthorization("tutor-service", "tutor:scope");
 
-  private static HttpHeaders validHeaders(String delegated) {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set("X-Service-Id", "tutor-service");
-    headers.set("X-Service-Scopes", "other tutor:scope");
-    headers.set("X-Delegated-User", delegated);
-    headers.set("X-Request-Id", "req-1");
-    headers.set("traceparent", "tp-1");
-    return headers;
+  @AfterEach
+  void clearContext() {
+    SecurityContextHolder.clearContext();
+  }
+
+  private static void authenticate(String service, String scopesHeader, String delegated) {
+    List<GrantedAuthority> authorities =
+        scopesHeader == null
+            ? List.of()
+            : List.of(scopesHeader.split("\\s+")).stream()
+                .map((String s) -> (GrantedAuthority) new SimpleGrantedAuthority(s))
+                .toList();
+    var token = UsernamePasswordAuthenticationToken.authenticated(service, null, authorities);
+    token.setDetails(new GatewayCallerDetails(delegated, "req-1", "tp-1", Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
   }
 
   @Test
   void allowsTheTrustedServiceWithTheRequiredScope() {
-    var identity = authorization.require(validHeaders(UUID.randomUUID().toString()));
+    authenticate("tutor-service", "other tutor:scope", UUID.randomUUID().toString());
+
+    var identity = authorization.require();
 
     assertThat(identity.serviceId()).isEqualTo("tutor-service");
     assertThat(identity.requestId()).isEqualTo("req-1");
@@ -35,36 +51,32 @@ class TutorGatewayAuthorizationTest {
 
   @Test
   void rejectsAnUntrustedService() {
-    HttpHeaders headers = validHeaders(UUID.randomUUID().toString());
-    headers.set("X-Service-Id", "evil-service");
-
-    assertUnauthorized(() -> authorization.require(headers));
+    authenticate("evil-service", "other tutor:scope", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::require);
   }
 
   @Test
   void rejectsMissingScopes() {
-    HttpHeaders headers = validHeaders(UUID.randomUUID().toString());
-    headers.remove("X-Service-Scopes");
-
-    assertUnauthorized(() -> authorization.require(headers));
+    authenticate("tutor-service", null, UUID.randomUUID().toString());
+    assertUnauthorized(authorization::require);
   }
 
   @Test
   void rejectsMissingScope() {
-    HttpHeaders headers = validHeaders(UUID.randomUUID().toString());
-    headers.set("X-Service-Scopes", "something-else");
-
-    assertUnauthorized(() -> authorization.require(headers));
+    authenticate("tutor-service", "something-else", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::require);
   }
 
   @Test
   void rejectsAMissingDelegatedUser() {
-    assertForbidden(() -> authorization.require(validHeaders(null)));
+    authenticate("tutor-service", "other tutor:scope", null);
+    assertForbidden(authorization::require);
   }
 
   @Test
   void rejectsAnInvalidDelegatedUserUuid() {
-    assertForbidden(() -> authorization.require(validHeaders("not-a-uuid")));
+    authenticate("tutor-service", "other tutor:scope", "not-a-uuid");
+    assertForbidden(authorization::require);
   }
 
   private static void assertUnauthorized(

@@ -37,15 +37,15 @@ class CalibrationActivationControllerTest {
         locked = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.require(headers)).thenReturn(actor);
+    when(identity.require()).thenReturn(actor);
     when(previews.preview(courseId, runId))
         .thenReturn(new CalibrationMigrationPreview(List.of(migrable), List.of(locked)));
 
-    var result = controller.preview(courseId, runId, headers);
+    var result = controller.preview(courseId, runId);
 
     assertThat(result.migrableChallengeIds()).containsExactly(migrable);
     assertThat(result.lockedChallengeIds()).containsExactly(locked);
-    verify(courses).requireTeacher(courseId, actor, headers);
+    verify(courses).requireTeacher(courseId, actor);
     assertThat(confirmations.consume(result.previewToken(), courseId, runId, Set.of(migrable)))
         .containsExactly(migrable);
   }

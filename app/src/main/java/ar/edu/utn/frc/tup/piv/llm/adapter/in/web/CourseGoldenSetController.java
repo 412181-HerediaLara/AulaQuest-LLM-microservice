@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,7 +18,6 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -58,15 +56,13 @@ public class CourseGoldenSetController {
    * del curso.
    * @param courseId curso propietario de la copia.
    * @param baseVersionId versión base institucional a copiar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el borrador copiado. */
   @PostMapping("/copy-from-base/{baseVersionId}")
   public ResponseEntity<CourseGoldenSetVersion> copyFromBase(
       @PathVariable UUID courseId,
-      @PathVariable UUID baseVersionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @PathVariable UUID baseVersionId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     var copy = service.copyFromPublishedBase(courseId, baseVersionId, actor);
     return ResponseEntity.created(
             URI.create(COURSES_PATH + courseId + GOLDEN_SETS_SEGMENT + copy.id()))
@@ -75,27 +71,24 @@ public class CourseGoldenSetController {
 
   /** Lista las versiones del golden set del curso.
    * @param courseId curso a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return página con las versiones del golden set. */
   @GetMapping
-  public GoldenSetPage list(@PathVariable UUID courseId, @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+  public GoldenSetPage list(@PathVariable UUID courseId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return new GoldenSetPage(service.list(courseId));
   }
 
   /** Crea un borrador de golden set vacío para el curso.
    * @param courseId curso propietario del golden set.
    * @param request nombre del golden set a crear.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el borrador creado. */
   @PostMapping
   public ResponseEntity<CourseGoldenSetVersion> create(
       @PathVariable UUID courseId,
-      @RequestBody CreateGoldenSetDraft request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @RequestBody CreateGoldenSetDraft request) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     var created = service.createDraft(courseId, request.name(), actor);
     return ResponseEntity.created(
             URI.create(COURSES_PATH + courseId + GOLDEN_SETS_SEGMENT + created.id()))
@@ -106,16 +99,14 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param versionId versión en borrador a la que se agrega el caso.
    * @param input datos del caso a agregar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el caso agregado. */
   @PostMapping("/{versionId}/cases")
   public ResponseEntity<GoldenSetCaseSummary> addCase(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId,
-      @RequestBody GoldenSetCaseInput input,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @RequestBody GoldenSetCaseInput input) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     var created = service.addCase(courseId, versionId, input, actor);
     return ResponseEntity.created(
             URI.create(
@@ -131,15 +122,13 @@ public class CourseGoldenSetController {
   /** Obtiene el detalle de una versión del golden set, incluyendo sus casos.
    * @param courseId curso propietario del golden set.
    * @param versionId versión a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el detalle de la versión solicitada. */
   @GetMapping("/{versionId}")
   public GoldenSetDetail get(
       @PathVariable UUID courseId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @PathVariable UUID versionId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return service.get(courseId, versionId);
   }
 
@@ -147,32 +136,28 @@ public class CourseGoldenSetController {
    * @param versionId versión en borrador a la que pertenece el caso.
    * @param caseId caso a actualizar.
    * @param input datos actualizados del caso.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el caso actualizado. */
   @PatchMapping("/{versionId}/cases/{caseId}")
   public GoldenSetCaseSummary updateCase(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId,
       @PathVariable UUID caseId,
-      @RequestBody GoldenSetCaseInput input,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @RequestBody GoldenSetCaseInput input) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     return service.updateCase(courseId, versionId, caseId, input, actor);
   }
 
   /** Publica una versión del golden set del curso como la vigente.
    * @param courseId curso propietario del golden set.
    * @param versionId versión a publicar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 200 OK. */
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @PathVariable UUID versionId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     service.publish(courseId, versionId, actor);
     return ResponseEntity.ok().build();
   }
@@ -180,15 +165,13 @@ public class CourseGoldenSetController {
   /** Crea un nuevo borrador de golden set a partir de una versión publicada.
    * @param courseId curso propietario del golden set.
    * @param versionId versión publicada de la que se parte.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el nuevo borrador. */
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<CourseGoldenSetVersion> createNextVersion(
       @PathVariable UUID courseId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @PathVariable UUID versionId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     var created = service.createNextVersion(courseId, versionId, actor);
     return ResponseEntity.created(
             URI.create(COURSES_PATH + courseId + GOLDEN_SETS_SEGMENT + created.id()))
@@ -199,15 +182,13 @@ public class CourseGoldenSetController {
    * calibración.
    * @param courseId curso propietario del golden set.
    * @param versionId borrador a eliminar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 204 No Content. */
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> deleteUnusedDraft(
       @PathVariable UUID courseId,
-      @PathVariable UUID versionId,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseId, actor, headers);
+      @PathVariable UUID versionId) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(courseId, actor);
     service.deleteUnusedDraft(courseId, versionId, actor);
     return ResponseEntity.noContent().build();
   }

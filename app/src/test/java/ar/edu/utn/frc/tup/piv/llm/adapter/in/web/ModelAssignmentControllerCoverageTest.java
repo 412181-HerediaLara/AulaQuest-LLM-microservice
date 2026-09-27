@@ -21,12 +21,12 @@ class ModelAssignmentControllerCoverageTest {
     var configs = mock(FunctionModelConfigRepository.class);
     var authorization = mock(GoldenSetAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
     when(configs.find(ModelFunction.EVALUATOR)).thenReturn(Optional.empty());
     var controller = new ModelAssignmentController(configs, authorization);
 
-    assertThatThrownBy(() -> controller.get("evaluator", headers))
+    assertThatThrownBy(() -> controller.get("evaluator"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("no tiene modelo asignado");
   }
@@ -37,13 +37,13 @@ class ModelAssignmentControllerCoverageTest {
     var authorization = mock(GoldenSetAuthorization.class);
     var headers = new HttpHeaders();
     UUID deploymentId = UUID.randomUUID();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
     when(configs.find(ModelFunction.TUTOR))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(deploymentId, true)));
     var controller = new ModelAssignmentController(configs, authorization);
 
-    assertThat(controller.get("TUTOR", headers).modelDeploymentId()).isEqualTo(deploymentId);
+    assertThat(controller.get("TUTOR").modelDeploymentId()).isEqualTo(deploymentId);
   }
 
   @Test
@@ -51,7 +51,7 @@ class ModelAssignmentControllerCoverageTest {
     var configs = mock(FunctionModelConfigRepository.class);
     var authorization = mock(GoldenSetAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
     var controller = new ModelAssignmentController(configs, authorization);
 
@@ -60,8 +60,7 @@ class ModelAssignmentControllerCoverageTest {
                 controller.put(
                     "tutor",
                     new ModelAssignmentController.Assignment(null),
-                    UUID.randomUUID(),
-                    headers))
+                    UUID.randomUUID()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("modelDeploymentId es obligatorio");
   }
@@ -71,7 +70,7 @@ class ModelAssignmentControllerCoverageTest {
     var configs = mock(FunctionModelConfigRepository.class);
     var authorization = mock(GoldenSetAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
     var controller = new ModelAssignmentController(configs, authorization);
 
@@ -80,8 +79,7 @@ class ModelAssignmentControllerCoverageTest {
                 controller.put(
                     "unknown",
                     new ModelAssignmentController.Assignment(UUID.randomUUID()),
-                    UUID.randomUUID(),
-                    headers))
+                    UUID.randomUUID()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Función desconocida");
   }

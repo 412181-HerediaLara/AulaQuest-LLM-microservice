@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRetentionPolicyService;
 import java.util.Arrays;
 import java.util.Map;
@@ -10,11 +9,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -51,7 +48,6 @@ public class ModerationRetentionPolicyController {
   /** Actualiza las políticas de retención, restringido a rol ADMIN. No pensado
    * para extensión.
    * @param body mapa de tipo de incidente a nueva cantidad de días de retención
-   * @param headers headers HTTP de la solicitud, validados contra el rol ADMIN
    * @return 200 OK con las políticas vigentes tras la actualización */
   @PutMapping({
     "/api/v1/operations/retention-policy/moderation",
@@ -59,26 +55,18 @@ public class ModerationRetentionPolicyController {
     "${app.api.private-path:/api/llm}/operations/retention-policy/moderation"
   })
   public ResponseEntity<Map<String, Integer>> updateRetentionPolicies(
-      @RequestBody Map<String, Object> body,
-      @RequestHeader(required = false) MultiValueMap<String, String> headers) {
+      @RequestBody Map<String, Object> body) {
 
-    requireAdminRole(headers);
-    String actor = resolveActor(headers);
+    requireAdminRole();
+    String actor = resolveActor();
 
     Map<String, Integer> updated = policyService.updatePolicies(body, actor);
     return ResponseEntity.ok(updated);
   }
 
-  private void requireAdminRole(MultiValueMap<String, String> headers) {
+  private void requireAdminRole() {
     if (workbench) {
       return;
-    }
-
-    if (headers != null) {
-      String roles = headers.getFirst(IdentityHeaders.USER_ROLES);
-      if (roles != null && hasAdminRole(roles)) {
-        return;
-      }
     }
 
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -105,13 +93,7 @@ public class ModerationRetentionPolicyController {
                         || "moderation:admin".equalsIgnoreCase(r));
   }
 
-  private String resolveActor(MultiValueMap<String, String> headers) {
-    if (headers != null) {
-      String userId = headers.getFirst(IdentityHeaders.USER_ID);
-      if (userId != null && !userId.isBlank()) {
-        return userId.trim();
-      }
-    }
+  private String resolveActor() {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth != null && auth.isAuthenticated() && auth.getName() != null) {
       return auth.getName();

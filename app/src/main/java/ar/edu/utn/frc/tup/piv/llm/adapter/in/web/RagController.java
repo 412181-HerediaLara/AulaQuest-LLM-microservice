@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.util.MultiValueMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -63,31 +62,28 @@ public class RagController {
 
   /** Lista los documentos RAG indexados para una cohorte de curso.
    * @param courseCohortId cohorte a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return documentos de la cohorte. */
   @GetMapping("/documents")
   public List<RagDocument> listDocuments(
-      @RequestParam UUID courseCohortId, @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseCohortId, actor, headers);
+      @RequestParam UUID courseCohortId) {
+    CallerIdentity actor = authorization.require();
+    courseAuthorization.requireTeacher(courseCohortId, actor);
     return ingestion.list(courseCohortId);
   }
 
   /** @param courseCohortId cohorte propietaria del documento.
    * @param file archivo PDF a subir.
    * @param idempotencyKey clave de idempotencia para evitar cargas duplicadas.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el documento registrado.
    * @throws IOException si no se puede leer el contenido del archivo. */
   @PostMapping("/documents")
   public ResponseEntity<RagDocument> uploadDocument(
       @RequestParam UUID courseCohortId,
       @RequestParam("file") MultipartFile file,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers)
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseCohortId, actor, headers);
+    CallerIdentity actor = authorization.require();
+    courseAuthorization.requireTeacher(courseCohortId, actor);
     // Corta por tamaño antes de materializar el archivo en memoria (#669).
     ingestion.validateDeclaredUploadSize(file.getSize(), file.getOriginalFilename());
     RagDocument document =
@@ -99,17 +95,15 @@ public class RagController {
   /** Sube un documento de muestra, para probar el flujo sin adjuntar un PDF.
    * @param courseCohortId cohorte propietaria del documento.
    * @param idempotencyKey clave de idempotencia para evitar cargas duplicadas.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created con el documento de muestra registrado.
    * @throws IOException si no se puede leer el contenido de la muestra. */
   @PostMapping("/documents/sample")
   public ResponseEntity<RagDocument> uploadSample(
       @RequestParam UUID courseCohortId,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers)
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(courseCohortId, actor, headers);
+    CallerIdentity actor = authorization.require();
+    courseAuthorization.requireTeacher(courseCohortId, actor);
     RagDocument document = ingestion.uploadSample(courseCohortId, idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(document);
   }
@@ -117,19 +111,18 @@ public class RagController {
   /** Retiro lógico (#672); exige rol docente sobre la cohorte de la fuente.
    * Inexistente o de cohorte ajena responde 404 (no 403), para no filtrar.
    * @param id documento a retirar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 204, o 404 si no existe o el actor no administra su cohorte */
   @DeleteMapping("/documents/{id}")
   public ResponseEntity<Void> deleteDocument(
-      @PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.require(headers);
+      @PathVariable UUID id) {
+    CallerIdentity actor = authorization.require();
     UUID courseCohortId =
         ingestion
             .get(id)
             .map(RagDocument::courseCohortId)
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     try {
-      courseAuthorization.requireTeacher(courseCohortId, actor, headers);
+      courseAuthorization.requireTeacher(courseCohortId, actor);
     } catch (ResponseStatusException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
@@ -141,23 +134,21 @@ public class RagController {
 
   /** Lista los fragmentos de texto indexados de un documento.
    * @param id documento a consultar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return los fragmentos del documento. */
   @GetMapping("/documents/{id}/chunks")
-  public List<DocumentChunk> chunks(@PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.require(headers);
-    authorizeDocument(id, actor, headers);
+  public List<DocumentChunk> chunks(@PathVariable UUID id) {
+    CallerIdentity actor = authorization.require();
+    authorizeDocument(id, actor);
     return ingestion.getChunks(id);
   }
 
   /** Detecta las imágenes candidatas a diagrama dentro del PDF de un documento.
    * @param id documento a analizar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return las imágenes detectadas. */
   @GetMapping("/documents/{id}/images")
-  public List<ImageDetection> images(@PathVariable UUID id, @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.require(headers);
-    authorizeDocument(id, actor, headers);
+  public List<ImageDetection> images(@PathVariable UUID id) {
+    CallerIdentity actor = authorization.require();
+    authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return ingestion.detectImages(bytes);
   }
@@ -165,13 +156,12 @@ public class RagController {
   /** Decodifica una imagen del documento a una descripción textual de diagrama.
    * @param id documento propietario de la imagen.
    * @param imageIndex índice de la imagen dentro del documento.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return el resultado de la decodificación. */
   @PostMapping("/documents/{id}/images/{imageIndex}/decode")
   public DiagramDecodeResult decodeImage(
-      @PathVariable UUID id, @PathVariable int imageIndex, @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.require(headers);
-    authorizeDocument(id, actor, headers);
+      @PathVariable UUID id, @PathVariable int imageIndex) {
+    CallerIdentity actor = authorization.require();
+    authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return ingestion.decodeImage(bytes, imageIndex);
   }
@@ -180,15 +170,13 @@ public class RagController {
    * del documento.
    * @param id documento propietario del diagrama.
    * @param result descripción decodificada a indexar.
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return 201 Created. */
   @PostMapping("/documents/{id}/diagrams")
   public ResponseEntity<Void> indexDiagram(
       @PathVariable UUID id,
-      @RequestBody DiagramDecodeResult result,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    CallerIdentity actor = authorization.require(headers);
-    authorizeDocument(id, actor, headers);
+      @RequestBody DiagramDecodeResult result) {
+    CallerIdentity actor = authorization.require();
+    authorizeDocument(id, actor);
     ingestion.indexDiagram(id, result);
     return ResponseEntity.status(HttpStatus.CREATED).build();
   }
@@ -196,15 +184,13 @@ public class RagController {
   /** Responde una pregunta contra la base documental RAG de la cohorte.
    * @param body pregunta, cohorte, documentos y conversación asociada.
    * @param idempotencyKey clave de idempotencia para evitar respuestas
-   * @param headers cabeceras HTTP con la identidad del llamador.
    * @return la respuesta generada. */
   @PostMapping("/chat")
   public RagChatService.Response chat(
       @RequestBody ChatRequest body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    var actor = authorization.require(headers);
-    courseAuthorization.requireTeacher(body.courseCohortId(), actor, headers);
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorization.require();
+    courseAuthorization.requireTeacher(body.courseCohortId(), actor);
     var request =
         new RagChatService.Request(
             body.courseCohortId(),
@@ -220,8 +206,8 @@ public class RagController {
    * documentos de otro curso (IDOR).
    * @param id documento a resolver.
    * @param actor identidad del llamador.
-   * @param headers cabeceras HTTP con la identidad del llamador. */
-  private void authorizeDocument(UUID id, CallerIdentity actor, MultiValueMap<String, String> headers) {
+   */
+  private void authorizeDocument(UUID id, CallerIdentity actor) {
     RagDocument document =
         ingestion
             .get(id)
@@ -229,7 +215,7 @@ public class RagController {
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
-    courseAuthorization.requireTeacher(document.courseCohortId(), actor, headers);
+    courseAuthorization.requireTeacher(document.courseCohortId(), actor);
   }
 
   private byte[] resolvePdfBytesOrThrow(UUID id) {

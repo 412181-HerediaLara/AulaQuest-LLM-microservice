@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -33,6 +34,10 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
   private static final String BEARER_PREFIX = "Bearer ";
   /** Mínimo de segmentos `.` de un JWT (header.payload) para leer su payload. */
   private static final int JWT_MIN_PARTS = 2;
+  /** Marca que distingue una autenticación resuelta por el bypass local de
+   * workbench de una M2M real, para que el resto del código no necesite
+   * volver a mirar headers para saberlo. */
+  private static final String ROLE_WORKBENCH = "ROLE_WORKBENCH";
 
   /** Si está activo, autentica con {@link #workbenchUser} cuando no llegan
    * headers del Gateway. */
@@ -80,38 +85,74 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     String tipo = req.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
 
     String authHeader = req.getHeader("Authorization");
+    GatewayCallerDetails details = detallesDe(req);
 
     if (TIPO_USER.equals(tipo)) {
       autenticar(
           req.getHeader(IdentityHeaders.USER_ID),
-          rolesDe(req.getHeader(IdentityHeaders.USER_ROLES)));
+          rolesDe(req.getHeader(IdentityHeaders.USER_ROLES)),
+          details);
     } else if (TIPO_SERVICE.equals(tipo)) {
       autenticar(
           req.getHeader(IdentityHeaders.SERVICE_ID),
-          scopesDe(req.getHeader(IdentityHeaders.SERVICE_SCOPES)));
+          scopesDe(req.getHeader(IdentityHeaders.SERVICE_SCOPES)),
+          details);
     } else if (trustUnsignedBearer
         && authHeader != null
         && authHeader.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX_LENGTH)) {
-      autenticarBearer(authHeader.substring(BEARER_PREFIX_LENGTH).trim());
+      autenticarBearer(authHeader.substring(BEARER_PREFIX_LENGTH).trim(), details);
     } else if (workbench) {
-      // Soporte retrocompatible para modo workbench local
+      // Soporte retrocompatible para modo workbench local. ROLE_WORKBENCH
+      // marca que esta identidad viene del bypass, no de un M2M real: el
+      // resto del código lo usa para no exigir coincidencia de servicio.
       autenticar(
           workbenchUser,
           List.of(
               new SimpleGrantedAuthority("ROLE_PROFESSOR"),
               new SimpleGrantedAuthority("ROLE_ADMIN"),
               new SimpleGrantedAuthority("ROLE_MS"),
+              new SimpleGrantedAuthority(ROLE_WORKBENCH),
               new SimpleGrantedAuthority("llm.golden-set.manage"),
               new SimpleGrantedAuthority("llm.rubric-template.manage"),
               new SimpleGrantedAuthority("llm.tutor.interact"),
-              new SimpleGrantedAuthority("llm.rag.query")));
+              new SimpleGrantedAuthority("llm.rag.query")),
+          new GatewayCallerDetails(
+              workbenchUser,
+              details.requestId(),
+              details.traceparent(),
+              details.teacherCourseIds(),
+              details.userRoles()));
     }
     // Sin headers y sin workbench -> ruta pública. No autentica y no falla.
 
     chain.doFilter(req, res);
   }
 
-  private void autenticarBearer(String token) {
+  /** Lee, una única vez y siempre case-insensitive vía {@link
+   * HttpServletRequest#getHeader}, los datos de identidad que no forman parte
+   * del principal/authorities de Spring Security pero que el resto del
+   * código necesita (usuario delegado, correlación, cursos del docente).
+   * @param req request entrante
+   * @return los detalles resueltos, vacíos si no vinieron headers */
+  private GatewayCallerDetails detallesDe(HttpServletRequest req) {
+    return new GatewayCallerDetails(
+        req.getHeader(IdentityHeaders.DELEGATED_USER),
+        req.getHeader(IdentityHeaders.REQUEST_ID),
+        req.getHeader(IdentityHeaders.TRACEPARENT),
+        cursosDe(req.getHeader(IdentityHeaders.TEACHER_COURSE_IDS)),
+        rolesCrudosDe(req.getHeader(IdentityHeaders.USER_ROLES)));
+  }
+
+  /** A diferencia de {@link #rolesDe}, conserva los roles sin prefijo
+   * {@code ROLE_}: lo necesitan chequeos M2M sin importar el tipo de
+   * principal de la request.
+   * @param header valor crudo de {@code X-User-Roles}, o {@code null}
+   * @return roles sin prefijo, vacío si no vino el header */
+  private Set<String> rolesCrudosDe(String header) {
+    return Set.copyOf(partes(header));
+  }
+
+  private void autenticarBearer(String token, GatewayCallerDetails details) {
     if (token == null || token.isBlank()) {
       return;
     }
@@ -122,7 +163,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     try {
       com.fasterxml.jackson.databind.JsonNode node =
           objectMapper.readTree(java.util.Base64.getUrlDecoder().decode(parts[1]));
-      autenticar(principalDe(node), authoritiesDe(node));
+      autenticar(principalDe(node), authoritiesDe(node), details);
     } catch (Exception ignored) {
       // Token no decodificable -> no autentica
     }
@@ -153,10 +194,11 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     return authorities;
   }
 
-  private void autenticar(String principal, List<GrantedAuthority> authorities) {
-    SecurityContextHolder.getContext()
-        .setAuthentication(
-            UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities));
+  private void autenticar(
+      String principal, List<GrantedAuthority> authorities, GatewayCallerDetails details) {
+    var token = UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities);
+    token.setDetails(details);
+    SecurityContextHolder.getContext().setAuthentication(token);
   }
 
   private List<GrantedAuthority> rolesDe(String header) {
@@ -166,7 +208,8 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
   }
 
   /** DEC-05: MS es un ROL (-> ROLE_MS); los scopes son authorities peladas.
-   * @param header valor crudo del header de scopes, separado por comas
+   * @param header valor crudo del header de scopes (separado por coma o
+   *     espacio, como un scope de OAuth2)
    * @return authorities resueltas ("MS" traducido a ROLE_MS) */
   private List<GrantedAuthority> scopesDe(String header) {
     return partes(header).stream()
@@ -174,10 +217,32 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         .toList();
   }
 
+  /** Separador de coma y/o espacio: cubre tanto roles (coma) como scopes
+   * (espacio, estilo OAuth2), los dos formatos que ya usaba el Gateway.
+   * @param header valor crudo del header, o {@code null}
+   * @return partes no vacías, vacío si no vino el header */
   private List<String> partes(String header) {
     if (header == null || header.isBlank()) {
       return List.of();
     }
-    return Arrays.stream(header.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    return Arrays.stream(header.split("[,\\s]+"))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .toList();
+  }
+
+  /** Cursos asignados al docente ({@code X-Teacher-Course-Ids}), separados por
+   * coma o espacio (mismo formato que ya validaba {@code
+   * ModerationCourseAuthorization} antes de esta corrección).
+   * @param header valor crudo del header, o {@code null}
+   * @return cursos parseados, vacío si no vino el header */
+  private Set<String> cursosDe(String header) {
+    if (header == null || header.isBlank()) {
+      return Set.of();
+    }
+    return Arrays.stream(header.split("[,\\s]+"))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .collect(java.util.stream.Collectors.toUnmodifiableSet());
   }
 }

@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecision
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,17 +37,15 @@ public class ModerationDecisionController {
   /** Evalúa un mensaje y devuelve la decisión de moderación. No pensado para
    * extensión.
    * @param request payload con el mensaje a evaluar
-   * @param headers headers HTTP de la solicitud, validados contra el scope
    * @return 200 OK con la decisión de moderación */
   @PostMapping({
     "/moderation/v1/decisions",
     "${app.api.private-path:/api/llm}/moderation/v1/decisions"
   })
   public ResponseEntity<ModerationDecisionResponse> decide(
-      @Valid @RequestBody ModerationDecisionRequest request,
-      @RequestHeader(required = false) MultiValueMap<String, String> headers) {
+      @Valid @RequestBody ModerationDecisionRequest request) {
     // Valida token técnico/Gateway con scope 'moderation:decide'
-    authorization.requireScope(headers);
+    authorization.requireScope();
 
     ModerationDecisionCommand command = ModerationApiMapper.toCommand(request);
     ModerationDecision decision = useCase.decide(command);
@@ -59,7 +56,6 @@ public class ModerationDecisionController {
   /** Retira una decisión previamente emitida; 409 si es ALLOW o no tuvo
    * revisión docente explícita (CA_negativo_1 / LLM-S11-H01).
    * @param messageId id del mensaje cuya decisión se retira
-   * @param headers headers HTTP de la solicitud, validados contra el scope
    * @param requestedBy id o rol de quien solicita el retiro
    * @return 204 No Content si el retiro fue autorizado */
   @DeleteMapping({
@@ -68,9 +64,8 @@ public class ModerationDecisionController {
   })
   public ResponseEntity<Void> retire(
       @PathVariable String messageId,
-      @RequestHeader(required = false) MultiValueMap<String, String> headers,
       @RequestHeader(value = "X-User-Id", required = false) String requestedBy) {
-    authorization.requireScope(headers);
+    authorization.requireScope();
 
     useCase.retireDecision(messageId, requestedBy);
 

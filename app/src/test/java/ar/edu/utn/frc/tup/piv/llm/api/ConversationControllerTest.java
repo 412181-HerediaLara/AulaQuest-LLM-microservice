@@ -29,7 +29,7 @@ class ConversationControllerTest {
     UUID learnerId = UUID.randomUUID();
     var actor = new CallerIdentity("practice-service", learnerId, null, null);
     var headers = new HttpHeaders();
-    when(authorization.require(headers)).thenReturn(actor);
+    when(authorization.require()).thenReturn(actor);
     var body =
         new ConversationController.CreateRequest(
             UUID.randomUUID(), learnerId, null, "Mi conversación");
@@ -45,12 +45,12 @@ class ConversationControllerTest {
         .thenReturn(expected);
     var controller = new ConversationController(service, authorization);
 
-    var response = controller.create(body, idempotencyKey, headers);
+    var response = controller.create(body, idempotencyKey);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(expected);
     var order = Mockito.inOrder(authorization, service);
-    order.verify(authorization).require(headers);
+    order.verify(authorization).require();
     order
         .verify(service)
         .create(
@@ -68,7 +68,7 @@ class ConversationControllerTest {
     var authorization = mock(TutorGatewayAuthorization.class);
     var headers = new HttpHeaders();
     UUID learnerId = UUID.randomUUID();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
     UUID courseCohortId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
@@ -76,10 +76,10 @@ class ConversationControllerTest {
     when(service.list(learnerId, courseCohortId, challengeId)).thenReturn(expected);
     var controller = new ConversationController(service, authorization);
 
-    var result = controller.list(learnerId, courseCohortId, challengeId, headers);
+    var result = controller.list(learnerId, courseCohortId, challengeId);
 
     assertThat(result).isEqualTo(expected);
-    verify(authorization).require(headers);
+    verify(authorization).require();
     verify(service).list(learnerId, courseCohortId, challengeId);
   }
 
@@ -89,7 +89,7 @@ class ConversationControllerTest {
     var authorization = mock(TutorGatewayAuthorization.class);
     var headers = new HttpHeaders();
     UUID learnerId = UUID.randomUUID();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
     UUID conversationId = UUID.randomUUID();
     var expected =
@@ -104,12 +104,11 @@ class ConversationControllerTest {
         controller.appendMessage(
             conversationId,
             new ConversationController.AppendMessageRequest("hola tutor"),
-            null,
-            headers);
+            null);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(expected);
-    verify(authorization).require(headers);
+    verify(authorization).require();
     verify(service).appendMessage(conversationId, learnerId, "hola tutor", null, actor);
   }
 
@@ -119,7 +118,7 @@ class ConversationControllerTest {
     var authorization = mock(TutorGatewayAuthorization.class);
     var headers = new HttpHeaders();
     UUID learnerId = UUID.randomUUID();
-    when(authorization.require(headers))
+    when(authorization.require())
         .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
     UUID conversationId = UUID.randomUUID();
     var expected =
@@ -128,10 +127,10 @@ class ConversationControllerTest {
     when(service.messages(conversationId, learnerId)).thenReturn(expected);
     var controller = new ConversationController(service, authorization);
 
-    var result = controller.messages(conversationId, headers);
+    var result = controller.messages(conversationId);
 
     assertThat(result).isEqualTo(expected);
-    verify(authorization).require(headers);
+    verify(authorization).require();
     verify(service).messages(conversationId, learnerId);
   }
 }
