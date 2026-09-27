@@ -43,8 +43,9 @@ Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Par
   2026-09-27, sin revisar).** Suma a las pruebas del paso 3 los rechazos por envelope y headers y la
   correlación del `SCORE_*`, y adjunta la guía corregida (commit `72e426e`: sin brechas de validación ni de
   correlación, y sin las dos frases viejas de la tabla "Qué se puede probar hoy" y del Anexo A). El adjunto
-  se mandó como texto; al aceptarse, confirmar que mide 55.799 bytes con `sha256
-  231d4305a08bcf067c5a0c859e3f7f58f2d714428a428748d08e4ae08a1743ff` y, si no coincide, reenviarlo.
+  se mandó como texto; al aceptarse, confirmar que mide 55.793 bytes con `sha256
+  fcd52058e804a5668d960ac53531aa2046377c9daf4251902c7e151afa8aaef8` y, si no coincide, reenviarlo. La guía registra la corrida del
+  script del evaluador ampliado (23 de 23 casos OK contra el compose local, 2026-09-27).
 
 - **Baja de `practice-deferred-evaluation-resilience-contract`.** Su contenido propio pasó a
   `llm-service-kafka-contract` v10 (no bloquear la entrega, RF-IA-27; el modificador de XP PAR-05 lo aplica el

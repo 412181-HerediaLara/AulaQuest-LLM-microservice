@@ -626,10 +626,9 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
 **Repetición en limpio (2026-09-20).** *(Esa corrida usó los tópicos anteriores. El 2026-09-27
 volvimos a correr `probar-bot-evaluador.sh`, ya actualizado a `llm.events`, `eventVersion: 1`, key `attemptId`,
 `producer` `tema-07-llm-service` y group `tema-07-llm-service-group`, con el caso nuevo "sin `eventVersion`":
-16 de 16 casos OK contra el compose local. Después sumamos al script los headers de correlación y los
-rechazos por `traceparent`, `X-Request-Id`, `producer` y `timestamp`; esos casos están cubiertos por los tests
-de `llm-service` contra un broker embebido, pero el script ampliado todavía no se volvió a correr contra el
-compose.)* Levantamos de cero el compose local de `llm-service` (bot, sin keys de
+16 de 16 casos OK contra el compose local. Ese mismo día sumamos al script los headers de correlación y los
+rechazos por `traceparent`, `X-Request-Id`, `producer` y `timestamp`, y lo volvimos a correr: 23 de 23 casos OK
+contra el compose local, con cada evento inválido registrado en `event_dead_letter` con su propio motivo.)* Levantamos de cero el compose local de `llm-service` (bot, sin keys de
 proveedor, broker Kafka local) y corrimos los casos de las secciones 3 y 6 con dos scripts que quedan en el repo de
 `llm-service`: `scripts/probar-bot-tutor.sh` y `scripts/probar-bot-evaluador.sh`. Salen con error si algún caso
 falla y se pueden repetir contra el mismo broker. Resultado: **todos los casos dieron OK, sin diferencias con lo
