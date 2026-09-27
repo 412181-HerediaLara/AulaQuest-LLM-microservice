@@ -23,15 +23,15 @@ class KafkaConsumedEventsRepositoryTest {
 
     assertThat(
             repository.tryReserve(
-                eventId, KafkaTopics.EVALUATION_EVENTS, "SCORE_CALCULATED", "llm-service"))
+                eventId, KafkaTopics.LLM_EVENTS, "SCORE_CALCULATED", "tema-07-llm-service-group"))
         .isTrue();
     verify(jdbc)
         .update(
             anyString(),
             eq(eventId),
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("SCORE_CALCULATED"),
-            eq("llm-service"));
+            eq("tema-07-llm-service-group"));
   }
 
   @Test
@@ -44,7 +44,7 @@ class KafkaConsumedEventsRepositoryTest {
 
     assertThat(
             repository.tryReserve(
-                eventId, KafkaTopics.EVALUATION_EVENTS, "SCORE_CALCULATED", "llm-service"))
+                eventId, KafkaTopics.LLM_EVENTS, "SCORE_CALCULATED", "tema-07-llm-service-group"))
         .isFalse();
   }
 }

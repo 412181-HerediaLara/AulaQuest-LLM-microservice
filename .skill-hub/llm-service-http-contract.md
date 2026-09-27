@@ -8,7 +8,7 @@ when_to_use: 'Use when integrating practice-service, courses-service or admin-se
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 5
+version: 6
 tags:
 - admin-service
 - calibration
@@ -41,12 +41,15 @@ Today llm-service answers with a **test bot** (`fake`): there is no real AI mode
 
 - **Token.** `client_credentials` with `audience: llm-service` and scope `llm.tutor.interact`. The Gateway adds the `X-*` identity headers: never send or trust them yourself.
 - **Headers.** `Authorization: Bearer <token>` and `Idempotency-Key` (a new UUID for every student message).
-- **Request.** Required: `attemptId`, `challengeId`, `courseCohortId`, `learnerId` (UUIDs), `message` (not blank), `riskLevel` (`low`, `medium`, `high`). Optional: `conversacionId` (groups turns) and `expectedSolution` (used in memory by the output guard only: never store, log or return it). Unknown fields are ignored.
+- **Request.** Required: `attemptId`, `challengeId`, `courseCohortId`, `learnerId` (UUIDs), `message` (not blank), `riskLevel` (`low`, `medium`, `high`). Optional: `conversacionId` (groups turns; omit it on the first message and reuse the one returned) and `expectedSolution` (used in memory by the output guard only: never store, log or return it). Only the current message is sent; the service keeps the conversation history. Unknown fields are ignored.
 - **Response `200`.** `message`, `state` (`completed`, `blocked`, `unavailable`), `conversacionId`. Any model failure (timeout, invalid answer, provider down, budget exhausted) returns `200` with `state: unavailable` and a fixed notice. `blocked` is reserved and not produced today, but handle it.
-- **Errors** (`application/problem+json`). `401` wrong service or scope; `403` missing delegated identity; `409` same key while the first request is still running; `422` invalid body, or a key reused with a different body. Treat any other 4xx or 5xx as a failure.
-- **Idempotency.** Same key and same body return the same response without a new model call. An `unavailable` response is stored under its key, so retry with a **new** key.
+- **Output guard.** The answer is replaced by a Socratic redirection, with `state` still `completed`, when: in **any** `riskLevel`, including `low`, it literally contains `expectedSolution` (case-insensitive, whitespace-normalised); and, **only in `medium`/`high`**, it contains a code block longer than 8 lines, any backtick-quoted text, or a code-shaped line (starting with `if`, `for`, `while`, `return`, `public`, `class`, `import`... or ending in `;`, `{` or `}`). Without `expectedSolution`, `low` does not check the output and `medium`/`high` apply only the code-shape rules. An input jailbreak attempt returns a fixed message with `state: completed`, without calling the model.
+- **Errors** (`application/problem+json`). `400` missing `Idempotency-Key` or body that is not valid JSON; `401` wrong service or scope; `403` missing delegated identity; `409` same key while the first request is still running; `422` invalid body, or a key reused with a different body. Treat any other 4xx or 5xx as a failure.
+- **Idempotency.** Same key and same body return the same response without a new model call (`expectedSolution` is not part of the comparison). An `unavailable` response is stored under its key, so retry with a **new** key.
 - **Timeout.** Worst case is about 25 s (three attempts of 8 s): use a 30 s client timeout.
+
+The file also defines `/tutor/conversations` and `/tutor/conversations/{conversationId}/messages` (list and create conversations and messages) for the tutor UI; practice-service does not need them to integrate.
 
 ## Reasoning
 
-Turning every model failure into `200 unavailable` gives the student something to see and keeps the idempotency key from being stuck in progress. Open point: whether the Gateway adds the delegated user for a pure service token; a `403` with a valid token means it does not, so confirm it with the Gateway team. Other endpoints in the file serve courses-service and admin-service. The complete guide for the practice-service team is attached to [[building-the-practice-service-tutor-client-and-score-consumer]].
+Turning every model failure into `200 unavailable` gives the student something to see and keeps the idempotency key from being stuck in progress. The output guard keeps the tutor from handing over the solution: comparing `expectedSolution` in every risk level closes the leak for low-risk challenges, while the stricter code-shape rules stay reserved for medium and high. Open point: whether the Gateway adds the delegated user for a pure service token; a `403` with a valid token means it does not, so confirm it with the Gateway team. Other endpoints in the file serve courses-service and admin-service. The complete guide for the practice-service team is attached to [[building-the-practice-service-tutor-client-and-score-consumer]]; the events side is [[llm-service-kafka-contract]].

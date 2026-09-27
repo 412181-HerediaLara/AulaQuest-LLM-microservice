@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.util.List;
@@ -20,7 +21,7 @@ class ProviderRegistryCoverageTest {
     var registry = new ProviderRegistry(List.of(new StubAdapter("openai")));
 
     assertThatThrownBy(() -> registry.required("anthropic"))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(ProviderException.class)
         .hasMessageContaining("no está instalado");
   }
 
@@ -29,17 +30,17 @@ class ProviderRegistryCoverageTest {
     var registry = new ProviderRegistry(List.of(new StubAdapter("openai")));
 
     assertThatThrownBy(() -> registry.required(null))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(ProviderException.class)
         .hasMessageContaining("providerKey inválido");
     assertThatThrownBy(() -> registry.required("Bad Key"))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(ProviderException.class)
         .hasMessageContaining("providerKey inválido");
   }
 
   @Test
   void constructionRejectsInvalidAdapterKeys() {
     assertThatThrownBy(() -> new ProviderRegistry(List.of(new StubAdapter("UPPER"))))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(ProviderException.class)
         .hasMessageContaining("providerKey inválido");
   }
 

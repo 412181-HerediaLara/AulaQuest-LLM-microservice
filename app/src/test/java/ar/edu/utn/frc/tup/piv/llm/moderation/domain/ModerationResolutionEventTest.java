@@ -190,8 +190,8 @@ class ModerationResolutionEventTest {
     ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
     verify(kafkaEventProducer)
         .enqueue(
-            org.mockito.ArgumentMatchers.eq(KafkaTopics.MODERATION_EVENTS),
-            org.mockito.ArgumentMatchers.eq("curso-42"),
+            org.mockito.ArgumentMatchers.eq(KafkaTopics.LLM_EVENTS),
+            org.mockito.ArgumentMatchers.eq("msg-3"),
             org.mockito.ArgumentMatchers.eq("MESSAGE_UNBLOCKED"),
             payloadCaptor.capture());
 

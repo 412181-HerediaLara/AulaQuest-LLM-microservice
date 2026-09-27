@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import java.util.UUID;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +19,8 @@ import org.springframework.stereotype.Component;
  * asignación ya existente: si alguien ya configuró una función (con `fake` o
  * con un proveedor real), este seed no hace nada por esa función. */
 @Component
+@Profile({"dev", "test"})
+@ConditionalOnProperty(prefix = "llm.provider.fake", name = "enabled", havingValue = "true")
 public class FakeFunctionDefaultsSeed implements ApplicationRunner {
   /** Identidad sintética usada como autor de las filas sembradas por este
    * seed (no corresponde a ningún usuario real). */

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
@@ -126,7 +127,23 @@ class ConversationServiceTest {
             mapper);
 
     assertThatThrownBy(() -> service.messages(UUID.randomUUID()))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void appendMessageThrowsWhenTheConversationDoesNotExist() {
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.findById(any())).thenReturn(Optional.empty());
+    var service =
+        new ConversationService(
+            conversations,
+            mock(MessageRepository.class),
+            idempotencyThatAlwaysProceeds(),
+            mock(AuditRepository.class),
+            mapper);
+
+    assertThatThrownBy(() -> service.appendMessage(UUID.randomUUID(), UUID.randomUUID(), "hola"))
+        .isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test

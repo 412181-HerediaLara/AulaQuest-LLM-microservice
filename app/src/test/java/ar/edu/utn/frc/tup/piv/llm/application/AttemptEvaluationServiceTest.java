@@ -83,8 +83,8 @@ class AttemptEvaluationServiceTest {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
         .enqueue(
-            eq(KafkaTopics.EVALUATION_EVENTS),
-            eq(attempt.courseCohortId().toString()),
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attempt.attemptId().toString()),
             eq("SCORE_CALCULATED"),
             payload.capture());
     var score = (ScoreCalculated) payload.getValue();
@@ -188,8 +188,8 @@ class AttemptEvaluationServiceTest {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
         .enqueue(
-            eq(KafkaTopics.EVALUATION_EVENTS),
-            eq(attempt.courseCohortId().toString()),
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attempt.attemptId().toString()),
             eq("SCORE_CALCULATED"),
             payload.capture());
     var score = (ScoreCalculated) payload.getValue();
@@ -201,8 +201,8 @@ class AttemptEvaluationServiceTest {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
         .enqueue(
-            eq(KafkaTopics.EVALUATION_EVENTS),
-            eq(attempt.courseCohortId().toString()),
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attempt.attemptId().toString()),
             eq("SCORE_DEFERRED"),
             payload.capture());
     return (ScoreDeferred) payload.getValue();

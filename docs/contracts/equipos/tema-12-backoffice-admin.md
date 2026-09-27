@@ -24,7 +24,7 @@
 | Idempotencia | Toda escritura que el OpenAPI declara con `Idempotency-Key` (UUID) la exige: misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. |
 | Errores | RFC 7807. `404` recurso inexistente, `409` conflicto de estado/idempotencia (p. ej. preview vencido), `422` entrada inválida. |
 | Secretos | Credenciales de proveedor son `writeOnly` en el request y vienen enmascaradas en toda respuesta; nunca se filtran en eventos ni en logs. |
-| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, timestamp, producer, payload}`, sin `eventVersion`, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO` (estándar `KAFKA.pdf`, ADR-020). |
+| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, eventVersion, timestamp, producer, payload}` con `eventVersion: 1` obligatorio, JSON plano, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO` (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico. |
 
 ## 2. Qué nos llama Tema 12 (operando la API de Tema 07)
 
@@ -118,7 +118,8 @@ no desincronizarlo.
 
 ## 3. Qué le pedimos a Tema 12 (eventos que Tema 07 consume)
 
-Canal `llm-config-events` (`x-topic-status: pending-assignment`).
+Canal `administration.events` (el tópico del dominio Administración de Tema 12 en `contratos-kafka`; ya
+existe en el broker). Tema 07 filtra por `eventType`.
 
 | `eventType` | Efecto en Tema 07 |
 |---|---|
@@ -130,14 +131,14 @@ es una decisión pendiente de Tema 12, no una suposición que ya esté en el sch
 
 ## 4. Qué le damos a Tema 12 (eventos que Tema 07 publica)
 
-Canales `calibration-events` y `moderation-events` (`x-topic-status: pending-assignment`).
-Message key de `calibration-events`: `rubricVersionId`.
+Todo sale por `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el
+broker compartido). Filtren por `eventType`. Message key de los `CALIBRATION_*`: `rubricVersionId`.
 
 | `eventType` | Canal | Efecto en Tema 12 |
 |---|---|---|
-| `CALIBRATION_APPROVED` | `calibration-events` | Proyectar una corrida aprobada. |
-| `CALIBRATION_OUT_OF_TOLERANCE` | `calibration-events` | Proyectar que esa corrida no habilita la cohorte. |
-| `JAILBREAK_INCIDENT_DETECTED` | `moderation-events` | Abrir incidente administrativo (consumidores: Tema 12 + equipo de seguridad). |
+| `CALIBRATION_APPROVED` | `llm.events` | Proyectar una corrida aprobada. |
+| `CALIBRATION_OUT_OF_TOLERANCE` | `llm.events` | Proyectar que esa corrida no habilita la cohorte. |
+| `JAILBREAK_INCIDENT_DETECTED` | `llm.events` | Abrir incidente administrativo (consumidores: Tema 12 + equipo de seguridad). |
 
 🔴 **`CalibrationResultEvent` y `JailbreakIncidentEvent` hoy son `Envelope` + `eventType`
 únicamente — ninguno de los dos tiene `payload` definido todavía.** Cuando se defina, ese payload
@@ -165,14 +166,14 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 | 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟡 A confirmar |
 | 4 | Endpoints de Skills y calibración jerárquica. | 🟡 Propuestos, no en OpenAPI |
 | 5 | Quién es dueño de la pantalla de límites de uso de IA por alumno (tensión con la privacidad del panel agregado de costos). | 🟡 Propuesto, sin resolver |
-| 6 | Nombre de tópico definitivo (hoy `llm-config-events`, `calibration-events`, `moderation-events` son provisorios; los asigna Notificaciones). | 🔴 Pendiente de Notificaciones, no de Tema 12 |
+| 6 | Tópicos: `administration.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 12 |
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los cinco campos del envelope y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
+`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los seis campos del envelope (con `eventVersion: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
 
 ## 8. Cómo seguir
 
 1. Tema 12 confirma o corrige los puntos 1 a 5 de la sección 6.
 2. Una vez acordado un punto, se actualiza el mismo día el schema ejecutable afectado y este documento deja de listarlo como 🔴/🟡.
-3. Los nombres definitivos de tópico, formato canónico de `timestamp` y política de evolución se coordinan con Notificaciones.
+3. La creación de `llm.events`, el formato canónico de `timestamp` y la política de evolución se coordinan con Notificaciones.

@@ -29,7 +29,7 @@ mensaje puede pasar.
 | Autenticación en incidentes/retención | Principal de usuario con `X-User-Roles` (`TEACHER` para incidentes de su curso, `ADMIN` para retención) y `X-Teacher-Course-Ids` para filtrar cursos asignados. |
 | Idempotencia | `POST /decisions` es idempotente por `message_id`: reenviarlo devuelve la decisión original aunque cambie el texto (la discrepancia se loguea, no se re-evalúa). |
 | Errores | RFC 7807 (`application/problem+json`). `400` datos inválidos, `401` sin headers de principal, `403` curso ajeno o rol insuficiente, `404` recurso inexistente, `409` conflicto (apelación duplicada, retiro de decisión sin revisión), `422` estado no apelable. |
-| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, timestamp, producer, payload}`, sin `eventVersion`, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO` (estándar `KAFKA.pdf`, ADR-020). |
+| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, eventVersion, timestamp, producer, payload}` con `eventVersion: 1` obligatorio, JSON plano, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO` (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico: lo de Tema 07 va por `llm.events`. |
 
 ## 2. Qué nos llama Tema 11 (moderar antes de publicar)
 
@@ -217,16 +217,19 @@ lado, está en la sección 6.
 
 ## 4. Qué le damos a Tema 11 por Kafka
 
-**`MESSAGE_UNBLOCKED`** en el tópico `moderation-events` (`x-topic-status: pending-assignment`,
-key propuesta `courseId`) — se publica cuando el docente revierte un bloqueo
-(`resolution: REVERSED`):
+**`MESSAGE_UNBLOCKED`** en el tópico `llm.events` (asignado en `contratos-kafka`, todavía no creado en el
+broker compartido), key `messageId` — se publica cuando el docente revierte un bloqueo
+(`resolution: REVERSED`). `llm.events` mezcla varios `eventType` (scores, intentos cerrados): filtren por
+`eventType` y usen un `group-id` propio (`tema-11-...-group`). El payload de ejemplo de `MESSAGE_UNBLOCKED` en
+`contratos-kafka` §4.2 es ilustrativo; vale este:
 
 ```json
 {
   "eventId": "a1b2c3d4-0000-4000-8000-000000000001",
   "eventType": "MESSAGE_UNBLOCKED",
+  "eventVersion": 1,
   "timestamp": "2026-09-18T20:51:03Z",
-  "producer": "llm-service",
+  "producer": "tema-07-llm-service",
   "payload": {
     "messageId": "msg-002",
     "incidentId": "eee5cf4d-2903-42dd-bcc8-fead34b06450",
@@ -282,8 +285,9 @@ con datos reales.
 
 ## 8. Alineación de auditoría Kafka (2026-09-26)
 
-`MESSAGE_UNBLOCKED` está implementado y se publica en `moderation-events`, cuyo nombre permanece
-provisorio hasta la asignación de Notificaciones. Todo mensaje Kafka usa el envelope de cinco
-campos y los headers obligatorios `eventId`, `eventType`, `traceparent` W3C y `X-Request-Id`.
+`MESSAGE_UNBLOCKED` está implementado y se publica en `llm.events` con key `messageId`; el tópico está
+asignado en `contratos-kafka` pero todavía no existe en el broker compartido. Todo mensaje Kafka usa el
+envelope de seis campos con `eventVersion: 1` y los headers obligatorios `eventId`, `eventType`,
+`traceparent` W3C y `X-Request-Id`.
 La auditoría identificó una brecha de propagación de correlación en el flujo Kafka→Kafka; debe
 corregirse en código y pruebas, no relajarse en el contrato.

@@ -21,7 +21,7 @@
 | Correlación | `traceparent` (W3C Trace Context) y `X-Request-Id` obligatorios en request y response. |
 | Idempotencia | Toda escritura (`POST`) lleva `Idempotency-Key` (UUID). Misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. |
 | Errores | RFC 7807 (`application/problem+json`) con código estable. `404` recurso inexistente o sin autorización visible; `403` autorización explícita denegada; `409` conflicto de estado o idempotencia; `422` entrada inválida. |
-| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, timestamp, producer, payload}`, **sin** `eventVersion`, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`, todo en inglés (estándar `KAFKA.pdf`, ADR-020). Los grupos no crean tópicos: los nombres de Tema 07 son provisorios, a asignar por Notificaciones (Tema 11). |
+| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, eventVersion, timestamp, producer, payload}` con `eventVersion: 1` obligatorio, JSON plano, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`, todo en inglés (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico: Tema 07 publica en `llm.events` y consume de `courses.events`. Los grupos no crean tópicos: los crea Notificaciones (Tema 11). |
 
 ## 2. Qué nos llama Tema 02 (consultando a Tema 07)
 
@@ -143,8 +143,8 @@ Tema 07 necesita una señal confiable cuando una cohorte se archiva o se cierra,
 evaluaciones pendientes de forma auditable.
 
 🔴 **Sin acordar con Tema 02:** el nombre del evento, la política de pendientes, y si el cierre se
-bloquea o se rechaza cuando hay evaluaciones abiertas. La propuesta técnica de Tema 07 (ver §4) es
-`course-events` / `eventType: COURSE_ARCHIVED`; Tema 02 documenta su propio evento como
+bloquea o se rechaza cuando hay evaluaciones abiertas. La propuesta técnica de Tema 07 es
+`courses.events` (el tópico del dominio Cursos en `contratos-kafka`) / `eventType: COURSE_ARCHIVED`; Tema 02 documenta su propio evento como
 `course.lifecycle` / `COURSE_COHORT_ARCHIVED` — **son nombres distintos, hay que unificarlos antes
 de implementar el consumidor.**
 
@@ -180,8 +180,9 @@ acordado.
 
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 
-Canal `calibration-events` (`x-topic-status: pending-assignment`), envelope de 5 campos.
-Message key propuesta: `rubricVersionId`.
+Canal `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el broker
+compartido), envelope de 6 campos con `eventVersion: 1`. Filtren por `eventType`. Message key propuesta:
+`rubricVersionId`.
 
 | `eventType` | Efecto en Tema 02 |
 |---|---|
@@ -213,7 +214,7 @@ de desarrollo de ningún equipo. Seguimiento en
 | 3 | Aprobación del catálogo de calibración RQ-CS-03 (ruta, paginación, `updatedSince`). | 🔴 A confirmar |
 | 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 A confirmar |
 | 5 | Message key definitiva de los tópicos entre ambos equipos. | 🔴 A confirmar |
-| 6 | Nombre de tópico definitivo (hoy `course-events` y `calibration-events` son provisorios; los asigna Notificaciones). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
+| 6 | Tópicos: `courses.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
 
 Ninguno de estos puntos bloquea empezar a construir contra los endpoints ya **Definidos** de la
 sección 2 (los que hoy consulta Tema 02 sobre Tema 07); sí bloquean que Tema 07 implemente su lado
@@ -222,11 +223,11 @@ de las secciones 3 y 4.
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
 - `COURSE_ARCHIVED`, `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` están declarados como **proposed** en AsyncAPI: no hay listener ni publicador implementado.
-- El envelope exige los cinco campos y `timestamp` ISO-8601 UTC. La implementación consumidora todavía no valida `timestamp` ni `producer`; no se debe interpretar esa brecha como una aceptación contractual de valores ausentes o numéricos.
+- El envelope exige los seis campos (con `eventVersion: 1`) y `timestamp` ISO-8601 UTC. La implementación consumidora todavía no valida `timestamp` ni `producer`; no se debe interpretar esa brecha como una aceptación contractual de valores ausentes o numéricos.
 - `traceparent` y `X-Request-Id` son correlación obligatoria de plataforma y deben preservarse como headers Kafka. La propagación Kafka→Kafka sigue pendiente de implementación.
 
 ## 8. Cómo seguir
 
 1. Tema 02 confirma o corrige los 6 puntos de la sección 6, uno por uno.
 2. Una vez acordado un punto, se actualiza el mismo día el schema ejecutable afectado y este documento deja de listarlo como 🔴.
-3. Los nombres definitivos de tópico, formato canónico de `timestamp` y política de evolución se coordinan con Notificaciones.
+3. La creación de `llm.events`, el formato canónico de `timestamp` y la política de evolución se coordinan con Notificaciones.

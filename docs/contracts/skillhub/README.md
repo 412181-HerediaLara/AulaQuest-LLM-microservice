@@ -1,89 +1,50 @@
-# Skill Hub — estado de lo subido (contratos con Tema 05)
+# Skill Hub — entradas de `llm-service`
 
-Registro de lo que se hizo contra el Skill Hub para que los agentes de Tema 05 encuentren el contrato de
-`llm-service`. Las entradas están en **inglés** (la guía del hub lo pide y el índice de búsqueda es en inglés).
+Registro de las entradas del Skill Hub que publica el equipo de `llm-service` (`owning_team: Evaluación LLM`).
+Las entradas están en **inglés** (el índice de búsqueda del hub es en inglés). El texto vigente de cada una está
+en el espejo local [`.skill-hub/`](../../../.skill-hub/), copiado tal cual del campo `file` de `get_skill`: no se
+edita a mano, se vuelve a bajar cuando el hub publica una versión nueva.
 
-> ⚠️ **2026-09-20 — el estándar Kafka cambió.** El PDF `KAFKA.pdf` (ADR-020) reemplazó el envelope con `eventVersion`
-> y los `eventType` con guiones. **Las dos revisiones de `llm-service` para Kafka se enviaron y un admin las aceptó**
-> (verificado con `get_skill` el 2026-09-20). El HTTP no cambia.
+## Estado (verificado con `get_skill` el 2026-09-27)
 
-> 🔴 **2026-09-27 — el hub quedó desactualizado, todavía no resincronizado.** Dos commits movieron el repo
-> después de la última verificación (2026-09-20) y nadie volvió a correr `propose_revision`/`get_skill` desde
-> entonces (esta sesión no tiene esas herramientas MCP conectadas):
-> 1. `docs(contracts): alinear contratos con auditoria Kafka` — tocó `llm-service.asyncapi.yaml` (headers
->    `traceparent`/`X-Request-Id` ahora obligatorios) y la guía completa.
-> 2. Esta sesión, para aclarar que el bot fake **no** ejercita la calibración por cohorte (rúbrica institucional
->    fija de config, sin mapa cohorte → curso) — puramente aclaratorio, no cambia el contrato.
->
-> Hashes/tamaños actuales del repo, para cuando alguien con acceso al hub proponga la revisión:
-> - `llm-service.asyncapi.yaml`: 16.132 bytes, `sha256 509aaebb5119affacf4cd738ae532adfa6eeed490e2216d5e54c74c867162517`
->   (ya no coincide con los 14.799 bytes / `65dc6ce3…` publicados como v5).
-> - Guía `llm-service-contrato-para-desafios-practicos.md` (adjunta al skill): 54.675 bytes,
->   `sha256 28abd7d6ab1e5e2ad5abf87631cc27c5edd5669a9ca9d3b45215b03331f63532` (ya no coincide con los
->   52.121 bytes / `25a18b11…` publicados como v2 adjunta a la v4 del skill).
-> - `llm-service.openapi.yaml` (HTTP del tutor): sin cambios, sigue siendo el mismo contenido verificado el
->   2026-09-20.
+Los adjuntos se compararon por tamaño y `sha256` completo con los archivos del repo en la rama
+`feature/contratos-kafka`: son idénticos byte a byte.
 
-| Qué | Estado en el hub (verificado el 2026-09-20) | Archivo |
-|---|---|---|
-| Contrato `llm-service-http-contract` | **Publicado v4.** OpenAPI adjunto: 37.919 bytes, `sha256 e306008d…`, idéntico al del repo. **Sin cambios** (el PDF no toca HTTP) | [`pendiente-revision-llm-service-http-contract.md`](pendiente-revision-llm-service-http-contract.md) |
-| Contrato `llm-service-kafka-contract` | **Publicado v5**, con el AsyncAPI v3.0.0 adjunto: 14.799 bytes, `sha256 65dc6ce3…`. 🔴 **Ya no coincide con el repo** (ver aviso de arriba, 2026-09-27) — falta enviar revisión nueva | [`pendiente-revision-llm-service-kafka-contract.md`](pendiente-revision-llm-service-kafka-contract.md) |
-| Skill `building-the-practice-service-tutor-client-and-score-consumer` | **Publicado v4**, con la guía v2 adjunta: 52.121 bytes, `sha256 25a18b11…`. 🔴 **Ya no coincide con el repo** (ver aviso de arriba, 2026-09-27) — falta enviar revisión nueva | [`building-the-practice-service-tutor-client-and-score-consumer.md`](building-the-practice-service-tutor-client-and-score-consumer.md) |
-| Regla `kafka-event-contract-rules` | **Ya no existe en el hub** (`get_skill` responde «No skill exists», 2026-09-20). No hay nada que revisar. El texto queda preparado por si se quiere proponerla de nuevo | [`revision-kafka-event-contract-rules.md`](revision-kafka-event-contract-rules.md) |
-| Convención `request-correlation-across-http-and-kafka` | **Ya no existe en el hub** (no figura en `list_skills`). El espejo local de `.skill-hub/` quedó viejo | — |
+| Entrada | Versión | Adjunto (archivo del repo) | Espejo |
+|---|---|---|---|
+| `llm-service-http-contract` | v6 | [`../llm-service.openapi.yaml`](../llm-service.openapi.yaml) · 66.614 bytes · `sha256 44639a3b00a882e5fe8ac7686b5d1678d93250428ee8c38fdb63b7cbec457dc4` | [`llm-service-http-contract.md`](../../../.skill-hub/llm-service-http-contract.md) |
+| `llm-service-kafka-contract` | v11 | [`../llm-service.asyncapi.yaml`](../llm-service.asyncapi.yaml) · 17.022 bytes · `sha256 a7a38cfd4f2558cffc8ccddf2c32b5c61248c8ed3b7723b1db8804644c093358` | [`llm-service-kafka-contract.md`](../../../.skill-hub/llm-service-kafka-contract.md) |
+| `building-the-practice-service-tutor-client-and-score-consumer` | v6 | [`../equipos/llm-service-contrato-para-desafios-practicos.md`](../equipos/llm-service-contrato-para-desafios-practicos.md) (guía v3) · 55.793 bytes · `sha256 fcd52058e804a5668d960ac53531aa2046377c9daf4251902c7e151afa8aaef8` | [`building-the-practice-service-tutor-client-and-score-consumer.md`](../../../.skill-hub/building-the-practice-service-tutor-client-and-score-consumer.md) |
+| `chat-service-moderation-contract` | v2 | [`../equipos/tema-11-chat.md`](../equipos/tema-11-chat.md) · 14.657 bytes · `sha256 064a08f5a7ae83cc05caaf75282f697426cf783659d6db5b62306d59f410ffda` | [`chat-service-moderation-contract.md`](../../../.skill-hub/chat-service-moderation-contract.md) |
+| `practice-deferred-evaluation-resilience-contract` | v4 | **Reemplazada** por `llm-service-kafka-contract`: la v4 es solo un aviso para que nadie la siga. Falta que un admin la dé de baja | — (sin copia local) |
 
-**Hub desactualizado desde 2026-09-27 (ver aviso de arriba).** Un agente de Tema 05 que use solo el hub hoy **no** ve
-los headers de correlación obligatorios ni la aclaración sobre calibración; hay que enviar una revisión nueva de
-`llm-service-kafka-contract` y del skill con los hashes/tamaños de arriba, y volver a comparar con `get_skill` una vez
-aceptada. **Queda pendiente** resincronizar
-el espejo local `.skill-hub/` con `get_skill` (no editarlo a mano): sus copias de `llm-service-kafka-contract` y del skill de Tema 05
-son las versiones viejas, y `kafka-event-contract-rules.md` y `request-correlation-across-http-and-kafka.md` son copias de entradas
-que ya no existen en el hub.
+La plataforma Kafka la define el grupo de Notificaciones en `contratos-kafka` (v3), que no es nuestra; su copia
+local está en [`.skill-hub/contratos-kafka.md`](../../../.skill-hub/contratos-kafka.md).
 
-Las entradas de plataforma que citan Kafka (`backend-service-integration`, `owning_team: platform`) solo remiten al skill
-`contratos-kafka`, que tampoco está en el hub; no chocan con el estándar del PDF y no son nuestras.
+## Si cambia un contrato del repo
 
-**Nota:** los `pendiente-revision-*.md` conservan el texto de la primera revisión de cada contrato; el contenido
-vigente es el que muestra `get_skill` en el hub.
+Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Para resincronizar:
 
-## Cómo se llegó a enviar las revisiones
+1. `get_skill` de la entrada, para tomar su `version` como `base_version`.
+2. `propose_revision` con el texto nuevo y el archivo del repo como adjunto, copiado de `git show HEAD:<ruta>`
+   (finales de línea LF).
+3. Cuando un admin acepta la revisión, `get_skill` otra vez: el `size_bytes` y el `sha256` del adjunto tienen que
+   coincidir con el archivo del repo. El hub no muestra el hash mientras la revisión está pendiente.
+4. Guardar el campo `file` en el espejo `.skill-hub/` y actualizar la tabla de arriba.
 
-Al principio el hub rechazó `propose_revision` porque las dos entradas eran propuestas provisionales ("There is
-nothing published to revise yet"). Después de que un admin las aceptó, las revisiones se enviaron y quedaron
-como **versión 2 pendiente**: `get_skill` sigue devolviendo la v1 con `pending_revision: true` hasta que un
-admin acepte o descarte la revisión.
+## Pendiente
 
-Lo que hay hoy en esas entradas está desactualizado o no se pudo comprobar:
+- **Baja de `practice-deferred-evaluation-resilience-contract`.** Su contenido propio pasó a
+  `llm-service-kafka-contract` v10 (no bloquear la entrega, RF-IA-27; el modificador de XP PAR-05 lo aplica el
+  motor de desafíos, Tema 03; ideas propuestas de reintento y reanudación). La v4 quedó como aviso de
+  "reemplazado"; falta que un admin borre la entrada del hub.
+- **Acortar.** El skill de Tema 05 y el contrato de chat podrían remitir a los contratos en vez de repetir
+  tópico, keys y envelope.
 
-- **Kafka:** el YAML adjunto es una copia exacta del repo en el commit `aff07ba2`. Los scores tienen un
-  `Envelope` genérico, sin los campos de `SCORE-CALCULATED` ni de `SCORE-DEFERRED`.
-- **HTTP:** el YAML adjunto pesa 42.714 bytes y no coincide con ninguna versión del repo (29 a 38 KB). No se
-  puede descargar sin la API key del MCP, así que no se sabe qué dice del tutor.
+## Notas
 
-Por eso el skill que se subió lleva adentro el comportamiento esencial y le indica al agente que, si difieren,
-manda la guía `../equipos/llm-service-contrato-para-desafios-practicos.md`.
-
-## Cómo seguir
-
-1. Un admin del hub acepta (o descarta) las tres revisiones de texto pendientes.
-2. **Comprobar la integridad del adjunto**: el hub no devuelve el hash de una revisión pendiente. Una vez aceptada,
-   `get_skill` muestra el `sha256` y el `size_bytes` del archivo publicado; tienen que ser iguales a los locales:
-   `llm-service.openapi.yaml` 37.907 bytes, `sha256 9cc9eda98318570914040b341ee2aaa6e5366c1eecd7c2c0b05572589c9fc341`;
-   `llm-service.asyncapi.yaml` 10.375 bytes, `sha256 1d6b1a6847be483d73e5dfd2fee8070a65b90229d2b1b196424c4d6f8a2c662d`.
-   Los dos adjuntos se copiaron a mano al pedido; si no coinciden, hay que enviar una revisión nueva.
-3. Si cambian los YAML del repo, hay que volver a revisar las entradas.
-
-No se hizo, a propósito: proponer una entrada `contract` nueva con la guía completa adjunta. Duplicaría las dos
-existentes (el hub rechaza lo parecido) y no se había acordado.
-
-## Otras cosas que aparecieron
-
-- El hub tiene un tipo **`contract`** propio, con archivo adjunto. Es la "parte contratos"; el tag `contracts`
-  solo agrupa entradas de otros tipos.
-- La entrada `kafka-event-contract-rules` (v3) describía topics por evento (`<event>.v<major>`) y un envelope con
-  `version`, `occurredAt` y `data`. Ya hay una revisión preparada ([`revision-kafka-event-contract-rules.md`](revision-kafka-event-contract-rules.md)) con el
-  estándar del PDF `KAFKA.pdf` (`../KAFKA_EVENT_STANDARD.md`, ADR-020).
 - El detector de duplicados del hub compara el **título** con el texto de las entradas existentes. Un título
   como "Integrating practice-service with llm-service" repite casi palabra por palabra el `when_to_use` de
   `llm-service-http-contract`, y por MCP se rechaza sin permitir justificar. Por eso el skill se llama
   "Building the practice-service tutor client and score consumer".
+- `propose_revision` no borra ni depreca entradas: eso lo hace un admin del hub.

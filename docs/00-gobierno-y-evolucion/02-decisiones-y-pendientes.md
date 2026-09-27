@@ -495,6 +495,9 @@ Historia [LLM-EP01-H01](../07-planificacion-y-trabajo-equipo/09-epicas-historias
 
 ### ADR-020 — Estándar Kafka del PDF `KAFKA.pdf`: envelope de 5 campos, `eventType` con guion bajo y tópicos asignados por Notificaciones
 
+> **⛔ Reemplazada por [ADR-022](#adr-022--fuente-de-verdad-kafka-skill-contratos-kafka-de-notificaciones-reemplaza-a-adr-020)
+> (2026-09-27).** Se conserva como historial.
+
 **Decisión (2026-09-20):** los eventos de `llm-service` siguen el estándar del PDF de la cátedra
 («Apache Kafka → Eventos que conectan servicios»), que **reemplaza** al estándar anterior
 (`KAFKA_EVENT_STANDARD` con `eventVersion`, conservado como histórico):
@@ -520,6 +523,43 @@ escribe un `Instant` como número, no como el texto ISO-8601 de su ejemplo).
 de versionado de eventos.
 
 📄 [`KAFKA_EVENT_STANDARD`](../contracts/KAFKA_EVENT_STANDARD.md) ·
+[`llm-service.asyncapi.yaml`](../contracts/llm-service.asyncapi.yaml) ·
+[pendientes de Notificaciones](../07-planificacion-y-trabajo-equipo/11-equipos/notifications-service/pendientes.md)
+
+### ADR-022 — Fuente de verdad Kafka: skill `contratos-kafka` de Notificaciones (reemplaza a ADR-020)
+
+**Decisión (2026-09-27):** la fuente de verdad del estándar Kafka de la plataforma es la skill
+**`contratos-kafka`** del Skill Hub, del grupo de Social y Notificaciones (Tema 11), dueño del broker. El
+`KAFKA.pdf` de la cátedra deja de ser referencia: nunca estuvo versionado en este repo y su contenido quedó
+superado. Copia local de consulta: [`.skill-hub/contratos-kafka.md`](../../.skill-hub/contratos-kafka.md) (se
+actualiza con `get_skill` cuando cambia la versión en el hub); resumen propio en
+[`KAFKA_EVENT_STANDARD`](../contracts/KAFKA_EVENT_STANDARD.md).
+
+Lo que eso implica para `llm-service` (AsyncAPI v5.0.1):
+
+- Envelope `{eventId, eventType, eventVersion, timestamp, producer, payload}`, con **`eventVersion` exactamente 1**,
+  en JSON plano (`StringSerializer`).
+- **Un dominio = un tópico:** todo el dominio LLM va por `llm.events` (entrada `ATTEMPT_CLOSED`; salida `SCORE_*`,
+  `MESSAGE_UNBLOCKED`), filtrando por `eventType`. Lo crea Notificaciones; hoy todavía no existe en el broker.
+- Key = id del agregado (`attemptId`, `messageId`); `producer` = `tema-07-llm-service`; `group-id` =
+  `tema-07-llm-service-group`.
+- Se conservan, porque la plataforma no los contradice: outbox transaccional, deduplicación por `eventId`,
+  headers `traceparent`/`X-Request-Id` y la tabla `event_dead_letter` (no publicamos en `llm.events.DLT`).
+- Los **payloads** del dominio LLM los define nuestro AsyncAPI; los ejemplos de `contratos-kafka` §4.2 son
+  ilustrativos.
+
+**Por qué:** es el contrato que publica y mantiene el equipo que gobierna el broker, está versionado en el Skill
+Hub y es el que leen los 12 grupos. Un PDF no versionado no permite saber qué cambió ni cuándo.
+
+**Cómo se mantiene:** cuando `contratos-kafka` cambia de versión, se compara contra la copia local, se ajustan el
+código, el AsyncAPI y `llm-service-kafka-contract` si hace falta, y se actualiza la copia. No se modifica la skill
+de Notificaciones desde este repo: los cambios se les piden a ellos.
+
+**Queda abierto (pendientes con Notificaciones):** crear `llm.events` y `llm.events.DLT`; confirmar que el
+`ATTEMPT_CLOSED` de practice-service viaja por `llm.events`; que §4.2 remita a nuestros payloads.
+
+📄 [`contratos-kafka` (copia local)](../../.skill-hub/contratos-kafka.md) ·
+[`KAFKA_EVENT_STANDARD`](../contracts/KAFKA_EVENT_STANDARD.md) ·
 [`llm-service.asyncapi.yaml`](../contracts/llm-service.asyncapi.yaml) ·
 [pendientes de Notificaciones](../07-planificacion-y-trabajo-equipo/11-equipos/notifications-service/pendientes.md)
 

@@ -15,10 +15,11 @@ Los schemas exactos vivirán en `contracts/`. Este documento no los duplica.
 - HTTP pasa por API Gateway, con JWT M2M `aud=llm-service`, scope mínimo, identidad delegada y
   `traceparent` + `X-Request-Id`.
 - Cada escritura HTTP requiere `Idempotency-Key` UUID y responde errores RFC 7807.
-- Kafka sigue el estándar del PDF [`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md): envelope `eventId`,
-  `eventType` (`MAYÚSCULAS_CON_GUION_BAJO`), `timestamp`, `producer` y `payload` (sin `eventVersion`), bus
-  `event-bus:29092`, tópicos asignados por Notificaciones; correlación en headers; entrega at-least-once,
-  deduplicación por `eventId` y outbox.
+- Kafka sigue `contratos-kafka` de Notificaciones, resumido en [`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md):
+  envelope `eventId`, `eventType` (`MAYÚSCULAS_CON_GUION_BAJO`), `eventVersion` (exactamente `1`), `timestamp`,
+  `producer` (`tema-07-llm-service`) y `payload`, en JSON plano; bus `event-bus:29092`; un dominio = un tópico
+  (el nuestro, `llm.events`, filtrando por `eventType`), creado por Notificaciones; key = id del agregado;
+  correlación en headers; entrega at-least-once, deduplicación por `eventId` y outbox.
 - Los datos de un servicio pertenecen a su dueño. Tema 07 no escribe en bases ajenas ni inventa
   respuestas para reemplazar otro microservicio.
 

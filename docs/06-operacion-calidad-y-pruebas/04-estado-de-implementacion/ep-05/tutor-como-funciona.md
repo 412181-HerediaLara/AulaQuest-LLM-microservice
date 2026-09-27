@@ -229,9 +229,7 @@ delegado). Ninguno valida el estado del desafío.
 | `GET /tutor/conversations/{id}/messages` | Historial completo, del más viejo al más nuevo, con el rol de cada mensaje | Conversación de otro alumno: 403 |
 | `POST /tutor/conversations/{id}/messages` | Agrega un mensaje del alumno (no genera respuesta del tutor) | Conversación de otro alumno: 403. Conversación cerrada: 409, validado antes de reservar la `Idempotency-Key` |
 
-Pendiente (#663): pedir una conversación **inexistente** responde 422, mientras que una **ajena**
-responde 403, así que se puede distinguir si un id existe. Falta decidir si los dos casos
-responden igual.
+*Nota:* pedir una conversación **inexistente** responde 404 Not Found (`ResourceNotFoundException`), mientras que una **ajena** responde 403 Forbidden.
 
 ## 6. Pendientes del tutor (de `llm-service`)
 
