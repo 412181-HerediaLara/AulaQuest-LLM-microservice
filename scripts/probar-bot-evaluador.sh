@@ -18,6 +18,7 @@
 #  - Tarda un par de minutos: lee los topics con timeout y espera para comprobar que NO llegan mensajes.
 #  - Sale con codigo distinto de cero si algun caso falla.
 set -u
+export MSYS_NO_PATHCONV=1
 
 KAFKA_CONTAINER="${KAFKA_CONTAINER:-$(docker ps --format '{{.Names}} {{.Image}}' | awk '$2 ~ /^apache\/kafka/ {print $1; exit}')}"
 [ -n "$KAFKA_CONTAINER" ] || { echo "FALLO no encuentro un contenedor de Kafka (definir KAFKA_CONTAINER)"; exit 2; }
@@ -28,7 +29,7 @@ PG_CONTAINER="${PG_CONTAINER:-$(docker ps --format '{{.Names}} {{.Image}}' | awk
 fallos=0
 ok()   { echo "OK    $1"; }
 fail() { echo "FALLO $1"; fallos=$((fallos + 1)); }
-uid()  { uuidgen | tr 'A-Z' 'a-z'; }
+uid()  { (uuidgen 2>/dev/null || python -c 'import uuid; print(uuid.uuid4())' 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null || powershell.exe -NoProfile -Command '[guid]::NewGuid().ToString()' 2>/dev/null | tr -d '\r') | tr 'A-Z' 'a-z'; }
 kafka() { docker exec -i "$KAFKA_CONTAINER" /opt/kafka/bin/"$@"; }
 psql_llm() { docker exec -i "$PG_CONTAINER" psql -U llm -d llm -tAc "$1"; }
 
