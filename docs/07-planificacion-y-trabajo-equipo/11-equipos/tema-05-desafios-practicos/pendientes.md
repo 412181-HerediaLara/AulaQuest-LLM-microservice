@@ -149,10 +149,75 @@ compose local (`kafka-local:29092`).
   group `llm-service`.
 - [ ] **Ambientes:** cuál es el de pruebas de Tema 05 y cuál el de producción.
 
-## 🟢 Integración en modo test — disponible hoy
+## 🟡 Repuesto — el adaptador `fake` volvió a existir (2026-09-27), falta reverificar
+
+**Se repuso en código** (no se adoptó Groq como sustituto): nuevo módulo `provider-fake`
+(`FakeProviderAdapter`, sin red ni credenciales) más un seed idempotente
+(`FakeFunctionDefaultsSeed`) que asigna `tutor→fake-socratic-v1` / `evaluator→fake-evaluator-v1` la
+primera vez que arranca el servicio, **solo si la función todavía no tiene nada asignado** (nunca pisa
+una asignación real ya hecha). El tutor vuelve a responder con una pregunta socrática de plantilla
+(cita las primeras palabras del prompt) y el evaluador con un puntaje determinístico por hash
+(55-95) en las cinco dimensiones — igual que describía la guía original, no un sustituto con un
+proveedor real.
+
+**Gate de calidad corrido y verde (2026-09-27):** `./mvnw clean compile` ok; Checkstyle 0 violaciones;
+PMD sin violaciones; **1159 unit tests + 113 integration tests, 0 fallos**; JaCoCo — *"All coverage
+checks have been met"* (≥90%). Test focalizado de la clase nueva (`FakeFunctionDefaultsSeedTest`,
+tres casos: no pisa asignaciones existentes, crea credencial+deployment cuando no hay nada, reutiliza
+lo ya creado): 3/3 verde.
+
+**No verificado todavía, a propósito:** un smoke test manual contra la instancia real del mesh. Se
+intentó reconstruirla (`docker compose -f compose.mesh.yaml up -d --build`) para confirmarlo en vivo,
+pero el contenedor real fue creado alguna vez bajo el nombre de proyecto Compose `llm-service` (no
+`tup-llm`, el que infiere Compose desde esta carpeta), y el intento de reconstrucción chocó con eso
+sin aplicar el cambio — **no rompió nada, el mesh sigue arriba, sano, con la imagen vieja (sin este
+fix)**. No se reintentó para no arriesgar de nuevo una infraestructura compartida en el mismo día que
+ya tuvo un incidente. Para aplicar el fix ahí: `docker compose -p llm-service -f compose.mesh.yaml up
+-d --build` (el nombre de proyecto importa), cuando el dueño del mesh lo decida.
+
+**Sigue pendiente:** actualizar `llm-service-contrato-para-desafios-practicos.md`, el SKILL de Tema 05
+y el mensaje de integración para sacar el aviso de "roto" (ya no aplica: el bot fake volvió a existir
+en el código) y volver a subir la revisión al Skill Hub.
+
+Registro de cómo se detectó originalmente el bloqueante (2026-09-27, texto sin editar):
+
+**Contradice lo de abajo y lo que dicen el contrato/skill/mensaje a Tema 05.** Verificado corriendo
+`scripts/probar-bot-tutor.sh` y `scripts/probar-bot-evaluador.sh` contra una instancia nueva (y
+reproducido también contra la instancia real del mesh, sin tocar su estado): con `function_model_config`
+vacía (`select count(*) ...` → 0), el tutor devuelve siempre `state: unavailable` y el evaluador nunca
+publica `SCORE_CALCULATED` (queda en `SCORE_DEFERRED`/no evalúa).
+
+**Causa:** la migración `V26__provider_spi_modular_architecture.sql` (mergeada 2026-09-26,
+`feat(tema-07): migrate llm-service with quality gates`) truncó `function_model_config` y le exige un
+`model_deployment_id` real (FK a `model_deployments`); la semilla `tutor→fake`/`evaluator→fake` quedó
+retirada (ver el propio comentario de `V29__seed_evaluator_function.sql`) y nada la reemplazó. Peor
+aún: **ya no existe ninguna clase que implemente `AiProviderAdapter` para chat/tutor con proveedor
+`fake`** (solo quedan `provider-openai-compatible`, `provider-anthropic`, `provider-gemini` — todos
+reales; `FakeEmbeddingAdapter` sigue existiendo pero es solo para embeddings de RAG). El "bot fake"
+que describen `llm-service-contrato-para-desafios-practicos.md`, el SKILL de Tema 05 y el mensaje de
+integración **no es reproducible en el código actual**.
+
+**Workaround probado parcialmente:** se puede asignar un deployment real de Groq (gratis, ya hay
+`GROQ_API_KEY` en `.env`) a las funciones `tutor`/`evaluator` vía
+`POST /api/llm/admin/provider-credentials` → `POST .../deployments` →
+`PUT /api/llm/model-assignments/{function}` (headers `X-Principal-Type: service`,
+`X-Service-Id: admin-service`, `X-Service-Scopes: llm.golden-set.manage`, `X-Delegated-User: <uuid>`,
+`providerKey: openai-compatible`, `configuration.baseUrl: https://api.groq.com/openai/v1`,
+`secrets.apiKey: <GROQ_API_KEY>`, `modelId: openai/gpt-oss-20b`). No se completó en este pase: escribir
+una API key en el store de credenciales quedó bloqueado por la política de permisos de la sesión que lo
+detectó (escritura en secret store); alguien con permiso tiene que correr esos tres calls a mano.
+
+**Qué hay que decidir, no solo ejecutar:** ¿se repone un adaptador `fake` de verdad (nuevo módulo
+`provider-fake` implementando `AiProviderAdapter`), o se adopta oficialmente "Tema 05 prueba contra
+Groq gratis" como el nuevo modo de prueba? Cualquiera de las dos deja el contrato HTTP/Kafka intacto,
+pero cambia lo que hoy dicen la guía, el SKILL y el mensaje de integración ("es el estado por defecto,
+sin modelo real, gratis, sin configurar nada") — hay que actualizarlos según lo que se decida, y volver
+a subir la revisión al Skill Hub.
+
+## 🟢 Integración en modo test — como estaba pensada (ver bloqueante de arriba)
 
 Tema 05 puede integrar el tutor (HTTP) y el evaluador (Kafka) contra el `fake` (sin modelo real) sin
-cambios de contrato.
+cambios de contrato — **esto es lo documentado, no lo que hoy hace el código** (ver arriba).
 Alcance y límites en la sección "Modo de prueba" de
 [`tema-05-desafios-practicos.md`](../../../contracts/equipos/tema-05-desafios-practicos.md#modo-de-prueba--integrar-contra-el-tutor-sin-modelo-real-2026-09-19).
-Falta que ellos confirmen que les sirve arrancar así.
+Falta que ellos confirmen que les sirve arrancar así — y antes que eso, falta arreglar el bloqueante.

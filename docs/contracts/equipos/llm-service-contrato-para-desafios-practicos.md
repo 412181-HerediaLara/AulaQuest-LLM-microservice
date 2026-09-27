@@ -530,7 +530,12 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 ## 9. Qué no valida el modo test
 
 - La calidad del tutor y de los puntajes, la latencia real y la frecuencia real de `unavailable`.
-- La calificación por curso: hoy usamos siempre la rúbrica institucional.
+- La calificación por curso: hoy usamos siempre la rúbrica institucional sembrada, no la calibración
+  que un docente haya activado para esa cohorte. El bot (y hoy también el modelo real) publica un
+  `score` y un `rubricVersionId` con la forma correcta, pero **no ejercita el mecanismo de
+  calibración** (Golden Set, `ActiveCalibration`, etc.): falta el mapa cohorte → curso para saber
+  cuál aplicar (D7). Probar contra el bot valida el circuito Kafka, no que la nota corresponda a la
+  calibración vigente de la cohorte.
 - Que el evaluador tenga contexto del desafío: el evento no lo trae. Un campo opcional
   (por ejemplo `challengeContext`) se puede sumar al `payload` sin romper nada.
 

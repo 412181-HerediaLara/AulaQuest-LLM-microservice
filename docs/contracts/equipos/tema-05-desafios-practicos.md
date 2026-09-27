@@ -284,6 +284,9 @@ redeploy) el contrato que ustedes consumen es el mismo.
 - Que la rúbrica sea la del curso: no hay forma de saber a qué curso pertenece una cohorte, así que
   se usa siempre la plantilla institucional sembrada (configurable con
   `llm.evaluation.rubric-version-id`).
+- Que se aplique la calibración vigente de la cohorte: el score (con el bot o con el modelo real)
+  nunca pasa por el mecanismo de calibración/Golden Set del curso, solo por la rúbrica institucional
+  fija de arriba. No hay hoy forma de probar ese enlace, ni con el bot ni con el modelo real.
 
 ### Evaluador por Kafka en modo test (2026-09-19)
 
