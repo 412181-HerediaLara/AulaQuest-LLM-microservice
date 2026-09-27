@@ -1,15 +1,16 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 3.0.0
+  version: 3.0.1
   description: >
     Eventos asíncronos de llm-service. Sigue el estándar del PDF KAFKA.pdf de la cátedra, transcrito en
     KAFKA_EVENT_STANDARD.md (ADR-020): envelope común {eventId, eventType, timestamp, producer, payload} SIN
     eventVersion, eventType en MAYÚSCULAS_CON_GUION_BAJO, todo lo emitido en inglés, bus event-bus:29092.
 
     NOMBRES DE TÓPICO PROVISORIOS. Los grupos no pueden crear tópicos; los nombres de los canales de este archivo
-    (practice-events, evaluation-events, moderation-events...) son una propuesta de llm-service a la espera de que
-    el grupo de Notificaciones asigne los definitivos (marcados con x-topic-status: pending-assignment).
+    (practice.events, evaluation.events, moderation.events...) son una propuesta de llm-service a la espera de que
+    el grupo de Notificaciones asigne los definitivos (marcados con x-topic-status: pending-assignment). Notación
+    con punto, siguiendo el ejemplo del PDF KAFKA.pdf de la cátedra (topic challenges.results).
 
     La correlación (traceparent / X-Request-Id) viaja como headers del mensaje Kafka, nunca en el payload
     (convención de correlación de la plataforma). Los headers eventId y eventType repiten los del
@@ -25,28 +26,28 @@ servers:
       Bus de la plataforma. Variable de entorno KAFKA_BOOTSTRAP (default event-bus:29092). group-id = nombre del
       servicio (llm-service).
 channels:
-  practice-events:
-    address: practice-events
+  practice.events:
+    address: practice.events
     x-topic-status: pending-assignment
     description: >
       Dominio de practice-service (Tema 05). Consumido por llm-service. Message Key: definida por el productor
       (Tema 05) — Pendiente de documentar acá hasta que confirmen su estrategia.
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
-  course-events:
-    address: course-events
+  course.events:
+    address: course.events
     x-topic-status: pending-assignment
     description: "Dominio de cursos. Consumido por llm-service. Message Key: definida por el productor — Pendiente."
     messages:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
-  llm-config-events:
-    address: llm-config-events
+  llm-config.events:
+    address: llm-config.events
     x-topic-status: pending-assignment
     description: "Dominio de configuración de proveedores LLM. Consumido por llm-service. Message Key: Pendiente."
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
-  evaluation-events:
-    address: evaluation-events
+  evaluation.events:
+    address: evaluation.events
     x-topic-status: pending-assignment
     description: >
       Dominio de evaluación automática, publicado por llm-service. Message Key: `courseCohortId`
@@ -55,8 +56,8 @@ channels:
     messages:
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
-  calibration-events:
-    address: calibration-events
+  calibration.events:
+    address: calibration.events
     x-topic-status: pending-assignment
     description: >
       Dominio de calibración de rúbricas, publicado por llm-service. Message Key: `rubricVersionId`
@@ -64,8 +65,8 @@ channels:
     messages:
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
-  moderation-events:
-    address: moderation-events
+  moderation.events:
+    address: moderation.events
     x-topic-status: pending-assignment
     description: >
       Dominio de moderación de chat, publicado por llm-service (LLM-EP01-H07, LLM-S12-H02).
@@ -78,39 +79,39 @@ channels:
 operations:
   consumeAttemptClosed:
     action: receive
-    channel: { $ref: '#/channels/practice-events' }
+    channel: { $ref: '#/channels/practice.events' }
     x-implementation-status: implemented
   consumeCourseArchived:
     action: receive
-    channel: { $ref: '#/channels/course-events' }
+    channel: { $ref: '#/channels/course.events' }
     x-implementation-status: proposed
   consumeModelChanged:
     action: receive
-    channel: { $ref: '#/channels/llm-config-events' }
+    channel: { $ref: '#/channels/llm-config.events' }
     x-implementation-status: proposed
   publishScoreCalculated:
     action: send
-    channel: { $ref: '#/channels/evaluation-events' }
+    channel: { $ref: '#/channels/evaluation.events' }
     x-implementation-status: implemented
   publishScoreDeferred:
     action: send
-    channel: { $ref: '#/channels/evaluation-events' }
+    channel: { $ref: '#/channels/evaluation.events' }
     x-implementation-status: implemented
   publishCalibrationApproved:
     action: send
-    channel: { $ref: '#/channels/calibration-events' }
+    channel: { $ref: '#/channels/calibration.events' }
     x-implementation-status: proposed
   publishCalibrationOutOfTolerance:
     action: send
-    channel: { $ref: '#/channels/calibration-events' }
+    channel: { $ref: '#/channels/calibration.events' }
     x-implementation-status: proposed
   publishJailbreakIncident:
     action: send
-    channel: { $ref: '#/channels/moderation-events' }
+    channel: { $ref: '#/channels/moderation.events' }
     x-implementation-status: proposed
   publishMessageUnblocked:
     action: send
-    channel: { $ref: '#/channels/moderation-events' }
+    channel: { $ref: '#/channels/moderation.events' }
     x-implementation-status: implemented
 components:
   messages:
@@ -287,6 +288,12 @@ components:
 
 # # Historial de versiones
 #
+# - **v3.0.1 (2026-09-27):** nombres de canal corregidos a notación con punto (`practice.events`,
+#   `course.events`, `llm-config.events`, `evaluation.events`, `calibration.events`,
+#   `moderation.events`) para alinear con el ejemplo del PDF KAFKA.pdf de la cátedra
+#   (`topic challenges.results`). Antes estaban en kebab-case, lo que no seguía la convención oficial
+#   y desalineaba este archivo respecto de los contratos de los equipos consumidores. Siguen marcados
+#   x-topic-status: pending-assignment.
 # - **v3.0.0 (2026-09-20):** migración al estándar del PDF `KAFKA.pdf` (ADR-020, KAFKA_EVENT_STANDARD.md).
 #   Envelope de cinco campos `{eventId, eventType, timestamp, producer, payload}`: se quita `eventVersion`
 #   (del body y del header). `eventType` pasa de MAYÚSCULAS-CON-GUIONES a MAYÚSCULAS_CON_GUION_BAJO
