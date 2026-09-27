@@ -29,13 +29,13 @@ class EventOutboxRepositoryTest {
         new EventEnvelope<>(
             eventId, "SCORE_CALCULATED", occurredAt, "llm-service", Map.of("attemptId", "a-1"));
 
-    repository.insert(envelope, KafkaTopics.EVALUATION_EVENTS, "k1", "req-1", "tp-1");
+    repository.insert(envelope, KafkaTopics.LLM_EVENTS, "k1", "req-1", "tp-1");
 
     verify(jdbc)
         .update(
             contains("insert into llm.event_outbox"),
             eq(eventId),
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("k1"),
             eq("SCORE_CALCULATED"),
             eq("llm-service"),
@@ -60,7 +60,7 @@ class EventOutboxRepositoryTest {
             Map.of("attemptId", "a-1"));
 
     assertThatThrownBy(
-            () -> repository.insert(envelope, KafkaTopics.EVALUATION_EVENTS, "k1", null, null))
+            () -> repository.insert(envelope, KafkaTopics.LLM_EVENTS, "k1", null, null))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No se pudo serializar el payload del evento");
   }

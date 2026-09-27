@@ -1,119 +1,101 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 4.0.0
+  version: 5.0.0
   description: >
-    Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (G02), skill
-    `contratos-kafka` del Skill Hub: envelope común {eventId, eventType, eventVersion, timestamp, producer,
-    payload} con eventVersion entero obligatorio, eventType en MAYÚSCULAS_CON_GUION_BAJO, todo lo emitido en
-    inglés, bus event-bus:29092.
+    Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
+    skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
+    eventType; envelope común {eventId, eventType, eventVersion, timestamp, producer, payload} con eventVersion
+    = 1 obligatorio; JSON plano; todo lo emitido en inglés; bus event-bus:29092.
 
-    TÓPICOS. Los grupos no pueden crear tópicos: los crea Notificaciones en tpi-system-compose
-    (event-bus/init-topics.sh), con auto-creación deshabilitada. x-topic-status indica el estado de cada canal en
-    el broker compartido: `available` (ya existe), `requested` (pedido a Notificaciones, todavía no existe; hasta
-    que exista el flujo no funciona en el entorno compartido) o `pending-assignment` (propuesta sin pedir aún).
+    TÓPICOS. El dominio Evaluación LLM (Tema 07) es dueño de `llm.events`: por ahí sale todo lo que publica
+    llm-service y entra lo que se le dirige (ATTEMPT_CLOSED). Los tópicos los crea Notificaciones en
+    tpi-system-compose (event-bus/init-topics.sh), con auto-creación deshabilitada. x-topic-status indica el estado
+    en el broker compartido: `available` (ya existe), `assigned` (oficial en contratos-kafka v2 pero todavía no
+    creado; hasta que exista el flujo no funciona en el entorno compartido).
+
+    PAYLOADS. Los payloads del dominio LLM los define este documento. Los ejemplos de payload de contratos-kafka v2
+    §4.2 son ilustrativos y no coinciden; manda este archivo.
 
     La correlación (traceparent / X-Request-Id) viaja como headers del mensaje Kafka, nunca en el payload
     (convención de correlación de la plataforma). Los headers eventId y eventType repiten los del
     envelope para filtrar sin deserializar. eventVersion va solo en el body, no como header.
 
-    v4.0.0 vuelve a agregar eventVersion al envelope y renombra el canal de moderación — breaking change
+    v5.0.0 unifica todos los canales del dominio en llm.events y cambia keys y producer — breaking change
     documentado, ver "Historial de versiones" al pie.
 servers:
   eventBus:
     host: event-bus:29092
     protocol: kafka
     description: >
-      Bus de la plataforma. Variable de entorno KAFKA_BOOTSTRAP (default event-bus:29092). group-id = nombre del
-      servicio (llm-service).
+      Bus de la plataforma. Variable de entorno KAFKA_BOOTSTRAP (default event-bus:29092). group-id de
+      llm-service = llm-service.
 channels:
-  practice.events:
-    address: practice.events
-    x-topic-status: requested
+  llm.events:
+    address: llm.events
+    x-topic-status: assigned
     description: >
-      Dominio de practice-service (Tema 05). Consumido por llm-service. Message Key: definida por el productor
-      (Tema 05) — Pendiente de documentar acá hasta que confirmen su estrategia.
+      Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios eventType con payloads distintos: cada consumidor
+      filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
+      demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_*,
+      `messageId` para MESSAGE_UNBLOCKED, `rubricVersionId` para CALIBRATION_*. Dead Letter Topic oficial:
+      llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter.
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
-  course.events:
-    address: course.events
-    x-topic-status: pending-assignment
-    description: "Dominio de cursos. Consumido por llm-service. Message Key: definida por el productor — Pendiente."
-    messages:
-      courseArchived: { $ref: '#/components/messages/CourseArchived' }
-  llm-config.events:
-    address: llm-config.events
-    x-topic-status: pending-assignment
-    description: "Dominio de configuración de proveedores LLM. Consumido por llm-service. Message Key: Pendiente."
-    messages:
-      modelChanged: { $ref: '#/components/messages/ModelChanged' }
-  evaluation.events:
-    address: evaluation.events
-    x-topic-status: requested
-    description: >
-      Dominio de evaluación automática, publicado por llm-service. Message Key: `courseCohortId`
-      (preserva el orden de los scores dentro de una misma cohorte/curso). El tópico mezcla dos eventType con
-      payloads distintos: un consumidor tipado por payload no alcanza, hay que ramificar por eventType.
-    messages:
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
-  calibration.events:
-    address: calibration.events
-    x-topic-status: pending-assignment
-    description: >
-      Dominio de calibración de rúbricas, publicado por llm-service. Message Key: `rubricVersionId`
-      (preserva el orden de resultados de calibración de una misma versión de rúbrica).
-    messages:
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
-  system.moderation.events:
-    address: system.moderation.events
-    x-topic-status: available
-    description: >
-      Dominio de moderación de chat, publicado por llm-service (LLM-EP01-H07, LLM-S12-H02). Tópico ya creado
-      por Notificaciones en el bloque "Notifications and LLMs" del broker.
-      Message Key: `courseId` (preserva el orden relativo de incidentes/resoluciones de un mismo
-      curso). Productor real: ModerationEventPublisher, vía outbox transaccional (event_outbox) +
-      EventOutboxRelay.
-    messages:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       messageUnblocked: { $ref: '#/components/messages/MessageUnblocked' }
+  courses.events:
+    address: courses.events
+    x-topic-status: available
+    description: "Dominio Cursos (Tema 02). Consumido por llm-service (propuesto). Key: courseId."
+    messages:
+      courseArchived: { $ref: '#/components/messages/CourseArchived' }
+  administration.events:
+    address: administration.events
+    x-topic-status: available
+    description: "Dominio Administración (Tema 12). Consumido por llm-service (propuesto): cambio de modelo."
+    messages:
+      modelChanged: { $ref: '#/components/messages/ModelChanged' }
 operations:
   consumeAttemptClosed:
     action: receive
-    channel: { $ref: '#/channels/practice.events' }
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
   consumeCourseArchived:
     action: receive
-    channel: { $ref: '#/channels/course.events' }
+    channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: proposed
   consumeModelChanged:
     action: receive
-    channel: { $ref: '#/channels/llm-config.events' }
+    channel: { $ref: '#/channels/administration.events' }
     x-implementation-status: proposed
   publishScoreCalculated:
     action: send
-    channel: { $ref: '#/channels/evaluation.events' }
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
   publishScoreDeferred:
     action: send
-    channel: { $ref: '#/channels/evaluation.events' }
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
   publishCalibrationApproved:
     action: send
-    channel: { $ref: '#/channels/calibration.events' }
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: proposed
   publishCalibrationOutOfTolerance:
     action: send
-    channel: { $ref: '#/channels/calibration.events' }
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: proposed
   publishJailbreakIncident:
     action: send
-    channel: { $ref: '#/channels/system.moderation.events' }
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: proposed
   publishMessageUnblocked:
     action: send
-    channel: { $ref: '#/channels/system.moderation.events' }
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
 components:
   messages:
@@ -156,7 +138,7 @@ components:
     Envelope:
       type: object
       description: >
-        Envelope común de plataforma (skill `contratos-kafka` de Notificaciones, §2 y §4). Son exactamente estos
+        Envelope común de plataforma (skill `contratos-kafka` v2 de Notificaciones, §2). Son exactamente estos
         seis campos, todos obligatorios. No renombrar, quitar ni agregar campos.
       required: [eventId, eventType, eventVersion, timestamp, producer, payload]
       additionalProperties: false
@@ -167,16 +149,16 @@ components:
           description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MESSAGE_UNBLOCKED (§3)."
         eventVersion:
           type: integer
-          minimum: 1
+          const: 1
           description: >
-            Versión del contrato del payload de este eventType. Hoy `1` para todos los eventos. Un evento que
-            llega sin eventVersion, o con un valor que no es un entero >= 1, se rechaza a `event_dead_letter`.
+            Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
+            eventVersion o con otro valor se rechaza a `event_dead_letter`.
         timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
         producer:
           type: string
           description: >
-            Microservicio que produjo el evento. Hoy `llm-service` (spring.application.name). Valor a confirmar con
-            Notificaciones (el PDF usa `challenges-service` como ejemplo y `tema-XX-service-name` como plantilla).
+            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v2 §2). llm-service publica
+            `tema-07-llm-service` (propiedad llm.kafka.producer).
         payload: { type: object, description: "Datos específicos del eventType (§2)." }
     AttemptClosedEvent:
       description: >
@@ -296,6 +278,12 @@ components:
 
 # # Historial de versiones
 #
+# - **v5.0.0 (2026-09-27):** sincronización con `contratos-kafka` v2 (un dominio = un tópico). Breaking change:
+#   todo el dominio LLM pasa a `llm.events` (antes `practice.events`, `evaluation.events`,
+#   `system.moderation.events`, `calibration.events`); practice-service publica ATTEMPT_CLOSED ahí. Keys por
+#   agregado: `attemptId` (antes `courseCohortId`) y `messageId` (antes `courseId`). `producer` pasa a
+#   `tema-07-llm-service`. `eventVersion` debe ser exactamente 1. Los consumos propuestos pasan a
+#   `courses.events` y `administration.events`. Los payloads no cambian.
 # - **v4.0.0 (2026-09-27):** alineación con el contrato de plataforma de Notificaciones (skill
 #   `contratos-kafka` v1). Breaking change: el envelope vuelve a tener seis campos
 #   `{eventId, eventType, eventVersion, timestamp, producer, payload}`, con `eventVersion` entero obligatorio

@@ -13,18 +13,21 @@ import org.springframework.stereotype.Component;
 @Component
 public class KafkaEventProducer {
 
+  /** Valor de {@code producer} según contratos-kafka §2 (Tema 07). */
+  static final String DEFAULT_PRODUCER = "tema-07-llm-service";
+
   /** Destino de los eventos encolados para publicación asíncrona. */
   private final EventOutboxRepository outboxRepository;
-  /** Nombre de este microservicio, usado como {@code producer}. */
+  /** Identificador `tema-XX-service-name` usado como {@code producer}. */
   private final String producerId;
 
   /** @param outboxRepositoryParam repositorio del outbox donde se encolan
-   * @param environment usado para resolver el nombre de este microservicio */
+   * @param environment usado para resolver {@code llm.kafka.producer} */
   public KafkaEventProducer(
       EventOutboxRepository outboxRepositoryParam,
       org.springframework.core.env.Environment environment) {
     this.outboxRepository = outboxRepositoryParam;
-    this.producerId = environment.getProperty("spring.application.name", "llm-service");
+    this.producerId = environment.getProperty("llm.kafka.producer", DEFAULT_PRODUCER);
   }
 
   /** @param topic topic por dominio (ver {@link KafkaTopics})

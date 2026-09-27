@@ -191,8 +191,8 @@ public class AttemptEvaluationService {
           deferral.reason,
           deferral.getMessage());
       events.enqueue(
-          KafkaTopics.EVALUATION_EVENTS,
-          attempt.courseCohortId().toString(),
+          KafkaTopics.LLM_EVENTS,
+          attempt.attemptId().toString(),
           SCORE_DEFERRED,
           new ScoreDeferred(
               attempt.attemptId(),
@@ -234,8 +234,8 @@ public class AttemptEvaluationService {
       dimensions.put(dimension.name().toLowerCase(Locale.ROOT), score.dimensions().get(dimension));
     }
     events.enqueue(
-        KafkaTopics.EVALUATION_EVENTS,
-        attempt.courseCohortId().toString(),
+        KafkaTopics.LLM_EVENTS,
+        attempt.attemptId().toString(),
         SCORE_CALCULATED,
         new ScoreCalculated(
             new AttemptIdentity(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId()),

@@ -36,7 +36,7 @@ class EventOutboxRelayPublishPendingTest {
             List.of(
                 new EventOutboxRepository.OutboxRow(
                     new EventOutboxRepository.EventIdentity(
-                        idOne, KafkaTopics.EVALUATION_EVENTS, "k1"),
+                        idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
                         "SCORE_CALCULATED", "llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
@@ -45,7 +45,7 @@ class EventOutboxRelayPublishPendingTest {
                         0)),
                 new EventOutboxRepository.OutboxRow(
                     new EventOutboxRepository.EventIdentity(
-                        idTwo, KafkaTopics.EVALUATION_EVENTS, "k2"),
+                        idTwo, KafkaTopics.LLM_EVENTS, "k2"),
                     new EventOutboxRepository.EventMetadata(
                         "SCORE_DEFERRED", "llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
@@ -60,7 +60,7 @@ class EventOutboxRelayPublishPendingTest {
     verify(kafka, times(2)).send(captor.capture());
     Message<String> first = captor.getAllValues().get(0);
     Message<String> second = captor.getAllValues().get(1);
-    assertThat(first.getHeaders().get(KafkaHeaders.TOPIC)).isEqualTo(KafkaTopics.EVALUATION_EVENTS);
+    assertThat(first.getHeaders().get(KafkaHeaders.TOPIC)).isEqualTo(KafkaTopics.LLM_EVENTS);
     assertThat(first.getHeaders().get(KafkaHeaders.KEY)).isEqualTo("k1");
     assertThat(first.getHeaders().get("eventId")).isEqualTo(idOne.toString());
     assertThat(first.getHeaders().get("eventType")).isEqualTo("SCORE_CALCULATED");
@@ -98,7 +98,7 @@ class EventOutboxRelayPublishPendingTest {
             List.of(
                 new EventOutboxRepository.OutboxRow(
                     new EventOutboxRepository.EventIdentity(
-                        idOne, KafkaTopics.EVALUATION_EVENTS, "k1"),
+                        idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
                         "SCORE_CALCULATED", "llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(

@@ -32,7 +32,7 @@ class PracticeAttemptClosedListenerTest {
   @Test
   void aClosedAttemptIsEvaluatedOnceWithTheFieldsOfTheContract() {
     when(consumed.tryReserve(
-            eq(eventId), eq(KafkaTopics.PRACTICE_EVENTS), eq("ATTEMPT_CLOSED"), anyString()))
+            eq(eventId), eq(KafkaTopics.LLM_EVENTS), eq("ATTEMPT_CLOSED"), anyString()))
         .thenReturn(true);
 
     listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key");
@@ -56,12 +56,11 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
-  void otherEventTypesOnTheSameTopicAreReservedButNotEvaluated() {
-    when(consumed.tryReserve(eq(eventId), anyString(), eq("ATTEMPT_STARTED"), anyString()))
-        .thenReturn(true);
+  void otherEventTypesOnTheSameTopicAreIgnoredWithoutReservingOrDeadLettering() {
+    listener.onMessage(attemptClosed("SCORE_CALCULATED", "{}"), "key");
+    listener.onMessage("{\"eventType\":\"MESSAGE_UNBLOCKED\"}", "key");
 
-    listener.onMessage(attemptClosed("ATTEMPT_STARTED", validPayload()), "key");
-
+    verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
     verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
   }
@@ -73,7 +72,7 @@ class PracticeAttemptClosedListenerTest {
     listener.onMessage(attemptClosed("ATTEMPT_CLOSED", "{}"), "key");
 
     verify(evaluation, never()).evaluate(any());
-    verify(deadLetter).send(eq(KafkaTopics.PRACTICE_EVENTS), eq("key"), anyString(), anyString());
+    verify(deadLetter).send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
   }
 
   @Test
@@ -90,7 +89,7 @@ class PracticeAttemptClosedListenerTest {
 
     verify(evaluation, never()).evaluate(any());
     verify(deadLetter, org.mockito.Mockito.times(2))
-        .send(eq(KafkaTopics.PRACTICE_EVENTS), eq("key"), anyString(), anyString());
+        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
   }
 
   @Test
@@ -99,24 +98,25 @@ class PracticeAttemptClosedListenerTest {
     listener.onMessage("{\"noEventId\":true}", "key");
 
     verify(deadLetter, org.mockito.Mockito.times(2))
-        .send(eq(KafkaTopics.PRACTICE_EVENTS), eq("key"), anyString(), anyString());
+        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
   }
 
   @Test
-  void anEventWithoutAValidEventVersionGoesToDeadLetterBeforeReservingAnything() {
+  void anEventWithoutEventVersionOneGoesToDeadLetterBeforeReservingAnything() {
     listener.onMessage(withVersion(null), "key");
     listener.onMessage(withVersion("\"1\""), "key");
     listener.onMessage(withVersion("0"), "key");
+    listener.onMessage(withVersion("2"), "key");
     listener.onMessage(withVersion("1.5"), "key");
 
-    verify(deadLetter, org.mockito.Mockito.times(4))
+    verify(deadLetter, org.mockito.Mockito.times(5))
         .send(
-            eq(KafkaTopics.PRACTICE_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             anyString(),
-            eq("eventVersion ausente o no es un entero >= 1"));
+            eq("eventVersion ausente o distinto de 1"));
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
   }

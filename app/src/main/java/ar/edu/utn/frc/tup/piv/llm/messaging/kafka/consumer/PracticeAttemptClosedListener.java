@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,12 +16,11 @@ import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Consumidor idempotente (LLM-EP01-H07) de {@code practice.events} / eventType
- * {@code ATTEMPT_CLOSED}, que hoy publica practice-service (Tema 05). Valida
- * el envelope común, aplica CA2-CA4 (deduplicación + dead-letter en la tabla
- * {@code event_dead_letter}) y por cada intento cerrado dispara la evaluación
- * ({@link AttemptEvaluationService}), que publica el score en {@code
- * evaluation.events}. <p>Corre en una sola transacción: la reserva. */
+/** Consumidor idempotente (LLM-EP01-H07) de {@code ATTEMPT_CLOSED} en {@code
+ * llm.events}, publicado por practice-service (Tema 05). Los demás eventType
+ * del tópico (incluidos los propios) se ignoran sin reservar. Aplica CA2-CA4
+ * (dedupe + tabla {@code event_dead_letter}) y dispara la evaluación ({@link
+ * AttemptEvaluationService}). Corre en una sola transacción. */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class PracticeAttemptClosedListener {
@@ -56,13 +56,12 @@ public class PracticeAttemptClosedListener {
     this.mapper = mapperParam;
   }
 
-  /** Valida, dedupe y procesa un evento de {@code practice.events}: si es
-   * {@code ATTEMPT_CLOSED} y el payload es válido, dispara la evaluación del
-   * intento; en cualquier otro caso de evento mal formado o inválido lo envía
-   * a dead-letter. No hay puntos de extensión pensados para subclases.
+  /** Valida, dedupe y procesa un evento de {@code llm.events}: otro
+   * eventType se ignora; un {@code ATTEMPT_CLOSED} (o un evento sin eventType)
+   * mal formado va a dead-letter; uno válido dispara la evaluación.
    * @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
    * @param key clave del mensaje Kafka, si viene informada */
-  @KafkaListener(topics = KafkaTopics.PRACTICE_EVENTS, groupId = CONSUMER_GROUP)
+  @KafkaListener(topics = KafkaTopics.LLM_EVENTS, groupId = CONSUMER_GROUP)
   @Transactional
   public void onMessage(
       @Payload String rawValue,
@@ -72,13 +71,19 @@ public class PracticeAttemptClosedListener {
       envelope = mapper.readTree(rawValue);
     } catch (Exception malformed) {
       deadLetterPublisher.send(
-          KafkaTopics.PRACTICE_EVENTS, key, rawValue, "JSON malformado: " + malformed.getMessage());
+          KafkaTopics.LLM_EVENTS, key, rawValue, "JSON malformado: " + malformed.getMessage());
+      return;
+    }
+
+    String eventType = envelope.path("eventType").asText(null);
+    if (eventType != null && !ATTEMPT_CLOSED.equals(eventType)) {
+      LOG.debug("Evento de otro tipo ignorado [eventType={}]", eventType);
       return;
     }
 
     JsonNode eventIdNode = envelope.get("eventId");
     if (eventIdNode == null || eventIdNode.isNull() || eventIdNode.asText().isBlank()) {
-      deadLetterPublisher.send(KafkaTopics.PRACTICE_EVENTS, key, rawValue, "Evento sin eventId");
+      deadLetterPublisher.send(KafkaTopics.LLM_EVENTS, key, rawValue, "Evento sin eventId");
       return;
     }
 
@@ -87,32 +92,27 @@ public class PracticeAttemptClosedListener {
       eventId = UUID.fromString(eventIdNode.asText());
     } catch (IllegalArgumentException notUuid) {
       deadLetterPublisher.send(
-          KafkaTopics.PRACTICE_EVENTS, key, rawValue, "eventId no es un UUID válido");
+          KafkaTopics.LLM_EVENTS, key, rawValue, "eventId no es un UUID válido");
       return;
     }
 
     if (!hasValidEventVersion(envelope)) {
       deadLetterPublisher.send(
-          KafkaTopics.PRACTICE_EVENTS, key, rawValue, "eventVersion ausente o no es un entero >= 1");
+          KafkaTopics.LLM_EVENTS, key, rawValue, "eventVersion ausente o distinto de 1");
       return;
     }
 
-    String eventType = envelope.path("eventType").asText(null);
     boolean isNew =
-        consumedEvents.tryReserve(eventId, KafkaTopics.PRACTICE_EVENTS, eventType, CONSUMER_GROUP);
+        consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP);
     if (!isNew) {
       LOG.info("Evento duplicado ignorado [eventId={}, eventType={}]", eventId, eventType);
       return;
     }
 
-    if (!ATTEMPT_CLOSED.equals(eventType)) {
-      LOG.info("Evento ignorado [eventId={}, eventType={}]", eventId, eventType);
-      return;
-    }
     ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
     if (attempt == null) {
       deadLetterPublisher.send(
-          KafkaTopics.PRACTICE_EVENTS,
+          KafkaTopics.LLM_EVENTS,
           key,
           rawValue,
           "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
@@ -127,10 +127,10 @@ public class PracticeAttemptClosedListener {
   }
 
   /** @param envelope envelope del evento recibido
-   * @return true si {@code eventVersion} es un entero JSON mayor o igual a 1 */
+   * @return true si {@code eventVersion} es el entero JSON vigente (1) */
   private static boolean hasValidEventVersion(JsonNode envelope) {
     JsonNode version = envelope.path("eventVersion");
-    return version.isIntegralNumber() && version.canConvertToInt() && version.intValue() >= 1;
+    return version.isIntegralNumber() && version.asLong() == EventEnvelope.CURRENT_VERSION;
   }
 
   /** @param payload nodo `payload` del evento `ATTEMPT_CLOSED`

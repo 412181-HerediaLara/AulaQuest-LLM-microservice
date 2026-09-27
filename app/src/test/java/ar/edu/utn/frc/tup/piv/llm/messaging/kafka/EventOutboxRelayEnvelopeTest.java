@@ -50,7 +50,7 @@ class EventOutboxRelayEnvelopeTest {
 
   private EventOutboxRepository.OutboxRow row(String payloadJson) {
     return new EventOutboxRepository.OutboxRow(
-        new EventOutboxRepository.EventIdentity(eventId, KafkaTopics.EVALUATION_EVENTS, "cohorte-1"),
+        new EventOutboxRepository.EventIdentity(eventId, KafkaTopics.LLM_EVENTS, "cohorte-1"),
         new EventOutboxRepository.EventMetadata(
             "SCORE_CALCULATED",
             "llm-service",
