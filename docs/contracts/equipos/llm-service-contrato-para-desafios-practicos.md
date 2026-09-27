@@ -302,6 +302,10 @@ con el estándar del PDF de Kafka de la cátedra: en el cuerpo del mensaje, un e
 (`eventId`, `eventType`, `timestamp`, `producer`, `payload`), todo lo emitido **en inglés** y `eventType` en
 `MAYÚSCULAS_CON_GUION_BAJO`. **No hay `eventVersion`.**
 
+Además del body, cada mensaje debe incluir los headers `eventId`, `eventType`, `traceparent` (W3C
+Trace Context válido) y `X-Request-Id`. Los dos primeros repiten el envelope para filtrar sin
+deserializar; los dos últimos preservan la correlación de punta a punta y no van en el `payload`.
+
 > **Los nombres de tópico son provisorios.** El estándar dice que los grupos **no podemos crear tópicos** y
 > que los asigna el grupo de Notificaciones. `practice-events` y `evaluation-events` son una propuesta nuestra,
 > todavía sin asignar: cuando Notificaciones dé los definitivos, cambiar el nombre es solo configuración y no
@@ -317,8 +321,9 @@ con el estándar del PDF de Kafka de la cátedra: en el cuerpo del mensaje, un e
 | `transcript` | array | obligatorio; la conversación alumno-tutor completa, sin truncar |
 
 Forma recomendada de cada elemento del `transcript`: `{ "role": "student" | "tutor", "content": "..." }`.
-Solo validamos que sea un array; el evaluador real lee el contenido tal cual, así que cuanto más
-completo, mejor puntúa. Si algún día validáramos la forma, se avisaría antes por escrito.
+El contrato exige los cinco campos del envelope, `timestamp` como texto ISO-8601 UTC, `producer`
+no vacío y el payload indicado arriba. La implementación actual todavía no valida por completo
+`timestamp` y `producer`; es una brecha conocida de la auditoría, no una relajación contractual.
 
 La Message Key la eligen ustedes; no dependemos de ella. El `producer` que usen es el nombre de su servicio
 (hoy `practice-service`; el valor oficial está por confirmar con Notificaciones).
@@ -381,12 +386,15 @@ La Message Key la eligen ustedes; no dependemos de ella. El `producer` que usen 
 |---|---|
 | Mismo `eventId` repetido | Se ignora; no se vuelve a publicar el score |
 | Otro `eventType` en `practice-events` | Se registra y se ignora |
+| Falta o es inválido `eventId`, `timestamp`, `producer`, `payload`, `traceparent` o `X-Request-Id` | Debe rechazarse y registrarse en `event_dead_letter`; la validación y propagación completa está pendiente de corrección en código. |
 | Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. **No hay tópico dead-letter** (no podemos crear tópicos): el mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
 | Reevaluar un intento | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Hoy **no reintentamos solos** un diferido |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además
-como headers `eventId`, `eventType` y, si los hay, `traceparent` y `X-Request-Id`. **No hay header `eventVersion`.**
+como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **No hay header
+`eventVersion`.** La auditoría detectó que el flujo Kafka→Kafka todavía no preserva los dos headers
+de correlación; se debe corregir antes de declarar esa cadena conforme al contrato.
 
 ### Cómo funciona y cómo conectarse
 
@@ -428,10 +436,10 @@ spring:
 
 - El valor es el envelope JSON de cinco campos. Con `JsonSerializer` y la clase `Event<T>` del PDF alcanza; si
   prefieren serializar a mano, también sirve (`StringSerializer` + Jackson).
-- ⚠️ **`timestamp` como texto.** `JsonSerializer` escribe un `Instant` como **número** (`1789914600.0`), no como el
-  `"2026-09-20T15:00:00Z"` del ejemplo del PDF. Nosotros no leemos el `timestamp` del `ATTEMPT_CLOSED`, así que
-  funciona igual, pero para publicar el texto ISO-8601 pongan `@JsonFormat(shape = JsonFormat.Shape.STRING)` en el
-  campo o usen un `ObjectMapper` con `WRITE_DATES_AS_TIMESTAMPS` desactivado.
+- **`timestamp` como texto ISO-8601 UTC.** Aunque `JsonSerializer` puede escribir un `Instant` como número,
+  el contrato exige el formato de texto del ejemplo. Configuren `@JsonFormat(shape = JsonFormat.Shape.STRING)`
+  o un `ObjectMapper` con `WRITE_DATES_AS_TIMESTAMPS` desactivado. La ausencia de validación actual en el
+  consumidor es una brecha a corregir, no una forma alternativa admitida.
 - `acks=all` recomendado, y un `eventId` (UUID) único por evento: nosotros deduplicamos por él, así que
   si reintentan un envío, reutilicen el mismo `eventId`.
 - Un `ATTEMPT_CLOSED` por intento, publicado cuando el intento ya está cerrado y el `transcript` está
@@ -540,8 +548,8 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
    sería un cambio de contrato y hay que decidirlo antes de integrar).
 7. **Evento del IDE.** Quién lo genera, ustedes o Tema 06.
 8. **Pantalla de tutor no disponible.** Qué muestran cuando llega `state: unavailable`.
-9. **`producer` y `timestamp`.** Qué valor de `producer` usan (nosotros: `llm-service`) y si publican el
-   `timestamp` como texto ISO-8601 o como número (ver la advertencia de la sección 6).
+9. **`producer` y correlación.** Qué valor estable de `producer` usan (nosotros: `llm-service`) y que
+   publican `timestamp` como texto ISO-8601 UTC junto con `traceparent` W3C y `X-Request-Id`.
 
 ## 11. Cómo probar la conexión
 
@@ -874,14 +882,17 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/practice-events'
+    x-implementation-status: implemented
   publishScoreCalculated:
     action: send
     channel:
       $ref: '#/channels/evaluation-events'
+    x-implementation-status: implemented
   publishScoreDeferred:
     action: send
     channel:
       $ref: '#/channels/evaluation-events'
+    x-implementation-status: implemented
 components:
   messages:
     AttemptClosed:
@@ -905,6 +916,7 @@ components:
       description: >
         Headers del mensaje Kafka (no forman parte del envelope JSON). La correlación nunca va en el payload.
         No existe el header eventVersion.
+      required: [eventId, eventType, traceparent, X-Request-Id]
       properties:
         eventId:
           type: string
@@ -915,10 +927,10 @@ components:
           description: Repite envelope.eventType.
         traceparent:
           type: string
-          description: W3C trace context, si hay.
+          description: W3C trace context válido.
         X-Request-Id:
           type: string
-          description: Id de correlación, si hay.
+          description: Id de correlación obligatorio.
     Envelope:
       type: object
       description: >

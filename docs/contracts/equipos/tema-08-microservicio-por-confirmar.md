@@ -13,3 +13,8 @@ lo tanto no existe una contraparte identificable con la cual pueda haber un cont
 Esto no significa "implementado parcialmente": significa **faltante por definir**. Al identificar
 el servicio, hay que acordar dueño, caso de uso, canal, autorización, payload, efecto idempotente
 y versión antes de editar `llm-service.openapi.yaml` o `llm-service.asyncapi.yaml`.
+
+## 🔴 Punto abierto
+
+Identificar qué microservicio real corresponde a "Tema 08" en la plataforma. Sin eso no hay nada
+más que agregar a este documento.

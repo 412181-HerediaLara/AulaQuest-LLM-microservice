@@ -30,3 +30,8 @@ esta nota. Ver [`pendientes.md`](../../07-planificacion-y-trabajo-equipo/11-equi
   ([`04-funciones-de-ia.md` §1c](../../03-capacidades-de-ia/02-funciones-de-ia.md#1c-en-la-corrección-tres-de-cada-cuatro-tipos-no-necesitan-llm)).
 - **Corrección de respuesta abierta / desarrollo**: revisión docente, fuera del evaluador de uso de
   IA y fuera de `llm-service` (P-01).
+
+## 🟡 Punto abierto
+
+Si se reabre P-01 y se necesita un corrector semántico con LLM para Tema 04, hará falta acordar
+canal, payload y autorización desde cero; hoy no hay integración que negociar.

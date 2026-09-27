@@ -28,6 +28,7 @@ lugar y se registre en [`registro/`](../../registro/README.md).
 | [`backend-de-negocio.md`](backend-de-negocio.md) | Backend de negocio | Persistencia, orquestación interna y coordinación de casos de uso. |
 | [`frontend-angular.md`](frontend-angular.md) | Front End Angular / Workbench | Estados visibles, invocaciones y respuesta que el workbench debe representar. |
 | [`product-owner.md`](product-owner.md) | Product Owner | Decisiones de alcance, criterios y acuerdos que requieren validación de producto. |
+| [`tema-01-identidad-gateway.md`](tema-01-identidad-gateway.md) | Tema 01 — Identidad / API Gateway | Infraestructura compartida: Gateway, identidad delegada, trazabilidad y descubrimiento. |
 | [`tema-02-cursos-y-matricula.md`](tema-02-cursos-y-matricula.md) | Tema 02 — Cursos y Matrícula | Contexto de curso, cohorte y matrícula usado por el servicio. |
 | [`tema-03-motor-de-desafios.md`](tema-03-motor-de-desafios.md) | Tema 03 — Motor de Desafíos | Sin contrato directo vigente; el flujo de práctica se media por Tema 05. |
 | [`tema-04-desafios-teoricos.md`](tema-04-desafios-teoricos.md) | Tema 04 — Desafíos Teóricos | Recomendación y puntos de coordinación todavía sin contrato técnico. |

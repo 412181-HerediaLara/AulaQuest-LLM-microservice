@@ -18,3 +18,8 @@ Si se quisiera usar la salida del Sandbox como evidencia de evaluación (por eje
 tests automáticos sobre código del alumno), haría falta un contrato nuevo con artefactos
 permitidos, límites, retención, anonimización y autorización — **faltante por definir**. Hasta
 entonces, no debe implementarse ni asumirse ningún acoplamiento entre ambos servicios.
+
+## 🔴 Punto abierto
+
+Ninguno activo hoy: este documento deja constancia de que "sin contrato" es una decisión, no un
+olvido, y de qué haría falta si se decidiera integrar en el futuro.

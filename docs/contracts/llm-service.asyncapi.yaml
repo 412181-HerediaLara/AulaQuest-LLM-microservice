@@ -76,15 +76,42 @@ channels:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       messageUnblocked: { $ref: '#/components/messages/MessageUnblocked' }
 operations:
-  consumeAttemptClosed: { action: receive, channel: { $ref: '#/channels/practice-events' } }
-  consumeCourseArchived: { action: receive, channel: { $ref: '#/channels/course-events' } }
-  consumeModelChanged: { action: receive, channel: { $ref: '#/channels/llm-config-events' } }
-  publishScoreCalculated: { action: send, channel: { $ref: '#/channels/evaluation-events' } }
-  publishScoreDeferred: { action: send, channel: { $ref: '#/channels/evaluation-events' } }
-  publishCalibrationApproved: { action: send, channel: { $ref: '#/channels/calibration-events' } }
-  publishCalibrationOutOfTolerance: { action: send, channel: { $ref: '#/channels/calibration-events' } }
-  publishJailbreakIncident: { action: send, channel: { $ref: '#/channels/moderation-events' } }
-  publishMessageUnblocked: { action: send, channel: { $ref: '#/channels/moderation-events' } }
+  consumeAttemptClosed:
+    action: receive
+    channel: { $ref: '#/channels/practice-events' }
+    x-implementation-status: implemented
+  consumeCourseArchived:
+    action: receive
+    channel: { $ref: '#/channels/course-events' }
+    x-implementation-status: proposed
+  consumeModelChanged:
+    action: receive
+    channel: { $ref: '#/channels/llm-config-events' }
+    x-implementation-status: proposed
+  publishScoreCalculated:
+    action: send
+    channel: { $ref: '#/channels/evaluation-events' }
+    x-implementation-status: implemented
+  publishScoreDeferred:
+    action: send
+    channel: { $ref: '#/channels/evaluation-events' }
+    x-implementation-status: implemented
+  publishCalibrationApproved:
+    action: send
+    channel: { $ref: '#/channels/calibration-events' }
+    x-implementation-status: proposed
+  publishCalibrationOutOfTolerance:
+    action: send
+    channel: { $ref: '#/channels/calibration-events' }
+    x-implementation-status: proposed
+  publishJailbreakIncident:
+    action: send
+    channel: { $ref: '#/channels/moderation-events' }
+    x-implementation-status: proposed
+  publishMessageUnblocked:
+    action: send
+    channel: { $ref: '#/channels/moderation-events' }
+    x-implementation-status: implemented
 components:
   messages:
     AttemptClosed:
@@ -117,11 +144,12 @@ components:
       description: >
         Headers del mensaje Kafka (no forman parte del envelope JSON). La correlación nunca va en el payload.
         No existe el header eventVersion.
+      required: [eventId, eventType, traceparent, X-Request-Id]
       properties:
         eventId: { type: string, format: uuid, description: "Repite envelope.eventId." }
         eventType: { type: string, description: "Repite envelope.eventType." }
-        traceparent: { type: string, description: "W3C trace context, si hay." }
-        X-Request-Id: { type: string, description: "Id de correlación, si hay." }
+        traceparent: { type: string, description: "W3C trace context válido." }
+        X-Request-Id: { type: string, description: "Id de correlación obligatorio." }
     Envelope:
       type: object
       description: >
