@@ -10,4 +10,10 @@ import java.util.UUID;
  * @param producer nombre del microservicio productor
  * @param payload cuerpo del evento */
 public record EventEnvelope<T>(
-    UUID eventId, String eventType, OffsetDateTime timestamp, String producer, T payload) { }
+    UUID eventId, String eventType, OffsetDateTime timestamp, String producer, T payload) {
+
+  /** {@code eventVersion} (contratos-kafka §2): la plataforma acepta solo 1.
+   * Al subirla hay que persistirla por evento en el outbox, que hoy no tiene
+   * columna. */
+  public static final int CURRENT_VERSION = 1;
+}

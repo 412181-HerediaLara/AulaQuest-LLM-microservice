@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.it.AbstractIntegrationIT;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.KafkaConsumedEventsRepository;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -29,14 +30,14 @@ import org.springframework.kafka.test.utils.KafkaTestUtils;
  *
  * <ul>
  *   <li>CA1: {@link KafkaEventProducer} + {@link EventOutboxRelay} publican con eventId, eventType
- *       y correlación (traceparent/X-Request-Id) como headers, y sin eventVersion.
+ *       y correlación (traceparent/X-Request-Id) como headers, y eventVersion en el envelope.
  *   <li>CA2/CA3: {@link KafkaConsumedEventsRepository} reserva el eventId antes de procesar y
  *       reconoce duplicados sin repetir el efecto.
  *   <li>CA4: un mensaje sin eventId (o malformado) queda en la tabla {@code event_dead_letter} (no
  *       hay tópico {@code .dlt}: los grupos no pueden crear tópicos) y no bloquea el consumo de los
  *       eventos siguientes.
  *   <li>Un {@code ATTEMPT_CLOSED} válido se evalúa contra el evaluador {@code fake} sembrado y su
- *       {@code SCORE_CALCULATED} sale por {@code evaluation-events}, con la cohorte como key.
+ *       {@code SCORE_CALCULATED} sale por {@code llm.events}, con el intento como key.
  * </ul>
  */
 @SpringBootTest(
@@ -50,8 +51,11 @@ import org.springframework.kafka.test.utils.KafkaTestUtils;
     })
 @EmbeddedKafka(
     partitions = 1,
-    topics = {"moderation-events", "practice-events", "evaluation-events"})
+    topics = KafkaTopics.LLM_EVENTS)
 class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
+  private static final String PARENT_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+  private static final String PARENT_TRACEPARENT = "00-" + PARENT_TRACE_ID + "-00f067aa0ba902b7-01";
+
 
   @Autowired private KafkaEventProducer kafkaEventProducer;
   @Autowired private KafkaConsumedEventsRepository consumedEventsRepository;
@@ -91,23 +95,23 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
   @Test
   void producesEnvelopeWithCorrelationHeadersOnModerationEventsTopic() {
     MDC.put("requestId", "req-h07-1");
-    MDC.put("traceId", "trace-h07-1");
+    MDC.put("traceparent", PARENT_TRACEPARENT);
     UUID eventId;
     try {
       eventId =
           kafkaEventProducer.enqueue(
-              KafkaTopics.MODERATION_EVENTS,
-              "curso-h07",
+              KafkaTopics.LLM_EVENTS,
+              "msg-h07",
               "MESSAGE_UNBLOCKED",
               Map.of("messageId", "msg-h07"));
     } finally {
       MDC.clear();
     }
 
-    testConsumer.subscribe(java.util.List.of(KafkaTopics.MODERATION_EVENTS));
+    testConsumer.subscribe(java.util.List.of(KafkaTopics.LLM_EVENTS));
     ConsumerRecord<String, String> record = pollUntilFound(testConsumer, eventId.toString());
 
-    assertThat(record.key()).isEqualTo("curso-h07");
+    assertThat(record.key()).isEqualTo("msg-h07");
     assertThat(record.value()).contains("messageId").contains("msg-h07");
     // El cuerpo es el envelope completo del estándar; el payload va anidado, no solo.
     assertThat(record.value())
@@ -118,11 +122,12 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
         .contains("\"payload\":{");
     assertThat(headerValue(record, "eventId")).isEqualTo(eventId.toString());
     assertThat(headerValue(record, "eventType")).isEqualTo("MESSAGE_UNBLOCKED");
-    assertThat(record.value()).doesNotContain("eventVersion");
+    assertThat(record.value()).contains("\"eventVersion\":1");
     assertThat(record.headers().lastHeader("eventVersion"))
-        .as("no hay header eventVersion")
+        .as("eventVersion va en el body, no como header")
         .isNull();
-    assertThat(headerValue(record, "traceparent")).isEqualTo("trace-h07-1");
+    assertThat(headerValue(record, "traceparent"))
+        .matches("00-" + PARENT_TRACE_ID + "-[0-9a-f]{16}-01");
     assertThat(headerValue(record, "X-Request-Id")).isEqualTo("req-h07-1");
 
     waitUntil(
@@ -143,10 +148,10 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
     boolean firstReservation =
         consumedEventsRepository.tryReserve(
-            eventId, "practice-events", "ATTEMPT_CLOSED", "llm-service");
+            eventId, KafkaTopics.LLM_EVENTS, "ATTEMPT_CLOSED", "tema-07-llm-service-group");
     boolean secondReservation =
         consumedEventsRepository.tryReserve(
-            eventId, "practice-events", "ATTEMPT_CLOSED", "llm-service");
+            eventId, KafkaTopics.LLM_EVENTS, "ATTEMPT_CLOSED", "tema-07-llm-service-group");
 
     assertThat(firstReservation).isTrue();
     assertThat(secondReservation).isFalse();
@@ -163,7 +168,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
   void malformedEventWithoutEventIdIsRoutedToDeadLetterAndDoesNotBlockNextEvents() {
     String marker = "noEventId-" + UUID.randomUUID();
     testProducer.send(
-        new ProducerRecord<>(KafkaTopics.PRACTICE_EVENTS, "curso-x", "{\"" + marker + "\":true}"));
+        new ProducerRecord<>(KafkaTopics.LLM_EVENTS, "curso-x", "{\"" + marker + "\":true}"));
     testProducer.flush();
 
     waitUntil(
@@ -173,7 +178,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
                   "select count(*) from llm.event_dead_letter where source_topic = ? and raw_value"
                       + " like ? and reason = ?",
                   Integer.class,
-                  KafkaTopics.PRACTICE_EVENTS,
+                  KafkaTopics.LLM_EVENTS,
                   "%" + marker + "%",
                   "Evento sin eventId");
           return rows != null && rows == 1;
@@ -184,9 +189,12 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     String wellFormed =
         "{\"eventId\":\""
             + nextEventId
-            + "\",\"eventType\":\"ATTEMPT_CLOSED\","
-            + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"practice-service\",\"payload\":{}}";
-    testProducer.send(new ProducerRecord<>(KafkaTopics.PRACTICE_EVENTS, "curso-x", wellFormed));
+            + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"eventVersion\":1,"
+            + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"tema-05-practice-service\","
+            + "\"payload\":{}}";
+    testProducer.send(
+        withCorrelation(
+            new ProducerRecord<>(KafkaTopics.LLM_EVENTS, "curso-x", wellFormed), "req-dlt-next"));
     testProducer.flush();
 
     waitUntil(
@@ -207,8 +215,9 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     String attemptClosed =
         "{\"eventId\":\""
             + UUID.randomUUID()
-            + "\",\"eventType\":\"ATTEMPT_CLOSED\","
-            + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"practice-service\",\"payload\":{\"attemptId\":\""
+            + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"eventVersion\":1,"
+            + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"tema-05-practice-service\","
+            + "\"payload\":{\"attemptId\":\""
             + attemptId
             + "\",\"courseCohortId\":\""
             + cohortId
@@ -216,15 +225,23 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
             + UUID.randomUUID()
             + "\",\"transcript\":[{\"role\":\"student\",\"content\":\"no entiendo mi"
             + " recursión\"}]}}";
+    String requestId = "req-attempt-" + attemptId;
     testProducer.send(
-        new ProducerRecord<>(KafkaTopics.PRACTICE_EVENTS, cohortId.toString(), attemptClosed));
+        withCorrelation(
+            new ProducerRecord<>(KafkaTopics.LLM_EVENTS, cohortId.toString(), attemptClosed),
+            requestId));
     testProducer.flush();
 
-    testConsumer.subscribe(java.util.List.of(KafkaTopics.EVALUATION_EVENTS));
-    ConsumerRecord<String, String> score = pollUntilAny(testConsumer);
+    testConsumer.subscribe(java.util.List.of(KafkaTopics.LLM_EVENTS));
+    ConsumerRecord<String, String> score = pollUntilScoreOf(testConsumer, attemptId.toString());
 
-    assertThat(score.key()).isEqualTo(cohortId.toString());
+    assertThat(score.key()).isEqualTo(attemptId.toString());
     assertThat(headerValue(score, "eventType")).isEqualTo("SCORE_CALCULATED");
+    // La correlación del ATTEMPT_CLOSED llega al SCORE_*: mismo X-Request-Id y mismo trace-id.
+    assertThat(headerValue(score, "X-Request-Id")).isEqualTo(requestId);
+    assertThat(headerValue(score, "traceparent"))
+        .matches("00-" + PARENT_TRACE_ID + "-[0-9a-f]{16}-01")
+        .isNotEqualTo(PARENT_TRACEPARENT);
     assertThat(score.value())
         .contains(attemptId.toString())
         .contains("\"score\"")
@@ -232,6 +249,44 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     assertThat(score.value())
         .contains("\"eventType\":\"SCORE_CALCULATED\"")
         .contains("\"payload\":{");
+  }
+
+  @Test
+  void anAttemptClosedWithoutCorrelationHeadersGoesToDeadLetterWithoutBeingReserved() {
+    UUID eventId = UUID.randomUUID();
+    String attemptClosed =
+        "{\"eventId\":\""
+            + eventId
+            + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"eventVersion\":1,"
+            + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"tema-05-practice-service\","
+            + "\"payload\":{}}";
+    testProducer.send(new ProducerRecord<>(KafkaTopics.LLM_EVENTS, "curso-x", attemptClosed));
+    testProducer.flush();
+
+    waitUntil(
+        () -> {
+          Integer rows =
+              jdbc.queryForObject(
+                  "select count(*) from llm.event_dead_letter where raw_value like ? and reason"
+                      + " like ?",
+                  Integer.class,
+                  "%" + eventId + "%",
+                  "header traceparent%");
+          return rows != null && rows == 1;
+        });
+    Integer reserved =
+        jdbc.queryForObject(
+            "select count(*) from llm.kafka_consumed_events where event_id = ?",
+            Integer.class,
+            eventId);
+    assertThat(reserved).isZero();
+  }
+
+  private static ProducerRecord<String, String> withCorrelation(
+      ProducerRecord<String, String> record, String requestId) {
+    record.headers().add("traceparent", PARENT_TRACEPARENT.getBytes(StandardCharsets.UTF_8));
+    record.headers().add("X-Request-Id", requestId.getBytes(StandardCharsets.UTF_8));
+    return record;
   }
 
   private void waitUntil(java.util.function.BooleanSupplier condition) {
@@ -265,15 +320,20 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     throw new AssertionError("No se encontró el evento " + eventId + " en el topic");
   }
 
-  private ConsumerRecord<String, String> pollUntilAny(KafkaConsumer<String, String> consumer) {
+  /** llm.events también lleva el ATTEMPT_CLOSED de entrada: se busca el score del intento. */
+  private ConsumerRecord<String, String> pollUntilScoreOf(
+      KafkaConsumer<String, String> consumer, String attemptId) {
     long deadline = System.currentTimeMillis() + 10_000;
     while (System.currentTimeMillis() < deadline) {
       ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
-      if (!records.isEmpty()) {
-        return records.iterator().next();
+      for (ConsumerRecord<String, String> record : records) {
+        if ("SCORE_CALCULATED".equals(headerValue(record, "eventType"))
+            && record.value().contains(attemptId)) {
+          return record;
+        }
       }
     }
-    throw new AssertionError("No llegó ningún mensaje al dead-letter topic");
+    throw new AssertionError("No llegó el SCORE_CALCULATED del intento " + attemptId);
   }
 
   private String headerValue(ConsumerRecord<String, String> record, String header) {

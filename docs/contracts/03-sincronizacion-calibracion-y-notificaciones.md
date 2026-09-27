@@ -19,8 +19,9 @@ notificación de cada destinatario. Kafka nunca es síncrono ni reemplaza la
 respuesta HTTP inmediata de la carga.
 
 **Reglas del contrato:** envelope de plataforma con `eventId`, `eventType`
-(`MAYÚSCULAS_CON_GUION_BAJO`, en inglés, sin sufijo de versión), `timestamp`,
-`producer` y `payload` (`KAFKA_EVENT_STANDARD.md`, ADR-020); correlación sólo en
+(`MAYÚSCULAS_CON_GUION_BAJO`, en inglés, sin sufijo de versión), `eventVersion`
+(exactamente `1`), `timestamp`, `producer` y `payload`, por `llm.events`
+(`contratos-kafka`, resumido en `KAFKA_EVENT_STANDARD.md`, ADR-022); correlación sólo en
 los headers `traceparent` y `X-Request-Id`; publicación at-least-once mediante
 outbox y consumo idempotente con deduplicación por `eventId`.
 
@@ -428,11 +429,10 @@ consumidores antes de publicarse.
 **Reglas propuestas de publicación:** todo hecho se inserta en una outbox local
 en la misma transacción que su cambio de estado. Un relay lo publica a Kafka de
 forma at-least-once. Cada mensaje usa el envelope de plataforma vigente
-(`KAFKA_EVENT_STANDARD.md`, ADR-020 — **no** el estándar anterior con
-`eventVersion` que este documento usaba hasta el 2026-09-25):
+(`contratos-kafka` de Notificaciones, resumido en `KAFKA_EVENT_STANDARD.md`):
 
 ```text
-eventId, eventType (MAYÚSCULAS_CON_GUION_BAJO, inglés, sin versión), timestamp, producer="llm-service", payload
+eventId, eventType (MAYÚSCULAS_CON_GUION_BAJO, inglés), eventVersion=1, timestamp, producer="tema-07-llm-service", payload
 ```
 
 `traceparent` y `X-Request-Id` viajan exclusivamente en headers Kafka. El
@@ -440,9 +440,10 @@ relay no reconstruye ni altera la correlación original. Un consumidor deduplica
 por `eventId`; LLM aplica la misma regla al consumir eventos ajenos. No se
 asume orden entre topics: cada evento se particiona por el identificador de su
 agregado (`courseId`, `challengeId`, `attemptId` o `incidentId` según el caso).
-No se crean tópicos nuevos unilateralmente: los nombres de topic de esta tabla
-son una propuesta a la espera de que Notificaciones asigne los definitivos
-(igual que el resto del AsyncAPI, `x-topic-status: pending-assignment`).
+No se crean tópicos nuevos: por la regla "un dominio = un tópico" de
+`contratos-kafka`, todos estos eventos van por `llm.events` (asignado a nuestro
+dominio, todavía no creado en el broker compartido) y se distinguen por
+`eventType`.
 
 **Un evento por hecho, no un evento por consumidor** (`KAFKA_EVENT_STANDARD.md`
 §7): la versión anterior de esta tabla proponía un evento de dominio y,
@@ -457,24 +458,23 @@ los eventos de dominio de abajo, igual que cualquier otro consumidor, y decide
 
 | Topic propuesto | `eventType` | Hecho | `payload` mínimo | Consumidor previsto |
 |---|---|---|---|---|
-| `calibration-events` | `CALIBRATION_ACTIVATED` | Una activación fue creada o reemplazó la previa. | `activationId`, `scope`, `courseId`, `challengeId` opcional, `calibrationRunId`, `occurredAt`. | Servicios que consultan o proyectan disponibilidad; por confirmar. |
-| `calibration-events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta (recalibración requerida o suspensión de seguridad). | `activationId`, `scope`, `courseId`, `challengeId` opcional, `reasonCode` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`), `occurredAt`. | Consumidores de estado y `notification-service` (suscripción directa); por confirmar. |
-| `evaluation-events` | `SCORE_CALCULATED` | Se completó el único score de un intento. | Ya definido en el AsyncAPI actual (topic `evaluation-events`): `evaluationId`, `attemptId`, `challengeId`, `courseId`, score agregado, scores por dimensión, versión de rúbrica/perfil y fecha. | `practice-service`. |
-| `evaluation-events` | `SCORE_DEFERRED` | Un score pasa a diferido o cambia su causa. | Ya definido en el AsyncAPI actual: `evaluationId`, `attemptId`, `challengeId`, `courseId`, `reasonCode`, `deferredAt`, `nextRetryAt` opcional. | `practice-service` y quien controla el cierre; por confirmar. |
-| `evaluation-events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente alcanza el límite de reintentos. | `evaluationId`, `courseId`, `challengeId`, `attemptId`, `attemptCount`, `occurredAt`. | `notification-service` (suscripción directa) y operación; por confirmar. |
-| `evaluator-events` (nuevo, provisorio) | `EVALUATOR_UNAVAILABLE` / `EVALUATOR_RECOVERED` | Se abre o recupera una indisponibilidad total del evaluador. | `incidentId`, `deploymentId`, `reasonCode`, `affectedCourseIds` sólo si se acuerda, `occurredAt`. | `notification-service` (suscripción directa); por confirmar. |
+| `llm.events` | `CALIBRATION_ACTIVATED` | Una activación fue creada o reemplazó la previa. | `activationId`, `scope`, `courseId`, `challengeId` opcional, `calibrationRunId`, `occurredAt`. | Servicios que consultan o proyectan disponibilidad; por confirmar. |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta (recalibración requerida o suspensión de seguridad). | `activationId`, `scope`, `courseId`, `challengeId` opcional, `reasonCode` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`), `occurredAt`. | Consumidores de estado y `notification-service` (suscripción directa); por confirmar. |
+| `llm.events` | `SCORE_CALCULATED` | Se completó el único score de un intento. | Ya definido en el AsyncAPI actual: `attemptId`, `courseCohortId`, `learnerId`, `rubricVersionId`, `score`, `dimensions` (cinco enteros 0-100) y `evaluator`. | `practice-service`. |
+| `llm.events` | `SCORE_DEFERRED` | Un score pasa a diferido o cambia su causa. | Ya definido en el AsyncAPI actual: `attemptId`, `courseCohortId`, `learnerId`, `reason`, `retryFrom`. | `practice-service` y quien controla el cierre; por confirmar. |
+| `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente alcanza el límite de reintentos. | `evaluationId`, `courseId`, `challengeId`, `attemptId`, `attemptCount`, `occurredAt`. | `notification-service` (suscripción directa) y operación; por confirmar. |
+| `llm.events` | `EVALUATOR_UNAVAILABLE` / `EVALUATOR_RECOVERED` | Se abre o recupera una indisponibilidad total del evaluador. | `incidentId`, `deploymentId`, `reasonCode`, `affectedCourseIds` sólo si se acuerda, `occurredAt`. | `notification-service` (suscripción directa); por confirmar. |
 
 `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` (ya definidos en el
-AsyncAPI actual, topic `calibration-events`) no equivalen a
+AsyncAPI actual, topic `llm.events`) no equivalen a
 `CALIBRATION_ACTIVATED`: los primeros confirman PAR-14 de una corrida; el
 segundo cambia el puntero de activación efectiva. Tampoco una suspensión
 equivale a una falla técnica de corrida. Los cuatro se mantienen como
 `eventType` distintos dentro del mismo topic, ramificando por `eventType` al
-consumir (igual que ya hace `evaluation-events` con `SCORE_CALCULATED` /
+consumir (igual que ya se hace en `llm.events` con `SCORE_CALCULATED` /
 `SCORE_DEFERRED`).
 
-Falta acordar con Notificaciones: nombres definitivos de topic (incluido si
-`evaluator-events` se aprueba o se pliega a uno existente), `reasonCode`
+Falta acordar con Notificaciones: la creación de `llm.events` en el broker, `reasonCode`
 enumerados, y su propio tratamiento de severidad/destinatarios/DLQ a partir de
 estos eventos de dominio.
 

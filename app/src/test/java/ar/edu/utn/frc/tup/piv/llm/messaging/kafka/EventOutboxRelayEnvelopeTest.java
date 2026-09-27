@@ -21,12 +21,14 @@ class EventOutboxRelayEnvelopeTest {
 
     assertThat(body.fieldNames())
         .toIterable()
-        .containsExactlyInAnyOrder("eventId", "eventType", "timestamp", "producer", "payload");
+        .containsExactlyInAnyOrder(
+            "eventId", "eventType", "eventVersion", "timestamp", "producer", "payload");
     assertThat(body.get("eventId").asText()).isEqualTo(eventId.toString());
     assertThat(body.get("eventType").asText()).isEqualTo("SCORE_CALCULATED");
-    assertThat(body.has("eventVersion")).as("el estándar del PDF no tiene eventVersion").isFalse();
+    assertThat(body.get("eventVersion").isInt()).as("eventVersion es un entero").isTrue();
+    assertThat(body.get("eventVersion").asInt()).isEqualTo(EventEnvelope.CURRENT_VERSION);
     assertThat(body.get("timestamp").asText()).isEqualTo("2026-09-19T15:00:00Z");
-    assertThat(body.get("producer").asText()).isEqualTo("llm-service");
+    assertThat(body.get("producer").asText()).isEqualTo("tema-07-llm-service");
   }
 
   @Test
@@ -48,10 +50,10 @@ class EventOutboxRelayEnvelopeTest {
 
   private EventOutboxRepository.OutboxRow row(String payloadJson) {
     return new EventOutboxRepository.OutboxRow(
-        new EventOutboxRepository.EventIdentity(eventId, "evaluation-events", "cohorte-1"),
+        new EventOutboxRepository.EventIdentity(eventId, KafkaTopics.LLM_EVENTS, "cohorte-1"),
         new EventOutboxRepository.EventMetadata(
             "SCORE_CALCULATED",
-            "llm-service",
+            "tema-07-llm-service",
             OffsetDateTime.of(2026, 9, 19, 15, 0, 0, 0, ZoneOffset.UTC)),
         new EventOutboxRepository.Delivery(
             payloadJson, new EventOutboxRepository.OutboxRow.Correlation(null, null), 0));

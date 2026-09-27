@@ -23,6 +23,7 @@
     <checkstyle-maven-plugin.version>3.3.0</checkstyle-maven-plugin.version>
     <!-- 3.26.0+ corre sobre el motor PMD 7, que sí analiza fuentes Java 21. -->
     <maven-pmd-plugin.version>3.26.0</maven-pmd-plugin.version>
+    <jacoco-maven-plugin.version>0.8.12</jacoco-maven-plugin.version>
   </properties>
   <dependencyManagement>
     <dependencies>
@@ -51,6 +52,18 @@
     <module>app</module>
   </modules>
   <build>
+    <pluginManagement>
+      <plugins>
+        <!-- Declarado en la raíz para que el prefijo `jacoco:` resuelva al invocar
+             `./mvnw jacoco:report` desde el reactor. Las ejecuciones y el gate viven en app/pom.xml;
+             los módulos sin jacoco.exec saltean el reporte. -->
+        <plugin>
+          <groupId>org.jacoco</groupId>
+          <artifactId>jacoco-maven-plugin</artifactId>
+          <version>${jacoco-maven-plugin.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <plugins>
       <!-- Heredado por todos los módulos del reactor. Las rutas de config usan
            maven.multiModuleProjectDirectory (no basedir) porque cada módulo hijo

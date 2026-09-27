@@ -40,8 +40,9 @@
 
 ### Asincrónico
 
-- Envelope de plataforma vigente (`KAFKA_EVENT_STANDARD.md`, ADR-020):
-  `eventId`, `eventType`, `timestamp`, `producer` y `payload`, sin `version`.
+- Envelope de plataforma vigente (`contratos-kafka`, resumido en `KAFKA_EVENT_STANDARD.md`, ADR-022):
+  `eventId`, `eventType`, `eventVersion` (exactamente `1`), `timestamp`, `producer` y `payload`, en JSON
+  plano, por el tópico del dominio (`llm.events`).
   `eventType` va en `MAYÚSCULAS_CON_GUION_BAJO`, en inglés, y es estable una vez
   publicado (no se le agrega sufijo de versión al nombre del topic ni del
   evento).
@@ -215,25 +216,26 @@ pero requieren confirmación de consumidores antes de considerarse acordados.
 
 | Topic | `eventType` | `payload` mínimo | Consumidor previsto |
 |---|---|---|---|
-| `evaluation-events` | `SCORE_CALCULATED` | `evaluationId`, `attemptId`, `challengeId`, `courseCohortId`, `learnerId`, estado, score agregado/dimensiones, rúbrica, corrida y fecha. | `practice-service`. |
-| `evaluation-events` | `SCORE_DEFERRED` | Intento, desafío, cohorte, alumno, causa, fecha y próximo reintento opcional. | Practice y servicio que controla cierre. |
-| `calibration-events` | `CALIBRATION_APPROVED` | Cohorte, corrida, rúbrica, Golden Set, métricas y fecha. | Courses y Admin. |
-| `calibration-events` | `CALIBRATION_OUT_OF_TOLERANCE` | Mismos IDs, código de fallo, métricas y fecha. | Courses y Admin. |
-| `moderation-events` | `JAILBREAK_INCIDENT_DETECTED` | Incidente, intento, desafío, cohorte, alumno, función y severidad. | Admin y Seguridad. |
+| `llm.events` | `SCORE_CALCULATED` | `attemptId`, `courseCohortId`, `learnerId`, `rubricVersionId`, `score`, `dimensions` (cinco enteros 0-100) y `evaluator`. Implementado. | `practice-service`. |
+| `llm.events` | `SCORE_DEFERRED` | `attemptId`, `courseCohortId`, `learnerId`, `reason`, `retryFrom`. Implementado. | Practice y servicio que controla cierre. |
+| `llm.events` | `CALIBRATION_APPROVED` | Propuesto: cohorte, corrida, rúbrica, Golden Set, métricas y fecha. | Courses y Admin. |
+| `llm.events` | `CALIBRATION_OUT_OF_TOLERANCE` | Propuesto: mismos IDs, código de fallo, métricas y fecha. | Courses y Admin. |
+| `llm.events` | `JAILBREAK_INCIDENT_DETECTED` | Propuesto: incidente, intento, desafío, cohorte, alumno, función y severidad. | Admin y Seguridad. |
 
 ### 3.2 Eventos que LLM consume — REQUISITOS PENDIENTES
 
 | Topic solicitado | `eventType` | Productor dueño | `payload` mínimo requerido por LLM | Efecto idempotente |
 |---|---|---|---|---|
-| `practice-events` (propuesto) | `PRACTICE_PUBLISHED` | `practice-service` | `challengeId`, `courseCohortId`, `publishedAt`, `publicationVersion`. | Crea/recupera asignación de calibración. |
-| `practice-events` (propuesto) | `ATTEMPT_STARTED` | `practice-service` | `attemptId`, `challengeId`, `courseCohortId`, `learnerId`, `startedAt`. | Bloquea la asignación del desafío. |
-| `practice-events` | `ATTEMPT_CLOSED` | `practice-service` | Ya definido en el AsyncAPI actual: `attemptId`, `challengeId`, `courseCohortId`, `learnerId`, `closedAt`, transcript ordenada y contexto mínimo. | Crea/recupera una única `DeferredEvaluation`. |
-| `course-events` (propuesto) | Evento de curso/requisito de calibración (nombre a definir) | `courses-service` | Tipo/ID de recurso, `courseId`, activo, `requiresCalibration`, nombre snapshot y versión. | Actualiza el registro acotado de LLM. |
-| `course-events` | `COURSE_ARCHIVED` | `courses-service` | Ya definido en el AsyncAPI actual: `courseId`, instante y estado final. | Falta implementar el consumidor. |
+| `llm.events` (propuesto) | `PRACTICE_PUBLISHED` | `practice-service` | `challengeId`, `courseCohortId`, `publishedAt`, `publicationVersion`. | Crea/recupera asignación de calibración. |
+| `llm.events` (propuesto) | `ATTEMPT_STARTED` | `practice-service` | `attemptId`, `challengeId`, `courseCohortId`, `learnerId`, `startedAt`. | Bloquea la asignación del desafío. |
+| `llm.events` | `ATTEMPT_CLOSED` | `practice-service` | Ya definido en el AsyncAPI actual: `attemptId`, `courseCohortId`, `learnerId` y `transcript` (conversación completa). | Crea/recupera una única `DeferredEvaluation`. |
+| `courses.events` (propuesto) | Evento de curso/requisito de calibración (nombre a definir) | `courses-service` | Tipo/ID de recurso, `courseId`, activo, `requiresCalibration`, nombre snapshot y versión. | Actualiza el registro acotado de LLM. |
+| `courses.events` | `COURSE_ARCHIVED` | `courses-service` | Ya definido en el AsyncAPI actual: `courseId`, instante y estado final. | Falta implementar el consumidor. |
 
 Los eventos de entrada deben acordarse con sus dueños y añadirse al AsyncAPI
-como operaciones `receive`. LLM rechaza eventos inválidos sin efecto parcial y
-aplica la política de DLQ de plataforma.
+como operaciones `receive`. Por la regla "un dominio = un tópico" de `contratos-kafka`, lo que se le dirige
+al dominio LLM entra por `llm.events` y lo de otros dominios se lee de su propio tópico (`courses.events`).
+LLM rechaza eventos inválidos sin efecto parcial y los guarda en su tabla `event_dead_letter`.
 
 ### 3.3 Eventos nuevos propuestos por Skills y calibración
 
@@ -246,11 +248,11 @@ decide él mismo destinatarios y severidad.
 
 | Topic propuesto | `eventType` | Hecho | `payload` mínimo propuesto | Consumidores a acordar |
 |---|---|---|---|---|
-| `calibration-events` | `CALIBRATION_ACTIVATED` | Se crea o reemplaza una activación. | `activationId`, alcance, `courseId`, `challengeId` opcional, `calibrationRunId`. | Servicios que proyectan disponibilidad. |
-| `calibration-events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activationId`, alcance, recurso, `reasonCode` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`). | Consumidores de estado y `notification-service` (suscripción directa). |
-| `evaluation-events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente llega al límite. | `evaluationId`, intento, curso, desafío, contador. | `notification-service` (suscripción directa) y operación. |
-| `evaluator-events` (nuevo, provisorio) | `EVALUATOR_UNAVAILABLE` | Se abre indisponibilidad total del evaluador. | `incidentId`, deployment, `reasonCode`, recursos afectados sólo si se acuerda. | `notification-service` (suscripción directa). |
-| `evaluator-events` (nuevo, provisorio) | `EVALUATOR_RECOVERED` | Se recupera una indisponibilidad. | `incidentId`, deployment, fecha. | `notification-service` (suscripción directa). |
+| `llm.events` | `CALIBRATION_ACTIVATED` | Se crea o reemplaza una activación. | `activationId`, alcance, `courseId`, `challengeId` opcional, `calibrationRunId`. | Servicios que proyectan disponibilidad. |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activationId`, alcance, recurso, `reasonCode` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`). | Consumidores de estado y `notification-service` (suscripción directa). |
+| `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente llega al límite. | `evaluationId`, intento, curso, desafío, contador. | `notification-service` (suscripción directa) y operación. |
+| `llm.events` | `EVALUATOR_UNAVAILABLE` | Se abre indisponibilidad total del evaluador. | `incidentId`, deployment, `reasonCode`, recursos afectados sólo si se acuerda. | `notification-service` (suscripción directa). |
+| `llm.events` | `EVALUATOR_RECOVERED` | Se recupera una indisponibilidad. | `incidentId`, deployment, fecha. | `notification-service` (suscripción directa). |
 
 `CALIBRATION_APPROVED` no equivale a `CALIBRATION_ACTIVATED`: la primera
 confirma PAR-14 de una corrida; la segunda cambia el puntero efectivo. Tampoco
@@ -262,9 +264,9 @@ separados para no mezclar hechos de dominio, aunque compartan topic.
 `notification-service` decide destinatarios, severidad, entrega y
 leído/no leído a partir de los eventos de dominio de 3.3 (no de un evento
 "de solicitud" separado — ver la regla de 3.3). LLM no persiste estado de
-lectura ni intenta entregar avisos. Falta acordar con ese equipo: los nombres
-definitivos de topic (incluido si `evaluator-events` se aprueba o se pliega a
-uno existente), el enum de `reasonCode` por evento, y su tratamiento de DLQ.
+lectura ni intenta entregar avisos. Falta acordar con ese equipo: la creación de
+`llm.events` en el broker (todos estos eventos van por ahí), el enum de
+`reasonCode` por evento, y su tratamiento de DLQ.
 
 ## 4. Bloqueos antes de publicar schemas
 

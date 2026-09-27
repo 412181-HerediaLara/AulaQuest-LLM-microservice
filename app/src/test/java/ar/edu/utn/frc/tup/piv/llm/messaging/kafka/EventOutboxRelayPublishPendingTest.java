@@ -9,6 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -23,6 +24,26 @@ import org.springframework.messaging.Message;
 
 class EventOutboxRelayPublishPendingTest {
 
+  private static final String TRACEPARENT =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+  @Test
+  void aLegacyRowThatStoredOnlyTheTraceIdIsPublishedWithAValidTraceparent() {
+    var row =
+        new EventOutboxRepository.OutboxRow(
+            new EventOutboxRepository.EventIdentity(UUID.randomUUID(), KafkaTopics.LLM_EVENTS, "k"),
+            new EventOutboxRepository.EventMetadata(
+                "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+            new EventOutboxRepository.Delivery(
+                "{}",
+                new EventOutboxRepository.OutboxRow.Correlation(
+                    " ", "4bf92f3577b34da6a3ce929d0e0e4736"),
+                0));
+
+    assertThat(TraceContext.isValidTraceparent(EventOutboxRelay.traceparent(row))).isTrue();
+    assertThat(EventOutboxRelay.requestId(row)).isEqualTo(row.eventId().toString());
+  }
+
   @Test
   void publishPendingPublishesRowsWithTheirCorrelationHeadersAndMarksThemPublished() {
     var outbox = mock(EventOutboxRepository.class);
@@ -36,18 +57,18 @@ class EventOutboxRelayPublishPendingTest {
             List.of(
                 new EventOutboxRepository.OutboxRow(
                     new EventOutboxRepository.EventIdentity(
-                        idOne, KafkaTopics.EVALUATION_EVENTS, "k1"),
+                        idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-1\",\"score\":77}",
-                        new EventOutboxRepository.OutboxRow.Correlation("req-1", "tp-1"),
+                        new EventOutboxRepository.OutboxRow.Correlation("req-1", TRACEPARENT),
                         0)),
                 new EventOutboxRepository.OutboxRow(
                     new EventOutboxRepository.EventIdentity(
-                        idTwo, KafkaTopics.EVALUATION_EVENTS, "k2"),
+                        idTwo, KafkaTopics.LLM_EVENTS, "k2"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_DEFERRED", "llm-service", OffsetDateTime.now()),
+                        "SCORE_DEFERRED", "tema-07-llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-2\"}",
                         new EventOutboxRepository.OutboxRow.Correlation(null, null),
@@ -60,14 +81,16 @@ class EventOutboxRelayPublishPendingTest {
     verify(kafka, times(2)).send(captor.capture());
     Message<String> first = captor.getAllValues().get(0);
     Message<String> second = captor.getAllValues().get(1);
-    assertThat(first.getHeaders().get(KafkaHeaders.TOPIC)).isEqualTo(KafkaTopics.EVALUATION_EVENTS);
+    assertThat(first.getHeaders().get(KafkaHeaders.TOPIC)).isEqualTo(KafkaTopics.LLM_EVENTS);
     assertThat(first.getHeaders().get(KafkaHeaders.KEY)).isEqualTo("k1");
     assertThat(first.getHeaders().get("eventId")).isEqualTo(idOne.toString());
     assertThat(first.getHeaders().get("eventType")).isEqualTo("SCORE_CALCULATED");
-    assertThat(first.getHeaders().get("traceparent")).isEqualTo("tp-1");
+    assertThat(first.getHeaders().get("traceparent")).isEqualTo(TRACEPARENT);
     assertThat(first.getHeaders().get("X-Request-Id")).isEqualTo("req-1");
-    assertThat(second.getHeaders().get("traceparent")).isEqualTo("");
-    assertThat(second.getHeaders().get("X-Request-Id")).isEqualTo("");
+    // Sin correlación guardada, los headers obligatorios no salen vacíos.
+    assertThat(TraceContext.isValidTraceparent((String) second.getHeaders().get("traceparent")))
+        .isTrue();
+    assertThat(second.getHeaders().get("X-Request-Id")).isEqualTo(idTwo.toString());
     verify(outbox).markPublished(idOne);
     verify(outbox).markPublished(idTwo);
   }
@@ -98,9 +121,9 @@ class EventOutboxRelayPublishPendingTest {
             List.of(
                 new EventOutboxRepository.OutboxRow(
                     new EventOutboxRepository.EventIdentity(
-                        idOne, KafkaTopics.EVALUATION_EVENTS, "k1"),
+                        idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-1\"}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", "tp-1"),

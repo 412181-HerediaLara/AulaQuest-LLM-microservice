@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component;
  * (LLM-S12-H02 / T4, LLM-EP01-H07). Publica eventos internos vía {@link
  * ApplicationEventPublisher} de Spring (para listeners locales, p. ej.
  * auditoría/métricas), notifica al alumno de forma real a través de {@link
- * ModerationNotificationClient} (CA5 / LLM-S12-H02), y encola el evento de
- * plataforma en el outbox transaccional del topic {@code moderation-events}. */
+ * ModerationNotificationClient} (CA5 / LLM-S12-H02), y encola el evento en
+ * el outbox del topic {@link KafkaTopics#LLM_EVENTS}. */
 @Component
 public class ModerationEventPublisher implements ModerationEventPublisherPort {
 
@@ -77,6 +77,6 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
     payload.put("resolutionReason", event.getResolutionReason());
 
     kafkaEventProducer.enqueue(
-        KafkaTopics.MODERATION_EVENTS, event.getCourseId(), event.getEventType(), payload);
+        KafkaTopics.LLM_EVENTS, event.getMessageId(), event.getEventType(), payload);
   }
 }

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -16,57 +17,104 @@ import org.springframework.core.env.Environment;
 
 class KafkaEventProducerTest {
 
+  private static final String PARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
   @Test
   void enqueueWritesTheEnvelopeWithTheMdcCorrelationToTheOutbox() {
     var outbox = mock(EventOutboxRepository.class);
     var environment = mock(Environment.class);
-    when(environment.getProperty("spring.application.name", "llm-service"))
-        .thenReturn("llm-service");
+    when(environment.getProperty("llm.kafka.producer", KafkaEventProducer.DEFAULT_PRODUCER))
+        .thenReturn(KafkaEventProducer.DEFAULT_PRODUCER);
     var producer = new KafkaEventProducer(outbox, environment);
     MDC.put("requestId", "req-1");
-    MDC.put("traceId", "tp-1");
+    MDC.put("traceparent", PARENT);
     try {
       UUID eventId =
           producer.enqueue(
-              KafkaTopics.EVALUATION_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
+              KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
 
       assertThat(eventId).isNotNull();
       @SuppressWarnings({"unchecked", "rawtypes"})
       ArgumentCaptor<EventEnvelope> captor = ArgumentCaptor.forClass(EventEnvelope.class);
+      ArgumentCaptor<String> traceparent = ArgumentCaptor.forClass(String.class);
       verify(outbox)
           .insert(
               captor.capture(),
-              eq(KafkaTopics.EVALUATION_EVENTS),
+              eq(KafkaTopics.LLM_EVENTS),
               eq("k1"),
               eq("req-1"),
-              eq("tp-1"));
+              traceparent.capture());
       EventEnvelope<?> envelope = captor.getValue();
       assertThat(envelope.eventId()).isEqualTo(eventId);
       assertThat(envelope.eventType()).isEqualTo("SCORE_CALCULATED");
-      assertThat(envelope.producer()).isEqualTo("llm-service");
+      assertThat(envelope.producer()).isEqualTo("tema-07-llm-service");
       assertThat(envelope.payload()).isEqualTo(Map.of("attemptId", "a-1"));
+      // Hijo del traceparent de la operación: mismo trace-id y flags, parent-id nuevo.
+      assertThat(traceparent.getValue())
+          .matches("00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01")
+          .isNotEqualTo(PARENT);
     } finally {
       MDC.clear();
     }
   }
 
   @Test
-  void enqueueWritesNullCorrelationWhenTheMdcIsEmpty() {
+  void withoutCorrelationInTheMdcTheEventGetsANewRequestIdAndARootTraceparent() {
     var outbox = mock(EventOutboxRepository.class);
-    var environment = mock(Environment.class);
-    when(environment.getProperty("spring.application.name", "llm-service"))
-        .thenReturn("llm-service");
-    var producer = new KafkaEventProducer(outbox, environment);
+    var producer = new KafkaEventProducer(outbox, environment());
 
     producer.enqueue(
-        KafkaTopics.EVALUATION_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
+        KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
 
+    assertThat(UUID.fromString(requestIdOf(outbox))).isNotNull();
+    assertThat(TraceContext.isValidTraceparent(traceparentOf(outbox))).isTrue();
+  }
+
+  @Test
+  void invalidCorrelationInTheMdcIsReplacedInsteadOfBeingPublished() {
+    var outbox = mock(EventOutboxRepository.class);
+    var producer = new KafkaEventProducer(outbox, environment());
+    MDC.put("requestId", "x".repeat(TraceContext.MAX_REQUEST_ID_LENGTH + 1));
+    MDC.put("traceparent", "tp-1");
+    try {
+      producer.enqueue(
+          KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
+    } finally {
+      MDC.clear();
+    }
+
+    assertThat(UUID.fromString(requestIdOf(outbox))).isNotNull();
+    assertThat(TraceContext.isValidTraceparent(traceparentOf(outbox))).isTrue();
+  }
+
+  private static Environment environment() {
+    var environment = mock(Environment.class);
+    when(environment.getProperty("llm.kafka.producer", KafkaEventProducer.DEFAULT_PRODUCER))
+        .thenReturn(KafkaEventProducer.DEFAULT_PRODUCER);
+    return environment;
+  }
+
+  private static String requestIdOf(EventOutboxRepository outbox) {
+    ArgumentCaptor<String> requestId = ArgumentCaptor.forClass(String.class);
     verify(outbox)
         .insert(
             any(EventEnvelope.class),
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("k1"),
-            eq(null),
-            eq(null));
+            requestId.capture(),
+            any());
+    return requestId.getValue();
+  }
+
+  private static String traceparentOf(EventOutboxRepository outbox) {
+    ArgumentCaptor<String> traceparent = ArgumentCaptor.forClass(String.class);
+    verify(outbox)
+        .insert(
+            any(EventEnvelope.class),
+            eq(KafkaTopics.LLM_EVENTS),
+            eq("k1"),
+            any(),
+            traceparent.capture());
+    return traceparent.getValue();
   }
 }
