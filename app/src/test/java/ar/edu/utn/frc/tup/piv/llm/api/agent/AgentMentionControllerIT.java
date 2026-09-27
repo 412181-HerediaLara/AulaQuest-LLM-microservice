@@ -59,6 +59,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
@@ -310,16 +311,33 @@ class AgentMentionControllerIT {
             studentId,
             "@agente ¿cómo declaro una función en C?");
 
-    mvc.perform(
-            post("/api/llm/v1/agent/mentions")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(request)))
-        .andExpect(status().isTooManyRequests())
-        .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
-        .andExpect(jsonPath("$.error", is("quota_exceeded")))
-        .andExpect(jsonPath("$.function", is("agent")))
-        .andExpect(jsonPath("$.retryAfter", notNullValue()));
+    var result =
+        mvc.perform(
+                post("/api/llm/v1/agent/mentions")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(request)))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(
+                MockMvcResultMatchers.content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+            .andExpect(jsonPath("$.type", is("urn:tpi:llm:problem:quota-exceeded")))
+            .andExpect(jsonPath("$.title", is("Cuota diaria agotada")))
+            .andExpect(jsonPath("$.status", is(429)))
+            .andExpect(jsonPath("$.error", is("quota_exceeded")))
+            .andExpect(jsonPath("$.function", is("agent")))
+            .andExpect(jsonPath("$.retryAfter", notNullValue()))
+            .andReturn();
 
+    long retryAfter =
+        mapper.readTree(result.getResponse().getContentAsString()).get("retryAfter").asLong();
+    assertThat(retryAfter).isPositive();
+    assertThat(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER))
+        .isEqualTo(String.valueOf(retryAfter));
+    assertThat(mapper.readTree(result.getResponse().getContentAsString()).get("detail").asText())
+        .isEqualTo(
+            "Agotaste las consultas diarias del agente. Podés reintentar en "
+                + retryAfter
+                + " segundos.");
     assertThat(modelAdapter.getInvocationCount()).isZero();
   }
 

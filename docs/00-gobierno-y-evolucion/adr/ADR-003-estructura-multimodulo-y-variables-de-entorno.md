@@ -62,7 +62,7 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 | Variable | Default | Uso |
 |---|---|---|
 | `SERVER_PORT` / `MANAGEMENT_PORT` | 8086 / 8087 | Puerto de la API / del actuator |
-| `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | ver `.env.example` | PostgreSQL |
+| `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | ver `.env.example` | PostgreSQL 16 **con pgvector** (`pgvector/pgvector:pg16`): sin la extensión `vector` el servicio no arranca (`PgVectorRequiredCallback` corta antes de migrar) |
 | `LLM_CREDENTIALS_MASTER_KEY` | — (obligatoria en compose) | Clave AES-256 base64 para credenciales de proveedores |
 | `EUREKA_URL` | `http://localhost:8761/eureka/` | Registro en discovery |
 | `GATEWAY_URL` | `http://api-gateway:8080` | Llamadas micro-a-micro |
