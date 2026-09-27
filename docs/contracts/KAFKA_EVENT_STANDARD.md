@@ -1,98 +1,100 @@
 # Kafka — estándar de eventos de la plataforma
 
-> **Fuente:** `KAFKA.pdf`, «Apache Kafka → Eventos que conectan servicios» (material de la cátedra, grupo de
-> Notificaciones, ejemplos fechados 2026-09-19/20). El PDF no se versiona (`*.pdf` está en `.gitignore`); este
-> documento transcribe lo que dice y separa **qué manda el PDF** de **qué conservamos nosotros**.
+> **Fuente vigente:** la skill **`contratos-kafka`** del Skill Hub (v3), del grupo de Social y Notificaciones
+> (Tema 11), dueño del broker. Copia local: [`.skill-hub/contratos-kafka.md`](../../.skill-hub/contratos-kafka.md).
+> Este documento resume lo que exige y separa **qué manda la plataforma** de **qué conservamos nosotros**. El
+> contrato ejecutable de `llm-service` es [`llm-service.asyncapi.yaml`](llm-service.asyncapi.yaml) v5.0.1.
 >
-> **Reemplaza** al estándar anterior con `eventVersion` y `eventType` con guiones (retirado de
-> `docs/contracts/` el 2026-09-22; ver [`registro/2026-09-20-estandar-kafka-del-pdf.md`](../registro/2026-09-20-estandar-kafka-del-pdf.md)
-> para el motivo del cambio). Decisión registrada en
-> [`../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md`](../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md).
+> **Reemplaza** a la transcripción del `KAFKA.pdf` de la cátedra (2026-09-20 a 2026-09-27), que no tenía
+> `eventVersion` y dejaba los tópicos sin asignar. Antes hubo un estándar con `eventVersion` y `eventType` con
+> guiones (retirado el 2026-09-22; ver [`registro/2026-09-20-estandar-kafka-del-pdf.md`](../registro/2026-09-20-estandar-kafka-del-pdf.md)).
+> El historial completo está al pie del AsyncAPI.
 
-Marcas usadas abajo: **[PDF]** lo exige el PDF · **[nuestro]** lo decidimos nosotros y el PDF no lo contradice ·
-**[pendiente]** el PDF no lo define y no lo inventamos.
+Marcas usadas abajo: **[plataforma]** lo exige `contratos-kafka` · **[nuestro]** lo decidimos nosotros y la
+plataforma no lo contradice · **[pendiente]** falta que Notificaciones lo defina o lo haga.
 
 ## 1. Vocabulario
 
 | Concepto | Qué significa | En este proyecto |
 |---|---|---|
+| Dominio | Una capacidad de negocio autónoma (bounded context), dueña de un tópico | Evaluación LLM (Tema 07) |
 | Emisor | El microservicio que genera un hecho y quiere comunicarlo | `llm-service` (publica `SCORE_CALCULATED`, `MESSAGE_UNBLOCKED`…) |
 | Producer | El código que publica el evento en Kafka | `KafkaEventProducer` + `EventOutboxRelay` |
 | Kafka | El intermediario que recibe, guarda y distribuye los eventos | el bus de la plataforma, `event-bus:29092` |
 | Receptor | El microservicio que recibe un evento que le interesa | `llm-service` consume `ATTEMPT_CLOSED` |
 | Consumer | El código que escucha y procesa los mensajes | `PracticeAttemptClosedListener` |
 
-## 2. Contrato del evento (envelope) **[PDF]**
+## 2. Contrato del evento (envelope) **[plataforma]**
 
-Todo lo emitido se publica **en inglés** y con este contrato. Los cinco campos son obligatorios:
+Todo lo emitido se publica **en inglés**, como **JSON plano**, con este contrato. Los seis campos son obligatorios:
 
 ```json
 {
   "eventId": "123e4567-e89b-12d3-a456-426614174000",
   "eventType": "SCORE_CALCULATED",
+  "eventVersion": 1,
   "timestamp": "2026-09-19T23:53:00Z",
-  "producer": "llm-service",
+  "producer": "tema-07-llm-service",
   "payload": {}
 }
 ```
 
 | Campo | Obligatorio | Función |
 |---|---|---|
-| `eventId` | Sí | Identifica unívocamente el evento (UUID) |
+| `eventId` | Sí | Identifica unívocamente el evento (UUID); base de la idempotencia |
 | `eventType` | Sí | Indica qué ocurrió |
+| `eventVersion` | Sí | Versión del contrato del payload. **Debe ser exactamente `1`**: la plataforma rechaza cualquier otro valor o su ausencia |
 | `timestamp` | Sí | Momento en que ocurrió (ISO-8601, UTC) |
-| `producer` | Sí | Microservicio que produjo el evento |
+| `producer` | Sí | Microservicio emisor, formato `tema-XX-service-name`. El nuestro: **`tema-07-llm-service`** (propiedad `llm.kafka.producer`) |
 | `payload` | Sí | Datos específicos del evento |
 
-**No hay `eventVersion`.** El estándar anterior lo tenía; el del PDF no. Ver §11 para qué hacemos ante un cambio.
+`eventVersion` va **solo en el body**, no como header. En `llm-service` es la constante
+`EventEnvelope.CURRENT_VERSION`; el outbox no la persiste por evento (hoy no hace falta, porque solo existe la 1).
 
-> ⚠️ **`timestamp`: formato contractual y brecha conocida.** El contrato ejecutable exige texto
-> ISO-8601 UTC, como `"2026-09-19T23:53:00Z"`, y `llm-service` publica esa forma. Aunque
-> `JsonSerializer` puede serializar un `Instant` como número, esa posibilidad no constituye una
-> forma admitida por este contrato. El consumidor actual todavía no valida ni interpreta el campo;
-> por lo tanto no debe describirse esa omisión como aceptación de timestamps numéricos, inválidos o
-> ausentes. Notificaciones debe confirmar el formato canónico antes de cambiar el schema.
+> ⚠️ **`timestamp`: formato contractual y brecha conocida.** El contrato exige texto ISO-8601 UTC, como
+> `"2026-09-19T23:53:00Z"`, y `llm-service` publica esa forma. Un `Instant` serializado como número no es una
+> forma admitida. El consumidor actual todavía no valida el campo; esa omisión es una brecha a corregir, no una
+> aceptación de timestamps numéricos, inválidos o ausentes.
 
-> ⚠️ **`producer`: valor a confirmar [pendiente].** El PDF usa `challenges-service` en un ejemplo y
-> `tema-XX-service-name` en la plantilla. Hoy publicamos `llm-service` (el `spring.application.name`).
+## 3. `eventType` **[plataforma]**
 
-## 3. `eventType` **[PDF]**
-
-- MAYÚSCULAS con guion bajo: `CHALLENGE_COMPLETED`, y en este proyecto `ATTEMPT_CLOSED`, `SCORE_CALCULATED`,
-  `SCORE_DEFERRED`, `MESSAGE_UNBLOCKED`.
+- En inglés, `SCREAMING_SNAKE_CASE`: `CHALLENGE_COMPLETED`, y en este proyecto `ATTEMPT_CLOSED`,
+  `SCORE_CALCULATED`, `SCORE_DEFERRED`, `MESSAGE_UNBLOCKED`.
 - Nombra un **hecho que ya ocurrió**, no una orden.
 - Una vez publicado, se mantiene estable.
 
-## 4. Tópicos
+## 4. Tópicos: un dominio, un tópico **[plataforma]**
 
-- El PDF agrupa los tópicos en cinco dominios: **Product Domains**, **Notifications and LLMs**, **Marketplace**,
-  **Sandbox**, **Security and Audit**. Ejemplo de nombre: `challenges.results`. **[PDF]**
-- **No se permite a los grupos crear tópicos.** Si necesitan uno, avisan al grupo de Notificaciones. **[PDF]**
-- **[pendiente]** El PDF no trae la lista de nombres definitivos. Los que usa `llm-service` son **provisorios, a
-  asignar por Notificaciones**:
+- Cada dominio de negocio es dueño de **un único tópico** `<dominio>.events` (más su `<dominio>.events.DLT`).
+  Por él viaja todo lo que el dominio emite **y todo lo que se le dirige**; el hecho se distingue por `eventType`.
+  No se crean tópicos por microservicio ni por acción.
+- **Ningún grupo crea tópicos.** Los crea Notificaciones en `tpi-system-compose/event-bus/init-topics.sh`, y el
+  broker tiene la auto-creación deshabilitada.
 
-| Nombre provisorio | Quién publica | Quién consume | Estado |
-|---|---|---|---|
-| `practice-events` | practice-service (Tema 05) | `llm-service` | 🔴 a asignar |
-| `evaluation-events` | `llm-service` | practice-service (Tema 05) | 🔴 a asignar |
-| `moderation-events` | `llm-service` | notifications-service / chat | 🔴 a asignar |
-| `calibration-events`, `course-events`, `llm-config-events` | ver AsyncAPI | ver AsyncAPI | 🔴 a asignar |
+Tópicos que usa `llm-service`:
 
-- **Dead-letter:** como no podemos crear tópicos, ya **no** se publica a `<tópico>.dlt`. Los mensajes rechazados
-  quedan en la tabla `event_dead_letter` de `llm-service` **[nuestro]**.
+| Tópico | `eventType` | Publica | Consume | Estado en el broker compartido |
+|---|---|---|---|---|
+| `llm.events` | `ATTEMPT_CLOSED` | practice-service (Tema 05) | `llm-service` | 🔴 asignado en `contratos-kafka`, **no creado todavía** |
+| `llm.events` | `SCORE_CALCULATED`, `SCORE_DEFERRED` | `llm-service` | practice-service (Tema 05) | 🔴 ídem |
+| `llm.events` | `MESSAGE_UNBLOCKED` | `llm-service` | chat / notifications | 🔴 ídem |
+| `llm.events` | `CALIBRATION_*`, `JAILBREAK_INCIDENT_DETECTED` (propuestos) | `llm-service` | cursos, admin | 🔴 ídem |
+| `courses.events` | `COURSE_ARCHIVED` (propuesto) | courses-service (Tema 02) | `llm-service` | ✅ existe |
+| `administration.events` | `MODEL_CHANGED` (propuesto) | backoffice (Tema 12) | `llm-service` | ✅ existe |
 
-## 5. Conexión al bus y configuración **[PDF]**
+- Los nombres anteriores (`practice-events`, `evaluation-events`, `moderation-events`, `practice.events`,
+  `llm.evaluation.results`, `llm.moderation.events`) quedan **retirados**; `contratos-kafka` los lista como alias
+  que migran a `llm.events`.
+- **Dead-letter [nuestro]:** la plataforma define `llm.events.DLT`, pero `llm-service` **no publica ahí**: los
+  mensajes rechazados quedan en la tabla `event_dead_letter` con el motivo.
+- **Payloads [nuestro]:** los ejemplos de payload de `llm.events` en `contratos-kafka` §4.2 son ilustrativos y no
+  coinciden con los nuestros. Mandan los del AsyncAPI, que define el dueño del dominio.
 
-Los dos microservicios (emisor y receptor) usan **Spring for Apache Kafka**:
+## 5. Conexión al bus y configuración **[plataforma]**
 
-```xml
-<dependency>
-  <groupId>org.springframework.kafka</groupId>
-  <artifactId>spring-kafka</artifactId>
-</dependency>
-```
-
-**Emisor** (`application.yml`):
+Los dos lados usan **Spring for Apache Kafka** (`org.springframework.kafka:spring-kafka`) y publican **texto
+JSON plano** con `StringSerializer` / `StringDeserializer`. No se usan `JsonSerializer`/`JsonDeserializer` con
+headers de tipo (`__TypeId__`) ni JAR compartidos entre equipos.
 
 ```yaml
 spring:
@@ -100,86 +102,59 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:event-bus:29092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
-```
-
-**Receptor**:
-
-```yaml
-spring:
-  kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:event-bus:29092}
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
     consumer:
-      group-id: notifications-service          # = nombre del propio servicio
+      group-id: tema-07-llm-service-group      # propio, formato tema-XX-service-group
       auto-offset-reset: earliest
+      enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-      properties:
-        spring.json.trusted.packages: "com.example.*"
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 ```
 
 - El bus se llama `event-bus` y escucha en `29092` dentro de la red de Docker; la variable es `KAFKA_BOOTSTRAP`.
-- El `group-id` es el nombre del servicio. En `llm-service` es `llm-service` (y `llm-service-shadow` en el modo shadow).
-- Clase común del evento (del PDF): `Event<T>` con `eventId`, `eventType`, `timestamp` (`Instant`), `producer`,
-  `payload` (`T`), constructor vacío y getters/setters. Cada `eventType` define su clase de payload
-  (`ChallengeCompletedPayload`).
+  En local, el compose de `llm-service` usa su propio broker `kafka-local:29092`, que sí crea tópicos solo.
+- **`group-id`:** propio de cada microservicio, formato `tema-XX-service-group`, nunca el de otro grupo. El de
+  `llm-service` es **`tema-07-llm-service-group`** (constante `PracticeAttemptClosedListener.CONSUMER_GROUP`).
+  En el modo shadow Kafka está apagado.
 
-**Cómo lo hace `llm-service` [nuestro].** Serializa el envelope a JSON con Jackson y lo publica como `String`
-(`StringSerializer`), leyéndolo del outbox. En el cable el resultado es el mismo JSON que produce `JsonSerializer`,
-**salvo por un detalle**: `JsonSerializer` agrega el header `__TypeId__` con el nombre de la clase Java del
-productor y nosotros **no lo emitimos** (acoplaría a los consumidores a nuestras clases). Consecuencia para los
-consumidores que usan `JsonDeserializer`:
+## 6. Message Key **[plataforma]**
 
-```yaml
-spring.json.use.type.headers: false
-spring.json.value.default.type: com.example.events.Event   # o su clase de evento
-spring.json.trusted.packages: "com.example.*"
-```
+La key es el **id del agregado de negocio**, para que los eventos de una misma entidad caigan en la misma
+partición y se procesen en orden:
 
-y un `ObjectMapper` con `JavaTimeModule` para que `timestamp` llegue como `Instant`.
-
-## 6. Message Key **[nuestro]**
-
-El PDF no habla de la key. La usamos para preservar el orden de los eventos de una misma entidad dentro de una
-partición; ningún consumidor debe depender de ella:
-
-| Tópico (provisorio) | Key |
+| `eventType` | Key |
 |---|---|
-| `evaluation-events` | `courseCohortId` |
-| `calibration-events` | `rubricVersionId` |
-| `moderation-events` | `courseId` |
-| `practice-events` | la elige el productor (Tema 05); no dependemos de ella |
+| `ATTEMPT_CLOSED`, `SCORE_CALCULATED`, `SCORE_DEFERRED` | `attemptId` |
+| `MESSAGE_UNBLOCKED` | `messageId` |
+| `CALIBRATION_*` (propuestos) | `rubricVersionId` |
 
-## 7. Un evento por hecho de negocio **[PDF]**
+El orden solo está garantizado dentro de una misma key.
+
+## 7. Un evento por hecho de negocio **[plataforma]**
 
 - No se publica un evento por consumidor si representan el mismo hecho.
 - No se mete en el evento «todos los datos posibles por si algún microservicio los necesita».
-- El evento lleva lo necesario para **describir el hecho** y que los consumidores reaccionen, no es un contenedor de
-  datos.
+- El evento lleva lo necesario para **describir el hecho** y que los consumidores reaccionen.
 
-## 8. Consumidores tipados **[PDF]**
+## 8. Consumo de un tópico con varios `eventType` **[plataforma]**
 
-El tipo del `@KafkaListener` depende de cómo se define el payload. Con un solo `eventType` por tópico:
-
-```java
-@KafkaListener(topics = "challenges.results", groupId = "ranking-service")
-public void consume(Event<ChallengeCompletedPayload> event) { ... }
-```
-
-Cuando **un tópico mezcla varios `eventType` con payloads distintos** (es el caso de `evaluation-events`:
-`SCORE_CALCULATED` y `SCORE_DEFERRED`), no se puede tipar con un único payload: se consume `Event<?>` (o
-`JsonNode`) y se ramifica por `eventType`:
+Como `llm.events` mezcla varios `eventType` con payloads distintos (incluidos los que publica el propio
+`llm-service`), no se puede tipar el listener con un único payload: se lee el cuerpo como `String`/`JsonNode`,
+se **filtra por `eventType`** y se descarta el resto.
 
 ```java
-if ("SCORE_CALCULATED".equals(event.getEventType())) { ... }
+@KafkaListener(topics = "llm.events", groupId = "tema-07-llm-service-group")
+public void onMessage(String rawValue) { /* solo ATTEMPT_CLOSED; lo demás se ignora */ }
 ```
+
+`llm-service` ignora cualquier `eventType` distinto de `ATTEMPT_CLOSED` **antes** de reservar el `eventId`, así
+no registra como consumidos sus propios `SCORE_*` ni los eventos de otros.
 
 ## 9. Correlación **[nuestro]**
 
 `traceparent` y `X-Request-Id` viajan como **headers del mensaje Kafka**, nunca en el `payload`
 ([`request-correlation-across-http-and-kafka`](../../../.skill-hub/request-correlation-across-http-and-kafka.md)).
-Además publicamos los headers `eventId` y `eventType` para filtrar sin deserializar. **No** publicamos
-`eventVersion`.
+Además publicamos los headers `eventId` y `eventType` para filtrar sin deserializar.
 
 ## 10. Publicación y consumo confiables **[nuestro]**
 
@@ -187,38 +162,39 @@ Además publicamos los headers `eventId` y `eventType` para filtrar sin deserial
   `EventOutboxRelay` lo publica. Nadie llama a `KafkaTemplate#send` desde lógica de negocio.
 - **Entrega al menos una vez:** el bus puede reentregar. Todo consumidor deduplica por `eventId`
   (`kafka_consumed_events`).
-- **Mensaje inválido** (JSON roto, sin `eventId`, payload incompleto): no bloquea la partición; queda en
-  `event_dead_letter` con el motivo.
+- **Mensaje inválido** (JSON roto, sin `eventId`, `eventVersion` distinto de 1, payload incompleto): no bloquea la
+  partición; queda en `event_dead_letter` con el motivo.
 - Acks `all`; confirmar el offset después de procesar.
 
-## 11. Versionado y evolución **[pendiente]**
+## 11. Versionado y evolución **[plataforma]**
 
-Sin `eventVersion`, el PDF no define qué hacer ante un cambio incompatible. Hasta que el grupo de Notificaciones
-lo defina:
+La plataforma acepta solo `eventVersion: 1`. Por lo tanto:
 
 - Solo cambios **compatibles** (agregar campos opcionales al `payload`); los consumidores **ignoran campos
   desconocidos**.
 - Un cambio incompatible (renombrar, quitar, cambiar el tipo de un campo) se **avisa antes por escrito** a los
-  consumidores y se coordina; no se hace unilateralmente.
+  consumidores y se coordina con Notificaciones; no se hace unilateralmente.
 - No se agregan ni se renombran campos del envelope.
 
-## 12. Puntos abiertos con Notificaciones
+## 12. Puntos abiertos con Notificaciones **[pendiente]**
 
-Están en [`../07-planificacion-y-trabajo-equipo/11-equipos/notifications-service/pendientes.md`](../07-planificacion-y-trabajo-equipo/11-equipos/notifications-service/pendientes.md):
+1. Crear `llm.events` y `llm.events.DLT` en el broker compartido.
+2. Confirmar que el `ATTEMPT_CLOSED` de practice-service viaja por `llm.events` (el dominio de práctica no figura
+   en `contratos-kafka`).
+3. Que `contratos-kafka` §4.2 remita a nuestro AsyncAPI para los payloads del dominio LLM.
+4. Ratificar texto ISO-8601 UTC como forma canónica de `timestamp`.
 
-1. Nombres definitivos de tópico para `llm-service`.
-2. Si habrá un tópico de dead-letter y cómo se llama.
-3. Política de versionado de eventos (§11).
-4. Valor de `producer` (§2).
-5. Ratificar texto ISO-8601 UTC como forma canónica de `timestamp`; un número emitido por una configuración
-   por defecto de `JsonSerializer` no es una forma admitida por este contrato.
+Registro detallado en [`../07-planificacion-y-trabajo-equipo/11-equipos/notifications-service/pendientes.md`](../07-planificacion-y-trabajo-equipo/11-equipos/notifications-service/pendientes.md).
 
 ## 13. Reglas para asistentes y agentes de IA
 
-**Deben:** usar exactamente los cinco campos del envelope; escribir `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`;
-publicar todo en inglés; leer el bus de `KAFKA_BOOTSTRAP` con default `event-bus:29092`; usar el nombre del servicio
-como `group-id`.
+**Deben:** usar exactamente los seis campos del envelope, con `eventVersion: 1`; escribir `eventType` en
+`MAYÚSCULAS_CON_GUION_BAJO`; publicar todo en inglés como JSON plano; publicar y consumir los eventos del dominio
+LLM en `llm.events`, filtrando por `eventType`; usar como key el id del agregado; usar `producer`
+`tema-07-llm-service` y `group-id` `tema-07-llm-service-group`; leer el bus de `KAFKA_BOOTSTRAP` con default
+`event-bus:29092`.
 
-**No deben:** inventar tópicos ni nombres definitivos (los marcados 🔴 son provisorios); agregar `eventVersion`;
-crear tópicos (ni `.dlt`); meter datos «por si acaso» en un evento; poner ids de traza en el `payload`; inventar
-contratos marcados como pendientes: se pide la decisión al equipo.
+**No deben:** crear tópicos ni volver a los nombres retirados; quitar `eventVersion` ni publicar un valor distinto
+de 1; publicar en `llm.events.DLT`; tomar los payloads de ejemplo de `contratos-kafka` §4.2 como los reales; meter
+datos «por si acaso» en un evento; poner ids de traza en el `payload`; inventar contratos marcados como
+pendientes: se pide la decisión al equipo.

@@ -38,27 +38,27 @@ Consumidores principales: `practice-service`, `courses-service` y `admin-service
 
 ### Eventos Kafka — `llm-service.asyncapi.yaml`
 
-El schema usa el envelope de plataforma vigente (`eventId`, `eventType` en
-`MAYÚSCULAS_CON_GUION_BAJO`, `timestamp`, `producer`, `payload` — sin `version`; ver
-`KAFKA_EVENT_STANDARD.md`, que reemplazó el estándar anterior con `eventVersion` el 2026-09-22).
+El schema (v5.0.1) usa el envelope de plataforma vigente de `contratos-kafka` (`eventId`, `eventType` en
+`MAYÚSCULAS_CON_GUION_BAJO`, `eventVersion` = 1, `timestamp`, `producer`, `payload`; ver
+`KAFKA_EVENT_STANDARD.md`). Un dominio = un tópico: lo del dominio LLM va por `llm.events`.
 
 Publicados por `llm-service`:
 
-- `SCORE_CALCULATED` / `SCORE_DEFERRED` (topic `evaluation-events`) para `practice-service`;
-- `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` (topic `calibration-events`) para
+- `SCORE_CALCULATED` / `SCORE_DEFERRED` (topic `llm.events`, key `attemptId`) para `practice-service`;
+- `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` (topic `llm.events`, propuestos) para
   `courses-service` y `admin-service`;
-- `JAILBREAK_INCIDENT_DETECTED` / `MESSAGE_UNBLOCKED` (topic `moderation-events`) para
-  `admin-service` y seguridad.
+- `MESSAGE_UNBLOCKED` (topic `llm.events`, key `messageId`) para chat, y `JAILBREAK_INCIDENT_DETECTED`
+  (propuesto) para `admin-service` y seguridad.
 
 Consumidos por `llm-service`:
 
-- `ATTEMPT_CLOSED` (topic `practice-events`) desde `practice-service`;
-- `COURSE_ARCHIVED` (topic `course-events`) desde `courses-service`;
-- `MODEL_CHANGED` (topic `llm-config-events`) desde configuración de proveedores.
+- `ATTEMPT_CLOSED` (topic `llm.events`, key `attemptId`) desde `practice-service`;
+- `COURSE_ARCHIVED` (topic `courses.events`, propuesto) desde `courses-service`;
+- `MODEL_CHANGED` (topic `administration.events`, propuesto) desde backoffice.
 
-Todos los nombres de tópico son provisorios (`x-topic-status: pending-assignment`); los asigna
-Notificaciones. Todos usan envelope común, correlación en headers Kafka, entrega al menos una vez,
-outbox y deduplicación por `eventId`.
+`llm.events` está asignado en `contratos-kafka` pero **todavía no existe en el broker compartido**
+(`x-topic-status: assigned`); `courses.events` y `administration.events` ya existen. Todos usan envelope
+común, correlación en headers Kafka, entrega al menos una vez, outbox y deduplicación por `eventId`.
 
 ## Contratos parciales o pendientes de aprobación
 
@@ -70,16 +70,18 @@ outbox y deduplicación por `eventId`.
 - `ATTEMPT_STARTED` para inmovilizar esa calibración;
 - `ATTEMPT_CLOSED` para encolar la evaluación del tutor.
 
-`ATTEMPT_CLOSED` ya forma parte del AsyncAPI canónico (topic `practice-events`) y el código ya
+`ATTEMPT_CLOSED` ya forma parte del AsyncAPI canónico (topic `llm.events`) y el código ya
 tiene listener. `PRACTICE_PUBLISHED` y `ATTEMPT_STARTED` están descriptos en
 `requisitos-a-otros-micros.md`, pero todavía no forman parte del AsyncAPI canónico ni están
 implementados.
 
 ### Resultado del evaluador
 
-`SCORE_CALCULATED` y `SCORE_DEFERRED` están definidos en AsyncAPI (topic `evaluation-events`),
-pero la implementación actual sólo evidencia el publisher del diferimiento. Falta completar y
-probar el camino de score calculado.
+`SCORE_CALCULATED` y `SCORE_DEFERRED` están definidos en AsyncAPI (topic `llm.events`) e
+implementados en `AttemptEvaluationService`. El camino `ATTEMPT_CLOSED` → `SCORE_CALCULATED` está probado
+con el bot contra un broker embebido (`EventOutboxKafkaFlowIT`) y contra el compose local
+(`scripts/probar-bot-evaluador.sh`, 2026-09-27). `SCORE_DEFERRED` no se prueba de punta a punta: el bot no
+falla solo.
 
 ### Integración con `courses-service`
 
@@ -92,7 +94,7 @@ GET /api/courses/{courseCohortId}/members/{userId}
 Debe acordarse su scope, respuesta, rol, estado de matrícula y semántica `403`/`404`.
 
 El evento de cierre o archivo de cohorte ya existe como `COURSE_ARCHIVED` en el AsyncAPI (topic
-`course-events`); falta implementar y probar el consumidor.
+`courses.events`); falta implementar y probar el consumidor.
 
 ### Notificaciones
 

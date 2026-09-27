@@ -43,13 +43,15 @@ sequenceDiagram
 
 ## Reglas aplicables a los tres eventos
 
-- Estándar del PDF `KAFKA.pdf` ([`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md)): envelope de cinco campos,
-  `eventId` UUID, `eventType`, `timestamp`, `producer` y `payload`. **Sin `eventVersion`.** Todo en inglés.
-- El nombre del tópico lo **asigna Notificaciones** (los grupos no crean tópicos); hoy se usa `practice-events`
-  como nombre provisorio para los tres eventos. Los `eventType` van en `MAYÚSCULAS_CON_GUION_BAJO`.
+- `contratos-kafka` de Notificaciones ([`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md)): envelope de seis
+  campos, `eventId` UUID, `eventType`, `eventVersion` (exactamente `1`), `timestamp`, `producer`
+  (`tema-XX-service-name`) y `payload`, en JSON plano. Todo en inglés.
+- Tópico: **`llm.events`** para los tres eventos (un dominio = un tópico: lo que se dirige al dominio LLM entra
+  por su tópico). Lo crea Notificaciones y todavía no existe en el broker compartido. Los `eventType` van en
+  `MAYÚSCULAS_CON_GUION_BAJO`.
 - `traceparent` y `X-Request-Id` viajan en headers Kafka, nunca dentro del `payload`.
-- La key de partición recomendada es `challengeId` para preservar el orden de publicación,
-  inicio y cierre de una misma práctica.
+- Key de partición = id del agregado: `challengeId` para `PRACTICE_PUBLISHED` y `attemptId` para
+  `ATTEMPT_STARTED` y `ATTEMPT_CLOSED` (preserva el orden entre inicio y cierre de un mismo intento).
 - Kafka entrega al menos una vez. Tema 07 deduplica por `eventId`; `practice-service` puede
   reenviar sin provocar una segunda asignación, bloqueo o evaluación.
 - Un evento inválido no se procesa parcialmente: se rechaza y queda en la tabla `event_dead_letter` de
@@ -211,8 +213,8 @@ asumiendo que ya está acordado.
 3. ¿Existe `intento_iniciado`? Si no, ¿qué evento confiable ocurre antes de que un intento pueda
    quedar cerrado?
 4. ¿Qué formato normalizado usa `tutorTranscript` y qué límite de tamaño admite Kafka?
-5. ¿La práctica puede cambiar de cohorte o republicarse? Si sí, ¿cómo se distingue una versión de otra, ahora que el estándar no tiene `eventVersion`?
-6. ¿Qué retención y reintento rigen para estos tres eventos? (No hay tópico dead-letter: los rechazos quedan en `event_dead_letter`.)
+5. ¿La práctica puede cambiar de cohorte o republicarse? Si sí, ¿cómo se distingue una versión de otra, si la plataforma solo acepta `eventVersion: 1`?
+6. ¿Qué retención y reintento rigen para estos tres eventos? (`llm-service` no publica en `llm.events.DLT`: los rechazos quedan en `event_dead_letter`.)
 7. Courses: ¿cuál es el endpoint, scope y semántica definitiva para validar membresía docente?
 8. Courses: ¿qué evento representa archivo/cierre de cohorte y cómo deben resolverse los
    pendientes de evaluación?
