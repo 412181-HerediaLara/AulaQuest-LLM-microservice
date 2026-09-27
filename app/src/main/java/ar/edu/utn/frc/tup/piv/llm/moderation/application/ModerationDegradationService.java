@@ -23,7 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Orquestador de degradación y resiliencia de moderación (T3 de LLM-S13-H01): -
- * Ejecuta primero los detectores deterministas en RAM (< 5 ms). - Si hay
+ * Ejecuta primero los detectores deterministas en RAM (&lt; 5 ms). - Si hay
  * infracción clara (spam, ofuscación, insulto evidente), emite BLOCK inmediato.
  * - Si el caso es dudoso/sospechoso, invoca al clasificador contextual
  * protegido por Resilience4j Circuit Breaker. - Ante fallo o circuito abierto,

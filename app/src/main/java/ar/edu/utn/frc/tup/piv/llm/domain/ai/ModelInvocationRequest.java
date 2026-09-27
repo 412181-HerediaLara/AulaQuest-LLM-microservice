@@ -2,12 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.time.Duration;
 
-/** Pedido al {@link ModelInvocationPort}. El prompt de usuario es siempre dato.
- * @param function función de IA para la que se invoca el modelo
+/** Solicitud de invocación al modelo; el prompt de usuario es siempre dato.
+ * @param function función de IA invocada
  * @param systemPrompt instrucciones de sistema
  * @param userPrompt prompt de usuario
- * @param timeout tiempo máximo de espera de la invocación
- * @param modelId modelo asignado a la función */
+ * @param timeout tiempo máximo de espera
+ * @param modelId modelo asignado */
 public record ModelInvocationRequest(
     ModelFunction function,
     String systemPrompt,

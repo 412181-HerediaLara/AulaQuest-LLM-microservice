@@ -191,7 +191,8 @@ public class GatewayUsageLog {
   }
 
   /** @param text texto a estimar (prompt o respuesta)
-   * @return tokens estimados a razón de ~{@value */
+   * @return tokens estimados a razón de {@value #ESTIMATED_CHARS_PER_TOKEN}
+   *     caracteres por token */
   public static int estimateTokens(String text) {
     return text == null
         ? 0

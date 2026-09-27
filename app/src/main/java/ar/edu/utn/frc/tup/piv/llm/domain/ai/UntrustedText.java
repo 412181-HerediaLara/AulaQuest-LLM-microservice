@@ -25,7 +25,7 @@ public final class UntrustedText {
 
   private UntrustedText() { }
 
-  /** Rompe cualquier etiqueta propia escrita dentro del texto del alumno (`<`
+  /** Rompe cualquier etiqueta propia escrita dentro del texto del alumno (`&lt;`
    * pasa a `‹`).
    * @param text texto potencialmente hostil a neutralizar
    * @return el texto con nuestras propias etiquetas neutralizadas */

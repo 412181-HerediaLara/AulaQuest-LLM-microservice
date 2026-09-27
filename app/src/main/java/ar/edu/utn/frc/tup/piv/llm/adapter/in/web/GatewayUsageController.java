@@ -53,7 +53,8 @@ public class GatewayUsageController {
   }
 
   /** Lista las últimas llamadas registradas al gateway.
-   * @param limit cantidad de llamadas a devolver (se acota entre 1 y {@value
+   * @param limit cantidad de llamadas a devolver (se acota entre 1 y
+   *     {@value #MAX_CALLS_LIMIT})
    * @param headers cabeceras HTTP con la identidad del llamador.
    * @return las últimas llamadas registradas, más recientes primero. */
   @GetMapping("/calls")

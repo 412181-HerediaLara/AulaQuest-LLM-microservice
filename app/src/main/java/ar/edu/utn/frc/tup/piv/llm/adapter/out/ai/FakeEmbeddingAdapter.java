@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
-/** Mismo espíritu que {@link FakeModelAdapter} para el puerto de embeddings
+/** Mismo espíritu que {@code FakeModelAdapter} para el puerto de embeddings
  * (EP-09): nunca llama a un proveedor real. Determinístico (hash SHA-256 del
  * texto, repetido hasta llenar 768 dimensiones y normalizado) para que dos
  * textos iguales den siempre el mismo vector — útil para probar la búsqueda por

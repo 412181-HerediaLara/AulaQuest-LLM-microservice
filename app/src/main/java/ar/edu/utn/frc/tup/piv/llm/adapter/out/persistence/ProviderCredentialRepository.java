@@ -128,7 +128,7 @@ public class ProviderCredentialRepository {
 
   /** @param credentialId credencial activa a usar.
    * @param model modelo a registrar.
-   * @param slot tarjeta que ocupará el candidato (1 a {@value
+   * @param slot tarjeta que ocupará el candidato (1 a {@value #MAX_CANDIDATE_SLOT})
    * @return el candidato registrado.
    * @throws IllegalArgumentException si el slot está fuera de rango.
    * @throws IllegalStateException si la credencial no está activa. */

@@ -17,9 +17,9 @@ import org.springframework.stereotype.Component;
 
 /** Detector de spam por frecuencia y densidad de hipervínculos (T4): - Evalúa
  * densidad de URLs: clasifica como FAIL con SPAM si hay >= 3 URLs distintas en
- * < 200 caracteres (CA3). - Detecta repetición excesiva de tokens idénticos
+ * &lt; 200 caracteres (CA3). - Detecta repetición excesiva de tokens idénticos
  * (token flooding) e inundación de caracteres repetidos (>= 15). - Rendimiento
- * objetivo: latencia < 3 ms en memoria. */
+ * objetivo: latencia &lt; 3 ms en memoria. */
 @Component
 public class SpamDetector implements ModerationDetectorPort {
 

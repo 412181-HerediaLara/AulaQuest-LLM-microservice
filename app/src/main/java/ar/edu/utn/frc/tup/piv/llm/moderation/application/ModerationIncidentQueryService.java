@@ -19,7 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Servicio de aplicación para la consulta paginada de incidentes por parte del
  * docente (LLM-S12-H02 / T1). Implementa la minimización estricta de datos
- * (preview <= 200 chars, sin historial completo). */
+ * (preview &lt;= 200 chars, sin historial completo). */
 @Service
 public class ModerationIncidentQueryService implements ModerationIncidentQueryUseCase {
 
