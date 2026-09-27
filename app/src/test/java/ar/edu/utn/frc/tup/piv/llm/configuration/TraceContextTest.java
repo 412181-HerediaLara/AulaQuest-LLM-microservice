@@ -1,0 +1,74 @@
+package ar.edu.utn.frc.tup.piv.llm.configuration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class TraceContextTest {
+  private static final String PARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+  @Test
+  void aWellFormedW3cTraceparentIsValid() {
+    assertThat(TraceContext.isValidTraceparent(PARENT)).isTrue();
+    assertThat(
+            TraceContext.isValidTraceparent(
+                "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"))
+        .isTrue();
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(
+      strings = {
+        "",
+        "4bf92f3577b34da6a3ce929d0e0e4736",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra",
+        "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01",
+        "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01"
+      })
+  void malformedOrNullIdsAreInvalid(String traceparent) {
+    assertThat(TraceContext.isValidTraceparent(traceparent)).isFalse();
+  }
+
+  @Test
+  void aChildKeepsTheTraceIdAndFlagsWithANewParentId() {
+    String child = TraceContext.childOf(PARENT);
+
+    assertThat(TraceContext.isValidTraceparent(child)).isTrue();
+    assertThat(child).matches("00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01");
+    assertThat(child).isNotEqualTo(PARENT);
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"tp-1", "4bf92f3577b34da6a3ce929d0e0e4736"})
+  void withoutAValidParentTheChildIsANewSampledRoot(String parent) {
+    String child = TraceContext.childOf(parent);
+
+    assertThat(TraceContext.isValidTraceparent(child)).isTrue();
+    assertThat(child).startsWith("00-").endsWith("-01");
+  }
+
+  @Test
+  void everyRootIsValidAndDistinct() {
+    assertThat(TraceContext.newRoot()).isNotEqualTo(TraceContext.newRoot());
+    assertThat(TraceContext.isValidTraceparent(TraceContext.newRoot())).isTrue();
+  }
+
+  @Test
+  void aRequestIdMustBeNonBlankAndFitTheColumn() {
+    assertThat(TraceContext.isValidRequestId("req-1")).isTrue();
+    assertThat(TraceContext.isValidRequestId("x".repeat(TraceContext.MAX_REQUEST_ID_LENGTH)))
+        .isTrue();
+    assertThat(TraceContext.isValidRequestId(null)).isFalse();
+    assertThat(TraceContext.isValidRequestId(" ")).isFalse();
+    assertThat(TraceContext.isValidRequestId("x".repeat(TraceContext.MAX_REQUEST_ID_LENGTH + 1)))
+        .isFalse();
+  }
+}

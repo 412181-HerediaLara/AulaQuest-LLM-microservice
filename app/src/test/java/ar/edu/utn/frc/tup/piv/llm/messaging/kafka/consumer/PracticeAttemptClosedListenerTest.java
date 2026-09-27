@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -13,11 +15,23 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
 
 class PracticeAttemptClosedListenerTest {
+  private static final String TRACEPARENT =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+  private static final String REQUEST_ID = "req-attempt-1";
+  private static final String TIMESTAMP = "\"2026-09-20T15:00:00Z\"";
+  private static final String PRODUCER = "\"tema-05-practice-service\"";
+
   private final UUID eventId = UUID.randomUUID();
   private final UUID attemptId = UUID.randomUUID();
   private final UUID cohortId = UUID.randomUUID();
@@ -38,7 +52,7 @@ class PracticeAttemptClosedListenerTest {
             eq(PracticeAttemptClosedListener.CONSUMER_GROUP)))
         .thenReturn(true);
 
-    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key");
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     var attempt = ArgumentCaptor.forClass(ClosedAttempt.class);
     verify(evaluation).evaluate(attempt.capture());
@@ -50,18 +64,46 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
+  void theEvaluationRunsWithTheIncomingCorrelationInTheMdcAndItIsClearedAfterwards() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    Map<String, String> duringEvaluation = new HashMap<>();
+    doAnswer(
+            invocation -> {
+              duringEvaluation.put("requestId", MDC.get("requestId"));
+              duringEvaluation.put("traceparent", MDC.get("traceparent"));
+              return null;
+            })
+        .when(evaluation)
+        .evaluate(any());
+
+    // Headers crudos, como los entrega Kafka a un productor que no es Spring.
+    listener.onMessage(
+        attemptClosed("ATTEMPT_CLOSED", validPayload()),
+        "key",
+        headers(
+            TRACEPARENT.getBytes(StandardCharsets.UTF_8),
+            REQUEST_ID.getBytes(StandardCharsets.UTF_8)));
+
+    assertThat(duringEvaluation)
+        .containsEntry("requestId", REQUEST_ID)
+        .containsEntry("traceparent", TRACEPARENT);
+    assertThat(MDC.get("requestId")).isNull();
+    assertThat(MDC.get("traceparent")).isNull();
+  }
+
+  @Test
   void aDuplicatedEventIsNotEvaluatedAgain() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(false);
 
-    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key");
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(evaluation, never()).evaluate(any());
   }
 
   @Test
   void otherEventTypesOnTheSameTopicAreIgnoredWithoutReservingOrDeadLettering() {
-    listener.onMessage(attemptClosed("SCORE_CALCULATED", "{}"), "key");
-    listener.onMessage("{\"eventType\":\"MESSAGE_UNBLOCKED\"}", "key");
+    receive(attemptClosed("SCORE_CALCULATED", "{}"));
+    listener.onMessage("{\"eventType\":\"MESSAGE_UNBLOCKED\"}", "key", Map.of());
 
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
@@ -72,7 +114,7 @@ class PracticeAttemptClosedListenerTest {
   void anAttemptClosedWithoutTheContractFieldsGoesToDeadLetterInsteadOfBeingEvaluated() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
 
-    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", "{}"), "key");
+    receive(attemptClosed("ATTEMPT_CLOSED", "{}"));
 
     verify(evaluation, never()).evaluate(any());
     verify(deadLetter).send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
@@ -82,25 +124,28 @@ class PracticeAttemptClosedListenerTest {
   void aPayloadWithANonUuidIdOrANonArrayTranscriptGoesToDeadLetter() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
 
-    listener.onMessage(
-        attemptClosed("ATTEMPT_CLOSED", validPayload().replace(attemptId.toString(), "no-es-uuid")),
-        "key");
-    listener.onMessage(
+    receive(
+        attemptClosed("ATTEMPT_CLOSED", validPayload().replace(attemptId.toString(), "no-es-uuid")));
+    receive(
         attemptClosed(
-            "ATTEMPT_CLOSED", validPayload().replace("[{\"role\":\"student\"}]", "\"texto\"")),
-        "key");
+            "ATTEMPT_CLOSED", validPayload().replace("[{\"role\":\"student\"}]", "\"texto\"")));
 
     verify(evaluation, never()).evaluate(any());
-    verify(deadLetter, org.mockito.Mockito.times(2))
+    verify(deadLetter, times(2))
         .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
   }
 
   @Test
   void malformedEventsStillGoToDeadLetterBeforeReservingAnything() {
-    listener.onMessage("no es json {", "key");
-    listener.onMessage("{\"noEventId\":true}", "key");
+    receive("no es json {");
+    receive("{\"noEventId\":true}");
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()).replace(eventId.toString(), "no-uuid"));
 
-    verify(deadLetter, org.mockito.Mockito.times(2))
+    verify(deadLetter).send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
+        eq("Evento sin eventId"));
+    verify(deadLetter).send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
+        eq("eventId no es un UUID válido"));
+    verify(deadLetter, times(3))
         .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
@@ -108,41 +153,133 @@ class PracticeAttemptClosedListenerTest {
 
   @Test
   void anEventWithoutEventVersionOneGoesToDeadLetterBeforeReservingAnything() {
-    listener.onMessage(withVersion(null), "key");
-    listener.onMessage(withVersion("\"1\""), "key");
-    listener.onMessage(withVersion("0"), "key");
-    listener.onMessage(withVersion("2"), "key");
-    listener.onMessage(withVersion("1.5"), "key");
+    receive(envelope(null, TIMESTAMP, PRODUCER));
+    receive(envelope("\"1\"", TIMESTAMP, PRODUCER));
+    receive(envelope("0", TIMESTAMP, PRODUCER));
+    receive(envelope("2", TIMESTAMP, PRODUCER));
+    receive(envelope("1.5", TIMESTAMP, PRODUCER));
 
-    verify(deadLetter, org.mockito.Mockito.times(5))
-        .send(
-            eq(KafkaTopics.LLM_EVENTS),
-            eq("key"),
-            anyString(),
-            eq("eventVersion ausente o distinto de 1"));
+    assertRejectedWithoutReserving(5, "eventVersion ausente o distinto de 1");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "", // ausente
+        "1790541463", // Instant numérico de un serializador por defecto
+        "\"2026-09-20T15:00:00-03:00\"", // no es UTC
+        "\"2026-09-20 15:00:00Z\"", // no es ISO-8601
+        "\"ayer\""
+      })
+  void anInvalidTimestampGoesToDeadLetterBeforeReservingAnything(String timestamp) {
+    receive(envelope("1", timestamp.isEmpty() ? null : timestamp, PRODUCER));
+
+    assertRejectedWithoutReserving(1, "timestamp ausente o no es texto ISO-8601 UTC");
+  }
+
+  @Test
+  void aTimestampWithFractionalSecondsInUtcIsAccepted() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+
+    receive(envelope("1", "\"2026-09-20T15:00:00.123456Z\"", PRODUCER));
+
+    verify(evaluation).evaluate(any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "\"practice-service\"", "\"tema-5-practice\"", "\"Tema-05-X\"", "5"})
+  void aProducerOutsideTheTemaServiceNamingGoesToDeadLetter(String producer) {
+    receive(envelope("1", TIMESTAMP, producer.isEmpty() ? null : producer));
+
+    assertRejectedWithoutReserving(1, "producer ausente o no sigue tema-XX-service-name");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        "4bf92f3577b34da6a3ce929d0e0e4736", // solo el trace-id
+        "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01", // mayúsculas
+        "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", // versión inválida
+        "00-00000000000000000000000000000000-00f067aa0ba902b7-01", // trace-id nulo
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01" // parent-id nulo
+      })
+  void anInvalidOrMissingTraceparentGoesToDeadLetter(String traceparent) {
+    listener.onMessage(
+        attemptClosed("ATTEMPT_CLOSED", validPayload()),
+        "key",
+        headers(traceparent.isEmpty() ? null : traceparent, REQUEST_ID));
+
+    assertRejectedWithoutReserving(
+        1, "header traceparent ausente o no es un W3C Trace Context válido");
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 201})
+  void aMissingBlankOrTooLongRequestIdGoesToDeadLetter(int kind) {
+    String requestId =
+        switch (kind) {
+          case 0 -> null;
+          case 1 -> "   ";
+          default -> "x".repeat(kind);
+        };
+
+    listener.onMessage(
+        attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(TRACEPARENT, requestId));
+
+    assertRejectedWithoutReserving(
+        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres");
+  }
+
+  private void assertRejectedWithoutReserving(int times, String reason) {
+    verify(deadLetter, times(times))
+        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), eq(reason));
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
   }
 
+  /** Recibe el evento con headers de correlación válidos. */
+  private void receive(String rawValue) {
+    listener.onMessage(rawValue, "key", headers(TRACEPARENT, REQUEST_ID));
+  }
+
+  /** Headers como los entrega el mapper; un valor null es un header ausente. */
+  private static Map<String, Object> headers(Object traceparent, Object requestId) {
+    Map<String, Object> headers = new HashMap<>();
+    if (traceparent != null) {
+      headers.put("traceparent", traceparent);
+    }
+    if (requestId != null) {
+      headers.put("X-Request-Id", requestId);
+    }
+    return headers;
+  }
+
   private String attemptClosed(String eventType, String payload) {
-    return envelope(eventType, "1", payload);
+    return envelope(eventType, "1", TIMESTAMP, PRODUCER, payload);
   }
 
-  private String withVersion(String eventVersion) {
-    return envelope("ATTEMPT_CLOSED", eventVersion, validPayload());
+  private String envelope(String eventVersion, String timestamp, String producer) {
+    return envelope("ATTEMPT_CLOSED", eventVersion, timestamp, producer, validPayload());
   }
 
-  private String envelope(String eventType, String eventVersion, String payload) {
-    String version = eventVersion == null ? "" : "\"eventVersion\":" + eventVersion + ",";
+  private String envelope(
+      String eventType, String eventVersion, String timestamp, String producer, String payload) {
     return "{\"eventId\":\""
         + eventId
         + "\",\"eventType\":\""
         + eventType
         + "\","
-        + version
-        + "\"producer\":\"practice-service\",\"payload\":"
+        + field("eventVersion", eventVersion)
+        + field("timestamp", timestamp)
+        + field("producer", producer)
+        + "\"payload\":"
         + payload
         + "}";
+  }
+
+  private static String field(String name, String jsonValue) {
+    return jsonValue == null ? "" : "\"" + name + "\":" + jsonValue + ",";
   }
 
   private String validPayload() {

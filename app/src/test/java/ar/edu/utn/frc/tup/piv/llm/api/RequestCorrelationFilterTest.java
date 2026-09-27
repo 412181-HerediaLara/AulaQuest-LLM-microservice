@@ -79,4 +79,36 @@ class RequestCorrelationFilterTest {
     assertThat(mdcTraceIdDuringChain.get()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
     assertThat(MDC.get("traceId")).isNull();
   }
+
+  @Test
+  void publishesTheFullValidTraceparentToTheMdcOnlyDuringTheRequest()
+      throws ServletException, IOException {
+    var request = new MockHttpServletRequest();
+    String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    request.addHeader("traceparent", traceparent);
+    AtomicReference<String> duringChain = new AtomicReference<>();
+
+    filter.doFilter(
+        request,
+        new MockHttpServletResponse(),
+        (req, res) -> duringChain.set(MDC.get("traceparent")));
+
+    assertThat(duringChain.get()).isEqualTo(traceparent);
+    assertThat(MDC.get("traceparent")).isNull();
+  }
+
+  @Test
+  void anInvalidTraceparentIsNotPublishedAsParentOfTheEvents()
+      throws ServletException, IOException {
+    var request = new MockHttpServletRequest();
+    request.addHeader("traceparent", "no-es-w3c");
+    AtomicReference<String> duringChain = new AtomicReference<>("sin-ejecutar");
+
+    filter.doFilter(
+        request,
+        new MockHttpServletResponse(),
+        (req, res) -> duringChain.set(MDC.get("traceparent")));
+
+    assertThat(duringChain.get()).isNull();
+  }
 }

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -66,12 +68,8 @@ public class EventOutboxRelay {
             .setHeader(KafkaHeaders.KEY, row.messageKey())
             .setHeader("eventId", row.eventId().toString())
             .setHeader("eventType", row.eventType())
-            .setHeader(
-                "traceparent",
-                row.correlation().traceparent() == null ? "" : row.correlation().traceparent())
-            .setHeader(
-                "X-Request-Id",
-                row.correlation().requestId() == null ? "" : row.correlation().requestId())
+            .setHeader(IdentityHeaders.TRACEPARENT, traceparent(row))
+            .setHeader(IdentityHeaders.REQUEST_ID, requestId(row))
             .build();
 
     CompletableFuture<?> future = kafkaTemplate.send(message);
@@ -94,6 +92,24 @@ public class EventOutboxRelay {
                 exception);
           }
         });
+  }
+
+  /** Los dos headers son obligatorios en el contrato: una fila encolada antes de
+   * que el productor garantizara un traceparent W3C (guardaba solo el trace-id)
+   * sale con uno raíz nuevo en vez de uno inválido o vacío.
+   * @param row fila del outbox
+   * @return el traceparent a publicar */
+  static String traceparent(EventOutboxRepository.OutboxRow row) {
+    String stored = row.correlation().traceparent();
+    return TraceContext.isValidTraceparent(stored) ? stored : TraceContext.newRoot();
+  }
+
+  /** @param row fila del outbox
+   * @return el X-Request-Id guardado o, si falta, el eventId (estable entre
+   * reintentos de publicación) */
+  static String requestId(EventOutboxRepository.OutboxRow row) {
+    String stored = row.correlation().requestId();
+    return TraceContext.isValidRequestId(stored) ? stored : row.eventId().toString();
   }
 
   /** El cuerpo es el envelope completo de contratos-kafka §2.

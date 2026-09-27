@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -76,6 +77,12 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
       MDC.put(TRACE_ID_MDC_KEY, traceId);
       traceIdSet = true;
     }
+    // El traceparent W3C válido es el padre de los eventos que encole
+    // esta request (KafkaEventProducer deriva de él el del mensaje).
+    boolean traceparentSet = TraceContext.isValidTraceparent(traceparent);
+    if (traceparentSet) {
+      MDC.put(TraceContext.TRACEPARENT_MDC_KEY, traceparent);
+    }
 
     try {
       filterChain.doFilter(request, response);
@@ -89,6 +96,9 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
       MDC.remove(REQUEST_ID_MDC_KEY);
       if (traceIdSet) {
         MDC.remove(TRACE_ID_MDC_KEY);
+      }
+      if (traceparentSet) {
+        MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
       }
     }
   }

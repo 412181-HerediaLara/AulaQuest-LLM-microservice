@@ -2,16 +2,25 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +40,9 @@ public class PracticeAttemptClosedListener {
   static final String CONSUMER_GROUP = "tema-07-llm-service-group";
   /** Valor de `eventType` que dispara la evaluación del intento. */
   static final String ATTEMPT_CLOSED = "ATTEMPT_CLOSED";
+  /** Forma de {@code producer} exigida por contratos-kafka §2. */
+  private static final Pattern PRODUCER =
+      Pattern.compile("^tema-\\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$");
 
   /** Deduplicación del lado consumidor. */
   private final KafkaConsumedEventsRepository consumedEvents;
@@ -60,12 +72,16 @@ public class PracticeAttemptClosedListener {
    * eventType se ignora; un {@code ATTEMPT_CLOSED} (o un evento sin eventType)
    * mal formado va a dead-letter; uno válido dispara la evaluación.
    * @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
-   * @param key clave del mensaje Kafka, si viene informada */
+   * @param key clave del mensaje Kafka, si viene informada
+   * @param headers headers del mensaje, con traceparent y X-Request-Id */
   @KafkaListener(topics = KafkaTopics.LLM_EVENTS, groupId = CONSUMER_GROUP)
   @Transactional
   public void onMessage(
       @Payload String rawValue,
-      @Header(value = "kafka_receivedMessageKey", required = false) String key) {
+      @Header(value = "kafka_receivedMessageKey", required = false) String key,
+      // Map y no dos @Header Object: a un parámetro Object Spring Kafka le inyecta el
+      // ConsumerRecord entero. Los valores llegan como String o byte[] según el mapper.
+      @Headers Map<String, Object> headers) {
     JsonNode envelope;
     try {
       envelope = mapper.readTree(rawValue);
@@ -81,24 +97,14 @@ public class PracticeAttemptClosedListener {
       return;
     }
 
-    JsonNode eventIdNode = envelope.get("eventId");
-    if (eventIdNode == null || eventIdNode.isNull() || eventIdNode.asText().isBlank()) {
-      deadLetterPublisher.send(KafkaTopics.LLM_EVENTS, key, rawValue, "Evento sin eventId");
-      return;
-    }
-
-    UUID eventId;
-    try {
-      eventId = UUID.fromString(eventIdNode.asText());
-    } catch (IllegalArgumentException notUuid) {
-      deadLetterPublisher.send(
-          KafkaTopics.LLM_EVENTS, key, rawValue, "eventId no es un UUID válido");
-      return;
-    }
-
-    if (!hasValidEventVersion(envelope)) {
-      deadLetterPublisher.send(
-          KafkaTopics.LLM_EVENTS, key, rawValue, "eventVersion ausente o distinto de 1");
+    UUID eventId = eventId(envelope);
+    Correlation correlation =
+        new Correlation(
+            text(headers.get(IdentityHeaders.TRACEPARENT)),
+            text(headers.get(IdentityHeaders.REQUEST_ID)));
+    String rejection = rejection(envelope, eventId, correlation);
+    if (rejection != null) {
+      deadLetterPublisher.send(KafkaTopics.LLM_EVENTS, key, rawValue, rejection);
       return;
     }
 
@@ -118,12 +124,95 @@ public class PracticeAttemptClosedListener {
           "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
       return;
     }
-    evaluation.evaluate(attempt);
-    LOG.info(
-        "Evento procesado [eventId={}, eventType={}, attemptId={}]",
-        eventId,
-        eventType,
-        attempt.attemptId());
+    // Correlación del evento en el MDC mientras se evalúa: los SCORE_*
+    // que encole KafkaEventProducer heredan su X-Request-Id y trace-id.
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
+    try {
+      evaluation.evaluate(attempt);
+      LOG.info(
+          "Evento procesado [eventId={}, eventType={}, attemptId={}]",
+          eventId,
+          eventType,
+          attempt.attemptId());
+    } finally {
+      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
+      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+    }
+  }
+
+  /** Además de eventId y eventVersion, exige timestamp ISO-8601 UTC, producer
+   * tema-XX-service-name y los headers traceparent (W3C) y X-Request-Id.
+   * @param envelope envelope del evento recibido
+   * @param eventId eventId ya parseado, o null si falta o no es UUID
+   * @param correlation headers de correlación recibidos
+   * @return el motivo de rechazo a dead-letter, o null si cumple el contrato */
+  private static String rejection(JsonNode envelope, UUID eventId, Correlation correlation) {
+    if (eventId == null) {
+      return hasText(envelope.get("eventId"))
+          ? "eventId no es un UUID válido"
+          : "Evento sin eventId";
+    }
+    if (!hasValidEventVersion(envelope)) {
+      return "eventVersion ausente o distinto de 1";
+    }
+    if (!hasValidTimestamp(envelope)) {
+      return "timestamp ausente o no es texto ISO-8601 UTC";
+    }
+    if (!PRODUCER.matcher(envelope.path("producer").asText("")).matches()) {
+      return "producer ausente o no sigue tema-XX-service-name";
+    }
+    if (!TraceContext.isValidTraceparent(correlation.traceparent())) {
+      return "header traceparent ausente o no es un W3C Trace Context válido";
+    }
+    if (!TraceContext.isValidRequestId(correlation.requestId())) {
+      return "header X-Request-Id ausente, vacío o de más de "
+          + TraceContext.MAX_REQUEST_ID_LENGTH
+          + " caracteres";
+    }
+    return null;
+  }
+
+  /** @param envelope envelope del evento recibido
+   * @return el eventId, o null si falta o no es un UUID */
+  private static UUID eventId(JsonNode envelope) {
+    JsonNode node = envelope.get("eventId");
+    if (!hasText(node)) {
+      return null;
+    }
+    try {
+      return UUID.fromString(node.asText());
+    } catch (IllegalArgumentException notUuid) {
+      return null;
+    }
+  }
+
+  private static boolean hasText(JsonNode node) {
+    return node != null && !node.isNull() && !node.asText().isBlank();
+  }
+
+  /** @param envelope envelope del evento recibido
+   * @return true si {@code timestamp} es texto ISO-8601 en UTC ({@code ...Z});
+   * un número (Instant serializado por defecto) no se acepta */
+  private static boolean hasValidTimestamp(JsonNode envelope) {
+    JsonNode timestamp = envelope.path("timestamp");
+    if (!timestamp.isTextual() || !timestamp.asText().endsWith("Z")) {
+      return false;
+    }
+    try {
+      return Instant.parse(timestamp.asText()) != null;
+    } catch (DateTimeParseException notIso) {
+      return false;
+    }
+  }
+
+  /** @param header valor de un header Kafka tal como lo entrega el mapper
+   * @return el valor como texto UTF-8, o null */
+  private static String text(Object header) {
+    if (header instanceof byte[] bytes) {
+      return new String(bytes, StandardCharsets.UTF_8);
+    }
+    return header == null ? null : header.toString();
   }
 
   /** @param envelope envelope del evento recibido
@@ -154,4 +243,9 @@ public class PracticeAttemptClosedListener {
   private static UUID uuid(JsonNode payload, String field) {
     return UUID.fromString(payload.path(field).asText(""));
   }
+
+  /** Correlación recibida en los headers del evento.
+   * @param traceparent header W3C {@code traceparent}
+   * @param requestId header {@code X-Request-Id} */
+  private record Correlation(String traceparent, String requestId) { }
 }
