@@ -30,7 +30,7 @@ de otra contraparte.
 6. [Contratos por equipo](equipos/README.md): explicación completa por contraparte, incluyendo
    responsabilidades, secuencias, errores y pendientes.
 7. [Simulador y Mock](MOCK.md): comando de una línea (Prism) y simulación local con Docker Workbench para habilitar integración desacoplada (CA2).
-8. [Skillhub](skillhub/README.md): contratos y revisiones pendientes de aceptación con Skillhub
+8. [Skillhub](skillhub/README.md): entradas publicadas en el Skill Hub, versiones, hashes y cómo resincronizarlas
    (skills adjuntables); estado en curso, no cerrado.
 
 ## Cómo leerla

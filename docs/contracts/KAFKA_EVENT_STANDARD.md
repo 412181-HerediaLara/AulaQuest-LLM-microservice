@@ -153,7 +153,7 @@ no registra como consumidos sus propios `SCORE_*` ni los eventos de otros.
 ## 9. Correlación **[nuestro]**
 
 `traceparent` y `X-Request-Id` viajan como **headers del mensaje Kafka**, nunca en el `payload`
-([`request-correlation-across-http-and-kafka`](../../../.skill-hub/request-correlation-across-http-and-kafka.md)).
+([`llm-service-kafka-contract`](../../.skill-hub/llm-service-kafka-contract.md)).
 Además publicamos los headers `eventId` y `eventType` para filtrar sin deserializar.
 
 ## 10. Publicación y consumo confiables **[nuestro]**

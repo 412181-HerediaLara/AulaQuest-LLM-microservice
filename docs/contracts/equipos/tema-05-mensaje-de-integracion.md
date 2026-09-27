@@ -1,8 +1,8 @@
 # Mensaje para Tema 05 — integración con `llm-service` (2026-09-20)
 
 > Texto listo para pegar en el canal de Tema 05 (Desafíos Prácticos). Todo lo que necesitan está en el Skill Hub
-> (skill `building-the-practice-service-tutor-client-and-score-consumer` v4 con la guía adjunta, y los contratos
-> `llm-service-http-contract` y `llm-service-kafka-contract` v5); si difieren, manda la guía
+> (skill `building-the-practice-service-tutor-client-and-score-consumer` v5 con la guía adjunta, y los contratos
+> `llm-service-http-contract` v6 y `llm-service-kafka-contract` v9); si difieren, manda la guía
 > [`llm-service-contrato-para-desafios-practicos.md`](llm-service-contrato-para-desafios-practicos.md). Estado de las
 > entradas: [`../skillhub/README.md`](../skillhub/README.md).
 
