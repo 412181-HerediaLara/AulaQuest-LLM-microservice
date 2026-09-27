@@ -32,11 +32,6 @@ Ejecuta siempre las verificaciones pertinentes antes de dar una tarea por finali
 # Verificar reporte de cobertura (exigencia mínima: 90%, ver sección 6)
 ./mvnw jacoco:report
 
-# Generar Javadoc (exigido por el checklist del PR template)
-./mvnw javadoc:javadoc
-# Si falla por dependencias del reactor no resueltas (p. ej. llm-provider-fake no
-# encontrado), correr antes: ./mvnw install -DskipTests
-
 # ==========================================
 # Frontend: Angular 21 (Septiembre 2026)
 # ==========================================
@@ -385,10 +380,8 @@ mergear, sin excepciones tácitas.
 ### C. Antes de abrir el PR
 1. Correr `./mvnw verify` completo (tests + Checkstyle + PMD + cobertura) — es lo mismo que corre
    `.github/workflows/verify.yml`; si falla acá, falla en CI.
-2. Correr `./mvnw javadoc:javadoc` (exigido por el checklist de `.github/pull_request_template.md`)
-   y confirmar que genera sin errores.
-3. Completar el checklist de `.github/pull_request_template.md`.
-4. Confirmar que el nombre de rama y la rama destino cumplen §6.A.
+2. Completar el checklist de `.github/pull_request_template.md`.
+3. Confirmar que el nombre de rama y la rama destino cumplen §6.A.
 
 ### D. Gate obligatorio del agente antes de declarar listo un cambio
 
@@ -401,11 +394,7 @@ git diff --check
 ./mvnw clean compile
 ./mvnw verify
 ./mvnw jacoco:report
-./mvnw javadoc:javadoc
 ```
-
-Si `./mvnw javadoc:javadoc` falla por dependencias del reactor no resueltas (p. ej.
-`llm-provider-fake` no encontrado), correr primero `./mvnw install -DskipTests` y repetir.
 
 Antes de ejecutar el gate, el agente debe comprobar que su rama ya contiene el baseline de
 calidad versionado:

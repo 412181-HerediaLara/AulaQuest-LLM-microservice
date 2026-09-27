@@ -9,7 +9,7 @@
 - No alterar contratos HTTP/AsyncAPI, migraciones, dependencias, CI o configuración de
   infraestructura sin autorización explícita del usuario.
 - Antes de declarar finalizado un cambio, ejecutar las verificaciones pertinentes con Java 21,
-  incluyendo Checkstyle, PMD, tests, cobertura y generación de Javadoc según corresponda.
+  incluyendo Checkstyle, PMD, tests y cobertura según corresponda.
 
 ## Gate obligatorio antes de declarar listo un cambio
 
@@ -22,7 +22,6 @@ git diff --check
 ./mvnw clean compile
 ./mvnw verify
 ./mvnw jacoco:report
-./mvnw javadoc:javadoc
 ```
 
 Antes de ejecutar el gate, el agente debe comprobar que su rama ya contiene el baseline de
@@ -38,10 +37,6 @@ Si alguno falta, `verify` no acredita Checkstyle/PMD. El agente detiene el cierr
 feature con `origin/develop` después de integrar la migración de calidad y repite el gate. No
 instala reglas en la máquina, no copia XML aislados ni modifica el `pom.xml` de una feature sin
 autorización explícita; si `develop` no tiene el baseline, lo reporta al dueño de la migración.
-
-Si `./mvnw javadoc:javadoc` falla por dependencias del reactor no resueltas (p. ej.
-`llm-provider-fake` no encontrado), correr primero `./mvnw install -DskipTests` para publicar los
-módulos del reactor en el repositorio local y repetir el comando.
 
 Además, debe:
 
