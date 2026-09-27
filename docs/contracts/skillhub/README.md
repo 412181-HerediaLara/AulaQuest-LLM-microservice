@@ -39,10 +39,12 @@ Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Par
   `event_dead_letter` y la correlación del `ATTEMPT_CLOSED` pasa a los `SCORE_*`. No reenvía el adjunto (el
   AsyncAPI no cambió). Cuando un admin la acepte: `get_skill`, confirmar que el adjunto sigue siendo 17.022 bytes
   con el mismo `sha256`, guardar el `file` en `.skill-hub/` y pasar la tabla a v11.
-- **Revisión de `building-the-practice-service-tutor-client-and-score-consumer` con la guía corregida.** La
-  guía ya no habla de brechas de validación ni de correlación, y se corrigieron las dos frases viejas (tabla
-  "Qué se puede probar hoy" y "rige la versión v2" del Anexo A). Hay que reenviar el skill con la guía como
-  adjunto y, al aceptarse, verificar tamaño y `sha256` contra `git show HEAD:<ruta>`.
+- **Revisión v6 de `building-the-practice-service-tutor-client-and-score-consumer` (propuesta el
+  2026-09-27, sin revisar).** Suma a las pruebas del paso 3 los rechazos por envelope y headers y la
+  correlación del `SCORE_*`, y adjunta la guía corregida (commit `72e426e`: sin brechas de validación ni de
+  correlación, y sin las dos frases viejas de la tabla "Qué se puede probar hoy" y del Anexo A). El adjunto
+  se mandó como texto; al aceptarse, confirmar que mide 55.799 bytes con `sha256
+  231d4305a08bcf067c5a0c859e3f7f58f2d714428a428748d08e4ae08a1743ff` y, si no coincide, reenviarlo.
 
 - **Baja de `practice-deferred-evaluation-resilience-contract`.** Su contenido propio pasó a
   `llm-service-kafka-contract` v10 (no bloquear la entrega, RF-IA-27; el modificador de XP PAR-05 lo aplica el
