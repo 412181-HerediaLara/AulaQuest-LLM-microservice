@@ -6,20 +6,29 @@
   [propuesta de streaming SSE](../../../contracts/llm-service-tutor-interactions-stream-propuesta.md)
   (todavía no fusionada, ver I-10)
 - **Demo con modelo real (Groq):** [`demo-h01.md`](demo-h01.md) — los tres escenarios de la ficha, con respuestas y auditoría reales
-- **Código:** `api/TutorInteractionController`, `application/TutorInteractionService`,
-  `domain/ai/InputGuard`, `domain/ai/OutputAntiLeakGuard`, `security/TutorGatewayAuthorization`
+- **Código:** `adapter/in/web/TutorInteractionController`,
+  `application/service/TutorInteractionService`, `domain/ai/InputGuard`,
+  `domain/ai/UntrustedText`, `domain/ai/OutputAntiLeakGuard`,
+  `adapter/in/web/security/TutorGatewayAuthorization`
+- **Vista completa y vigente:** [`tutor-como-funciona.md`](tutor-como-funciona.md)
 
 ## Qué hace
 
 Portado (adaptado) de `codigo-ejemplo/ms-evaluacion-llm`
 (`TutorServiceImpl`/`InputGuard`/`OutputAntiLeakGuard`):
 
+0. **Controles de la conversación** (2026-09-27) — si viene `conversacionId` de una conversación
+   existente, se valida que sea del mismo `learnerId` (403) y que esté abierta (409) **antes** de
+   reservar la `Idempotency-Key`, para que un rechazo no la deje trabada. El estado del desafío
+   **no** se valida: lo decide `practice-service` (ver
+   [`tutor-como-funciona.md`](tutor-como-funciona.md), sección 2).
 1. **Idempotencia** — reutiliza `IdempotencyRepository` (la misma pieza que ya usan golden set e
    import), no se creó nada nuevo para esto: reintento con la misma `Idempotency-Key` devuelve la
    misma respuesta sin invocar al modelo de nuevo.
-2. **Guardarraíl de entrada** — `InputGuard.isJailbreak` (normalización Unicode antes de comparar
-   contra keywords) corta antes de llamar al modelo; responde con un mensaje fijo,
-   `state=completed`.
+2. **Guardarraíl de entrada** — `InputGuard.isSuspicious` (palabras clave de jailbreak con
+   normalización Unicode, delimitadores de rol falsos, base64 legible y mensajes de más de 4.000
+   caracteres) corta antes de llamar al modelo; responde con un mensaje fijo, `state=completed`.
+   El prompt además separa el texto del alumno con marcadores (`UntrustedText`, Capa 2).
 3. **Prompt** — `prompts/tutor/system-v1.txt`/`user-v1.txt` (portados tal cual), cargados una vez
    por instancia del service.
 4. **Invocación** — vía [`ModelInvocationService`](../ep-02/h10.md). Si el modelo no puede responder (timeout,
@@ -74,5 +83,8 @@ código asumiera.
 
 ## Tests
 
-`InputGuardTest`, `OutputAntiLeakGuardTest`, `TutorInteractionServiceTest` (jailbreak nunca llama
-al modelo, guardarraíl de salida por `riskLevel`, idempotencia), `TutorInteractionControllerTest`.
+`InputGuardTest`, `UntrustedTextTest`, `OutputAntiLeakGuardCoverageTest`,
+`TutorInteractionServiceCoverageTest` (jailbreak nunca llama al modelo, guardarraíl de salida por
+`riskLevel`, idempotencia, rechazos antes de reservar la clave),
+`TutorInteractionControllerCoverageTest`, y de integración `TutorRagIT` y `TutorIdempotencyIT`
+(un rechazo no deja la `Idempotency-Key` trabada).

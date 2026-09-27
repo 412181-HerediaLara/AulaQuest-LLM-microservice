@@ -3,8 +3,9 @@
 - **Estado:** 🟡 Construido; revisita una decisión previa de no portarlo
 - **Contrato:** [`docs/contracts/llm-service-v1.openapi.yaml`](../../../contracts/llm-service.openapi.yaml)
   (`Conversation`, `Message`, `CreateConversationRequest`)
-- **Código:** `api/ConversationController`, `application/ConversationService`,
-  `domain/tutor/{Conversation,Message}`, `infrastructure/persistence/{ConversationRepository,MessageRepository}`.
+- **Código:** `adapter/in/web/ConversationController`, `application/service/ConversationService`,
+  `domain/tutor/{Conversation,Message}`, `adapter/out/persistence/{ConversationRepository,MessageRepository}`.
+- **Vista completa y vigente:** [`tutor-como-funciona.md`](tutor-como-funciona.md), sección 5.
   `TutorInteractionService` también los usa internamente para el histórico multi-turno de
   `POST /tutor/interactions` (ver [`interactions.md`](interactions.md)).
 
@@ -25,9 +26,15 @@ existente en vez de un servicio paralelo:
 1. **`POST /tutor/conversations`** — crea una conversación (`courseCohortId`, `learnerId`,
    `challengeId` opcional, `titulo`), con idempotencia (`IdempotencyRepository`, operación
    `tutor.conversation.create`) y auditoría.
-2. **`GET /tutor/conversations`** — lista, filtrable por `learnerId`/`courseCohortId`.
+2. **`GET /tutor/conversations`** — lista las conversaciones del usuario delegado, filtrable por
+   `courseCohortId`/`challengeId` (pedir las de otro alumno da 403).
 3. **`GET /tutor/conversations/{id}/messages`** — histórico completo, ordenado por timestamp.
-4. **`conversacionId` en `TutorInteractionRequest`/`Response`** (opcional en el request, siempre
+   Conversación de otro alumno: 403.
+4. **`POST /tutor/conversations/{id}/messages`** (EP05-H03) — agrega un mensaje del alumno, sin
+   respuesta del tutor. Conversación de otro alumno: 403; conversación cerrada: 409, validado antes
+   de reservar la `Idempotency-Key`. Ningún endpoint de conversaciones valida el estado del
+   desafío (decisión del 2026-09-27, ver [`tutor-como-funciona.md`](tutor-como-funciona.md)).
+5. **`conversacionId` en `TutorInteractionRequest`/`Response`** (opcional en el request, siempre
    presente en la response) — si no viene, `TutorInteractionService` igual crea una conversación
    de un solo turno de forma transparente (no cambia `message`/`state` para callers que ya
    ignoraban este campo — compatibilidad hacia atrás real, no solo de contrato). Si viene,
@@ -38,10 +45,10 @@ existente en vez de un servicio paralelo:
 
 - **Lista de keywords de jailbreak propia de `TutorSocraticoService`** — se descarta; se usa
   `InputGuard.isJailbreak` ya existente (unifica las listas que había dispersas en la demo).
-- **`ChatController.enviarMensaje`** como endpoint separado del tutor — no se creó un tercer
-  endpoint: enviar un mensaje con histórico sigue siendo `POST /tutor/interactions` (con
-  `conversacionId`), no un endpoint nuevo bajo `/conversations/{id}/mensajes`. Si el producto
-  necesita esa forma específica de la ruta, es una decisión de contrato pendiente.
+- **`ChatController.enviarMensaje`** como endpoint que además genera la respuesta del tutor — no
+  existe: pedirle una respuesta al tutor sigue siendo `POST /tutor/interactions` (con
+  `conversacionId`). EP05-H03 sí agregó `POST /conversations/{id}/messages`, pero solo registra el
+  mensaje del alumno.
 - **`state=blocked`** sigue sin producirse (heredado de [`interactions.md`](interactions.md)) —
   esto no cambió con este trabajo.
 
@@ -52,11 +59,9 @@ diferencia de RAG (EP-09), que sí tiene un scope propio por ser una épica dist
 
 ## Tests
 
-`ConversationServiceTest` (validación de campos obligatorios, creación, idempotencia,
-"conversación no encontrada"), `ConversationControllerTest`,
-`TutorInteractionServiceTest.aRequestWithAnExistingConversationIdReusesItAndCarriesHistory`.
-`ConversationService` da 83% de cobertura de instrucciones; `ConversationController`, 100%.
-**`ConversationRepository`/`MessageRepository` (JDBC directo) están en 0%** — necesitan Postgres
-real; `FlywaySchemaTest` (Testcontainers) no pudo correr en esta sesión (ver
-[`ep-09/README.md`](../ep-09/README.md) para el detalle del bloqueo de Docker). No dar este CRUD
-por verificado end-to-end hasta correr esa integración.
+`ConversationServiceTest` (validación de campos obligatorios, creación, idempotencia, dueño,
+conversación cerrada), `ConversationControllerTest`, `ConversationH02BddTest`,
+`ConversationH03BddTest` (los tres escenarios de H03), y de integración con Postgres real
+`ConversationRepositoryIT`, `MessageRepositoryIT`, `TutorRagIT` y `TutorIdempotencyIT`.
+Cobertura al 2026-09-27 (`./mvnw verify`): `ConversationService` 85 % de instrucciones,
+`ConversationController` 87 %.

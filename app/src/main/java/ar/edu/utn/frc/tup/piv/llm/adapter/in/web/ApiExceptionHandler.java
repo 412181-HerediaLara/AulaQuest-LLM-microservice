@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeNotActiveException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -25,6 +24,10 @@ public final class ApiExceptionHandler {
   /** Código corto de error para datos inválidos/incompletos. */
   private static final String ERROR_VALIDATION = "validation_error";
 
+  /** Tipo RFC 9457 del problema de cuota diaria agotada. */
+  private static final java.net.URI QUOTA_EXCEEDED_TYPE =
+      java.net.URI.create("urn:tpi:llm:problem:quota-exceeded");
+
   /** Crea el handler con su logger de infraestructura. */
   public ApiExceptionHandler() {
     this.logger = LoggerFactory.getLogger(ApiExceptionHandler.class);
@@ -35,14 +38,6 @@ public final class ApiExceptionHandler {
       ConversationOwnershipException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.FORBIDDEN, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "forbidden");
-    return p;
-  }
-
-  @ExceptionHandler(ChallengeNotActiveException.class)
-  ProblemDetail challengeNotActive(
-      ChallengeNotActiveException exception, HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
-    p.setProperty(PROP_ERROR, "challenge_not_found");
     return p;
   }
 
@@ -85,10 +80,13 @@ public final class ApiExceptionHandler {
       ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException exception,
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getReason(), request);
+    p.setType(QUOTA_EXCEEDED_TYPE);
+    p.setTitle("Cuota diaria agotada");
     p.setProperty(PROP_ERROR, "quota_exceeded");
     p.setProperty("function", exception.getFunctionKey());
     p.setProperty("retryAfter", exception.getRetryAfterSeconds());
     return org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
         .header(
             org.springframework.http.HttpHeaders.RETRY_AFTER,
             String.valueOf(exception.getRetryAfterSeconds()))
