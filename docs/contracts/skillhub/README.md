@@ -34,10 +34,14 @@ Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Par
 
 ## Pendiente
 
-- **Consolidar.** `practice-deferred-evaluation-resilience-contract` repite lo que ya dice
-  `llm-service-kafka-contract`; se propone darla de baja (un admin tiene que hacerlo) y pasar sus tres ideas
-  propias al contrato Kafka. El skill de Tema 05 y el contrato de chat podrían remitir a los contratos en vez de
-  repetir tópico, keys y envelope.
+- **Consolidar (revisiones enviadas el 2026-09-27, pendientes de un admin).**
+  `llm-service-kafka-contract` v10 absorbe lo único propio de `practice-deferred-evaluation-resilience-contract`
+  (no bloquear la entrega, RF-IA-27, y las ideas propuestas de reintento/reanudación), sin cambiar el adjunto.
+  `practice-deferred-evaluation-resilience-contract` v4 queda como aviso de "reemplazado" y se le pidió al admin
+  darla de baja. Además corrige un error de la v3: el modificador de XP PAR-05 lo aplica el motor de desafíos
+  (Tema 03), no practice-service. Cuando se acepten: bajar la v10 al espejo, borrar
+  `.skill-hub/practice-deferred-evaluation-resilience-contract.md` y su fila de la tabla. El skill de Tema 05 y
+  el contrato de chat podrían además remitir a los contratos en vez de repetir tópico, keys y envelope.
 - **Guía de Tema 05.** Dos frases quedaron viejas y se subieron así para que el adjunto coincida con el repo: la
   tabla "Qué se puede probar hoy" (sección 1) todavía pide que Notificaciones "asigne los nombres de tópico", y el
   Anexo A dice "rige la versión v2 de esta guía". Si se corrigen, hay que reenviar la revisión del skill.
