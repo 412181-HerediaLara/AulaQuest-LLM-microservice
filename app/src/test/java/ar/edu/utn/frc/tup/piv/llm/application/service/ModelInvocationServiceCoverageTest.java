@@ -9,9 +9,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import java.time.Duration;
 import java.util.List;
@@ -78,48 +78,50 @@ class ModelInvocationServiceCoverageTest {
   }
 
   @Test
-  void providerWithoutDedicatedPortFallsBackToTheDeploymentSelectedPort() {
-    // Desde la V26 el fake vive en ProviderRegistry y no tiene port propio:
-    // tiene que atenderlo el port genérico "deployment-selected".
+  void usesTheSingleRuntimePortWithTheResolvedDeployment() {
     ModelInvocationPort generic =
         port(
-            "deployment-selected",
-            request -> new ModelInvocationResult("¿Qué probaste?", "fake", "fake-socratic-v1"));
+            invocation ->
+                new ModelInvocationResult(
+                    invocation.modelId(), invocation.providerKey(), invocation.modelId()));
     var service =
         new ModelInvocationService(configs(true), fakeDeployment(), List.of(generic));
 
     var result =
         service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(1));
 
-    assertThat(result.text()).isEqualTo("¿Qué probaste?");
+    assertThat(result.text()).isEqualTo("fake-socratic-v1");
+    assertThat(result.provider()).isEqualTo("fake");
   }
 
   @Test
-  void failsWhenNeitherTheProviderPortNorTheGenericPortExist() {
-    ModelInvocationPort other =
-        port("groq", request -> new ModelInvocationResult("ok", "groq", "gpt-oss-20b"));
-    var service = new ModelInvocationService(configs(true), fakeDeployment(), List.of(other));
-
+  void failsWhenMoreThanOneRuntimePortIsRegistered() {
     assertThatThrownBy(
-            () -> service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(1)))
+            () ->
+                new ModelInvocationService(
+                    configs(true),
+                    fakeDeployment(),
+                    List.of(
+                        port(invocation -> new ModelInvocationResult("a", "fake", "m")),
+                        port(invocation -> new ModelInvocationResult("b", "fake", "m")))))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("No hay adaptador registrado para el proveedor 'fake'");
+        .hasMessageContaining("único ModelInvocationPort runtime");
   }
 
-  private static ModelInvocationPort port(String provider, Adapter invocation) {
+  private static ModelInvocationPort port(Adapter invocation) {
     return new ModelInvocationPort() {
       @Override
       public String provider() {
-        return provider;
+        return "deployment-selected";
       }
 
       @Override
       public String model() {
-        return provider;
+        return "deployment-selected";
       }
 
       @Override
-      public ModelInvocationResult invoke(ModelInvocationRequest request) {
+      public ModelInvocationResult invoke(ResolvedModelInvocation request) {
         return invocation.invoke(request);
       }
     };

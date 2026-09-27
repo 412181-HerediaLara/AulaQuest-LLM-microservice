@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
@@ -19,9 +20,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -78,6 +79,72 @@ class ModelInvocationGatewayPolicyTest {
   }
 
   @Test
+  void doesNotRetryProviderAuthenticationFailures() {
+    var calls = new AtomicInteger();
+    var service =
+        service(
+            FAST,
+            req -> {
+              calls.incrementAndGet();
+              throw new ProviderException(
+                  "PROVIDER_AUTHENTICATION_FAILED", "credencial rechazada por el proveedor");
+            });
+
+    assertThatThrownBy(() -> service.invoke(ModelFunction.TUTOR, "s", "p", Duration.ofSeconds(1)))
+        .isInstanceOf(ProviderException.class)
+        .hasMessageContaining("credencial rechazada");
+
+    assertThat(calls).hasValue(1);
+    var rec = usage.recent(1).get(0);
+    assertThat(rec.outcome()).isEqualTo(Outcome.PROVIDER_ERROR);
+    assertThat(rec.attempts()).isEqualTo(1);
+  }
+
+  @Test
+  void doesNotRetryProviderHttp4xxFailures() {
+    var calls = new AtomicInteger();
+    var service =
+        service(
+            FAST,
+            req -> {
+              calls.incrementAndGet();
+              throw new ProviderException("PROVIDER_HTTP_401", "HTTP 401 del proveedor");
+            });
+
+    assertThatThrownBy(() -> service.invoke(ModelFunction.TUTOR, "s", "p", Duration.ofSeconds(1)))
+        .isInstanceOf(ProviderException.class)
+        .hasMessageContaining("HTTP 401");
+
+    assertThat(calls).hasValue(1);
+    var rec = usage.recent(1).get(0);
+    assertThat(rec.outcome()).isEqualTo(Outcome.PROVIDER_ERROR);
+    assertThat(rec.attempts()).isEqualTo(1);
+  }
+
+  @Test
+  void retriesTransientProviderInvocationFailures() {
+    var calls = new AtomicInteger();
+    var service =
+        service(
+            FAST,
+            req -> {
+              if (calls.incrementAndGet() < 3) {
+                throw new ProviderException(
+                    "PROVIDER_INVOCATION_FAILED", "fallo transitorio de red");
+              }
+              return new ModelInvocationResult("una pista", "fake", "m");
+            });
+
+    var result = service.invoke(ModelFunction.TUTOR, "sys", "pregunta", Duration.ofSeconds(1));
+
+    assertThat(result.text()).isEqualTo("una pista");
+    assertThat(calls).hasValue(3);
+    var rec = usage.recent(1).get(0);
+    assertThat(rec.outcome()).isEqualTo(Outcome.OK);
+    assertThat(rec.attempts()).isEqualTo(3);
+  }
+
+  @Test
   void opensTheBreakerAfterRepeatedFailuresAndFailsFast() {
     var calls = new AtomicInteger();
     var service =
@@ -124,14 +191,14 @@ class ModelInvocationGatewayPolicyTest {
   }
 
   private ModelInvocationService service(
-      GatewayPolicy policy, Function<ModelInvocationRequest, ModelInvocationResult> fn) {
+      GatewayPolicy policy, Function<ResolvedModelInvocation, ModelInvocationResult> fn) {
     var configs = mock(FunctionModelConfigRepository.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg1 = asignado(deployments, "fake", "m", "1", true);
     when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(cfg1));
     ModelInvocationPort port =
         new ModelInvocationPort() {
-          public ModelInvocationResult invoke(ModelInvocationRequest r) {
+          public ModelInvocationResult invoke(ResolvedModelInvocation r) {
             return fn.apply(r);
           }
 

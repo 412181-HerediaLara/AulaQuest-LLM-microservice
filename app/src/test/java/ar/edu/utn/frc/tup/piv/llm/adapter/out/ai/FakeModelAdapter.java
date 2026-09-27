@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import java.time.Duration;
-import org.springframework.stereotype.Component;
 
 /**
  * El fake que pide `LLM-S01-H10` (T3): no llama a ningún proveedor real. Adaptado de
@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
  * <p>El constructor con parámetros es solo para tests: permite simular una demora (H10·CA5,
  * timeout) o una respuesta inválida (H10·CA4, schema) sin depender de un mock de red.
  */
-@Component
 public class FakeModelAdapter implements ModelInvocationPort {
   private static final String PROVIDER = "fake";
   private static final String MODEL = "fake-socratic-v1";
@@ -36,7 +35,8 @@ public class FakeModelAdapter implements ModelInvocationPort {
   }
 
   @Override
-  public ModelInvocationResult invoke(ModelInvocationRequest request) {
+  public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
+    var request = invocation.request();
     if (!artificialDelay.isZero()) {
       try {
         Thread.sleep(artificialDelay.toMillis());

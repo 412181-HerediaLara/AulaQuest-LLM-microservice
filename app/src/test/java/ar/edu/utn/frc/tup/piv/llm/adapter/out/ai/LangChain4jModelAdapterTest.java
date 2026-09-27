@@ -8,8 +8,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository.Config;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
@@ -18,6 +16,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -42,13 +42,11 @@ class LangChain4jModelAdapterTest {
   }
 
   @Test
-  void invokeResolvesTheConfiguredDeploymentAndCredential() {
+  void invokeUsesTheResolvedDeploymentAndCredential() {
     var deployments = mock(ProviderCredentialRepository.class);
-    var configs = mock(FunctionModelConfigRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(new Config(deploymentId, true)));
     when(deployments.forId(deploymentId))
         .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
     when(deployments.get(credentialId))
@@ -60,9 +58,9 @@ class LangChain4jModelAdapterTest {
         new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
     when(gateway.invoke(any(), eq("gpt-4o-mini"), any(), any(), eq(TIMEOUT)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
-    var adapter = new LangChain4jModelAdapter(deployments, configs, gateway);
+    var adapter = new LangChain4jModelAdapter(deployments, gateway);
 
-    ModelInvocationResult result = adapter.invoke(REQUEST);
+    ModelInvocationResult result = adapter.invoke(invocation(deploymentId));
 
     assertThat(result.text()).isEqualTo("respuesta");
     assertThat(result.provider()).isEqualTo("openai");
@@ -77,55 +75,24 @@ class LangChain4jModelAdapterTest {
   }
 
   @Test
-  void invokeRequiresAnEnabledFunctionConfig() {
-    var deployments = mock(ProviderCredentialRepository.class);
-    var configs = mock(FunctionModelConfigRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.empty());
-    var adapter = new LangChain4jModelAdapter(deployments, configs, gateway);
-
-    assertThatThrownBy(() -> adapter.invoke(REQUEST))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("modelo habilitado");
-  }
-
-  @Test
-  void invokeIgnoresDisabledFunctionConfigs() {
-    var deployments = mock(ProviderCredentialRepository.class);
-    var configs = mock(FunctionModelConfigRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    when(configs.find(ModelFunction.TUTOR))
-        .thenReturn(Optional.of(new Config(UUID.randomUUID(), false)));
-    var adapter = new LangChain4jModelAdapter(deployments, configs, gateway);
-
-    assertThatThrownBy(() -> adapter.invoke(REQUEST))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("modelo habilitado");
-  }
-
-  @Test
   void invokeRequiresTheDeploymentToBeAvailable() {
     var deployments = mock(ProviderCredentialRepository.class);
-    var configs = mock(FunctionModelConfigRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(new Config(deploymentId, true)));
     when(deployments.forId(deploymentId)).thenReturn(Optional.empty());
-    var adapter = new LangChain4jModelAdapter(deployments, configs, gateway);
+    var adapter = new LangChain4jModelAdapter(deployments, gateway);
 
-    assertThatThrownBy(() -> adapter.invoke(REQUEST))
+    assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("deployment asignado");
+        .hasMessageContaining("deployment resuelto");
   }
 
   @Test
   void invokeRequiresAnActiveCredentialForTheDeployment() {
     var deployments = mock(ProviderCredentialRepository.class);
-    var configs = mock(FunctionModelConfigRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(new Config(deploymentId, true)));
     when(deployments.forId(deploymentId))
         .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
     when(deployments.get(credentialId))
@@ -135,9 +102,9 @@ class LangChain4jModelAdapterTest {
         new CredentialIdentity(credentialId, "openai", "API"),
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
         new CredentialStatus(Map.of(), "DISABLED", Instant.now()))));
-    var adapter = new LangChain4jModelAdapter(deployments, configs, gateway);
+    var adapter = new LangChain4jModelAdapter(deployments, gateway);
 
-    assertThatThrownBy(() -> adapter.invoke(REQUEST))
+    assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("no está activa");
   }
@@ -147,10 +114,14 @@ class LangChain4jModelAdapterTest {
     var adapter =
         new LangChain4jModelAdapter(
             mock(ProviderCredentialRepository.class),
-            mock(FunctionModelConfigRepository.class),
             mock(ProviderInvocationGateway.class));
 
     assertThat(adapter.provider()).isEqualTo("deployment-selected");
     assertThat(adapter.model()).isEqualTo("deployment-selected");
+  }
+
+  private static ResolvedModelInvocation invocation(UUID deploymentId) {
+    return new ResolvedModelInvocation(
+        REQUEST, new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"));
   }
 }

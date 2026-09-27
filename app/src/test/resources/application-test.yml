@@ -9,6 +9,9 @@ eureka:
 # notó que los 99 ITs de `dev` no pueden arrancar sin estos valores. Se fijan acá y no en
 # application.yml para que producción siga fallando rápido si faltan.
 llm:
+  provider:
+    fake:
+      enabled: true
   courses:
     base-url: http://localhost:4300
     service-token: integration-test-token

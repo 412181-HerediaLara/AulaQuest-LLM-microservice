@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -114,7 +115,7 @@ class ProviderInvocationGatewayTest {
     var gateway = new ProviderInvocationGateway(registry, secrets, new ObjectMapper());
 
     assertThatThrownBy(() -> gateway.material(credential))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ProviderException.class)
         .hasMessageContaining("No se pudo preparar la credencial");
   }
 
@@ -128,7 +129,7 @@ class ProviderInvocationGatewayTest {
     var gateway = new ProviderInvocationGateway(registry, secrets, new ObjectMapper());
 
     assertThatThrownBy(() -> gateway.material(credential))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ProviderException.class)
         .hasMessageContaining("No se pudo preparar la credencial");
   }
 }

@@ -23,7 +23,8 @@ import org.testcontainers.utility.DockerImageName;
       "llm.calibrations.dispatch-delay-ms=3600000",
       "llm.evaluations.resume-delay-ms=3600000",
       // El shadow (E-31) también lo maneja a mano su IT.
-      "llm.shadow.dispatch-delay-ms=3600000"
+      "llm.shadow.dispatch-delay-ms=3600000",
+      "llm.provider.fake.enabled=true"
     })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -41,6 +42,9 @@ public abstract class AbstractIntegrationIT {
   @org.springframework.beans.factory.annotation.Autowired
   protected org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+  @org.springframework.beans.factory.annotation.Autowired
+  protected ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService crypto;
+
   private static final java.util.UUID FAKE_CREDENTIAL =
       java.util.UUID.nameUUIDFromBytes(
           "it-fake-credential".getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -49,29 +53,32 @@ public abstract class AbstractIntegrationIT {
    * Desde la V26 `function_model_config` referencia un despliegue real y las semillas 'fake' de
    * tutor/evaluator/embedding se retiraron. Los ITs que invocan modelos (tutor, evaluación de
    * intentos, RAG) necesitan esa asignación: acá se crea una credencial y un despliegue por función
-   * con proveedor `fake` — que mapea al {@code FakeModelAdapter} del classpath de test — y se
-   * asignan por función. El upsert es idempotente para todos los métodos.
+   * con proveedor `fake`, resuelto por el provider runtime fake del SPI, y se asignan por función.
+   * El upsert es idempotente para todos los métodos.
    */
   @org.junit.jupiter.api.BeforeEach
   void seedFakeFunctionAssignments() {
+    var encrypted = crypto.encrypt("{}");
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
             + " created_by_user_id, state) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
             + " 'ACTIVE') on conflict (id) do nothing",
         FAKE_CREDENTIAL,
-        new byte[] {0},
-        new byte[] {0},
+        encrypted.value(),
+        encrypted.nonce(),
         TEACHER);
     for (String function : java.util.List.of("tutor", "evaluator", "embedding")) {
       java.util.UUID deployment = fakeDeployment(function);
+      String modelId =
+          "evaluator".equals(function) ? "fake-evaluator-v1" : "fake-" + function;
       jdbc.update(
           "insert into llm.model_deployments (id, credential_id, provider_key, adapter_version,"
               + " model_id, model_version, capabilities, evaluator_state) values (?, ?, 'fake',"
               + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE') on conflict (id) do nothing",
           deployment,
           FAKE_CREDENTIAL,
-          "fake-" + function);
+          modelId);
       jdbc.update(
           "insert into llm.function_model_config (function, model_deployment_id, enabled,"
               + " updated_at) values (?, ?, true, now()) on conflict (function) do update set"
@@ -85,6 +92,39 @@ public abstract class AbstractIntegrationIT {
   protected static java.util.UUID fakeDeployment(String function) {
     return java.util.UUID.nameUUIDFromBytes(
         ("it-fake-deployment-" + function).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  /** Reasigna una función al provider fake usando un model id concreto de test. */
+  protected void seedFakeFunctionAssignment(String function, String modelId) {
+    var encrypted = crypto.encrypt("{}");
+    jdbc.update(
+        "insert into llm.provider_credentials (id, provider_key, display_name,"
+            + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
+            + " created_by_user_id, state) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
+            + " 'ACTIVE') on conflict (id) do update set encrypted_secrets=excluded.encrypted_secrets,"
+            + " secret_nonce=excluded.secret_nonce, state='ACTIVE'",
+        FAKE_CREDENTIAL,
+        encrypted.value(),
+        encrypted.nonce(),
+        TEACHER);
+    java.util.UUID deployment =
+        java.util.UUID.nameUUIDFromBytes(
+            ("it-fake-deployment-" + function + "-" + modelId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    jdbc.update(
+        "insert into llm.model_deployments (id, credential_id, provider_key, adapter_version,"
+            + " model_id, model_version, capabilities, evaluator_state) values (?, ?, 'fake',"
+            + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE') on conflict (id) do update set"
+            + " model_id=excluded.model_id, state='ENABLED'",
+        deployment,
+        FAKE_CREDENTIAL,
+        modelId);
+    jdbc.update(
+        "insert into llm.function_model_config (function, model_deployment_id, enabled,"
+            + " updated_at) values (?, ?, true, now()) on conflict (function) do update set"
+            + " model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
+        function,
+        deployment);
   }
 
   /**
