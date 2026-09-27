@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagCapabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -45,7 +47,31 @@ public class RagController {
   /** Verifica que el llamador sea docente del curso propietario. */
   private final CourseAuthorization courseAuthorization;
 
+  /** Disponibilidad de la búsqueda vectorial: sin pgvector, ingesta y chat
+   * responden 503 antes de gastar embeddings o escribir datos. */
+  private final RagCapabilityPort rag;
+
   /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
+   * @param chatParam servicio de chat RAG.
+   * @param authorizationParam resolución de identidad del llamador.
+   * @param courseAuthorizationParam autorización de rol docente sobre
+   * @param ragParam disponibilidad de la búsqueda vectorial */
+  @Autowired
+  public RagController(
+      RagIngestionService ingestionParam,
+      RagChatService chatParam,
+      RagGatewayAuthorization authorizationParam,
+      CourseAuthorization courseAuthorizationParam,
+      RagCapabilityPort ragParam) {
+    this.ingestion = ingestionParam;
+    this.chatService = chatParam;
+    this.authorization = authorizationParam;
+    this.courseAuthorization = courseAuthorizationParam;
+    this.rag = ragParam;
+  }
+
+  /** Construye el controlador con RAG siempre disponible (tests sin base).
+   * @param ingestionParam servicio de ingesta y consulta de documentos RAG.
    * @param chatParam servicio de chat RAG.
    * @param authorizationParam resolución de identidad del llamador.
    * @param courseAuthorizationParam autorización de rol docente sobre */
@@ -54,10 +80,12 @@ public class RagController {
       RagChatService chatParam,
       RagGatewayAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam) {
-    this.ingestion = ingestionParam;
-    this.chatService = chatParam;
-    this.authorization = authorizationParam;
-    this.courseAuthorization = courseAuthorizationParam;
+    this(
+        ingestionParam,
+        chatParam,
+        authorizationParam,
+        courseAuthorizationParam,
+        RagCapabilityPort.alwaysEnabled());
   }
 
   /** Lista los documentos RAG indexados para una cohorte de curso.
@@ -83,6 +111,7 @@ public class RagController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
     CallerIdentity actor = authorization.require();
+    rag.requireEnabled();
     courseAuthorization.requireTeacher(courseCohortId, actor);
     // Corta por tamaño antes de materializar el archivo en memoria (#669).
     ingestion.validateDeclaredUploadSize(file.getSize(), file.getOriginalFilename());
@@ -103,6 +132,7 @@ public class RagController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
     CallerIdentity actor = authorization.require();
+    rag.requireEnabled();
     courseAuthorization.requireTeacher(courseCohortId, actor);
     RagDocument document = ingestion.uploadSample(courseCohortId, idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(document);
@@ -176,6 +206,7 @@ public class RagController {
       @PathVariable UUID id,
       @RequestBody DiagramDecodeResult result) {
     CallerIdentity actor = authorization.require();
+    rag.requireEnabled();
     authorizeDocument(id, actor);
     ingestion.indexDiagram(id, result);
     return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -190,6 +221,7 @@ public class RagController {
       @RequestBody ChatRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorization.require();
+    rag.requireEnabled();
     courseAuthorization.requireTeacher(body.courseCohortId(), actor);
     var request =
         new RagChatService.Request(

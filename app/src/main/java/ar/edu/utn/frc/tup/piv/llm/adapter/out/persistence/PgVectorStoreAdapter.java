@@ -13,10 +13,10 @@ import org.springframework.stereotype.Repository;
 
 /** Adaptador pgvector de {@link VectorStorePort}, portado de
  * `demoLLMSpringAi/.../rag/service/PgVectorStoreService.java` — sin el fallback
- * automático a memoria (TF-IDF) que tenía la demo: la infraestructura de
- * `llm-service` siempre tiene PostgreSQL+pgvector (regla de plataforma), así
- * que ese fallback no es una rama de producción acá (decisión documentada en
- * `docs/estado-implementacion/ep-09/`). */
+ * automático a memoria (TF-IDF) que tenía la demo (decisión documentada en
+ * `docs/estado-implementacion/ep-09/`). Sobre un PostgreSQL sin pgvector no
+ * hay búsqueda degradada: RAG queda deshabilitado ({@code RagCapabilityPort})
+ * y los flujos que indexan o buscan cortan antes de llegar acá. */
 @Repository
 public class PgVectorStoreAdapter implements VectorStorePort {
   /** Acceso JDBC a la base propia del servicio. */

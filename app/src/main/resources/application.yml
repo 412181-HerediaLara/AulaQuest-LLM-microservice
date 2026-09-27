@@ -56,6 +56,12 @@ management:
       probes:
         enabled: true
       show-details: never
+      group:
+        # Estado de RAG (pgvector) visible en /actuator/health/rag sin abrir los detalles del
+        # health principal. RAG deshabilitado es UP: no saca al servicio de Eureka.
+        rag:
+          include: rag
+          show-details: always
 llm:
   gateway:
     trusted-service: admin-service
@@ -93,6 +99,9 @@ llm:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN}
   rag:
+    # auto: habilitado si PostgreSQL tiene pgvector; true: lo exige (no arranca sin él);
+    # false: apagado aunque la base lo tenga.
+    enabled: ${LLM_RAG_ENABLED:auto}
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
