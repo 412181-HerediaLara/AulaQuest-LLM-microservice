@@ -74,6 +74,11 @@ services:
       EUREKA_URL: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
       GATEWAY_URL: "${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}"
+      # Bus Kafka de la plataforma vía MagicDNS: event-bus:29092 solo existe dentro de la red Docker del host de
+      # plataforma; desde la mesh el broker se anuncia como tpi-plataforma:9092. Apagado por defecto hasta que
+      # existan llm.events y llm.events.DLT en el broker compartido.
+      KAFKA_BOOTSTRAP: "${KAFKA_BOOTSTRAP:-tpi-plataforma.tail767776.ts.net:9092}"
+      LLM_KAFKA_ENABLED: "${LLM_KAFKA_ENABLED:-false}"
       # courses-service vía Gateway: obligatorias sin el perfil workbench (el servicio no arranca sin ellas).
       # El token M2M lo emite la plataforma (identidad); sin default a propósito: nada de tokens mock en la mesh.
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"

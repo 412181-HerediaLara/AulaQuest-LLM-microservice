@@ -1,0 +1,2 @@
+# resolv.conf se monta en contenedores Linux: con CRLF glibc no resuelve nombres.
+resolv.conf text eol=lf
