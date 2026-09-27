@@ -47,8 +47,21 @@ class ModelInvocationServiceCoverageTest {
 
   @Test
   void interruptionIsReAssertedAndWrapped() {
+    // CompletableFuture.get(timeout, unit) no relanza la interrupción si la
+    // tarea ya terminó (short-circuitea antes de chequearla): el adaptador
+    // debe bloquear de verdad para no perder la carrera contra un hilo
+    // virtual que complete demasiado rápido (era flaky en CI).
+    var neverCompletes = new java.util.concurrent.CountDownLatch(1);
     var service =
-        serviceWithAdapter(request -> new ModelInvocationResult("ok", "fake", "fake-socratic-v1"));
+        serviceWithAdapter(
+            request -> {
+              try {
+                neverCompletes.await();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              return new ModelInvocationResult("ok", "fake", "fake-socratic-v1");
+            });
     Thread.currentThread().interrupt();
     try {
       assertThatThrownBy(
