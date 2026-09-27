@@ -130,7 +130,12 @@ public class ModelInvocationService {
                         "El despliegue asignado a " + name(function) + " ya no existe"));
     String providerKey =
         deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
-    ModelInvocationPort adapter = adapters.get(providerKey);
+    // Intenta primero un port específico para el proveedor; si no existe,
+    // cae al port genérico "deployment-selected" (LangChain4jModelAdapter),
+    // que delega a ProviderRegistry y atiende cualquier AiProviderAdapter
+    // instalado, incluyendo el proveedor fake.
+    ModelInvocationPort adapter = adapters.getOrDefault(providerKey,
+        adapters.get("deployment-selected"));
     if (adapter == null) {
       throw new IllegalStateException(
           "No hay adaptador registrado para el proveedor '"

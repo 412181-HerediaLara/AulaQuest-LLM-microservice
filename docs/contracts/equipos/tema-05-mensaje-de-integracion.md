@@ -12,7 +12,9 @@ Hola equipo de Desafíos Prácticos. Todo lo que necesitan para integrarse con l
 
 **Cómo encontrarlo.** Busquen llm-service (las búsquedas funcionan mejor en inglés). Empiecen por el skill `building-the-practice-service-tutor-client-and-score-consumer`: trae el orden de armado, los casos de prueba y adjunta la guía completa (`llm-service-contrato-para-desafios-practicos.md`, en español), con el plan, la receta del token, el contrato y los puntos abiertos. Después miren los dos contratos: `llm-service-http-contract` (OpenAPI del tutor) y `llm-service-kafka-contract` (AsyncAPI de los eventos, **v5**). Si algo difiere, manda la guía.
 
-**El plan.** Primero responde un bot de prueba, sin modelo real, para que verifiquen la conexión, los errores y los eventos. Después pasamos al modelo real y el contrato no cambia.
+**El plan.** Primero responde un bot de prueba —tutor y evaluador **completamente mockeados**, sin modelo real y sin la rúbrica/calibración real—, para que integren y prueben libremente la conexión, los errores y los eventos sin esperar a nada de eso. Después pasamos al tutor real y a que el evaluador aplique la calibración de cada cohorte; el contrato no cambia, solo el contenido de lo que devolvemos.
+
+**Para que sepan qué están probando.** El bot da una respuesta y un score con la forma correcta (`SCORE_CALCULATED`, 0-100 y desglose por dimensión), pero el texto es de plantilla y la nota siempre sale de la misma rúbrica institucional fija de config, no de la calibración que un docente active para esa cohorte (todavía no hay un mapa cohorte → curso). Es a propósito: en esta etapa se prueba el circuito completo (HTTP, Kafka, errores, idempotencia), no la calidad del tutor ni la nota — eso llega con el modelo y la calibración reales, sin que tengan que cambiar nada de su lado.
 
 **Los eventos siguen el estándar Kafka de la cátedra (`KAFKA.pdf`).** El HTTP del tutor no cambia y los eventos se rigen por estas reglas:
 - El envelope tiene **5 campos**: `eventId`, `eventType`, `timestamp`, `producer`, `payload`. **Ya no hay `eventVersion`.**

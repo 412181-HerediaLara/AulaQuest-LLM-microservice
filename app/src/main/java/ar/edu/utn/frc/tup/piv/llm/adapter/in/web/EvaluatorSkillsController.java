@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Consulta y edición de las skills de evaluador habilitadas por curso. */
 @RestController
-@RequestMapping("/api/llm")
+@RequestMapping("${app.api.private-path}")
 public class EvaluatorSkillsController {
 
   /** Catálogo de skills del evaluador y su activación por curso. */

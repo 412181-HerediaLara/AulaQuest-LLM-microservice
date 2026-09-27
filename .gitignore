@@ -44,3 +44,6 @@ build/
 llm-workbench/node_modules/
 llm-workbench/dist/
 llm-workbench/.angular/
+
+# plantilla local de tpi-system-compose (se re-trae fresca con up.sh, no se versiona)
+.tpi/platform/
