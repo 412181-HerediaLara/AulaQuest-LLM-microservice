@@ -1,0 +1,137 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.server.ResponseStatusException;
+
+class GoldenSetAuthorizationTest {
+
+  private final GoldenSetAuthorization authorization =
+      new GoldenSetAuthorization("gateway-service", "llm:admin", "llm:templates");
+
+  @AfterEach
+  void clearContext() {
+    SecurityContextHolder.clearContext();
+  }
+
+  private static void authenticateAs(String service, String scopesHeader, String delegated) {
+    authenticateAs(service, scopesHeader, delegated, null);
+  }
+
+  private static void authenticateAs(
+      String service, String scopesHeader, String delegated, String rolesHeader) {
+    List<GrantedAuthority> authorities =
+        scopesHeader == null
+            ? List.of()
+            : List.of(scopesHeader.split("\\s+")).stream()
+                .map((String s) -> (GrantedAuthority) new SimpleGrantedAuthority(s))
+                .toList();
+    var token = UsernamePasswordAuthenticationToken.authenticated(service, null, authorities);
+    Set<String> roles =
+        rolesHeader == null
+            ? Set.of()
+            : Set.of(rolesHeader.split(",")).stream().map(String::trim).collect(java.util.stream.Collectors.toSet());
+    token.setDetails(new GatewayCallerDetails(delegated, null, null, Set.of(), roles));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  @Test
+  void allowsTheTrustedServiceWithTheEvaluationScope() {
+    authenticateAs("gateway-service", "llm:admin other", UUID.randomUUID().toString());
+
+    var identity = authorization.require();
+
+    assertThat(identity.serviceId()).isEqualTo("gateway-service");
+    assertThat(identity.delegatedUserId()).isNotNull();
+  }
+
+  @Test
+  void allowsTemplateManagersWithTheirOwnScope() {
+    authenticateAs("gateway-service", "llm:templates", UUID.randomUUID().toString());
+
+    var identity = authorization.requireTemplateManager();
+
+    assertThat(identity.serviceId()).isEqualTo("gateway-service");
+  }
+
+  @Test
+  void requireRejectsAnUntrustedService() {
+    authenticateAs("other", "llm:admin", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::require);
+  }
+
+  @Test
+  void requireRejectsMissingScopes() {
+    authenticateAs("gateway-service", null, UUID.randomUUID().toString());
+    assertUnauthorized(authorization::require);
+  }
+
+  @Test
+  void requireRejectsAWrongScope() {
+    authenticateAs("gateway-service", "llm:templates", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::require);
+  }
+
+  @Test
+  void requireRejectsAMissingDelegatedUser() {
+    authenticateAs("gateway-service", "llm:admin", null);
+    assertForbidden(authorization::require);
+  }
+
+  @Test
+  void requireRejectsAnInvalidDelegatedUserUuid() {
+    authenticateAs("gateway-service", "llm:admin", "nope");
+    assertForbidden(authorization::require);
+  }
+
+  @Test
+  void requireTemplateManagerRejectsTheEvaluationScope() {
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::requireTemplateManager);
+  }
+
+  @Test
+  void requireInstitutionalManagerRequiresAdminRole() {
+    authenticateAs(
+        "gateway-service",
+        "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString());
+    assertForbidden(authorization::requireInstitutionalManager);
+
+    authenticateAs(
+        "gateway-service",
+        "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString(),
+        "USER, ADMIN");
+    var identity = authorization.requireInstitutionalManager();
+    assertThat(identity.serviceId()).isEqualTo("gateway-service");
+  }
+
+  private static void assertUnauthorized(
+      org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
+    assertThatThrownBy(callable)
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+  }
+
+  private static void assertForbidden(
+      org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
+    assertThatThrownBy(callable)
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+  }
+}

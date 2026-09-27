@@ -1,3 +1,4 @@
+# --- del scaffolding del equipo (2026-P4-BE/tpi-llm) ---
 HELP.md
 target/
 !.mvn/wrapper/maven-wrapper.jar
@@ -31,3 +32,15 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# --- del backend llm-service ---
+**/target/
+**/.DS_Store
+.idea/
+.env
+.env.*
+!.env.example
+*.bak
+llm-workbench/node_modules/
+llm-workbench/dist/
+llm-workbench/.angular/

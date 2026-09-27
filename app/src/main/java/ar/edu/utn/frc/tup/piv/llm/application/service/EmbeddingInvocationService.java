@@ -1,0 +1,143 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.time.Duration;
+import java.util.List;
+import org.springframework.stereotype.Service;
+
+/** Paralelo a {@link ModelInvocationService} pero para el puerto de
+ * vectorización (EP-09): resuelve la función `embedding`, invoca el {@link
+ * EmbeddingPort} con timeout y valida la dimensión del vector. No reutiliza
+ * `ModelInvocationService` porque ese servicio está atado a texto de salida, no
+ * a un vector (ver plan EP-09, §4). */
+@Service
+public class EmbeddingInvocationService {
+  /** Dimensiones esperadas del vector de embedding devuelto. */
+  private static final int EXPECTED_DIMENSIONS = 768;
+
+  /** Configuración de la función embedding (deployment asignado, habilitada o
+   * no). */
+  private final FunctionModelConfigRepository configs;
+  /** Repositorio de deployments, de donde se toma proveedor y modelo. */
+  private final ModelDeploymentRepository deployments;
+  /** Adaptador que efectivamente vectoriza el texto. */
+  private final EmbeddingPort adapter;
+  /** Decorador de presupuesto/breaker/timeout/reintentos/uso del AI Gateway. */
+  private final GatewayExecutor executor;
+
+  /** @param configsParam configuración de la función embedding
+   * @param deploymentsParam repositorio de deployments de modelo
+   * @param adapterParam adaptador de vectorización
+   * @param executorParam decorador del AI Gateway */
+  @org.springframework.beans.factory.annotation.Autowired
+  public EmbeddingInvocationService(
+      FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam,
+      EmbeddingPort adapterParam,
+      GatewayExecutor executorParam) {
+    this.configs = configsParam;
+    this.deployments = deploymentsParam;
+    this.adapter = adapterParam;
+    this.executor = executorParam;
+  }
+
+  /** Sin reintentos, breaker ni presupuesto: comportamiento previo a EP-02·H03.
+   * @param configsParam configuración de la función embedding
+   * @param deploymentsParam repositorio de deployments de modelo
+   * @param adapterParam adaptador de vectorización */
+  public EmbeddingInvocationService(
+      FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam,
+      EmbeddingPort adapterParam) {
+    this(configsParam, deploymentsParam, adapterParam, GatewayExecutor.disabled());
+  }
+
+  /** Vectoriza un único texto donde el resultado es indispensable (ej. la
+   * pregunta del alumno antes de buscar contexto) — nunca devuelve un vector
+   * nulo o de otra dimensión.
+   * @param text texto a vectorizar
+   * @param timeout timeout de la invocación al adaptador
+   * @return resultado con el vector ya validado */
+  public EmbeddingResult embed(String text, Duration timeout) {
+    var config = requireEnabled();
+    return run(
+        config,
+        GatewayUsageLog.estimateTokens(text),
+        timeout,
+        () -> adapter.embed(text),
+        this::validate);
+  }
+
+  /** Vectoriza un lote (ej. los chunks de un PDF recién indexado). A diferencia
+   * de {@link #embed}, tolera vectores individuales nulos dentro del lote —
+   * mismo criterio que `EmbeddingService.computeEmbeddings` en la demo: un.
+   * @param texts textos a vectorizar en lote
+   * @param timeout timeout de la invocación al adaptador
+   * @return un resultado por texto, en el mismo orden (posiblemente */
+  public List<EmbeddingResult> embedBatch(List<String> texts, Duration timeout) {
+    if (texts == null || texts.isEmpty()) {
+      return List.of();
+    }
+    var config = requireEnabled();
+    int tokens = texts.stream().mapToInt(GatewayUsageLog::estimateTokens).sum();
+    return run(config, tokens, timeout, () -> adapter.embedBatch(texts), batch -> { });
+  }
+
+  /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
+   * de ahí.
+   * @return el deployment asignado y habilitado para la función embedding */
+  private ModelDeploymentSummary requireEnabled() {
+    var config =
+        configs
+            .find(ModelFunction.EMBEDDING)
+            .orElseThrow(
+                () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
+    if (!config.enabled()) {
+      throw new IllegalStateException("La función embedding está deshabilitada");
+    }
+    return deployments
+        .byId(config.modelDeploymentId())
+        .orElseThrow(
+            () -> new IllegalStateException("El despliegue asignado a embedding ya no existe"));
+  }
+
+  private <T> T run(
+      ModelDeploymentSummary config,
+      int tokens,
+      Duration timeout,
+      java.util.function.Supplier<T> call,
+      java.util.function.Consumer<T> validator) {
+    return executor.run(
+        new GatewayExecutor.Spec<>(
+            new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId()),
+            new GatewayExecutor.Execution<>(
+                tokens, timeout, new GatewayExecutor.Callbacks<>(call, null, validator)),
+            new GatewayExecutor.FailurePolicy(
+                "El adaptador de embeddings superó el timeout de " + timeout.toMillis() + "ms",
+                "Fallo al invocar el adaptador de embeddings",
+                EmbeddingTimeoutException::new,
+                true)));
+  }
+
+  private void validate(EmbeddingResult result) {
+    if (result == null || result.vector() == null) {
+      throw new InvalidEmbeddingException("El adaptador de embeddings devolvió un vector vacío");
+    }
+    if (result.vector().length != EXPECTED_DIMENSIONS) {
+      throw new InvalidEmbeddingException(
+          "El vector tiene "
+              + result.vector().length
+              + " dimensiones, se esperaban "
+              + EXPECTED_DIMENSIONS);
+    }
+  }
+}

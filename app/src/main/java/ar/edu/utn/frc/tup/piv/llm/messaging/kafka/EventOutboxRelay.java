@@ -1,0 +1,119 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Relay asíncrono del outbox (CA1 de LLM-EP01-H07): hace polling de eventos
+ * pendientes y los publica a Kafka con {@code traceparent}/{@code
+ * X-Request-Id} como headers del mensaje (nunca en el body, {@code
+ * .skill-hub/request-correlation-across-http-and-kafka.md}). <p>Deshabilitado
+ * por defecto ({@code llm.kafka.enabled=false}) porque todavía no hay un
+ * broker operado por la cátedra para S1 — activar. */
+@Component
+@ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
+public class EventOutboxRelay {
+
+  /** Logger de esta clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(EventOutboxRelay.class);
+  /** Cantidad máxima de eventos pendientes publicados en cada ciclo. */
+  private static final int BATCH_SIZE = 50;
+
+  /** Fuente de eventos pendientes y destino de las marcas. */
+  private final EventOutboxRepository outboxRepository;
+  /** Cliente Kafka usado para publicar los eventos. */
+  private final KafkaTemplate<String, String> kafkaTemplate;
+  /** Usado para serializar el envelope del evento a JSON. */
+  private final ObjectMapper mapper;
+
+  /** @param outboxRepositoryParam repositorio de eventos por publicar
+   * @param kafkaTemplateParam cliente Kafka a usar para publicar
+   * @param mapperParam serializador JSON del envelope */
+  public EventOutboxRelay(
+      EventOutboxRepository outboxRepositoryParam,
+      KafkaTemplate<String, String> kafkaTemplateParam,
+      ObjectMapper mapperParam) {
+    this.outboxRepository = outboxRepositoryParam;
+    this.kafkaTemplate = kafkaTemplateParam;
+    this.mapper = mapperParam;
+  }
+
+  /** Toma hasta {@link #BATCH_SIZE} eventos pendientes del outbox y los publica
+   * en Kafka. No hay puntos de extensión pensados para subclases. */
+  @Scheduled(fixedDelayString = "${llm.kafka.outbox-poll-ms:2000}")
+  public void publishPending() {
+    List<EventOutboxRepository.OutboxRow> pending = outboxRepository.findUnpublished(BATCH_SIZE);
+    for (EventOutboxRepository.OutboxRow row : pending) {
+      publishOne(row);
+    }
+  }
+
+  private void publishOne(EventOutboxRepository.OutboxRow row) {
+    Message<String> message =
+        MessageBuilder.withPayload(envelopeJson(row, mapper))
+            .setHeader(KafkaHeaders.TOPIC, row.topic())
+            .setHeader(KafkaHeaders.KEY, row.messageKey())
+            .setHeader("eventId", row.eventId().toString())
+            .setHeader("eventType", row.eventType())
+            .setHeader(
+                "traceparent",
+                row.correlation().traceparent() == null ? "" : row.correlation().traceparent())
+            .setHeader(
+                "X-Request-Id",
+                row.correlation().requestId() == null ? "" : row.correlation().requestId())
+            .build();
+
+    CompletableFuture<?> future = kafkaTemplate.send(message);
+    future.whenComplete(
+        (result, exception) -> {
+          if (exception == null) {
+            outboxRepository.markPublished(row.eventId());
+            LOG.info(
+                "Evento publicado [eventId={}, topic={}, eventType={}]",
+                row.eventId(),
+                row.topic(),
+                row.eventType());
+          } else {
+            outboxRepository.recordAttemptFailure(row.eventId());
+            LOG.warn(
+                "No se pudo publicar el evento [eventId={}, topic={}], reintentará en el próximo"
+                    + " poll",
+                row.eventId(),
+                row.topic(),
+                exception);
+          }
+        });
+  }
+
+  /** El cuerpo del mensaje es el envelope completo del estándar
+   * (KAFKA_EVENT_STANDARD §2): {@code eventId, eventType, timestamp, producer.
+   * @param row fila del outbox con los datos del evento
+   * @param mapper serializador JSON a usar
+   * @return el envelope del evento serializado como JSON
+   * @throws IllegalStateException */
+  static String envelopeJson(EventOutboxRepository.OutboxRow row, ObjectMapper mapper) {
+    try {
+      ObjectNode envelope = mapper.createObjectNode();
+      envelope.put("eventId", row.eventId().toString());
+      envelope.put("eventType", row.eventType());
+      envelope.put("timestamp", row.occurredAt().toInstant().toString());
+      envelope.put("producer", row.producer());
+      envelope.set("payload", mapper.readTree(row.payloadJson()));
+      return mapper.writeValueAsString(envelope);
+    } catch (JsonProcessingException invalid) {
+      throw new IllegalStateException(
+          "El payload del evento " + row.eventId() + " no es JSON válido", invalid);
+    }
+  }
+}

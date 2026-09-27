@@ -1,0 +1,394 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPdf;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.PdfTextExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.PdfUploadValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Casos de uso de `/api/llm/rag/documents/**` (EP-09): sube y procesa un
+ * PDF (texto, chunking, detección/decodificación de diagramas, embeddings)
+ * e indexa en {@link VectorStorePort}. Portado de
+ * `RagController.processAndIndexPdf`, separando la orquestación (acá) de
+ * la extracción/decodificación (puertos hacia `infrastructure`). */
+@Service
+public class RagIngestionService {
+  /** Longitud del extracto de preview guardado con el documento. */
+  private static final int PREVIEW_LENGTH = 250;
+  /** Nombre de operación usado para idempotencia. */
+  private static final String OPERATION = "rag.document.upload";
+  /** Nombre del PDF de demostración PRD cargado por {@link #uploadSample}. */
+  private static final String SAMPLE_PDF_NAME = "PRD-Plataforma-Gamificada-TP.pdf";
+  /** Carpeta donde vive el PDF de demostración en cada ubicación candidata. */
+  private static final String SAMPLE_PDF_FOLDER = "fuentes";
+
+  /** Extrae texto y páginas del PDF subido. */
+  private final PdfTextExtractionPort textExtractor;
+  /** Detecta y decodifica diagramas/imágenes dentro del PDF. */
+  private final DiagramDetectionPort diagramDetector;
+  /** Almacén vectorial donde se indexan los chunks del documento. */
+  private final VectorStorePort vectorStore;
+  /** Repositorio de documentos RAG. */
+  private final RagDocumentRepository documents;
+  /** Vectorización de los chunks del documento. */
+  private final EmbeddingInvocationService embeddings;
+  /** Repositorio de idempotencia, para no duplicar la subida en reintentos. */
+  private final IdempotencyRepository idempotency;
+  /** Mapper Jackson usado para persistir/leer el payload idempotente. */
+  private final ObjectMapper mapper;
+  /** Divide el texto extraído en fragmentos indexables. */
+  private final TextChunker chunker = new TextChunker();
+  /** Valida tamaño/formato del PDF subido. */
+  private final PdfUploadValidator uploadValidator;
+  /** Tamaño máximo permitido del PDF, en bytes. */
+  private final long maxUploadBytes;
+  /** Timeout aplicado a la generación de embeddings de los chunks. */
+  private final Duration embeddingTimeout;
+
+  /** Extracción de texto y detección de diagramas del PDF: siempre se invocan
+   * juntas al subir.
+   * @param textExtractor extrae texto y páginas del PDF
+   * @param diagramDetector detecta y decodifica diagramas/imágenes del PDF */
+  public record PdfProcessing(
+      PdfTextExtractionPort textExtractor, DiagramDetectionPort diagramDetector) { }
+
+  /** Límites de la subida, tunables por configuración.
+   * @param maxUploadBytes tamaño máximo permitido del PDF, en bytes
+   * @param embeddingTimeoutMs timeout de generación de embeddings */
+  public record Limits(long maxUploadBytes, long embeddingTimeoutMs) { }
+
+  /** Idempotencia de la subida: repositorio y el mapper de su payload,
+   * siempre usados juntos.
+   * @param idempotency repositorio de idempotencia
+   * @param mapper mapper Jackson para el payload idempotente */
+  public record IdempotentUpload(IdempotencyRepository idempotency, ObjectMapper mapper) { }
+
+  /** @param pdfProcessing extracción de texto y detección de diagramas
+   * @param vectorStoreParam almacén vectorial de indexación
+   * @param documentsParam repositorio de documentos RAG
+   * @param embeddingsParam vectorización de los chunks
+   * @param idempotentUpload repositorio de idempotencia y su mapper
+   * @param limits límites de tamaño de subida y timeout de embeddings */
+  public RagIngestionService(
+      PdfProcessing pdfProcessing,
+      VectorStorePort vectorStoreParam,
+      RagDocumentRepository documentsParam,
+      EmbeddingInvocationService embeddingsParam,
+      IdempotentUpload idempotentUpload,
+      Limits limits) {
+    this.textExtractor = pdfProcessing.textExtractor();
+    this.diagramDetector = pdfProcessing.diagramDetector();
+    this.vectorStore = vectorStoreParam;
+    this.documents = documentsParam;
+    this.embeddings = embeddingsParam;
+    this.idempotency = idempotentUpload.idempotency();
+    this.mapper = idempotentUpload.mapper();
+    this.maxUploadBytes = limits.maxUploadBytes();
+    this.uploadValidator = new PdfUploadValidator(limits.maxUploadBytes());
+    this.embeddingTimeout = Duration.ofMillis(limits.embeddingTimeoutMs());
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param fileName nombre del archivo
+   * @param bytes contenido del PDF
+   * @param idempotencyKey clave de idempotencia
+   * @param actor identidad solicitante
+   * @return documento indexado */
+  @Transactional(rollbackFor = Exception.class)
+  public RagDocument upload(
+      UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
+      throws IOException {
+    if (courseCohortId == null) {
+      throw new IllegalArgumentException("courseCohortId es obligatorio");
+    }
+
+    uploadValidator.validateContent(bytes, fileName);
+
+    String hash = hash(courseCohortId, fileName, bytes);
+    Optional<JsonNode> replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
+    if (replay.isPresent()) {
+      return parse(replay.get());
+    }
+
+    UUID documentId = UUID.randomUUID();
+    ExtractedPdf extracted;
+    try {
+      extracted = textExtractor.extractTextWithPages(bytes);
+    } catch (IOException exception) {
+      // Un archivo vacío, que no es PDF, cifrado o dañado se rechaza con 422 y no deja
+      // ninguna fuente creada (CA3 de LLM-EP09-H01). Sin este mapeo la IOException de
+      // PDFBox escapaba como 500.
+      throw new ResponseStatusException(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          "El archivo no es un PDF válido o está dañado",
+          exception);
+    }
+    List<DocumentChunk> chunks =
+        new ArrayList<>(chunker.createChunks(documentId, fileName, extracted.pages()));
+
+    appendDiagramChunks(documentId, fileName, bytes, chunks);
+
+    String preview =
+        extracted.fullText().length() > PREVIEW_LENGTH
+            ? extracted.fullText().substring(0, PREVIEW_LENGTH) + "..."
+            : extracted.fullText();
+
+    List<String> chunkTexts = chunks.stream().map(DocumentChunk::content).toList();
+    List<EmbeddingResult> chunkEmbeddings = embeddings.embedBatch(chunkTexts, embeddingTimeout);
+
+    RagDocument document =
+        new RagDocument(
+            new RagDocument.Identity(documentId, courseCohortId, OffsetDateTime.now()),
+            new RagDocument.Metadata(
+                fileName,
+                bytes.length,
+                extracted.totalPages(),
+                chunks.size(),
+                preview),
+            new RagDocument.Lifecycle(true));
+
+    // El documento se guarda primero: rag_chunks.document_id tiene FK
+    // contra rag_documents.
+    RagDocument saved = documents.save(document, bytes);
+    try {
+      vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+    } catch (RuntimeException failure) {
+      documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
+      throw failure;
+    }
+    idempotency.complete(OPERATION, actor, idempotencyKey, saved.id(), mapper.valueToTree(saved));
+    return saved;
+  }
+
+  private RagDocument parse(JsonNode node) {
+    try {
+      return mapper.treeToValue(node, RagDocument.class);
+    } catch (Exception exception) {
+      throw new IllegalStateException(
+          "No se pudo leer la respuesta idempotente de la fuente", exception);
+    }
+  }
+
+  private String hash(UUID courseCohortId, String fileName, byte[] bytes) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      digest.update(courseCohortId.toString().getBytes(StandardCharsets.UTF_8));
+      digest.update((byte) '|');
+      digest.update(fileName.getBytes(StandardCharsets.UTF_8));
+      digest.update((byte) '|');
+      digest.update(bytes);
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException(exception);
+    }
+  }
+
+  /** Detecta imágenes genuinas y las auto-indexa como chunks (descarta las
+   * `DESCONOCIDO`). Un fallo acá no aborta la subida, solo se deja constancia.
+   * @param documentId id del documento en proceso de subida
+   * @param fileName nombre del archivo
+   * @param bytes contenido del PDF
+   * @param chunks lista de chunks a la que se agregan los diagramas */
+  private void appendDiagramChunks(
+      UUID documentId, String fileName, byte[] bytes, List<DocumentChunk> chunks) {
+    try {
+      List<ImageDetection> images = diagramDetector.detectImages(bytes);
+      for (ImageDetection image : images) {
+        DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
+        if (!DiagramDecodeResult.TIPO_DESCONOCIDO.equalsIgnoreCase(
+            decoded.classification().tipoDiagrama())) {
+          chunks.add(
+              DocumentChunk.nuevo(
+                  documentId,
+                  fileName,
+                  decoded.pageNumber(),
+                  chunks.size(),
+                  diagramChunkContent(fileName, decoded)));
+        }
+      }
+    } catch (Exception ignored) {
+      // Aviso, no aborta la indexación del documento — mismo criterio que la demo.
+    }
+  }
+
+  /** Tamaño declarado por el cliente, para cortar antes de cargar el archivo
+   * entero en memoria (#669). El límite real lo vuelve a verificar {@link
+   * #upload} sobre los bytes ya leídos.
+   * @param sizeInBytes tamaño declarado por el cliente
+   * @param fileName nombre del archivo, para el mensaje de error */
+  public void validateDeclaredUploadSize(long sizeInBytes, String fileName) {
+    uploadValidator.validateDeclaredSize(sizeInBytes, fileName);
+  }
+
+  /** @param courseCohortId id del curso/cohorte
+   * @return fuentes activas del curso */
+  public List<RagDocument> list(UUID courseCohortId) {
+    return documents.findActiveByCourse(courseCohortId);
+  }
+
+  /** @param id id del documento
+   * @return el documento, si existe (activo o no) */
+  public Optional<RagDocument> get(UUID id) {
+    return documents.findById(id);
+  }
+
+  /** Retiro lógico (#672); idempotente, nunca borra fila/chunks/PDF. Otra
+   * cohorte da 404 (no 403), para no filtrar existencia.
+   * @param id id del documento a retirar
+   * @param courseCohortId curso/cohorte dueño esperado del documento
+   * @return el documento retirado
+   * @throws RagDocumentNotFoundException si no existe o no es de esa cohorte */
+  @Transactional
+  public RagDocument retire(UUID id, UUID courseCohortId) {
+    RagDocument document =
+        documents
+            .findById(id)
+            .filter(found -> found.belongsTo(courseCohortId))
+            .orElseThrow(() -> new RagDocumentNotFoundException(id));
+    RagDocument retired = document.retire();
+    if (document.active()) {
+      documents.deactivate(id);
+    }
+    return retired;
+  }
+
+  /** @param id id del documento
+   * @return chunks indexados del documento */
+  public List<DocumentChunk> getChunks(UUID id) {
+    return vectorStore.getChunks(id);
+  }
+
+  /** @param id id del documento
+   * @return los bytes del PDF original, si el documento tiene contenido */
+  public Optional<byte[]> getPdfBytes(UUID id) {
+    return documents.findById(id).flatMap(doc -> Optional.ofNullable(documents.getPdfBytes(id)));
+  }
+
+  /** @param pdfBytes contenido del PDF a inspeccionar
+   * @return imágenes detectadas en el PDF */
+  public List<ImageDetection> detectImages(byte[] pdfBytes) {
+    return diagramDetector.detectImages(pdfBytes);
+  }
+
+  /** @param pdfBytes contenido del PDF
+   * @param imageIndex índice de la imagen dentro del PDF
+   * @return el diagrama decodificado */
+  public DiagramDecodeResult decodeImage(byte[] pdfBytes, int imageIndex) {
+    return diagramDetector.decodeDiagram(pdfBytes, imageIndex);
+  }
+
+  /** Persiste manualmente un diagrama ya decodificado (ej. revisado por un
+   * docente) como chunk semántico nuevo, calculando su embedding — portado de
+   * `RagController.indexDiagramChunk` en la demo.
+   * @param documentId id del documento al que pertenece el diagrama
+   * @param result diagrama ya decodificado a indexar */
+  public void indexDiagram(UUID documentId, DiagramDecodeResult result) {
+    RagDocument document =
+        documents
+            .findById(documentId)
+            .orElseThrow(() -> new IllegalArgumentException("Fuente no encontrada: " + documentId));
+
+    String content = diagramChunkContent(document.fileName(), result);
+    DocumentChunk chunk =
+        DocumentChunk.nuevo(
+            documentId,
+            document.fileName(),
+            result.pageNumber(),
+            document.chunkCount() + 1,
+            content);
+    vectorStore.addChunk(chunk, embedSafely(content));
+  }
+
+  /** Igual que la demo: un embedding fallido no bloquea la indexación del
+   * chunk, solo lo deja sin vector.
+   * @param content texto del chunk a vectorizar
+   * @return el embedding, o {@code null} si la generación falló */
+  private EmbeddingResult embedSafely(String content) {
+    try {
+      return embeddings.embed(content, embeddingTimeout);
+    } catch (Exception exception) {
+      return null;
+    }
+  }
+
+  private String diagramChunkContent(String fileName, DiagramDecodeResult result) {
+    return String.format(
+        "[Fuente: \"%s\" | Pág. %d | Figura/Diagrama: %s]%nTipo:"
+            + " %s%n%nInterpretación:%n%s%n%nEstructura:%n```mermaid%n%s%n```",
+        fileName,
+        result.pageNumber(),
+        result.classification().tituloDetectado(),
+        result.classification().tipoDiagrama(),
+        result.interpretacion() != null ? result.interpretacion() : "",
+        result.mermaidCode() != null ? result.mermaidCode() : "");
+  }
+
+  /** Carga y auto-indexa el PDF de demostración PRD en la base de datos.
+   * @param courseCohortId curso/cohorte destino
+   * @param idempotencyKey clave de idempotencia de la subida
+   * @param actor identidad de quien dispara la carga
+   * @return el documento de muestra ya subido e indexado
+   * @throws IOException si el archivo de muestra no se puede leer */
+  public RagDocument uploadSample(UUID courseCohortId, UUID idempotencyKey, CallerIdentity actor)
+      throws IOException {
+    try (InputStream is =
+        getClass().getResourceAsStream("/" + SAMPLE_PDF_FOLDER + "/" + SAMPLE_PDF_NAME)) {
+      if (is != null) {
+        byte[] bytes = is.readAllBytes();
+        return upload(courseCohortId, SAMPLE_PDF_NAME, bytes, idempotencyKey, actor);
+      }
+    } catch (IOException ignored) {
+    }
+
+    Path[] candidates = {
+      Paths.get("src", "main", "resources", SAMPLE_PDF_FOLDER, SAMPLE_PDF_NAME),
+      Paths.get("docs", SAMPLE_PDF_FOLDER, SAMPLE_PDF_NAME),
+      Paths.get("llm-service", "docs", SAMPLE_PDF_FOLDER, SAMPLE_PDF_NAME),
+      Paths.get("..", "docs", SAMPLE_PDF_FOLDER, SAMPLE_PDF_NAME)
+    };
+    for (Path path : candidates) {
+      if (Files.exists(path)) {
+        try {
+          byte[] bytes = Files.readAllBytes(path);
+          return upload(courseCohortId, SAMPLE_PDF_NAME, bytes, idempotencyKey, actor);
+        } catch (IOException exception) {
+          throw new IllegalStateException(
+              "Error al leer el archivo de muestra: " + path, exception);
+        }
+      }
+    }
+    throw new IllegalArgumentException(
+        "No se encontró el archivo de muestra '" + SAMPLE_PDF_NAME + "'.");
+  }
+}

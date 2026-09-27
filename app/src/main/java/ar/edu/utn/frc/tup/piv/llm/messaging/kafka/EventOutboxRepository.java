@@ -1,0 +1,163 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** DAO del outbox transaccional (patrón outbox, {@code
+ * .skill-hub/kafka-event-contract-rules.md}). Sigue el estilo JdbcTemplate ya
+ * usado por {@code AuditRepository}/{@code IdempotencyRepository}. */
+@Repository
+public class EventOutboxRepository {
+
+  /** Acceso JDBC a la tabla `llm.event_outbox`. */
+  private final JdbcTemplate jdbc;
+  /** Usado para serializar el payload del evento a JSON. */
+  private final ObjectMapper mapper;
+
+  /** @param jdbcParam acceso JDBC a usar
+   * @param mapperParam serializador JSON a usar */
+  public EventOutboxRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+    this.jdbc = jdbcParam;
+    this.mapper = mapperParam;
+  }
+
+  /** Inserta la fila del outbox. Debe llamarse dentro de la misma transacción.
+   * @param envelope envelope del evento a persistir
+   * @param topic tópico Kafka de destino
+   * @param messageKey clave de partición del mensaje
+   * @param requestId identificador de correlación de la request
+   * @param traceparent traza W3C de la request que originó el evento */
+  public void insert(
+      EventEnvelope<?> envelope,
+      String topic,
+      String messageKey,
+      String requestId,
+      String traceparent) {
+    jdbc.update(
+        "insert into llm.event_outbox (event_id, topic, message_key, event_type, producer,"
+            + " occurred_at, payload, request_id, traceparent) values (?, ?, ?, ?, ?, ?, ?::jsonb,"
+            + " ?, ?)",
+        envelope.eventId(),
+        topic,
+        messageKey,
+        envelope.eventType(),
+        envelope.producer(),
+        Timestamp.from(envelope.timestamp().toInstant()),
+        toJson(envelope.payload()),
+        requestId,
+        traceparent);
+  }
+
+  /** @param limit cantidad máxima de filas a devolver
+   * @return los eventos aún no publicados, en orden de creación */
+  public List<OutboxRow> findUnpublished(int limit) {
+    return jdbc.query(
+        "select event_id, topic, message_key, event_type, producer, occurred_at, payload, "
+            + "request_id, traceparent, attempts "
+            + "from llm.event_outbox where published_at is null order by created_at asc limit ?",
+        (rs, rowNum) ->
+            new OutboxRow(
+                new EventIdentity(
+                    (UUID) rs.getObject("event_id"),
+                    rs.getString("topic"),
+                    rs.getString("message_key")),
+                new EventMetadata(
+                    rs.getString("event_type"),
+                    rs.getString("producer"),
+                    rs.getTimestamp("occurred_at").toInstant().atOffset(java.time.ZoneOffset.UTC)),
+                new Delivery(
+                    rs.getString("payload"),
+                    new OutboxRow.Correlation(
+                        rs.getString("request_id"), rs.getString("traceparent")),
+                    rs.getInt("attempts"))),
+        limit);
+  }
+
+  /** @param eventId evento a marcar como publicado */
+  public void markPublished(UUID eventId) {
+    jdbc.update("update llm.event_outbox set published_at = now() where event_id = ?", eventId);
+  }
+
+  /** @param eventId evento cuyo intento de publicación falló */
+  public void recordAttemptFailure(UUID eventId) {
+    jdbc.update("update llm.event_outbox set attempts = attempts + 1 where event_id = ?", eventId);
+  }
+
+  private String toJson(Object payload) {
+    try {
+      return mapper.writeValueAsString(payload);
+    } catch (Exception exception) {
+      throw new IllegalStateException("No se pudo serializar el payload del evento", exception);
+    }
+  }
+
+  /** Identidad del evento pendiente.
+   * @param eventId identificador del evento
+   * @param topic tópico Kafka destino
+   * @param messageKey clave de partición */
+  public record EventIdentity(UUID eventId, String topic, String messageKey) { }
+
+  /** Metadatos de publicación del evento.
+   * @param eventType tipo de evento
+   * @param producer productor del evento
+   * @param occurredAt instante de ocurrencia */
+  public record EventMetadata(String eventType, String producer, OffsetDateTime occurredAt) { }
+
+  /** Datos de entrega y reintentos.
+   * @param payloadJson carga serializada
+   * @param correlation contexto de correlación
+   * @param attempts cantidad de intentos */
+  public record Delivery(String payloadJson, OutboxRow.Correlation correlation, int attempts) { }
+
+  /** Fila pendiente de publicación en el outbox.
+   * @param identity identidad del evento
+   * @param metadata metadatos de publicación
+   * @param delivery datos de entrega */
+  public record OutboxRow(EventIdentity identity, EventMetadata metadata, Delivery delivery) {
+    /** @return identificador del evento */
+    public UUID eventId() {
+      return identity.eventId();
+    }
+    /** @return tópico Kafka destino */
+    public String topic() {
+      return identity.topic();
+    }
+    /** @return clave de partición */
+    public String messageKey() {
+      return identity.messageKey();
+    }
+    /** @return tipo de evento */
+    public String eventType() {
+      return metadata.eventType();
+    }
+    /** @return productor del evento */
+    public String producer() {
+      return metadata.producer();
+    }
+    /** @return instante de ocurrencia */
+    public OffsetDateTime occurredAt() {
+      return metadata.occurredAt();
+    }
+    /** @return carga serializada */
+    public String payloadJson() {
+      return delivery.payloadJson();
+    }
+    /** @return contexto de correlación */
+    public Correlation correlation() {
+      return delivery.correlation();
+    }
+    /** @return cantidad de intentos */
+    public int attempts() {
+      return delivery.attempts();
+    }
+
+    /** @param requestId identificador de correlación de la request
+     * @param traceparent traza W3C de la request que originó el evento */
+    public record Correlation(String requestId, String traceparent) { }
+  }
+}

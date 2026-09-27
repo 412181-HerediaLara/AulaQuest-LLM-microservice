@@ -1,0 +1,136 @@
+package ar.edu.utn.frc.tup.piv.llm.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ConversationController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.CreateRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.http.HttpHeaders;
+
+class ConversationControllerTest {
+
+  @Test
+  void authorizesBeforeCreatingAConversation() {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    var actor = new CallerIdentity("practice-service", learnerId, null, null);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    var body =
+        new ConversationController.CreateRequest(
+            UUID.randomUUID(), learnerId, null, "Mi conversación");
+    var idempotencyKey = UUID.randomUUID();
+    var expected = Conversation.nueva(body.courseCohortId(), body.learnerId(), null, body.titulo());
+    when(service.create(
+            new CreateRequest(
+                new ConversationIdentity(
+                    body.courseCohortId(), body.learnerId(), body.challengeId()),
+                body.titulo(),
+                idempotencyKey,
+                actor)))
+        .thenReturn(expected);
+    var controller = new ConversationController(service, authorization);
+
+    var response = controller.create(body, idempotencyKey);
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody()).isEqualTo(expected);
+    var order = Mockito.inOrder(authorization, service);
+    order.verify(authorization).require();
+    order
+        .verify(service)
+        .create(
+            new CreateRequest(
+                new ConversationIdentity(
+                    body.courseCohortId(), body.learnerId(), body.challengeId()),
+                body.titulo(),
+                idempotencyKey,
+                actor));
+  }
+
+  @Test
+  void authorizesBeforeListingConversations() {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    UUID learnerId = UUID.randomUUID();
+    when(authorization.require())
+        .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
+    UUID courseCohortId = UUID.randomUUID();
+    UUID challengeId = UUID.randomUUID();
+    var expected = List.of(Conversation.nueva(courseCohortId, learnerId, challengeId, "t"));
+    when(service.list(learnerId, courseCohortId, challengeId)).thenReturn(expected);
+    var controller = new ConversationController(service, authorization);
+
+    var result = controller.list(learnerId, courseCohortId, challengeId);
+
+    assertThat(result).isEqualTo(expected);
+    verify(authorization).require();
+    verify(service).list(learnerId, courseCohortId, challengeId);
+  }
+
+  @Test
+  void authorizesBeforeAppendingMessage() {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    UUID learnerId = UUID.randomUUID();
+    when(authorization.require())
+        .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
+    UUID conversationId = UUID.randomUUID();
+    var expected =
+        new Message(
+            UUID.randomUUID(), conversationId, "alumno", "hola tutor", OffsetDateTime.now());
+    var actor = new CallerIdentity("practice-service", learnerId, null, null);
+    when(service.appendMessage(conversationId, learnerId, "hola tutor", null, actor))
+        .thenReturn(expected);
+    var controller = new ConversationController(service, authorization);
+
+    var response =
+        controller.appendMessage(
+            conversationId,
+            new ConversationController.AppendMessageRequest("hola tutor"),
+            null);
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody()).isEqualTo(expected);
+    verify(authorization).require();
+    verify(service).appendMessage(conversationId, learnerId, "hola tutor", null, actor);
+  }
+
+  @Test
+  void authorizesBeforeReadingMessages() {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    UUID learnerId = UUID.randomUUID();
+    when(authorization.require())
+        .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
+    UUID conversationId = UUID.randomUUID();
+    var expected =
+        List.of(
+            new Message(UUID.randomUUID(), conversationId, "alumno", "hola", OffsetDateTime.now()));
+    when(service.messages(conversationId, learnerId)).thenReturn(expected);
+    var controller = new ConversationController(service, authorization);
+
+    var result = controller.messages(conversationId);
+
+    assertThat(result).isEqualTo(expected);
+    verify(authorization).require();
+    verify(service).messages(conversationId, learnerId);
+  }
+}

@@ -1,0 +1,98 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.util.Map;
+import java.util.function.Consumer;
+import org.springframework.stereotype.Component;
+
+/** Core gateway: decrypts only at the boundary and delegates to the selected
+ * Strategy. */
+@Component
+public class ProviderInvocationGateway {
+  /** Catálogo de adaptadores de proveedor instalados. */
+  private final ProviderRegistry registry;
+
+  /** Descifra los secretos de las credenciales al momento de invocar. */
+  private final EncryptedSecretService secrets;
+
+  /** Deserializa los secretos descifrados de la credencial. */
+  private final ObjectMapper json;
+
+  /** @param registryParam catálogo de adaptadores de proveedor instalados.
+   * @param secretsParam servicio de descifrado de secretos.
+   * @param jsonParam deserializador de secretos. */
+  public ProviderInvocationGateway(
+      ProviderRegistry registryParam, EncryptedSecretService secretsParam, ObjectMapper jsonParam) {
+    this.registry = registryParam;
+    this.secrets = secretsParam;
+    this.json = jsonParam;
+  }
+
+  /** @param credential credencial a usar (secretos descifrados recién acá)
+   * @param modelId modelo a invocar.
+   * @param prompt prompt a enviar.
+   * @param settings parámetros de inferencia.
+   * @param timeout timeout de la llamada.
+   * @return la respuesta del proveedor. */
+  public ProviderReply invoke(
+      ProviderCredentialRepository.Credential credential,
+      String modelId,
+      String prompt,
+      InferenceSettings settings,
+      Duration timeout) {
+    var adapter = registry.required(credential.providerKey());
+    var material = material(credential);
+    adapter.validate(material);
+    return adapter.invoke(material, new ProviderInvocation(modelId, prompt, settings, timeout));
+  }
+
+  /** @param credential credencial a usar (secretos descifrados recién acá)
+   * @param invocation modelo, prompt, parámetros y timeout de la llamada.
+   * @param onDelta callback invocado con cada fragmento de la respuesta.
+   * @return la respuesta completa del proveedor, una vez terminado */
+  public ProviderReply stream(
+      ProviderCredentialRepository.Credential credential,
+      StreamInvocation invocation,
+      Consumer<String> onDelta) {
+    var adapter = registry.required(credential.providerKey());
+    var material = material(credential);
+    adapter.validate(material);
+    return adapter.stream(
+        material,
+        new ProviderInvocation(
+            invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
+        onDelta);
+  }
+
+  /** @param modelId modelo a invocar.
+   * @param prompt prompt a enviar.
+   * @param settings parámetros de inferencia.
+   * @param timeout timeout de la llamada. */
+  public record StreamInvocation(
+      String modelId, String prompt, InferenceSettings settings, Duration timeout) { }
+
+  /** Descifra y prepara los secretos de una credencial para pasarlos al
+   * adaptador del proveedor.
+   * @param credential credencial cuyos secretos se descifran.
+   * @return el material listo para invocar al proveedor.
+   * @throws IllegalStateException si no se puede descifrar o deserializar */
+  public ProviderCredentialMaterial material(ProviderCredentialRepository.Credential credential) {
+    try {
+      Map<String, String> decrypted =
+          json.readValue(
+              secrets.decrypt(credential.encryptedSecrets(), credential.nonce()),
+              new TypeReference<>() { });
+      return new ProviderCredentialMaterial(
+          credential.providerKey(), credential.configuration(), decrypted);
+    } catch (Exception exception) {
+      throw new IllegalStateException("No se pudo preparar la credencial del proveedor", exception);
+    }
+  }
+}
