@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
@@ -471,7 +472,7 @@ class AgentMentionControllerIT {
     }
 
     @Override
-    public ModelInvocationResult invoke(ModelInvocationRequest request) {
+    public ModelInvocationResult invoke(ResolvedModelInvocation request) {
       invocations.incrementAndGet();
       return new ModelInvocationResult(responseText, "simulated-model", "test-model");
     }

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -178,6 +179,18 @@ public class GatewayExecutor {
       } catch (Timeout timeout) {
         timedOut = true;
         last = timeout;
+      } catch (NonTransient failure) {
+        RuntimeException cause = failure.getCause();
+        cause.addSuppressed(failure);
+        recordOutcome(
+            ctx,
+            spec.model(),
+            elapsed(ctx.started()),
+            Outcome.PROVIDER_ERROR,
+            spec.inputTokens(),
+            0,
+            attempt);
+        throw cause;
       } catch (Transient failure) {
         timedOut = false;
         last = failure;
@@ -296,10 +309,37 @@ public class GatewayExecutor {
       Thread.currentThread().interrupt();
       throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception);
     } catch (ExecutionException exception) {
+      Throwable cause = exception.getCause();
+      if (isNonTransient(cause)) {
+        throw new NonTransient((RuntimeException) cause, exception);
+      }
       throw new Transient(exception);
     } finally {
       executor.shutdownNow();
     }
+  }
+
+  private boolean isNonTransient(Throwable cause) {
+    if (cause instanceof ProviderException providerException) {
+      String code = providerException.code();
+      if (code == null) {
+        return false;
+      }
+      if (code.startsWith("PROVIDER_HTTP_4")) {
+        return true;
+      }
+      return switch (code) {
+        case "INVALID_CREDENTIAL",
+            "INVALID_CONFIGURATION",
+            "INVALID_PROVIDER",
+            "PROVIDER_NOT_INSTALLED",
+            "PROVIDER_AUTHENTICATION_FAILED",
+            "PROVIDER_INVALID_REQUEST",
+            "PROVIDER_MODEL_NOT_FOUND" -> true;
+        default -> false;
+      };
+    }
+    return false;
   }
 
   private long elapsed(long startedNanos) {
@@ -330,6 +370,21 @@ public class GatewayExecutor {
     private static final long serialVersionUID = 1L;
     Transient(Throwable cause) {
       super(cause == null ? null : cause.getMessage(), cause);
+    }
+  }
+
+  /** Señal interna de falla no transitoria: se registra una vez y no reintenta. */
+  private static final class NonTransient extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    NonTransient(RuntimeException cause, ExecutionException wrapper) {
+      super(cause);
+      addSuppressed(wrapper);
+    }
+
+    @Override
+    public synchronized RuntimeException getCause() {
+      return (RuntimeException) super.getCause();
     }
   }
 }

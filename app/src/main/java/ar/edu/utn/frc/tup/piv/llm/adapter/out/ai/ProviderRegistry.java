@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,11 +32,12 @@ public class ProviderRegistry {
   /** Obtiene el adaptador instalado para una clave de proveedor.
    * @param providerKey clave del proveedor.
    * @return el adaptador instalado.
-   * @throws IllegalArgumentException si la clave es inválida o no hay */
+   * @throws ProviderException si la clave es inválida o no hay */
   public AiProviderAdapter required(String providerKey) {
     var adapter = adapters.get(normalize(providerKey));
     if (adapter == null) {
-      throw new IllegalArgumentException("El proveedor no está instalado: " + providerKey);
+      throw new ProviderException(
+          "PROVIDER_NOT_INSTALLED", "El proveedor no está instalado: " + providerKey);
     }
     return adapter;
   }
@@ -53,10 +55,10 @@ public class ProviderRegistry {
   /** Normaliza y valida una clave de proveedor.
    * @param key clave cruda a normalizar.
    * @return la clave en minúsculas.
-   * @throws IllegalArgumentException si la clave no matchea el formato */
+   * @throws ProviderException si la clave no matchea el formato */
   private String normalize(String key) {
     if (key == null || !key.matches("[a-z][a-z0-9-]{1,63}")) {
-      throw new IllegalArgumentException("providerKey inválido");
+      throw new ProviderException("INVALID_PROVIDER", "providerKey inválido");
     }
     return key.toLowerCase(Locale.ROOT);
   }

@@ -1,0 +1,44 @@
+name: Real provider smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Modelo OpenAI-compatible a usar en el smoke real"
+        required: true
+        default: "llama-3.1-8b-instant"
+      base_url:
+        description: "Base URL OpenAI-compatible"
+        required: true
+        default: "https://api.groq.com/openai/v1"
+
+jobs:
+  real-provider-smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      LLM_REAL_PROVIDER_SMOKE: "true"
+      LLM_REAL_PROVIDER_KEY: ${{ secrets.LLM_REAL_PROVIDER_KEY }}
+      LLM_REAL_PROVIDER_MODEL: ${{ inputs.model }}
+      LLM_REAL_PROVIDER_BASE_URL: ${{ inputs.base_url }}
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Validate required secret
+        shell: bash
+        run: |
+          if [ -z "${LLM_REAL_PROVIDER_KEY}" ]; then
+            echo "Missing required secret: LLM_REAL_PROVIDER_KEY" >&2
+            exit 1
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v3
+        with:
+          java-version: "21"
+          distribution: temurin
+          cache: maven
+
+      - name: Run Groq/OpenAI-compatible smoke
+        run: mvn -B -pl app -am "-Dtest=RealProviderSmoke" "-Dsurefire.failIfNoSpecifiedTests=false" test

@@ -1,9 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import org.springframework.stereotype.Component;
@@ -17,41 +16,30 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Modelos desplegados y sus credenciales. */
   private final ProviderCredentialRepository deployments;
 
-  /** Modelo asignado a cada función del gateway. */
-  private final FunctionModelConfigRepository configs;
-
   /** Invoca al proveedor seleccionado. */
   private final ProviderInvocationGateway gateway;
 
   /** @param deploymentsParam repositorio de modelos desplegados y credenciales.
-   * @param configsParam repositorio de asignaciones de modelo por función.
    * @param gatewayParam gateway de invocación de proveedores. */
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
-      FunctionModelConfigRepository configsParam,
       ProviderInvocationGateway gatewayParam) {
     this.deployments = deploymentsParam;
-    this.configs = configsParam;
     this.gateway = gatewayParam;
   }
 
-  /** Resuelve el modelo asignado a la función pedida y lo invoca con el prompt
-   * del sistema y del usuario concatenados.
-   * @param request función, prompts y timeout de la invocación.
+  /** Invoca el deployment que ya resolvió la capa de aplicación.
+   * @param invocation request neutral más deployment resuelto.
    * @return el resultado de la invocación.
-   * @throws IllegalStateException si la función no tiene modelo habilitado */
+   * @throws IllegalStateException si faltan el deployment o su credencial */
   @Override
-  public ModelInvocationResult invoke(ModelInvocationRequest request) {
-    var config =
-        configs
-            .find(request.function())
-            .filter(FunctionModelConfigRepository.Config::enabled)
-            .orElseThrow(() -> new IllegalStateException("La función no tiene modelo habilitado"));
+  public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
+    var request = invocation.request();
     var deployment =
         deployments
-            .forId(config.modelDeploymentId())
+            .forId(invocation.deployment().id())
             .orElseThrow(
-                () -> new IllegalStateException("El deployment asignado no está disponible"));
+                () -> new IllegalStateException("El deployment resuelto no está disponible"));
     var credential =
         deployments
             .get(deployment.credentialId())

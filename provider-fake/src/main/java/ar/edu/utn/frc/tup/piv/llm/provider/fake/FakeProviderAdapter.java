@@ -5,12 +5,15 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Adapter sin llamadas de red ni credenciales, para integrar y probar el
@@ -28,6 +31,30 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
 
   /** Modelo fake usado por la función EVALUATOR. */
   public static final String EVALUATOR_MODEL_ID = "fake-evaluator-v1";
+
+  /** Alias usado por fixtures de integración de develop para TUTOR. */
+  public static final String TUTOR_FIXTURE_MODEL_ID = "fake-tutor";
+
+  /** Alias usado por fixtures de integración de develop para EVALUATOR. */
+  public static final String EVALUATOR_FIXTURE_MODEL_ID = "fake-evaluator";
+
+  /** Modelo fake de tutor que devuelve contenido válido para el schema. */
+  public static final String TUTOR_VALID_MODEL_ID = "fake-tutor-valid";
+
+  /** Modelo fake de tutor que devuelve contenido inválido para el schema. */
+  public static final String TUTOR_INVALID_MODEL_ID = "fake-tutor-invalid";
+
+  /** Modelo fake de tutor que demora de forma controlada para probar timeout. */
+  public static final String TUTOR_SLOW_MODEL_ID = "fake-tutor-slow";
+
+  /** Modelo fake de evaluador que devuelve JSON válido. */
+  public static final String EVALUATOR_VALID_MODEL_ID = "fake-evaluator-valid";
+
+  /** Modelo fake de evaluador que devuelve contenido inválido. */
+  public static final String EVALUATOR_INVALID_MODEL_ID = "fake-evaluator-invalid";
+
+  /** Demora deliberada del modelo lento. */
+  private static final Duration SLOW_DELAY = Duration.ofMillis(250);
 
   /** Cantidad de palabras del prompt citadas en la pregunta socrática de
    * plantilla. */
@@ -68,24 +95,63 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
 
   @Override
   public void validate(ProviderCredentialMaterial credential) {
-    // Sin credenciales que validar: el proveedor fake no llama a
-    // ningún proveedor externo.
+    if (!PROVIDER_KEY.equals(credential.providerKey())) {
+      throw new ProviderException(
+          "INVALID_CREDENTIAL", "La credencial fake debe usar provider_key=fake");
+    }
   }
 
   @Override
   public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
+    validate(credential);
     return List.of(
+        new ModelDescriptor(
+            TUTOR_VALID_MODEL_ID, "Fake - tutor valido", "1", CAPABILITIES, Map.of()),
+        new ModelDescriptor(
+            TUTOR_INVALID_MODEL_ID, "Fake - tutor invalido", "1", CAPABILITIES, Map.of()),
+        new ModelDescriptor(
+            TUTOR_SLOW_MODEL_ID, "Fake - tutor lento", "1", CAPABILITIES, Map.of()),
+        new ModelDescriptor(
+            EVALUATOR_VALID_MODEL_ID, "Fake - evaluador valido", "1", CAPABILITIES, Map.of()),
+        new ModelDescriptor(
+            EVALUATOR_INVALID_MODEL_ID, "Fake - evaluador invalido", "1", CAPABILITIES, Map.of()),
+        new ModelDescriptor(
+            TUTOR_FIXTURE_MODEL_ID, "Fake - tutor fixture", "1", CAPABILITIES, Map.of()),
+        new ModelDescriptor(
+            EVALUATOR_FIXTURE_MODEL_ID, "Fake - evaluador fixture", "1", CAPABILITIES, Map.of()),
         new ModelDescriptor(TUTOR_MODEL_ID, "Fake — tutor socrático", "1", CAPABILITIES, Map.of()),
         new ModelDescriptor(EVALUATOR_MODEL_ID, "Fake — evaluador", "1", CAPABILITIES, Map.of()));
   }
 
   @Override
   public ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+    validate(credential);
+    String modelId = normalize(invocation.modelId());
+    if (TUTOR_SLOW_MODEL_ID.equals(modelId)) {
+      delay();
+    }
     String text =
-        EVALUATOR_MODEL_ID.equals(invocation.modelId())
-            ? evaluatorReply(invocation.prompt())
-            : tutorReply(invocation.prompt());
-    return new ProviderReply(text, wordCount(invocation.prompt()), wordCount(text), null);
+        switch (modelId) {
+          case TUTOR_VALID_MODEL_ID, TUTOR_SLOW_MODEL_ID, TUTOR_MODEL_ID, TUTOR_FIXTURE_MODEL_ID ->
+              tutorReply(invocation.prompt());
+          case TUTOR_INVALID_MODEL_ID -> "";
+          case EVALUATOR_VALID_MODEL_ID, EVALUATOR_MODEL_ID, EVALUATOR_FIXTURE_MODEL_ID ->
+              evaluatorReply(invocation.prompt());
+          case EVALUATOR_INVALID_MODEL_ID -> "no soy json";
+          default ->
+              throw new ProviderException(
+                  "UNKNOWN_FAKE_MODEL", "Modelo fake no soportado: " + invocation.modelId());
+        };
+    return new ProviderReply(text, wordCount(invocation.prompt()), wordCount(text), "fake:" + modelId);
+  }
+
+  private void delay() {
+    try {
+      Thread.sleep(SLOW_DELAY.toMillis());
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new ProviderException("FAKE_INTERRUPTED", "Invocación fake interrumpida", exception);
+    }
   }
 
   /** Arma una pregunta socrática de plantilla citando las primeras palabras
@@ -136,5 +202,9 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   private int wordCount(String text) {
     String trimmed = text.trim();
     return trimmed.isEmpty() ? 0 : trimmed.split("\\s+").length;
+  }
+
+  private String normalize(String modelId) {
+    return modelId == null ? "" : modelId.toLowerCase(Locale.ROOT);
   }
 }

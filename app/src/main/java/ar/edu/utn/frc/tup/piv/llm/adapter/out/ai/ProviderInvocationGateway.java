@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -82,7 +83,7 @@ public class ProviderInvocationGateway {
    * adaptador del proveedor.
    * @param credential credencial cuyos secretos se descifran.
    * @return el material listo para invocar al proveedor.
-   * @throws IllegalStateException si no se puede descifrar o deserializar */
+   * @throws ProviderException si no se puede descifrar o deserializar */
   public ProviderCredentialMaterial material(ProviderCredentialRepository.Credential credential) {
     try {
       Map<String, String> decrypted =
@@ -92,7 +93,8 @@ public class ProviderInvocationGateway {
       return new ProviderCredentialMaterial(
           credential.providerKey(), credential.configuration(), decrypted);
     } catch (Exception exception) {
-      throw new IllegalStateException("No se pudo preparar la credencial del proveedor", exception);
+      throw new ProviderException(
+          "INVALID_CREDENTIAL", "No se pudo preparar la credencial del proveedor", exception);
     }
   }
 }
