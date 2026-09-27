@@ -23,9 +23,10 @@ de otra contraparte.
    [`moderacion-pendientes-chat-service.md`](moderacion-pendientes-chat-service.md). El tutor en
    streaming (SSE) está propuesto, no fusionado, en
    [`llm-service-tutor-interactions-stream-propuesta.md`](llm-service-tutor-interactions-stream-propuesta.md).
-5. [AsyncAPI actual](llm-service.asyncapi.yaml) (v3.0.0): eventos Kafka que Tema 07 publica y consume, con los
-   nombres de tópico marcados como provisorios. Su estándar es el del PDF `KAFKA.pdf`, transcrito en
-   [`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md) ([ADR-020](../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)).
+5. [AsyncAPI actual](llm-service.asyncapi.yaml) (v5.0.1): eventos Kafka que Tema 07 publica y consume, todos en
+   `llm.events` (asignado, todavía no creado en el broker compartido). Su estándar es la skill `contratos-kafka`
+   de Notificaciones, resumida en [`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md)
+   ([ADR-022](../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)).
 6. [Contratos por equipo](equipos/README.md): explicación completa por contraparte, incluyendo
    responsabilidades, secuencias, errores y pendientes.
 7. [Simulador y Mock](MOCK.md): comando de una línea (Prism) y simulación local con Docker Workbench para habilitar integración desacoplada (CA2).
