@@ -22,6 +22,13 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
   static final String PERFECT =
       "{\\\"AUTONOMY\\\":85,\\\"CLARITY\\\":90,\\\"PROGRESSION\\\":88,\\\"COMPLIANCE\\\":92,\\\"EFFICIENCY\\\":85}";
 
+  /**
+   * Puntajes muy por debajo de la referencia (5 vs 85+): cada dimensión excede la tolerancia
+   * PAR-14.
+   */
+  static final String BAD =
+      "{\\\"AUTONOMY\\\":5,\\\"CLARITY\\\":5,\\\"PROGRESSION\\\":5,\\\"COMPLIANCE\\\":5,\\\"EFFICIENCY\\\":5}";
+
   @Autowired ProviderCredentialRepository models;
   @Autowired EncryptedSecretService crypto;
   @Autowired CalibrationRunWorker worker;
@@ -166,6 +173,49 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
         models.deployments().stream().filter(d -> "ACTIVE".equals(d.state())).findFirst();
     assertThat(activeOpt).isPresent();
     assertThat(activeOpt.get().providerKey()).isEqualTo("openai-compatible");
+  }
+
+  @Test
+  void platformCalibrationFailedRunExcludesCandidate() throws Exception {
+    provider(200, BAD);
+
+    UUID rid =
+        UUID.fromString(
+            "10000000-0000-0000-0000-000000000002"); // already seeded globally by migrations
+    UUID gid = seedPlatformGoldenSet();
+
+    mvc.perform(
+            asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
+                .content(
+                    "{\"rubricVersionId\":\"" + rid + "\",\"goldenSetVersionId\":\"" + gid + "\"}"))
+        .andExpect(status().isOk());
+
+    UUID key = UUID.randomUUID();
+    String runId =
+        body(mvc.perform(
+                    asAdmin(post("/api/llm/admin/institutional-calibration/runs"))
+                        .header("Idempotency-Key", key.toString()))
+                .andExpect(status().isAccepted()))
+            .path("id")
+            .asText();
+
+    worker.dispatch();
+
+    var detail =
+        body(
+            mvc.perform(
+                    asAdmin(
+                        get("/api/llm/admin/institutional-calibration/runs/" + runId)))
+                .andExpect(status().isOk()));
+    // Fuera de tolerancia → FAILED, con el desvío expuesto por dimensión.
+    assertThat(detail.path("run").path("state").asText()).isEqualTo("FAILED");
+    assertThat(detail.path("dimensionErrors")).hasSize(5);
+
+    // El modelo FAILED deja de ser candidato: no queda en el target global de calibración y no
+    // puede elegirse en una calibración posterior (ni de plataforma ni de curso). `provider()`
+    // resetea el target global antes de marcar al candidato, así que la aserción es determinística
+    // aunque los demás ITs dejen deployments en la BD compartida.
+    assertThat(models.calibrationTarget()).isEmpty();
   }
 
   private static ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor descriptorDeModelo(
