@@ -499,6 +499,66 @@ paths:
         '201': { description: Mensaje agregado, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+  /evaluation-presets:
+    get:
+      summary: List evaluation presets
+      operationId: listEvaluationPresets
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200': {description: Página de presets, content: {application/json: {schema: {$ref: '#/components/schemas/PresetPage'}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      summary: Publish evaluation preset
+      operationId: publishEvaluationPreset
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, visibility, rubricVersionId]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 180}
+                description: {type: string}
+                visibility: {type: string, enum: [PRIVATE, COURSE, INSTITUTIONAL]}
+                rubricVersionId: {type: string, format: uuid}
+                goldenSetVersionId: {type: string, format: uuid}
+      responses:
+        '201': {description: Preset creado, content: {application/json: {schema: {$ref: '#/components/schemas/PresetDetail'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+  /evaluation-presets/{id}:
+    get:
+      summary: Get evaluation preset
+      operationId: getEvaluationPreset
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Preset, content: {application/json: {schema: {$ref: '#/components/schemas/PresetDetail'}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /evaluation-presets/{id}/clone-to-course/{courseId}:
+    post:
+      summary: Clone evaluation preset to a target course
+      operationId: cloneEvaluationPresetToCourse
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: courseId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '201': {description: Rúbrica clonada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricVersion'}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/shadow-runs:
     get:
       tags: [Administration]
@@ -886,3 +946,40 @@ components:
       required: [activeSkillKeys]
       properties:
         activeSkillKeys: {type: array, items: {type: string}, description: Claves del catálogo que quedan activas para el curso. Reemplaza el set anterior.}
+
+    PresetVisibility:
+      type: string
+      enum: [PRIVATE, COURSE, INSTITUTIONAL]
+
+    PresetSummary:
+      type: object
+      required: [id, cursoCohorteId, name, description, visibility, rubricVersionId, goldenSetVersionId, createdByUserId, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        cursoCohorteId: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        visibility: {$ref: '#/components/schemas/PresetVisibility'}
+        rubricVersionId: {type: string, format: uuid}
+        goldenSetVersionId: {type: string, format: uuid}
+        createdByUserId: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+
+    PresetDetail:
+      allOf:
+        - $ref: '#/components/schemas/PresetSummary'
+        - type: object
+          required: [updatedAt, rubricSnapshot, goldenSetSnapshot]
+          properties:
+            updatedAt: {type: string, format: date-time}
+            rubricSnapshot: {type: object, additionalProperties: true}
+            goldenSetSnapshot: {type: object, additionalProperties: true, nullable: true}
+
+    PresetPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PresetSummary'}}
+        total: {type: integer}
+        page: {type: integer}
+        size: {type: integer}

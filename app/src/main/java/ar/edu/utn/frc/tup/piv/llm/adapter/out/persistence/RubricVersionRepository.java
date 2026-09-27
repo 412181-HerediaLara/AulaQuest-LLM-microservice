@@ -523,6 +523,33 @@ where f.course_id = ? and f.challenge_id = ? and f.scope = 'CHALLENGE' and v.id 
         .findFirst();
   }
 
+  /** Busca una versión de rúbrica por id.
+   * @param versionId versión a buscar.
+   * @return la versión si existe. */
+  public Optional<RubricVersion> findById(UUID versionId) {
+    return jdbc
+        .query(
+            """
+select v.id, v.family_id, v.version_no, v.name, v.state::text as state,
+       v.revision, v.template_origin_version_id
+from llm.rubric_version_v2 v
+join llm.rubric_families f on f.id = v.family_id
+where v.id = ?
+""",
+            (rs, row) ->
+                versionRow(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject(COL_FAMILY_ID, UUID.class),
+                    rs.getInt(COL_VERSION_NO),
+                    rs.getString(COL_NAME),
+                    rs.getString(COL_STATE),
+                    rs.getLong(COL_REVISION),
+                    rs.getObject(COL_TEMPLATE_ORIGIN_VERSION_ID, UUID.class)),
+            versionId)
+        .stream()
+        .findFirst();
+  }
+
   /** @param courseId curso propietario del desafío.
    * @param challengeId desafío al que se asocia el overlay.
    * @param name nombre del overlay.
