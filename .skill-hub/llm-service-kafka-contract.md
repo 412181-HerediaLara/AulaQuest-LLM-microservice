@@ -8,7 +8,7 @@ when_to_use: 'Use when consuming llm-service scores or moderation events, or pub
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 9
+version: 10
 tags:
 - asyncapi
 - calibration
@@ -53,14 +53,15 @@ Today the llm-service evaluator is a **test bot** (`fake`): there is no real AI 
 
 ## Attempt evaluation (practice-service)
 
-Publish a closed attempt as one event and read the score later from the same topic: nobody waits for the evaluation in the same call. llm-service never grants XP, so forward the score to the challenges engine yourself.
+Publish a closed attempt as one event and read the score later from the same topic: nobody waits for the evaluation in the same call.
 
+- **Never block the submission.** Accept the closed attempt and let base XP be granted right away, without waiting for the score (RF-IA-27): an evaluator or provider outage must never block a student. When the score arrives, forward it to the challenges engine (Tema 03), which applies the ±20% AI-usage XP modifier (PAR-05) on top of the base XP. llm-service returns only a 0-100 score and its breakdown: never XP, pass/fail, grades or badges.
 - **Bus.** `event-bus:29092` (env var `KAFKA_BOOTSTRAP`). llm-service consumes with group `tema-07-llm-service-group`; practice-service uses its **own** group (`tema-05-...-group`).
 - **Envelope in the body**, plain JSON text (`StringSerializer`), exactly six fields. `eventId` and `eventType` are repeated as headers so consumers can filter without parsing. No `__TypeId__` header.
 - **Correlation headers are mandatory.** Every message requires the headers `eventId`, `eventType`, `traceparent` (a valid W3C Trace Context) and `X-Request-Id`. The last two carry end-to-end correlation and never go in the `payload`.
 - **`ATTEMPT_CLOSED` payload.** `attemptId`, `courseCohortId`, `learnerId`, `transcript` (the whole conversation as an array of `{role, content}`). Key `attemptId`. One event per closed attempt, published through an outbox; reuse the same `eventId` when a send is retried.
 - **`SCORE_CALCULATED` payload.** `attemptId`, `courseCohortId`, `learnerId`, `rubricVersionId`, `score` (0-100, weighted by code, not by the model), `dimensions` (`autonomy`, `clarity`, `progression`, `compliance`, `efficiency`), `evaluator` (`provider`, `model`, opaque text).
-- **`SCORE_DEFERRED` payload.** `attemptId`, `courseCohortId`, `learnerId`, `reason` (`MODEL_UNAVAILABLE`, `INVALID_MODEL_RESPONSE`, `RUBRIC_UNAVAILABLE`), `retryFrom`. llm-service does **not** retry deferred scores by itself: to re-evaluate, resend `ATTEMPT_CLOSED` with a **new** `eventId`; another score event arrives.
+- **`SCORE_DEFERRED` payload.** `attemptId`, `courseCohortId`, `learnerId`, `reason` (`MODEL_UNAVAILABLE`, `INVALID_MODEL_RESPONSE`, `RUBRIC_UNAVAILABLE`), `retryFrom`. llm-service does **not** retry deferred scores by itself: to re-evaluate, resend `ATTEMPT_CLOSED` with a **new** `eventId` (at or after the suggested `retryFrom`); another score event arrives.
 - **Consumers.** Consume the raw JSON body (or `EventEnvelope<?>`), keep only `SCORE_CALCULATED` / `SCORE_DEFERRED`, dedupe by `eventId`, keep the latest event per `attemptId`.
 - **`timestamp` is contractually text**, ISO-8601 UTC, e.g. `"2026-09-19T23:53:00Z"`. A numeric `Instant` from a default serializer is not accepted. llm-service does not validate the `timestamp` of `ATTEMPT_CLOSED` yet; that is a known gap, not a relaxation.
 - **Bad input.** A repeated `eventId` is ignored. An `ATTEMPT_CLOSED` (or an event with no `eventType`) with malformed JSON, a missing or non-UUID `eventId`, an `eventVersion` other than `1`, non-UUID ids in the payload or a `transcript` that is not an array is rejected into `event_dead_letter`, producing no score, without blocking the partition. Rejecting a missing/invalid `timestamp`, `producer`, `traceparent` or `X-Request-Id` is still pending a code fix.
@@ -72,13 +73,13 @@ The step-by-step build and test guide for practice-service is [[building-the-pra
 
 Implemented. llm-service publishes `MESSAGE_UNBLOCKED` on `llm.events` (key `messageId`) when a teacher reverses a message block: payload `messageId`, `incidentId`, `courseId`, `userId`, `resolvedBy`, `resolution`, optional `resolutionReason`. `JAILBREAK_INCIDENT_DETECTED` is defined but not implemented — no payload agreed. The full chat integration is [[chat-service-moderation-contract]].
 
-## Proposed alerts toward the notifications team (not owned by llm-service)
+## Proposed, not implemented
 
-Documented as **PROPOSED, not implemented**:
-
-- `LLM_BUDGET_ALERT` — proposed payload `percentage`, `threshold`, `remainingUsd`, `monthlyCapUsd`, `date`. Requested by the Backoffice team.
-- `CALIBRATION_SUSPENDED` — listed by contratos-kafka for `llm.events`; payload not agreed yet. Open question: whether it replaces `ALERTA_DESVIACION_IA` / `CALIBRATION_OUT_OF_TOLERANCE`.
+- **Automatic retry of deferred evaluations inside llm-service.** Until it exists, re-evaluation is practice-service resending `ATTEMPT_CLOSED` with a new `eventId`.
+- **Retries-exhausted signal.** No event exists for "a deferred attempt hit the retry limit"; no `eventType` assigned. Do not use `score_diferido_reintentos_agotados.v1`, that name is retired.
+- **Administrative resumption.** `POST /api/llm/admin/deferred-evaluations/{evaluationId}/resumptions` (D-118) is not in the current OpenAPI. Proposed shape only: requires `reason`, idempotent.
+- **Alerts toward the notifications team** (not owned by llm-service). `LLM_BUDGET_ALERT` — proposed payload `percentage`, `threshold`, `remainingUsd`, `monthlyCapUsd`, `date`, requested by the Backoffice team. `CALIBRATION_SUSPENDED` — listed by contratos-kafka for `llm.events`; payload not agreed yet; open question whether it replaces `ALERTA_DESVIACION_IA` / `CALIBRATION_OUT_OF_TOLERANCE`.
 
 ## Reasoning
 
-contratos-kafka, from the team that governs the broker, sets one topic per business domain and assigns `llm.events` to the LLM domain, with `practice.events` and `llm.evaluation.results` listed as aliases migrating to it. Following it avoids a third naming scheme on the bus. The domain owner still defines its payloads: practice-service and chat-service already integrate against these fields, and the contratos-kafka examples lack what they need (`attemptId`, `courseCohortId`, the per-dimension breakdown), so this contract keeps them and says so explicitly. Keys follow the aggregate-id rule, which preserves per-attempt ordering — the only order consumers rely on. Idempotent consumers, the outbox and the correlation headers go beyond the standard without contradicting it. Verified with `./mvnw verify` on Java 21 against an embedded broker: the envelope has six fields with `eventVersion: 1` and `producer` `tema-07-llm-service`, `MESSAGE_UNBLOCKED` goes out on `llm.events` keyed by `messageId`, and an `ATTEMPT_CLOSED` on `llm.events` is evaluated and its `SCORE_CALCULATED` comes back on the same topic keyed by `attemptId`. Open points with the notifications team: creating `llm.events` / `llm.events.DLT`, and confirming that practice-service publishes `ATTEMPT_CLOSED` there.
+contratos-kafka, from the team that governs the broker, sets one topic per business domain and assigns `llm.events` to the LLM domain, with `practice.events` and `llm.evaluation.results` listed as aliases migrating to it. Following it avoids a third naming scheme on the bus. The domain owner still defines its payloads: practice-service and chat-service already integrate against these fields, and the contratos-kafka examples lack what they need (`attemptId`, `courseCohortId`, the per-dimension breakdown), so this contract keeps them and says so explicitly. Keys follow the aggregate-id rule, which preserves per-attempt ordering — the only order consumers rely on. Idempotent consumers, the outbox and the correlation headers go beyond the standard without contradicting it. The score travels asynchronously so that a submission never depends on the model being up, and XP stays with the single owner of the economy (the challenges engine), so there are never two writers on it. Verified with `./mvnw verify` on Java 21 against an embedded broker: the envelope has six fields with `eventVersion: 1` and `producer` `tema-07-llm-service`, `MESSAGE_UNBLOCKED` goes out on `llm.events` keyed by `messageId`, and an `ATTEMPT_CLOSED` on `llm.events` is evaluated and its `SCORE_CALCULATED` comes back on the same topic keyed by `attemptId`. Open points with the notifications team: creating `llm.events` / `llm.events.DLT`, and confirming that practice-service publishes `ATTEMPT_CLOSED` there.
