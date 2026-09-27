@@ -261,8 +261,8 @@ class CourseGoldenSetServiceCoverageTest {
                 "{\"AUTONOMY\":\"alto\",\"CLARITY\":80,\"PROGRESSION\":80,\"COMPLIANCE\":80,\"EFFICIENCY\":80}"),
             mapper.createObjectNode());
     assertThatThrownBy(() -> service.updateCase(course, version, UUID.randomUUID(), invalid, actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Las cinco puntuaciones deben estar entre 0 y 100");
+        .isInstanceOf(CourseGoldenSetService.InvalidReferenceScoresException.class)
+        .hasMessage("El puntaje de referencia \"AUTONOMY\" es obligatorio y debe estar entre 0 y 100");
     verify(repository, never()).updateDraftCase(any(), any(), any(), any());
   }
 
@@ -302,6 +302,42 @@ class CourseGoldenSetServiceCoverageTest {
     service.deleteUnusedDraft(course, version, actor);
     verify(audit)
         .record(eq("golden_set.deleted"), eq("golden-set-version"), eq(version), eq(actor), any());
+  }
+
+  @Test
+  void recordsCaseAddedAuditWhenAuditIsConfigured() throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var audit = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository.class);
+    var service =
+        new CourseGoldenSetService(repository, audit, mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    var created = new GoldenSetCaseSummary(UUID.randomUUID(), 0, "Docente", "DRAFT");
+    when(repository.countCases(version)).thenReturn(0);
+    when(repository.addDraftCase(eq(course), eq(version), any(GoldenSetCaseInput.class)))
+        .thenReturn(Optional.of(created));
+    service.addCase(course, version, validInput(), actor);
+    verify(audit)
+        .record(
+            eq("golden_set.case_added"),
+            eq("golden-set-case"),
+            eq(created.id()),
+            eq(actor),
+            any());
+  }
+
+  @Test
+  void recordsCaseUpdatedAuditWhenAuditIsConfigured() throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var audit = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository.class);
+    var service =
+        new CourseGoldenSetService(repository, audit, mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), caseId = UUID.randomUUID();
+    var updated = new GoldenSetCaseSummary(caseId, 0, actor.delegatedUserId().toString(), "DRAFT");
+    when(repository.updateDraftCase(eq(course), eq(version), eq(caseId), any(GoldenSetCaseInput.class)))
+        .thenReturn(Optional.of(updated));
+    service.updateCase(course, version, caseId, validInput(), actor);
+    verify(audit)
+        .record(eq("golden_set.case_updated"), eq("golden-set-case"), eq(caseId), eq(actor), any());
   }
 
   @Test

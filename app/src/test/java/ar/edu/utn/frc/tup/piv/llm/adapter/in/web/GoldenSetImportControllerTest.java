@@ -86,11 +86,12 @@ class GoldenSetImportControllerTest {
     var controller = new GoldenSetImportController(service, identity, courses);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identity.require()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
+    CallerIdentity actor = new CallerIdentity("gateway", actorId, null, null);
+    when(identity.require()).thenReturn(actor);
 
     var response = controller.commit(course, batch);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    verify(service).commit(course, batch);
+    verify(service).commit(course, batch, actor);
   }
 }

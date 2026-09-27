@@ -8,7 +8,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetImportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportRow;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,6 +24,28 @@ import org.junit.jupiter.api.Test;
 
 class GoldenSetImportServiceCoverageTest {
   private final ObjectMapper mapper = new ObjectMapper();
+
+  @Test
+  void recordsImportCommitAuditWhenAuditIsConfigured() {
+    var imports = mock(GoldenSetImportRepository.class);
+    var audit = mock(AuditRepository.class);
+    var service = new GoldenSetImportService(imports, mapper, audit);
+    UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), version = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
+    when(imports.claimReady(course, batch)).thenReturn(Optional.of(version));
+
+    service.commit(course, batch, actor);
+
+    verify(imports).insertCases(batch, version);
+    verify(imports).complete(batch);
+    verify(audit)
+        .record(
+            eq("golden_set.import_committed"),
+            eq("golden-set-version"),
+            eq(version),
+            eq(actor),
+            any());
+  }
 
   @Test
   void createsBatchWithAnonymizedRows() {

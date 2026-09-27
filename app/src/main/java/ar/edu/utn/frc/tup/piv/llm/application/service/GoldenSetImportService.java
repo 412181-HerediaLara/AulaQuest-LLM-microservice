@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetImportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +21,9 @@ public class GoldenSetImportService {
   private final GoldenSetImportRepository imports;
   /** Mapper Jackson usado para parsear las filas al validar el lote. */
   private final ObjectMapper mapper;
+  /** Registro de auditoría de commits de importación; puede ser {@code null} en
+   * tests. */
+  private final AuditRepository audit;
 
   /** @param course curso propietario
    * @param version versión de golden set
@@ -34,10 +40,21 @@ public class GoldenSetImportService {
       UUID actor) { }
 
   /** @param importsParam repositorio de lotes de importación
-   * @param mapperParam mapper Jackson para parsear filas */
-  public GoldenSetImportService(GoldenSetImportRepository importsParam, ObjectMapper mapperParam) {
+   * @param mapperParam mapper Jackson para parsear filas
+   * @param auditParam registro de auditoría de commits de importación */
+  @Autowired
+  public GoldenSetImportService(
+      GoldenSetImportRepository importsParam, ObjectMapper mapperParam, AuditRepository auditParam) {
     this.imports = importsParam;
     this.mapper = mapperParam;
+    this.audit = auditParam;
+  }
+
+  /** Constructor de conveniencia sin auditoría (para tests).
+   * @param importsParam repositorio de lotes de importación
+   * @param mapperParam mapper Jackson para parsear filas */
+  public GoldenSetImportService(GoldenSetImportRepository importsParam, ObjectMapper mapperParam) {
+    this(importsParam, mapperParam, null);
   }
 
   /** Crea un lote de importación para un golden set en borrador.
@@ -111,9 +128,10 @@ public class GoldenSetImportService {
   /** Confirma un lote READY: inserta sus casos en la versión de golden set.
    * @param course id del curso/cohorte
    * @param batch id del lote a confirmar
+   * @param actor docente que confirma el lote
    * @throws IllegalStateException si no está READY con filas válidas */
   @Transactional
-  public void commit(UUID course, UUID batch) {
+  public void commit(UUID course, UUID batch, CallerIdentity actor) {
     UUID version =
         imports
             .claimReady(course, batch)
@@ -123,6 +141,23 @@ public class GoldenSetImportService {
                         "El lote debe estar READY y todas sus filas deben ser válidas"));
     imports.insertCases(batch, version);
     imports.complete(batch);
+    if (audit != null && actor != null) {
+      audit.record(
+          "golden_set.import_committed",
+          "golden-set-version",
+          version,
+          actor,
+          "{\"courseId\":\"" + course + "\",\"batchId\":\"" + batch + "\"}");
+    }
+  }
+
+  /** Punto de entrada compatible para llamados internos sin actor.
+   * @param course id del curso/cohorte
+   * @param batch id del lote a confirmar
+   * @throws IllegalStateException si no está READY con filas válidas */
+  @Transactional
+  public void commit(UUID course, UUID batch) {
+    commit(course, batch, null);
   }
 
   private String errors(JsonNode p) {

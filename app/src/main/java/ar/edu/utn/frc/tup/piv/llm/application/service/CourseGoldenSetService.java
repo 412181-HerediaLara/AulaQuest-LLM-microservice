@@ -26,6 +26,10 @@ public class CourseGoldenSetService {
   private static final int MAX_CASES = 5;
   /** Puntaje máximo aceptado para una dimensión de referencia. */
   private static final int MAX_REFERENCE_SCORE = 100;
+  /** Plantilla JSON con curso y versión afectados, usada en el detalle de
+   * auditoría. */
+  private static final String AUDIT_DETAILS_TEMPLATE =
+      "{\"courseId\":\"%s\",\"versionId\":\"%s\"}";
   /** Repositorio del golden set por curso. */
   private final CourseGoldenSetRepository goldenSets;
   /** Registro de auditoría de publicación/borrado; puede ser {@code null} en
@@ -117,12 +121,22 @@ public class CourseGoldenSetService {
             actor == null ? input.author() : actor.delegatedUserId().toString(),
             input.referenceScores(),
             input.scoreJustifications());
-    return goldenSets
-        .addDraftCase(courseId, versionId, sanitized)
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "El caso sólo puede crearse en un Golden Set borrador del curso"));
+    GoldenSetCaseSummary created =
+        goldenSets
+            .addDraftCase(courseId, versionId, sanitized)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "El caso sólo puede crearse en un Golden Set borrador del curso"));
+    if (audit != null && actor != null) {
+      audit.record(
+          "golden_set.case_added",
+          "golden-set-case",
+          created.id(),
+          actor,
+          AUDIT_DETAILS_TEMPLATE.formatted(courseId, versionId));
+    }
+    return created;
   }
 
   /** Punto de entrada compatible para llamados internos sin actor.
@@ -199,12 +213,22 @@ public class CourseGoldenSetService {
             actor.delegatedUserId().toString(),
             input.referenceScores(),
             input.scoreJustifications());
-    return goldenSets
-        .updateDraftCase(courseId, versionId, caseId, sanitized)
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "El caso sólo puede editarse en un Golden Set borrador del curso"));
+    GoldenSetCaseSummary updated =
+        goldenSets
+            .updateDraftCase(courseId, versionId, caseId, sanitized)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "El caso sólo puede editarse en un Golden Set borrador del curso"));
+    if (audit != null) {
+      audit.record(
+          "golden_set.case_updated",
+          "golden-set-case",
+          caseId,
+          actor,
+          AUDIT_DETAILS_TEMPLATE.formatted(courseId, versionId));
+    }
+    return updated;
   }
 
   /** @param courseId id del curso/cohorte
@@ -249,8 +273,31 @@ public class CourseGoldenSetService {
       if (!scores.path(key).canConvertToInt()
           || scores.path(key).asInt() < 0
           || scores.path(key).asInt() > MAX_REFERENCE_SCORE) {
-        throw new IllegalArgumentException("Las cinco puntuaciones deben estar entre 0 y 100");
+        throw new InvalidReferenceScoresException(key);
       }
+    }
+  }
+
+  /** Se lanza cuando {@code referenceScores} está incompleto o alguna dimensión
+   * está fuera del rango 0-100. */
+  public static class InvalidReferenceScoresException extends RuntimeException {
+    /** Versión de serialización, fija porque la clase no persiste estado. */
+    private static final long serialVersionUID = 1L;
+    /** Dimensión de referencia ausente o fuera de rango. */
+    private final String invalidField;
+
+    /** @param fieldParam dimensión de referencia ausente o fuera de rango */
+    public InvalidReferenceScoresException(String fieldParam) {
+      super(
+          "El puntaje de referencia \""
+              + fieldParam
+              + "\" es obligatorio y debe estar entre 0 y 100");
+      this.invalidField = fieldParam;
+    }
+
+    /** @return dimensión de referencia ausente o fuera de rango */
+    public String field() {
+      return invalidField;
     }
   }
 

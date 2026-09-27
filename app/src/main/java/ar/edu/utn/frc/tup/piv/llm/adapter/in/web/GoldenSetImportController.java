@@ -101,8 +101,8 @@ public class GoldenSetImportController {
   @PostMapping("/{batchId}/commit")
   public ResponseEntity<Void> commit(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {
-    auth(courseId);
-    service.commit(courseId, batchId);
+    var actor = auth(courseId);
+    service.commit(courseId, batchId, actor);
     return ResponseEntity.status(HttpStatus.CREATED).build();
   }
 

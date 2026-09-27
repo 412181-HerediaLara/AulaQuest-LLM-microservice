@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,6 +31,17 @@ class ApiExceptionHandlerCoverageTest {
             request);
     assertThat(problem.getStatus()).isEqualTo(400);
     assertThat(problem.getProperties()).containsEntry("error", "validation_error");
+    assertThat(problem.getProperties()).containsEntry("requestId", REQUEST_ID);
+  }
+
+  @Test
+  void invalidReferenceScoresMapsToBadRequestWithOffendingField() {
+    var problem =
+        handler.invalidReferenceScores(new InvalidReferenceScoresException("AUTONOMY"), request);
+
+    assertThat(problem.getStatus()).isEqualTo(400);
+    assertThat(problem.getProperties()).containsEntry("error", "validation_error");
+    assertThat(problem.getProperties()).containsEntry("field", "AUTONOMY");
     assertThat(problem.getProperties()).containsEntry("requestId", REQUEST_ID);
   }
 
