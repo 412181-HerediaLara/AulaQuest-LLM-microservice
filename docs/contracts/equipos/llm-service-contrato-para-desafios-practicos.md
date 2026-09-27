@@ -1,10 +1,21 @@
-# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v2
+# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v3
 
 > **Para quién:** el equipo de Tema 05 (`practice-service`). **Es el único archivo que necesitan:** se
 > entiende solo y trae, como anexos, los contratos ejecutables (Anexo A: OpenAPI del tutor; Anexo B:
 > AsyncAPI de los eventos Kafka), recortados a lo que les toca. **Cómo leerlo:** la sección 1 explica de
 > qué se trata, la 2 es el paso a paso para empezar a probar, de la 5 a la 11 está el contrato
 > completo, la 12 cuenta en qué estado está todo y qué sigue, y al final están los anexos.
+
+> **Qué cambió respecto de la v2 de esta guía (2026-09-27).** Los eventos siguen ahora el contrato de
+> plataforma del grupo de Notificaciones, skill **`contratos-kafka`** (v3), que manda sobre el PDF de la
+> cátedra. **El HTTP del tutor no cambió, y los campos de los payloads tampoco.** En los eventos:
+> (1) **un solo tópico, `llm.events`**, para todo el dominio LLM: ustedes publican ahí el `ATTEMPT_CLOSED` y
+> leen ahí los `SCORE_*`, filtrando por `eventType` (antes `practice-events` y `evaluation-events`);
+> (2) el envelope vuelve a tener **seis campos**, con **`eventVersion: 1`** obligatorio (exactamente `1`);
+> (3) **Message Key = `attemptId`** (antes `courseCohortId`); (4) nuestro `producer` es
+> `tema-07-llm-service` y el de ustedes debería seguir el mismo formato (`tema-05-...`); (5) el `group-id` sigue
+> el formato `tema-XX-service-group` (el nuestro: `tema-07-llm-service-group`). **`llm.events` todavía no existe
+> en el broker compartido**: lo tiene que crear Notificaciones.
 
 > **Qué cambió respecto de la v1 de esta guía (2026-09-20).** Los eventos Kafka pasaron al estándar del PDF
 > de Kafka de la cátedra. **El HTTP del tutor no cambió.** En los eventos: (1) el envelope tiene **cinco
@@ -51,15 +62,14 @@ flowchart LR
         T["Tutor (bot de prueba)"]
         V["Evaluador (bot de prueba)"]
     end
-    K1[("Kafka · practice-events (provisorio)")]
-    K2[("Kafka · evaluation-events (provisorio)")]
+    K1[("Kafka · llm.events")]
     A -->|"POST /api/llm/tutor/interactions + token"| GW
     GW --> T
     T -->|"respuesta"| A
     B -->|"ATTEMPT_CLOSED"| K1
-    K1 --> V
-    V -->|"SCORE_CALCULATED o SCORE_DEFERRED"| K2
-    K2 --> C
+    K1 -->|"filtra ATTEMPT_CLOSED"| V
+    V -->|"SCORE_CALCULATED o SCORE_DEFERRED"| K1
+    K1 -->|"filtra SCORE_*"| C
 ```
 
 - **El tutor es síncrono y va por el API Gateway**, con un token de servicio. En la plataforma nunca se le pega directo al servicio (solo en pruebas locales, sección 11).
@@ -158,11 +168,11 @@ practice-service:
 una respuesta `200` normal, la misma respuesta al repetir la `Idempotency-Key`, y los errores `401`,
 `403` y `422`.
 
-**Paso 5 · Evaluador (cuando Notificaciones asigne los tópicos).** Publiquen un `ATTEMPT_CLOSED` en `practice-events` y lean
-`evaluation-events` (sección 6).
+**Paso 5 · Evaluador (cuando Notificaciones cree `llm.events`).** Publiquen un `ATTEMPT_CLOSED` en `llm.events` y
+lean los `SCORE_*` del mismo tópico (sección 6).
 
 **Paso 6 · Confirmarnos los puntos de la sección 10.** Ninguno cambia el contrato, pero algunos hay que
-cerrarlos antes de integrar en serio (nombres de topic, `producer`/`timestamp` y solución esperada).
+cerrarlos antes de integrar en serio (`producer`/`timestamp`, consumer group y solución esperada).
 
 ## 3. Qué va a hacer el bot de prueba
 
@@ -200,7 +210,7 @@ circuito, no la nota.
 | El texto del tutor (hoy una pregunta de plantilla, sin relación real con el mensaje) | Rutas, verbos, headers, scope |
 | Los puntajes (hoy arbitrarios) | Campos y tipos de request, response y eventos |
 | `evaluator.provider` / `evaluator.model` (hoy `fake` / `fake-evaluator-v1`); trátenlos como texto opaco | Códigos HTTP y forma del error |
-| La latencia y la frecuencia real de `state: unavailable` y de `SCORE_DEFERRED` | Topics (una vez asignados), `eventType`, Message Key, forma del envelope |
+| La latencia y la frecuencia real de `state: unavailable` y de `SCORE_DEFERRED` | Tópico (`llm.events`), `eventType`, Message Key, forma del envelope |
 
 ## 5. Tutor (HTTP) — contrato
 
@@ -298,20 +308,24 @@ como fallo.
 ## 6. Evaluador (Kafka) — contrato
 
 Ustedes publican el cierre del intento y nosotros devolvemos el score. Todo va por el bus de la plataforma,
-con el estándar del PDF de Kafka de la cátedra: en el cuerpo del mensaje, un envelope de **cinco campos**
-(`eventId`, `eventType`, `timestamp`, `producer`, `payload`), todo lo emitido **en inglés** y `eventType` en
-`MAYÚSCULAS_CON_GUION_BAJO`. **No hay `eventVersion`.**
+con el contrato del grupo de Notificaciones (skill **`contratos-kafka`**): en el cuerpo del mensaje, un envelope
+de **seis campos** (`eventId`, `eventType`, `eventVersion`, `timestamp`, `producer`, `payload`) en **JSON plano**,
+todo lo emitido **en inglés** y `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`. **`eventVersion` es obligatorio y
+vale exactamente `1`**: un mensaje sin él, o con otro valor, se rechaza.
 
 Además del body, cada mensaje debe incluir los headers `eventId`, `eventType`, `traceparent` (W3C
 Trace Context válido) y `X-Request-Id`. Los dos primeros repiten el envelope para filtrar sin
 deserializar; los dos últimos preservan la correlación de punta a punta y no van en el `payload`.
 
-> **Los nombres de tópico son provisorios.** El estándar dice que los grupos **no podemos crear tópicos** y
-> que los asigna el grupo de Notificaciones. `practice-events` y `evaluation-events` son una propuesta nuestra,
-> todavía sin asignar: cuando Notificaciones dé los definitivos, cambiar el nombre es solo configuración y no
-> toca los campos. Mientras tanto, usen esos dos nombres como propiedad configurable.
+> **Un dominio, un tópico: `llm.events`.** `contratos-kafka` asigna un único tópico por dominio de negocio.
+> Todo lo que produce el dominio LLM **y todo lo que se le dirige** viaja por `llm.events`: ustedes publican ahí
+> el `ATTEMPT_CLOSED` y leen ahí los `SCORE_*`. Por eso **cada consumidor filtra por `eventType`** y descarta el
+> resto (nosotros ignoramos todo lo que no sea `ATTEMPT_CLOSED`; ustedes, todo lo que no sea `SCORE_*`).
+> Los nombres anteriores (`practice-events`, `evaluation-events`, `practice.events`, `llm.evaluation.results`)
+> quedan retirados. **Hoy `llm.events` no existe en el broker compartido** (la auto-creación de tópicos está
+> deshabilitada): lo tiene que crear Notificaciones. Mientras tanto, se prueba con un broker local (sección 11).
 
-### Entrada: `ATTEMPT_CLOSED` en `practice-events`
+### Entrada: `ATTEMPT_CLOSED` en `llm.events`, Message Key = `attemptId`
 
 | Campo del `payload` | Tipo | |
 |---|---|---|
@@ -321,19 +335,20 @@ deserializar; los dos últimos preservan la correlación de punta a punta y no v
 | `transcript` | array | obligatorio; la conversación alumno-tutor completa, sin truncar |
 
 Forma recomendada de cada elemento del `transcript`: `{ "role": "student" | "tutor", "content": "..." }`.
-El contrato exige los cinco campos del envelope, `timestamp` como texto ISO-8601 UTC, `producer`
+El contrato exige los seis campos del envelope, `timestamp` como texto ISO-8601 UTC, `producer`
 no vacío y el payload indicado arriba. La implementación actual todavía no valida por completo
 `timestamp` y `producer`; es una brecha conocida de la auditoría, no una relajación contractual.
 
-La Message Key la eligen ustedes; no dependemos de ella. El `producer` que usen es el nombre de su servicio
-(hoy `practice-service`; el valor oficial está por confirmar con Notificaciones).
+La Message Key es el id del agregado, como pide `contratos-kafka`: **`attemptId`**. El `producer` sigue el
+formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-service`; confírmennos el valor).
 
 ```json
 {
   "eventId": "9f0c6c1e-6d0b-4c53-9a3e-0b1f6c8f2a11",
   "eventType": "ATTEMPT_CLOSED",
+  "eventVersion": 1,
   "timestamp": "2026-09-20T15:00:00Z",
-  "producer": "practice-service",
+  "producer": "tema-05-practice-service",
   "payload": {
     "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
     "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
@@ -346,7 +361,10 @@ La Message Key la eligen ustedes; no dependemos de ella. El `producer` que usen 
 }
 ```
 
-### Salida: `evaluation-events`, Message Key = `courseCohortId`
+### Salida: `SCORE_*` en `llm.events`, Message Key = `attemptId`
+
+> Los payloads de ejemplo de `llm.events` que aparecen en `contratos-kafka` §4.2 son ilustrativos y no
+> coinciden con estos. **Valen los de esta guía** (y el Anexo B): los define el dueño del dominio.
 
 **`SCORE_CALCULATED`**:
 
@@ -362,8 +380,9 @@ La Message Key la eligen ustedes; no dependemos de ella. El `producer` que usen 
 {
   "eventId": "3f1a7c52-8b0e-4d19-a6c4-1d2e9b7f5a30",
   "eventType": "SCORE_CALCULATED",
+  "eventVersion": 1,
   "timestamp": "2026-09-20T15:00:04.512Z",
-  "producer": "llm-service",
+  "producer": "tema-07-llm-service",
   "payload": {
     "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
     "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
@@ -385,16 +404,17 @@ La Message Key la eligen ustedes; no dependemos de ella. El `producer` que usen 
 | Caso | Qué hacemos |
 |---|---|
 | Mismo `eventId` repetido | Se ignora; no se vuelve a publicar el score |
-| Otro `eventType` en `practice-events` | Se registra y se ignora |
-| Falta o es inválido `eventId`, `timestamp`, `producer`, `payload`, `traceparent` o `X-Request-Id` | Debe rechazarse y registrarse en `event_dead_letter`; la validación y propagación completa está pendiente de corrección en código. |
-| Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. **No hay tópico dead-letter** (no podemos crear tópicos): el mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo |
+| Otro `eventType` en `llm.events` (incluidos nuestros propios `SCORE_*` y `MESSAGE_UNBLOCKED`) | Se ignora sin registrarlo |
+| `eventVersion` ausente o distinto de `1` | Se rechaza y queda en la tabla `event_dead_letter`, no se evalúa |
+| Falta o es inválido `eventId`, `timestamp`, `producer`, `payload`, `traceparent` o `X-Request-Id` | Debe rechazarse y registrarse en `event_dead_letter`; hoy se valida `eventId`, y la validación y propagación del resto está pendiente de corrección en código. |
+| Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
 | Reevaluar un intento | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Hoy **no reintentamos solos** un diferido |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además
-como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **No hay header
-`eventVersion`.** La auditoría detectó que el flujo Kafka→Kafka todavía no preserva los dos headers
-de correlación; se debe corregir antes de declarar esa cadena conforme al contrato.
+como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`eventVersion` va
+solo en el body, no como header.** La auditoría detectó que el flujo Kafka→Kafka todavía no preserva los
+dos headers de correlación; se debe corregir antes de declarar esa cadena conforme al contrato.
 
 ### Cómo funciona y cómo conectarse
 
@@ -403,27 +423,27 @@ los mensajes durante un tiempo (la retención la define el broker), y cada **gru
 su ritmo, con su propio avance (*offset*). Dos servicios con grupos distintos reciben, los dos, todos los
 mensajes. Nadie le "pregunta" nada a nadie: uno publica en un topic y el otro está suscripto a ese topic.
 
-| Topic (provisorio) | Publica | Lee | Grupo de consumidores | Message Key |
-|---|---|---|---|---|
-| `practice-events` | Tema 05 | `llm-service` | `llm-service` | La eligen ustedes |
-| `evaluation-events` | `llm-service` | Tema 05 | **El nombre de su servicio** (uno propio y estable: `practice-service`) | `courseCohortId` |
+| Topic | `eventType` | Publica | Lee | Grupo de consumidores | Message Key |
+|---|---|---|---|---|---|
+| `llm.events` | `ATTEMPT_CLOSED` | Tema 05 | `llm-service` | `tema-07-llm-service-group` | `attemptId` |
+| `llm.events` | `SCORE_CALCULATED`, `SCORE_DEFERRED` | `llm-service` | Tema 05 | **Uno propio y estable**, formato `tema-XX-service-group` (p. ej. `tema-05-practice-service-group`) | `attemptId` |
 
 El flujo completo de un intento:
 
-1. Ustedes cierran el intento y **publican** un `ATTEMPT_CLOSED` en `practice-events`.
+1. Ustedes cierran el intento y **publican** un `ATTEMPT_CLOSED` en `llm.events`.
 2. Nosotros lo leemos, lo evaluamos y dejamos el resultado en una tabla propia (patrón *outbox*).
-3. Un proceso nuestro revisa esa tabla **cada 2 segundos** y **publica** el score en `evaluation-events`.
-4. Ustedes lo **leen** de `evaluation-events`, filtran por `eventType` y lo relacionan con el intento por
-   `payload.attemptId`.
+3. Un proceso nuestro revisa esa tabla **cada 2 segundos** y **publica** el score en `llm.events`.
+4. Ustedes lo **leen** de `llm.events`, se quedan solo con `SCORE_CALCULATED` / `SCORE_DEFERRED` y lo
+   relacionan con el intento por `payload.attemptId`.
 
-No hay una respuesta directa al `ATTEMPT_CLOSED`: el resultado se espera en `evaluation-events`. Con el
+No hay una respuesta directa al `ATTEMPT_CLOSED`: el resultado se espera en `llm.events`. Con el
 bot llega en unos segundos; con el modelo real, según cuánto tarde el modelo.
 
-**Conexión (del PDF).** El bus es `event-bus:29092` dentro de la red de Docker: variable `KAFKA_BOOTSTRAP`
+**Conexión.** El bus es `event-bus:29092` dentro de la red de Docker: variable `KAFKA_BOOTSTRAP`
 con ese valor por defecto. Los dos lados usan **Spring for Apache Kafka** (`org.springframework.kafka:spring-kafka`).
-El `group-id` es el nombre del propio servicio.
+Cada servicio usa su **propio** `group-id` con el formato `tema-XX-service-group`.
 
-**Cómo publican ustedes** (a `practice-events`):
+**Cómo publican ustedes** (a `llm.events`):
 
 ```yaml
 spring:
@@ -431,13 +451,13 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:event-bus:29092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer   # como en el PDF
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer   # JSON plano (contratos-kafka)
 ```
 
-- El valor es el envelope JSON de cinco campos. Con `JsonSerializer` y la clase `Event<T>` del PDF alcanza; si
-  prefieren serializar a mano, también sirve (`StringSerializer` + Jackson).
-- **`timestamp` como texto ISO-8601 UTC.** Aunque `JsonSerializer` puede escribir un `Instant` como número,
-  el contrato exige el formato de texto del ejemplo. Configuren `@JsonFormat(shape = JsonFormat.Shape.STRING)`
+- El valor es el envelope JSON de seis campos, serializado con Jackson a texto (`StringSerializer`), como
+  pide `contratos-kafka`: no usen `JsonSerializer` con headers de tipo (`__TypeId__`).
+- **`eventVersion: 1`** en todos los eventos.
+- **`timestamp` como texto ISO-8601 UTC.** Configuren `@JsonFormat(shape = JsonFormat.Shape.STRING)`
   o un `ObjectMapper` con `WRITE_DATES_AS_TIMESTAMPS` desactivado. La ausencia de validación actual en el
   consumidor es una brecha a corregir, no una forma alternativa admitida.
 - `acks=all` recomendado, y un `eventId` (UUID) único por evento: nosotros deduplicamos por él, así que
@@ -448,57 +468,54 @@ spring:
 
 ```java
 // Ejemplo (Spring Kafka, no compilado): publicar el cierre de un intento.
-kafkaTemplate.send("practice-events", attemptId.toString(), event);   // event: Event<AttemptClosedPayload>
+String json = objectMapper.writeValueAsString(envelope);          // EventEnvelope<AttemptClosedPayload>, eventVersion 1
+kafkaTemplate.send("llm.events", attemptId.toString(), json);     // key = attemptId
 ```
 
-**Cómo se suscriben ustedes** (a `evaluation-events`):
+**Cómo se suscriben ustedes** (a `llm.events`):
 
-- Con un **`group-id` propio y estable** (el nombre de su servicio). Si usaran el nuestro (`llm-service`),
-  nos repartiríamos los mensajes y a ninguno le llegaría todo.
-- **Este tópico mezcla dos `eventType` con payloads distintos** (`SCORE_CALCULATED` y `SCORE_DEFERRED`), así que
-  el consumidor **tipado por un solo payload del PDF no alcanza**: consuman `Event<?>` (o el cuerpo como
-  `JsonNode`) y **ramifiquen por `eventType`**. Además viaja como header, para filtrar sin deserializar.
-- Si usan `JsonDeserializer` de Spring: **nosotros no mandamos el header `__TypeId__`** (llevaría el nombre de una
-  clase Java nuestra), así que configuren el tipo por defecto y ajusten los paquetes de confianza:
+- Con un **`group-id` propio y estable** (`tema-05-...-group`). Si usaran el nuestro
+  (`tema-07-llm-service-group`), nos repartiríamos los mensajes y a ninguno le llegaría todo.
+- **El tópico mezcla varios `eventType` con payloads distintos**, incluido el `ATTEMPT_CLOSED` que publican
+  ustedes mismos y el `MESSAGE_UNBLOCKED` del chat. Lean el cuerpo como `String`/`JsonNode`, **filtren por
+  `eventType`** (también viaja como header, para filtrar sin deserializar) y descarten lo que no sea
+  `SCORE_CALCULATED` o `SCORE_DEFERRED`.
+- Nosotros publicamos JSON plano **sin** header `__TypeId__`:
 
   ```yaml
   spring:
     kafka:
       consumer:
-        group-id: practice-service
+        group-id: tema-05-practice-service-group   # el suyo, propio y estable
         auto-offset-reset: earliest
+        enable-auto-commit: false
         key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-        value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-        properties:
-          spring.json.use.type.headers: false
-          spring.json.value.default.type: com.example.events.Event      # su clase de evento
-          spring.json.trusted.packages: "com.example.*"
+        value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
   ```
 
   y un `ObjectMapper` con `JavaTimeModule` para el `timestamp`. Nuestro `timestamp` es texto ISO-8601 en UTC.
-  Es más simple todavía leer el cuerpo como `String` y parsear el JSON.
 - Recomendamos `auto-offset-reset: earliest` la primera vez, para no perder scores publicados antes de que
   arranquen, y confirmar el offset **después** de procesar cada evento.
 - Puede llegar el mismo evento más de una vez: deduplicar por `eventId`.
-- El orden solo está garantizado **dentro de una misma cohorte** (misma key, misma partición); no hay
-  orden entre cohortes.
+- El orden solo está garantizado **dentro de un mismo intento** (misma key `attemptId`, misma partición).
 - Si un intento se reevalúa pueden llegar varios eventos con el mismo `attemptId` (por ejemplo un
   `SCORE_DEFERRED` y luego un `SCORE_CALCULATED`): quédense con el más reciente por `timestamp`.
 
 ```java
 // Ejemplo (Spring Kafka, no compilado): recibir los scores.
-@KafkaListener(topics = "evaluation-events", groupId = "practice-service")
-public void onScore(Event<?> event) {
-    switch (event.getEventType()) {                      // SCORE_CALCULATED | SCORE_DEFERRED
+@KafkaListener(topics = "llm.events", groupId = "tema-05-practice-service-group")
+public void onLlmEvent(String body) throws JsonProcessingException {
+    JsonNode event = objectMapper.readTree(body);
+    switch (event.path("eventType").asText()) {
         case "SCORE_CALCULATED" -> { /* payload: attemptId, score, dimensions... */ }
         case "SCORE_DEFERRED"   -> { /* payload: attemptId, reason, retryFrom */ }
-        default -> { /* eventType desconocido: se ignora */ }
+        default -> { /* ATTEMPT_CLOSED, MESSAGE_UNBLOCKED u otros: se ignoran */ }
     }
 }
 ```
 
 **Seguridad y tópicos.** Si el bus exige TLS o usuario y contraseña, lo define el grupo que lo administra.
-Los tópicos los asigna Notificaciones; ni ustedes ni nosotros los creamos.
+Los tópicos los crea Notificaciones; ni ustedes ni nosotros los creamos.
 
 ## 7. Decisiones tomadas
 
@@ -511,18 +528,18 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 | D3 | El guardarraíl de salida compara por coincidencia literal y por bloques largos de código | Es lo implementado y probado. Una comparación por similitud (umbral del 70%) mejora la detección sin cambiar el contrato |
 | D4 | `blocked` queda reservado en el enum, hoy sin uso | Evita cambiar el contrato cuando se agregue el streaming |
 | D5 | El score sale por Kafka a ustedes; nunca hablamos directo con Tema 03 | Un único camino de vuelta; ustedes se lo reenvían a Tema 03 |
-| D6 | Message Key de `evaluation-events`: `courseCohortId` | Ordena los scores de una cohorte |
+| D6 | Message Key de `ATTEMPT_CLOSED` y `SCORE_*`: `attemptId` | Es el id del agregado, como pide `contratos-kafka`; ordena los eventos de un mismo intento |
 | D7 | Rúbrica única (la plantilla institucional) para todas las cohortes hasta que exista un mapa cohorte → curso | Es interno; lo único visible es `rubricVersionId` en el evento, que ya viaja |
-| D8 | Campos, tipos y `eventType` de los eventos como figuran en el Anexo B; envelope de cinco campos, sin `eventVersion` (estándar del PDF) | Un cambio incompatible se avisa antes y se coordina: el estándar no define aún un versionado de eventos |
-| D9 | Los nombres de topic (`practice-events`, `evaluation-events`) son **provisorios**: los asigna Notificaciones | Los grupos no pueden crear tópicos. Cambiarlos es configuración; no altera los campos de los eventos |
+| D8 | Campos, tipos y `eventType` de los eventos como figuran en el Anexo B; envelope de seis campos con `eventVersion: 1` (`contratos-kafka`) | La plataforma solo acepta la versión 1: un cambio incompatible se avisa antes y se coordina con Notificaciones |
+| D9 | Un solo tópico, `llm.events`, para entrada y salida | Es la regla "un dominio = un tópico" de `contratos-kafka`. Lo crea Notificaciones; hoy todavía no existe en el broker compartido |
 
 ## 8. Cómo va a evolucionar (sin romper)
 
 - **Solo cambios aditivos** dentro de una versión: campos opcionales nuevos, valores nuevos en el
   contenido de un campo abierto, códigos de error nuevos. Ignoren los campos que no conozcan.
 - **Un cambio incompatible** sale como endpoint nuevo (HTTP), con aviso previo, y la versión anterior
-  sigue funcionando en paralelo. En los **eventos** no hay `eventVersion`: un cambio incompatible se avisa
-  antes por escrito y se coordina con ustedes, hasta que Notificaciones defina cómo versionar eventos.
+  sigue funcionando en paralelo. En los **eventos**, la plataforma acepta solo `eventVersion: 1`: un cambio
+  incompatible se avisa antes por escrito y se coordina con ustedes y con Notificaciones.
 - **Streaming (SSE)** irá en un endpoint aparte, `/tutor/interactions/stream`. El actual no cambia.
 - **Evento de ediciones y tests del IDE** (alimenta la dimensión autonomía): será un `eventType`
   nuevo. No modifica `ATTEMPT_CLOSED` ni `SCORE_CALCULATED`.
@@ -541,20 +558,21 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 
 ## 10. Qué necesitamos que nos confirmen (ninguno cambia el contrato)
 
-1. **Topics.** Los nombres definitivos los asigna Notificaciones (los grupos no crean tópicos). Que
-   `practice-events` (entrada) y `evaluation-events` (salida) les sirven como nombre provisorio, o en qué
-   topic publican hoy.
+1. **Tópico.** Que publican el `ATTEMPT_CLOSED` en `llm.events` y leen los `SCORE_*` del mismo tópico,
+   filtrando por `eventType` (regla "un dominio = un tópico" de `contratos-kafka`).
 2. **Broker.** Que se conectan a `event-bus:29092` (variable `KAFKA_BOOTSTRAP`) y en qué ambiente; el broker
    `kafka-local` del compose de `llm-service` es solo local.
 3. **Payload de score.** Que `SCORE_CALCULATED` y `SCORE_DEFERRED` les sirven tal cual están.
 4. **Transcript.** Que pueden armar `{role, content}` como se recomienda arriba.
-5. **Message Key** de `practice-events`, si tienen una preferencia de orden.
+5. **Message Key.** Que publican el `ATTEMPT_CLOSED` con key `attemptId`, y su `group-id` propio
+   (formato `tema-XX-service-group`).
 6. **Solución esperada.** Que aceptan mandarla en `expectedSolution` (o avisan si prefieren otro camino;
    sería un cambio de contrato y hay que decidirlo antes de integrar).
 7. **Evento del IDE.** Quién lo genera, ustedes o Tema 06.
 8. **Pantalla de tutor no disponible.** Qué muestran cuando llega `state: unavailable`.
-9. **`producer` y correlación.** Qué valor estable de `producer` usan (nosotros: `llm-service`) y que
-   publican `timestamp` como texto ISO-8601 UTC junto con `traceparent` W3C y `X-Request-Id`.
+9. **`producer`, versión y correlación.** Qué valor estable de `producer` usan, con el formato
+   `tema-XX-service-name` (nosotros: `tema-07-llm-service`), que mandan `eventVersion: 1` y que publican
+   `timestamp` como texto ISO-8601 UTC junto con `traceparent` W3C y `X-Request-Id`.
 
 ## 11. Cómo probar la conexión
 
@@ -581,8 +599,9 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
   El perfil `workbench` (`compose.workbench.yaml`) saltea la autenticación por completo.
 - **Evaluador.** Con el broker local `kafka-local` del mismo compose (`kafka-local:29092` dentro de su red;
   no se llama `event-bus` a propósito, para no chocar con el bus de la plataforma si también está levantado):
-  publicar el `ATTEMPT_CLOSED` de la sección 6 en `practice-events` (con `kafka-console-producer.sh` dentro
-  del contenedor de Kafka) y leer `evaluation-events`. Para apuntar al bus de la plataforma, `KAFKA_BOOTSTRAP=event-bus:29092`.
+  publicar el `ATTEMPT_CLOSED` de la sección 6 en `llm.events` (con `kafka-console-producer.sh` dentro
+  del contenedor de Kafka) y leer los `SCORE_*` del mismo tópico. El broker local crea el tópico solo; el de la
+  plataforma no. Para apuntar al bus de la plataforma, `KAFKA_BOOTSTRAP=event-bus:29092`.
 
 ## 12. Estado de las pruebas y próximos pasos
 
@@ -591,10 +610,12 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
 | Qué | Resultado |
 |---|---|
 | Tutor con el bot, por HTTP | Respuesta normal, repetición de la `Idempotency-Key` con la misma respuesta, y los errores `401`, `403` y `422`. También forzamos un fallo del modelo y responde `200` con `state: unavailable` |
-| Evaluador con el bot, con un broker Kafka local | Un `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con la cohorte como key; un `eventId` repetido no duplica el score; un evento inválido queda en la tabla `event_dead_letter`; un fallo del evaluador produce un `SCORE_DEFERRED` |
+| Evaluador con el bot, con un broker Kafka local | Un `ATTEMPT_CLOSED` válido en `llm.events` produce un `SCORE_CALCULATED` en el mismo tópico con el intento (`attemptId`) como key y `eventVersion: 1`; un `eventId` repetido no duplica el score; un evento inválido queda en la tabla `event_dead_letter`; un fallo del evaluador produce un `SCORE_DEFERRED` |
 | Modelo real, en una prueba puntual con un proveedor de prueba | El tutor respondió en español de forma socrática (en menos de 3 s en las dos llamadas que hicimos) y no entregó código ante un pedido directo de la solución. El evaluador devolvió puntajes válidos y distinguió un intento bueno (90) de uno malo (25), pero **puso el mismo valor en las cinco dimensiones**: el desglose por dimensión todavía no es confiable |
 
-**Repetición en limpio (2026-09-20).** Levantamos de cero el compose local de `llm-service` (bot, sin keys de
+**Repetición en limpio (2026-09-20).** *(Corrida con los tópicos anteriores; el script
+`probar-bot-evaluador.sh` ya está actualizado a `llm.events`, `eventVersion: 1` y key `attemptId`, y agrega el
+caso "sin `eventVersion`", pero todavía no se volvió a correr completo contra el compose local.)* Levantamos de cero el compose local de `llm-service` (bot, sin keys de
 proveedor, broker Kafka local) y corrimos los casos de las secciones 3 y 6 con dos scripts que quedan en el repo de
 `llm-service`: `scripts/probar-bot-tutor.sh` y `scripts/probar-bot-evaluador.sh`. Salen con error si algún caso
 falla y se pueden repetir contra el mismo broker. Resultado: **todos los casos dieron OK, sin diferencias con lo
@@ -603,7 +624,7 @@ descrito en este documento**.
 | Script | Casos que comprueba |
 |---|---|
 | `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacionId`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`403`); `riskLevel` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
-| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con la cohorte como key, los headers `eventId` y `eventType`, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID y con `transcript` que no es array quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar el intento con un `eventId` nuevo produce un segundo score |
+| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array y sin `eventVersion` quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar el intento con un `eventId` nuevo produce un segundo score |
 
 Los scripts no cubren `state: unavailable` ni `SCORE_DEFERRED`: el bot no los produce solo y hay que forzar el
 fallo.
@@ -612,7 +633,7 @@ fallo.
 
 - El **ruteo por el API Gateway**: desde nuestro entorno de pruebas la plataforma hoy no es alcanzable, así que
   no probamos el circuito completo con el token, ni si el Gateway agrega la identidad delegada.
-- El **bus de la plataforma** (`event-bus:29092`) y los **tópicos definitivos**: todavía no están asignados, así que el circuito de eventos se probó solo con un broker local.
+- El **bus de la plataforma** (`event-bus:29092`): `llm.events` está asignado en `contratos-kafka` pero todavía no existe en el broker compartido, así que el circuito de eventos se probó solo con un broker local.
 - La calidad del evaluador con el modelo real, que falta calibrar.
 
 **Próximos pasos, por equipo:**
@@ -620,7 +641,7 @@ fallo.
 | Quién | Qué |
 |---|---|
 | Equipo de la plataforma | Dar de alta a `practice-service` como cliente con el scope `llm.tutor.interact`; agregar `llm-service` a la allowlist del Gateway; confirmar la ruta del pedido del token y si el Gateway agrega `X-Delegated-User` con un token de servicio; asegurar que `llm-service` y el Gateway se vean en la red |
-| Notificaciones (dueño del bus) | Asignar los tópicos definitivos de `llm-service` y de `practice-service`; confirmar `producer`, la forma del `timestamp` y la política de versionado de eventos |
+| Notificaciones (dueño del bus) | Crear `llm.events` y `llm.events.DLT` en el broker; confirmar que el `ATTEMPT_CLOSED` de Tema 05 viaja por `llm.events`; que §4.2 de `contratos-kafka` remita a nuestros payloads |
 | Tema 05 | Confirmar los puntos de la sección 10 y empezar a integrar el tutor con el bot |
 | `llm-service` | Calibrar el evaluador con el modelo real; resolver el reintento automático de los diferidos y el mapa cohorte → curso para la rúbrica; cambiar el tutor para no exigir la identidad delegada si el Gateway no la agrega |
 
@@ -840,135 +861,98 @@ components:
 
 ## Anexo B · AsyncAPI de los eventos Kafka
 
-Contrato ejecutable de los dos topics que les tocan, `practice-events` y `evaluation-events`. Es un extracto
-del contrato completo recortado a esos dos canales. Ojo con la perspectiva: las operaciones están
-descriptas **desde `llm-service`**, así que `receive` significa que nosotros leemos (ustedes publican) y
-`send` que nosotros publicamos (ustedes leen). El `host: event-bus:29092` es el bus de la plataforma; los
-nombres de canal (`practice-events`, `evaluation-events`) son provisorios (`x-topic-status: pending-assignment`,
-sección 6). El número de versión (`3.0.0`) es el del archivo completo de `llm-service`; para ustedes rige la
-versión v2 de esta guía.
+Contrato ejecutable de lo que les toca en `llm.events`: `ATTEMPT_CLOSED`, `SCORE_CALCULATED` y
+`SCORE_DEFERRED`. Es un extracto del contrato completo de `llm-service` (`docs/contracts/llm-service.asyncapi.yaml`
+v5.0.1), recortado a esos tres eventos. Ojo con la perspectiva: las operaciones están descriptas **desde
+`llm-service`**, así que `receive` significa que nosotros leemos (ustedes publican) y `send` que nosotros
+publicamos (ustedes leen). El `host: event-bus:29092` es el bus de la plataforma; `llm.events` está asignado
+por `contratos-kafka` pero todavía no existe en el broker compartido (`x-topic-status: assigned`, sección 6).
 
 ```yaml
 asyncapi: 3.0.0
 info:
   title: llm-service — eventos Kafka (extracto para Tema 05)
-  version: 3.0.0
+  version: 5.0.1
 servers:
   eventBus:
     host: event-bus:29092
     protocol: kafka
-    description: >-
-      Bus de la plataforma. Variable KAFKA_BOOTSTRAP (default event-bus:29092). group-id = nombre del
-      servicio.
+    description: >
+      Bus de la plataforma. Variable de entorno KAFKA_BOOTSTRAP (default event-bus:29092). group-id de
+      llm-service = tema-07-llm-service-group (contratos-kafka v2 §9); cada consumidor usa el suyo.
 channels:
-  practice-events:
-    address: practice-events
-    x-topic-status: pending-assignment
+  llm.events:
+    address: llm.events
+    x-topic-status: assigned
     description: >
-      Dominio de practice-service (Tema 05). Consumido por llm-service. Message Key: definida por el productor
-      (Tema 05) — Pendiente de documentar acá hasta que confirmen su estrategia.
+      Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios eventType con payloads distintos: cada consumidor
+      filtra por eventType y descarta el resto. Message Key = attemptId para ATTEMPT_CLOSED y SCORE_*. Extracto:
+      solo los tres eventType que le tocan a Tema 05.
     messages:
-      attemptClosed:
-        $ref: '#/components/messages/AttemptClosed'
-  evaluation-events:
-    address: evaluation-events
-    x-topic-status: pending-assignment
-    description: >
-      Dominio de evaluación automática, publicado por llm-service. Message Key: `courseCohortId` (preserva el
-      orden de los scores dentro de una misma cohorte/curso). El tópico mezcla dos eventType con payloads
-      distintos: un consumidor tipado por payload no alcanza, hay que ramificar por eventType.
-    messages:
-      scoreCalculated:
-        $ref: '#/components/messages/ScoreResult'
-      scoreDeferred:
-        $ref: '#/components/messages/DeferredScore'
+      attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
+      scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
+      scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
 operations:
   consumeAttemptClosed:
     action: receive
-    channel:
-      $ref: '#/channels/practice-events'
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
   publishScoreCalculated:
     action: send
-    channel:
-      $ref: '#/channels/evaluation-events'
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
   publishScoreDeferred:
     action: send
-    channel:
-      $ref: '#/channels/evaluation-events'
+    channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
 components:
   messages:
     AttemptClosed:
-      headers:
-        $ref: '#/components/schemas/MessageHeaders'
-      payload:
-        $ref: '#/components/schemas/AttemptClosedEvent'
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AttemptClosedEvent' }
     ScoreResult:
-      headers:
-        $ref: '#/components/schemas/MessageHeaders'
-      payload:
-        $ref: '#/components/schemas/ScoreCalculatedEvent'
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreCalculatedEvent' }
     DeferredScore:
-      headers:
-        $ref: '#/components/schemas/MessageHeaders'
-      payload:
-        $ref: '#/components/schemas/ScoreDeferredEvent'
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
   schemas:
     MessageHeaders:
       type: object
       description: >
         Headers del mensaje Kafka (no forman parte del envelope JSON). La correlación nunca va en el payload.
-        No existe el header eventVersion.
+        eventVersion no se repite como header: va solo en el envelope.
       required: [eventId, eventType, traceparent, X-Request-Id]
       properties:
-        eventId:
-          type: string
-          format: uuid
-          description: Repite envelope.eventId.
-        eventType:
-          type: string
-          description: Repite envelope.eventType.
-        traceparent:
-          type: string
-          description: W3C trace context válido.
-        X-Request-Id:
-          type: string
-          description: Id de correlación obligatorio.
+        eventId: { type: string, format: uuid, description: "Repite envelope.eventId." }
+        eventType: { type: string, description: "Repite envelope.eventType." }
+        traceparent: { type: string, description: "W3C trace context válido." }
+        X-Request-Id: { type: string, description: "Id de correlación obligatorio." }
     Envelope:
       type: object
       description: >
-        Envelope común de plataforma (KAFKA_EVENT_STANDARD.md §2, del PDF KAFKA.pdf). Son exactamente estos
-        cinco campos, todos obligatorios. No renombrar, quitar ni agregar campos.
-      required:
-        - eventId
-        - eventType
-        - timestamp
-        - producer
-        - payload
+        Envelope común de plataforma (skill `contratos-kafka` v2 de Notificaciones, §2). Son exactamente estos
+        seis campos, todos obligatorios. No renombrar, quitar ni agregar campos.
+      required: [eventId, eventType, eventVersion, timestamp, producer, payload]
       additionalProperties: false
       properties:
-        eventId:
-          type: string
-          format: uuid
-          description: UUID único de esta instancia del evento.
+        eventId: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
         eventType:
           type: string
-          description: Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MESSAGE_UNBLOCKED (§3).
-        timestamp:
-          type: string
-          format: date-time
-          description: Momento en que ocurrió, ISO-8601 en UTC.
+          description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MESSAGE_UNBLOCKED (§3)."
+        eventVersion:
+          type: integer
+          const: 1
+          description: >
+            Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
+            eventVersion o con otro valor se rechaza a `event_dead_letter`.
+        timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
         producer:
           type: string
           description: >
-            Microservicio que produjo el evento. Hoy `llm-service` (spring.application.name). Valor a
-            confirmar con Notificaciones (el PDF usa `challenges-service` como ejemplo y
-            `tema-XX-service-name` como plantilla).
-        payload:
-          type: object
-          description: Datos específicos del eventType (§2).
+            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v2 §2). llm-service publica
+            `tema-07-llm-service` (propiedad llm.kafka.producer).
+        payload: { type: object, description: "Datos específicos del eventType (§2)." }
     AttemptClosedEvent:
       description: >
         PROVISORIO — contrato de entrada aún en convergencia con Tema 05 (productor). llm-service solo lee los
@@ -977,145 +961,66 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType:
-              const: ATTEMPT_CLOSED
+            eventType: { const: ATTEMPT_CLOSED }
             payload:
               type: object
-              required:
-                - attemptId
-                - courseCohortId
-                - learnerId
-                - transcript
+              required: [attemptId, courseCohortId, learnerId, transcript]
               properties:
-                attemptId:
-                  type: string
-                  format: uuid
-                courseCohortId:
-                  type: string
-                  format: uuid
-                learnerId:
-                  type: string
-                  format: uuid
-                transcript:
-                  type: array
-                  items:
-                    type: object
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                transcript: { type: array, items: { type: object } }
     ScoreCalculatedEvent:
       description: >
-        PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05 (consumidor). Implementado en
-        AttemptEvaluationService; el campo `score` lo calcula el código con los pesos fijos de la rúbrica, no
-        el modelo (RF-IA-15).
+        PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05 (consumidor).
+        Implementado en AttemptEvaluationService; el campo `score` lo calcula el código con los pesos
+        fijos de la rúbrica, no el modelo (RF-IA-15).
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType:
-              const: SCORE_CALCULATED
+            eventType: { const: SCORE_CALCULATED }
             payload:
               type: object
-              required:
-                - attemptId
-                - courseCohortId
-                - learnerId
-                - rubricVersionId
-                - score
-                - dimensions
-                - evaluator
+              required: [attemptId, courseCohortId, learnerId, rubricVersionId, score, dimensions, evaluator]
               properties:
-                attemptId:
-                  type: string
-                  format: uuid
-                courseCohortId:
-                  type: string
-                  format: uuid
-                learnerId:
-                  type: string
-                  format: uuid
-                rubricVersionId:
-                  type: string
-                  format: uuid
-                score:
-                  type: integer
-                  minimum: 0
-                  maximum: 100
-                  description: Agregado ponderado, redondeado.
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                rubricVersionId: { type: string, format: uuid }
+                score: { type: integer, minimum: 0, maximum: 100, description: "Agregado ponderado, redondeado." }
                 dimensions:
                   type: object
-                  required:
-                    - autonomy
-                    - clarity
-                    - progression
-                    - compliance
-                    - efficiency
+                  required: [autonomy, clarity, progression, compliance, efficiency]
                   additionalProperties: false
                   properties:
-                    autonomy:
-                      type: integer
-                      minimum: 0
-                      maximum: 100
-                    clarity:
-                      type: integer
-                      minimum: 0
-                      maximum: 100
-                    progression:
-                      type: integer
-                      minimum: 0
-                      maximum: 100
-                    compliance:
-                      type: integer
-                      minimum: 0
-                      maximum: 100
-                    efficiency:
-                      type: integer
-                      minimum: 0
-                      maximum: 100
+                    autonomy: { type: integer, minimum: 0, maximum: 100 }
+                    clarity: { type: integer, minimum: 0, maximum: 100 }
+                    progression: { type: integer, minimum: 0, maximum: 100 }
+                    compliance: { type: integer, minimum: 0, maximum: 100 }
+                    efficiency: { type: integer, minimum: 0, maximum: 100 }
                 evaluator:
                   type: object
-                  required:
-                    - provider
-                    - model
+                  required: [provider, model]
                   properties:
-                    provider:
-                      type: string
-                      description: '`fake` en modo test.'
-                    model:
-                      type: string
-                      description: '`fake-evaluator-v1` en modo test.'
+                    provider: { type: string, description: "`fake` en modo test." }
+                    model: { type: string, description: "`fake-evaluator-v1` en modo test." }
     ScoreDeferredEvent:
       description: >
-        PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05. Se publica cuando el intento
-        no se pudo evaluar ahora; `retryFrom` es un instante ISO-8601 sugerido para reintentar.
+        PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05. Se publica cuando el
+        intento no se pudo evaluar ahora; `retryFrom` es un instante ISO-8601 sugerido para reintentar.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType:
-              const: SCORE_DEFERRED
+            eventType: { const: SCORE_DEFERRED }
             payload:
               type: object
-              required:
-                - attemptId
-                - courseCohortId
-                - learnerId
-                - reason
-                - retryFrom
+              required: [attemptId, courseCohortId, learnerId, reason, retryFrom]
               properties:
-                attemptId:
-                  type: string
-                  format: uuid
-                courseCohortId:
-                  type: string
-                  format: uuid
-                learnerId:
-                  type: string
-                  format: uuid
-                reason:
-                  type: string
-                  enum:
-                    - MODEL_UNAVAILABLE
-                    - INVALID_MODEL_RESPONSE
-                    - RUBRIC_UNAVAILABLE
-                retryFrom:
-                  type: string
-                  format: date-time
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                reason: { type: string, enum: [MODEL_UNAVAILABLE, INVALID_MODEL_RESPONSE, RUBRIC_UNAVAILABLE] }
+                retryFrom: { type: string, format: date-time }
 ```
