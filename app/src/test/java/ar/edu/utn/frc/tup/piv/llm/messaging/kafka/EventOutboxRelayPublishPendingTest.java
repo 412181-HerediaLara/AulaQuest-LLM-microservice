@@ -38,7 +38,7 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-1\",\"score\":77}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", "tp-1"),
@@ -47,7 +47,7 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         idTwo, KafkaTopics.LLM_EVENTS, "k2"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_DEFERRED", "llm-service", OffsetDateTime.now()),
+                        "SCORE_DEFERRED", "tema-07-llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-2\"}",
                         new EventOutboxRepository.OutboxRow.Correlation(null, null),
@@ -100,7 +100,7 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-1\"}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", "tp-1"),

@@ -143,10 +143,10 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
     boolean firstReservation =
         consumedEventsRepository.tryReserve(
-            eventId, KafkaTopics.LLM_EVENTS, "ATTEMPT_CLOSED", "llm-service");
+            eventId, KafkaTopics.LLM_EVENTS, "ATTEMPT_CLOSED", "tema-07-llm-service-group");
     boolean secondReservation =
         consumedEventsRepository.tryReserve(
-            eventId, KafkaTopics.LLM_EVENTS, "ATTEMPT_CLOSED", "llm-service");
+            eventId, KafkaTopics.LLM_EVENTS, "ATTEMPT_CLOSED", "tema-07-llm-service-group");
 
     assertThat(firstReservation).isTrue();
     assertThat(secondReservation).isFalse();

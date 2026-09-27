@@ -27,7 +27,7 @@ class EventOutboxRepositoryTest {
     OffsetDateTime occurredAt = OffsetDateTime.parse("2026-09-19T15:00:00Z");
     var envelope =
         new EventEnvelope<>(
-            eventId, "SCORE_CALCULATED", occurredAt, "llm-service", Map.of("attemptId", "a-1"));
+            eventId, "SCORE_CALCULATED", occurredAt, "tema-07-llm-service", Map.of("attemptId", "a-1"));
 
     repository.insert(envelope, KafkaTopics.LLM_EVENTS, "k1", "req-1", "tp-1");
 
@@ -38,7 +38,7 @@ class EventOutboxRepositoryTest {
             eq(KafkaTopics.LLM_EVENTS),
             eq("k1"),
             eq("SCORE_CALCULATED"),
-            eq("llm-service"),
+            eq("tema-07-llm-service"),
             any(Timestamp.class),
             contains("\"attemptId\":\"a-1\""),
             eq("req-1"),
@@ -56,7 +56,7 @@ class EventOutboxRepositoryTest {
             UUID.randomUUID(),
             "SCORE_CALCULATED",
             OffsetDateTime.now(),
-            "llm-service",
+            "tema-07-llm-service",
             Map.of("attemptId", "a-1"));
 
     assertThatThrownBy(

@@ -32,7 +32,10 @@ class PracticeAttemptClosedListenerTest {
   @Test
   void aClosedAttemptIsEvaluatedOnceWithTheFieldsOfTheContract() {
     when(consumed.tryReserve(
-            eq(eventId), eq(KafkaTopics.LLM_EVENTS), eq("ATTEMPT_CLOSED"), anyString()))
+            eq(eventId),
+            eq(KafkaTopics.LLM_EVENTS),
+            eq("ATTEMPT_CLOSED"),
+            eq(PracticeAttemptClosedListener.CONSUMER_GROUP)))
         .thenReturn(true);
 
     listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key");

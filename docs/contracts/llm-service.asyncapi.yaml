@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 5.0.0
+  version: 5.0.1
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -29,7 +29,7 @@ servers:
     protocol: kafka
     description: >
       Bus de la plataforma. Variable de entorno KAFKA_BOOTSTRAP (default event-bus:29092). group-id de
-      llm-service = llm-service.
+      llm-service = tema-07-llm-service-group (contratos-kafka v2 §9); cada consumidor usa el suyo.
 channels:
   llm.events:
     address: llm.events
@@ -278,6 +278,8 @@ components:
 
 # # Historial de versiones
 #
+# - **v5.0.1 (2026-09-27):** el consumer group de llm-service pasa de `llm-service` a
+#   `tema-07-llm-service-group` (contratos-kafka v2 §9). No afecta a productores ni a otros consumidores.
 # - **v5.0.0 (2026-09-27):** sincronización con `contratos-kafka` v2 (un dominio = un tópico). Breaking change:
 #   todo el dominio LLM pasa a `llm.events` (antes `practice.events`, `evaluation.events`,
 #   `system.moderation.events`, `calibration.events`); practice-service publica ATTEMPT_CLOSED ahí. Keys por

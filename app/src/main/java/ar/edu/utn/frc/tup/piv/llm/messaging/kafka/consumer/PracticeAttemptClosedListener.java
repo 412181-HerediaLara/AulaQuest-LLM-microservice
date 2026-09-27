@@ -27,8 +27,8 @@ public class PracticeAttemptClosedListener {
 
   /** Logger de esta clase. */
   private static final Logger LOG = LoggerFactory.getLogger(PracticeAttemptClosedListener.class);
-  /** Grupo consumidor bajo el cual se registra la deduplicación de eventos. */
-  private static final String CONSUMER_GROUP = "llm-service";
+  /** Grupo consumidor propio (contratos-kafka v2 §9: `tema-XX-service-group`). */
+  static final String CONSUMER_GROUP = "tema-07-llm-service-group";
   /** Valor de `eventType` que dispara la evaluación del intento. */
   static final String ATTEMPT_CLOSED = "ATTEMPT_CLOSED";
 
