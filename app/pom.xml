@@ -19,6 +19,7 @@
          así que PgVectorStoreAdapter necesita esa clase en tiempo de compilación. -->
     <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-spi</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-fake</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-openai-compatible</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-anthropic</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-gemini</artifactId><version>${project.version}</version></dependency>
