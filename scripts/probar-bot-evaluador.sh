@@ -29,7 +29,7 @@ PG_CONTAINER="${PG_CONTAINER:-$(docker ps --format '{{.Names}} {{.Image}}' | awk
 fallos=0
 ok()   { echo "OK    $1"; }
 fail() { echo "FALLO $1"; fallos=$((fallos + 1)); }
-uid()  { (uuidgen 2>/dev/null || python -c 'import uuid; print(uuid.uuid4())' 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null || powershell.exe -NoProfile -Command '[guid]::NewGuid().ToString()' 2>/dev/null | tr -d '\r') | tr 'A-Z' 'a-z'; }
+uid()  { (uuidgen 2>/dev/null || python -c 'import uuid; print(uuid.uuid4())' 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null || powershell.exe -NoProfile -Command '[guid]::NewGuid().ToString()' 2>/dev/null) | tr -d '\r' | tr 'A-Z' 'a-z'; }
 kafka() { docker exec -i "$KAFKA_CONTAINER" /opt/kafka/bin/"$@"; }
 psql_llm() { docker exec -i "$PG_CONTAINER" psql -U llm -d llm -tAc "$1"; }
 
