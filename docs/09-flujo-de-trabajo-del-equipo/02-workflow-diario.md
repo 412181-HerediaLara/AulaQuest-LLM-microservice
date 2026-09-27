@@ -61,12 +61,126 @@ Usar Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`, `
 | Review/demo, 90 min | Incremento funcional y evidencia. |
 | Retro, 60 min | Mejora accionable con dueño. |
 
+## Incorporar el baseline de calidad en una rama previa a la migración
+
+Checkstyle y PMD no se instalan globalmente en cada notebook. Maven los descarga mediante el
+Wrapper **solo si** la rama contiene el baseline versionado: `.code_quality/` y los plugins del
+`pom.xml` raíz. Por eso, una rama iniciada antes de la migración no puede demostrar cumplimiento
+ejecutando únicamente `./mvnw verify`.
+
+### 1. Publicar primero la migración de calidad
+
+El responsable de la migración debe integrar su PR de baseline en `develop`. Ese cambio incluye
+las reglas bajo `.code_quality/` y la configuración `maven-checkstyle-plugin` y
+`maven-pmd-plugin` del `pom.xml` raíz. No copies los XML a una feature como solución temporal ni
+instales plugins de IDE como sustituto: se perdería la fuente única de reglas.
+
+Si todavía no llegó a `develop`, el equipo queda bloqueado para afirmar que las ramas antiguas
+cumplen Checkstyle/PMD. Informá el bloqueo al responsable de la migración y esperá su integración.
+
+### 2. Actualizar una feature ya existente
+
+Con el baseline integrado en `develop`, cada integrante actualiza su rama antes de continuar:
+
+```bash
+git fetch origin
+git switch develop
+git pull --ff-only origin develop
+git switch <tu-feature>
+git rebase origin/develop
+```
+
+Resolvé cualquier conflicto con cuidado y no descartes cambios. Si el rebase modifica archivos,
+las verificaciones previas dejan de valer y deben ejecutarse de nuevo.
+
+### 3. Confirmar que el baseline está activo
+
+Desde la raíz de la feature, comprobá los tres elementos antes de programar o publicar:
+
+```bash
+test -f .code_quality/checkstyle_rules.xml
+test -f .code_quality/pmd_rules.xml
+rg -n "maven-checkstyle-plugin|maven-pmd-plugin" pom.xml
+```
+
+Los tres comandos deben finalizar correctamente y el último debe mostrar ambos plugins. Después,
+Maven Wrapper descarga las herramientas necesarias al ejecutar el gate; no requiere una
+instalación manual de Checkstyle ni PMD en el sistema operativo.
+
+Un plugin de IDE puede mostrar errores antes, pero es opcional y nunca reemplaza el comando Maven
+ni las reglas versionadas. Si falta uno de los tres elementos, no hagas push: repetí el paso 2 o
+reportá que `develop` aún no contiene la migración.
+
+## Antes del push: gate local obligatorio
+
+El push publica una rama para que otra persona la revise; no es una validación. Ejecutá este
+procedimiento desde la raíz del repositorio cuando terminás un cambio y de nuevo si el rebase
+modifica archivos de la feature. No hagas push si alguno de sus gates falla.
+
+### 1. Actualizar y revisar la rama
+
+```bash
+git fetch origin
+git rebase origin/develop
+git status
+git diff origin/develop...HEAD
+git diff --check
+```
+
+Si el rebase tiene conflictos, resolvelos según la sección correspondiente de este documento y
+repetí las verificaciones; un resultado previo ya no prueba la nueva combinación de cambios.
+
+### 2. Ejecutar pruebas y quality gates
+
+```bash
+# Opcional pero recomendado: feedback rápido del componente modificado.
+./mvnw test -Dtest=NombreDelTestTest
+
+# Obligatorios para una rama backend que se va a publicar.
+./mvnw clean compile
+./mvnw verify
+./mvnw jacoco:report
+```
+
+`verify` ejecuta la suite, Checkstyle, PMD, pruebas de integración y el gate de cobertura. No
+modifiques `.code_quality/`, sus supresiones ni los umbrales para hacerlo pasar: corregí el código
+o la prueba. Revisá el informe de cobertura generado en `app/target/site/jacoco/index.html` y
+confirmá el mínimo vigente de 90%.
+
+Si el cambio involucra un endpoint, evento, worker, contenedor o integración, agregá la prueba
+funcional adecuada: caso exitoso y, como mínimo, un caso de validación y un fallo controlado de
+servidor/red. Para cambios de `compose.yaml`, ejecutá también el smoke test indicado en
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+
+### 3. Revisar el paquete que vas a publicar
+
+```bash
+git status
+git diff --cached
+git log --oneline origin/develop..HEAD
+```
+
+Comprobá que no haya secretos, archivos generados, migraciones no autorizadas, cambios de contrato
+sin aprobación ni modificaciones ajenas a la tarea. Hacé `git add -p`, creá commits pequeños y
+convencionales, y dejá en la descripción del PR los comandos ejecutados y la evidencia funcional.
+
+### Uso de agentes y skills
+
+Si usás Codex u otro agente con skills, indicá la tarea y los límites del cambio. Cuando una skill
+aplique, el agente debe leer primero su `SKILL.md` y seguir sus instrucciones; esto ayuda con
+prácticas específicas, pero no reemplaza ninguno de los comandos anteriores. Pedile siempre que
+informe: archivos modificados, tests/gates ejecutados, resultados y verificaciones no realizadas.
+
+El agente no hace `git push`. La persona responsable revisa la evidencia, hace el push y abre el
+PR hacia `develop`.
+
 ## Pre-PR
 
 ```bash
 git diff origin/develop...HEAD
 git diff --check
-./mvnw test
+./mvnw verify
+./mvnw jacoco:report
 docker compose config
 ```
 

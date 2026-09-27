@@ -46,13 +46,12 @@ Todo lo emitido se publica **en inglés** y con este contrato. Los cinco campos 
 
 **No hay `eventVersion`.** El estándar anterior lo tenía; el del PDF no. Ver §11 para qué hacemos ante un cambio.
 
-> ⚠️ **`timestamp`: número o texto [pendiente].** El ejemplo del PDF muestra `"2026-09-19T23:53:00Z"`, pero la
-> clase `Event<T>` del propio PDF tiene `Instant timestamp` y `JsonSerializer` de Spring Kafka escribe un
-> `Instant` **como número** (verificado con spring-kafka 3.3.6: `"timestamp":1789914600.000000000`). Quien siga el
-> PDF al pie de la letra publica un número, no el texto ISO-8601. Para publicar el texto: `@JsonFormat(shape =
-> JsonFormat.Shape.STRING)` sobre el campo, o crear el serializador con un `ObjectMapper` que tenga
-> `WRITE_DATES_AS_TIMESTAMPS` desactivado. `llm-service` publica **texto ISO-8601 en UTC** y **acepta ambas
-> formas** al consumir; se pregunta a Notificaciones cuál es la oficial (§12).
+> ⚠️ **`timestamp`: formato contractual y brecha conocida.** El contrato ejecutable exige texto
+> ISO-8601 UTC, como `"2026-09-19T23:53:00Z"`, y `llm-service` publica esa forma. Aunque
+> `JsonSerializer` puede serializar un `Instant` como número, esa posibilidad no constituye una
+> forma admitida por este contrato. El consumidor actual todavía no valida ni interpreta el campo;
+> por lo tanto no debe describirse esa omisión como aceptación de timestamps numéricos, inválidos o
+> ausentes. Notificaciones debe confirmar el formato canónico antes de cambiar el schema.
 
 > ⚠️ **`producer`: valor a confirmar [pendiente].** El PDF usa `challenges-service` en un ejemplo y
 > `tema-XX-service-name` en la plantilla. Hoy publicamos `llm-service` (el `spring.application.name`).
@@ -211,8 +210,8 @@ Están en [`../07-planificacion-y-trabajo-equipo/11-equipos/notifications-servic
 2. Si habrá un tópico de dead-letter y cómo se llama.
 3. Política de versionado de eventos (§11).
 4. Valor de `producer` (§2).
-5. Forma oficial de `timestamp`: texto ISO-8601 (como el ejemplo del PDF) o número (lo que produce `JsonSerializer` con
-   un `Instant`).
+5. Ratificar texto ISO-8601 UTC como forma canónica de `timestamp`; un número emitido por una configuración
+   por defecto de `JsonSerializer` no es una forma admitida por este contrato.
 
 ## 13. Reglas para asistentes y agentes de IA
 

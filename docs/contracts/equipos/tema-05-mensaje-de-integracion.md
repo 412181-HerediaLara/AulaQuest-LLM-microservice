@@ -23,6 +23,6 @@ Hola equipo de Desafíos Prácticos. Todo lo que necesitan para integrarse con l
 
 **Lo que hoy bloquea las pruebas, y no depende de nosotros:** el alta de `practice-service` en la plataforma (scope `llm.tutor.interact`, allowlist del Gateway) y que Notificaciones asigne los tópicos definitivos.
 
-**Lo que necesitamos de ustedes:** confirmar los puntos de la sección 10 de la guía. Son los nombres de tópico provisorios, qué `producer` usan y si su `timestamp` sale como texto o número, el payload del score, cómo arman el transcript, si mandan la solución esperada en `expectedSolution`, quién genera el evento del IDE y qué muestran cuando el tutor no está disponible.
+**Lo que necesitamos de ustedes:** confirmar los puntos de la sección 10 de la guía: nombres de tópico provisorios, valor estable de `producer`, `timestamp` como texto ISO-8601 UTC y los headers de correlación obligatorios, payload del score, cómo arman el transcript, si mandan la solución esperada en `expectedSolution`, quién genera el evento del IDE y qué muestran cuando el tutor no está disponible.
 
 **Dos cosas a confirmar con la plataforma:** la ruta del pedido del token y si el Gateway agrega la identidad delegada con un token de servicio.

@@ -1,76 +1,232 @@
-# Tema 02 — Cursos y Matrícula — contratos
+# Contrato de integración — `llm-service` (Tema 07) ↔ Cursos y Matrícula (Tema 02)
 
-> Este documento es el contrato completo y vigente con Tema 02. Reglas generales (canal
-> sync/async, errores, autenticación): [00 — Mapa de integración](../00-mapa-de-integracion.md).
-> Courses es dueño del inventario curso–cohorte–desafío; Tema 07 es dueño de rúbricas, Golden
-> Sets, corridas, activaciones y evaluaciones diferidas. Tema 07 no consulta la base de datos de
-> Courses ni infiere el catálogo a partir de intentos de alumnos.
+> Contrato consolidado con Tema 02. Los schemas ejecutables del repositorio —
+> [OpenAPI](../llm-service.openapi.yaml) y [AsyncAPI](../llm-service.asyncapi.yaml) — prevalecen
+> ante cualquier diferencia de detalle. Tema 02 confirma los puntos marcados 🔴.
 
-## Qué nos llama (Courses consultando a Tema 07)
+## 0. Quién es dueño de qué
 
-| Operación | Respuesta | Estado |
-|---|---|---|
-| `GET /api/llm/courses/{courseId}/calibrations` | `CalibrationPage` — historial de corridas del curso. | Definido. |
-| `GET /api/llm/courses/{courseId}/calibrations/{runId}` | `CalibrationRun` — estado y métricas de una corrida. | Definido. |
-| `GET /api/llm/courses/{courseId}/active-calibration` | `ActiveCalibration` o `404`. | Definido. |
-| `GET /api/llm/courses/{courseId}/challenge-calibration-assignments` | Asignación efectiva por desafío. | Definido. |
-| `GET /api/llm/courses/{courseId}/pending-evaluations` | Evaluaciones aún pendientes del curso. | Definido. |
+- **Tema 02** es dueño del inventario curso–cohorte–desafío, la matrícula y la membresía docente.
+- **Tema 07** es dueño de rúbricas, Golden Sets, corridas de calibración, activaciones y
+  evaluaciones diferidas.
+- Tema 07 **no** consulta la base de datos de Tema 02 ni infiere su catálogo a partir de intentos
+  de alumnos: todo pasa por los contratos de este documento.
 
-La creación, el preview y la activación de una corrida **no** son parte de esta integración: los
-invoca Backoffice/Admin — ver [`tema-12-backoffice-admin.md`](tema-12-backoffice-admin.md).
+## 1. Reglas generales
 
-## Qué nos da (Tema 07 consultando a Courses)
-
-Tema 07 necesita sincronizar qué cohortes y desafíos son calibrables. El detalle completo de esta
-sincronización (endpoints, paginación, semántica de `courseState`/`publicationState`/
-`requiresCalibration`) vive en un único lugar para no duplicarlo:
-[`requisitos-a-otros-micros.md`, sección B — RQ-CS-03](../requisitos-a-otros-micros.md#rq-cs-03--catálogo-de-cursos-y-desafíos-calibrables).
-
-También necesita:
-
-- **RQ-CS-01 — Pertenencia docente activa de una cohorte**, antes de administrar rúbricas, Golden
-  Sets o calibraciones de esa cohorte. Detalle en
-  [`requisitos-a-otros-micros.md`, RQ-CS-01](../requisitos-a-otros-micros.md#rq-cs-01--autorizar-a-un-docente-por-cohorte).
-- **RQ-CS-02 — Archivo o cierre de cohorte**, para bloquear nuevas calibraciones y resolver
-  evaluaciones pendientes de forma auditable. Detalle en
-  [`requisitos-a-otros-micros.md`, RQ-CS-02](../requisitos-a-otros-micros.md#rq-cs-02--archivo-o-cierre-de-cohorte).
-  En AsyncAPI este evento es `COURSE_ARCHIVED` (canal `course-events`,
-  `x-topic-status: pending-assignment`); el schema hoy no declara campos propios — el `payload`
-  de la tabla de RQ-CS-02 es la propuesta de Tema 07, no un acuerdo cerrado.
-
-## Qué le damos (Tema 07 publicando hacia Courses)
-
-Canal `calibration-events` (`x-topic-status: pending-assignment`), envelope de 5 campos —
-`eventId`, `eventType`, `timestamp`, `producer`, `payload` — por
-[`KAFKA_EVENT_STANDARD.md`](../KAFKA_EVENT_STANDARD.md). Message key: `rubricVersionId`.
-
-| `eventType` | Efecto en Courses |
+| Elemento | Regla |
 |---|---|
-| `CALIBRATION_APPROVED` | Proyecta que una corrida superó PAR-14. No implica que ya esté activada: la activación es una operación separada (ver Tema 12). |
+| Transporte HTTP | Todo bajo `/api/llm/**` (Tema 07) o `/api/courses/**` (Tema 02), exclusivamente a través del API Gateway. Ningún puerto de servicio se expone directo. |
+| Autenticación | JWT M2M (`Authorization: Bearer <token>`), `aud` del servicio destino y scope mínimo (p. ej. `llm.calibration.manage`). |
+| Correlación | `traceparent` (W3C Trace Context) y `X-Request-Id` obligatorios en request y response. |
+| Idempotencia | Toda escritura (`POST`) lleva `Idempotency-Key` (UUID). Misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. |
+| Errores | RFC 7807 (`application/problem+json`) con código estable. `404` recurso inexistente o sin autorización visible; `403` autorización explícita denegada; `409` conflicto de estado o idempotencia; `422` entrada inválida. |
+| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, timestamp, producer, payload}`, **sin** `eventVersion`, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`, todo en inglés (estándar `KAFKA.pdf`, ADR-020). Los grupos no crean tópicos: los nombres de Tema 07 son provisorios, a asignar por Notificaciones (Tema 11). |
+
+## 2. Qué nos llama Tema 02 (consultando a Tema 07)
+
+Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio.
+
+### 2.1 `GET /courses/{courseId}/calibrations` — Historial de corridas
+
+**200** — `CalibrationPage`:
+
+```json
+{
+  "items": [
+    {
+      "id": "9b1e2c3a-0000-4000-8000-000000000001",
+      "state": "PASSED",
+      "rubricVersionId": "9b1e2c3a-0000-4000-8000-000000000010",
+      "goldenSetVersionId": "9b1e2c3a-0000-4000-8000-000000000020",
+      "modelDeploymentId": "9b1e2c3a-0000-4000-8000-000000000030",
+      "progress": 100,
+      "maeFinal": 3.2,
+      "maxIndividualError": 8
+    }
+  ]
+}
+```
+
+`state`: `QUEUED | RUNNING | PASSED | FAILED | CANCELLED`. Errores: `403` sin autorización sobre el curso.
+
+### 2.2 `GET /courses/{courseId}/calibrations/{runId}` — Detalle de una corrida
+
+**200** — `CalibrationRun` (mismo shape que un ítem de 2.1, con `results[]` opcional: detalle
+caso por caso contra el Golden Set). Errores: `403`.
+
+### 2.3 `GET /courses/{courseId}/active-calibration` — Calibración activa del curso
+
+**200** — `ActiveCalibration`:
+
+```json
+{
+  "courseId": "9b1e2c3a-0000-4000-8000-000000000000",
+  "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
+  "activatedAt": "2026-09-15T14:00:00Z"
+}
+```
+
+**404** si el curso todavía no tiene ninguna calibración activada (`PASSED` no implica `ACTIVE`: la
+activación es una operación separada que invoca Backoffice — ver
+`docs/contracts/equipos/tema-12-backoffice-admin.md`).
+
+### 2.4 `GET /courses/{courseId}/challenge-calibration-assignments` — Asignación por desafío
+
+**200** — `AssignmentPage`:
+
+```json
+{
+  "items": [
+    {
+      "challengeId": "9b1e2c3a-0000-4000-8000-000000000100",
+      "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
+      "locked": true,
+      "lockedAt": "2026-09-15T14:00:05Z"
+    }
+  ]
+}
+```
+
+`locked=true` significa que ese desafío quedó fijado a esa versión de calibración y no se
+recalcula hasta la próxima activación.
+
+### 2.5 `GET /courses/{courseId}/pending-evaluations` — Evaluaciones diferidas pendientes
+
+**200** — `PendingEvaluationPage`:
+
+```json
+{
+  "items": [
+    {
+      "id": "9b1e2c3a-0000-4000-8000-000000000200",
+      "attemptId": "9b1e2c3a-0000-4000-8000-000000000201",
+      "assignmentId": "9b1e2c3a-0000-4000-8000-000000000100",
+      "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
+      "state": "QUEUED",
+      "reason": "CALIBRATION_UNAVAILABLE",
+      "queuedAt": "2026-09-20T18:00:00Z"
+    }
+  ]
+}
+```
+
+`state`: `QUEUED | RUNNING | COMPLETED | FAILED`. Modelo histórico actual — insuficiente para
+decisiones D-162 (evolución pendiente, no bloquea esta lectura).
+
+> La creación, el preview (`activate-preview`) y la activación (`activate`) de una corrida **no**
+> son parte de esta integración: las invoca Backoffice/Admin (Tema 12), no Tema 02.
+
+## 3. Qué le pedimos a Tema 02 (Tema 07 consultando a Cursos)
+
+### 3.1 RQ-CS-01 — Autorizar a un docente por cohorte
+
+**Consulta propuesta:** `GET /api/courses/{courseCohortId}/members/{userId}` por el Gateway, antes
+de que Tema 07 permita crear, editar o publicar rúbricas, Golden Sets, calibraciones o
+configuración de modelos vinculada a esa cohorte.
+
+| Campo de respuesta | Obligatorio | Motivo |
+|---|---|---|
+| `courseCohortId` | Sí | Corrobora el ámbito autorizado. |
+| `userId` | Sí | Corrobora el sujeto delegado. |
+| `role` | Sí | Determina si puede administrar recursos pedagógicos. |
+| `membershipStatus` | Sí | Rechaza membresías inactivas, vencidas o removidas. |
+
+**Cuando no autoriza:** `404` si la cohorte o la membresía no existe para el solicitante; `403` si
+existe pero el rol/estado no permite administrar. 🔴 **Tema 02 debe confirmar** cuál de las dos
+aplica en cada caso, para no convertir una respuesta de autorización en fuga de datos.
+
+### 3.2 RQ-CS-02 — Archivo o cierre de cohorte
+
+Tema 07 necesita una señal confiable cuando una cohorte se archiva o se cierra, con al menos
+`courseCohortId`, instante y estado final, para impedir nuevas calibraciones y resolver las
+evaluaciones pendientes de forma auditable.
+
+🔴 **Sin acordar con Tema 02:** el nombre del evento, la política de pendientes, y si el cierre se
+bloquea o se rechaza cuando hay evaluaciones abiertas. La propuesta técnica de Tema 07 (ver §4) es
+`course-events` / `eventType: COURSE_ARCHIVED`; Tema 02 documenta su propio evento como
+`course.lifecycle` / `COURSE_COHORT_ARCHIVED` — **son nombres distintos, hay que unificarlos antes
+de implementar el consumidor.**
+
+### 3.3 RQ-CS-03 — Catálogo de cursos y desafíos calibrables
+
+**Consultas propuestas:** `GET /api/courses/calibration-catalog` (sincronización completa o
+incremental) y `GET /api/courses/calibration-catalog/{courseCohortId}` (una cohorte puntual), por
+el Gateway. Tema 07 necesita saber qué cohortes y desafíos son calibrables sin descargar ni inferir
+el catálogo de Tema 02. Tema 02 entrega solo relación, estado y versiones — nunca soluciones
+esperadas, tests ocultos ni contenido pedagógico sensible.
+
+| Parámetro / campo | Tipo | Obligatorio | Motivo |
+|---|---|---|---|
+| `cursor` (query, solo sync completa) | string | No | Pagina resultados grandes. |
+| `size` (query) | entero 1–100 | No | Tamaño de página. |
+| `updatedSince` (query) | date-time ISO-8601 | No | Sincronización incremental. |
+| `courseCohortId` | UUID | Sí | Identifica la cohorte. |
+| `courseId` | UUID | Sí | Identifica el curso académico. |
+| `courseState` | `ACTIVE` \| `ARCHIVED` | Sí | `ARCHIVED` bloquea nuevas activaciones/evaluaciones. |
+| `catalogVersion` | entero | Sí | Un valor mayor reemplaza la proyección local de esa cohorte. |
+| `challenges[].challengeId` | UUID | Sí | Identifica el desafío. |
+| `challenges[].challengeVersion` | entero | Sí | Un valor mayor invalida la asignación de calibración anterior. |
+| `challenges[].publicationState` | string | Sí | Solo `PUBLISHED` + `requiresCalibration=true` habilita una nueva asignación. |
+| `challenges[].requiresCalibration` | boolean | Sí | Ver fila anterior. |
+| `challenges[].calibrationScope` | string | Sí | Alcance de la calibración (p. ej. por curso). |
+
+**Errores esperados en la consulta puntual:** `404` cohorte inexistente, `403` sin autorización —
+ambos como Problem Details.
+
+🔴 **Estado:** propuesto por Tema 07, requiere aprobación de Tema 02 (ruta exacta, scopes JWT,
+paginación y semántica de `updatedSince`). No implementar un consumidor asumiendo que ya está
+acordado.
+
+## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
+
+Canal `calibration-events` (`x-topic-status: pending-assignment`), envelope de 5 campos.
+Message key propuesta: `rubricVersionId`.
+
+| `eventType` | Efecto en Tema 02 |
+|---|---|
+| `CALIBRATION_APPROVED` | Proyecta que una corrida superó PAR-14. **No** implica que ya esté activada — la activación es una operación separada que invoca Tema 12. |
 | `CALIBRATION_OUT_OF_TOLERANCE` | Proyecta que esa corrida no habilita la cohorte. |
 
-⚠️ **El schema ejecutable (`CalibrationResultEvent` en `llm-service.asyncapi.yaml`) hoy es
-`Envelope` + `eventType` únicamente — sin `payload` definido.** No hay campos acordados todavía
-(courseCohortId, calibrationRunId, métricas, etc. son candidatos razonables, no un contrato
-cerrado). No implementar un consumidor asumiendo esos campos sin confirmar con Courses primero.
+🔴 **El schema ejecutable (`CalibrationResultEvent` en `llm-service.asyncapi.yaml`) hoy es
+`Envelope` + `eventType` únicamente, sin `payload` definido.** Campos candidatos razonables
+(`courseCohortId`, `calibrationRunId`, métricas) no son un contrato cerrado. **No implementar un
+consumidor asumiendo esos campos sin confirmar con Tema 02 primero.**
 
-## Bloqueo crítico (no es un pendiente de definición, es una dependencia externa)
+También existe, hacia el tópico ajeno `sistema.notificaciones` (Tema 11), el evento
+`LLM_BUDGET_ALERT` (umbral de presupuesto del tutor IA) — PROPUESTO, no implementado, sin relación
+directa con Tema 02, se menciona solo para panorama completo.
 
-El **Golden Set** (muestras del docente para calibrar la rúbrica). Sin esto ningún curso puede
-activarse — es la dependencia con el plazo más largo del proyecto, y no es trabajo de desarrollo
-de ningún equipo. Ver
-[`product-owner/pendientes.md`](../../07-planificacion-y-trabajo-equipo/11-equipos/product-owner/pendientes.md).
+## 5. Bloqueo crítico (no es un pendiente de diseño, es una dependencia externa)
 
-## Pendientes de contrato con Tema 02
+El **Golden Set** — las muestras que aporta el docente para calibrar la rúbrica. Sin esto ningún
+curso puede activar una calibración; es la dependencia de mayor plazo del proyecto y no es trabajo
+de desarrollo de ningún equipo. Seguimiento en
+`docs/07-planificacion-y-trabajo-equipo/11-equipos/product-owner/pendientes.md` del repo de Tema 07.
 
-Registro vivo de lo que hay que acordar. Detalle y checklist en
-[`pendientes.md`](../../07-planificacion-y-trabajo-equipo/11-equipos/tema-02-cursos-y-matricula/pendientes.md).
+## 6. Resumen de puntos abiertos (a confirmar con Tema 02)
 
-| Tema | Estado |
-|---|---|
-| Aprobación del catálogo de calibración (RQ-CS-03: paginación, `updatedSince`, versión) | 🔴 propuesto por Tema 07, sin acordar |
-| Campos de `COURSE_ARCHIVED` (hoy `Envelope` sin `payload`) | 🔴 propuesta mínima en RQ-CS-02, sin acordar |
-| Campos de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` (hoy `Envelope` sin `payload`) | 🔴 sin acordar |
-| Ruta, scope y semántica final de `GET /api/courses/{courseCohortId}/members/{userId}` (RQ-CS-01) | 🔴 pendiente de aprobación del dueño de Courses |
-| Message key de los topics de Courses hacia Tema 07 | 🔴 sin confirmar |
-| _(nuevos temas)_ | agregar acá |
+| # | Punto | Estado |
+|---|---|---|
+| 1 | Semántica exacta `403` vs `404` en RQ-CS-01 (membresía docente). | 🔴 A confirmar |
+| 2 | Nombre y payload del evento de archivo/cierre de cohorte (`COURSE_ARCHIVED` vs `COURSE_COHORT_ARCHIVED`). | 🔴 A confirmar |
+| 3 | Aprobación del catálogo de calibración RQ-CS-03 (ruta, paginación, `updatedSince`). | 🔴 A confirmar |
+| 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 A confirmar |
+| 5 | Message key definitiva de los tópicos entre ambos equipos. | 🔴 A confirmar |
+| 6 | Nombre de tópico definitivo (hoy `course-events` y `calibration-events` son provisorios; los asigna Notificaciones). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
+
+Ninguno de estos puntos bloquea empezar a construir contra los endpoints ya **Definidos** de la
+sección 2 (los que hoy consulta Tema 02 sobre Tema 07); sí bloquean que Tema 07 implemente su lado
+de las secciones 3 y 4.
+
+## 7. Alineación de auditoría Kafka (2026-09-26)
+
+- `COURSE_ARCHIVED`, `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` están declarados como **proposed** en AsyncAPI: no hay listener ni publicador implementado.
+- El envelope exige los cinco campos y `timestamp` ISO-8601 UTC. La implementación consumidora todavía no valida `timestamp` ni `producer`; no se debe interpretar esa brecha como una aceptación contractual de valores ausentes o numéricos.
+- `traceparent` y `X-Request-Id` son correlación obligatoria de plataforma y deben preservarse como headers Kafka. La propagación Kafka→Kafka sigue pendiente de implementación.
+
+## 8. Cómo seguir
+
+1. Tema 02 confirma o corrige los 6 puntos de la sección 6, uno por uno.
+2. Una vez acordado un punto, se actualiza el mismo día el schema ejecutable afectado y este documento deja de listarlo como 🔴.
+3. Los nombres definitivos de tópico, formato canónico de `timestamp` y política de evolución se coordinan con Notificaciones.

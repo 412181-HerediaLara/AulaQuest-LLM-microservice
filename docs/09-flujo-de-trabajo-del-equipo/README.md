@@ -5,7 +5,7 @@ Esta carpeta explica cómo convertir una tarea acordada en un cambio revisable: 
 ## Qué vas a encontrar
 
 1. [Gitflow](01-gitflow.md): ramas protegidas, convenciones de nombres, relación con `main` y `develop`, y reglas de integración.
-2. [Workflow diario](02-workflow-diario.md): pasos prácticos desde tomar una tarea hasta abrir PR, revisar, validar y cerrar.
+2. [Workflow diario](02-workflow-diario.md): pasos prácticos desde tomar una tarea hasta abrir PR, revisar, validar y cerrar; incluye el gate local obligatorio antes del push.
 
 ## Cómo leerla
 

@@ -22,3 +22,8 @@ interpreta ese flujo ni puede convertir un score en recompensa — ver también
 
 Cualquier integración futura con Tema 10 parte como **faltante por definir**, no como contrato
 existente. La denominación y el dueño deben confirmarse antes de acordar nada.
+
+## 🔴 Punto abierto
+
+La denominación y el dueño real de este microservicio deben confirmarse antes de acordar cualquier
+contrato.
