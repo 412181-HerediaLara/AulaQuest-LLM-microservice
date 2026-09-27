@@ -1,13 +1,13 @@
 # `llm-service-kafka-contract` en el Skill Hub — revisión v8 pendiente
 
 **Estado (2026-09-27): PROPUESTA, SIN REVISAR.** Revisión **v8** enviada con `propose_revision` sobre la
-v7 publicada. Reemplazó a una propuesta anterior del mismo día (alineada con `contratos-kafka` v1) que quedó
-obsoleta cuando Notificaciones publicó la v2. Hasta que un admin la acepte, `get_skill` sigue devolviendo la v7
+v7 publicada. Reemplazó a las propuestas anteriores del mismo día: una alineada con `contratos-kafka` v1, que quedó
+obsoleta cuando Notificaciones publicó la v2, y otra igual a esta pero sin el consumer group. Hasta que un admin la acepte, `get_skill` sigue devolviendo la v7
 con `pending_revision: true`. Al aceptarse, comprobar que el adjunto tenga el mismo tamaño y `sha256` que el
 archivo del repo.
 
-Adjunto: [`../llm-service.asyncapi.yaml`](../llm-service.asyncapi.yaml) v5.0.0 del commit `b06c80d`, 16.761 bytes
-(finales de línea LF), `sha256 4ede625cbd03f0710b7854f099769b2c2d5517b206392208910dc75b44023ca6`.
+Adjunto: [`../llm-service.asyncapi.yaml`](../llm-service.asyncapi.yaml) v5.0.1 del commit `53e2ae9`, 17.022 bytes
+(finales de línea LF), `sha256 a7a38cfd4f2558cffc8ccddf2c32b5c61248c8ed3b7723b1db8804644c093358`.
 
 Motivo: el grupo de Notificaciones (Tema 11), dueño del broker, publicó `contratos-kafka` v2
 ([copia local](../../../.skill-hub/contratos-kafka.md)). La v2 fija la regla "un dominio = un tópico" y le asigna
@@ -20,7 +20,7 @@ Qué cambia en la v8:
   de salida. Cada consumidor filtra por `eventType`.
 - `eventVersion: 1` exacto.
 - Keys: `attemptId` para intentos y scores, `messageId` para `MESSAGE_UNBLOCKED`.
-- `producer` pasa a ser `tema-07-llm-service`.
+- `producer` pasa a ser `tema-07-llm-service` y el consumer group, `tema-07-llm-service-group`.
 - Los payloads no cambian. La skill aclara que los ejemplos de payload de `contratos-kafka` v2 §4.2 son
   ilustrativos.
 
