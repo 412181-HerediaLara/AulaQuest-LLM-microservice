@@ -613,9 +613,10 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
 | Evaluador con el bot, con un broker Kafka local | Un `ATTEMPT_CLOSED` válido en `llm.events` produce un `SCORE_CALCULATED` en el mismo tópico con el intento (`attemptId`) como key y `eventVersion: 1`; un `eventId` repetido no duplica el score; un evento inválido queda en la tabla `event_dead_letter`; un fallo del evaluador produce un `SCORE_DEFERRED` |
 | Modelo real, en una prueba puntual con un proveedor de prueba | El tutor respondió en español de forma socrática (en menos de 3 s en las dos llamadas que hicimos) y no entregó código ante un pedido directo de la solución. El evaluador devolvió puntajes válidos y distinguió un intento bueno (90) de uno malo (25), pero **puso el mismo valor en las cinco dimensiones**: el desglose por dimensión todavía no es confiable |
 
-**Repetición en limpio (2026-09-20).** *(Corrida con los tópicos anteriores; el script
-`probar-bot-evaluador.sh` ya está actualizado a `llm.events`, `eventVersion: 1` y key `attemptId`, y agrega el
-caso "sin `eventVersion`", pero todavía no se volvió a correr completo contra el compose local.)* Levantamos de cero el compose local de `llm-service` (bot, sin keys de
+**Repetición en limpio (2026-09-20).** *(Esa corrida usó los tópicos anteriores. El 2026-09-27
+volvimos a correr `probar-bot-evaluador.sh`, ya actualizado a `llm.events`, `eventVersion: 1`, key `attemptId`,
+`producer` `tema-07-llm-service` y group `tema-07-llm-service-group`, con el caso nuevo "sin `eventVersion`":
+16 de 16 casos OK contra el compose local.)* Levantamos de cero el compose local de `llm-service` (bot, sin keys de
 proveedor, broker Kafka local) y corrimos los casos de las secciones 3 y 6 con dos scripts que quedan en el repo de
 `llm-service`: `scripts/probar-bot-tutor.sh` y `scripts/probar-bot-evaluador.sh`. Salen con error si algún caso
 falla y se pueden repetir contra el mismo broker. Resultado: **todos los casos dieron OK, sin diferencias con lo
