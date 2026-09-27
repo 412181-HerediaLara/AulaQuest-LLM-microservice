@@ -34,15 +34,22 @@ Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Par
 
 ## Pendiente
 
+- **Revisión v11 de `llm-service-kafka-contract` (propuesta el 2026-09-27, sin revisar).** Quita la "brecha
+  conocida" de `timestamp`/`producer`/`traceparent`/`X-Request-Id`: desde el commit `9831fb7` se rechazan a
+  `event_dead_letter` y la correlación del `ATTEMPT_CLOSED` pasa a los `SCORE_*`. No reenvía el adjunto (el
+  AsyncAPI no cambió). Cuando un admin la acepte: `get_skill`, confirmar que el adjunto sigue siendo 17.022 bytes
+  con el mismo `sha256`, guardar el `file` en `.skill-hub/` y pasar la tabla a v11.
+- **Revisión de `building-the-practice-service-tutor-client-and-score-consumer` con la guía corregida.** La
+  guía ya no habla de brechas de validación ni de correlación, y se corrigieron las dos frases viejas (tabla
+  "Qué se puede probar hoy" y "rige la versión v2" del Anexo A). Hay que reenviar el skill con la guía como
+  adjunto y, al aceptarse, verificar tamaño y `sha256` contra `git show HEAD:<ruta>`.
+
 - **Baja de `practice-deferred-evaluation-resilience-contract`.** Su contenido propio pasó a
   `llm-service-kafka-contract` v10 (no bloquear la entrega, RF-IA-27; el modificador de XP PAR-05 lo aplica el
   motor de desafíos, Tema 03; ideas propuestas de reintento y reanudación). La v4 quedó como aviso de
   "reemplazado"; falta que un admin borre la entrada del hub.
 - **Acortar.** El skill de Tema 05 y el contrato de chat podrían remitir a los contratos en vez de repetir
   tópico, keys y envelope.
-- **Guía de Tema 05.** Dos frases quedaron viejas y se subieron así para que el adjunto coincida con el repo: la
-  tabla "Qué se puede probar hoy" (sección 1) todavía pide que Notificaciones "asigne los nombres de tópico", y el
-  Anexo A dice "rige la versión v2 de esta guía". Si se corrigen, hay que reenviar la revisión del skill.
 
 ## Notas
 

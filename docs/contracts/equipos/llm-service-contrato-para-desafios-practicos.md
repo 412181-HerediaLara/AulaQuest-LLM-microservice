@@ -82,7 +82,7 @@ flowchart LR
 | | Estado | Qué hace falta |
 |---|---|---|
 | **Tutor (HTTP)** | Listo, con el bot | El alta en la plataforma y el token (sección 2) |
-| **Evaluador (Kafka)** | Listo de nuestro lado, con el bot | Que Notificaciones asigne los nombres de tópico (el bus es `event-bus:29092`) |
+| **Evaluador (Kafka)** | Listo de nuestro lado, con el bot | Que Notificaciones cree `llm.events` y `llm.events.DLT` en el bus (`event-bus:29092`) |
 
 ## 2. Cómo arrancar, paso a paso
 
@@ -341,9 +341,10 @@ deserializar; los dos últimos preservan la correlación de punta a punta y no v
 | `transcript` | array | obligatorio; la conversación alumno-tutor completa, sin truncar |
 
 Forma recomendada de cada elemento del `transcript`: `{ "role": "student" | "tutor", "content": "..." }`.
-El contrato exige los seis campos del envelope, `timestamp` como texto ISO-8601 UTC, `producer`
-no vacío y el payload indicado arriba. La implementación actual todavía no valida por completo
-`timestamp` y `producer`; es una brecha conocida de la auditoría, no una relajación contractual.
+El contrato exige los seis campos del envelope, `timestamp` como texto ISO-8601 UTC terminado en `Z`
+(se aceptan fracciones de segundo), `producer` con formato `tema-XX-service-name` y el payload indicado
+arriba. `llm-service` lo valida: un `ATTEMPT_CLOSED` que no cumple va a `event_dead_letter` (sección
+"Garantías").
 
 La Message Key es el id del agregado, como pide `contratos-kafka`: **`attemptId`**. El `producer` sigue el
 formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-service`; confírmennos el valor).
@@ -412,15 +413,16 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 | Mismo `eventId` repetido | Se ignora; no se vuelve a publicar el score |
 | Otro `eventType` en `llm.events` (incluidos nuestros propios `SCORE_*` y `MESSAGE_UNBLOCKED`) | Se ignora sin registrarlo |
 | `eventVersion` ausente o distinto de `1` | Se rechaza y queda en la tabla `event_dead_letter`, no se evalúa |
-| Falta o es inválido `eventId`, `timestamp`, `producer`, `payload`, `traceparent` o `X-Request-Id` | Debe rechazarse y registrarse en `event_dead_letter`; hoy se valida `eventId`, y la validación y propagación del resto está pendiente de corrección en código. |
+| Falta o es inválido `eventId`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `eventId`: corríjanlo y reenvíenlo con el mismo `eventId` |
 | Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
 | Reevaluar un intento | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Hoy **no reintentamos solos** un diferido |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además
 como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`eventVersion` va
-solo en el body, no como header.** La auditoría detectó que el flujo Kafka→Kafka todavía no preserva los
-dos headers de correlación; se debe corregir antes de declarar esa cadena conforme al contrato.
+solo en el body, no como header.** Cada `SCORE_*` lleva el `X-Request-Id` del `ATTEMPT_CLOSED` que lo
+originó y un `traceparent` con el mismo trace-id (parent-id nuevo), así que pueden seguir la evaluación de
+punta a punta.
 
 ### Cómo funciona y cómo conectarse
 
@@ -464,8 +466,10 @@ spring:
   pide `contratos-kafka`: no usen `JsonSerializer` con headers de tipo (`__TypeId__`).
 - **`eventVersion: 1`** en todos los eventos.
 - **`timestamp` como texto ISO-8601 UTC.** Configuren `@JsonFormat(shape = JsonFormat.Shape.STRING)`
-  o un `ObjectMapper` con `WRITE_DATES_AS_TIMESTAMPS` desactivado. La ausencia de validación actual en el
-  consumidor es una brecha a corregir, no una forma alternativa admitida.
+  o un `ObjectMapper` con `WRITE_DATES_AS_TIMESTAMPS` desactivado. Un `timestamp` numérico, con otro offset
+  (por ejemplo `-03:00`) o ausente se rechaza a `event_dead_letter`.
+- **Headers `traceparent` y `X-Request-Id` en cada mensaje.** Sin ellos, o con un `traceparent` que no sea
+  W3C válido, el `ATTEMPT_CLOSED` se rechaza.
 - `acks=all` recomendado, y un `eventId` (UUID) único por evento: nosotros deduplicamos por él, así que
   si reintentan un envío, reutilicen el mismo `eventId`.
 - Un `ATTEMPT_CLOSED` por intento, publicado cuando el intento ya está cerrado y el `transcript` está
@@ -622,7 +626,10 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
 **Repetición en limpio (2026-09-20).** *(Esa corrida usó los tópicos anteriores. El 2026-09-27
 volvimos a correr `probar-bot-evaluador.sh`, ya actualizado a `llm.events`, `eventVersion: 1`, key `attemptId`,
 `producer` `tema-07-llm-service` y group `tema-07-llm-service-group`, con el caso nuevo "sin `eventVersion`":
-16 de 16 casos OK contra el compose local.)* Levantamos de cero el compose local de `llm-service` (bot, sin keys de
+16 de 16 casos OK contra el compose local. Después sumamos al script los headers de correlación y los
+rechazos por `traceparent`, `X-Request-Id`, `producer` y `timestamp`; esos casos están cubiertos por los tests
+de `llm-service` contra un broker embebido, pero el script ampliado todavía no se volvió a correr contra el
+compose.)* Levantamos de cero el compose local de `llm-service` (bot, sin keys de
 proveedor, broker Kafka local) y corrimos los casos de las secciones 3 y 6 con dos scripts que quedan en el repo de
 `llm-service`: `scripts/probar-bot-tutor.sh` y `scripts/probar-bot-evaluador.sh`. Salen con error si algún caso
 falla y se pueden repetir contra el mismo broker. Resultado: **todos los casos dieron OK, sin diferencias con lo
@@ -631,7 +638,7 @@ descrito en este documento**.
 | Script | Casos que comprueba |
 |---|---|
 | `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacionId`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`403`); `riskLevel` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
-| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array y sin `eventVersion` quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar el intento con un `eventId` nuevo produce un segundo score |
+| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array, sin `eventVersion`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar el intento con un `eventId` nuevo produce un segundo score |
 
 Los scripts no cubren `state: unavailable` ni `SCORE_DEFERRED`: el bot no los produce solo y hay que forzar el
 fallo.
@@ -657,7 +664,7 @@ fallo.
 Contrato ejecutable de `POST /api/llm/tutor/interactions`, para validar un cliente o generar uno. Es un
 extracto del contrato completo de `llm-service` recortado al tutor; cuando difiera de las secciones 2 y 5,
 avísennos. El número de versión que figura adentro (`2.0.0-proposed`) es el del archivo completo de
-`llm-service`: para ustedes rige la versión v2 de esta guía.
+`llm-service`: para ustedes rige la versión v3 de esta guía.
 
 ```yaml
 openapi: 3.1.0

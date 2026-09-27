@@ -51,10 +51,11 @@ Todo lo emitido se publica **en inglés**, como **JSON plano**, con este contrat
 `eventVersion` va **solo en el body**, no como header. En `llm-service` es la constante
 `EventEnvelope.CURRENT_VERSION`; el outbox no la persiste por evento (hoy no hace falta, porque solo existe la 1).
 
-> ⚠️ **`timestamp`: formato contractual y brecha conocida.** El contrato exige texto ISO-8601 UTC, como
-> `"2026-09-19T23:53:00Z"`, y `llm-service` publica esa forma. Un `Instant` serializado como número no es una
-> forma admitida. El consumidor actual todavía no valida el campo; esa omisión es una brecha a corregir, no una
-> aceptación de timestamps numéricos, inválidos o ausentes.
+> ⚠️ **`timestamp`: formato contractual.** El contrato exige texto ISO-8601 UTC terminado en `Z`, como
+> `"2026-09-19T23:53:00Z"` (se aceptan fracciones de segundo), y `llm-service` publica esa forma. El consumidor
+> rechaza a `event_dead_letter`, antes de reservar el `eventId`, un `ATTEMPT_CLOSED` con `timestamp` ausente,
+> numérico, con otro offset o que no sea ISO-8601; lo mismo con un `producer` fuera de `tema-XX-service-name` o sin
+> los headers `traceparent` (W3C válido) y `X-Request-Id` (1 a 200 caracteres).
 
 ## 3. `eventType` **[plataforma]**
 

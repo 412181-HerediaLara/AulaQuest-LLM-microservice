@@ -16,6 +16,8 @@
 #  - Los mensajes rechazados no se publican en llm.events.DLT: quedan en la tabla llm.event_dead_letter,
 #    que se lee con psql dentro del contenedor de Postgres (PG_CONTAINER).
 #  - Cada corrida usa ids nuevos, asi que se puede repetir contra el mismo broker sin contaminarse.
+#  - Cada ATTEMPT_CLOSED lleva los headers obligatorios traceparent (W3C) y X-Request-Id; sin ellos, o con
+#    producer/timestamp fuera de contrato, llm-service lo rechaza a event_dead_letter (casos del bloque 2).
 #  - No prueba SCORE_DEFERRED (el bot no falla solo: hay que forzar el fallo del evaluador).
 #  - Tarda un par de minutos: lee los topics con timeout y espera para comprobar que NO llegan mensajes.
 #  - Sale con codigo distinto de cero si algun caso falla.
@@ -38,15 +40,34 @@ psql_llm() { docker exec -i "$PG_CONTAINER" psql -U llm -d llm -tAc "$1"; }
 # Ids nuevos por corrida
 ATTEMPT=$(uid); COHORT=$(uid); LEARNER=$(uid)
 EV_OK=$(uid); EV_OTRO=$(uid); EV_A=$(uid); EV_B=$(uid); EV_C=$(uid); EV_V=$(uid); EV_NUEVO=$(uid)
+EV_SIN_TP=$(uid); EV_TP_MAL=$(uid); EV_SIN_RID=$(uid); EV_PROD=$(uid); EV_TS=$(uid)
 TOPIC=llm.events
 
-# publicar <eventId> <eventType> <payload> [eventVersion]  (eventVersion por defecto 1; "-" lo omite)
+# Correlacion del intento: el SCORE_* tiene que volver con el mismo X-Request-Id y el mismo trace-id.
+TRACE_ID=$(uid | tr -d '-')
+TRACEPARENT="00-$TRACE_ID-00f067aa0ba902b7-01"
+REQUEST_ID="req-$ATTEMPT"
+HEADERS_OK="traceparent:$TRACEPARENT,X-Request-Id:$REQUEST_ID"
+PRODUCER='"tema-05-practice-service"'
+TIMESTAMP='"2026-09-20T15:00:00Z"'
+
+# publicar <eventId> <eventType> <payload> [eventVersion] [headers] [producer] [timestamp]
+#   eventVersion por defecto 1 ("-" lo omite); headers por defecto $HEADERS_OK, en formato
+#   "clave:valor,clave:valor" ("-" no manda ninguno); producer y timestamp van como JSON crudo.
 # El envelope se arma por concatenacion: el bash 3.2 de macOS rompe las comillas anidadas dentro de $(...).
 publicar() {
-  local version=${4:-1} campo_version=''
+  local version=${4:-1} headers=${5:-$HEADERS_OK} producer=${6:-$PRODUCER} timestamp=${7:-$TIMESTAMP}
+  local campo_version=''
   [ "$version" != "-" ] && campo_version='"eventVersion":'$version','
-  local msg='{"eventId":"'$1'","eventType":"'$2'",'$campo_version'"timestamp":"2026-09-20T15:00:00Z","producer":"tema-05-practice-service","payload":'$3'}'
-  echo "$msg" | kafka kafka-console-producer.sh --bootstrap-server $BS --topic $TOPIC >/dev/null 2>&1
+  local msg='{"eventId":"'$1'","eventType":"'$2'",'$campo_version'"timestamp":'$timestamp',"producer":'$producer',"payload":'$3'}'
+  if [ "$headers" = "-" ]; then
+    echo "$msg" | kafka kafka-console-producer.sh --bootstrap-server $BS --topic $TOPIC >/dev/null 2>&1
+  else
+    # parse.headers: la linea es "<headers>TAB<valor>", con headers "clave:valor" separados por coma.
+    printf '%s\t%s\n' "$headers" "$msg" \
+      | kafka kafka-console-producer.sh --bootstrap-server $BS --topic $TOPIC \
+          --property parse.headers=true >/dev/null 2>&1
+  fi
 }
 
 # leer <topic>  (todo el topic, con headers y key)
@@ -86,9 +107,10 @@ if esperar_scores 1; then
   [[ "$linea" == *$'\t'"$ATTEMPT"$'\t'* ]] && ok "1  Message Key = attemptId" || fail "1  la key no es el intento: ${linea:0:200}"
   [[ "$linea" == *'"eventVersion":1'* ]] && ok "1  eventVersion = 1" || fail "1  falta eventVersion 1"
   [[ "$linea" == *'"producer":"tema-07-llm-service"'* ]] && ok "1  producer = tema-07-llm-service" || fail "1  producer inesperado"
-  for h in eventId: eventType:SCORE_CALCULATED; do
+  for h in eventId: eventType:SCORE_CALCULATED "X-Request-Id:$REQUEST_ID" "traceparent:00-$TRACE_ID-"; do
     [[ "$linea" == *"$h"* ]] && ok "1  header $h" || fail "1  falta el header $h"
   done
+  [[ "$linea" == *"$TRACEPARENT"* ]] && fail "1  el traceparent no es hijo: repite el parent-id del intento" || ok "1  traceparent hijo (mismo trace-id, parent-id nuevo)"
   [[ "$linea" == *'"provider":"fake"'* && "$linea" == *'"model":"fake-evaluator-v1"'* ]] && ok "1  evaluator = fake / fake-evaluator-v1" || fail "1  evaluator inesperado"
   for d in autonomy clarity progression compliance efficiency; do
     [[ "$linea" == *'"'$d'":'* ]] || fail "1  falta la dimension $d"
@@ -104,12 +126,19 @@ publicar "$EV_A" ATTEMPT_CLOSED "$P_SIN_ATTEMPT"   # sin attemptId
 publicar "$EV_B" ATTEMPT_CLOSED "$P_NO_UUID"       # attemptId que no es UUID
 publicar "$EV_C" ATTEMPT_CLOSED "$P_NO_ARRAY"      # transcript que no es array
 publicar "$EV_V" ATTEMPT_CLOSED "$P_OK" -           # sin eventVersion
+publicar "$EV_SIN_TP" ATTEMPT_CLOSED "$P_OK" 1 "X-Request-Id:$REQUEST_ID"                     # sin traceparent
+publicar "$EV_TP_MAL" ATTEMPT_CLOSED "$P_OK" 1 "traceparent:$TRACE_ID,X-Request-Id:$REQUEST_ID" # traceparent no W3C
+publicar "$EV_SIN_RID" ATTEMPT_CLOSED "$P_OK" 1 "traceparent:$TRACEPARENT"                    # sin X-Request-Id
+publicar "$EV_PROD" ATTEMPT_CLOSED "$P_OK" 1 "$HEADERS_OK" '"practice-service"'              # producer fuera de formato
+publicar "$EV_TS" ATTEMPT_CLOSED "$P_OK" 1 "$HEADERS_OK" "$PRODUCER" 1790541463              # timestamp numerico
 sleep 15
 n=$(scores | grep -c 'SCORE_CALCULATED')
 [ "$n" -eq 1 ] && ok "2  sigue habiendo un solo score (eventId repetido, otro eventType e invalidos no lo duplican)" || fail "2  hay $n scores y se esperaba 1"
 
 dlt=$(psql_llm "select raw_value || ' | ' || reason from llm.event_dead_letter where raw_value like '%$COHORT%'")
-for par in "$EV_A:sin attemptId" "$EV_B:attemptId no UUID" "$EV_C:transcript no es array" "$EV_V:sin eventVersion"; do
+for par in "$EV_A:sin attemptId" "$EV_B:attemptId no UUID" "$EV_C:transcript no es array" "$EV_V:sin eventVersion" \
+           "$EV_SIN_TP:sin traceparent" "$EV_TP_MAL:traceparent no W3C" "$EV_SIN_RID:sin X-Request-Id" \
+           "$EV_PROD:producer fuera de formato" "$EV_TS:timestamp numerico"; do
   id=${par%%:*}; nombre=${par#*:}
   echo "$dlt" | grep -q "$id" && ok "2  a event_dead_letter: $nombre" || fail "2  no llego a event_dead_letter: $nombre"
 done
