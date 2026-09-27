@@ -61,12 +61,76 @@ Usar Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`, `
 | Review/demo, 90 min | Incremento funcional y evidencia. |
 | Retro, 60 min | Mejora accionable con dueño. |
 
+## Antes del push: gate local obligatorio
+
+El push publica una rama para que otra persona la revise; no es una validación. Ejecutá este
+procedimiento desde la raíz del repositorio cuando terminás un cambio y de nuevo si el rebase
+modifica archivos de la feature. No hagas push si alguno de sus gates falla.
+
+### 1. Actualizar y revisar la rama
+
+```bash
+git fetch origin
+git rebase origin/develop
+git status
+git diff origin/develop...HEAD
+git diff --check
+```
+
+Si el rebase tiene conflictos, resolvelos según la sección correspondiente de este documento y
+repetí las verificaciones; un resultado previo ya no prueba la nueva combinación de cambios.
+
+### 2. Ejecutar pruebas y quality gates
+
+```bash
+# Opcional pero recomendado: feedback rápido del componente modificado.
+./mvnw test -Dtest=NombreDelTestTest
+
+# Obligatorios para una rama backend que se va a publicar.
+./mvnw clean compile
+./mvnw verify
+./mvnw jacoco:report
+```
+
+`verify` ejecuta la suite, Checkstyle, PMD, pruebas de integración y el gate de cobertura. No
+modifiques `.code_quality/`, sus supresiones ni los umbrales para hacerlo pasar: corregí el código
+o la prueba. Revisá el informe de cobertura generado en `app/target/site/jacoco/index.html` y
+confirmá el mínimo vigente de 90%.
+
+Si el cambio involucra un endpoint, evento, worker, contenedor o integración, agregá la prueba
+funcional adecuada: caso exitoso y, como mínimo, un caso de validación y un fallo controlado de
+servidor/red. Para cambios de `compose.yaml`, ejecutá también el smoke test indicado en
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+
+### 3. Revisar el paquete que vas a publicar
+
+```bash
+git status
+git diff --cached
+git log --oneline origin/develop..HEAD
+```
+
+Comprobá que no haya secretos, archivos generados, migraciones no autorizadas, cambios de contrato
+sin aprobación ni modificaciones ajenas a la tarea. Hacé `git add -p`, creá commits pequeños y
+convencionales, y dejá en la descripción del PR los comandos ejecutados y la evidencia funcional.
+
+### Uso de agentes y skills
+
+Si usás Codex u otro agente con skills, indicá la tarea y los límites del cambio. Cuando una skill
+aplique, el agente debe leer primero su `SKILL.md` y seguir sus instrucciones; esto ayuda con
+prácticas específicas, pero no reemplaza ninguno de los comandos anteriores. Pedile siempre que
+informe: archivos modificados, tests/gates ejecutados, resultados y verificaciones no realizadas.
+
+El agente no hace `git push`. La persona responsable revisa la evidencia, hace el push y abre el
+PR hacia `develop`.
+
 ## Pre-PR
 
 ```bash
 git diff origin/develop...HEAD
 git diff --check
-./mvnw test
+./mvnw verify
+./mvnw jacoco:report
 docker compose config
 ```
 
