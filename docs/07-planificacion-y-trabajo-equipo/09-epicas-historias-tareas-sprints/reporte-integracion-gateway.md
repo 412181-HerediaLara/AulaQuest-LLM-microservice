@@ -12,7 +12,7 @@
 | `@PreAuthorize` capa 1 + regla negocio capa 2 | ✅ | `SecurityConfig` stateless con RFC 7807 problem+json; autorización fina en capas |
 | Trazabilidad (`traceId`/`requestId` en logs) | ✅ | `RequestCorrelationFilter` propaga W3C traceparent y devuelve `X-Request-Id` con MDC format |
 | Micro-a-micro hacia Gateway (`aud`) | ✅ | `HttpClientConfig` inyecta `RestClient` con base URL `http://api-gateway:8080` y propaga trazas |
-| Sincronización JWKS (canario de firma) | ✅ | `JwksRefreshJob` y endpoint `GET /api/llm/jwks-estado` operativos |
+| Sincronización JWKS (canario de firma) | ✅ | `JwksRefreshJob` y endpoint `GET /api/llm/jwks-status` operativos |
 | Alta de scopes | ✅ | Scopes registrados: `llm.golden-set.manage`, `llm.rubric-template.manage`, `llm.tutor.interact`, `llm.rag.query` |
 
 ---

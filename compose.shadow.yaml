@@ -28,8 +28,8 @@ services:
     container_name: tpi-llm-shadow-postgres
     environment:
       POSTGRES_DB: llm
-      POSTGRES_USER: llm
-      POSTGRES_PASSWORD: llm
+      POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME:-llm}
+      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}
     volumes:
       - llm-shadow-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -80,8 +80,8 @@ services:
       SERVER_PORT: "${SERVER_PORT:-8086}"
       MANAGEMENT_PORT: "${MANAGEMENT_PORT:-8087}"
       SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/llm"
-      SPRING_DATASOURCE_USERNAME: "llm"
-      SPRING_DATASOURCE_PASSWORD: "llm"
+      SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:-llm}"
+      SPRING_DATASOURCE_PASSWORD: "${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}"
       LLM_CREDENTIALS_MASTER_KEY: "${LLM_CREDENTIALS_MASTER_KEY}"
       # Necesita el gateway/JWKS para validar tokens de las requests espejadas
       GATEWAY_URL: "${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}"

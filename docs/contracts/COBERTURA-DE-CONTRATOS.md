@@ -78,9 +78,9 @@ Estas rutas son de diagnóstico o infraestructura interna. No se exponen en el c
 GET  ${}/ping               ← healthcheck interno del gateway-mock
 GET  /api/llm/admin/gateway/calls
 GET  /api/llm/admin/gateway/usage
-GET  /api/llm/interno       ← endpoint de diagnóstico interno
-GET  /api/llm/jwks-estado   ← diagnóstico del estado de JWKS
-GET  /api/llm/quien-soy     ← diagnóstico de identidad delegada
+GET  /api/llm/internal      ← endpoint de diagnóstico interno
+GET  /api/llm/jwks-status   ← diagnóstico del estado de JWKS
+GET  /api/llm/whoami        ← diagnóstico de identidad delegada
 ```
 
 ---

@@ -8,9 +8,9 @@ spring:
       preferred-networks:
         - "100."
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/llm}
-    username: ${SPRING_DATASOURCE_USERNAME:llm}
-    password: ${SPRING_DATASOURCE_PASSWORD:llm}
+    url: ${DB_URL:${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/llm}}
+    username: ${DB_USER:${SPRING_DATASOURCE_USERNAME:llm}}
+    password: ${DB_PASSWORD:${SPRING_DATASOURCE_PASSWORD:llm}}
   flyway:
     schemas: llm
     default-schema: llm
