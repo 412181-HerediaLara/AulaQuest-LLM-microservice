@@ -80,7 +80,7 @@ llm:
       base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
       model: ${GROQ_MODEL:openai/gpt-oss-20b}
   evaluation:
-    # Evaluación de intentos cerrados (ATTEMPT_CLOSED de practice-events → SCORE_* en evaluation-events).
+    # Evaluación de intentos cerrados (ATTEMPT_CLOSED de practice.events → SCORE_* en evaluation.events).
     # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}

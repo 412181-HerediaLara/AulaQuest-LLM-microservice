@@ -29,14 +29,14 @@ import org.springframework.kafka.test.utils.KafkaTestUtils;
  *
  * <ul>
  *   <li>CA1: {@link KafkaEventProducer} + {@link EventOutboxRelay} publican con eventId, eventType
- *       y correlación (traceparent/X-Request-Id) como headers, y sin eventVersion.
+ *       y correlación (traceparent/X-Request-Id) como headers, y eventVersion en el envelope.
  *   <li>CA2/CA3: {@link KafkaConsumedEventsRepository} reserva el eventId antes de procesar y
  *       reconoce duplicados sin repetir el efecto.
  *   <li>CA4: un mensaje sin eventId (o malformado) queda en la tabla {@code event_dead_letter} (no
  *       hay tópico {@code .dlt}: los grupos no pueden crear tópicos) y no bloquea el consumo de los
  *       eventos siguientes.
  *   <li>Un {@code ATTEMPT_CLOSED} válido se evalúa contra el evaluador {@code fake} sembrado y su
- *       {@code SCORE_CALCULATED} sale por {@code evaluation-events}, con la cohorte como key.
+ *       {@code SCORE_CALCULATED} sale por {@code evaluation.events}, con la cohorte como key.
  * </ul>
  */
 @SpringBootTest(
@@ -50,7 +50,11 @@ import org.springframework.kafka.test.utils.KafkaTestUtils;
     })
 @EmbeddedKafka(
     partitions = 1,
-    topics = {"moderation-events", "practice-events", "evaluation-events"})
+    topics = {
+      KafkaTopics.MODERATION_EVENTS,
+      KafkaTopics.PRACTICE_EVENTS,
+      KafkaTopics.EVALUATION_EVENTS
+    })
 class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
   @Autowired private KafkaEventProducer kafkaEventProducer;
@@ -118,9 +122,9 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
         .contains("\"payload\":{");
     assertThat(headerValue(record, "eventId")).isEqualTo(eventId.toString());
     assertThat(headerValue(record, "eventType")).isEqualTo("MESSAGE_UNBLOCKED");
-    assertThat(record.value()).doesNotContain("eventVersion");
+    assertThat(record.value()).contains("\"eventVersion\":1");
     assertThat(record.headers().lastHeader("eventVersion"))
-        .as("no hay header eventVersion")
+        .as("eventVersion va en el body, no como header")
         .isNull();
     assertThat(headerValue(record, "traceparent")).isEqualTo("trace-h07-1");
     assertThat(headerValue(record, "X-Request-Id")).isEqualTo("req-h07-1");
@@ -143,10 +147,10 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
     boolean firstReservation =
         consumedEventsRepository.tryReserve(
-            eventId, "practice-events", "ATTEMPT_CLOSED", "llm-service");
+            eventId, KafkaTopics.PRACTICE_EVENTS, "ATTEMPT_CLOSED", "llm-service");
     boolean secondReservation =
         consumedEventsRepository.tryReserve(
-            eventId, "practice-events", "ATTEMPT_CLOSED", "llm-service");
+            eventId, KafkaTopics.PRACTICE_EVENTS, "ATTEMPT_CLOSED", "llm-service");
 
     assertThat(firstReservation).isTrue();
     assertThat(secondReservation).isFalse();
@@ -184,7 +188,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     String wellFormed =
         "{\"eventId\":\""
             + nextEventId
-            + "\",\"eventType\":\"ATTEMPT_CLOSED\","
+            + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"eventVersion\":1,"
             + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"practice-service\",\"payload\":{}}";
     testProducer.send(new ProducerRecord<>(KafkaTopics.PRACTICE_EVENTS, "curso-x", wellFormed));
     testProducer.flush();
@@ -207,7 +211,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     String attemptClosed =
         "{\"eventId\":\""
             + UUID.randomUUID()
-            + "\",\"eventType\":\"ATTEMPT_CLOSED\","
+            + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"eventVersion\":1,"
             + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"practice-service\",\"payload\":{\"attemptId\":\""
             + attemptId
             + "\",\"courseCohortId\":\""

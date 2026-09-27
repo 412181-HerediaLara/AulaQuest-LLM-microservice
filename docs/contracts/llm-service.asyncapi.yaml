@@ -1,22 +1,23 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 3.0.1
+  version: 4.0.0
   description: >
-    Eventos asíncronos de llm-service. Sigue el estándar del PDF KAFKA.pdf de la cátedra, transcrito en
-    KAFKA_EVENT_STANDARD.md (ADR-020): envelope común {eventId, eventType, timestamp, producer, payload} SIN
-    eventVersion, eventType en MAYÚSCULAS_CON_GUION_BAJO, todo lo emitido en inglés, bus event-bus:29092.
+    Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (G02), skill
+    `contratos-kafka` del Skill Hub: envelope común {eventId, eventType, eventVersion, timestamp, producer,
+    payload} con eventVersion entero obligatorio, eventType en MAYÚSCULAS_CON_GUION_BAJO, todo lo emitido en
+    inglés, bus event-bus:29092.
 
-    NOMBRES DE TÓPICO PROVISORIOS. Los grupos no pueden crear tópicos; los nombres de los canales de este archivo
-    (practice.events, evaluation.events, moderation.events...) son una propuesta de llm-service a la espera de que
-    el grupo de Notificaciones asigne los definitivos (marcados con x-topic-status: pending-assignment). Notación
-    con punto, siguiendo el ejemplo del PDF KAFKA.pdf de la cátedra (topic challenges.results).
+    TÓPICOS. Los grupos no pueden crear tópicos: los crea Notificaciones en tpi-system-compose
+    (event-bus/init-topics.sh), con auto-creación deshabilitada. x-topic-status indica el estado de cada canal en
+    el broker compartido: `available` (ya existe), `requested` (pedido a Notificaciones, todavía no existe; hasta
+    que exista el flujo no funciona en el entorno compartido) o `pending-assignment` (propuesta sin pedir aún).
 
     La correlación (traceparent / X-Request-Id) viaja como headers del mensaje Kafka, nunca en el payload
     (convención de correlación de la plataforma). Los headers eventId y eventType repiten los del
-    envelope para filtrar sin deserializar. No hay header eventVersion.
+    envelope para filtrar sin deserializar. eventVersion va solo en el body, no como header.
 
-    v3.0.0 reemplaza el envelope de v2 (que agregaba eventVersion) y los eventType con guiones — breaking change
+    v4.0.0 vuelve a agregar eventVersion al envelope y renombra el canal de moderación — breaking change
     documentado, ver "Historial de versiones" al pie.
 servers:
   eventBus:
@@ -28,7 +29,7 @@ servers:
 channels:
   practice.events:
     address: practice.events
-    x-topic-status: pending-assignment
+    x-topic-status: requested
     description: >
       Dominio de practice-service (Tema 05). Consumido por llm-service. Message Key: definida por el productor
       (Tema 05) — Pendiente de documentar acá hasta que confirmen su estrategia.
@@ -48,7 +49,7 @@ channels:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
   evaluation.events:
     address: evaluation.events
-    x-topic-status: pending-assignment
+    x-topic-status: requested
     description: >
       Dominio de evaluación automática, publicado por llm-service. Message Key: `courseCohortId`
       (preserva el orden de los scores dentro de una misma cohorte/curso). El tópico mezcla dos eventType con
@@ -65,11 +66,12 @@ channels:
     messages:
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
-  moderation.events:
-    address: moderation.events
-    x-topic-status: pending-assignment
+  system.moderation.events:
+    address: system.moderation.events
+    x-topic-status: available
     description: >
-      Dominio de moderación de chat, publicado por llm-service (LLM-EP01-H07, LLM-S12-H02).
+      Dominio de moderación de chat, publicado por llm-service (LLM-EP01-H07, LLM-S12-H02). Tópico ya creado
+      por Notificaciones en el bloque "Notifications and LLMs" del broker.
       Message Key: `courseId` (preserva el orden relativo de incidentes/resoluciones de un mismo
       curso). Productor real: ModerationEventPublisher, vía outbox transaccional (event_outbox) +
       EventOutboxRelay.
@@ -107,11 +109,11 @@ operations:
     x-implementation-status: proposed
   publishJailbreakIncident:
     action: send
-    channel: { $ref: '#/channels/moderation.events' }
+    channel: { $ref: '#/channels/system.moderation.events' }
     x-implementation-status: proposed
   publishMessageUnblocked:
     action: send
-    channel: { $ref: '#/channels/moderation.events' }
+    channel: { $ref: '#/channels/system.moderation.events' }
     x-implementation-status: implemented
 components:
   messages:
@@ -144,7 +146,7 @@ components:
       type: object
       description: >
         Headers del mensaje Kafka (no forman parte del envelope JSON). La correlación nunca va en el payload.
-        No existe el header eventVersion.
+        eventVersion no se repite como header: va solo en el envelope.
       required: [eventId, eventType, traceparent, X-Request-Id]
       properties:
         eventId: { type: string, format: uuid, description: "Repite envelope.eventId." }
@@ -154,15 +156,21 @@ components:
     Envelope:
       type: object
       description: >
-        Envelope común de plataforma (KAFKA_EVENT_STANDARD.md §2, del PDF KAFKA.pdf). Son exactamente estos cinco
-        campos, todos obligatorios. No renombrar, quitar ni agregar campos.
-      required: [eventId, eventType, timestamp, producer, payload]
+        Envelope común de plataforma (skill `contratos-kafka` de Notificaciones, §2 y §4). Son exactamente estos
+        seis campos, todos obligatorios. No renombrar, quitar ni agregar campos.
+      required: [eventId, eventType, eventVersion, timestamp, producer, payload]
       additionalProperties: false
       properties:
         eventId: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
         eventType:
           type: string
           description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MESSAGE_UNBLOCKED (§3)."
+        eventVersion:
+          type: integer
+          minimum: 1
+          description: >
+            Versión del contrato del payload de este eventType. Hoy `1` para todos los eventos. Un evento que
+            llega sin eventVersion, o con un valor que no es un entero >= 1, se rechaza a `event_dead_letter`.
         timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
         producer:
           type: string
@@ -288,6 +296,13 @@ components:
 
 # # Historial de versiones
 #
+# - **v4.0.0 (2026-09-27):** alineación con el contrato de plataforma de Notificaciones (skill
+#   `contratos-kafka` v1). Breaking change: el envelope vuelve a tener seis campos
+#   `{eventId, eventType, eventVersion, timestamp, producer, payload}`, con `eventVersion` entero obligatorio
+#   (hoy `1`); sigue sin header eventVersion. El canal `moderation.events` pasa a `system.moderation.events`,
+#   que ya existe en el broker. `practice.events` y `evaluation.events` pasan a `x-topic-status: requested`
+#   (pedidos a Notificaciones, todavía no creados). Los rechazos siguen en la tabla `event_dead_letter`; no se
+#   publica en tópicos `.DLT`.
 # - **v3.0.1 (2026-09-27):** nombres de canal corregidos a notación con punto (`practice.events`,
 #   `course.events`, `llm-config.events`, `evaluation.events`, `calibration.events`,
 #   `moderation.events`) para alinear con el ejemplo del PDF KAFKA.pdf de la cátedra

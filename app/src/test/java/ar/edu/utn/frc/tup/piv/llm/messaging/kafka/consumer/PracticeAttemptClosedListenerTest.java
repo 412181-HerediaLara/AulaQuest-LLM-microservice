@@ -104,12 +104,39 @@ class PracticeAttemptClosedListenerTest {
     verify(evaluation, never()).evaluate(any());
   }
 
+  @Test
+  void anEventWithoutAValidEventVersionGoesToDeadLetterBeforeReservingAnything() {
+    listener.onMessage(withVersion(null), "key");
+    listener.onMessage(withVersion("\"1\""), "key");
+    listener.onMessage(withVersion("0"), "key");
+    listener.onMessage(withVersion("1.5"), "key");
+
+    verify(deadLetter, org.mockito.Mockito.times(4))
+        .send(
+            eq(KafkaTopics.PRACTICE_EVENTS),
+            eq("key"),
+            anyString(),
+            eq("eventVersion ausente o no es un entero >= 1"));
+    verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
+    verify(evaluation, never()).evaluate(any());
+  }
+
   private String attemptClosed(String eventType, String payload) {
+    return envelope(eventType, "1", payload);
+  }
+
+  private String withVersion(String eventVersion) {
+    return envelope("ATTEMPT_CLOSED", eventVersion, validPayload());
+  }
+
+  private String envelope(String eventType, String eventVersion, String payload) {
+    String version = eventVersion == null ? "" : "\"eventVersion\":" + eventVersion + ",";
     return "{\"eventId\":\""
         + eventId
         + "\",\"eventType\":\""
         + eventType
         + "\","
+        + version
         + "\"producer\":\"practice-service\",\"payload\":"
         + payload
         + "}";

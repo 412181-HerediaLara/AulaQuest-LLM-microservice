@@ -15,12 +15,12 @@ import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Consumidor idempotente (LLM-EP01-H07) de {@code practice-events} / eventType
+/** Consumidor idempotente (LLM-EP01-H07) de {@code practice.events} / eventType
  * {@code ATTEMPT_CLOSED}, que hoy publica practice-service (Tema 05). Valida
  * el envelope común, aplica CA2-CA4 (deduplicación + dead-letter en la tabla
  * {@code event_dead_letter}) y por cada intento cerrado dispara la evaluación
  * ({@link AttemptEvaluationService}), que publica el score en {@code
- * evaluation-events}. <p>Corre en una sola transacción: la reserva. */
+ * evaluation.events}. <p>Corre en una sola transacción: la reserva. */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class PracticeAttemptClosedListener {
@@ -56,7 +56,7 @@ public class PracticeAttemptClosedListener {
     this.mapper = mapperParam;
   }
 
-  /** Valida, dedupe y procesa un evento de {@code practice-events}: si es
+  /** Valida, dedupe y procesa un evento de {@code practice.events}: si es
    * {@code ATTEMPT_CLOSED} y el payload es válido, dispara la evaluación del
    * intento; en cualquier otro caso de evento mal formado o inválido lo envía
    * a dead-letter. No hay puntos de extensión pensados para subclases.
@@ -91,6 +91,12 @@ public class PracticeAttemptClosedListener {
       return;
     }
 
+    if (!hasValidEventVersion(envelope)) {
+      deadLetterPublisher.send(
+          KafkaTopics.PRACTICE_EVENTS, key, rawValue, "eventVersion ausente o no es un entero >= 1");
+      return;
+    }
+
     String eventType = envelope.path("eventType").asText(null);
     boolean isNew =
         consumedEvents.tryReserve(eventId, KafkaTopics.PRACTICE_EVENTS, eventType, CONSUMER_GROUP);
@@ -118,6 +124,13 @@ public class PracticeAttemptClosedListener {
         eventId,
         eventType,
         attempt.attemptId());
+  }
+
+  /** @param envelope envelope del evento recibido
+   * @return true si {@code eventVersion} es un entero JSON mayor o igual a 1 */
+  private static boolean hasValidEventVersion(JsonNode envelope) {
+    JsonNode version = envelope.path("eventVersion");
+    return version.isIntegralNumber() && version.canConvertToInt() && version.intValue() >= 1;
   }
 
   /** @param payload nodo `payload` del evento `ATTEMPT_CLOSED`

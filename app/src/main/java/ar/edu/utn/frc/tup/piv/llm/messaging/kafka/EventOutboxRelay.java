@@ -96,8 +96,7 @@ public class EventOutboxRelay {
         });
   }
 
-  /** El cuerpo del mensaje es el envelope completo del estándar
-   * (KAFKA_EVENT_STANDARD §2): {@code eventId, eventType, timestamp, producer.
+  /** El cuerpo es el envelope completo de contratos-kafka §2.
    * @param row fila del outbox con los datos del evento
    * @param mapper serializador JSON a usar
    * @return el envelope del evento serializado como JSON
@@ -107,6 +106,7 @@ public class EventOutboxRelay {
       ObjectNode envelope = mapper.createObjectNode();
       envelope.put("eventId", row.eventId().toString());
       envelope.put("eventType", row.eventType());
+      envelope.put("eventVersion", EventEnvelope.CURRENT_VERSION);
       envelope.put("timestamp", row.occurredAt().toInstant().toString());
       envelope.put("producer", row.producer());
       envelope.set("payload", mapper.readTree(row.payloadJson()));
