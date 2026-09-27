@@ -788,7 +788,7 @@ components:
       required: [message, state, conversacionId]
       properties:
         message: {type: string}
-        state: {type: string, enum: [completed, blocked, unavailable], description: "blocked: el guardarraíl anti-fuga descartó la respuesta; unavailable: el modelo no pudo responder (degradación, no error del alumno)."}
+        state: {type: string, enum: [completed, blocked, unavailable], description: "completed: respuesta normal, incluso cuando el guardarraíl anti-fuga reemplazó el texto (el state no cambia); blocked: reservado para la futura variante con streaming, hoy no se produce; unavailable: el modelo no pudo responder (degradación, no error del alumno)."}
         conversacionId: {type: string, format: uuid}
     CreateConversationRequest:
       type: object
