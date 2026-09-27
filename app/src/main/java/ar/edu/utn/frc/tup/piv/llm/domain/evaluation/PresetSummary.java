@@ -12,6 +12,7 @@ import java.util.UUID;
  * @param goldenSetVersionId golden set version id.
  * @param createdByUserId created by user id.
  * @param createdAt created at. */
+@SuppressWarnings("PMD.CommentSize")
 public record PresetSummary(
     UUID id,
     UUID cursoCohorteId,

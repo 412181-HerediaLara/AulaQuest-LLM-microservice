@@ -11,12 +11,14 @@ import java.util.UUID;
  * @param visibility preset visibility.
  * @param rubricVersionId source rubric version id.
  * @param goldenSetVersionId source golden set version id. */
-@SuppressWarnings("MagicNumber")
 public record PublishPresetRequest(
-    @NotBlank @Size(max = 180) String name,
+    @NotBlank @Size(max = MAX_NAME_LENGTH) String name,
     String description,
     @NotNull PresetVisibility visibility,
     @NotNull UUID rubricVersionId,
     UUID goldenSetVersionId
 ) {
+    /** Longitud máxima permitida para el nombre del preset. */
+    @SuppressWarnings("PMD.UnusedPrivateField")
+    private static final int MAX_NAME_LENGTH = 180;
 }

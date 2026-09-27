@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Applies deep cloning of a community preset to a target course. */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class EvaluationPresetCloneService {
 
   /** Operation name for idempotency. */

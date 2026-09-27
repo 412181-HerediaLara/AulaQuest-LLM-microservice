@@ -13,6 +13,7 @@ import java.util.UUID;
  * @param createdByUserId created by user id.
  * @param createdAt created at.
  * @param updatedAt updated at. */
+@SuppressWarnings("PMD.CommentSize")
 public record EvaluationPreset(
     UUID id,
     UUID cursoCohorteId,

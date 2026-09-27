@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Application service for the community evaluation preset library. */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class EvaluationPresetService {
 
   /** Operation name for idempotency. */

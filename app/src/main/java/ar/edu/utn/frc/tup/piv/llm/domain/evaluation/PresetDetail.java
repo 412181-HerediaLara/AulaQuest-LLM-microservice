@@ -16,6 +16,7 @@ import java.util.UUID;
  * @param updatedAt updated at.
  * @param rubricSnapshot rubric snapshot.
  * @param goldenSetSnapshot golden set snapshot. */
+@SuppressWarnings("PMD.CommentSize")
 public record PresetDetail(
     UUID id,
     UUID cursoCohorteId,
