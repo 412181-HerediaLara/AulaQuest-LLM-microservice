@@ -8,7 +8,7 @@ when_to_use: Usar al publicar o consumir eventos en Kafka, definir payloads de e
 stack: shared
 type: contract
 owning_team: Social y Notificaciones
-version: 2
+version: 3
 tags:
 - contratos
 - event-envelope
@@ -63,6 +63,7 @@ La arquitectura sigue los principios de **Domain-Driven Design (DDD)** y eventos
    - Para desafíos / entregas de LLM: `Key = studentId` o `Key = submissionId`.
    - Para notificaciones / usuarios: `Key = studentId` o `Key = userId`.
    - Para cursos: `Key = courseId`.
+   - Para contabilidad / pagos: `Key = invoiceId` o `Key = studentId`.
 
 5. **Gobierno Centralizado del Broker:**
    El equipo de **Social y Notificaciones (Tema 11)** es la autoridad de infraestructura que aprovisiona y gobierna el cluster de Kafka (`event-bus/init-topics.sh`). La creación automática de tópicos está deshabilitada en el broker (`auto.create.topics.enable=false`). Ningún equipo puede crear tópicos de forma unilateral.
@@ -167,6 +168,7 @@ Todos los tópicos son aprovisionados con **3 particiones** y factor de replicac
 | **Sandbox** *(Tema 06)* | `sandbox.events` | `sandbox.events.DLT` | Estados de compilación y ejecución en entornos aislados. |
 | **Identidad y Auditoría** *(Tema 01)* | `identity.audit.events` | `identity.audit.events.DLT` | Auditoría de login, sesiones y elevación de permisos. |
 | **Administración** *(Tema 12)* | `administration.events` | `administration.events.DLT` | Parámetros globales y configuración del sistema. |
+| **Contabilidad / Pagos** | `accounting.events` | `accounting.events.DLT` | Facturación, pagos, liquidaciones y balances (`PAYMENT_CONFIRMED`, `INVOICE_GENERATED`, `PAYMENT_REJECTED`). |
 
 ### Infraestructura Interna de Correo (Tema 11)
 Para el procesamiento resiliente y tolerancia a fallos del canal de email, el microservicio de notificaciones mantiene internamente carriles de reintento dedicados:
@@ -312,6 +314,38 @@ Emitido ante cada mensaje publicado en una sala o canal de chat.
   "authorId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "body": "Hola grupo, ¿alguien pudo resolver el ejercicio 3?",
   "sentAt": "2026-09-27T14:10:00Z"
+}
+```
+
+---
+
+### 4.5. Dominio Contabilidad / Pagos (`accounting.events`)
+
+#### `PAYMENT_CONFIRMED`
+Emitido cuando un pago de arancel, suscripción o ítem es acreditado exitosamente.
+```json
+{
+  "paymentId": "pay-99281-a",
+  "invoiceId": "inv-2026-00129",
+  "studentId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "amount": 15000.50,
+  "currency": "ARS",
+  "paymentMethod": "MERCADO_PAGO",
+  "status": "APPROVED",
+  "paidAt": "2026-09-27T14:15:00Z"
+}
+```
+
+#### `INVOICE_GENERATED`
+Emitido ante la generación de un comprobante o factura electrónica.
+```json
+{
+  "invoiceId": "inv-2026-00129",
+  "studentId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "totalAmount": 15000.50,
+  "currency": "ARS",
+  "dueDate": "2026-10-10T23:59:59Z",
+  "downloadUrl": "https://storage.tup.local/invoices/inv-2026-00129.pdf"
 }
 ```
 
