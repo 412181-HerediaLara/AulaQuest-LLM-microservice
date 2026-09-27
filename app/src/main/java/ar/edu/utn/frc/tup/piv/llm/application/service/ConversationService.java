@@ -3,9 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeNotActiveException;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeStatusPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
@@ -19,7 +16,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Caso de uso de `POST/GET /api/llm/tutor/conversations` y `GET
@@ -44,9 +40,6 @@ public class ConversationService {
   private final AuditRepository audit;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
-  /** Consulta el estado del desafío asociado, si lo hay; puede ser {@code null}
-   * en tests. */
-  private final ChallengeStatusPort challengeStatusPort;
 
   /** @param courseCohortId cohorte propietaria
    * @param learnerId alumno solicitante
@@ -65,29 +58,6 @@ public class ConversationService {
    * @param messagesParam repositorio de mensajes
    * @param idempotencyParam repositorio de idempotencia
    * @param auditParam registro de auditoría
-   * @param mapperParam mapper Jackson para el payload idempotente
-   * @param challengeStatusPortParam consulta de estado del desafío asociado */
-  @Autowired
-  public ConversationService(
-      ConversationRepository conversationsParam,
-      MessageRepository messagesParam,
-      IdempotencyRepository idempotencyParam,
-      AuditRepository auditParam,
-      ObjectMapper mapperParam,
-      ChallengeStatusPort challengeStatusPortParam) {
-    this.conversations = conversationsParam;
-    this.messageRepository = messagesParam;
-    this.idempotency = idempotencyParam;
-    this.audit = auditParam;
-    this.mapper = mapperParam;
-    this.challengeStatusPort = challengeStatusPortParam;
-  }
-
-  /** Atajo para tests: deja `challengeStatusPort` en null. No lo usa.
-   * @param conversationsParam repositorio de conversaciones
-   * @param messagesParam repositorio de mensajes
-   * @param idempotencyParam repositorio de idempotencia
-   * @param auditParam registro de auditoría
    * @param mapperParam mapper Jackson para el payload idempotente */
   public ConversationService(
       ConversationRepository conversationsParam,
@@ -95,7 +65,11 @@ public class ConversationService {
       IdempotencyRepository idempotencyParam,
       AuditRepository auditParam,
       ObjectMapper mapperParam) {
-    this(conversationsParam, messagesParam, idempotencyParam, auditParam, mapperParam, null);
+    this.conversations = conversationsParam;
+    this.messageRepository = messagesParam;
+    this.idempotency = idempotencyParam;
+    this.audit = auditParam;
+    this.mapper = mapperParam;
   }
 
   /** @param request datos de la conversación y del solicitante
@@ -110,13 +84,6 @@ public class ConversationService {
     CallerIdentity actor = request.actor();
     if (courseCohortId == null || learnerId == null) {
       throw new IllegalArgumentException("courseCohortId y learnerId son obligatorios");
-    }
-
-    if (challengeId != null && challengeStatusPort != null) {
-      ChallengeStatus status = challengeStatusPort.consultar(challengeId);
-      if (status != ChallengeStatus.ABIERTO) {
-        throw new ChallengeNotActiveException(challengeId);
-      }
     }
 
     String hash = hash(courseCohortId, learnerId, challengeId, titulo);
@@ -181,19 +148,16 @@ public class ConversationService {
     if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
       throw new ConversationOwnershipException(conversationId);
     }
-    if (conversation.challengeId() != null && challengeStatusPort != null) {
-      ChallengeStatus status = challengeStatusPort.consultar(conversation.challengeId());
-      if (status != ChallengeStatus.ABIERTO) {
-        throw new ChallengeNotActiveException(conversation.challengeId());
-      }
-    }
+    // Crear el mensaje valida que la conversación siga abierta. Va antes de
+    // reservar la Idempotency-Key: si fallara después, la clave quedaría
+    // reservada y cada reintento daría 409.
+    Message mensaje = conversation.crearMensajeAlumno(contenido.trim());
     if (idempotencyKey != null && actor != null) {
       String hash = hashMessage(conversationId, contenido);
       var replay = idempotency.replay("tutor.conversation.message", actor, idempotencyKey, hash);
       if (replay.isPresent()) {
         return parseMessage(replay.get());
       }
-      Message mensaje = conversation.crearMensajeAlumno(contenido.trim());
       Message saved = messageRepository.save(mensaje);
       idempotency.complete(
           "tutor.conversation.message",
@@ -203,7 +167,6 @@ public class ConversationService {
           mapper.valueToTree(saved));
       return saved;
     }
-    Message mensaje = conversation.crearMensajeAlumno(contenido.trim());
     return messageRepository.save(mensaje);
   }
 

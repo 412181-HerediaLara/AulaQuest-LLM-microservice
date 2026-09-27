@@ -16,9 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.CreateRequest;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeNotActiveException;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeStatusPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
@@ -273,55 +270,50 @@ class ConversationServiceTest {
   }
 
   @Test
-  void createThrowsWhenChallengeIsNotOpen() {
-    var challengeStatusPort = mock(ChallengeStatusPort.class);
-    UUID challengeId = UUID.randomUUID();
-    when(challengeStatusPort.consultar(challengeId)).thenReturn(ChallengeStatus.CERRADO);
+  void appendMessageRejectsAClosedConversationBeforeReservingTheIdempotencyKey() {
+    var conversations = mock(ConversationRepository.class);
+    var messages = mock(MessageRepository.class);
+    var idempotency = mock(IdempotencyRepository.class);
+    UUID conversationId = UUID.randomUUID();
+    UUID learnerId = UUID.randomUUID();
+    var cerrada =
+        Conversation.nueva(UUID.randomUUID(), learnerId, null, "Mi conversación").cerrar();
+    when(conversations.findById(conversationId)).thenReturn(Optional.of(cerrada));
     var service =
         new ConversationService(
-            mock(ConversationRepository.class),
-            mock(MessageRepository.class),
-            idempotencyThatAlwaysProceeds(),
-            mock(AuditRepository.class),
-            mapper,
-            challengeStatusPort);
+            conversations, messages, idempotency, mock(AuditRepository.class), mapper);
 
     assertThatThrownBy(
             () ->
-                service.create(
-                    new CreateRequest(
-                        new ConversationIdentity(UUID.randomUUID(), UUID.randomUUID(), challengeId),
-                        "T",
-                        UUID.randomUUID(),
-                        actor)))
-        .isInstanceOf(ChallengeNotActiveException.class)
-        .hasMessage("Desafío no encontrado o no disponible: " + challengeId);
+                service.appendMessage(
+                    conversationId, learnerId, "Mensaje", UUID.randomUUID(), actor))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("cerrada");
+    verify(idempotency, never()).replay(any(), any(), any(), any());
+    verify(messages, never()).save(any());
   }
 
   @Test
-  void appendMessageThrowsWhenChallengeIsNotOpen() {
+  void appendMessageReplaysWithoutSavingASecondMessage() {
     var conversations = mock(ConversationRepository.class);
-    var challengeStatusPort = mock(ChallengeStatusPort.class);
+    var messages = mock(MessageRepository.class);
+    var idempotency = mock(IdempotencyRepository.class);
     UUID conversationId = UUID.randomUUID();
     UUID learnerId = UUID.randomUUID();
-    UUID challengeId = UUID.randomUUID();
-    var conversation =
-        Conversation.nueva(UUID.randomUUID(), learnerId, challengeId, "Mi conversación");
+    var conversation = Conversation.nueva(UUID.randomUUID(), learnerId, null, "Mi conversación");
     when(conversations.findById(conversationId)).thenReturn(Optional.of(conversation));
-    when(challengeStatusPort.consultar(challengeId)).thenReturn(ChallengeStatus.NO_EXISTE);
-
+    var stored = Message.de(conversationId, Message.ROL_ALUMNO, "Mensaje");
+    when(idempotency.replay(any(), any(), any(), any()))
+        .thenReturn(Optional.of(mapper.valueToTree(stored)));
     var service =
         new ConversationService(
-            conversations,
-            mock(MessageRepository.class),
-            idempotencyThatAlwaysProceeds(),
-            mock(AuditRepository.class),
-            mapper,
-            challengeStatusPort);
+            conversations, messages, idempotency, mock(AuditRepository.class), mapper);
 
-    assertThatThrownBy(() -> service.appendMessage(conversationId, learnerId, "Mensaje"))
-        .isInstanceOf(ChallengeNotActiveException.class)
-        .hasMessage("Desafío no encontrado o no disponible: " + challengeId);
+    Message result =
+        service.appendMessage(conversationId, learnerId, "Mensaje", UUID.randomUUID(), actor);
+
+    assertThat(result.id()).isEqualTo(stored.id());
+    verify(messages, never()).save(any());
   }
 
   private IdempotencyRepository idempotencyThatAlwaysProceeds() {

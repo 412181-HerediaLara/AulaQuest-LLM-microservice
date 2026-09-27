@@ -10,16 +10,11 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.CreateRequest;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeNotActiveException;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
-import ar.edu.utn.frc.tup.piv.llm.infrastructure.external.FakeChallengeStatusAdapter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -33,11 +28,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** Pruebas de los cuatro escenarios BDD de la historia LLM-EP05-H03 (T7). */
+/** Pruebas de los tres escenarios BDD de la historia LLM-EP05-H03 (T7). El estado del desafío no
+ * se valida en llm-service: lo controla practice-service, que es quien invoca al tutor. */
 class ConversationH03BddTest {
 
   private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-  private FakeChallengeStatusAdapter challengeStatusAdapter;
   private InMemoryConversationRepository conversationRepo;
   private InMemoryMessageRepository messageRepo;
   private ConversationService conversationService;
@@ -45,7 +40,6 @@ class ConversationH03BddTest {
 
   @BeforeEach
   void setUp() {
-    challengeStatusAdapter = new FakeChallengeStatusAdapter();
     conversationRepo = new InMemoryConversationRepository();
     messageRepo = new InMemoryMessageRepository();
     IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
@@ -53,8 +47,7 @@ class ConversationH03BddTest {
     AuditRepository audit = mock(AuditRepository.class);
 
     conversationService =
-        new ConversationService(
-            conversationRepo, messageRepo, idempotency, audit, mapper, challengeStatusAdapter);
+        new ConversationService(conversationRepo, messageRepo, idempotency, audit, mapper);
 
     actor = new CallerIdentity("practice-service", UUID.randomUUID(), "req-bdd", null);
   }
@@ -67,7 +60,6 @@ class ConversationH03BddTest {
     UUID learnerId = actor.delegatedUserId();
     UUID courseCohortId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
-    challengeStatusAdapter.setStatus(challengeId, ChallengeStatus.ABIERTO);
 
     Conversation conversacion =
         conversationRepo.save(
@@ -130,7 +122,6 @@ class ConversationH03BddTest {
     UUID alumnoDueno = UUID.randomUUID();
     UUID alumnoAjeno = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
-    challengeStatusAdapter.setStatus(challengeId, ChallengeStatus.ABIERTO);
 
     Conversation conversacion =
         conversationRepo.save(
@@ -157,65 +148,31 @@ class ConversationH03BddTest {
   }
 
   @Test
-  @DisplayName(
-      "Escenario 3 — Intento de continuar una conversación con desafío cerrado (caso que debe"
-          + " fallar)")
-  void escenario3_intentoDeContinuarConversacionConDesafioCerrado() {
-    // Dado: un alumno autenticado con una conversación dentro de un desafío que ya fue cerrado
+  @DisplayName("Escenario 3 — Listado de las conversaciones propias filtrado por desafío")
+  void escenario3_listadoDeConversacionesPropiasFiltradoPorDesafio() {
+    // Dado: un alumno con dos conversaciones en desafíos distintos, y otro alumno con una en el
+    // mismo desafío
     UUID learnerId = actor.delegatedUserId();
-    UUID challengeId = UUID.randomUUID();
-    challengeStatusAdapter.setStatus(challengeId, ChallengeStatus.CERRADO);
+    UUID otroAlumno = UUID.randomUUID();
+    UUID courseCohortId = UUID.randomUUID();
+    UUID desafioA = UUID.randomUUID();
+    UUID desafioB = UUID.randomUUID();
+    Conversation propiaA =
+        conversationRepo.save(Conversation.nueva(courseCohortId, learnerId, desafioA, "Duda A"));
+    conversationRepo.save(Conversation.nueva(courseCohortId, learnerId, desafioB, "Duda B"));
+    conversationRepo.save(Conversation.nueva(courseCohortId, otroAlumno, desafioA, "Ajena A"));
 
-    Conversation conversacion =
-        conversationRepo.save(
-            Conversation.nueva(UUID.randomUUID(), learnerId, challengeId, "Desafío cerrado"));
-    messageRepo.save(
-        new Message(
-            UUID.randomUUID(),
-            conversacion.id(),
-            Message.ROL_ALUMNO,
-            "Mensaje inicial",
-            OffsetDateTime.now()));
+    // Cuando: lista sus conversaciones sin filtro de desafío
+    // Entonces: recibe solo las suyas
+    assertThat(conversationService.list(learnerId, courseCohortId, null))
+        .extracting(Conversation::learnerId)
+        .containsOnly(learnerId)
+        .hasSize(2);
 
-    // Cuando: intenta enviar un nuevo mensaje a esa conversación
-    // Entonces: el sistema responde que no está disponible (404), sin agregar ningún mensaje
-    assertThatThrownBy(
-            () ->
-                conversationService.appendMessage(
-                    conversacion.id(), learnerId, "Nuevo mensaje en cerrado"))
-        .isInstanceOf(ChallengeNotActiveException.class)
-        .hasMessage("Desafío no encontrado o no disponible: " + challengeId);
-
-    // Verifica que nada nuevo se haya guardado
-    List<Message> mensajes = messageRepo.findByConversationId(conversacion.id());
-    assertThat(mensajes).hasSize(1);
-    assertThat(mensajes.get(0).contenido()).isEqualTo("Mensaje inicial");
-  }
-
-  @Test
-  @DisplayName("Escenario 4 — Conversación con desafío inexistente (caso límite)")
-  void escenario4_conversacionConDesafioInexistente() {
-    // Dado: un desafío que no existe en el sistema
-    UUID challengeIdInexistente = UUID.randomUUID();
-    challengeStatusAdapter.setStatus(challengeIdInexistente, ChallengeStatus.NO_EXISTE);
-
-    // Cuando: intenta crear una conversación asociada a ese desafío
-    // Entonces: el sistema avisa que no se encontró con el MISMO mensaje de error que en desafío
-    // cerrado
-    assertThatThrownBy(
-            () ->
-                conversationService.create(
-                    new CreateRequest(
-                        new ConversationIdentity(
-                            UUID.randomUUID(), actor.delegatedUserId(), challengeIdInexistente),
-                        "Nueva charla",
-                        UUID.randomUUID(),
-                        actor)))
-        .isInstanceOf(ChallengeNotActiveException.class)
-        .hasMessage("Desafío no encontrado o no disponible: " + challengeIdInexistente);
-
-    // Y: no se creó ningún registro en el repositorio de conversaciones
-    assertThat(conversationRepo.find(actor.delegatedUserId(), null)).isEmpty();
+    // Y: filtrando por desafío recibe solo la de ese desafío
+    assertThat(conversationService.list(learnerId, courseCohortId, desafioA))
+        .extracting(Conversation::id)
+        .containsExactly(propiaA.id());
   }
 
   // --- Implementaciones en memoria de repositorios para aislamiento total en tests ---

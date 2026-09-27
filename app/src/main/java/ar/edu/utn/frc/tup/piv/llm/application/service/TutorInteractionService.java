@@ -11,9 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeNotActiveException;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ChallengeStatusPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
@@ -35,7 +32,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -91,9 +87,6 @@ public class TutorInteractionService {
   private final String systemPrompt;
   /** Plantilla del prompt de usuario, leída de `prompts/tutor/user-v1.txt`. */
   private final String userPromptTemplate;
-  /** Consulta el estado del desafío asociado, si lo hay; puede ser {@code null}
-   * en tests. */
-  private final ChallengeStatusPort challengeStatusPort;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -113,15 +106,12 @@ public class TutorInteractionService {
   /** @param modelsParam invocación al modelo tutor
    * @param bookkeeping idempotencia, auditoría y su mapper
    * @param store repositorios de conversaciones y mensajes
-   * @param timeoutMs timeout de invocación al modelo, en milisegundos
-   * @param challengeStatusPortParam consulta de estado del desafío asociado */
-  @Autowired
+   * @param timeoutMs timeout de invocación al modelo, en milisegundos */
   public TutorInteractionService(
       ModelInvocationService modelsParam,
       Bookkeeping bookkeeping,
       ConversationStore store,
-      @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
-      ChallengeStatusPort challengeStatusPortParam) {
+      @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs) {
     this.models = modelsParam;
     this.idempotency = bookkeeping.idempotency();
     this.audit = bookkeeping.audit();
@@ -131,20 +121,6 @@ public class TutorInteractionService {
     this.timeout = Duration.ofMillis(timeoutMs);
     this.systemPrompt = readPrompt("system-v1.txt");
     this.userPromptTemplate = readPrompt("user-v1.txt");
-    this.challengeStatusPort = challengeStatusPortParam;
-  }
-
-  /** Constructor de conveniencia sin puerto de estado de desafío (para tests).
-   * @param modelsParam invocación al modelo tutor
-   * @param bookkeeping idempotencia, auditoría y su mapper
-   * @param store repositorios de conversaciones y mensajes
-   * @param timeoutMs timeout de invocación al modelo, en milisegundos */
-  public TutorInteractionService(
-      ModelInvocationService modelsParam,
-      Bookkeeping bookkeeping,
-      ConversationStore store,
-      long timeoutMs) {
-    this(modelsParam, bookkeeping, store, timeoutMs, null);
   }
 
   private String readPrompt(String file) {
@@ -167,21 +143,21 @@ public class TutorInteractionService {
    * @param actor identidad del alumno que interactúa
    * @return la respuesta generada (o de bloqueo/no disponible), siempre 2xx */
   public Response respond(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    // Lo que puede rechazar el pedido se valida antes de reservar la
+    // Idempotency-Key: si fallara después, la clave quedaría reservada y
+    // cada reintento daría 409. El estado del desafío no se valida acá:
+    // lo decide practice-service, que es quien invoca al tutor.
+    Conversation existing = existingConversation(request);
+
     String hash = hash(request);
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
     if (replay.isPresent()) {
       return parse(replay.get());
     }
 
-    if (request.challengeId() != null && challengeStatusPort != null) {
-      ChallengeStatus status = challengeStatusPort.consultar(request.challengeId());
-      if (status != ChallengeStatus.ABIERTO) {
-        throw new ChallengeNotActiveException(request.challengeId());
-      }
-    }
-
     UUID interactionId = UUID.randomUUID();
-    Conversation conversation = resolveConversation(request);
+    Conversation conversation =
+        existing != null ? existing : conversations.save(nuevaConversacion(request));
     List<Message> recentHistory = recentHistory(conversation.id());
     messages.save(conversation.crearMensajeAlumno(request.message()));
 
@@ -220,25 +196,27 @@ public class TutorInteractionService {
     return response;
   }
 
-  private Conversation resolveConversation(Request request) {
-    if (request.conversacionId() != null) {
-      Conversation conversation =
-          conversations
-              .findById(request.conversacionId())
-              .orElseGet(() -> conversations.save(nuevaConversacion(request)));
-      if (conversation.learnerId() != null
-          && !conversation.learnerId().equals(request.learnerId())) {
-        throw new ConversationOwnershipException(request.conversacionId());
-      }
-      if (conversation.challengeId() != null && challengeStatusPort != null) {
-        ChallengeStatus status = challengeStatusPort.consultar(conversation.challengeId());
-        if (status != ChallengeStatus.ABIERTO) {
-          throw new ChallengeNotActiveException(conversation.challengeId());
-        }
-      }
-      return conversation;
+  /** Busca la conversación indicada y valida dueño y estado, sin crear nada.
+   * @param request pedido del alumno, con conversación y alumno solicitante
+   * @return la conversación habilitada, o null si hay que crear una nueva
+   * @throws ConversationOwnershipException si es de otro alumno
+   * @throws IllegalStateException si la conversación está cerrada */
+  private Conversation existingConversation(Request request) {
+    if (request.conversacionId() == null) {
+      return null;
     }
-    return conversations.save(nuevaConversacion(request));
+    Conversation conversation = conversations.findById(request.conversacionId()).orElse(null);
+    if (conversation == null) {
+      return null;
+    }
+    if (conversation.learnerId() != null
+        && !conversation.learnerId().equals(request.learnerId())) {
+      throw new ConversationOwnershipException(request.conversacionId());
+    }
+    if (!conversation.isAbierta()) {
+      throw new IllegalStateException("No se pueden agregar mensajes a una conversación cerrada");
+    }
+    return conversation;
   }
 
   private Conversation nuevaConversacion(Request request) {

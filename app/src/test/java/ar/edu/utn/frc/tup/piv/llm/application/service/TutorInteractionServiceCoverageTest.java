@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -148,6 +150,81 @@ class TutorInteractionServiceCoverageTest {
             () -> service.respond(request("¿me ayudás?", "low"), UUID.randomUUID(), actor))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("idempotente");
+  }
+
+  @Test
+  void rejectsAForeignConversationBeforeReservingTheIdempotencyKey() {
+    var idempotency = mock(IdempotencyRepository.class);
+    var conversations = mock(ConversationRepository.class);
+    var messages = mock(MessageRepository.class);
+    var ajena =
+        Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Desafío");
+    when(conversations.findById(ajena.id())).thenReturn(Optional.of(ajena));
+    var service = service(idempotency, conversations, messages);
+
+    assertThatThrownBy(
+            () ->
+                service.respond(requestIn(ajena.id(), UUID.randomUUID()), UUID.randomUUID(), actor))
+        .isInstanceOf(ConversationOwnershipException.class);
+    verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
+    verify(messages, never()).save(any());
+  }
+
+  @Test
+  void rejectsAClosedConversationBeforeReservingTheIdempotencyKey() {
+    var idempotency = mock(IdempotencyRepository.class);
+    var conversations = mock(ConversationRepository.class);
+    var messages = mock(MessageRepository.class);
+    UUID learnerId = UUID.randomUUID();
+    var cerrada =
+        Conversation.nueva(UUID.randomUUID(), learnerId, UUID.randomUUID(), "Desafío").cerrar();
+    when(conversations.findById(cerrada.id())).thenReturn(Optional.of(cerrada));
+    var service = service(idempotency, conversations, messages);
+
+    assertThatThrownBy(
+            () -> service.respond(requestIn(cerrada.id(), learnerId), UUID.randomUUID(), actor))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("cerrada");
+    verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
+    verify(messages, never()).save(any());
+  }
+
+  @Test
+  void doesNotCreateAConversationWhenTheRequestIsReplayed() {
+    var idempotency = mock(IdempotencyRepository.class);
+    when(idempotency.replay(anyString(), any(), any(), anyString()))
+        .thenReturn(
+            Optional.of(
+                mapper.valueToTree(
+                    new TutorInteractionService.Response("pista previa", "completed", null))));
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.findById(any())).thenReturn(Optional.empty());
+    var service = service(idempotency, conversations, mock(MessageRepository.class));
+
+    var response =
+        service.respond(requestIn(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID(), actor);
+
+    assertThat(response.message()).isEqualTo("pista previa");
+    verify(conversations, never()).save(any());
+  }
+
+  private TutorInteractionService service(
+      IdempotencyRepository idempotency,
+      ConversationRepository conversations,
+      MessageRepository messages) {
+    return new TutorInteractionService(
+        mock(ModelInvocationService.class),
+        new TutorInteractionService.Bookkeeping(idempotency, mock(AuditRepository.class), mapper),
+        new TutorInteractionService.ConversationStore(conversations, messages),
+        1000);
+  }
+
+  private TutorInteractionService.Request requestIn(UUID conversacionId, UUID learnerId) {
+    return new TutorInteractionService.Request(
+        new TutorInteractionService.Request.Identity(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), learnerId),
+        new TutorInteractionService.Request.Content("¿me ayudás?", conversacionId),
+        new TutorInteractionService.Request.Safety("low", null));
   }
 
   private TutorInteractionService service(ModelInvocationService models) {
