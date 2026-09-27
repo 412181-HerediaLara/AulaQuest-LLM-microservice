@@ -28,8 +28,8 @@ public class TutorGatewayAuthorization {
 
   /** Valida servicio/scope y resuelve la identidad delegada.
    * @return la identidad delegada resuelta.
-   * @throws ResponseStatusException 401/403 según falte el permiso o la
-   *     identidad delegada sea inválida */
+   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }

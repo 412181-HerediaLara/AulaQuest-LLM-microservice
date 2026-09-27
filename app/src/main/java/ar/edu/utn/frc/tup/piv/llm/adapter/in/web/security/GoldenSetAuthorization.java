@@ -60,16 +60,16 @@ public class GoldenSetAuthorization {
 
   /** Exige rol ADMIN y el scope de gestión institucional.
    * @return la identidad delegada resuelta.
-   * @throws ResponseStatusException 403 si falta ADMIN o la identidad es
-   *     inválida; 401 si falta el scope */
+   * @throws org.springframework.web.server.ResponseStatusException 403/401
+   *     según falte ADMIN, el scope o la identidad sea inválida */
   public CallerIdentity requireInstitutionalManager() {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, institutionalRequiredScope);
   }
 
   /** Exige el scope estándar (curso/golden set) e identidad delegada.
    * @return la identidad delegada resuelta.
-   * @throws ResponseStatusException 401 si falta el scope, 403 si la
-   *     identidad delegada falta o es inválida */
+   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   *     según falte el scope o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }
@@ -77,8 +77,8 @@ public class GoldenSetAuthorization {
   /** Platform templates affect every future course and therefore need their own
    * ADMIN scope.
    * @return la identidad delegada resuelta.
-   * @throws ResponseStatusException 401 si falta el scope, 403 si la
-   *     identidad delegada falta o es inválida */
+   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   *     según falte el scope o la identidad delegada sea inválida */
   public CallerIdentity requireTemplateManager() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, templateRequiredScope);
   }

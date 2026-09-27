@@ -28,8 +28,8 @@ public class RagGatewayAuthorization {
 
   /** Resuelve la identidad para operar sobre RAG (workbench o M2M delegada).
    * @return la identidad resuelta.
-   * @throws ResponseStatusException 401/403 según falte el permiso o la
-   *     identidad delegada sea inválida */
+   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }
