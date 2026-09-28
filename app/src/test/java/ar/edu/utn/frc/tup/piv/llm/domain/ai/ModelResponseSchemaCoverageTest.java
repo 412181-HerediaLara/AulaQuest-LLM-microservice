@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -35,5 +36,27 @@ class ModelResponseSchemaCoverageTest {
     assertThatThrownBy(() -> schema.validate(ModelFunction.TUTOR, "x".repeat(4001)))
         .isInstanceOf(InvalidModelResponseException.class)
         .hasMessageContaining("límite");
+  }
+
+  @Test
+  void keepsOnlyTheJsonObjectOfAnEvaluatorAnswer() {
+    String scores =
+        "{\"autonomy\":70,\"clarity\":65,\"progression\":80,\"compliance\":90,\"efficiency\":60}";
+
+    String fenced = schema.normalize(ModelFunction.EVALUATOR, "```json\n" + scores + "\n```");
+
+    assertThat(fenced).isEqualTo(scores);
+    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, fenced))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void leavesTutorAnswersAndTextWithoutAnObjectUntouched() {
+    assertThat(schema.normalize(ModelFunction.TUTOR, "usá {llaves} con cuidado"))
+        .isEqualTo("usá {llaves} con cuidado");
+    assertThat(schema.normalize(ModelFunction.EVALUATOR, "no soy json")).isEqualTo("no soy json");
+    assertThat(schema.normalize(ModelFunction.EVALUATOR, "} al revés {"))
+        .isEqualTo("} al revés {");
+    assertThat(schema.normalize(ModelFunction.EVALUATOR, null)).isNull();
   }
 }

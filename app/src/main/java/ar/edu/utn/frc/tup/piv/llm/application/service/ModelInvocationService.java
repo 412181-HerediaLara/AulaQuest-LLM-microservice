@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 
 /** El caso de uso de `LLM-S01-H10` y `LLM-EP02-H02`: resuelve la función contra
@@ -154,7 +155,7 @@ public class ModelInvocationService {
                 estimatedIn,
                 timeout,
                 new GatewayExecutor.Callbacks<>(
-                    () -> adapter.invoke(invocation),
+                    () -> normalized(function, adapter.invoke(invocation)),
                     result ->
                         new int[] {
                           result.inputTokens() != null ? result.inputTokens() : estimatedIn,
@@ -171,7 +172,26 @@ public class ModelInvocationService {
                     + "ms",
                 "Fallo al invocar el modelo de " + name(function),
                 ModelTimeoutException::new,
-                true)));
+                retries(function))));
+  }
+
+  /** El tutor no reintenta: el API Gateway corta a los 3 s, así que un segundo
+   * intento nunca llega a tiempo y conviene responder `unavailable` enseguida.
+   * @param function función de IA invocada
+   * @return si el gateway puede reintentar fallas transitorias */
+  private static boolean retries(ModelFunction function) {
+    return function != ModelFunction.TUTOR;
+  }
+
+  /** @param function función de IA invocada
+   * @param result respuesta cruda del adaptador
+   * @return la respuesta con el texto ya normalizado para validarla */
+  private ModelInvocationResult normalized(ModelFunction function, ModelInvocationResult result) {
+    String text = schema.normalize(function, result.text());
+    return Objects.equals(text, result.text())
+        ? result
+        : new ModelInvocationResult(
+            text, result.provider(), result.model(), result.inputTokens(), result.outputTokens());
   }
 
   private String name(ModelFunction function) {
