@@ -34,6 +34,17 @@ Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Par
 
 ## Pendiente
 
+- **Revisiones enviadas el 2026-09-28, pendientes de un admin.**
+  - `building-the-practice-service-tutor-client-and-score-consumer` v7 (solo texto, mismo adjunto): la regla
+    "no mandar `X-*`" vale solo para el HTTP del tutor (en Kafka `X-Request-Id` es obligatorio); variable
+    `KAFKA_BOOTSTRAP_SERVERS` y dirección del broker desde la mesh de Tailscale; flag para apagar Kafka;
+    `eventId` nuevo si el rechazo fue por el payload; DLT `llm.events.DLT` y canal `llm.events` para
+    practice-service; outbox como migración de ellos.
+  - `llm-service-kafka-contract` v12 (solo texto, mismo adjunto): lo mismo, en versión corta.
+  - `llm-service-http-contract` v7: adjunta el OpenAPI de develop (66.791 bytes,
+    `sha256 dfc9c9e488232cfa9fc6818b0269ede407cc0adff435dbde3d8245aaedfdc588`), que suma `404` e
+    `Idempotency-Key` en `/tutor/conversations/{conversationId}/messages`.
+  Cuando se acepten: verificar los hashes con `get_skill`, bajar los tres `file` al espejo y actualizar la tabla.
 - **Baja de `practice-deferred-evaluation-resilience-contract`.** Su contenido propio pasó a
   `llm-service-kafka-contract` v10 (no bloquear la entrega, RF-IA-27; el modificador de XP PAR-05 lo aplica el
   motor de desafíos, Tema 03; ideas propuestas de reintento y reanudación). La v4 quedó como aviso de
