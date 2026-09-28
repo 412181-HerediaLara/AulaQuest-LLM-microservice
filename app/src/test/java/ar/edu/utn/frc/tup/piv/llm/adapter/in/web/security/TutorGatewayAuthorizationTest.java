@@ -79,6 +79,85 @@ class TutorGatewayAuthorizationTest {
     assertForbidden(authorization::require);
   }
 
+  @Test
+  void resolvesTheLearnerFromTheBodyWhenTheGatewaySendsNoDelegatedUser() {
+    UUID learner = UUID.randomUUID();
+    authenticate("tutor-service", "ROLE_MS tutor:scope", null);
+
+    var identity = authorization.requireLearner(learner);
+
+    assertThat(identity.serviceId()).isEqualTo("tutor-service");
+    assertThat(identity.delegatedUserId()).isEqualTo(learner);
+    assertThat(identity.requestId()).isEqualTo("req-1");
+    assertThat(identity.traceparent()).isEqualTo("tp-1");
+  }
+
+  @Test
+  void treatsABlankDelegatedUserAsAbsentForTheLearner() {
+    UUID learner = UUID.randomUUID();
+    authenticate("tutor-service", "tutor:scope", " ");
+
+    assertThat(authorization.requireLearner(learner).delegatedUserId()).isEqualTo(learner);
+  }
+
+  @Test
+  void acceptsADelegatedUserEqualToTheLearner() {
+    UUID learner = UUID.randomUUID();
+    authenticate("tutor-service", "tutor:scope", learner.toString());
+
+    assertThat(authorization.requireLearner(learner).delegatedUserId()).isEqualTo(learner);
+  }
+
+  @Test
+  void keepsTheDelegatedUserWhenTheBodyHasNoLearner() {
+    UUID delegated = UUID.randomUUID();
+    authenticate("tutor-service", "tutor:scope", delegated.toString());
+
+    assertThat(authorization.requireLearner(null).delegatedUserId()).isEqualTo(delegated);
+  }
+
+  @Test
+  void rejectsADelegatedUserDifferentFromTheLearner() {
+    authenticate("tutor-service", "tutor:scope", UUID.randomUUID().toString());
+    assertForbidden(() -> authorization.requireLearner(UUID.randomUUID()));
+  }
+
+  @Test
+  void rejectsAnInvalidDelegatedUserForTheLearner() {
+    authenticate("tutor-service", "tutor:scope", "not-a-uuid");
+    assertForbidden(() -> authorization.requireLearner(UUID.randomUUID()));
+  }
+
+  @Test
+  void rejectsAnUntrustedServiceOrMissingScopeForTheLearner() {
+    authenticate("evil-service", "tutor:scope", null);
+    assertUnauthorized(() -> authorization.requireLearner(UUID.randomUUID()));
+    authenticate("tutor-service", "other", null);
+    assertUnauthorized(() -> authorization.requireLearner(UUID.randomUUID()));
+    SecurityContextHolder.clearContext();
+    assertUnauthorized(() -> authorization.requireLearner(UUID.randomUUID()));
+  }
+
+  @Test
+  void theWorkbenchActsAsTheLearnerLikeTheGatewayPath() {
+    UUID learner = UUID.randomUUID();
+    authenticate("local-user", "ROLE_WORKBENCH", UUID.randomUUID().toString());
+
+    var identity = authorization.requireLearner(learner);
+
+    assertThat(identity.delegatedUserId()).isEqualTo(learner);
+  }
+
+  @Test
+  void theWorkbenchKeepsItsLocalUserWithoutALearnerId() {
+    UUID workbenchUser = UUID.randomUUID();
+    authenticate("local-user", "ROLE_WORKBENCH", workbenchUser.toString());
+
+    var identity = authorization.requireLearner(null);
+
+    assertThat(identity.delegatedUserId()).isEqualTo(workbenchUser);
+  }
+
   private static void assertUnauthorized(
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)

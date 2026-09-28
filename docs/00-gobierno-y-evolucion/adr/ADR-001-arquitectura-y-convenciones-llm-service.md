@@ -57,7 +57,7 @@ Toda variable nueva debe agregarse acá y a `.env.example` en el mismo PR; la re
 | `TRUST_UNSIGNED_BEARER` | `false` | Solo dev/tests (ver §3) |
 | `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_BASE_URL` | vacío / ver `.env.example` | Proveedor LLM |
 | `LLM_MODERATION_CONTEXTUAL_URL` / `_API_KEY` / `_MODEL` | — | Clasificador contextual de moderación |
-| `KAFKA_BOOTSTRAP_SERVERS` / `LLM_KAFKA_ENABLED` / `LLM_KAFKA_OUTBOX_POLL_MS` | `localhost:9092` / `false` / `2000` | Broker Kafka; el relay y los consumidores solo corren con `LLM_KAFKA_ENABLED=true` (ver ADR-002) |
+| `KAFKA_BOOTSTRAP` / `LLM_KAFKA_ENABLED` / `LLM_KAFKA_OUTBOX_POLL_MS` | `event-bus:29092` / `false` / `2000` | Broker Kafka; el relay y los consumidores solo corren con `LLM_KAFKA_ENABLED=true` (ver ADR-002) |
 | `MODERATION_RETENTION_ENABLED` / `_CRON` / `_DAYS` / `_REVERSED_DAYS` / `_UNRESOLVED_TIMEOUT_DAYS` | ver `application.yml` | Retención de moderación |
 
 ## Consecuencias

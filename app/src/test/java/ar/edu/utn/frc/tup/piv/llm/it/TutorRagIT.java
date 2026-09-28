@@ -93,7 +93,7 @@ class TutorRagIT extends AbstractIntegrationIT {
     var first =
         body(
             mvc.perform(
-                    practice(post("/api/llm/tutor/interactions"))
+                    practiceAs(learner, post("/api/llm/tutor/interactions"))
                         .header("Idempotency-Key", key)
                         .content(interaction))
                 .andExpect(status().isOk()));
@@ -102,7 +102,7 @@ class TutorRagIT extends AbstractIntegrationIT {
     var replay =
         body(
             mvc.perform(
-                    practice(post("/api/llm/tutor/interactions"))
+                    practiceAs(learner, post("/api/llm/tutor/interactions"))
                         .header("Idempotency-Key", key)
                         .content(interaction))
                 .andExpect(status().isOk()));
@@ -134,7 +134,7 @@ class TutorRagIT extends AbstractIntegrationIT {
                         + "\",\"courseCohortId\":\""
                         + UUID.randomUUID()
                         + "\",\"learnerId\":\""
-                        + UUID.randomUUID()
+                        + TEACHER
                         + "\",\"message\":\"\",\"riskLevel\":\"low\"}"))
         .andExpect(status().isUnprocessableEntity());
     mvc.perform(

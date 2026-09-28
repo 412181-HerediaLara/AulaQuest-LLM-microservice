@@ -35,6 +35,8 @@ import org.junit.jupiter.api.Test;
 class ModelInvocationGatewayPolicyTest {
   private static final GatewayPolicy FAST =
       new GatewayPolicy(3, Duration.ZERO, 2, 50f, Duration.ofMinutes(1));
+  private static final String SCORES =
+      "{\"autonomy\":70,\"clarity\":65,\"progression\":80,\"compliance\":90,\"efficiency\":60}";
   private final GatewayUsageLog usage = new GatewayUsageLog();
   private final GatewayBudget budget = new GatewayBudget();
 
@@ -48,17 +50,63 @@ class ModelInvocationGatewayPolicyTest {
               if (calls.incrementAndGet() < 3) {
                 throw new IllegalStateException("503 del proveedor");
               }
-              return new ModelInvocationResult("una pista", "fake", "m");
+              return new ModelInvocationResult(SCORES, "fake", "m");
             });
 
-    var result = service.invoke(ModelFunction.TUTOR, "sys", "pregunta", Duration.ofSeconds(1));
+    var result = service.invoke(ModelFunction.EVALUATOR, "sys", "intento", Duration.ofSeconds(1));
 
-    assertThat(result.text()).isEqualTo("una pista");
+    assertThat(result.text()).isEqualTo(SCORES);
     assertThat(calls).hasValue(3);
     var rec = usage.recent(1).get(0);
     assertThat(rec.outcome()).isEqualTo(Outcome.OK);
     assertThat(rec.attempts()).isEqualTo(3);
-    assertThat(budget.snapshot(ModelFunction.TUTOR).calls()).isEqualTo(1);
+    assertThat(budget.snapshot(ModelFunction.EVALUATOR).calls()).isEqualTo(1);
+  }
+
+  @Test
+  void theTutorFailsAfterASingleAttemptToFitTheGatewayCut() {
+    var calls = new AtomicInteger();
+    var service =
+        service(
+            FAST,
+            req -> {
+              calls.incrementAndGet();
+              throw new IllegalStateException("503 del proveedor");
+            });
+
+    assertThatThrownBy(() -> service.invoke(ModelFunction.TUTOR, "s", "p", Duration.ofSeconds(1)))
+        .isInstanceOf(RuntimeException.class);
+
+    assertThat(calls).hasValue(1);
+    assertThat(usage.recent(1).get(0).attempts()).isEqualTo(1);
+  }
+
+  @Test
+  void unwrapsTheEvaluatorJsonFromAMarkdownFence() {
+    var service =
+        service(
+            FAST,
+            req -> new ModelInvocationResult("```json\n" + SCORES + "\n```", "groq", "m", 10, 5));
+
+    var result = service.invoke(ModelFunction.EVALUATOR, "sys", "intento", Duration.ofSeconds(1));
+
+    assertThat(result.text()).isEqualTo(SCORES);
+    assertThat(result.provider()).isEqualTo("groq");
+    assertThat(result.outputTokens()).isEqualTo(5);
+  }
+
+  @Test
+  void unwrapsTheEvaluatorJsonSurroundedByProse() {
+    var service =
+        service(
+            FAST,
+            req ->
+                new ModelInvocationResult(
+                    "Acá va la evaluación: " + SCORES + " Saludos.", "groq", "m"));
+
+    var result = service.invoke(ModelFunction.EVALUATOR, "sys", "intento", Duration.ofSeconds(1));
+
+    assertThat(result.text()).isEqualTo(SCORES);
   }
 
   @Test
@@ -132,12 +180,12 @@ class ModelInvocationGatewayPolicyTest {
                 throw new ProviderException(
                     "PROVIDER_INVOCATION_FAILED", "fallo transitorio de red");
               }
-              return new ModelInvocationResult("una pista", "fake", "m");
+              return new ModelInvocationResult(SCORES, "fake", "m");
             });
 
-    var result = service.invoke(ModelFunction.TUTOR, "sys", "pregunta", Duration.ofSeconds(1));
+    var result = service.invoke(ModelFunction.EVALUATOR, "sys", "intento", Duration.ofSeconds(1));
 
-    assertThat(result.text()).isEqualTo("una pista");
+    assertThat(result.text()).isEqualTo(SCORES);
     assertThat(calls).hasValue(3);
     var rec = usage.recent(1).get(0);
     assertThat(rec.outcome()).isEqualTo(Outcome.OK);
@@ -196,6 +244,7 @@ class ModelInvocationGatewayPolicyTest {
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg1 = asignado(deployments, "fake", "m", "1", true);
     when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(cfg1));
+    when(configs.find(ModelFunction.EVALUATOR)).thenReturn(Optional.of(cfg1));
     ModelInvocationPort port =
         new ModelInvocationPort() {
           public ModelInvocationResult invoke(ResolvedModelInvocation r) {

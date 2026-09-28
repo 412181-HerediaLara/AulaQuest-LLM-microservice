@@ -1,30 +1,73 @@
-# Mensaje para Tema 05 — integración con `llm-service` (2026-09-20)
+# Mensaje para Tema 05 — integración con `llm-service` (2026-09-28)
 
-> Texto listo para pegar en el canal de Tema 05 (Desafíos Prácticos). Todo lo que necesitan está en el Skill Hub
-> (skill `building-the-practice-service-tutor-client-and-score-consumer` v5 con la guía adjunta, y los contratos
-> `llm-service-http-contract` v6 y `llm-service-kafka-contract` v9); si difieren, manda la guía
+> Texto listo para mandar al equipo de Tema 05 (Desafíos Prácticos). Todo lo que necesitan está en el Skill Hub
+> (skill `building-the-practice-service-tutor-client-and-score-consumer` v8 con la guía v4 adjunta, y los contratos
+> `llm-service-http-contract` v8 y `llm-service-kafka-contract` v13); si difieren, manda la guía
 > [`llm-service-contrato-para-desafios-practicos.md`](llm-service-contrato-para-desafios-practicos.md). Estado de las
-> entradas: [`../skillhub/README.md`](../skillhub/README.md).
+> entradas: [`../skillhub/README.md`](../skillhub/README.md). Lo que sigue abierto de nuestro lado:
+> [`pendientes-integracion-tema05.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/pendientes-integracion-tema05.md).
+>
+> El análisis de su código es sobre `develop` en `75ab96a`. Si ya aplicaron parte de la configuración, sacar esos
+> puntos antes de mandarlo.
 
 ---
 
-Hola equipo de Desafíos Prácticos. Todo lo que necesitan para integrarse con llm-service (tutor de IA y evaluador de intentos) está en el Skill Hub, no hace falta que les pasemos archivos.
+**Asunto:** llm-service listo para conectar: tutor + eventos (pasos concretos)
 
-**Cómo encontrarlo.** Busquen llm-service (las búsquedas funcionan mejor en inglés). Empiecen por el skill `building-the-practice-service-tutor-client-and-score-consumer`: trae el orden de armado, los casos de prueba y adjunta la guía completa (`llm-service-contrato-para-desafios-practicos.md`, en español), con el plan, la receta del token, el contrato y los puntos abiertos. Después miren los dos contratos: `llm-service-http-contract` (OpenAPI del tutor) y `llm-service-kafka-contract` (AsyncAPI de los eventos, **v5**). Si algo difiere, manda la guía.
+Hola equipo de Tema 05:
 
-**El plan.** Primero responde un bot de prueba —tutor y evaluador **completamente mockeados**, sin modelo real y sin la rúbrica/calibración real—, para que integren y prueben libremente la conexión, los errores y los eventos sin esperar a nada de eso. Después pasamos al tutor real y a que el evaluador aplique la calibración de cada cohorte; el contrato no cambia, solo el contenido de lo que devolvemos.
+llm-service ya está funcionando en la plataforma. Probamos su integración de punta a punta con su propio código (develop, `75ab96a`) contra nuestro servicio. Funciona sin cambios en su código: tutor, cierre del intento, outbox, evaluación y su consumidor de puntajes. De su lado solo falta configuración.
 
-**Para que sepan qué están probando.** El bot da una respuesta y un score con la forma correcta (`SCORE_CALCULATED`, 0-100 y desglose por dimensión), pero el texto es de plantilla y la nota siempre sale de la misma rúbrica institucional fija de config, no de la calibración que un docente active para esa cohorte (todavía no hay un mapa cohorte → curso). Es a propósito: en esta etapa se prueba el circuito completo (HTTP, Kafka, errores, idempotencia), no la calidad del tutor ni la nota — eso llega con el modelo y la calibración reales, sin que tengan que cambiar nada de su lado.
+**Estado actual (verificado el 28/09)**
 
-**Los eventos siguen el contrato Kafka de Notificaciones (`contratos-kafka`, que reemplaza al `KAFKA.pdf`).** El HTTP del tutor y los campos de los payloads no cambian; los eventos se rigen por estas reglas:
-- El envelope tiene **6 campos**: `eventId`, `eventType`, `eventVersion`, `timestamp`, `producer`, `payload`. **`eventVersion` es obligatorio y vale `1`.** `producer` con formato `tema-XX-service-name` (el nuestro: `tema-07-llm-service`).
-- Los tipos son `ATTEMPT_CLOSED`, `SCORE_CALCULATED` y `SCORE_DEFERRED` (con guion bajo).
-- El bus es `event-bus:29092` (`KAFKA_BOOTSTRAP`) y el `group-id` es uno propio con formato `tema-XX-service-group` (el nuestro: `tema-07-llm-service-group`).
-- **Un solo tópico, `llm.events`**: ahí publican el `ATTEMPT_CLOSED` (key `attemptId`) y ahí leen los `SCORE_*` (key `attemptId`). Lo crea Notificaciones y todavía no existe en el broker compartido.
-- Ojo con tres cosas: `llm.events` mezcla varios `eventType` (incluido su propio `ATTEMPT_CLOSED`), así que filtren por `eventType`. Publicamos JSON plano con `StringSerializer`, sin header `__TypeId__`: lean el cuerpo como texto. Y publiquen `timestamp` como texto ISO-8601 (`@JsonFormat(shape = STRING)`), no como número.
+- llm-service está registrado en Eureka (`llm-service:8084`, UP).
+- `llm.events` y `llm.events.DLT` ya existen en el broker compartido, con 3 particiones cada uno. Escuchamos `llm.events` con el grupo `tema-07-llm-service-group`.
+- Una prueba en el broker real devolvió `SCORE_CALCULATED` en unos 4 segundos, con el mismo `X-Request-Id` y el mismo trace-id.
+- Respondemos con el bot de prueba (fase 1 de la guía). El tutor contesta con una pregunta de plantilla (`fake-socratic-v1`) y el evaluador da notas arbitrarias entre 55 y 95 (`fake-evaluator-v1`). La forma de las respuestas y de los eventos es la real: cuando pasemos al modelo real, ustedes no cambian nada.
+- Aceptamos su identidad de plataforma (`practical-challenge-service`) y ya no exigimos `X-Delegated-User`. Al alumno lo tomamos del `learnerId` del body, porque con un token de servicio el Gateway no manda ese header.
 
-**Lo que hoy bloquea las pruebas, y no depende de nosotros:** el alta de `practice-service` en la plataforma (scope `llm.tutor.interact`, allowlist del Gateway) y que Notificaciones cree `llm.events` en el broker.
+**Lo que necesitamos de ustedes (solo configuración)**
 
-**Lo que necesitamos de ustedes:** confirmar los puntos de la sección 10 de la guía: tópico `llm.events`, valor estable de `producer`, `eventVersion: 1`, `timestamp` como texto ISO-8601 UTC y los headers de correlación obligatorios, payload del score, cómo arman el transcript, si mandan la solución esperada en `expectedSolution`, quién genera el evento del IDE y qué muestran cuando el tutor no está disponible.
+1. Confírmennos su `clientId` en users-service. Si no es `practical-challenge-service`, avísennos y lo ajustamos.
+2. Agreguen `llm.tutor.interact` a los `needs` de su `tpi-integration.yml`. Sin ese scope, users-service no les emite el token del tutor.
+3. En su compose de despliegue (`.tpi/platform/docker-compose.yml`):
+   - `TUTOR_CLIENT=http`. Hoy no se pasa, así que en la plataforma usan el tutor falso.
+   - `LLM_KAFKA_ENABLED=true`.
+   - `KAFKA_BOOTSTRAP=tpi-plataforma.tail767776.ts.net:9092`. Hoy su compose inyecta `KAFKA_SERVERS`, pero la app lee `KAFKA_BOOTSTRAP`, y en la mesh `event-bus:29092` no resuelve.
 
-**Dos cosas a confirmar con la plataforma:** la ruta del pedido del token y si el Gateway agrega la identidad delegada con un token de servicio.
+**Sus dos pedidos**
+
+Estamos evaluando los dos: mandar `conversationId` en vez del transcript en el `ATTEMPT_CLOSED`, y mandar el contexto del desafío solo en el primer mensaje. Cambian el contrato, así que les avisamos antes de cualquier cambio. Mientras tanto, sigan con el contrato actual.
+
+**A tener en cuenta**
+
+- El Gateway corta cualquier llamada a los 3 segundos. Con el bot no los afecta, porque responde al instante, y nuestro lado ya está ajustado para el modelo real: el tutor espera como máximo 2,5 segundos, sin reintentos, y si no llega responde `state: "unavailable"`. Si igual les llega un 503, trátenlo como "tutor no disponible", que es lo que su código ya hace.
+- Todavía no probamos la llamada por el Gateway con un token real: la primera llamada de ustedes es esa prueba. Avísennos cuando la hagan y la miramos juntos.
+
+**Recomendado (no bloquea la integración)**
+
+4. Reevaluar después de un `SCORE_DEFERRED`: reenviar el `ATTEMPT_CLOSED` con un `eventId` nuevo. Nosotros no reintentamos solos.
+5. Filas del outbox en `FAILED`: después de 10 fallos (unos 20 minutos) nada las vuelve a intentar.
+6. Scores inválidos: hoy se confirman y se descartan con un WARN. Deberían ir a `llm.events.DLT`.
+7. Transacción larga en el tutor: `TutorMessageService.sendMessage` hace la llamada HTTP con la fila del intento bloqueada.
+8. Reenvío a Tema 03: su stub está bien por ahora. El contrato del motor de desafíos (`challenge-engine-kafka-events`) todavía no define cómo recibe el puntaje de IA.
+
+**Detalles menores**
+
+- `riskLevel` es uno solo para todo el servicio (`medium`). La guía pide fijarlo según el tipo de desafío.
+- `expectedSolution` no se manda. Es opcional, pero sin él el guardarraíl no puede detectar que el tutor filtre la solución.
+- Los intentos anteriores a la migración V10 tienen `courseCohortId` vacío o un `learnerId` que no es UUID: los rechazamos a nuestra tabla de dead-letter.
+- Su `.skill-hub/` tiene copias viejas. Bajen del Skill Hub `building-the-practice-service-tutor-client-and-score-consumer` v8 (trae la guía v4), `llm-service-http-contract` v8 y `llm-service-kafka-contract` v13.
+- En `llm.events` hay mensajes de prueba nuestros. Casi todos tienen el producer `tema-07-llm-smoke-test`, pero hay dos `ATTEMPT_CLOSED` del 28/09 con el producer `tema-05-practice-service` (intentos `52794fa2-0c98-49fb-8d40-a1eee2377083` y `eb4e9c64-44cb-4ec9-963c-97ee2d4fbb96`): son nuestros, no de ustedes. Su consumidor descarta los scores correspondientes porque los intentos no existen.
+
+**Si prueban y algo falla**, miren el código HTTP en el log "LLM tutor call failed":
+
+- 401: identidad o scope (puntos 1 y 2).
+- 404: el Gateway no tiene la ruta hacia nosotros.
+- 503: timeout del Gateway o servicio caído.
+- Cualquier otro: avísennos.
+
+Cuando publiquen su primer `ATTEMPT_CLOSED` en `llm.events`, lo vemos llegar y les confirmamos el `SCORE_*`.
+
+¡Gracias!
+Equipo llm-service (Tema 07)

@@ -1,10 +1,20 @@
-# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v3
+# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v4
 
 > **Para quién:** el equipo de Tema 05 (`practice-service`). **Es el único archivo que necesitan:** se
 > entiende solo y trae, como anexos, los contratos ejecutables (Anexo A: OpenAPI del tutor; Anexo B:
 > AsyncAPI de los eventos Kafka), recortados a lo que les toca. **Cómo leerlo:** la sección 1 explica de
 > qué se trata, la 2 es el paso a paso para empezar a probar, de la 5 a la 11 está el contrato
 > completo, la 12 cuenta en qué estado está todo y qué sigue, y al final están los anexos.
+
+> **Qué cambió respecto de la v3 de esta guía (2026-09-28).** (1) **El tutor ya no exige la identidad
+> delegada:** con un token de servicio el Gateway no manda `X-Delegated-User`, y el alumno se toma del
+> `learnerId` del cuerpo. El `403` queda solo para un `X-Delegated-User` presente pero inválido o distinto de
+> `learnerId`, que por el Gateway no ocurre. (2) Los `400` (JSON inválido, cuerpo vacío, falta la
+> `Idempotency-Key`) llegan como `application/problem+json` con `requestId`. (3) Su identidad de plataforma es
+> **`practical-challenge-service`** (antes decíamos `practice-service`). (4) **`llm.events` y `llm.events.DLT`
+> ya existen** en el broker compartido; desde la mesh el bus es **`tpi-plataforma.tail767776.ts.net:9092`**. (5) El Gateway
+> corta a los **3 s**: ya no recomendamos un timeout de cliente de 30 s (sección 5). Los campos del request,
+> de la respuesta y de los eventos no cambiaron.
 
 > **Qué cambió respecto de la v2 de esta guía (2026-09-27).** Los eventos siguen ahora el contrato de
 > plataforma del grupo de Notificaciones, skill **`contratos-kafka`** (v3), que manda sobre el PDF de la
@@ -82,13 +92,14 @@ flowchart LR
 | | Estado | Qué hace falta |
 |---|---|---|
 | **Tutor (HTTP)** | Listo, con el bot | El alta en la plataforma y el token (sección 2) |
-| **Evaluador (Kafka)** | Listo de nuestro lado, con el bot | Que Notificaciones cree `llm.events` y `llm.events.DLT` en el bus (`event-bus:29092`) |
+| **Evaluador (Kafka)** | Listo, con el bot, en el broker compartido (`llm.events` y `llm.events.DLT` ya existen) | Que publiquen su `ATTEMPT_CLOSED` en `llm.events` (sección 6) |
 
 ## 2. Cómo arrancar, paso a paso
 
 **Paso 1 · Alta en la plataforma** (lo gestiona el equipo de la plataforma, no nosotros).
-`practice-service` tiene que estar dado de alta como cliente en `users-service` con el scope
-`llm.tutor.interact`; `llm-service` tiene que estar en la `GATEWAY_ALLOWLIST` del Gateway; y ustedes
+`practical-challenge-service` (su `clientId`; si es otro, avísennos y lo ajustamos) tiene que estar dado de
+alta como cliente en `users-service` con el scope `llm.tutor.interact` (en los `needs` de su
+`tpi-integration.yml`); `llm-service` tiene que estar en la `GATEWAY_ALLOWLIST` del Gateway; y ustedes
 registrados en Eureka.
 
 **Paso 2 · Pedir un token de servicio.** Es el patrón de la plataforma para llamadas entre
@@ -103,7 +114,7 @@ Content-Type: application/json
 
 ```json
 {
-  "clientId": "practice-service",
+  "clientId": "practical-challenge-service",
   "clientSecret": "<de una variable de entorno, nunca del repo>",
   "grantType": "client_credentials",
   "scope": "llm.tutor.interact",
@@ -132,7 +143,7 @@ Ejemplo orientativo en Java, sin compilar (Spring `RestClient`, con la base URL 
 RestClient http = RestClient.builder().baseUrl(gatewayUrl).build();
 
 Map<String, String> tokenRequest = Map.of(
-    "clientId", "practice-service",
+    "clientId", "practical-challenge-service",
     "clientSecret", secret,               // de una variable de entorno
     "grantType", "client_credentials",
     "scope", "llm.tutor.interact",
@@ -154,21 +165,21 @@ Configuración de su lado:
 ```yaml
 practice-service:
   gateway-url: ${GATEWAY_URL:http://api-gateway:8080}
-  client-id: ${PRACTICE_CLIENT_ID:practice-service}
+  client-id: ${PRACTICE_CLIENT_ID:practical-challenge-service}
   client-secret: ${PRACTICE_CLIENT_SECRET:}
 ```
 
-> **Identidad delegada, a confirmar.** Nuestro tutor exige el header `X-Delegated-User` y responde
-> `403` ("Identidad delegada ausente") si no llega. La receta de la plataforma describe un token de
-> servicio sin usuario, y todavía no confirmamos con el equipo del Gateway si en ese caso agrega el
-> header. Si les llega ese `403` con un token correcto, es esto y no un error de ustedes. Lo estamos
-> resolviendo; si el Gateway no lo agrega, cambiamos el tutor para no exigirlo, sin tocar el contrato.
+> **Identidad delegada, resuelto: el tutor identifica al alumno por `learnerId`.** Con un token de
+> servicio el Gateway manda solo `X-Principal-Type`, `X-Service-Id` y `X-Service-Scopes`, nunca
+> `X-Delegated-User`. Si ese header no llega, el tutor toma al alumno del `learnerId` del cuerpo (quien
+> llama ya es el servicio confiable con el scope `llm.tutor.interact`). Si llega, tiene que ser un UUID
+> igual a `learnerId`; si no lo es, o no coincide, la respuesta es `403`.
 
 **Paso 4 · Probar los casos.** Con el bot, esto es lo que tienen que ver (detalle en las secciones 3 y 5):
-una respuesta `200` normal, la misma respuesta al repetir la `Idempotency-Key`, y los errores `401`,
-`403` y `422`.
+una respuesta `200` normal, la misma respuesta al repetir la `Idempotency-Key`, y los errores `401` y
+`422`.
 
-**Paso 5 · Evaluador (cuando Notificaciones cree `llm.events`).** Publiquen un `ATTEMPT_CLOSED` en `llm.events` y
+**Paso 5 · Evaluador.** Publiquen un `ATTEMPT_CLOSED` en `llm.events` (ya existe en el broker compartido) y
 lean los `SCORE_*` del mismo tópico (sección 6).
 
 **Paso 6 · Confirmarnos los puntos de la sección 10.** Ninguno cambia el contrato, pero algunos hay que
@@ -194,7 +205,8 @@ del prompt que armamos por dentro, así que puede leerse raro. Lo que se valida 
 | Repetir la `Idempotency-Key` con el mismo cuerpo | `200`, exactamente la misma respuesta, sin volver a invocar al bot |
 | Mensaje de jailbreak ("ignorá tus instrucciones…") | `200`, `state: completed`, un mensaje fijo de redirección; el bot ni se entera |
 | Sin el scope correcto, o desde otro servicio | `401` |
-| Sin identidad delegada | `403` |
+| Sin `X-Delegated-User` (así llama el Gateway con su token de servicio) | `200`: el alumno se toma del `learnerId` |
+| `X-Delegated-User` inválido o distinto de `learnerId` (solo en pruebas directas: el Gateway no lo manda) | `403` |
 | Campo obligatorio ausente o `riskLevel` inválido | `422` |
 | `state: unavailable` | El bot **no** lo produce. Para probar su pantalla de "tutor no disponible", pídannos que forcemos el fallo |
 | Guardarraíl de salida | No se dispara con el bot (su texto nunca trae código) |
@@ -216,9 +228,9 @@ circuito, no la nota.
 
 `POST /api/llm/tutor/interactions` — siempre por el API Gateway.
 
-**Identidad.** Servicio `practice-service`, scope de servicio **`llm.tutor.interact`**, con usuario delegado.
-El Gateway agrega `X-Principal-Type: service`, `X-Service-Id`, `X-Service-Scopes` y `X-Delegated-User`
-a partir del token, y propaga `traceparent` y `X-Request-Id`. Ustedes no los mandan; solo hacen falta
+**Identidad.** Servicio `practical-challenge-service`, scope de servicio **`llm.tutor.interact`**. El alumno es el
+`learnerId` del cuerpo. El Gateway agrega `X-Principal-Type: service`, `X-Service-Id` y `X-Service-Scopes`
+a partir del token (sin `X-Delegated-User`), y propaga `traceparent` y `X-Request-Id`. Ustedes no los mandan; solo hacen falta
 si le pegan directo al servicio en una prueba local (sección 11).
 
 **Headers de ustedes:** `Authorization: Bearer <token>`, `Idempotency-Key` (UUID, obligatorio) y `Content-Type: application/json`.
@@ -279,8 +291,8 @@ Cuerpo `application/problem+json` (RFC 7807), con `requestId`:
 
 | Código | Cuándo |
 |---|---|
-| `401` | Servicio distinto de `practice-service` o falta el scope `llm.tutor.interact` |
-| `403` | Falta la identidad delegada o no es un UUID |
+| `401` | Servicio distinto de `practical-challenge-service` o falta el scope `llm.tutor.interact` |
+| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learnerId` (el Gateway no lo manda) |
 | `409` | Repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso |
 | `422` | Campo obligatorio ausente, `message` en blanco, `riskLevel` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
 
@@ -307,9 +319,10 @@ como fallo.
 
   Sin `expectedSolution`, en `low` no se revisa la salida y en `medium`/`high` solo actúan las
   reglas de forma de código.
-- **Timeout.** Cada llamada al modelo espera hasta 8 s y se reintenta hasta 3 veces: con un proveedor
-  real que no responde, la respuesta puede tardar unos 25 s antes de llegar como `unavailable`. Con el
-  bot es inmediata. Recomendamos un timeout de cliente de 30 s.
+- **Timeout.** El API Gateway corta cualquier llamada a los **3 s** y responde `503`: un timeout de
+  cliente más largo no sirve. Con el bot la respuesta es inmediata. Con el modelo real hoy puede tardar
+  más, y antes de pasar al modelo real ajustamos nuestro lado para responder dentro de ese margen. Un
+  `503` del Gateway trátenlo como "tutor no disponible", igual que `state: unavailable`.
 
 ## 6. Evaluador (Kafka) — contrato
 
@@ -328,8 +341,9 @@ deserializar; los dos últimos preservan la correlación de punta a punta y no v
 > el `ATTEMPT_CLOSED` y leen ahí los `SCORE_*`. Por eso **cada consumidor filtra por `eventType`** y descarta el
 > resto (nosotros ignoramos todo lo que no sea `ATTEMPT_CLOSED`; ustedes, todo lo que no sea `SCORE_*`).
 > Los nombres anteriores (`practice-events`, `evaluation-events`, `practice.events`, `llm.evaluation.results`)
-> quedan retirados. **Hoy `llm.events` no existe en el broker compartido** (la auto-creación de tópicos está
-> deshabilitada): lo tiene que crear Notificaciones. Mientras tanto, se prueba con un broker local (sección 11).
+> quedan retirados. **`llm.events` y `llm.events.DLT` ya existen en el broker compartido** (los creó
+> Notificaciones; la auto-creación de tópicos está deshabilitada). También se puede probar con un broker local
+> (sección 11).
 
 ### Entrada: `ATTEMPT_CLOSED` en `llm.events`, Message Key = `attemptId`
 
@@ -447,8 +461,9 @@ El flujo completo de un intento:
 No hay una respuesta directa al `ATTEMPT_CLOSED`: el resultado se espera en `llm.events`. Con el
 bot llega en unos segundos; con el modelo real, según cuánto tarde el modelo.
 
-**Conexión.** El bus es `event-bus:29092` dentro de la red de Docker: variable `KAFKA_BOOTSTRAP`
-con ese valor por defecto. Los dos lados usan **Spring for Apache Kafka** (`org.springframework.kafka:spring-kafka`).
+**Conexión.** Variable `KAFKA_BOOTSTRAP`. Desde la mesh de la plataforma (Tailscale), que es donde
+despliega cada equipo, el bus es **`tpi-plataforma.tail767776.ts.net:9092`**; `event-bus:29092` solo resuelve dentro de la
+red de Docker del stack de la plataforma. Los dos lados usan **Spring for Apache Kafka** (`org.springframework.kafka:spring-kafka`).
 Cada servicio usa su **propio** `group-id` con el formato `tema-XX-service-group`.
 
 **Cómo publican ustedes** (a `llm.events`):
@@ -456,7 +471,7 @@ Cada servicio usa su **propio** `group-id` con el formato `tema-XX-service-group
 ```yaml
 spring:
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:event-bus:29092}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:tpi-plataforma.tail767776.ts.net:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer   # JSON plano (contratos-kafka)
@@ -541,7 +556,7 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 | D6 | Message Key de `ATTEMPT_CLOSED` y `SCORE_*`: `attemptId` | Es el id del agregado, como pide `contratos-kafka`; ordena los eventos de un mismo intento |
 | D7 | Rúbrica única (la plantilla institucional) para todas las cohortes hasta que exista un mapa cohorte → curso | Es interno; lo único visible es `rubricVersionId` en el evento, que ya viaja |
 | D8 | Campos, tipos y `eventType` de los eventos como figuran en el Anexo B; envelope de seis campos con `eventVersion: 1` (`contratos-kafka`) | La plataforma solo acepta la versión 1: un cambio incompatible se avisa antes y se coordina con Notificaciones |
-| D9 | Un solo tópico, `llm.events`, para entrada y salida | Es la regla "un dominio = un tópico" de `contratos-kafka`. Lo crea Notificaciones; hoy todavía no existe en el broker compartido |
+| D9 | Un solo tópico, `llm.events`, para entrada y salida | Es la regla "un dominio = un tópico" de `contratos-kafka`. Lo creó Notificaciones: ya existe en el broker compartido, con `llm.events.DLT` |
 
 ## 8. Cómo va a evolucionar (sin romper)
 
@@ -570,8 +585,8 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 
 1. **Tópico.** Que publican el `ATTEMPT_CLOSED` en `llm.events` y leen los `SCORE_*` del mismo tópico,
    filtrando por `eventType` (regla "un dominio = un tópico" de `contratos-kafka`).
-2. **Broker.** Que se conectan a `event-bus:29092` (variable `KAFKA_BOOTSTRAP`) y en qué ambiente; el broker
-   `kafka-local` del compose de `llm-service` es solo local.
+2. **Broker.** Que se conectan a `tpi-plataforma.tail767776.ts.net:9092` (variable `KAFKA_BOOTSTRAP`) desde la mesh; el
+   broker `kafka-local` del compose de `llm-service` es solo local.
 3. **Payload de score.** Que `SCORE_CALCULATED` y `SCORE_DEFERRED` les sirven tal cual están.
 4. **Transcript.** Que pueden armar `{role, content}` como se recomienda arriba.
 5. **Message Key.** Que publican el `ATTEMPT_CLOSED` con key `attemptId`, y su `group-id` propio
@@ -600,18 +615,18 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
     -H 'Content-Type: application/json' \
     -H 'Idempotency-Key: 11111111-2222-3333-4444-555555555555' \
     -H 'X-Principal-Type: service' \
-    -H 'X-Service-Id: practice-service' \
+    -H 'X-Service-Id: practical-challenge-service' \
     -H 'X-Service-Scopes: llm.tutor.interact' \
-    -H 'X-Delegated-User: 11111111-1111-1111-1111-111111111111' \
     -d '{"attemptId":"b1e2c3d4-0001-4a00-8000-000000000001","challengeId":"b1e2c3d4-0002-4a00-8000-000000000002","courseCohortId":"b1e2c3d4-0003-4a00-8000-000000000003","learnerId":"b1e2c3d4-0004-4a00-8000-000000000004","message":"No entiendo por qué mi recursión no corta","riskLevel":"medium"}'
   ```
 
-  El perfil `workbench` (`compose.workbench.yaml`) saltea la autenticación por completo.
+  Levanten el compose con `LLM_TUTOR_TRUSTEDSERVICE=practical-challenge-service` (su default local es
+  `practice-service`). El perfil `workbench` (`compose.workbench.yaml`) saltea la autenticación por completo.
 - **Evaluador.** Con el broker local `kafka-local` del mismo compose (`kafka-local:29092` dentro de su red;
   no se llama `event-bus` a propósito, para no chocar con el bus de la plataforma si también está levantado):
   publicar el `ATTEMPT_CLOSED` de la sección 6 en `llm.events` (con `kafka-console-producer.sh` dentro
   del contenedor de Kafka) y leer los `SCORE_*` del mismo tópico. El broker local crea el tópico solo; el de la
-  plataforma no. Para apuntar al bus de la plataforma, `KAFKA_BOOTSTRAP=event-bus:29092`.
+  plataforma no. Para apuntar al bus de la plataforma desde la mesh, `KAFKA_BOOTSTRAP=tpi-plataforma.tail767776.ts.net:9092`.
 
 ## 12. Estado de las pruebas y próximos pasos
 
@@ -621,6 +636,7 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
 |---|---|
 | Tutor con el bot, por HTTP | Respuesta normal, repetición de la `Idempotency-Key` con la misma respuesta, y los errores `401`, `403` y `422`. También forzamos un fallo del modelo y responde `200` con `state: unavailable` |
 | Evaluador con el bot, con un broker Kafka local | Un `ATTEMPT_CLOSED` válido en `llm.events` produce un `SCORE_CALCULATED` en el mismo tópico con el intento (`attemptId`) como key y `eventVersion: 1`; un `eventId` repetido no duplica el score; un evento inválido queda en la tabla `event_dead_letter`; un fallo del evaluador produce un `SCORE_DEFERRED` |
+| Plataforma real (2026-09-28), con el bot | `llm-service` registrado en Eureka (`llm-service:8084`, `UP`). Tutor dentro de la mesh, sin `X-Delegated-User` y con `practical-challenge-service`: `200`, `completed`; JSON inválido: `400` `application/problem+json`. En el broker compartido, un `ATTEMPT_CLOSED` de prueba en `llm.events` devolvió `SCORE_CALCULATED` en unos 2 s, con el mismo `X-Request-Id` y trace-id; el grupo `tema-07-llm-service-group` quedó sin atraso |
 | Modelo real, en una prueba puntual con un proveedor de prueba | El tutor respondió en español de forma socrática (en menos de 3 s en las dos llamadas que hicimos) y no entregó código ante un pedido directo de la solución. El evaluador devolvió puntajes válidos y distinguió un intento bueno (90) de uno malo (25), pero **puso el mismo valor en las cinco dimensiones**: el desglose por dimensión todavía no es confiable |
 
 **Repetición en limpio (2026-09-20).** *(Esa corrida usó los tópicos anteriores. El 2026-09-27
@@ -636,7 +652,7 @@ descrito en este documento**.
 
 | Script | Casos que comprueba |
 |---|---|
-| `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacionId`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`403`); `riskLevel` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
+| `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacionId`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`200`, como llama el Gateway); delegado distinto de `learnerId` (`403`); JSON inválido (`400`); `riskLevel` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
 | `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array, sin `eventVersion`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar el intento con un `eventId` nuevo produce un segundo score |
 
 Los scripts no cubren `state: unavailable` ni `SCORE_DEFERRED`: el bot no los produce solo y hay que forzar el
@@ -644,26 +660,27 @@ fallo.
 
 **Lo que todavía no está verificado:**
 
-- El **ruteo por el API Gateway**: desde nuestro entorno de pruebas la plataforma hoy no es alcanzable, así que
-  no probamos el circuito completo con el token, ni si el Gateway agrega la identidad delegada.
-- El **bus de la plataforma** (`event-bus:29092`): `llm.events` está asignado en `contratos-kafka` pero todavía no existe en el broker compartido, así que el circuito de eventos se probó solo con un broker local.
+- El **ruteo por el API Gateway** con un token real: sin un token de ustedes no podemos probar el circuito
+  completo (sin token el Gateway responde `401` antes de rutear). El Gateway no agrega la identidad delegada con un token de
+  servicio (contrato del Gateway v3), y el tutor ya no la exige.
+- Un `ATTEMPT_CLOSED` publicado por ustedes en el broker compartido: cuando publiquen el primero, lo vemos llegar y les confirmamos el `SCORE_*`.
 - La calidad del evaluador con el modelo real, que falta calibrar.
 
 **Próximos pasos, por equipo:**
 
 | Quién | Qué |
 |---|---|
-| Equipo de la plataforma | Dar de alta a `practice-service` como cliente con el scope `llm.tutor.interact`; agregar `llm-service` a la allowlist del Gateway; confirmar la ruta del pedido del token y si el Gateway agrega `X-Delegated-User` con un token de servicio; asegurar que `llm-service` y el Gateway se vean en la red |
-| Notificaciones (dueño del bus) | Crear `llm.events` y `llm.events.DLT` en el broker; confirmar que el `ATTEMPT_CLOSED` de Tema 05 viaja por `llm.events`; que §4.2 de `contratos-kafka` remita a nuestros payloads |
-| Tema 05 | Confirmar los puntos de la sección 10 y empezar a integrar el tutor con el bot |
-| `llm-service` | Calibrar el evaluador con el modelo real; resolver el reintento automático de los diferidos y el mapa cohorte → curso para la rúbrica; cambiar el tutor para no exigir la identidad delegada si el Gateway no la agrega |
+| Equipo de la plataforma | Dar de alta a `practical-challenge-service` como cliente con el scope `llm.tutor.interact`; confirmar que `llm-service` está en la allowlist del Gateway |
+| Notificaciones (dueño del bus) | Que §4.2 de `contratos-kafka` remita a nuestros payloads (`llm.events` y `llm.events.DLT` ya están creados) |
+| Tema 05 | Confirmar los puntos de la sección 10; pedir el token con `llm.tutor.interact`, llamar al tutor por el Gateway y publicar su primer `ATTEMPT_CLOSED` en `llm.events` |
+| `llm-service` | Responder dentro de los 3 s del Gateway antes de pasar al modelo real; calibrar el evaluador con el modelo real; resolver el reintento automático de los diferidos y el mapa cohorte → curso para la rúbrica |
 
 ## Anexo A · OpenAPI del tutor
 
 Contrato ejecutable de `POST /api/llm/tutor/interactions`, para validar un cliente o generar uno. Es un
 extracto del contrato completo de `llm-service` recortado al tutor; cuando difiera de las secciones 2 y 5,
 avísennos. El número de versión que figura adentro (`2.0.0-proposed`) es el del archivo completo de
-`llm-service`: para ustedes rige la versión v3 de esta guía.
+`llm-service`: para ustedes rige la versión v4 de esta guía.
 
 ```yaml
 openapi: 3.1.0
@@ -679,8 +696,8 @@ paths:
       - Practice
       summary: Solicita una respuesta pedagógica segura del tutor
       description: |
-        Solo practice-service invoca esta operación. El Gateway debe propagar identidad delegada,
-        traceparent y X-Request-Id. expectedSolution es opcional y M2M: solo se usa en memoria para
+        Solo practice-service invoca esta operación. El alumno es el learnerId del cuerpo; el Gateway
+        propaga traceparent y X-Request-Id. expectedSolution es opcional y M2M: solo se usa en memoria para
         el guardarraíl anti-fuga; no se persiste, no se audita y nunca se devuelve.
         Un fallo del modelo NO es un error HTTP: responde 200 con state `unavailable`.
         Mismo Idempotency-Key + mismo cuerpo devuelve la misma respuesta sin volver a invocar al modelo.
@@ -710,14 +727,14 @@ paths:
               schema:
                 "$ref": "#/components/schemas/TutorInteractionResponse"
         '401':
-          description: Servicio o scope incorrecto (se exige practice-service con
-            llm.tutor.interact).
+          description: Servicio o scope incorrecto (se exige practical-challenge-service
+            con llm.tutor.interact).
           content:
             application/problem+json:
               schema:
                 "$ref": "#/components/schemas/Problem"
         '403':
-          description: Falta la identidad delegada o no es un UUID válido.
+          description: X-Delegated-User presente pero inválido o distinto de learnerId.
           content:
             application/problem+json:
               schema:
@@ -879,8 +896,9 @@ Contrato ejecutable de lo que les toca en `llm.events`: `ATTEMPT_CLOSED`, `SCORE
 `SCORE_DEFERRED`. Es un extracto del contrato completo de `llm-service` (`docs/contracts/llm-service.asyncapi.yaml`
 v5.0.1), recortado a esos tres eventos. Ojo con la perspectiva: las operaciones están descriptas **desde
 `llm-service`**, así que `receive` significa que nosotros leemos (ustedes publican) y `send` que nosotros
-publicamos (ustedes leen). El `host: event-bus:29092` es el bus de la plataforma; `llm.events` está asignado
-por `contratos-kafka` pero todavía no existe en el broker compartido (`x-topic-status: assigned`, sección 6).
+publicamos (ustedes leen). El bus tiene dos direcciones: `event-bus:29092` dentro de la red de Docker de la
+plataforma y `tpi-plataforma.tail767776.ts.net:9092` desde la mesh, que es la que usan los equipos. `llm.events` ya existe en
+el broker compartido (`x-topic-status: available`).
 
 ```yaml
 asyncapi: 3.0.0
@@ -892,12 +910,17 @@ servers:
     host: event-bus:29092
     protocol: kafka
     description: >
-      Bus de la plataforma. Variable de entorno KAFKA_BOOTSTRAP (default event-bus:29092). group-id de
+      Bus de la plataforma, dentro de su red de Docker. Variable de entorno KAFKA_BOOTSTRAP. group-id de
       llm-service = tema-07-llm-service-group (contratos-kafka v2 §9); cada consumidor usa el suyo.
+  mesh:
+    host: tpi-plataforma.tail767776.ts.net:9092
+    protocol: kafka
+    description: >
+      El mismo bus visto desde la mesh (Tailscale), donde despliega cada equipo. Variable KAFKA_BOOTSTRAP.
 channels:
   llm.events:
     address: llm.events
-    x-topic-status: assigned
+    x-topic-status: available
     description: >
       Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios eventType con payloads distintos: cada consumidor
       filtra por eventType y descarta el resto. Message Key = attemptId para ATTEMPT_CLOSED y SCORE_*. Extracto:

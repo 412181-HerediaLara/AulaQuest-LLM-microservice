@@ -24,7 +24,7 @@ public class TutorInteractionController {
   /** Resuelve la respuesta del tutor a una interacción del alumno. */
   private final TutorInteractionService service;
 
-  /** Resuelve la identidad M2M/delegada del llamador para el scope tutor. */
+  /** Resuelve el servicio llamador y el alumno (delegado o learnerId). */
   private final TutorGatewayAuthorization authorization;
 
   /** @param serviceParam servicio de interacciones del tutor.
@@ -44,7 +44,7 @@ public class TutorInteractionController {
   public TutorInteractionService.Response create(
       @RequestBody Request body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    var actor = authorization.require();
+    var actor = authorization.requireLearner(body.learnerId());
     validate(body);
     var request =
         new TutorInteractionService.Request(

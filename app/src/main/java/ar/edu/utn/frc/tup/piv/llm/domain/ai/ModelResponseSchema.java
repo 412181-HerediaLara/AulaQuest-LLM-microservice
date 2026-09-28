@@ -29,6 +29,14 @@ public final class ModelResponseSchema {
     this.scoreKeys = SCORE_KEYS;
   }
 
+  /** Para EVALUATOR deja solo el objeto JSON (sin fences ni texto alrededor).
+   * @param function función de IA que generó la respuesta
+   * @param text respuesta cruda del modelo
+   * @return el texto a validar y devolver */
+  public String normalize(ModelFunction function, String text) {
+    return function == ModelFunction.EVALUATOR ? JsonObjectExtractor.extract(text) : text;
+  }
+
   /** @param function función de IA que generó la respuesta
    * @param text respuesta cruda del modelo a validar
    * @throws InvalidModelResponseException

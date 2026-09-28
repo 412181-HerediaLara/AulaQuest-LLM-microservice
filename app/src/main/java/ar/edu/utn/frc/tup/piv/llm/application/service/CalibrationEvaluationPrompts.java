@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.EnumMap;
@@ -19,10 +20,6 @@ final class CalibrationEvaluationPrompts {
   private static final int MAX_DIMENSION_SCORE = 100;
   /** Capacidad inicial del builder del prompt modular. */
   private static final int MODULAR_PROMPT_INITIAL_CAPACITY = 400;
-  /** Largo de la fence ```json que puede envolver la respuesta. */
-  private static final int JSON_FENCE_LENGTH = "```json".length();
-  /** Largo de la fence ``` genérica que puede envolver la respuesta. */
-  private static final int MARKDOWN_FENCE_LENGTH = "```".length();
 
   /** Usado para parsear la respuesta JSON del proveedor. */
   private final ObjectMapper json;
@@ -84,13 +81,7 @@ final class CalibrationEvaluationPrompts {
    * @throws IllegalArgumentException si la respuesta no es JSON válido */
   Map<Dimension, Integer> parseScores(String value) {
     try {
-      String clean = value;
-      int start = clean.indexOf('{');
-      int end = clean.lastIndexOf('}');
-      if (start != -1 && end != -1 && end >= start) {
-        clean = clean.substring(start, end + 1);
-      }
-      JsonNode root = json.readTree(clean);
+      JsonNode root = json.readTree(JsonObjectExtractor.extract(value));
       Map<Dimension, Integer> scores = new EnumMap<>(Dimension.class);
       for (var dimension : Dimension.values()) {
         JsonNode score = root.get(dimension.name());
@@ -119,8 +110,7 @@ final class CalibrationEvaluationPrompts {
    * @throws IllegalArgumentException si la respuesta no es JSON válido */
   Map<String, Integer> parseScoresModular(String value, List<String> dimensionKeys) {
     try {
-      String clean = stripMarkdown(value);
-      JsonNode root = json.readTree(clean);
+      JsonNode root = json.readTree(JsonObjectExtractor.extract(value));
       Map<String, Integer> scores = new LinkedHashMap<>();
       for (String key : dimensionKeys) {
         JsonNode score = root.get(key);
@@ -137,21 +127,5 @@ final class CalibrationEvaluationPrompts {
       throw new IllegalArgumentException(
           "La respuesta del proveedor no tiene el formato de evaluación requerido", error);
     }
-  }
-
-  private String stripMarkdown(String text) {
-    if (text == null) {
-      return "";
-    }
-    String trimmed = text.trim();
-    if (trimmed.startsWith("```json")) {
-      trimmed = trimmed.substring(JSON_FENCE_LENGTH);
-    } else if (trimmed.startsWith("```")) {
-      trimmed = trimmed.substring(MARKDOWN_FENCE_LENGTH);
-    }
-    if (trimmed.endsWith("```")) {
-      trimmed = trimmed.substring(0, trimmed.length() - MARKDOWN_FENCE_LENGTH);
-    }
-    return trimmed.trim();
   }
 }

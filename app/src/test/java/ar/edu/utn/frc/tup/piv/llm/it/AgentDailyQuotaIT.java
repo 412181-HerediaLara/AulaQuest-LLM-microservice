@@ -153,7 +153,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
     for (int i = 0; i <= TUTOR_DAILY_LIMIT; i++) {
       MockHttpServletResponse response =
           mvc.perform(
-                  practiceAs(UUID.randomUUID(), post(TUTOR))
+                  practiceAs(learner, post(TUTOR))
                       .header("Idempotency-Key", UUID.randomUUID().toString())
                       .content(interaccionTutor(learner, i)))
               .andReturn()

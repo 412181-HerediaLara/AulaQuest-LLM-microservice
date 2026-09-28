@@ -30,6 +30,38 @@ public final class GatewayIdentitySupport {
    * @throws ResponseStatusException 401/403 según falte el permiso o la
    *     identidad delegada sea inválida */
   public static CallerIdentity requireServiceAndScope(String trustedService, String requiredScope) {
+    return callerIdentity(requireTrusted(trustedService, requiredScope));
+  }
+
+  /** Tutor: sin delegado (o en workbench) el alumno es {@code learnerId}.
+   * @param trustedService servicio confiable esperado.
+   * @param requiredScope scope requerido.
+   * @param learnerId alumno del cuerpo, puede ser {@code null}.
+   * @return la identidad del alumno que interactúa.
+   * @throws ResponseStatusException 401 sin permiso; 403 delegado inválido */
+  public static CallerIdentity requireServiceAndScopeForLearner(
+      String trustedService, String requiredScope, UUID learnerId) {
+    Authentication auth = requireTrusted(trustedService, requiredScope);
+    GatewayCallerDetails details = detailsOf(auth);
+    if (isWorkbenchTrusted(auth)) {
+      return learnerId == null
+          ? callerIdentity(auth)
+          : new CallerIdentity(auth.getName(), learnerId, details.requestId(), details.traceparent());
+    }
+    String delegated = details.delegatedUser();
+    if (delegated == null || delegated.isBlank()) {
+      return new CallerIdentity(
+          auth.getName(), learnerId, details.requestId(), details.traceparent());
+    }
+    CallerIdentity identity = callerIdentity(auth);
+    if (learnerId != null && !learnerId.equals(identity.delegatedUserId())) {
+      throw new ResponseStatusException(
+          HttpStatus.FORBIDDEN, "Identidad delegada distinta de learnerId");
+    }
+    return identity;
+  }
+
+  private static Authentication requireTrusted(String trustedService, String requiredScope) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     boolean trusted =
         isWorkbenchTrusted(auth)
@@ -37,7 +69,7 @@ public final class GatewayIdentitySupport {
     if (!trusted) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el permiso requerido");
     }
-    return callerIdentity(auth);
+    return auth;
   }
 
   /** Exige rol ADMIN además del servicio confiable y scope institucional.

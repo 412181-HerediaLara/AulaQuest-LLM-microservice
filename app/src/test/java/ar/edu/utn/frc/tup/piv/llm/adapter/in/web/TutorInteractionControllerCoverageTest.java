@@ -53,7 +53,7 @@ class TutorInteractionControllerCoverageTest {
   void mapsTheRequestBodyIntoTheServiceRequestAndDelegates() {
     var service = mock(TutorInteractionService.class);
     var authorization = mock(TutorGatewayAuthorization.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireLearner(any())).thenReturn(actor);
     var controller = new TutorInteractionController(service, authorization);
     UUID attemptId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
@@ -81,7 +81,7 @@ class TutorInteractionControllerCoverageTest {
 
   private TutorInteractionController controllerWithValidIdentity() {
     var authorization = mock(TutorGatewayAuthorization.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireLearner(any())).thenReturn(actor);
     return new TutorInteractionController(mock(TutorInteractionService.class), authorization);
   }
 }

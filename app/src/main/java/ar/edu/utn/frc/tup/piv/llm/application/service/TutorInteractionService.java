@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
@@ -258,10 +259,12 @@ public class TutorInteractionService {
         | InvalidModelResponseException
         | ProviderUnavailableException
         | BudgetExceededException
+        | ProviderException
         | IllegalStateException exception) {
       // Cualquier motivo por el que el modelo no pudo responder (timeout,
-      // respuesta inválida, proveedor caído o con breaker abierto, tope
-      // de presupuesto, función sin modelo asignado) se le presenta a
+      // respuesta inválida, proveedor caído o con breaker abierto, key
+      // vencida o rechazada, tope de presupuesto, función sin modelo
+      // asignado) se le presenta a
       // Tema 05 igual: 200 + unavailable. Un error HTTP dejaría además
       // la Idempotency-Key reservada sin respuesta, y todo reintento con
       // la misma clave respondería "sigue en curso".

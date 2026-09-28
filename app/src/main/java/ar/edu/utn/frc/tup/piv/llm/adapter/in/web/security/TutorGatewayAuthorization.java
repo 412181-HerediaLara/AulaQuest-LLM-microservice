@@ -33,4 +33,13 @@ public class TutorGatewayAuthorization {
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }
+
+  /** Resuelve al alumno: el delegado si llega, si no {@code learnerId}.
+   * @param learnerId alumno declarado en el cuerpo de la interacción.
+   * @return la identidad del alumno que interactúa.
+   * @throws org.springframework.web.server.ResponseStatusException 401/403 */
+  public CallerIdentity requireLearner(java.util.UUID learnerId) {
+    return GatewayIdentitySupport.requireServiceAndScopeForLearner(
+        trustedService, requiredScope, learnerId);
+  }
 }

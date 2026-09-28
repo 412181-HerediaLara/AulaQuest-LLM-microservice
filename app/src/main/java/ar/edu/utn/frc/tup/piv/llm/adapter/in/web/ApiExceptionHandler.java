@@ -166,6 +166,61 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Cuerpo ausente o JSON mal formado: sin esto Spring respondía su JSON
+   * por defecto en vez de problem+json. El detalle es fijo para no exponer
+   * el mensaje interno del parser.
+   * @param exception error de lectura del cuerpo.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400. */
+  @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+  ProblemDetail unreadableBody(
+      org.springframework.http.converter.HttpMessageNotReadableException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.BAD_REQUEST,
+            "El cuerpo de la petición falta o no es un JSON válido.",
+            request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    return p;
+  }
+
+  /** Header obligatorio ausente (p. ej. {@code Idempotency-Key}).
+   * @param exception error con el nombre del header faltante.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400. */
+  @ExceptionHandler(org.springframework.web.bind.MissingRequestHeaderException.class)
+  ProblemDetail missingHeader(
+      org.springframework.web.bind.MissingRequestHeaderException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.BAD_REQUEST,
+            "Falta el header obligatorio " + exception.getHeaderName() + ".",
+            request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    return p;
+  }
+
+  /** Header, parámetro o variable de ruta con formato inválido (p. ej. un
+   * {@code Idempotency-Key} que no es UUID).
+   * @param exception error de conversión con el nombre del argumento.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400. */
+  @ExceptionHandler(
+      org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+  ProblemDetail argumentTypeMismatch(
+      org.springframework.web.method.annotation.MethodArgumentTypeMismatchException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.BAD_REQUEST,
+            "El valor de " + exception.getName() + " no tiene un formato válido.",
+            request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    return p;
+  }
+
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidPdfSourceException.class)
   ProblemDetail invalidPdfSource(
       ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidPdfSourceException exception,
