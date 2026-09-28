@@ -30,6 +30,12 @@ public class CourseGoldenSetService {
    * auditoría. */
   private static final String AUDIT_DETAILS_TEMPLATE =
       "{\"courseId\":\"%s\",\"versionId\":\"%s\"}";
+  /** Plantilla JSON con sólo el curso afectado, usada en el detalle de
+   * auditoría. */
+  private static final String AUDIT_COURSE_ONLY_TEMPLATE = "{\"courseId\":\"%s\"}";
+  /** Tipo de entidad auditada para operaciones sobre una versión de golden
+   * set. */
+  private static final String AUDIT_ENTITY_VERSION = "golden-set-version";
   /** Repositorio del golden set por curso. */
   private final CourseGoldenSetRepository goldenSets;
   /** Registro de auditoría de publicación/borrado; puede ser {@code null} en
@@ -89,10 +95,10 @@ public class CourseGoldenSetService {
     if (audit != null) {
       audit.record(
           "golden_set.copied_from_base",
-          "golden-set-version",
+          AUDIT_ENTITY_VERSION,
           created.id(),
           actor,
-          "{\"courseId\":\"" + courseId + "\",\"baseVersionId\":\"" + baseVersionId + "\"}");
+          "{\"courseId\":\"%s\",\"baseVersionId\":\"%s\"}".formatted(courseId, baseVersionId));
     }
     return created;
   }
@@ -112,10 +118,10 @@ public class CourseGoldenSetService {
     if (audit != null) {
       audit.record(
           "golden_set.draft_created",
-          "golden-set-version",
+          AUDIT_ENTITY_VERSION,
           created.id(),
           actor,
-          "{\"courseId\":\"" + courseId + "\"}");
+          AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
     return created;
   }
@@ -197,10 +203,10 @@ public class CourseGoldenSetService {
     if (audit != null) {
       audit.record(
           "golden_set.published",
-          "golden-set-version",
+          AUDIT_ENTITY_VERSION,
           versionId,
           actor,
-          "{\"courseId\":\"" + courseId + "\"}");
+          AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
   }
 
@@ -271,10 +277,11 @@ public class CourseGoldenSetService {
     if (audit != null) {
       audit.record(
           "golden_set.next_version_created",
-          "golden-set-version",
+          AUDIT_ENTITY_VERSION,
           created.id(),
           actor,
-          "{\"courseId\":\"" + courseId + "\",\"publishedVersionId\":\"" + publishedVersionId + "\"}");
+          "{\"courseId\":\"%s\",\"publishedVersionId\":\"%s\"}"
+              .formatted(courseId, publishedVersionId));
     }
     return created;
   }
@@ -293,10 +300,10 @@ public class CourseGoldenSetService {
     if (audit != null) {
       audit.record(
           "golden_set.deleted",
-          "golden-set-version",
+          AUDIT_ENTITY_VERSION,
           versionId,
           actor,
-          "{\"courseId\":\"" + courseId + "\"}");
+          AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
   }
 
