@@ -42,6 +42,9 @@ services:
       # X-Service-Id que el tutor acepta (llm.tutor.trusted-service). En la plataforma Tema 05 se registra
       # como practical-challenge-service (su tpi-integration.yml); el default conserva el del contrato.
       LLM_TUTOR_TRUSTEDSERVICE: ${LLM_TUTOR_TRUSTEDSERVICE:-practice-service}
+      # Local se prueba contra el bot (provider fake), que exige el perfil dev y el flag.
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      LLM_PROVIDER_FAKE_ENABLED: ${LLM_PROVIDER_FAKE_ENABLED:-true}
       # The base stack has no Courses mock. These defaults make configuration
       # explicit so Spring can start; deployments must override both values.
       LLM_COURSES_BASE_URL: ${LLM_COURSES_BASE_URL:-http://host.docker.internal:4300}
