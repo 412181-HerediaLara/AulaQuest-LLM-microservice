@@ -31,38 +31,41 @@ public class IdempotencyRepository {
    * @param hash hash del payload de la petición.
    * @return vacío si es la primera vez, o la respuesta ya completada */
   public Optional<JsonNode> replay(String operation, CallerIdentity actor, UUID key, String hash) {
-    try {
-      jdbc.update(
-          "insert into llm.idempotency_requests (operation, caller_service, delegated_user_id,"
-              + " idempotency_key, request_hash) values (?, ?, ?, ?, ?)",
-          operation,
-          actor.serviceId(),
-          actor.delegatedUserId(),
-          key,
-          hash);
+    // "on conflict do nothing" y no capturar DuplicateKeyException: en
+    // PostgreSQL esa violación aborta la transacción y el select fallaría.
+    int inserted =
+        jdbc.update(
+            "insert into llm.idempotency_requests (operation, caller_service, delegated_user_id,"
+                + " idempotency_key, request_hash) values (?, ?, ?, ?, ?) on conflict (operation,"
+                + " caller_service, delegated_user_id, idempotency_key) do nothing",
+            operation,
+            actor.serviceId(),
+            actor.delegatedUserId(),
+            key,
+            hash);
+    if (inserted > 0) {
       return Optional.empty();
-    } catch (DuplicateKeyException exception) {
-      return jdbc.query(
-          "select request_hash, response_body from llm.idempotency_requests where operation = ? and"
-              + " caller_service = ? and delegated_user_id = ? and idempotency_key = ?",
-          rs -> {
-            if (!rs.next()) {
-              throw exception;
-            }
-            if (!hash.equals(rs.getString("request_hash"))) {
-              throw new IllegalArgumentException("La Idempotency-Key fue usada con otro payload");
-            }
-            String response = rs.getString("response_body");
-            if (response == null) {
-              throw new IllegalStateException("La solicitud original sigue en curso");
-            }
-            return Optional.of(parse(response));
-          },
-          operation,
-          actor.serviceId(),
-          actor.delegatedUserId(),
-          key);
     }
+    return jdbc.query(
+        "select request_hash, response_body from llm.idempotency_requests where operation = ? and"
+            + " caller_service = ? and delegated_user_id = ? and idempotency_key = ?",
+        rs -> {
+          if (!rs.next()) {
+            throw new DuplicateKeyException("La Idempotency-Key existe pero no se pudo leer");
+          }
+          if (!hash.equals(rs.getString("request_hash"))) {
+            throw new IllegalArgumentException("La Idempotency-Key fue usada con otro payload");
+          }
+          String response = rs.getString("response_body");
+          if (response == null) {
+            throw new IllegalStateException("La solicitud original sigue en curso");
+          }
+          return Optional.of(parse(response));
+        },
+        operation,
+        actor.serviceId(),
+        actor.delegatedUserId(),
+        key);
   }
 
   private JsonNode parse(String response) {

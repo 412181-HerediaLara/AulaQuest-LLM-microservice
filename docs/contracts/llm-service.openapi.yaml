@@ -504,64 +504,32 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
   /evaluation-presets:
     get:
-      summary: List evaluation presets
+      tags: [Evaluation presets]
+      summary: List community evaluation presets visible to the caller (public ones and own private ones)
       operationId: listEvaluationPresets
-      parameters:
-        - {name: q, in: query, required: false, schema: {type: string}}
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Size'
-      responses:
-        '200': {description: Página de presets, content: {application/json: {schema: {$ref: '#/components/schemas/PresetPage'}}}}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
+      parameters: [{name: q, in: query, required: false, schema: {type: string}, description: Busca en título o descripción.}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/Size'}]
+      responses: {'200': {$ref: '#/components/responses/PresetPage'}, '401': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
     post:
-      summary: Publish evaluation preset
+      tags: [Evaluation presets]
+      summary: Publish a snapshot of a published modular rubric (and optionally a published Golden Set of the same course) as a community preset
       operationId: publishEvaluationPreset
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name, visibility, rubricVersionId]
-              properties:
-                name: {type: string, minLength: 1, maxLength: 180}
-                description: {type: string}
-                visibility: {type: string, enum: [PRIVATE, COURSE, INSTITUTIONAL]}
-                rubricVersionId: {type: string, format: uuid}
-                goldenSetVersionId: {type: string, format: uuid}
-      responses:
-        '201': {description: Preset creado, content: {application/json: {schema: {$ref: '#/components/schemas/PresetDetail'}}}}
-        '400': {$ref: '#/components/responses/Problem'}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
-  /evaluation-presets/{id}:
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PublishPresetRequest'}}}}
+      responses: {'201': {$ref: '#/components/responses/PresetDetail'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /evaluation-presets/{presetId}:
     get:
-      summary: Get evaluation preset
+      tags: [Evaluation presets]
+      summary: Get a visible evaluation preset (a private preset of another author answers 404)
       operationId: getEvaluationPreset
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-      responses:
-        '200': {description: Preset, content: {application/json: {schema: {$ref: '#/components/schemas/PresetDetail'}}}}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-  /evaluation-presets/{id}/clone-to-course/{courseId}:
+      parameters: [{$ref: '#/components/parameters/PresetId'}]
+      responses: {'200': {$ref: '#/components/responses/PresetDetail'}, '401': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /evaluation-presets/{presetId}/clone-to-course/{courseId}:
     post:
-      summary: Clone evaluation preset to a target course
-      operationId: cloneEvaluationPresetToCourse
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-        - {name: courseId, in: path, required: true, schema: {type: string, format: uuid}}
-        - {$ref: '#/components/parameters/IdempotencyKey'}
-      responses:
-        '201': {description: Rúbrica clonada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricVersion'}}}}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
+      tags: [Evaluation presets]
+      summary: Deep-clone a visible preset into a course as a MODULAR_CUSTOM rubric draft (plus a Golden Set draft when the preset has one)
+      operationId: clonePresetToCourse
+      parameters: [{$ref: '#/components/parameters/PresetId'}, {$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/shadow-runs:
     get:
       tags: [Administration]
@@ -654,6 +622,7 @@ components:
     InteractionId: {name: interactionId, in: path, required: true, schema: {type: string, format: uuid}}
     RunId: {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
     ShadowRunId: { name: shadowRunId, in: path, required: true, schema: { type: string, format: uuid } }
+    PresetId: {name: presetId, in: path, required: true, schema: {type: string, format: uuid}}
     Page: {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
     Size: {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
   requestBodies:
@@ -666,6 +635,8 @@ components:
   responses:
     Problem: {description: RFC 7807 Problem Details}
     RubricVersion: {description: Rúbrica, content: {application/json: {schema: {$ref: '#/components/schemas/RubricVersion'}}}}
+    PresetPage: {description: Página de plantillas comunitarias, content: {application/json: {schema: {$ref: '#/components/schemas/PresetPage'}}}}
+    PresetDetail: {description: Plantilla comunitaria, content: {application/json: {schema: {$ref: '#/components/schemas/PresetDetail'}}}}
     CourseOverlayPage: {description: Página de overlays por desafío del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseOverlayPage'}}}}
     OverlayVersion: {description: Versión de overlay de desafío, content: {application/json: {schema: {$ref: '#/components/schemas/OverlayVersion'}}}}
     EffectiveProfile: {description: Perfil efectivo del overlay, content: {application/json: {schema: {$ref: '#/components/schemas/EffectiveProfile'}}}}
@@ -949,40 +920,78 @@ components:
       required: [activeSkillKeys]
       properties:
         activeSkillKeys: {type: array, items: {type: string}, description: Claves del catálogo que quedan activas para el curso. Reemplaza el set anterior.}
-
-    PresetVisibility:
-      type: string
-      enum: [PRIVATE, COURSE, INSTITUTIONAL]
-
     PresetSummary:
       type: object
-      required: [id, cursoCohorteId, name, description, visibility, rubricVersionId, goldenSetVersionId, createdByUserId, createdAt]
+      required: [id, title, authorName, visibility, dimensionCount, goldenSetCaseCount, createdAt]
       properties:
         id: {type: string, format: uuid}
-        cursoCohorteId: {type: string, format: uuid}
-        name: {type: string}
-        description: {type: string}
-        visibility: {$ref: '#/components/schemas/PresetVisibility'}
-        rubricVersionId: {type: string, format: uuid}
-        goldenSetVersionId: {type: string, format: uuid}
-        createdByUserId: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 180}
+        authorName: {type: string, minLength: 1, maxLength: 120}
+        visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+        dimensionCount: {type: integer, minimum: 0}
+        goldenSetCaseCount: {type: integer, minimum: 0}
         createdAt: {type: string, format: date-time}
-
     PresetDetail:
-      allOf:
-        - $ref: '#/components/schemas/PresetSummary'
-        - type: object
-          required: [updatedAt, rubricSnapshot, goldenSetSnapshot]
-          properties:
-            updatedAt: {type: string, format: date-time}
-            rubricSnapshot: {type: object, additionalProperties: true}
-            goldenSetSnapshot: {type: object, additionalProperties: true, nullable: true}
-
+      type: object
+      required: [id, title, description, authorUserId, authorName, visibility, rubricSnapshot, suggestedUserPrompt, createdAt]
+      description: goldenSetSnapshot se omite cuando la plantilla no incluye Golden Set.
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 180}
+        description: {type: string, minLength: 1}
+        authorUserId: {type: string, format: uuid}
+        authorName: {type: string, minLength: 1, maxLength: 120}
+        visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+        rubricSnapshot: {$ref: '#/components/schemas/RubricSnapshot'}
+        suggestedUserPrompt: {type: string}
+        goldenSetSnapshot: {$ref: '#/components/schemas/GoldenSetSnapshot'}
+        createdAt: {type: string, format: date-time}
+    RubricSnapshot:
+      type: object
+      required: [kind, name, userPrompt, dimensions]
+      properties:
+        kind: {type: string, enum: [MODULAR_CUSTOM]}
+        name: {type: string}
+        userPrompt: {type: string}
+        dimensions: {type: array, items: {$ref: '#/components/schemas/DimensionSnapshot'}}
+    DimensionSnapshot:
+      type: object
+      required: [key, label, criterion, anchors, weight]
+      properties:
+        key: {type: string, minLength: 1, maxLength: 64}
+        label: {type: string}
+        criterion: {type: string, minLength: 1}
+        anchors: {$ref: '#/components/schemas/RubricAnchors'}
+        weight: {type: number, exclusiveMinimum: 0, maximum: 100}
+        displayOrder: {type: integer, minimum: 0}
+    GoldenSetSnapshot:
+      type: object
+      required: [cases]
+      properties:
+        cases: {type: array, items: {$ref: '#/components/schemas/CaseSnapshot'}}
+    CaseSnapshot:
+      type: object
+      required: [transcript, challengeContext, referenceScores, reviewState]
+      properties:
+        transcript: {type: array, items: {$ref: '#/components/schemas/TranscriptMessage'}}
+        challengeContext: {type: object, additionalProperties: true}
+        referenceScores: {$ref: '#/components/schemas/Dimensions'}
+        reviewState: {type: string, enum: [DRAFT, REVIEWED]}
     PresetPage:
       type: object
       required: [items, total, page, size]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/PresetSummary'}}
-        total: {type: integer}
-        page: {type: integer}
-        size: {type: integer}
+        total: {type: integer, minimum: 0}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+    PublishPresetRequest:
+      type: object
+      required: [title, description, authorName, visibility, sourceRubricVersionId]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 180}
+        description: {type: string, minLength: 1}
+        authorName: {type: string, minLength: 1, maxLength: 120}
+        visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+        sourceRubricVersionId: {type: string, format: uuid, description: Rúbrica MODULAR_CUSTOM publicada de un curso (de curso o de desafío).}
+        sourceGoldenSetVersionId: {type: string, format: uuid, description: Golden Set publicado del mismo curso que la rúbrica.}

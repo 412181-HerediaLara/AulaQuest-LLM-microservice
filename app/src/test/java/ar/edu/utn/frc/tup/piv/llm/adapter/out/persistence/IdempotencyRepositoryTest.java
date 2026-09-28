@@ -41,7 +41,7 @@ class IdempotencyRepositoryTest {
     CallerIdentity actor = actor();
     UUID key = UUID.randomUUID();
     when(jdbc.update(anyString(), any(), any(), any(), any(), any()))
-        .thenThrow(new DuplicateKeyException("dup"));
+        .thenReturn(0);
     ResultSet rs = mock(ResultSet.class);
     when(rs.next()).thenReturn(true);
     when(rs.getString("request_hash")).thenReturn("hash");
@@ -60,7 +60,7 @@ class IdempotencyRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new IdempotencyRepository(jdbc, mapper);
     when(jdbc.update(anyString(), any(), any(), any(), any(), any()))
-        .thenThrow(new DuplicateKeyException("dup"));
+        .thenReturn(0);
     ResultSet rs = mock(ResultSet.class);
     when(rs.next()).thenReturn(true);
     when(rs.getString("request_hash")).thenReturn("other-hash");
@@ -78,7 +78,7 @@ class IdempotencyRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new IdempotencyRepository(jdbc, mapper);
     when(jdbc.update(anyString(), any(), any(), any(), any(), any()))
-        .thenThrow(new DuplicateKeyException("dup"));
+        .thenReturn(0);
     ResultSet rs = mock(ResultSet.class);
     when(rs.next()).thenReturn(true);
     when(rs.getString("request_hash")).thenReturn("hash");
@@ -97,7 +97,7 @@ class IdempotencyRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new IdempotencyRepository(jdbc, mapper);
     when(jdbc.update(anyString(), any(), any(), any(), any(), any()))
-        .thenThrow(new DuplicateKeyException("dup"));
+        .thenReturn(0);
     ResultSet rs = mock(ResultSet.class);
     when(rs.next()).thenReturn(true);
     when(rs.getString("request_hash")).thenReturn("hash");
@@ -115,7 +115,7 @@ class IdempotencyRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new IdempotencyRepository(jdbc, mapper);
     when(jdbc.update(anyString(), any(), any(), any(), any(), any()))
-        .thenThrow(new DuplicateKeyException("dup"));
+        .thenReturn(0);
     ResultSet rs = mock(ResultSet.class);
     when(rs.next()).thenReturn(false);
     when(jdbc.query(anyString(), any(ResultSetExtractor.class), any(), any(), any(), any()))

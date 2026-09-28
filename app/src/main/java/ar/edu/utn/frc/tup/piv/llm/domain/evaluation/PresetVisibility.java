@@ -1,11 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.evaluation;
 
-/** Visibility of a community evaluation preset. */
+/** Visibilidad de una plantilla comunitaria de evaluación. */
 public enum PresetVisibility {
-    /** Private to the author. */
-    PRIVATE,
-    /** Visible to the course. */
-    COURSE,
-    /** Visible institution-wide. */
-    INSTITUTIONAL
+  /** Visible para cualquier docente autenticado. */
+  PUBLIC,
+  /** Visible solo para su autor. */
+  PRIVATE
 }

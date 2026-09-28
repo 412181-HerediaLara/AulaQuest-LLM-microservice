@@ -1,193 +1,345 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationPreset;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetVisibility;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Persistence boundary for community evaluation presets. */
+/** Persistencia de la biblioteca comunitaria de plantillas y su clonado. */
 @Repository
 public class EvaluationPresetRepository {
+  /** Filtro de visibilidad: públicas o privadas del propio llamador. */
+  private static final String VISIBLE = "(visibility = 'PUBLIC' or author_user_id = ?)";
+  /** Filtro de búsqueda por texto en título o descripción. */
+  private static final String MATCHES = " and (title ilike ? or description ilike ?)";
+  /** Columnas de la tarjeta del catálogo. */
+  private static final String SUMMARY_COLUMNS =
+      "select id, title, author_name, visibility,"
+          + " coalesce(jsonb_array_length(rubric_snapshot -> 'dimensions'), 0) as dimension_count,"
+          + " coalesce(jsonb_array_length(golden_set_snapshot -> 'cases'), 0) as case_count,"
+          + " created_at from llm.evaluation_presets where ";
+  /** Largo máximo de nombres de rúbrica y Golden Set (VARCHAR(160)). */
+  private static final int MAX_NAME_LENGTH = 160;
+  /** Largo del sufijo que distingue familias de Golden Set clonadas. */
+  private static final int SUFFIX_LENGTH = 8;
+  /** Columna de identificador. */
+  private static final String COL_ID = "id";
+  /** Columna de curso propietario. */
+  private static final String COL_COURSE_ID = "course_id";
 
-  /** Maximum length for preset name. */
-  private static final int MAX_NAME_LENGTH = 180;
-  /** Maximum length for preset description. */
-  private static final int MAX_DESCRIPTION_LENGTH = 2000;
-
-  /** JDBC access to the service's own datasource. */
+  /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
-  /** JSON serializer/deserializer. */
+  /** Serializa y deserializa los snapshots JSONB. */
   private final ObjectMapper mapper;
 
-  /**
-   * Creates a new evaluation preset repository.
-   * @param jdbcParam JDBC template
-   * @param mapperParam object mapper
-   */
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param mapperParam serializador de snapshots. */
   public EvaluationPresetRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
   }
 
-  /**
-   * Finds presets available to the given user.
-   * @param currentUserId user ID
-   * @param query optional search query
-   * @param page page number
-   * @param size page size
-   * @return list of preset summaries
-   */
-  public List<PresetSummary> findAvailable(UUID currentUserId, String query, int page, int size) {
-    String q = normalizedQuery(query);
-    String sql = q == null
-        ? """
-          select id, curso_cohorte_id, name, description, visibility, rubric_version_id,
-                 golden_set_version_id, created_by_user_id, created_at
-          from llm.evaluation_presets
-          where visibility = 'INSTITUTIONAL' or visibility = 'COURSE' or author_user_id = ?
-          order by created_at desc
-          limit ? offset ?
-          """
-        : """
-          select id, curso_cohorte_id, name, description, visibility, rubric_version_id,
-                 golden_set_version_id, created_by_user_id, created_at
-          from llm.evaluation_presets
-          where (visibility = 'INSTITUTIONAL' or visibility = 'COURSE' or author_user_id = ?)
-            and (name ilike ? or description ilike ?)
-          order by created_at desc
-          limit ? offset ?
-          """;
-    Object[] args = q == null
-        ? new Object[]{currentUserId, size, page * size}
-        : new Object[]{currentUserId, q, q, size, page * size};
-    return jdbc.query(sql, this::summaryRow, args);
+  /** @param userId usuario que consulta.
+   * @param query texto a buscar en título o descripción, opcional.
+   * @param page número de página (desde 0).
+   * @param size tamaño de página.
+   * @return tarjetas visibles para el usuario, de la más nueva a la vieja. */
+  public List<PresetSummary> findAvailable(UUID userId, String query, int page, int size) {
+    String pattern = pattern(query);
+    String sql = SUMMARY_COLUMNS + VISIBLE + (pattern == null ? "" : MATCHES)
+        + " order by created_at desc, id limit ? offset ?";
+    Object[] args = pattern == null
+        ? new Object[] {userId, size, page * size}
+        : new Object[] {userId, pattern, pattern, size, page * size};
+    return jdbc.query(
+        sql,
+        (rs, row) -> new PresetSummary(
+            rs.getObject(COL_ID, UUID.class),
+            rs.getString("title"),
+            rs.getString("author_name"),
+            PresetVisibility.valueOf(rs.getString("visibility")),
+            rs.getInt("dimension_count"),
+            rs.getInt("case_count"),
+            rs.getTimestamp("created_at").toInstant()),
+        args);
   }
 
-  /**
-   * Counts presets available to the given user.
-   * @param currentUserId user ID
-   * @param query optional search query
-   * @return count
-   */
-  public int countAvailable(UUID currentUserId, String query) {
-    String q = normalizedQuery(query);
-    String sql = q == null
-        ? "select count(*) from llm.evaluation_presets "
-            + "where visibility = 'INSTITUTIONAL' or visibility = 'COURSE' or author_user_id = ?"
-        : "select count(*) from llm.evaluation_presets "
-            + "where (visibility = 'INSTITUTIONAL' or visibility = 'COURSE' or author_user_id = ?) "
-            + "and (name ilike ? or description ilike ?)";
-    Object[] args = q == null ? new Object[]{currentUserId} : new Object[]{currentUserId, q, q};
+  /** @param userId usuario que consulta.
+   * @param query texto a buscar en título o descripción, opcional.
+   * @return cantidad de plantillas visibles para el usuario. */
+  public int countAvailable(UUID userId, String query) {
+    String pattern = pattern(query);
+    String sql = "select count(*) from llm.evaluation_presets where " + VISIBLE
+        + (pattern == null ? "" : MATCHES);
+    Object[] args = pattern == null ? new Object[] {userId} : new Object[] {userId, pattern, pattern};
     Integer count = jdbc.queryForObject(sql, Integer.class, args);
     return count == null ? 0 : count;
   }
 
-  /**
-   * Finds a preset by ID if visible to the given user.
-   * @param id preset ID
-   * @param currentUserId user ID
-   * @return preset detail if visible
-   */
-  public Optional<PresetDetail> findByIdAndVisible(UUID id, UUID currentUserId) {
-    List<PresetDetail> details = jdbc.query("""
-        select id, curso_cohorte_id, name, description, visibility, rubric_version_id,
-               golden_set_version_id, created_by_user_id, created_at, updated_at,
-               rubric_snapshot, golden_set_snapshot
-        from llm.evaluation_presets
-        where id = ? and (visibility = 'INSTITUTIONAL' or visibility = 'COURSE' or author_user_id = ?)
-        """, this::detailRow, id, currentUserId);
-    return details.stream().findFirst();
+  /** @param id plantilla buscada.
+   * @param userId usuario que consulta.
+   * @return la plantilla si existe y es visible para el usuario. */
+  public Optional<PresetDetail> findByIdAndVisible(UUID id, UUID userId) {
+    return jdbc.query(
+            "select id, title, description, author_user_id, author_name, visibility, rubric_snapshot,"
+                + " suggested_user_prompt, golden_set_snapshot, created_at"
+                + " from llm.evaluation_presets where id = ? and " + VISIBLE,
+            (rs, row) -> new PresetDetail(
+                rs.getObject(COL_ID, UUID.class),
+                rs.getString("title"),
+                rs.getString("description"),
+                rs.getObject("author_user_id", UUID.class),
+                rs.getString("author_name"),
+                PresetVisibility.valueOf(rs.getString("visibility")),
+                read(rs.getString("rubric_snapshot")),
+                rs.getString("suggested_user_prompt"),
+                read(rs.getString("golden_set_snapshot")),
+                rs.getTimestamp("created_at").toInstant()),
+            id,
+            userId)
+        .stream()
+        .findFirst();
   }
 
-  /**
-   * Saves a new evaluation preset.
-   * @param preset preset to save
-   * @return saved preset
-   */
-  public EvaluationPreset save(EvaluationPreset preset) {
-    jdbc.update("""
+  /** @param preset plantilla a guardar, con su fecha de creación. */
+  public void save(PresetDetail preset) {
+    jdbc.update(
+        """
         insert into llm.evaluation_presets
-          (id, curso_cohorte_id, name, description, visibility, rubric_version_id,
-           golden_set_version_id, created_by_user_id)
-        values (?, ?, ?, ?, ?::text, ?, ?, ?)
+          (id, title, description, author_user_id, author_name, visibility, rubric_snapshot,
+           suggested_user_prompt, golden_set_snapshot, created_at)
+        values (?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, cast(? as jsonb), ?)
         """,
         preset.id(),
-        preset.cursoCohorteId(),
-        truncate(preset.name(), MAX_NAME_LENGTH),
-        preset.description() == null ? null : truncate(preset.description(), MAX_DESCRIPTION_LENGTH),
+        preset.title(),
+        preset.description(),
+        preset.authorUserId(),
+        preset.authorName(),
         preset.visibility().name(),
-        preset.rubricVersionId(),
-        preset.goldenSetVersionId(),
-        preset.createdByUserId());
-    return preset;
+        preset.rubricSnapshot().toString(),
+        preset.suggestedUserPrompt(),
+        preset.goldenSetSnapshot() == null ? null : preset.goldenSetSnapshot().toString(),
+        Timestamp.from(preset.createdAt()));
   }
 
-  @SuppressWarnings("PMD.UnusedFormalParameter")
-  private PresetSummary summaryRow(ResultSet rs, int rowNum) throws SQLException {
-    return new PresetSummary(
-        UUID.fromString(rs.getString("id")),
-        UUID.fromString(rs.getString("curso_cohorte_id")),
-        rs.getString("name"),
-        rs.getString("description"),
-        PresetVisibility.valueOf(rs.getString("visibility")),
-        UUID.fromString(rs.getString("rubric_version_id")),
-        UUID.fromString(rs.getString("golden_set_version_id")),
-        UUID.fromString(rs.getString("created_by_user_id")),
-        instant(rs.getTimestamp("created_at")));
+  /** Lee como origen una rúbrica modular publicada de un curso o desafío.
+   * @param versionId versión de rúbrica.
+   * @return curso, nombre, prompt y dimensiones, si es modular y publicada. */
+  public Optional<RubricSource> findPublishedModularRubric(UUID versionId) {
+    return jdbc.query(
+            """
+            select f.course_id, v.name, v.user_prompt,
+                   coalesce((select jsonb_agg(jsonb_build_object(
+                       'key', d.dimension_key, 'label', d.label, 'criterion', d.criterion,
+                       'anchors', d.anchors, 'weight', d.weight, 'displayOrder', d.display_order)
+                     order by d.display_order, d.dimension_key)
+                     from llm.rubric_custom_dimensions d where d.rubric_version_id = v.id),
+                   '[]'::jsonb) as dimensions
+            from llm.rubric_version_v2 v
+            join llm.rubric_families f on f.id = v.family_id
+            where v.id = ? and v.state = 'PUBLISHED' and v.rubric_kind = 'MODULAR_CUSTOM'
+              and f.course_id is not null
+            """,
+            (rs, row) -> new RubricSource(
+                rs.getObject(COL_COURSE_ID, UUID.class),
+                rs.getString("name"),
+                rs.getString("user_prompt"),
+                read(rs.getString("dimensions"))),
+            versionId)
+        .stream()
+        .findFirst();
   }
 
-  @SuppressWarnings("PMD.UnusedFormalParameter")
-  private PresetDetail detailRow(ResultSet rs, int rowNum) throws SQLException {
-    return new PresetDetail(
-        UUID.fromString(rs.getString("id")),
-        UUID.fromString(rs.getString("curso_cohorte_id")),
-        rs.getString("name"),
-        rs.getString("description"),
-        PresetVisibility.valueOf(rs.getString("visibility")),
-        UUID.fromString(rs.getString("rubric_version_id")),
-        UUID.fromString(rs.getString("golden_set_version_id")),
-        UUID.fromString(rs.getString("created_by_user_id")),
-        instant(rs.getTimestamp("created_at")),
-        instant(rs.getTimestamp("updated_at")),
-        jsonNode(rs.getString("rubric_snapshot")),
-        rs.getString("golden_set_snapshot") == null ? null : jsonNode(rs.getString("golden_set_snapshot")));
+  /** @param versionId versión de Golden Set.
+   * @return curso y casos, si es de un curso, publicada y no eliminada. */
+  public Optional<GoldenSetSource> findPublishedGoldenSet(UUID versionId) {
+    return jdbc.query(
+            """
+            select f.course_id,
+                   coalesce((select jsonb_agg(jsonb_build_object(
+                       'transcript', c.transcript, 'challengeContext', c.challenge_context,
+                       'referenceScores', c.reference_scores, 'reviewState', c.review_state)
+                     order by c.case_order)
+                     from llm.golden_set_cases c where c.golden_set_version_id = v.id),
+                   '[]'::jsonb) as cases
+            from llm.golden_set_versions v
+            join llm.golden_set_families f on f.id = v.family_id
+            where v.id = ? and v.state = 'PUBLISHED' and f.scope = 'COURSE'
+              and f.deleted_at is null and v.deleted_at is null
+            """,
+            (rs, row) -> new GoldenSetSource(
+                rs.getObject(COL_COURSE_ID, UUID.class), read(rs.getString("cases"))),
+            versionId)
+        .stream()
+        .findFirst();
   }
 
-  private JsonNode jsonNode(String value) {
+  /** Crea en el curso destino una familia con un borrador modular.
+   * @param courseId curso destino.
+   * @param name nombre de la rúbrica.
+   * @param userPrompt mensaje orientador.
+   * @param actorId docente que clona.
+   * @return identificadores del borrador creado. */
+  public ClonedDraft createModularRubricDraft(
+      UUID courseId, String name, String userPrompt, UUID actorId) {
+    UUID familyId = UUID.randomUUID();
+    UUID versionId = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.rubric_families (id, scope, course_id, next_version, created_by_user_id)"
+            + " values (?, 'COURSE', ?, 2, ?)",
+        familyId,
+        courseId,
+        actorId);
+    jdbc.update(
+        """
+        insert into llm.rubric_version_v2
+          (id, family_id, version_no, name, rubric_kind, user_prompt, created_by_user_id)
+        values (?, ?, 1, ?, 'MODULAR_CUSTOM', ?, ?)
+        """,
+        versionId,
+        familyId,
+        truncate(name, MAX_NAME_LENGTH),
+        userPrompt,
+        actorId);
+    return new ClonedDraft(familyId, versionId);
+  }
+
+  /** @param versionId borrador de rúbrica destino.
+   * @param dimensions dimensiones de la foto, en su orden. */
+  public void insertCustomDimensions(UUID versionId, List<DimensionSnapshot> dimensions) {
+    for (int order = 0; order < dimensions.size(); order++) {
+      DimensionSnapshot dimension = dimensions.get(order);
+      jdbc.update(
+          """
+          insert into llm.rubric_custom_dimensions
+            (rubric_version_id, dimension_key, label, criterion, anchors, weight, display_order)
+          values (?, ?, ?, ?, cast(? as jsonb), ?, ?)
+          """,
+          versionId,
+          dimension.key(),
+          dimension.label(),
+          dimension.criterion(),
+          dimension.anchors().toString(),
+          dimension.weight(),
+          order);
+    }
+  }
+
+  /** Crea en el curso destino un borrador de Golden Set con sus casos.
+   * @param courseId curso destino.
+   * @param name nombre base del Golden Set.
+   * @param cases casos de la foto, en su orden.
+   * @param actorId docente que clona; queda como autor de los casos copiados.
+   * @return identificadores del borrador creado. */
+  public ClonedDraft createGoldenSetDraft(
+      UUID courseId, String name, List<CaseSnapshot> cases, UUID actorId) {
+    UUID familyId = UUID.randomUUID();
+    UUID versionId = UUID.randomUUID();
+    // El nombre es único por curso: el sufijo evita chocar al reclonar.
+    String suffix = " · " + versionId.toString().substring(0, SUFFIX_LENGTH);
+    jdbc.update(
+        "insert into llm.golden_set_families (id, scope, course_id, name, next_version,"
+            + " created_by_user_id) values (?, 'COURSE', ?, ?, 2, ?)",
+        familyId,
+        courseId,
+        truncate(name, MAX_NAME_LENGTH - suffix.length()) + suffix,
+        actorId);
+    jdbc.update(
+        "insert into llm.golden_set_versions (id, family_id, version_no, created_by_user_id)"
+            + " values (?, ?, 1, ?)",
+        versionId,
+        familyId,
+        actorId);
+    for (int order = 0; order < cases.size(); order++) {
+      CaseSnapshot snapshot = cases.get(order);
+      jdbc.update(
+          """
+          insert into llm.golden_set_cases
+            (golden_set_version_id, case_order, review_state, transcript, challenge_context,
+             author, reference_scores)
+          values (?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?, cast(? as jsonb))
+          """,
+          versionId,
+          order,
+          snapshot.reviewState(),
+          snapshot.transcript().toString(),
+          snapshot.challengeContext() == null ? "{}" : snapshot.challengeContext().toString(),
+          actorId.toString(),
+          snapshot.referenceScores().toString());
+    }
+    return new ClonedDraft(familyId, versionId);
+  }
+
+  private JsonNode read(String json) {
+    if (json == null) {
+      return null;
+    }
     try {
-      return mapper.readTree(value);
-    } catch (Exception exception) {
+      return mapper.readTree(json);
+    } catch (JsonProcessingException exception) {
       throw new IllegalStateException("No se pudo leer un snapshot almacenado", exception);
     }
   }
 
-  private Instant instant(Timestamp timestamp) {
-    return timestamp == null ? null : timestamp.toInstant();
+  private static String pattern(String query) {
+    return query == null || query.isBlank() ? null : "%" + query.trim() + "%";
   }
 
-  private String normalizedQuery(String query) {
-    if (query == null || query.isBlank()) {
-      return null;
-    }
-    String trimmed = query.trim();
-    return "%" + trimmed + "%";
+  private static String truncate(String value, int maxLength) {
+    return value.length() <= maxLength ? value : value.substring(0, maxLength);
   }
 
-  private String truncate(String value, int maxLength) {
-    if (value == null || value.length() <= maxLength) {
-      return value;
-    }
-    return value.substring(0, maxLength);
-  }
+  /** @param courseId curso propietario de la rúbrica.
+   * @param name nombre de la versión.
+   * @param userPrompt mensaje orientador.
+   * @param dimensions dimensiones como arreglo JSON. */
+  public record RubricSource(UUID courseId, String name, String userPrompt, JsonNode dimensions) { }
+
+  /** @param courseId curso propietario del Golden Set.
+   * @param cases casos como arreglo JSON. */
+  public record GoldenSetSource(UUID courseId, JsonNode cases) { }
+
+  /** @param familyId familia creada.
+   * @param versionId versión borrador creada. */
+  public record ClonedDraft(UUID familyId, UUID versionId) { }
+
+  /** @param kind tipo de rúbrica.
+   * @param name nombre de la rúbrica de origen.
+   * @param userPrompt mensaje orientador.
+   * @param dimensions dimensiones de la rúbrica. */
+  public record RubricSnapshot(
+      String kind, String name, String userPrompt, List<DimensionSnapshot> dimensions) { }
+
+  /** @param key clave libre de la dimensión.
+   * @param label título.
+   * @param criterion criterio de evaluación.
+   * @param anchors anclas baja/media/alta.
+   * @param weight peso.
+   * @param displayOrder orden de presentación en el origen. */
+  public record DimensionSnapshot(
+      String key,
+      String label,
+      String criterion,
+      JsonNode anchors,
+      BigDecimal weight,
+      Integer displayOrder) { }
+
+  /** @param cases casos del Golden Set. */
+  public record GoldenSetSnapshot(List<CaseSnapshot> cases) { }
+
+  /** @param transcript transcripción anonimizada.
+   * @param challengeContext contexto del desafío.
+   * @param referenceScores puntajes de referencia del docente.
+   * @param reviewState estado de revisión del caso. */
+  public record CaseSnapshot(
+      JsonNode transcript, JsonNode challengeContext, JsonNode referenceScores, String reviewState) { }
 }

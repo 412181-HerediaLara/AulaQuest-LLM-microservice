@@ -3,25 +3,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.evaluation;
 import java.time.Instant;
 import java.util.UUID;
 
-/** @param id preset id.
- * @param cursoCohorteId course cohorte id.
- * @param name preset name.
- * @param description preset description.
- * @param visibility preset visibility.
- * @param rubricVersionId rubric version id.
- * @param goldenSetVersionId golden set version id.
- * @param createdByUserId created by user id.
- * @param createdAt created at. */
-@SuppressWarnings("PMD.CommentSize")
+// Tarjeta del catálogo: cuenta dimensiones y casos sin exponer las fotos.
 public record PresetSummary(
     UUID id,
-    UUID cursoCohorteId,
-    String name,
-    String description,
+    String title,
+    String authorName,
     PresetVisibility visibility,
-    UUID rubricVersionId,
-    UUID goldenSetVersionId,
-    UUID createdByUserId,
-    Instant createdAt
-) {
-}
+    int dimensionCount,
+    int goldenSetCaseCount,
+    Instant createdAt) { }
