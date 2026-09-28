@@ -23,6 +23,9 @@
 
 ## Pendiente (no se hizo en esta pasada, dejarlo dicho en vez de inventarlo)
 
+- **Integración con Tema 05 (2026-09-28)**: lo que queda abierto después de conectar el tutor y el
+  evaluador por el Gateway y el broker compartido está en
+  [`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).
 - ~~**Historia de usuario formal** para EP-05~~ — ya existe en
   [`historias/ep-05/`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-05/README.md)
   (H01 a H04).
