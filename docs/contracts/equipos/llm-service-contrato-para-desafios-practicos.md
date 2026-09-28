@@ -179,7 +179,7 @@ practice-service:
 una respuesta `200` normal, la misma respuesta al repetir la `Idempotency-Key`, y los errores `401` y
 `422`.
 
-**Paso 5 · Evaluador (cuando Notificaciones cree `llm.events`).** Publiquen un `ATTEMPT_CLOSED` en `llm.events` y
+**Paso 5 · Evaluador.** Publiquen un `ATTEMPT_CLOSED` en `llm.events` (ya existe en el broker compartido) y
 lean los `SCORE_*` del mismo tópico (sección 6).
 
 **Paso 6 · Confirmarnos los puntos de la sección 10.** Ninguno cambia el contrato, pero algunos hay que
@@ -341,8 +341,9 @@ deserializar; los dos últimos preservan la correlación de punta a punta y no v
 > el `ATTEMPT_CLOSED` y leen ahí los `SCORE_*`. Por eso **cada consumidor filtra por `eventType`** y descarta el
 > resto (nosotros ignoramos todo lo que no sea `ATTEMPT_CLOSED`; ustedes, todo lo que no sea `SCORE_*`).
 > Los nombres anteriores (`practice-events`, `evaluation-events`, `practice.events`, `llm.evaluation.results`)
-> quedan retirados. **Hoy `llm.events` no existe en el broker compartido** (la auto-creación de tópicos está
-> deshabilitada): lo tiene que crear Notificaciones. Mientras tanto, se prueba con un broker local (sección 11).
+> quedan retirados. **`llm.events` y `llm.events.DLT` ya existen en el broker compartido** (los creó
+> Notificaciones; la auto-creación de tópicos está deshabilitada). También se puede probar con un broker local
+> (sección 11).
 
 ### Entrada: `ATTEMPT_CLOSED` en `llm.events`, Message Key = `attemptId`
 
@@ -726,8 +727,8 @@ paths:
               schema:
                 "$ref": "#/components/schemas/TutorInteractionResponse"
         '401':
-          description: Servicio o scope incorrecto (se exige practice-service con
-            llm.tutor.interact).
+          description: Servicio o scope incorrecto (se exige practical-challenge-service
+            con llm.tutor.interact).
           content:
             application/problem+json:
               schema:
