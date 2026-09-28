@@ -444,7 +444,7 @@ paths:
     post:
       summary: Invoke the protected tutor from practice-service
       description: |
-        Requiere scope `llm.tutor.interact` (M2M, `aud=llm-service`) e identidad delegada. Cualquier fallo del
+        Requiere scope `llm.tutor.interact` (M2M, `aud=llm-service`); el alumno es el `learnerId`. Cualquier fallo del
         modelo (timeout, proveedor caído, presupuesto agotado, función sin modelo) responde `200` con
         `state: unavailable`; no hay 429 ni 503 en este endpoint. Un mismo `Idempotency-Key` con el mismo
         payload devuelve la respuesta original.
