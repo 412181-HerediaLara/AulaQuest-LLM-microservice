@@ -63,10 +63,22 @@ public class FakeModelAdapter implements ModelInvocationPort {
   }
 
   private String respondAsTutor(ModelInvocationRequest request) {
-    String excerpt = firstWords(request.userPrompt(), 12);
-    return "¿Qué estructura o patrón te ayudaría a resolver \""
-        + excerpt
-        + "\" sin escribir todavía el código completo? Contame qué probaste hasta ahora.";
+    // Misma regla que FakeProviderAdapter: cita la pregunta del alumno, nunca el prompt.
+    String question = studentQuestion(request.userPrompt());
+    String subject =
+        question.isEmpty() ? "resolverlo" : "resolver \"" + firstWords(question, 12) + "\"";
+    return "¿Qué estructura o patrón te ayudaría a "
+        + subject
+        + " sin escribir todavía el código completo? Contame qué probaste hasta ahora.";
+  }
+
+  private String studentQuestion(String userPrompt) {
+    int marker = userPrompt == null ? -1 : userPrompt.indexOf("PREGUNTA ACTUAL DEL ALUMNO");
+    int lineEnd = marker < 0 ? -1 : userPrompt.indexOf('\n', marker);
+    if (lineEnd < 0) {
+      return "";
+    }
+    return userPrompt.substring(lineEnd + 1).split("\\R\\s*\\R", 2)[0].trim();
   }
 
   /**
