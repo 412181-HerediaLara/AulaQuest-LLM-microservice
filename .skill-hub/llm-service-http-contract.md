@@ -8,7 +8,7 @@ when_to_use: 'Use when integrating practice-service, courses-service or admin-se
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 6
+version: 7
 tags:
 - admin-service
 - calibration
@@ -48,7 +48,7 @@ Today llm-service answers with a **test bot** (`fake`): there is no real AI mode
 - **Idempotency.** Same key and same body return the same response without a new model call (`expectedSolution` is not part of the comparison). An `unavailable` response is stored under its key, so retry with a **new** key.
 - **Timeout.** Worst case is about 25 s (three attempts of 8 s): use a 30 s client timeout.
 
-The file also defines `/tutor/conversations` and `/tutor/conversations/{conversationId}/messages` (list and create conversations and messages) for the tutor UI; practice-service does not need them to integrate.
+The file also defines `/tutor/conversations` and `/tutor/conversations/{conversationId}/messages` (list and create conversations and messages) for the tutor UI; practice-service does not need them to integrate. Both operations on `/messages` answer `404` for a conversation that does not exist, and appending a message requires an `Idempotency-Key`.
 
 ## Reasoning
 

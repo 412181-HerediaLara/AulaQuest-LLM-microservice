@@ -8,7 +8,7 @@ when_to_use: 'Use when consuming llm-service scores or moderation events, or pub
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 11
+version: 12
 tags:
 - asyncapi
 - calibration
@@ -33,7 +33,7 @@ Use the attached AsyncAPI document (v5.0.1) as the canonical contract for the **
 | `llm.events` | `ATTEMPT_CLOSED` (practice-service → llm-service), `SCORE_CALCULATED`, `SCORE_DEFERRED`, `MESSAGE_UNBLOCKED` (llm-service → consumers) | aggregate id: `attemptId` for attempts and scores, `messageId` for `MESSAGE_UNBLOCKED` | **assigned** by contratos-kafka, not yet created in `tpi-system-compose/event-bus/init-topics.sh` |
 | `courses.events`, `administration.events` | `COURSE_ARCHIVED`, `MODEL_CHANGED` (proposed consumption) | producer-defined | available |
 
-Until `llm.events` exists, nothing flows on the shared broker (topic auto-creation is disabled); the flow is verified only against an embedded broker. `llm.events` mixes event types, so **every consumer filters by `eventType`** and discards the rest. llm-service does exactly that: it consumes only `ATTEMPT_CLOSED` and ignores its own events without reserving them. The official DLT is `llm.events.DLT`; llm-service does not publish there — its rejected input goes to its `event_dead_letter` table.
+Until `llm.events` exists, nothing flows on the shared broker (topic auto-creation is disabled); the flow is verified only against an embedded broker. `llm.events` mixes event types, so **every consumer filters by `eventType`** and discards the rest. llm-service does exactly that: it consumes only `ATTEMPT_CLOSED` and ignores its own events without reserving them. The official DLT is `llm.events.DLT`; llm-service does not publish there — its rejected input goes to its `event_dead_letter` table. A consumer with no domain topic of its own, such as practice-service, sends what it cannot process to `llm.events.DLT` and models `llm.events` as its AsyncAPI channel.
 
 ## Breaking change from v7
 
@@ -56,7 +56,7 @@ Today the llm-service evaluator is a **test bot** (`fake`): there is no real AI 
 Publish a closed attempt as one event and read the score later from the same topic: nobody waits for the evaluation in the same call.
 
 - **Never block the submission.** Accept the closed attempt and let base XP be granted right away, without waiting for the score (RF-IA-27): an evaluator or provider outage must never block a student. When the score arrives, forward it to the challenges engine (Tema 03), which applies the ±20% AI-usage XP modifier (PAR-05) on top of the base XP. llm-service returns only a 0-100 score and its breakdown: never XP, pass/fail, grades or badges.
-- **Bus.** `event-bus:29092` (env var `KAFKA_BOOTSTRAP`). llm-service consumes with group `tema-07-llm-service-group`; practice-service uses its **own** group (`tema-05-...-group`).
+- **Bus.** `event-bus:29092` inside the platform host's Docker network; `tpi-plataforma.tail767776.ts.net:9092` from the Tailscale mesh. contratos-kafka names the variable `KAFKA_BOOTSTRAP_SERVERS`; llm-service's own is `KAFKA_BOOTSTRAP`. llm-service consumes with group `tema-07-llm-service-group`; practice-service uses its **own** group (`tema-05-...-group`).
 - **Envelope in the body**, plain JSON text (`StringSerializer`), exactly six fields. `eventId` and `eventType` are repeated as headers so consumers can filter without parsing. No `__TypeId__` header. `producer` follows `tema-XX-service-name` (lowercase, e.g. `tema-05-practice-service`).
 - **Correlation headers are mandatory.** Every message requires the headers `eventId`, `eventType`, `traceparent` (a valid W3C Trace Context: `00-<32 hex>-<16 hex>-<2 hex>`, lowercase, ids not all zeros) and `X-Request-Id` (non-blank, at most 200 characters). The last two carry end-to-end correlation and never go in the `payload`. Every `SCORE_*` that an `ATTEMPT_CLOSED` produces carries that event's `X-Request-Id` and a `traceparent` with the same trace-id and a new parent-id, so the whole evaluation can be traced back to the closed attempt.
 - **`ATTEMPT_CLOSED` payload.** `attemptId`, `courseCohortId`, `learnerId`, `transcript` (the whole conversation as an array of `{role, content}`). Key `attemptId`. One event per closed attempt, published through an outbox; reuse the same `eventId` when a send is retried.
@@ -64,7 +64,7 @@ Publish a closed attempt as one event and read the score later from the same top
 - **`SCORE_DEFERRED` payload.** `attemptId`, `courseCohortId`, `learnerId`, `reason` (`MODEL_UNAVAILABLE`, `INVALID_MODEL_RESPONSE`, `RUBRIC_UNAVAILABLE`), `retryFrom`. llm-service does **not** retry deferred scores by itself: to re-evaluate, resend `ATTEMPT_CLOSED` with a **new** `eventId` (at or after the suggested `retryFrom`); another score event arrives.
 - **Consumers.** Consume the raw JSON body (or `EventEnvelope<?>`), keep only `SCORE_CALCULATED` / `SCORE_DEFERRED`, dedupe by `eventId`, keep the latest event per `attemptId`.
 - **`timestamp` is contractually text**, ISO-8601 UTC ending in `Z`, e.g. `"2026-09-19T23:53:00Z"` (fractional seconds are accepted). A numeric `Instant` from a default serializer, another offset such as `-03:00`, or a missing value is not accepted.
-- **Bad input.** A repeated `eventId` is ignored. An `ATTEMPT_CLOSED` (or an event with no `eventType`) is rejected into `event_dead_letter`, producing no score, without blocking the partition, when it has malformed JSON, a missing or non-UUID `eventId`, an `eventVersion` other than `1`, a `timestamp` that is not ISO-8601 UTC text, a `producer` outside `tema-XX-service-name`, a missing or invalid `traceparent` or `X-Request-Id` header, non-UUID ids in the payload, or a `transcript` that is not an array. Every check except the payload ones happens before the `eventId` is reserved, so a corrected event can be resent with the same `eventId`. Each row in `event_dead_letter` records the reason.
+- **Bad input.** A repeated `eventId` is ignored. An `ATTEMPT_CLOSED` (or an event with no `eventType`) is rejected into `event_dead_letter`, producing no score, without blocking the partition, when it has malformed JSON, a missing or non-UUID `eventId`, an `eventVersion` other than `1`, a `timestamp` that is not ISO-8601 UTC text, a `producer` outside `tema-XX-service-name`, a missing or invalid `traceparent` or `X-Request-Id` header, non-UUID ids in the payload, or a `transcript` that is not an array. Every check except the payload ones happens before the `eventId` is reserved, so a corrected event can be resent with the same `eventId`; after a payload rejection the `eventId` is already reserved, so resend it with a new one. Each row in `event_dead_letter` records the reason.
 - **Evolution.** Additive changes only; consumers ignore unknown fields. The platform accepts only `eventVersion: 1`, so an incompatible change is agreed with the notifications team first.
 
 The step-by-step build and test guide for practice-service is [[building-the-practice-service-tutor-client-and-score-consumer]].
