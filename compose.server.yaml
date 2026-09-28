@@ -85,8 +85,9 @@ services:
       KAFKA_BOOTSTRAP: "${KAFKA_BOOTSTRAP:-tpi-plataforma.tail767776.ts.net:9092}"
       LLM_KAFKA_ENABLED: "${LLM_KAFKA_ENABLED:-false}"
       # X-Service-Id que el tutor acepta (llm.tutor.trusted-service). Tema 05 se registra en la plataforma
-      # como practical-challenge-service (su tpi-integration.yml); el default conserva el del contrato.
-      LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practice-service}"
+      # como practical-challenge-service (su tpi-integration.yml), y es el X-Service-Id que manda el Gateway:
+      # con otro valor el tutor responde 401 a todas sus llamadas.
+      LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"

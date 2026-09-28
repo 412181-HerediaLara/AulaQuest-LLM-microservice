@@ -43,6 +43,9 @@ services:
       # como practical-challenge-service (su tpi-integration.yml); el default conserva el del contrato.
       LLM_TUTOR_TRUSTEDSERVICE: ${LLM_TUTOR_TRUSTEDSERVICE:-practice-service}
       # Local se prueba contra el bot (provider fake), que exige el perfil dev y el flag.
+      # Ojo: en el primer arranque FakeFunctionDefaultsSeed guarda en llm-postgres-data una asignación fake para
+      # TUTOR y EVALUATOR, y nunca pisa una existente. Apagar el flag (o sumar compose.groq.yaml) no la cambia:
+      # hay que reasignar con PUT /api/llm/model-assignments/{function} o arrancar con el volumen borrado.
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       LLM_PROVIDER_FAKE_ENABLED: ${LLM_PROVIDER_FAKE_ENABLED:-true}
       # The base stack has no Courses mock. These defaults make configuration
