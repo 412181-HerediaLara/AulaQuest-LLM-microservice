@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
@@ -56,6 +57,23 @@ class TutorInteractionServiceCoverageTest {
     var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("unavailable");
+  }
+
+  @Test
+  void aRejectedProviderKeyAnswersUnavailableAndCompletesTheIdempotencyKey() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenThrow(
+            new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "credencial rechazada"));
+    var idempotency = mock(IdempotencyRepository.class);
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
+    var service = service(models, idempotency);
+    var key = UUID.randomUUID();
+
+    var response = service.respond(request("¿me ayudás?", "medium"), key, actor);
+
+    assertThat(response.state()).isEqualTo("unavailable");
+    verify(idempotency).complete(any(), any(), eq(key), any(), any());
   }
 
   @Test
@@ -230,6 +248,11 @@ class TutorInteractionServiceCoverageTest {
   private TutorInteractionService service(ModelInvocationService models) {
     var idempotency = mock(IdempotencyRepository.class);
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
+    return service(models, idempotency);
+  }
+
+  private TutorInteractionService service(
+      ModelInvocationService models, IdempotencyRepository idempotency) {
     var conversations = mock(ConversationRepository.class);
     when(conversations.save(any()))
         .thenReturn(
