@@ -158,11 +158,11 @@ practice-service:
   client-secret: ${PRACTICE_CLIENT_SECRET:}
 ```
 
-> **Identidad delegada, a confirmar.** Nuestro tutor exige el header `X-Delegated-User` y responde
-> `403` ("Identidad delegada ausente") si no llega. La receta de la plataforma describe un token de
-> servicio sin usuario, y todavía no confirmamos con el equipo del Gateway si en ese caso agrega el
-> header. Si les llega ese `403` con un token correcto, es esto y no un error de ustedes. Lo estamos
-> resolviendo; si el Gateway no lo agrega, cambiamos el tutor para no exigirlo, sin tocar el contrato.
+> **Identidad delegada, resuelto: el tutor identifica al alumno por `learnerId`.** Con un token de
+> servicio el Gateway manda solo `X-Principal-Type`, `X-Service-Id` y `X-Service-Scopes`, nunca
+> `X-Delegated-User`. Si ese header no llega, el tutor toma al alumno del `learnerId` del cuerpo (quien
+> llama ya es el servicio confiable con el scope `llm.tutor.interact`). Si llega, tiene que ser un UUID
+> igual a `learnerId`; si no lo es, o no coincide, la respuesta es `403`.
 
 **Paso 4 · Probar los casos.** Con el bot, esto es lo que tienen que ver (detalle en las secciones 3 y 5):
 una respuesta `200` normal, la misma respuesta al repetir la `Idempotency-Key`, y los errores `401`,
