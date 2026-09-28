@@ -75,14 +75,26 @@ public class CourseGoldenSetService {
   @Transactional
   public CourseGoldenSetVersion copyFromPublishedBase(
       UUID courseId, UUID baseVersionId, CallerIdentity actor) {
+    CourseGoldenSetVersion created;
     try {
-      return goldenSets
-          .copyPublishedPlatformVersion(courseId, baseVersionId, actor.delegatedUserId())
-          .orElseThrow(
-              () -> new IllegalStateException("La versión base no existe o no está publicada"));
+      created =
+          goldenSets
+              .copyPublishedPlatformVersion(courseId, baseVersionId, actor.delegatedUserId())
+              .orElseThrow(
+                  () ->
+                      new IllegalStateException("La versión base no existe o no está publicada"));
     } catch (DuplicateKeyException e) {
       throw new IllegalStateException("El curso ya posee un Golden Set", e);
     }
+    if (audit != null) {
+      audit.record(
+          "golden_set.copied_from_base",
+          "golden-set-version",
+          created.id(),
+          actor,
+          "{\"courseId\":\"" + courseId + "\",\"baseVersionId\":\"" + baseVersionId + "\"}");
+    }
+    return created;
   }
 
   /** @param courseId id del curso/cohorte
@@ -95,7 +107,17 @@ public class CourseGoldenSetService {
     if (name == null || name.isBlank()) {
       throw new IllegalArgumentException("El Golden Set debe tener un nombre");
     }
-    return goldenSets.createDraft(courseId, name.trim(), actor.delegatedUserId());
+    CourseGoldenSetVersion created =
+        goldenSets.createDraft(courseId, name.trim(), actor.delegatedUserId());
+    if (audit != null) {
+      audit.record(
+          "golden_set.draft_created",
+          "golden-set-version",
+          created.id(),
+          actor,
+          "{\"courseId\":\"" + courseId + "\"}");
+    }
+    return created;
   }
 
   /** Agrega un caso anonimizado a un golden set en borrador.
@@ -239,12 +261,22 @@ public class CourseGoldenSetService {
   @Transactional
   public CourseGoldenSetVersion createNextVersion(
       UUID courseId, UUID publishedVersionId, CallerIdentity actor) {
-    return goldenSets
-        .createNextDraft(courseId, publishedVersionId, actor.delegatedUserId())
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "Solo una versión publicada del curso puede originar una nueva versión"));
+    CourseGoldenSetVersion created =
+        goldenSets
+            .createNextDraft(courseId, publishedVersionId, actor.delegatedUserId())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Solo una versión publicada del curso puede originar una nueva versión"));
+    if (audit != null) {
+      audit.record(
+          "golden_set.next_version_created",
+          "golden-set-version",
+          created.id(),
+          actor,
+          "{\"courseId\":\"" + courseId + "\",\"publishedVersionId\":\"" + publishedVersionId + "\"}");
+    }
+    return created;
   }
 
   /** @param courseId id del curso/cohorte
@@ -269,6 +301,9 @@ public class CourseGoldenSetService {
   }
 
   private void validateScores(JsonNode scores) {
+    if (scores == null || scores.isMissingNode() || scores.isNull()) {
+      throw new InvalidReferenceScoresException("referenceScores");
+    }
     for (String key : List.of("AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY")) {
       if (!scores.path(key).canConvertToInt()
           || scores.path(key).asInt() < 0

@@ -341,6 +341,102 @@ class CourseGoldenSetServiceCoverageTest {
   }
 
   @Test
+  void rejectsMissingScoresOnAddCase() throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    var missing =
+        new GoldenSetCaseInput(
+            mapper.readTree("[]"),
+            mapper.createObjectNode(),
+            mapper.createObjectNode(),
+            "Docente",
+            null,
+            mapper.createObjectNode());
+    assertThatThrownBy(() -> service.addCase(course, version, missing, actor))
+        .isInstanceOf(CourseGoldenSetService.InvalidReferenceScoresException.class)
+        .hasMessage(
+            "El puntaje de referencia \"referenceScores\" es obligatorio y debe estar entre 0 y"
+                + " 100");
+    verify(repository, never()).addDraftCase(any(), any(), any());
+  }
+
+  @Test
+  void rejectsMissingScoresOnUpdate() throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    var missing =
+        new GoldenSetCaseInput(
+            mapper.readTree("[]"),
+            mapper.createObjectNode(),
+            mapper.createObjectNode(),
+            "Docente",
+            mapper.nullNode(),
+            mapper.createObjectNode());
+    assertThatThrownBy(
+            () -> service.updateCase(course, version, UUID.randomUUID(), missing, actor))
+        .isInstanceOf(CourseGoldenSetService.InvalidReferenceScoresException.class);
+    verify(repository, never()).updateDraftCase(any(), any(), any(), any());
+  }
+
+  @Test
+  void recordsDraftCreatedAuditWhenAuditIsConfigured() {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var audit = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository.class);
+    var service =
+        new CourseGoldenSetService(repository, audit, mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), id = UUID.randomUUID(), family = UUID.randomUUID();
+    var created = new CourseGoldenSetVersion(id, family, 1, "DRAFT", null);
+    when(repository.createDraft(course, "Golden", actor.delegatedUserId())).thenReturn(created);
+    service.createDraft(course, "Golden", actor);
+    verify(audit)
+        .record(eq("golden_set.draft_created"), eq("golden-set-version"), eq(id), eq(actor), any());
+  }
+
+  @Test
+  void recordsCopyFromBaseAuditWhenAuditIsConfigured() {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var audit = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository.class);
+    var service =
+        new CourseGoldenSetService(repository, audit, mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(),
+        base = UUID.randomUUID(),
+        id = UUID.randomUUID(),
+        family = UUID.randomUUID();
+    var copy = new CourseGoldenSetVersion(id, family, 1, "DRAFT", base);
+    when(repository.copyPublishedPlatformVersion(course, base, actor.delegatedUserId()))
+        .thenReturn(Optional.of(copy));
+    service.copyFromPublishedBase(course, base, actor);
+    verify(audit)
+        .record(
+            eq("golden_set.copied_from_base"), eq("golden-set-version"), eq(id), eq(actor), any());
+  }
+
+  @Test
+  void recordsNextVersionAuditWhenAuditIsConfigured() {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var audit = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository.class);
+    var service =
+        new CourseGoldenSetService(repository, audit, mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(),
+        published = UUID.randomUUID(),
+        id = UUID.randomUUID(),
+        family = UUID.randomUUID();
+    var created = new CourseGoldenSetVersion(id, family, 2, "DRAFT", published);
+    when(repository.createNextDraft(course, published, actor.delegatedUserId()))
+        .thenReturn(Optional.of(created));
+    service.createNextVersion(course, published, actor);
+    verify(audit)
+        .record(
+            eq("golden_set.next_version_created"),
+            eq("golden-set-version"),
+            eq(id),
+            eq(actor),
+            any());
+  }
+
+  @Test
   void goldenSetSizeExceptionCarriesItsMessage() {
     assertThat(new CourseGoldenSetService.GoldenSetSizeException("por tamaño").getMessage())
         .isEqualTo("por tamaño");
