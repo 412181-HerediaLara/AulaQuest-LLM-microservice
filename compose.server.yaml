@@ -84,6 +84,9 @@ services:
       # existan llm.events y llm.events.DLT en el broker compartido.
       KAFKA_BOOTSTRAP: "${KAFKA_BOOTSTRAP:-tpi-plataforma.tail767776.ts.net:9092}"
       LLM_KAFKA_ENABLED: "${LLM_KAFKA_ENABLED:-false}"
+      # X-Service-Id que el tutor acepta (llm.tutor.trusted-service). Tema 05 se registra en la plataforma
+      # como practical-challenge-service (su tpi-integration.yml); el default conserva el del contrato.
+      LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practice-service}"
       # courses-service vía Gateway: obligatorias sin el perfil workbench (el servicio no arranca sin ellas).
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
       LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:?falta LLM_COURSES_SERVICE_TOKEN en .env (token M2M de la plataforma)}"
