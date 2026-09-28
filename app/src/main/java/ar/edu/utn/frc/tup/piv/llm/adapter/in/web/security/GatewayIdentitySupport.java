@@ -33,7 +33,7 @@ public final class GatewayIdentitySupport {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
   }
 
-  /** Tutor: sin {@code X-Delegated-User} el alumno es {@code learnerId}.
+  /** Tutor: sin delegado (o en workbench) el alumno es {@code learnerId}.
    * @param trustedService servicio confiable esperado.
    * @param requiredScope scope requerido.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.
@@ -42,10 +42,12 @@ public final class GatewayIdentitySupport {
   public static CallerIdentity requireServiceAndScopeForLearner(
       String trustedService, String requiredScope, UUID learnerId) {
     Authentication auth = requireTrusted(trustedService, requiredScope);
-    if (isWorkbenchTrusted(auth)) {
-      return callerIdentity(auth);
-    }
     GatewayCallerDetails details = detailsOf(auth);
+    if (isWorkbenchTrusted(auth)) {
+      return learnerId == null
+          ? callerIdentity(auth)
+          : new CallerIdentity(auth.getName(), learnerId, details.requestId(), details.traceparent());
+    }
     String delegated = details.delegatedUser();
     if (delegated == null || delegated.isBlank()) {
       return new CallerIdentity(

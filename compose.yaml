@@ -40,8 +40,9 @@ services:
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka-local:29092}
       LLM_KAFKA_ENABLED: ${LLM_KAFKA_ENABLED:-true}
       # X-Service-Id que el tutor acepta (llm.tutor.trusted-service). En la plataforma Tema 05 se registra
-      # como practical-challenge-service (su tpi-integration.yml); el default conserva el del contrato.
-      LLM_TUTOR_TRUSTEDSERVICE: ${LLM_TUTOR_TRUSTEDSERVICE:-practice-service}
+      # como practical-challenge-service (su tpi-integration.yml): mismo default que mesh, server y
+      # scripts/probar-bot-tutor.sh. Contra un cliente con el default del contrato, practice-service.
+      LLM_TUTOR_TRUSTEDSERVICE: ${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}
       # Local se prueba contra el bot (provider fake), que exige el perfil dev y el flag.
       # Ojo: en el primer arranque FakeFunctionDefaultsSeed guarda en llm-postgres-data una asignación fake para
       # TUTOR y EVALUATOR, y nunca pisa una existente. Apagar el flag (o sumar compose.groq.yaml) no la cambia:

@@ -139,11 +139,21 @@ class TutorGatewayAuthorizationTest {
   }
 
   @Test
-  void keepsTheWorkbenchIdentityForTheLearner() {
+  void theWorkbenchActsAsTheLearnerLikeTheGatewayPath() {
+    UUID learner = UUID.randomUUID();
+    authenticate("local-user", "ROLE_WORKBENCH", UUID.randomUUID().toString());
+
+    var identity = authorization.requireLearner(learner);
+
+    assertThat(identity.delegatedUserId()).isEqualTo(learner);
+  }
+
+  @Test
+  void theWorkbenchKeepsItsLocalUserWithoutALearnerId() {
     UUID workbenchUser = UUID.randomUUID();
     authenticate("local-user", "ROLE_WORKBENCH", workbenchUser.toString());
 
-    var identity = authorization.requireLearner(UUID.randomUUID());
+    var identity = authorization.requireLearner(null);
 
     assertThat(identity.delegatedUserId()).isEqualTo(workbenchUser);
   }
