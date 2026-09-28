@@ -41,7 +41,7 @@ Estamos evaluando los dos: mandar `conversationId` en vez del transcript en el `
 
 **A tener en cuenta**
 
-- El Gateway corta cualquier llamada a los 3 segundos. Con el bot no los afecta, porque responde al instante; antes de pasar al modelo real ajustamos nuestro lado. Si les llega un 503, trátenlo como "tutor no disponible", que es lo que su código ya hace.
+- El Gateway corta cualquier llamada a los 3 segundos. Con el bot no los afecta, porque responde al instante, y nuestro lado ya está ajustado para el modelo real: el tutor espera como máximo 2,5 segundos, sin reintentos, y si no llega responde `state: "unavailable"`. Si igual les llega un 503, trátenlo como "tutor no disponible", que es lo que su código ya hace.
 - Todavía no probamos la llamada por el Gateway con un token real: la primera llamada de ustedes es esa prueba. Avísennos cuando la hagan y la miramos juntos.
 
 **Recomendado (no bloquea la integración)**
@@ -58,7 +58,7 @@ Estamos evaluando los dos: mandar `conversationId` en vez del transcript en el `
 - `expectedSolution` no se manda. Es opcional, pero sin él el guardarraíl no puede detectar que el tutor filtre la solución.
 - Los intentos anteriores a la migración V10 tienen `courseCohortId` vacío o un `learnerId` que no es UUID: los rechazamos a nuestra tabla de dead-letter.
 - Su `.skill-hub/` tiene copias viejas. Bajen del Skill Hub `building-the-practice-service-tutor-client-and-score-consumer` v8 (trae la guía v4), `llm-service-http-contract` v8 y `llm-service-kafka-contract` v13.
-- En `llm.events` hay mensajes de prueba nuestros. Casi todos tienen el producer `tema-07-llm-smoke-test`, pero hay un `ATTEMPT_CLOSED` del 28/09 con el producer `tema-05-practice-service` (intento `52794fa2-0c98-49fb-8d40-a1eee2377083`): es nuestro, no de ustedes. Su consumidor descarta el score correspondiente porque el intento no existe.
+- En `llm.events` hay mensajes de prueba nuestros. Casi todos tienen el producer `tema-07-llm-smoke-test`, pero hay dos `ATTEMPT_CLOSED` del 28/09 con el producer `tema-05-practice-service` (intentos `52794fa2-0c98-49fb-8d40-a1eee2377083` y `eb4e9c64-44cb-4ec9-963c-97ee2d4fbb96`): son nuestros, no de ustedes. Su consumidor descarta los scores correspondientes porque los intentos no existen.
 
 **Si prueban y algo falla**, miren el código HTTP en el log "LLM tutor call failed":
 
