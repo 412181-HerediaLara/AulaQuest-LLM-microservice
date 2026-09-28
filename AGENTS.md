@@ -89,6 +89,7 @@ docker compose -f compose.yaml logs -f llm-service
 5. **NO FILTRAR SECRETOS NI SOLUCIONES:** Nunca incluyas claves de API (`GROQ_API_KEY`, etc.), prompts del sistema ni la solución esperada del desafío en logs o respuestas al alumno.
 6. **NO PUSHEAR NUNCA:** Ningún agente de IA ejecuta `git push` (ni a `origin`, ni force, ni a ninguna rama) bajo ninguna circunstancia. Commitear localmente está permitido cuando el usuario lo pide; empujar el commit al remoto lo hace siempre una persona.
 7. **NUNCA AGREGARSE COMO COAUTOR/COLABORADOR:** Los commits no llevan `Co-Authored-By` ni ninguna otra atribución al agente de IA que los generó. El autor del commit es siempre el usuario/su identidad de git configurada.
+8. **NO MODIFICAR `AGENTS.md` NI `CLAUDE.md` POR CUENTA PROPIA:** Ningún agente edita, reescribe, resincroniza ni revierte el contenido de estos dos archivos como efecto colateral de otra tarea (un `git revert`, `cherry-pick`, merge, limpieza de rama, etc. que los toque de rebote). Solo se modifican cuando el usuario lo pide explícita y puntualmente para ese archivo en ese mismo pedido — nunca por iniciativa del agente, ni siquiera para "corregir" una inconsistencia detectada entre ambos.
 
 ### ⚠️ CONSULTAR PRIMERO (Ask First)
 Debes detener la ejecución y formular una pregunta clara al usuario si:

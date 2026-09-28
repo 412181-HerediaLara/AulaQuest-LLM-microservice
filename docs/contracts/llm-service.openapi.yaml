@@ -156,7 +156,7 @@ paths:
       operationId: createGoldenSetCase
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/publish:
     post:
       summary: Publish Golden Set Version
@@ -175,7 +175,7 @@ paths:
       operationId: updateGoldenSetCase
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
-      responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}:
     get:
       summary: Get Golden Set Version Detail

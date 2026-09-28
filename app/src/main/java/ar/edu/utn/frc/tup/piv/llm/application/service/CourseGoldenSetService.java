@@ -26,6 +26,16 @@ public class CourseGoldenSetService {
   private static final int MAX_CASES = 5;
   /** Puntaje máximo aceptado para una dimensión de referencia. */
   private static final int MAX_REFERENCE_SCORE = 100;
+  /** Plantilla JSON con curso y versión afectados, usada en el detalle de
+   * auditoría. */
+  private static final String AUDIT_DETAILS_TEMPLATE =
+      "{\"courseId\":\"%s\",\"versionId\":\"%s\"}";
+  /** Plantilla JSON con sólo el curso afectado, usada en el detalle de
+   * auditoría. */
+  private static final String AUDIT_COURSE_ONLY_TEMPLATE = "{\"courseId\":\"%s\"}";
+  /** Tipo de entidad auditada para operaciones sobre una versión de golden
+   * set. */
+  private static final String AUDIT_ENTITY_VERSION = "golden-set-version";
   /** Repositorio del golden set por curso. */
   private final CourseGoldenSetRepository goldenSets;
   /** Registro de auditoría de publicación/borrado; puede ser {@code null} en
@@ -71,14 +81,26 @@ public class CourseGoldenSetService {
   @Transactional
   public CourseGoldenSetVersion copyFromPublishedBase(
       UUID courseId, UUID baseVersionId, CallerIdentity actor) {
+    CourseGoldenSetVersion created;
     try {
-      return goldenSets
-          .copyPublishedPlatformVersion(courseId, baseVersionId, actor.delegatedUserId())
-          .orElseThrow(
-              () -> new IllegalStateException("La versión base no existe o no está publicada"));
+      created =
+          goldenSets
+              .copyPublishedPlatformVersion(courseId, baseVersionId, actor.delegatedUserId())
+              .orElseThrow(
+                  () ->
+                      new IllegalStateException("La versión base no existe o no está publicada"));
     } catch (DuplicateKeyException e) {
       throw new IllegalStateException("El curso ya posee un Golden Set", e);
     }
+    if (audit != null) {
+      audit.record(
+          "golden_set.copied_from_base",
+          AUDIT_ENTITY_VERSION,
+          created.id(),
+          actor,
+          "{\"courseId\":\"%s\",\"baseVersionId\":\"%s\"}".formatted(courseId, baseVersionId));
+    }
+    return created;
   }
 
   /** @param courseId id del curso/cohorte
@@ -91,7 +113,17 @@ public class CourseGoldenSetService {
     if (name == null || name.isBlank()) {
       throw new IllegalArgumentException("El Golden Set debe tener un nombre");
     }
-    return goldenSets.createDraft(courseId, name.trim(), actor.delegatedUserId());
+    CourseGoldenSetVersion created =
+        goldenSets.createDraft(courseId, name.trim(), actor.delegatedUserId());
+    if (audit != null) {
+      audit.record(
+          "golden_set.draft_created",
+          AUDIT_ENTITY_VERSION,
+          created.id(),
+          actor,
+          AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
+    }
+    return created;
   }
 
   /** Agrega un caso anonimizado a un golden set en borrador.
@@ -117,12 +149,22 @@ public class CourseGoldenSetService {
             actor == null ? input.author() : actor.delegatedUserId().toString(),
             input.referenceScores(),
             input.scoreJustifications());
-    return goldenSets
-        .addDraftCase(courseId, versionId, sanitized)
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "El caso sólo puede crearse en un Golden Set borrador del curso"));
+    GoldenSetCaseSummary created =
+        goldenSets
+            .addDraftCase(courseId, versionId, sanitized)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "El caso sólo puede crearse en un Golden Set borrador del curso"));
+    if (audit != null && actor != null) {
+      audit.record(
+          "golden_set.case_added",
+          "golden-set-case",
+          created.id(),
+          actor,
+          AUDIT_DETAILS_TEMPLATE.formatted(courseId, versionId));
+    }
+    return created;
   }
 
   /** Punto de entrada compatible para llamados internos sin actor.
@@ -161,10 +203,10 @@ public class CourseGoldenSetService {
     if (audit != null) {
       audit.record(
           "golden_set.published",
-          "golden-set-version",
+          AUDIT_ENTITY_VERSION,
           versionId,
           actor,
-          "{\"courseId\":\"" + courseId + "\"}");
+          AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
   }
 
@@ -199,12 +241,22 @@ public class CourseGoldenSetService {
             actor.delegatedUserId().toString(),
             input.referenceScores(),
             input.scoreJustifications());
-    return goldenSets
-        .updateDraftCase(courseId, versionId, caseId, sanitized)
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "El caso sólo puede editarse en un Golden Set borrador del curso"));
+    GoldenSetCaseSummary updated =
+        goldenSets
+            .updateDraftCase(courseId, versionId, caseId, sanitized)
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "El caso sólo puede editarse en un Golden Set borrador del curso"));
+    if (audit != null) {
+      audit.record(
+          "golden_set.case_updated",
+          "golden-set-case",
+          caseId,
+          actor,
+          AUDIT_DETAILS_TEMPLATE.formatted(courseId, versionId));
+    }
+    return updated;
   }
 
   /** @param courseId id del curso/cohorte
@@ -215,12 +267,23 @@ public class CourseGoldenSetService {
   @Transactional
   public CourseGoldenSetVersion createNextVersion(
       UUID courseId, UUID publishedVersionId, CallerIdentity actor) {
-    return goldenSets
-        .createNextDraft(courseId, publishedVersionId, actor.delegatedUserId())
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "Solo una versión publicada del curso puede originar una nueva versión"));
+    CourseGoldenSetVersion created =
+        goldenSets
+            .createNextDraft(courseId, publishedVersionId, actor.delegatedUserId())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "Solo una versión publicada del curso puede originar una nueva versión"));
+    if (audit != null) {
+      audit.record(
+          "golden_set.next_version_created",
+          AUDIT_ENTITY_VERSION,
+          created.id(),
+          actor,
+          "{\"courseId\":\"%s\",\"publishedVersionId\":\"%s\"}"
+              .formatted(courseId, publishedVersionId));
+    }
+    return created;
   }
 
   /** @param courseId id del curso/cohorte
@@ -237,20 +300,46 @@ public class CourseGoldenSetService {
     if (audit != null) {
       audit.record(
           "golden_set.deleted",
-          "golden-set-version",
+          AUDIT_ENTITY_VERSION,
           versionId,
           actor,
-          "{\"courseId\":\"" + courseId + "\"}");
+          AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
   }
 
   private void validateScores(JsonNode scores) {
+    if (scores == null || scores.isMissingNode() || scores.isNull()) {
+      throw new InvalidReferenceScoresException("referenceScores");
+    }
     for (String key : List.of("AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY")) {
       if (!scores.path(key).canConvertToInt()
           || scores.path(key).asInt() < 0
           || scores.path(key).asInt() > MAX_REFERENCE_SCORE) {
-        throw new IllegalArgumentException("Las cinco puntuaciones deben estar entre 0 y 100");
+        throw new InvalidReferenceScoresException(key);
       }
+    }
+  }
+
+  /** Se lanza cuando {@code referenceScores} está incompleto o alguna dimensión
+   * está fuera del rango 0-100. */
+  public static class InvalidReferenceScoresException extends RuntimeException {
+    /** Versión de serialización, fija porque la clase no persiste estado. */
+    private static final long serialVersionUID = 1L;
+    /** Dimensión de referencia ausente o fuera de rango. */
+    private final String invalidField;
+
+    /** @param fieldParam dimensión de referencia ausente o fuera de rango */
+    public InvalidReferenceScoresException(String fieldParam) {
+      super(
+          "El puntaje de referencia \""
+              + fieldParam
+              + "\" es obligatorio y debe estar entre 0 y 100");
+      this.invalidField = fieldParam;
+    }
+
+    /** @return dimensión de referencia ausente o fuera de rango */
+    public String field() {
+      return invalidField;
     }
   }
 
