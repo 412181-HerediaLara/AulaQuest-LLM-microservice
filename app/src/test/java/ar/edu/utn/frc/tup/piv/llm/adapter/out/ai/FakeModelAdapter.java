@@ -73,12 +73,17 @@ public class FakeModelAdapter implements ModelInvocationPort {
   }
 
   private String studentQuestion(String userPrompt) {
-    int marker = userPrompt == null ? -1 : userPrompt.indexOf("PREGUNTA ACTUAL DEL ALUMNO");
-    int lineEnd = marker < 0 ? -1 : userPrompt.indexOf('\n', marker);
+    String text = userPrompt == null ? "" : userPrompt.replace("\r\n", "\n");
+    int marker = text.indexOf("PREGUNTA ACTUAL DEL ALUMNO");
+    int lineEnd = marker < 0 ? -1 : text.indexOf('\n', marker);
     if (lineEnd < 0) {
       return "";
     }
-    return userPrompt.substring(lineEnd + 1).split("\\R\\s*\\R", 2)[0].trim();
+    return text
+        .substring(lineEnd + 1)
+        .split("\\n[ \\t]*\\n", 2)[0]
+        .replaceAll("</?[\\p{L}_]+>", " ")
+        .trim();
   }
 
   /**

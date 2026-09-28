@@ -65,8 +65,14 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * del tutor ({@code prompts/tutor/user-v1.txt}). */
   private static final String QUESTION_MARKER = "PREGUNTA ACTUAL DEL ALUMNO";
 
-  /** Línea en blanco (con o sin espacios, LF o CRLF) que cierra la pregunta. */
-  private static final Pattern BLANK_LINE = Pattern.compile("\\R\\s*\\R");
+  /** Línea en blanco (con o sin espacios) que cierra la pregunta; se aplica
+   * con los saltos ya normalizados a LF. */
+  private static final Pattern BLANK_LINE = Pattern.compile("\\n[ \\t]*\\n");
+
+  /** Etiquetas delimitadoras con las que el servicio envuelve el texto del
+   * alumno (por ejemplo {@code <mensaje_alumno>}); no son parte de la
+   * pregunta y no se citan. */
+  private static final Pattern DELIMITER_TAG = Pattern.compile("</?[\\p{L}_]+>");
 
   /** Puntaje mínimo (inclusive) que puede devolver el evaluador fake. */
   private static final int SCORE_MIN = 55;
@@ -186,12 +192,14 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * @return la pregunta, o vacío si el prompt no trae el marcador (por
    *     ejemplo, los templates de RAG o del agente). */
   private String studentQuestion(String prompt) {
-    int marker = prompt.indexOf(QUESTION_MARKER);
-    int lineEnd = marker < 0 ? -1 : prompt.indexOf('\n', marker);
+    String text = prompt.replace("\r\n", "\n");
+    int marker = text.indexOf(QUESTION_MARKER);
+    int lineEnd = marker < 0 ? -1 : text.indexOf('\n', marker);
     if (lineEnd < 0) {
       return "";
     }
-    return BLANK_LINE.split(prompt.substring(lineEnd + 1), 2)[0].trim();
+    String block = BLANK_LINE.split(text.substring(lineEnd + 1), 2)[0];
+    return DELIMITER_TAG.matcher(block).replaceAll(" ").trim();
   }
 
   /** Arma un JSON de puntajes determinístico por hash del prompt, en el rango
