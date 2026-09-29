@@ -44,11 +44,12 @@ misma instancia en Eureka).
 | `workbench` | + frontend Angular con hot reload, gateway-mock y courses-mock — el [laboratorio de integración local](docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md) | `scripts/up.sh workbench` |
 | `debug` | Overlay: publica 5432/8086/8087 al host (cliente SQL, breakpoints) — combinable | `scripts/up.sh workbench debug` |
 | `groq` | Overlay: usa el proveedor Groq real en vez del adaptador `fake` — combinable | `scripts/up.sh workbench groq` |
+| `tutor-demo` | + página de demo del tutor en `http://localhost:8090`: cómo funciona, escenarios de seguridad en vivo y pendientes ([guía](docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md#demo-del-tutor)) | `scripts/up.sh local tutor-demo` |
 | `mesh` | Deploy en la mesh Tailscale, build local, se une a la plataforma real de la cátedra | `scripts/up.sh mesh` |
 | `server` | Igual que `mesh`, pero con la imagen ya publicada (para correr en un servidor) | `scripts/up.sh server` |
 | `shadow` | Segunda instancia aislada para recibir tráfico espejado sin efectos reales | `scripts/up.sh shadow` |
 
-Los perfiles `local`/`workbench`/`debug`/`groq` se combinan entre sí (comparten `compose.yaml`
+Los perfiles `local`/`workbench`/`debug`/`groq`/`tutor-demo` se combinan entre sí (comparten `compose.yaml`
 como base); `mesh`/`server`/`shadow` son stacks propios y no se mezclan con los anteriores.
 `scripts/up.sh --help` lista todo, y `scripts/down.sh <mismos perfiles>` baja exactamente lo que
 subió `up.sh`.

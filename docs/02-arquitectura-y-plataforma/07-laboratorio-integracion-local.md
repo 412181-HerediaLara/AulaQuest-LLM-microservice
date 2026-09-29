@@ -68,3 +68,38 @@ Navegá a `http://localhost:4200/courses/<UUID>` con el UUID correspondiente:
 > **Nota:** la identidad de desarrollo vive en el Gateway mock, no en el workbench ni en
 > `llm-service`. Cambiarla debe hacerse como un escenario explícito de gateway, nunca enviando
 > headers desde el navegador.
+
+## Demo del tutor
+
+Página única para presentar el tutor socrático (`POST /api/llm/tutor/interactions`, el contrato con
+Tema 05): explica el pipeline y sus niveles de seguridad, ejecuta en vivo cada escenario contra el
+`llm-service` local y resume qué anda y qué falta.
+
+```bash
+bash scripts/up.sh local tutor-demo
+```
+
+Abrir `http://localhost:8090`. No necesita el frontend Angular ni los mocks del workbench.
+
+| Pieza | Archivo | Rol |
+| :--- | :--- | :--- |
+| Página | [`lab/tutor-demo/index.html`](../../lab/tutor-demo/index.html) | HTML estático sin build: pipeline, niveles de seguridad, escenarios con ✔/✘, chat libre, telemetría y estado |
+| Gateway de la demo | [`lab/tutor-demo/default.conf.template`](../../lab/tutor-demo/default.conf.template) | nginx que sirve la página y reenvía `/api/llm/**` a `llm-service:8086` sobrescribiendo siempre la identidad |
+| Compose | [`compose.tutor-demo.yaml`](../../compose.tutor-demo.yaml) | Servicio `tutor-demo` en el puerto 8090; `llm-service` sigue sin publicar puertos |
+
+El navegador nunca manda identidad: cada identidad es un prefijo de ruta que el gateway de la demo
+traduce a headers, igual que el API Gateway real.
+
+| Prefijo | Identidad que inyecta | Se usa para |
+| :--- | :--- | :--- |
+| `/api/llm/` | servicio confiable del tutor (`LLM_TUTOR_TRUSTEDSERVICE`, por defecto `practical-challenge-service`) + `llm.tutor.interact`, sin delegado | Todas las interacciones del tutor |
+| `/demo/admin/api/llm/` | `admin-service` + `llm.golden-set.manage` + delegado docente | Telemetría y el escenario de modelo caído |
+| `/demo/servicio-no-confiable/api/llm/` | `courses-service` | Escenario 401 |
+| `/demo/scope-incorrecto/api/llm/` | servicio confiable con `otro.scope` | Escenario 401 |
+| `/demo/delegado-otro/api/llm/` | servicio confiable delegando a otro alumno | Escenario 403 |
+| `/demo/delegado-alumno/api/llm/` | servicio confiable delegando al alumno de la demo | Leer el historial de la conversación |
+
+Con el proveedor `fake` (el de `compose.yaml`) las respuestas son determinísticas y no se gastan
+tokens. El escenario «Modelo caído» asigna por un momento al tutor el deployment fake
+`fake-tutor-invalid` (en un slot de candidato libre), pregunta, restaura la asignación original y
+archiva ese deployment. Si no hay slot libre, no toca nada y lo informa.
