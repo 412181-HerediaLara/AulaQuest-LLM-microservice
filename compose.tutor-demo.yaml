@@ -9,7 +9,8 @@
 services:
   tutor-demo:
     image: nginx:1.25-alpine
-    ports: ["8090:8080"]
+    # Solo loopback: este borde inyecta identidades de servicio y de admin sin autenticar.
+    ports: ["127.0.0.1:8090:8080"]
     environment:
       # Mismo servicio confiable que recibe llm-service (compose.yaml), para que la identidad inyectada coincida.
       TUTOR_SERVICE_ID: ${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}

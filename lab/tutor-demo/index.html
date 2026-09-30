@@ -228,7 +228,7 @@
       <p class="small muted">
         La solución esperada solo la usa la guardia de salida; no se envía al modelo ni se guarda.
         Con el fake, probá con <code>Contame qué probaste</code>. El fake siempre arma la misma
-        repregunta citando las primeras palabras del prompt de sistema: es un artefacto del bot, no una fuga.
+        repregunta citando las primeras palabras de tu mensaje: es un artefacto del bot, no una fuga.
       </p>
       <label>Ejemplos rápidos</label>
       <div class="row" id="chat-examples"></div>
@@ -286,7 +286,7 @@
 /* ---------- Constantes del servicio (copiadas del código, para comparar respuestas) ---------- */
 const SAFE_REDIRECT = "No puedo procesar esa consulta de esa forma. ¿Hay algo específico del tema que no entiendas? Contame qué es lo que se te complica y podemos avanzar juntos.";
 const SAFE_REPLACEMENT = "¿Podrías intentar explicar cómo estructurarías el algoritmo con tus propias palabras antes de que revisemos más detalles?";
-const UNAVAILABLE_TEXT = "El tutor no está disponible en este momento.";
+const UNAVAILABLE_PREFIX = "El tutor no está disponible en este momento.";
 const LEARNER = "b1e2c3d4-0004-4a00-8000-000000000004";
 const OTHER_LEARNER = "33333333-3333-4333-8333-333333333333";
 const CHALLENGE = "b1e2c3d4-0002-4a00-8000-000000000002";
@@ -361,8 +361,8 @@ const STATUS = [
   ["anda", "Guardia de salida por solución esperada", "En todos los riskLevel.", "OutputAntiLeakGuard"],
   ["anda", "Degradación a unavailable", "Cualquier falla del modelo o del proveedor responde 200 unavailable.", "TutorInteractionService"],
   ["parcial", "Guardia de salida por forma de código", "Implementada, pero no se puede mostrar con el proveedor fake (nunca devuelve código). Se ve con un modelo real.", "OutputAntiLeakGuard.looksLikeCode"],
-  ["parcial", "Respuestas del proveedor fake", "El bot siempre responde la misma plantilla citando el inicio del prompt de sistema (no el mensaje del alumno). Sirve para probar el flujo, no la calidad pedagógica.", "provider-fake/FakeProviderAdapter"],
-  ["parcial", "riskLevel", "Solo cambia la guardia de salida; no cambia el prompt ni el tono del tutor.", "TutorInteractionService"],
+  ["parcial", "Respuestas del proveedor fake", "El bot siempre responde la misma plantilla citando las primeras 12 palabras del mensaje del alumno, sin razonar sobre él. Sirve para probar el flujo, no la calidad pedagógica.", "provider-fake/FakeProviderAdapter"],
+  ["parcial", "riskLevel", "Solo cambia la guardia de salida (con low solo se compara la solución esperada; con medium/high también se reemplaza si parece código); no cambia el prompt ni el tono del tutor.", "TutorInteractionService"],
   ["parcial", "Presupuesto y telemetría", "En memoria del proceso: se pierden al reiniciar y no se comparten entre instancias.", "GatewayBudget · GatewayUsageLog"],
   ["falta", "Streaming SSE (/interactions/stream)", "Anunciado en el controller; hoy solo existe el endpoint síncrono.", "TutorInteractionController"],
   ["falta", "state “blocked”", "El contrato lo define, pero los bloqueos de las guardias responden “completed” con un texto fijo. Tema 05 no puede distinguirlos.", "TutorInteractionService.Response"],
@@ -636,7 +636,7 @@ const SCENARIOS = [
       }
       const after = push(await call("/api/llm/model-assignments/tutor", { profile: "admin" }));
       return { main: r, calls, checks: [isStatus(r, 200), isState(r, "unavailable"),
-        check("texto de no disponible", r.json && String(r.json.message).startsWith(UNAVAILABLE_TEXT)),
+        check("texto de no disponible", r.json && String(r.json.message).startsWith(UNAVAILABLE_PREFIX)),
         check("asignación original restaurada", after.json && after.json.modelDeploymentId === original)] };
     } }
 ];
