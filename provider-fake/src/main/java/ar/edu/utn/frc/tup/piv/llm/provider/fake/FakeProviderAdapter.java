@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Adapter sin llamadas de red ni credenciales, para integrar y probar el
  * circuito completo (tutor y evaluador) antes de tener un proveedor real
@@ -59,6 +60,19 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   /** Cantidad de palabras del prompt citadas en la pregunta socrática de
    * plantilla. */
   private static final int SNIPPET_WORD_COUNT = 12;
+
+  /** Encabezado que precede a la pregunta del alumno en el prompt de usuario
+   * del tutor ({@code prompts/tutor/user-v1.txt}). */
+  private static final String QUESTION_MARKER = "PREGUNTA ACTUAL DEL ALUMNO";
+
+  /** Línea en blanco (con o sin espacios) que cierra la pregunta; se aplica
+   * con los saltos ya normalizados a LF. */
+  private static final Pattern BLANK_LINE = Pattern.compile("\\n[ \\t]*\\n");
+
+  /** Etiquetas delimitadoras con las que el servicio envuelve el texto del
+   * alumno (por ejemplo {@code <mensaje_alumno>}); no son parte de la
+   * pregunta y no se citan. */
+  private static final Pattern DELIMITER_TAG = Pattern.compile("</?[\\p{L}_]+>");
 
   /** Puntaje mínimo (inclusive) que puede devolver el evaluador fake. */
   private static final int SCORE_MIN = 55;
@@ -155,14 +169,37 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   }
 
   /** Arma una pregunta socrática de plantilla citando las primeras palabras
-   * del prompt recibido; no tiene relación con la calidad real de la
-   * respuesta.
+   * de la pregunta del alumno; no tiene relación con la calidad real de la
+   * respuesta. Nunca cita el comienzo del prompt: ahí va el prompt de sistema,
+   * que no se le muestra al alumno. Sin pregunta reconocible, no cita nada.
    * @param prompt prompt de sistema y de usuario ya concatenados.
    * @return el mensaje de plantilla del tutor fake. */
   private String tutorReply(String prompt) {
-    return "¿Qué estructura o patrón te ayudaría a resolver \""
-        + firstWords(prompt, SNIPPET_WORD_COUNT)
-        + "\" sin escribir todavía el código completo? Contame qué probaste hasta ahora.";
+    String question = studentQuestion(prompt);
+    String subject =
+        question.isEmpty()
+            ? "resolverlo"
+            : "resolver \"" + firstWords(question, SNIPPET_WORD_COUNT) + "\"";
+    return "¿Qué estructura o patrón te ayudaría a "
+        + subject
+        + " sin escribir todavía el código completo? Contame qué probaste hasta ahora.";
+  }
+
+  /** Extrae la pregunta del alumno del prompt del tutor: el bloque que sigue a
+   * la línea de {@value #QUESTION_MARKER} (template
+   * {@code prompts/tutor/user-v1.txt}), hasta la primera línea en blanco.
+   * @param prompt prompt de sistema y de usuario ya concatenados.
+   * @return la pregunta, o vacío si el prompt no trae el marcador (por
+   *     ejemplo, los templates de RAG o del agente). */
+  private String studentQuestion(String prompt) {
+    String text = prompt.replace("\r\n", "\n");
+    int marker = text.indexOf(QUESTION_MARKER);
+    int lineEnd = marker < 0 ? -1 : text.indexOf('\n', marker);
+    if (lineEnd < 0) {
+      return "";
+    }
+    String block = BLANK_LINE.split(text.substring(lineEnd + 1), 2)[0];
+    return DELIMITER_TAG.matcher(block).replaceAll(" ").trim();
   }
 
   /** Arma un JSON de puntajes determinístico por hash del prompt, en el rango
