@@ -105,4 +105,25 @@ class ConversationRepositoryIT extends AbstractIntegrationIT {
         .extracting(Conversation::titulo)
         .containsExactly("Nueva", "Vieja");
   }
+
+  /** Filtro por desafío, el que usa {@code ConversationService} para el historial de un desafío. */
+  @Test
+  void findFiltersByChallengeAndKeepsItWhenReadingBack() {
+    UUID cohort = UUID.randomUUID();
+    UUID learner = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    OffsetDateTime now = OffsetDateTime.now();
+    Conversation delDesafio =
+        new Conversation(
+            new Conversation.Identity(UUID.randomUUID(), cohort, learner, challenge),
+            new Conversation.Details("Del desafío", Conversation.ESTADO_ABIERTA, now));
+    repository.save(delDesafio);
+    repository.save(conversation(cohort, learner, "Sin desafío", now));
+
+    assertThat(repository.find(learner, cohort, challenge))
+        .extracting(Conversation::titulo)
+        .containsExactly("Del desafío");
+    assertThat(repository.findById(delDesafio.id()).orElseThrow().challengeId())
+        .isEqualTo(challenge);
+  }
 }

@@ -95,3 +95,16 @@ contra una base real en esta sesión. Correr antes de dar esto por cerrado:
 mvn test -Dintegration=true -Dtest=FlywaySchemaTest
 ```
 y, ya con eso funcionando, agregar tests de integración para los cuatro repositorios.
+
+> **2026-10-01 (Taiga #3950) — la tabla de arriba quedó desactualizada.** `FlywaySchemaTest`
+> corre (`-Dintegration=true`, 2/2) y desde el 2026-09-26 existen `PgVectorStoreAdapterIT`,
+> `RagDocumentRepositoryIT`, `ConversationRepositoryIT` y `MessageRepositoryIT` contra
+> Postgres + pgvector reales (Testcontainers, `pgvector/pgvector:pg16`). Se sumaron los casos que
+> faltaban: búsqueda con chunks sin vector mezclados, `indexChunks` sin embeddings o con menos
+> embeddings que chunks, `documentIds` nulo, `deactivate()` conserva los chunks y filtro por
+> `challengeId`. Cobertura medida con jacoco tras `./mvnw verify`: ver el PR de la HU #3942.
+> **Bug latente corregido:** `PgVectorStoreAdapter` fallaba con
+> `vector must have at least 1 dimension` si recibía un vector vacío, aunque
+> `EmbeddingInvocationService.embedBatch` documenta que los tolera (no era alcanzable porque
+> `TextChunker` descarta chunks vacíos). Ahora lo guarda como chunk sin vector, igual que `null`
+> (`PgVectorStoreAdapterIT.anEmptyVectorIsStoredAsAChunkWithoutVectorInsteadOfFailingTheBatch`).
