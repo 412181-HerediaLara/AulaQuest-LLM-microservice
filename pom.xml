@@ -49,6 +49,7 @@
     <module>provider-openai-compatible</module>
     <module>provider-anthropic</module>
     <module>provider-gemini</module>
+    <module>provider-onnx-local</module>
     <module>app</module>
   </modules>
   <build>

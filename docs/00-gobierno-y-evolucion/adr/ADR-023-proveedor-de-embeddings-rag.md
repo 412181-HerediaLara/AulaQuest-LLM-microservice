@@ -1,8 +1,8 @@
 # ADR-023 — Proveedor real de embeddings para el RAG (EP-09): ONNX local vs. Gemini por M1
 
-- **Estado:** Propuesto — pendiente de aprobación de Arquitectura/Producto. No autoriza por sí solo
-  cambios de código, `pom.xml`, contratos ni persistencia; cada uno de esos pasos se pide aparte
-  (AGENTS.md §3).
+- **Estado:** Aceptado (2026-10-01) — el responsable de LLM-EP09-H03 eligió la opción A y aprobó
+  las dependencias nuevas en `pom.xml`. Implementado en la misma HU (ver §Implementación). Sigue sin
+  autorizar migraciones ni el `UPDATE` masivo de reindexado, que se piden aparte (AGENTS.md §3).
 - **Fecha:** 2026-10-01
 - **Origen:** tarea Taiga #3943 de la HU #3942 (LLM-EP09-H03, "Buscar en el material con embeddings
   reales a través del AI Gateway").
@@ -175,16 +175,56 @@ Pasos:
 7. **Rollback:** reasignar `embedding` al despliegue fake y recalcular con el mismo proceso del
    paso 3 (el fake reproduce los vectores originales).
 
-## Pendientes explícitos antes de implementar
+## Implementación (LLM-EP09-H03)
+
+Lo que quedó en código, con lo verificado al implementar (reemplaza los "(a confirmar)" de arriba
+que se pudieron medir):
+
+| Pieza | Qué hace |
+|---|---|
+| `provider-spi`: `AiProviderAdapter.embed(...)` + `ProviderEmbeddingRequest`, `ProviderEmbeddings`, `EmbeddingInputType` | Operación de embeddings **opcional** (método `default` que lanza `UNSUPPORTED_OPERATION`): los cuatro proveedores existentes no cambian. No se tocó `ProviderCapabilities`. |
+| Módulo nuevo `provider-onnx-local` (`OnnxLocalProviderAdapter`, `OnnxTextEmbedder`, `OnnxLocalAutoConfiguration`) | Clave `onnx-local`, sin campos de credencial. Prefijos `query:` / `passage:` (model card de e5). Solo se registra con `llm.provider.onnx-local.enabled=true` y carga el modelo **al arrancar**: si faltan los archivos el servicio no levanta (falla rápido, no en la primera pregunta). |
+| `app`: `DeploymentEmbeddingAdapter` (`@Primary`) | `EmbeddingPort` de runtime: despacha al proveedor del despliegue asignado a `embedding` vía `ProviderInvocationGateway.embed`. El proveedor `fake` sigue resolviéndose con `FakeEmbeddingAdapter` (laboratorio y tests sin cambios). |
+| `EmbeddingPort.embedQuery/embedDocuments` (métodos `default`) | El servicio pasa el despliegue resuelto; los adaptadores de un solo proveedor no cambian. |
+| `EmbeddingInvocationService` | Usa esos métodos y ahora valida 768 dims **también en lote** (tolera vectores nulos o vacíos, como antes; rechaza los de otra dimensión). |
+| `application.yml`, `.env.example`, ADR-003 §4 | Variables `LLM_ONNX_LOCAL_ENABLED`, `_MODEL_ID`, `_MODEL_PATH`, `_TOKENIZER_PATH`; precio `onnx-local: 0.0`. |
+
+**Sin migraciones:** `provider_credentials` y `model_deployments` validan `provider_key` con la
+regex `^[a-z][a-z0-9-]{1,63}$` (V26), que `onnx-local` cumple; el CHECK de `function_model_config`
+ya admite `embedding` (V28). El alta de credencial sin secretos ya funcionaba (precedente:
+`provider-fake`).
+
+**Datos verificados:**
+
+- Dependencias que trae `dev.langchain4j:langchain4j-embeddings:1.20.0-beta30` (versión del BOM
+  1.20.0): `com.microsoft.onnxruntime:onnxruntime:1.20.0` (88,7 MB, binarios nativos para linux
+  x64/aarch64, macOS y Windows), `ai.djl.huggingface:tokenizers:0.36.0` (17,8 MB, idem) y
+  `ai.djl:api:0.36.0` (1 MB). ~108 MB de jars en total, medido en el repositorio Maven local.
+- El BOM 1.20.0 **no** trae ningún modelo multilingüe de 768 dims empaquetado (solo
+  `all-minilm-l6-v2`, `bge-small-en/zh` y `e5-small-v2`, todos de 384): el modelo se carga desde
+  archivos.
+- Archivos de `Xenova/multilingual-e5-base` (API de Hugging Face, `onnx/`): `model.onnx` fp32
+  1.110.059.084 bytes, `model_quantized.onnx` int8 278.647.662 bytes, `tokenizer.json` 17.082.660
+  bytes. Licencia MIT (`cardData` de `intfloat/multilingual-e5-base`). **No se versionan**: se
+  montan como volumen de solo lectura y se apuntan con las variables de entorno.
+- `OnnxEmbeddingModel` de langchain4j carga el modelo XLM-RoBERTa de e5 sin adaptaciones y devuelve
+  768 dims; en `OnnxTextEmbedderRealModelTest` (modelo int8) la pregunta sobre árboles binarios
+  queda más cerca del pasaje sobre árboles que del de fotosíntesis. Ese test se salta si no está
+  `LLM_ONNX_LOCAL_MODEL_PATH`.
+- Latencia: el test completo (carga del modelo + 2 llamadas) tardó ~5–6 s en un contenedor
+  `temurin-21` sobre Apple Silicon. **No es un benchmark**: la latencia por consulta y por lote en
+  el pod objetivo sigue a medir.
+
+## Pendientes
 
 1. Aprobación de este ADR (y, si se eligiera B, de un ADR que supersede ADR-006).
 2. **Spike de medición** (sin mergear dependencias): tamaño de imagen y RAM con cada candidato,
    latencia por consulta y por lote en el pod objetivo, calidad de recuperación con un corpus real
    autorizado de la cátedra. Las cifras se registran en el README de EP-09 con su fuente.
-3. Aprobación de dependencias nuevas en `pom.xml` y de la forma de distribuir el archivo del modelo.
-4. Diseño del cambio en `provider-spi` (operación de embeddings, capacidad, distinción
-   consulta/documento) y del `EmbeddingPort` enrutador.
-5. Confirmar que el flujo de credenciales/despliegues admite un proveedor sin secretos.
+3. ~~Aprobación de dependencias nuevas en `pom.xml`~~ (aprobado 2026-10-01). Falta decidir cómo se
+   distribuye el archivo del modelo en cada entorno (volumen, imagen derivada o descarga en el deploy).
+4. ~~Diseño del cambio en `provider-spi` y del `EmbeddingPort` enrutador~~ (implementado).
+5. ~~Confirmar que el flujo de credenciales/despliegues admite un proveedor sin secretos~~ (sí).
 6. Aprobación (o rechazo) de la migración de trazabilidad del modelo del paso 2.
 7. Autorización por entorno para el `UPDATE` masivo de reindexado.
 

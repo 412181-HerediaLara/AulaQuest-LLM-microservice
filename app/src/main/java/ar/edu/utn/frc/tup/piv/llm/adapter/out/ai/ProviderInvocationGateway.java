@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
@@ -70,6 +72,17 @@ public class ProviderInvocationGateway {
         new ProviderInvocation(
             invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
         onDelta);
+  }
+
+  /** @param credential credencial a usar (secretos descifrados recién acá)
+   * @param request modelo, textos y rol de los textos.
+   * @return un vector por texto, en el mismo orden. */
+  public ProviderEmbeddings embed(
+      ProviderCredentialRepository.Credential credential, ProviderEmbeddingRequest request) {
+    var adapter = registry.required(credential.providerKey());
+    var material = material(credential);
+    adapter.validate(material);
+    return adapter.embed(material, request);
   }
 
   /** @param modelId modelo a invocar.

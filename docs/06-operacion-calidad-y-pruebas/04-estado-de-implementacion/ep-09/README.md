@@ -43,6 +43,11 @@ versionado en el repo) — resumen:
    `FakeModelAdapter` son las únicas implementaciones — el chat RAG funciona end-to-end pero con
    datos simulados, no con calidad real de recuperación semántica.
    Proveedor real de embeddings: ver [ADR-023](../../../00-gobierno-y-evolucion/adr/ADR-023-proveedor-de-embeddings-rag.md).
+   **2026-10-01 (LLM-EP09-H03):** ya existe `provider-onnx-local` (multilingual-e5-base, 768 dims, en
+   proceso) y `DeploymentEmbeddingAdapter` despacha según el despliegue asignado a `embedding`. Se
+   probó de punta a punta con el modelo int8 (ingesta + chat con la fuente correcta primera); sigue
+   **apagado por defecto** (`LLM_ONNX_LOCAL_ENABLED=false`), sin modelo distribuido en ningún entorno,
+   y los chunks ya indexados con el fake no se reindexaron (plan en el ADR). El LLM sigue siendo el fake.
 3. **PDF almacenado como `BYTEA`, no como referencia externa.** El catálogo de S15 en `35`
    explícitamente pide "sin binarios en Postgres; hashes y referencias autorizadas" para la
    ingesta visual — esta pasada (alcance de S14, ingesta textual) sí guarda el PDF completo en la

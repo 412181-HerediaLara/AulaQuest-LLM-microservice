@@ -74,11 +74,19 @@ llm:
       usd-per-1k-tokens:
         groq: 0.0002
         fake: 0.0
+        onnx-local: 0.0
   provider:
     groq:
       api-key: ${GROQ_API_KEY:}
       base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
       model: ${GROQ_MODEL:openai/gpt-oss-20b}
+    onnx-local:
+      # ADR-023: embeddings en proceso (el material del docente no sale del servicio). Apagado por
+      # defecto: al habilitarlo carga el modelo .onnx al arrancar y falla si los archivos no existen.
+      enabled: ${LLM_ONNX_LOCAL_ENABLED:false}
+      model-id: ${LLM_ONNX_LOCAL_MODEL_ID:multilingual-e5-base}
+      model-path: ${LLM_ONNX_LOCAL_MODEL_PATH:}
+      tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
     # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
