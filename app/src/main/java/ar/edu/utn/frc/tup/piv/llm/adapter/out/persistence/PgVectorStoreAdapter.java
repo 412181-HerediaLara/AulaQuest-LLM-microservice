@@ -157,8 +157,11 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     jdbc.update("delete from llm.rag_chunks where document_id = ?", documentId);
   }
 
+  /** Un vector nulo o vacío (texto que no se pudo vectorizar, tolerado por
+   * {@code EmbeddingInvocationService.embedBatch}) se guarda como {@code NULL}:
+   * pgvector rechaza un vector de 0 dimensiones y abortaría el lote entero. */
   private PGvector toPgVector(EmbeddingResult embedding) {
-    return (embedding != null && embedding.vector() != null)
+    return (embedding != null && embedding.vector() != null && embedding.vector().length > 0)
         ? new PGvector(embedding.vector())
         : null;
   }

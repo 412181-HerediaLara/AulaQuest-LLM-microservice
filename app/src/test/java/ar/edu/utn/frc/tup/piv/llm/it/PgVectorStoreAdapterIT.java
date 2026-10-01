@@ -271,4 +271,26 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   void searchTopKWithNullDocumentIdsReturnsEmpty() {
     assertThat(vectorStore.searchTopK(COHORT, null, axisVector(0), 5)).isEmpty();
   }
+
+  /** Un vector vacío (texto que no se pudo vectorizar, tolerado por
+   * {@code EmbeddingInvocationService.embedBatch}) se guarda como chunk sin vector, igual que
+   * {@code null}: antes rompía el lote entero con "vector must have at least 1 dimension". */
+  @Test
+  void anEmptyVectorIsStoredAsAChunkWithoutVectorInsteadOfFailingTheBatch() {
+    UUID documentId = setupDocument();
+    vectorStore.indexChunks(
+        documentId,
+        List.of(
+            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "   "),
+            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "con vector")),
+        List.of(embedding(new float[0]), embedding(axisVector(0))));
+    vectorStore.addChunk(
+        DocumentChunk.nuevo(documentId, "test.pdf", 3, 2, "diagrama sin vector"),
+        embedding(new float[0]));
+
+    assertThat(vectorStore.getChunks(documentId)).hasSize(3);
+    assertThat(vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 5))
+        .extracting(DocumentChunk::content)
+        .containsExactly("con vector");
+  }
 }

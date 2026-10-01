@@ -103,7 +103,8 @@ y, ya con eso funcionando, agregar tests de integración para los cuatro reposit
 > faltaban: búsqueda con chunks sin vector mezclados, `indexChunks` sin embeddings o con menos
 > embeddings que chunks, `documentIds` nulo, `deactivate()` conserva los chunks y filtro por
 > `challengeId`. Cobertura medida con jacoco tras `./mvnw verify`: ver el PR de la HU #3942.
-> **Bug latente reportado (sin corregir):** `PgVectorStoreAdapter` falla con
-> `vector must have at least 1 dimension` si recibe un vector vacío, aunque
-> `EmbeddingInvocationService.embedBatch` documenta que los tolera; hoy no es alcanzable porque
-> `TextChunker` descarta chunks vacíos.
+> **Bug latente corregido:** `PgVectorStoreAdapter` fallaba con
+> `vector must have at least 1 dimension` si recibía un vector vacío, aunque
+> `EmbeddingInvocationService.embedBatch` documenta que los tolera (no era alcanzable porque
+> `TextChunker` descarta chunks vacíos). Ahora lo guarda como chunk sin vector, igual que `null`
+> (`PgVectorStoreAdapterIT.anEmptyVectorIsStoredAsAChunkWithoutVectorInsteadOfFailingTheBatch`).
