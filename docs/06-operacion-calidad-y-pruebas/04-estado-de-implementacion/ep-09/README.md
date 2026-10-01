@@ -42,6 +42,7 @@ versionado en el repo) — resumen:
 2. **Sin proveedor real de embeddings ni de LLM conectado.** `FakeEmbeddingAdapter` y
    `FakeModelAdapter` son las únicas implementaciones — el chat RAG funciona end-to-end pero con
    datos simulados, no con calidad real de recuperación semántica.
+   Proveedor real de embeddings: ver [ADR-023](../../../00-gobierno-y-evolucion/adr/ADR-023-proveedor-de-embeddings-rag.md).
 3. **PDF almacenado como `BYTEA`, no como referencia externa.** El catálogo de S15 en `35`
    explícitamente pide "sin binarios en Postgres; hashes y referencias autorizadas" para la
    ingesta visual — esta pasada (alcance de S14, ingesta textual) sí guarda el PDF completo en la
