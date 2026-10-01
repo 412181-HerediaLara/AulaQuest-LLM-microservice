@@ -221,4 +221,54 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     assertThat(results).hasSize(1);
     assertThat(results.get(0).content()).isEqualTo("menos cercano pero vigente");
   }
+
+  /** Un chunk sin vector (embedding fallido o tolerado en el lote) no rompe la consulta ni ocupa
+   * lugares del top-K: el operador {@code <=>} contra NULL se descarta en el WHERE. */
+  @Test
+  void searchTopKIgnoresChunksWithoutVectorAndStillRanksTheRest() {
+    UUID documentId = setupDocument();
+    vectorStore.indexChunks(
+        documentId,
+        List.of(
+            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "sin vector"),
+            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "cercano"),
+            DocumentChunk.nuevo(documentId, "test.pdf", 3, 2, "lejano")),
+        java.util.Arrays.asList(null, embedding(axisVector(0)), embedding(axisVector(1))));
+
+    var results = vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 3);
+
+    assertThat(results).extracting(DocumentChunk::content).containsExactly("cercano", "lejano");
+    assertThat(vectorStore.getChunks(documentId)).hasSize(3);
+  }
+
+  @Test
+  void indexChunksWithoutEmbeddingsStoresTheChunksButTheyAreNotSearchable() {
+    UUID documentId = setupDocument();
+    vectorStore.indexChunks(
+        documentId, List.of(DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "solo texto")), null);
+
+    assertThat(vectorStore.getChunks(documentId)).hasSize(1);
+    assertThat(vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 5)).isEmpty();
+  }
+
+  @Test
+  void indexChunksWithFewerEmbeddingsThanChunksLeavesTheRestWithoutVector() {
+    UUID documentId = setupDocument();
+    vectorStore.indexChunks(
+        documentId,
+        List.of(
+            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "con vector"),
+            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "sin vector")),
+        List.of(embedding(axisVector(0))));
+
+    assertThat(vectorStore.getChunks(documentId)).hasSize(2);
+    assertThat(vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 5))
+        .extracting(DocumentChunk::content)
+        .containsExactly("con vector");
+  }
+
+  @Test
+  void searchTopKWithNullDocumentIdsReturnsEmpty() {
+    assertThat(vectorStore.searchTopK(COHORT, null, axisVector(0), 5)).isEmpty();
+  }
 }

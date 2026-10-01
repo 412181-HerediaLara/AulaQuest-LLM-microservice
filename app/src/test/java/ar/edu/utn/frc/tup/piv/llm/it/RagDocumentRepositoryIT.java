@@ -2,9 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgVectorStoreAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -13,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 /** Integración real (Postgres + Flyway) del repositorio JDBC de fuentes RAG (EP-09). */
 class RagDocumentRepositoryIT extends AbstractIntegrationIT {
   @Autowired RagDocumentRepository repository;
+  @Autowired PgVectorStoreAdapter vectorStore;
 
   private RagDocument document(UUID cohort, String fileName, boolean active) {
     return new RagDocument(
@@ -105,5 +109,26 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
   @Test
   void findByIdIsEmptyForAnUnknownDocument() {
     assertThat(repository.findById(UUID.randomUUID())).isEmpty();
+  }
+
+  /** El retiro lógico conserva los chunks para auditoría (no hay DELETE en cascada): solo dejan de
+   * participar de la búsqueda porque {@code searchTopK} filtra {@code active} en el join. */
+  @Test
+  void deactivateKeepsTheChunksOfTheDocument() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "doc.pdf", true);
+    repository.save(document, "pdf".getBytes());
+    vectorStore.indexChunks(
+        document.id(),
+        List.of(
+            DocumentChunk.nuevo(document.id(), "doc.pdf", 1, 0, "uno"),
+            DocumentChunk.nuevo(document.id(), "doc.pdf", 2, 1, "dos")),
+        null);
+
+    repository.deactivate(document.id());
+
+    assertThat(vectorStore.getChunks(document.id()))
+        .extracting(DocumentChunk::content)
+        .containsExactly("uno", "dos");
   }
 }
