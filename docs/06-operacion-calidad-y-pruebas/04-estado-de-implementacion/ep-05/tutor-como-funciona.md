@@ -28,14 +28,14 @@ listar, leer el historial y agregar mensajes del alumno. Ver la sección 5.
 
 ```mermaid
 flowchart TD
-    A["POST /tutor/interactions<br/>(practice-service vía Gateway)"] --> B{"¿Servicio confiable,<br/>scope y usuario delegado?"}
+    A["POST /tutor/interactions<br/>(practice-service vía Gateway)"] --> B{"¿Servicio confiable,<br/>scope y coherencia de alumno?"}
     B -- no --> B1["401 / 403"]
     B -- sí --> C{"¿Campos válidos?"}
     C -- no --> C1["422"]
-    C -- sí --> V{"¿Viene conversacionId<br/>de una conversación existente?"}
-    V -- "sí, de otro alumno" --> V1["403"]
+    C -- sí --> V{"¿Viene conversacionId?"}
+    V -- "sí, inexistente o de otro alumno" --> V1["404"]
     V -- "sí, cerrada" --> V2["409"]
-    V -- "sí, propia y abierta / no viene / no existe" --> D{"¿Idempotency-Key<br/>ya usada?"}
+    V -- "sí, propia y abierta / no viene" --> D{"¿Idempotency-Key<br/>ya usada?"}
     D -- "sí, mismo cuerpo" --> D1["Devuelve la respuesta guardada<br/>(no llama al modelo ni audita)"]
     D -- "sí, otro cuerpo" --> D2["422"]
     D -- no --> E["Usa la conversación o crea una nueva<br/>y carga los últimos 4 mensajes"]
@@ -55,22 +55,23 @@ flowchart TD
 ```
 
 1. **Autorización** (`TutorGatewayAuthorization` → `GatewayIdentitySupport`). El Gateway valida el
-   token y agrega la identidad del servicio, sus scopes y el usuario delegado. El tutor exige que el
-   servicio sea `practice-service` con el scope `llm.tutor.interact` (si no, 401) y un usuario
-   delegado con forma de UUID (si falta o es inválido, 403). Corre antes que todo lo demás.
+   token y agrega la identidad del servicio y sus scopes. El tutor exige que el servicio sea
+   `practical-challenge-service` con el scope `llm.tutor.interact` (si no, 401). Con token de servicio
+   sin delegado, el alumno se toma de `learnerId` del cuerpo. Si llega `X-Delegated-User` y difiere
+   de `learnerId`, responde 403. Corre antes que todo lo demás.
 2. **Validación** (`TutorInteractionController`). Obligatorios: `attemptId`, `challengeId`,
    `courseCohortId`, `learnerId`, `message` (no vacío) y `riskLevel` (`high`, `medium` o `low`).
-   Si falta algo: 422 en Problem Details.
-3. **Controles de la conversación, antes de la idempotencia.** Si viene `conversacionId` y la
-   conversación existe, se comprueba que sea del mismo `learnerId` (si no, 403) y que esté abierta
-   (si no, 409). Estos controles van **antes** de reservar la `Idempotency-Key`: si fallaran
-   después, la clave quedaría reservada sin respuesta y todo reintento daría 409 "la solicitud
-   original sigue en curso" (bug corregido el 2026-09-27).
+   Si falta algo: 422 en Problem Details (400 si el JSON está roto o falta Idempotency-Key).
+3. **Controles de la conversación, antes de la idempotencia.** Si viene `conversacionId`, debe existir
+   y pertenecer al mismo alumno (si no existe o pertenece a otro alumno, responde 404 ProblemDetail
+   unificado para prevenir ataques de enumeración) y estar abierta (si no, 409). Estos controles van
+   **antes** de reservar la `Idempotency-Key`: si fallaran después, la clave quedaría reservada sin
+   respuesta y todo reintento daría 409 "la solicitud original sigue en curso" (bug corregido el 2026-09-27).
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
    respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` no
    entra en la comparación.
-5. **Conversación e historial.** Si la conversación existe, se usa; si no vino `conversacionId` o
-   no existe, se crea una nueva (recién ahora, después de reservar la clave). Se cargan los
+5. **Conversación e historial.** Si no vino `conversacionId`, se crea una conversación nueva transparente
+   (recién ahora, después de reservar la clave). Si vino, se usa la existente. Se cargan los
    últimos 4 mensajes (2 turnos) como contexto.
 6. **Guardarraíl de entrada (Capa 1).** Si el mensaje es sospechoso, responde un mensaje fijo y no
    invoca al modelo. El mensaje del alumno igual queda guardado y la interacción auditada.

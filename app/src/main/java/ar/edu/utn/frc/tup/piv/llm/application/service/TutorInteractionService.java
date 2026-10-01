@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
@@ -199,17 +200,21 @@ public class TutorInteractionService {
 
   /** Busca la conversación indicada y valida dueño y estado, sin crear nada.
    * @param request pedido del alumno, con conversación y alumno solicitante
-   * @return la conversación habilitada, o null si hay que crear una nueva
+   * @return la conversación habilitada, o null si no se envió conversacionId
+   * @throws ResourceNotFoundException si la conversación no existe
    * @throws ConversationOwnershipException si es de otro alumno
    * @throws IllegalStateException si la conversación está cerrada */
   private Conversation existingConversation(Request request) {
     if (request.conversacionId() == null) {
       return null;
     }
-    Conversation conversation = conversations.findById(request.conversacionId()).orElse(null);
-    if (conversation == null) {
-      return null;
-    }
+    Conversation conversation =
+        conversations
+            .findById(request.conversacionId())
+            .orElseThrow(
+                () ->
+                    new ResourceNotFoundException(
+                        "Conversación no encontrada: " + request.conversacionId()));
     if (conversation.learnerId() != null
         && !conversation.learnerId().equals(request.learnerId())) {
       throw new ConversationOwnershipException(request.conversacionId());

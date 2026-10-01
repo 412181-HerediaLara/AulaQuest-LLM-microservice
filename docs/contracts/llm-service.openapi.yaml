@@ -456,6 +456,7 @@ paths:
         '400': { description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: { application/problem+json: { schema: { type: object } } } }
         '401': { description: Servicio o scope incorrecto, content: { application/problem+json: { schema: { type: object } } } }
         '403': { description: X-Delegated-User presente pero inválido o distinto de learnerId, content: { application/problem+json: { schema: { type: object } } } }
+        '404': { description: Conversación especificada en conversacionId inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Cuerpo inválido (campo obligatorio ausente, riskLevel fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
   /tutor/conversations:
@@ -463,11 +464,12 @@ paths:
       summary: List tutor conversations for a learner
       operationId: listTutorConversations
       parameters:
-        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid }, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User }
         - { name: courseCohortId, in: query, required: false, schema: { type: string, format: uuid } }
         - { name: challengeId, in: query, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Conversaciones del alumno, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Conversation' } } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
     post:
@@ -477,6 +479,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateConversationRequest' } } } }
       responses:
         '201': { description: Conversación creada, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
   /tutor/conversations/{conversationId}/messages:
@@ -485,23 +488,28 @@ paths:
       operationId: listTutorConversationMessages
       parameters:
         - { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid }, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User }
       responses:
         '200': { description: Mensajes de la conversación, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Message' } } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
+        '404': { description: Conversación inexistente o ajena al alumno (respuesta unificada), content: { application/problem+json: { schema: { type: object } } } }
     post:
       summary: Append a message to a conversation
       operationId: appendTutorConversationMessage
       parameters:
         - { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid }, description: Identificador del alumno (puede enviarse en query o en body si no hay X-Delegated-User) }
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AppendMessageRequest' } } } }
       responses:
         '201': { description: Mensaje agregado, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
+        '404': { description: Conversación inexistente o ajena al alumno (respuesta unificada), content: { application/problem+json: { schema: { type: object } } } }
+        '409': { description: Conversación cerrada, content: { application/problem+json: { schema: { type: object } } } }
   /evaluation-presets:
     get:
       tags: [Evaluation presets]
@@ -837,6 +845,7 @@ components:
       required: [contenido]
       properties:
         contenido: {type: string, minLength: 1}
+        learnerId: {type: string, format: uuid, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User (opcional si se envía por query param).}
     Conversation:
       type: object
       required: [id, courseCohortId, learnerId, challengeId, titulo]

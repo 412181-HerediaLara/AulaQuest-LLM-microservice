@@ -45,19 +45,16 @@ public class ConversationController {
   /** @param body datos de la conversación a crear.
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
    * @return 201 Created con la conversación creada.
-   * @throws ResponseStatusException 403 si actúa por otro alumno */
+   * @throws ResponseStatusException 403 si actúa por otro alumno, 400 si falta learnerId */
   @PostMapping
   public ResponseEntity<Conversation> create(
       @RequestBody CreateRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    var actor = authorization.require();
+    var actor = authorization.requireLearner(body.learnerId());
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : body.learnerId();
-    if (body.learnerId() != null
-        && actor.delegatedUserId() != null
-        && !body.learnerId().equals(actor.delegatedUserId())) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "No puede crear conversaciones para otro alumno");
+    if (effectiveLearnerId == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "learnerId es obligatorio");
     }
     Conversation conversation =
         service.create(
@@ -73,45 +70,59 @@ public class ConversationController {
    * @param courseCohortId cohorte a filtrar, o {@code null}
    * @param challengeId desafío a filtrar, o {@code null}
    * @return conversaciones que cumplen el filtro
-   * @throws ResponseStatusException 403 si actúa por otro alumno */
+   * @throws ResponseStatusException 403 si actúa por otro alumno, 400 si falta learnerId */
   @GetMapping
   public List<Conversation> list(
       @RequestParam(required = false) UUID learnerId,
       @RequestParam(required = false) UUID courseCohortId,
       @RequestParam(required = false) UUID challengeId) {
-    var actor = authorization.require();
-    UUID effectiveLearnerId = learnerId != null ? learnerId : actor.delegatedUserId();
-    if (learnerId != null
-        && actor.delegatedUserId() != null
-        && !learnerId.equals(actor.delegatedUserId())) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "No puede consultar conversaciones de otro alumno");
+    var actor = authorization.requireLearner(learnerId);
+    UUID effectiveLearnerId = actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
+    if (effectiveLearnerId == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "learnerId es obligatorio");
     }
     return service.list(effectiveLearnerId, courseCohortId, challengeId);
   }
 
   /** Lista los mensajes de una conversación.
    * @param id conversación a consultar.
-   * @return mensajes de la conversación. */
+   * @param learnerId alumno solicitante, o {@code null} para el delegado
+   * @return mensajes de la conversación.
+   * @throws ResponseStatusException 403 si actúa por otro alumno, 400 si falta learnerId */
   @GetMapping("/{id}/messages")
-  public List<Message> messages(@PathVariable UUID id) {
-    var actor = authorization.require();
-    return service.messages(id, actor.delegatedUserId());
+  public List<Message> messages(
+      @PathVariable UUID id,
+      @RequestParam(required = false) UUID learnerId) {
+    var actor = authorization.requireLearner(learnerId);
+    UUID effectiveLearnerId = actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
+    if (effectiveLearnerId == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "learnerId es obligatorio");
+    }
+    return service.messages(id, effectiveLearnerId);
   }
 
   /** Agrega un mensaje a una conversación existente.
    * @param id conversación a la que se agrega el mensaje.
-   * @param body contenido del mensaje.
+   * @param body contenido del mensaje y alumno opcional.
+   * @param learnerId alumno solicitante alternativo por query param.
    * @param idempotencyKey clave de idempotencia para evitar duplicados
-   * @return 201 Created con el mensaje agregado. */
+   * @return 201 Created con el mensaje agregado.
+   * @throws ResponseStatusException 403 si actúa por otro alumno, 400 si falta learnerId */
   @PostMapping("/{id}/messages")
   public ResponseEntity<Message> appendMessage(
       @PathVariable UUID id,
       @RequestBody AppendMessageRequest body,
+      @RequestParam(required = false) UUID learnerId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
-    var actor = authorization.require();
+    UUID targetLearnerId = learnerId != null ? learnerId : body.learnerId();
+    var actor = authorization.requireLearner(targetLearnerId);
+    UUID effectiveLearnerId =
+        actor.delegatedUserId() != null ? actor.delegatedUserId() : targetLearnerId;
+    if (effectiveLearnerId == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "learnerId es obligatorio");
+    }
     Message message =
-        service.appendMessage(id, actor.delegatedUserId(), body.contenido(), idempotencyKey, actor);
+        service.appendMessage(id, effectiveLearnerId, body.contenido(), idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(message);
   }
 
@@ -123,6 +134,13 @@ public class ConversationController {
   public record CreateRequest(
       UUID courseCohortId, UUID learnerId, UUID challengeId, String titulo) { }
 
-  /** @param contenido texto del mensaje a agregar. */
-  public record AppendMessageRequest(String contenido) { }
+  /** @param contenido texto del mensaje a agregar.
+   * @param learnerId alumno que envía el mensaje, o {@code null} para usar el query param o delegado. */
+  public record AppendMessageRequest(String contenido, UUID learnerId) {
+    /** Constructor de compatibilidad con solo contenido.
+     * @param texto texto del mensaje. */
+    public AppendMessageRequest(String texto) {
+      this(texto, null);
+    }
+  }
 }

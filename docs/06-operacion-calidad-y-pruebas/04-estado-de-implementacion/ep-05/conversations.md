@@ -25,21 +25,26 @@ existente en vez de un servicio paralelo:
 
 1. **`POST /tutor/conversations`** — crea una conversación (`courseCohortId`, `learnerId`,
    `challengeId` opcional, `titulo`), con idempotencia (`IdempotencyRepository`, operación
-   `tutor.conversation.create`) y auditoría.
-2. **`GET /tutor/conversations`** — lista las conversaciones del usuario delegado, filtrable por
-   `courseCohortId`/`challengeId` (pedir las de otro alumno da 403).
+   `tutor.conversation.create`) y auditoría. Acepta `learnerId` en el cuerpo si el Gateway usa token
+   de servicio sin `X-Delegated-User`.
+2. **`GET /tutor/conversations`** — lista las conversaciones del alumno (tomado de `X-Delegated-User`
+   o del query parameter `learnerId`), filtrable por `courseCohortId`/`challengeId`. Si no se provee
+   alumno responde 400.
 3. **`GET /tutor/conversations/{id}/messages`** — histórico completo, ordenado por timestamp.
-   Conversación de otro alumno: 403.
+   Acepta `learnerId` como query param sin usuario delegado. **Conversación inexistente o de otro alumno
+   responden ambas 404 Not Found unificado (anti-enumeración)**.
 4. **`POST /tutor/conversations/{id}/messages`** (EP05-H03) — agrega un mensaje del alumno, sin
-   respuesta del tutor. Conversación de otro alumno: 403; conversación cerrada: 409, validado antes
-   de reservar la `Idempotency-Key`. Ningún endpoint de conversaciones valida el estado del
-   desafío (decisión del 2026-09-27, ver [`tutor-como-funciona.md`](tutor-como-funciona.md)).
+   respuesta del tutor. Acepta `learnerId` en el body o query param. Conversación inexistente o ajena:
+   **404 unificado**; conversación cerrada: 409, validado antes de reservar la `Idempotency-Key`.
+   Ningún endpoint de conversaciones valida el estado del desafío (decisión del 2026-09-27, ver [`tutor-como-funciona.md`](tutor-como-funciona.md)).
 5. **`conversacionId` en `TutorInteractionRequest`/`Response`** (opcional en el request, siempre
    presente en la response) — si no viene, `TutorInteractionService` igual crea una conversación
-   de un solo turno de forma transparente (no cambia `message`/`state` para callers que ya
-   ignoraban este campo — compatibilidad hacia atrás real, no solo de contrato). Si viene,
-   resuelve o crea la conversación, carga los últimos 2 turnos de histórico y los pasa al prompt
-   (`{historico}` en `prompts/tutor/user-v1.txt`, que antes se reemplazaba por `""`).
+   de un solo turno de forma transparente. Si viene un `conversacionId` inexistente o de otro alumno,
+   responde **404 Not Found** (anti-enumeración). Si viene una conversación válida y abierta,
+   carga los últimos turnos de histórico y los pasa al prompt.
+6. **Regla de identidad**: Si llega `X-Delegated-User` y difiere de `learnerId`, responde 403 Forbidden
+   en todas las rutas (`TutorGatewayAuthorization.requireLearner`). Si no viene delegado, se toma
+   `learnerId` (obligatorio, 400 si falta).
 
 ## Qué NO se portó (decisión explícita, no descuido)
 

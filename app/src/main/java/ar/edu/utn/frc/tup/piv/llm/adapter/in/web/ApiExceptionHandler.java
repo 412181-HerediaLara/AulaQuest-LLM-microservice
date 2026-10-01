@@ -37,8 +37,8 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(ConversationOwnershipException.class)
   ProblemDetail conversationOwnership(
       ConversationOwnershipException exception, HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.FORBIDDEN, exception.getMessage(), request);
-    p.setProperty(PROP_ERROR, "forbidden");
+    ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "not_found");
     return p;
   }
 
