@@ -234,25 +234,26 @@ delegado). Ninguno valida el estado del desafío.
 
 | Endpoint | Qué hace | Controles |
 |---|---|---|
-| `POST /tutor/conversations` | Crea una conversación | Si viene `learnerId`, tiene que ser el usuario delegado (si no, 403). Idempotente |
-| `GET /tutor/conversations` | Lista las conversaciones del alumno, filtrables por `courseCohortId` y `challengeId` | Solo las del usuario delegado (pedir las de otro da 403) |
-| `GET /tutor/conversations/{id}/messages` | Historial completo, del más viejo al más nuevo, con el rol de cada mensaje | Conversación de otro alumno: 403 |
-| `POST /tutor/conversations/{id}/messages` | Agrega un mensaje del alumno (no genera respuesta del tutor) | Conversación de otro alumno: 403. Conversación cerrada: 409, validado antes de reservar la `Idempotency-Key` |
+| `POST /tutor/conversations` | Crea una conversación | Toma el alumno de `learnerId` (o usuario delegado coincidente). Idempotente |
+| `GET /tutor/conversations` | Lista las conversaciones del alumno, filtrables por `courseCohortId` y `challengeId` | Filtra por el `learnerId` del alumno |
+| `GET /tutor/conversations/{id}/messages` | Historial completo con metadatos de auditoría (`origen`, `modelo`, `promptVersion`, `latenciaMs`, `motivoIncidente`) | Alumno dueño o docente asignado al curso de la cohorte. Conversación inexistente o ajena: **404 Not Found unificado (anti-enumeración)** |
+| `POST /tutor/conversations/{id}/messages` | Agrega un mensaje del alumno (no genera respuesta del tutor) | Conversación inexistente o ajena: **404 Not Found unificado**. Conversación cerrada: 409, validado antes de reservar la `Idempotency-Key` |
 
-*Nota:* pedir una conversación **inexistente** responde 404 Not Found (`ResourceNotFoundException`), mientras que una **ajena** responde 403 Forbidden.
+*Nota sobre almacenamiento y auditoría (G03 / V44):*
+- **Persistencia durable**: se conserva en PostgreSQL (`llm.conversations` y `llm.messages`) por **5 años sin purga automática** para evidencia académica. No se utiliza Redis para conversaciones (Redis se limita a colas de brokers transitorios).
+- **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
+- **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion`; el texto original del modelo jamás se guarda ni se entrega.
+- **Ventana de prompt optimizada**: para armar el prompt se leen solo los turnos necesarios con `findRecentByConversationId`, y se descartan avisos de guardarraíles e indisponibilidad para no contaminar el contexto del modelo ni la evaluación shadow.
 
 ## 6. Pendientes del tutor (de `llm-service`)
 
 | Pendiente | Por qué importa |
 |---|---|
-| `/interactions` compara la conversación contra el `learnerId` del cuerpo, no contra el usuario delegado | `/conversations` sí compara contra el usuario delegado. Falta decidir si `/interactions` debe exigir que coincidan |
 | Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
 | Palabras sueltas en la Capa 1 | Falsos positivos (sección 3) |
 | Rigidez de `looksLikeCode` | Reemplaza pistas legítimas (sección 3) |
 | Capas 3 y 4 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 hoy es literal |
-| Cuota por alumno | Solo existe el presupuesto global del tutor: 5.000 llamadas o USD 10 por día, en memoria. No hay límite por alumno ni por desafío (diseño en EP-07 H02/H03) |
-| Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
 | Latencia | No se midió el objetivo de menos de 2 s |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |
 | Idempotencia ante fallas de base | Si la base falla a mitad del pedido, la clave queda reservada. Requiere transacciones |

@@ -53,6 +53,8 @@ public class TutorInteractionService {
   private static final String OPERATION = "tutor.interaction";
   /** Estado de respuesta cuando el tutor respondió sin degradación. */
   private static final String STATE_COMPLETED = "completed";
+  /** Versión del prompt socrático de tutoría. */
+  private static final String PROMPT_VERSION = "v1";
 
   /** Respaldo si `prompts/tutor/system-v1.txt` no se puede leer: conserva la
    * regla de la capa 2. */
@@ -194,12 +196,32 @@ public class TutorInteractionService {
     Conversation conversation =
         existing != null ? existing : conversations.save(nuevaConversacion(request));
     List<Message> recentHistory = recentHistory(conversation.id());
+    String traceId =
+        actor != null
+            ? (actor.traceparent() != null && !actor.traceparent().isBlank()
+                ? actor.traceparent()
+                : actor.requestId())
+            : null;
 
     boolean guardTriggered = false;
     Response response;
 
     if (inputGuard.isSuspicious(request.message())) {
-      messages.save(conversation.crearMensajeAlumno(request.message()));
+      Message studentMsg =
+          Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId);
+      messages.save(studentMsg);
+      Message tutorMsg =
+          Message.deTutor(
+              conversation.id(),
+              InputGuard.SAFE_REDIRECT,
+              request.attemptId(),
+              traceId,
+              Message.ORIGEN_GUARDARRAIL_ENTRADA,
+              null,
+              null,
+              0L,
+              Message.INCIDENTE_JAILBREAK);
+      messages.save(tutorMsg);
       response = new Response(InputGuard.SAFE_REDIRECT, STATE_COMPLETED, conversation.id());
       guardTriggered = true;
     } else {
@@ -222,24 +244,67 @@ public class TutorInteractionService {
         quotaRegistry.consume(QuotaRegistry.FUNCTION_TUTOR, request.learnerId().toString());
       }
 
-      messages.save(conversation.crearMensajeAlumno(request.message()));
-      response = invokeModel(request, conversation, recentHistory);
-      // La solución esperada se compara siempre; la heurística de forma
-      // de código solo en high/medium.
-      boolean fuga =
-          STATE_COMPLETED.equals(response.state())
-              && (outputGuard.revealsExpectedSolution(
-                      response.message(), request.expectedSolution())
-                  || (!"low".equals(request.riskLevel())
-                      && outputGuard.looksLikeCode(response.message())));
-      if (fuga) {
-        response =
-            new Response(OutputAntiLeakGuard.SAFE_REPLACEMENT, STATE_COMPLETED, conversation.id());
-        guardTriggered = true;
+      Message studentMsg =
+          Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId);
+      messages.save(studentMsg);
+      InvocationOutcome outcome = invokeModel(request, conversation, recentHistory);
+      if (outcome.unavailableCause() != null) {
+        response = outcome.response();
+        Message tutorMsg =
+            Message.deTutor(
+                conversation.id(),
+                response.message(),
+                request.attemptId(),
+                traceId,
+                Message.ORIGEN_NO_DISPONIBLE,
+                null,
+                null,
+                outcome.latenciaMs(),
+                Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE);
+        messages.save(tutorMsg);
+      } else {
+        // La solución esperada se compara siempre; la heurística de forma
+        // de código solo en high/medium.
+        boolean fuga =
+            STATE_COMPLETED.equals(outcome.response().state())
+                && (outputGuard.revealsExpectedSolution(
+                        outcome.response().message(), request.expectedSolution())
+                    || (!"low".equals(request.riskLevel())
+                        && outputGuard.looksLikeCode(outcome.response().message())));
+        if (fuga) {
+          response =
+              new Response(OutputAntiLeakGuard.SAFE_REPLACEMENT, STATE_COMPLETED, conversation.id());
+          guardTriggered = true;
+          Message tutorMsg =
+              Message.deTutor(
+                  conversation.id(),
+                  OutputAntiLeakGuard.SAFE_REPLACEMENT,
+                  request.attemptId(),
+                  traceId,
+                  Message.ORIGEN_GUARDARRAIL_SALIDA,
+                  outcome.model(),
+                  outcome.promptVersion(),
+                  outcome.latenciaMs(),
+                  Message.INCIDENTE_FUGA_SOLUCION);
+          messages.save(tutorMsg);
+        } else {
+          response = outcome.response();
+          Message tutorMsg =
+              Message.deTutor(
+                  conversation.id(),
+                  response.message(),
+                  request.attemptId(),
+                  traceId,
+                  Message.ORIGEN_MODELO,
+                  outcome.model(),
+                  outcome.promptVersion(),
+                  outcome.latenciaMs(),
+                  null);
+          messages.save(tutorMsg);
+        }
       }
     }
 
-    messages.save(conversation.crearMensajeTutor(response.message()));
     audit.record(
         OPERATION,
         "tutor-interaction",
@@ -312,11 +377,27 @@ public class TutorInteractionService {
   }
 
   private List<Message> recentHistory(UUID conversationId) {
-    List<Message> all = messages.findByConversationId(conversationId);
-    return all.subList(Math.max(0, all.size() - HISTORY_WINDOW), all.size());
+    List<Message> all = messages.findRecentByConversationId(conversationId, HISTORY_WINDOW * 3);
+    List<Message> eligible =
+        all.stream()
+            .filter(
+                m ->
+                    Message.ROL_ALUMNO.equals(m.rol())
+                        || m.origen() == null
+                        || Message.ORIGEN_MODELO.equals(m.origen()))
+            .toList();
+    return eligible.subList(Math.max(0, eligible.size() - HISTORY_WINDOW), eligible.size());
   }
 
-  private Response invokeModel(Request request, Conversation conversation, List<Message> history) {
+  private record InvocationOutcome(
+      Response response,
+      String model,
+      String promptVersion,
+      long latenciaMs,
+      String unavailableCause) { }
+
+  private InvocationOutcome invokeModel(
+      Request request, Conversation conversation, List<Message> history) {
     String historico =
         history.stream()
             .map(m -> UntrustedText.historyTurn(m.rol(), m.contenido()))
@@ -335,15 +416,23 @@ public class TutorInteractionService {
                     "pregunta",
                     pregunta));
     String system = systemPrompt.isBlank() ? DEFAULT_SYSTEM_PROMPT : systemPrompt;
+    long start = System.currentTimeMillis();
     try {
       var result = models.invoke(ModelFunction.TUTOR, system, userPrompt, timeout);
-      return new Response(result.text(), STATE_COMPLETED, conversation.id());
+      long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
+      return new InvocationOutcome(
+          new Response(result.text(), STATE_COMPLETED, conversation.id()),
+          result.model(),
+          PROMPT_VERSION,
+          latenciaMs,
+          null);
     } catch (ModelTimeoutException
         | InvalidModelResponseException
         | ProviderUnavailableException
         | BudgetExceededException
         | ProviderException
         | IllegalStateException exception) {
+      long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       // Cualquier motivo por el que el modelo no pudo responder (timeout,
       // respuesta inválida, proveedor caído o con breaker abierto, key
       // vencida o rechazada, tope de presupuesto, función sin modelo
@@ -356,11 +445,16 @@ public class TutorInteractionService {
           request.attemptId(),
           exception.getClass().getSimpleName(),
           exception.getMessage());
-      return new Response(
-          "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
-              + " se restablece.",
-          "unavailable",
-          conversation.id());
+      return new InvocationOutcome(
+          new Response(
+              "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
+                  + " se restablece.",
+              "unavailable",
+              conversation.id()),
+          null,
+          null,
+          latenciaMs,
+          Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE);
     }
   }
 
@@ -499,7 +593,7 @@ public class TutorInteractionService {
       return safety.expectedSolution();
     }
 
-    Request(
+    public Request(
         UUID attemptIdParam,
         UUID challengeIdParam,
         UUID courseCohortIdParam,
@@ -511,7 +605,7 @@ public class TutorInteractionService {
           new Identity(attemptIdParam, challengeIdParam, courseCohortIdParam, learnerIdParam),
           new Content(messageParam, conversacionIdParam),
           new Safety(riskLevelParam, null));
-  }
+    }
 
     @Override
     public String toString() {

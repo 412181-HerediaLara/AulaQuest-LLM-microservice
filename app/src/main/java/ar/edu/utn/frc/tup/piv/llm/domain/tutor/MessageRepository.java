@@ -17,4 +17,22 @@ public interface MessageRepository {
    * @return los mensajes de la conversación, en orden cronológico
    */
   List<Message> findByConversationId(UUID conversationId);
+
+  /**
+   * @param conversationId conversación cuyos mensajes recientes se consultan
+   * @param limit cantidad máxima de mensajes a obtener
+   * @return los últimos mensajes de la conversación, en orden cronológico
+   */
+  default List<Message> findRecentByConversationId(UUID conversationId, int limit) {
+    List<Message> all = findByConversationId(conversationId);
+    return all.subList(Math.max(0, all.size() - limit), all.size());
+  }
+
+  /**
+   * @param attemptId intento asociado a los mensajes
+   * @return los mensajes asociados a ese intento en orden cronológico
+   */
+  default List<Message> findByAttemptId(UUID attemptId) {
+    return List.of();
+  }
 }

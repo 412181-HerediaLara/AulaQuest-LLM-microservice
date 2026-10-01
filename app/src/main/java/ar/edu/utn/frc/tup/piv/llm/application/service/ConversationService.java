@@ -183,18 +183,79 @@ public class ConversationService {
    * @param requestingLearnerId alumno que consulta, para validar propiedad
    * @return mensajes de la conversación
    * @throws ResourceNotFoundException si la conversación no existe
-   * @throws ConversationOwnershipException si el alumno no es dueño */
+   * @throws ConversationOwnershipException si el usuario no es dueño ni docente del curso */
   public List<Message> messages(UUID conversationId, UUID requestingLearnerId) {
+    return messages(conversationId, requestingLearnerId, java.util.Set.of(), false);
+  }
+
+  /** @param conversationId id de la conversación
+   * @param requesterId usuario que consulta
+   * @param teacherCourseIds cursos asignados al docente
+   * @param isTeacher bandera si el usuario tiene rol docente
+   * @return mensajes de la conversación
+   * @throws ResourceNotFoundException si la conversación no existe
+   * @throws ConversationOwnershipException si el usuario no es dueño ni docente del curso */
+  public List<Message> messages(
+      UUID conversationId,
+      UUID requesterId,
+      java.util.Set<String> teacherCourseIds,
+      boolean isTeacher) {
     Conversation conversation =
         conversations
             .findById(conversationId)
             .orElseThrow(
                 () ->
                     new ResourceNotFoundException("Conversación no encontrada: " + conversationId));
-    if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
-      throw new ConversationOwnershipException(conversationId);
+    if (requesterId != null
+        && conversation.learnerId() != null
+        && conversation.learnerId().equals(requesterId)) {
+      return messageRepository.findByConversationId(conversationId);
     }
-    return messageRepository.findByConversationId(conversationId);
+    if (isTeacher
+        && conversation.courseCohortId() != null
+        && teacherCourseIds != null
+        && teacherCourseIds.contains(conversation.courseCohortId().toString())) {
+      return messageRepository.findByConversationId(conversationId);
+    }
+    if (isAuthorizedTeacher(conversation)) {
+      return messageRepository.findByConversationId(conversationId);
+    }
+    throw new ConversationOwnershipException(conversationId);
+  }
+
+  private boolean isAuthorizedTeacher(Conversation conversation) {
+    if (conversation == null || conversation.courseCohortId() == null) {
+      return false;
+    }
+    org.springframework.security.core.Authentication auth =
+        org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+    if (auth == null) {
+      return false;
+    }
+    var details =
+        ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport.detailsOf(auth);
+    boolean hasTeacherRole =
+        auth.getAuthorities().stream().anyMatch(a -> isTeacherRole(a.getAuthority()))
+            || (details.userRoles() != null
+                && details.userRoles().stream().anyMatch(this::isTeacherRole));
+    if (!hasTeacherRole) {
+      return false;
+    }
+    String courseIdStr = conversation.courseCohortId().toString();
+    return details.teacherCourseIds() != null && details.teacherCourseIds().contains(courseIdStr);
+  }
+
+  private boolean isTeacherRole(String role) {
+    if (role == null) {
+      return false;
+    }
+    String normalized = role.toUpperCase(java.util.Locale.ROOT).trim();
+    return "TEACHER".equals(normalized)
+        || "DOCENTE".equals(normalized)
+        || "PROFESSOR".equals(normalized)
+        || "ROLE_TEACHER".equals(normalized)
+        || "ROLE_DOCENTE".equals(normalized)
+        || "ROLE_PROFESSOR".equals(normalized);
   }
 
   /** @param conversationId id de la conversación

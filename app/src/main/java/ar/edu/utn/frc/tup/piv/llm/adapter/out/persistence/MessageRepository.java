@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -21,19 +23,27 @@ public class MessageRepository
     this.jdbc = jdbcParam;
   }
 
-  /** Persiste un mensaje de conversación del tutor.
+  /** Persiste un mensaje de conversación del tutor con metadatos de auditoría.
    * @param message mensaje a persistir.
    * @return el mismo mensaje recibido. */
   @Override
   public Message save(Message message) {
     jdbc.update(
-        "insert into llm.messages (id, conversation_id, rol, contenido, created_at) values (?, ?,"
-            + " ?, ?, ?)",
+        "insert into llm.messages (id, conversation_id, rol, contenido, created_at, "
+            + "attempt_id, trace_id, origen, modelo, prompt_version, latencia_ms, motivo_incidente) "
+            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         message.id(),
         message.conversationId(),
         message.rol(),
         message.contenido(),
-        message.timestamp());
+        message.timestamp(),
+        message.attemptId(),
+        message.traceId(),
+        message.origen(),
+        message.modelo(),
+        message.promptVersion(),
+        message.latenciaMs(),
+        message.motivoIncidente());
     return message;
   }
 
@@ -43,15 +53,55 @@ public class MessageRepository
   @Override
   public List<Message> findByConversationId(UUID conversationId) {
     return jdbc.query(
-        "select id, conversation_id, rol, contenido, created_at from llm.messages "
+        "select id, conversation_id, rol, contenido, created_at, attempt_id, trace_id, "
+            + "origen, modelo, prompt_version, latencia_ms, motivo_incidente from llm.messages "
             + "where conversation_id = ? order by created_at asc",
-        (rs, row) ->
-            new Message(
-                rs.getObject("id", UUID.class),
-                rs.getObject("conversation_id", UUID.class),
-                rs.getString("rol"),
-                rs.getString("contenido"),
-                rs.getObject("created_at", OffsetDateTime.class)),
+        this::mapRow,
         conversationId);
+  }
+
+  /** Lista únicamente los últimos mensajes de una conversación, en orden cronológico.
+   * @param conversationId conversación a consultar.
+   * @param limit cantidad máxima de mensajes recientes a recuperar.
+   * @return los últimos mensajes en orden cronológico. */
+  @Override
+  public List<Message> findRecentByConversationId(UUID conversationId, int limit) {
+    return jdbc.query(
+        "select id, conversation_id, rol, contenido, created_at, attempt_id, trace_id, "
+            + "origen, modelo, prompt_version, latencia_ms, motivo_incidente from "
+            + "(select * from llm.messages where conversation_id = ? order by created_at desc limit ?) sub "
+            + "order by created_at asc",
+        this::mapRow,
+        conversationId,
+        limit);
+  }
+
+  /** Lista los mensajes asociados a un intento específico, en orden cronológico.
+   * @param attemptId intento a consultar.
+   * @return los mensajes del intento. */
+  @Override
+  public List<Message> findByAttemptId(UUID attemptId) {
+    return jdbc.query(
+        "select id, conversation_id, rol, contenido, created_at, attempt_id, trace_id, "
+            + "origen, modelo, prompt_version, latencia_ms, motivo_incidente from llm.messages "
+            + "where attempt_id = ? order by created_at asc",
+        this::mapRow,
+        attemptId);
+  }
+
+  private Message mapRow(ResultSet rs, int rowNum) throws SQLException {
+    return new Message(
+        rs.getObject("id", UUID.class),
+        rs.getObject("conversation_id", UUID.class),
+        rs.getString("rol"),
+        rs.getString("contenido"),
+        rs.getObject("created_at", OffsetDateTime.class),
+        rs.getObject("attempt_id", UUID.class),
+        rs.getString("trace_id"),
+        rs.getString("origen"),
+        rs.getString("modelo"),
+        rs.getString("prompt_version"),
+        rs.getObject("latencia_ms", Long.class),
+        rs.getString("motivo_incidente"));
   }
 }
