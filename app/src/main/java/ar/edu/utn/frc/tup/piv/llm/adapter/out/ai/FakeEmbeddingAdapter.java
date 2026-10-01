@@ -13,8 +13,9 @@ import org.springframework.stereotype.Component;
  * (EP-09): nunca llama a un proveedor real. Determinístico (hash SHA-256 del
  * texto, repetido hasta llenar 768 dimensiones y normalizado) para que dos
  * textos iguales den siempre el mismo vector — útil para probar la búsqueda por
- * similitud sin depender de una API externa. El adaptador real (Google
- * `text-embedding-004` u otro, vía langchain4j) es trabajo futuro, igual. */
+ * similitud sin depender de una API externa. El proveedor real es
+ * `provider-onnx-local` (ADR-023), al que despacha {@link
+ * DeploymentEmbeddingAdapter} según el despliegue asignado. */
 @Component
 public class FakeEmbeddingAdapter implements EmbeddingPort {
   /** Dimensiones generadas por esta instancia. */

@@ -72,6 +72,7 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 | `LLM_COURSES_BASE_URL` | **obligatoria** (`http://localhost:4300` solo con perfil `workbench`) | Base del courses-service, por Gateway |
 | `LLM_COURSES_SERVICE_TOKEN` | **obligatoria** (`local-gateway-m2m-token` solo con `workbench`) | Token M2M para courses-service |
 | `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_BASE_URL` | vacío / ver `.env.example` | Proveedor LLM de prueba |
+| `LLM_ONNX_LOCAL_ENABLED` / `_MODEL_ID` / `_MODEL_PATH` / `_TOKENIZER_PATH` | `false` / `multilingual-e5-base` / vacío / vacío | Proveedor de embeddings en proceso (ADR-023). Con `ENABLED=true` las dos rutas son obligatorias: el modelo se carga al arrancar y el servicio no levanta si faltan los archivos |
 | `LLM_GATEWAY_MAX_ATTEMPTS` / `_BACKOFF_MS` | 3 / 200 | Reintentos hacia proveedores |
 | `LLM_GATEWAY_BREAKER_MIN_CALLS` / `_FAILURE_RATE` / `_OPEN_WAIT_S` | 5 / 50 / 30 | Circuit breaker hacia proveedores |
 | `LLM_EVALUATION_RUBRIC_VERSION_ID` / `_TIMEOUT_MS` / `_RETRY_AFTER_MINUTES` | `10000000-0000-0000-0000-000000000002` / 8000 / 30 | Evaluación de intentos |

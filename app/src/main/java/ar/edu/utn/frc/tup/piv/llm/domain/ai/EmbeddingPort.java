@@ -20,4 +20,24 @@ public interface EmbeddingPort {
 
   /** @return el nombre del modelo de embeddings configurado */
   String model();
+
+  /** Vectoriza la pregunta del alumno con el despliegue que ya resolvió el AI
+   * Gateway. Por defecto ignora el despliegue: sirve a adaptadores de un único
+   * proveedor (el fake, dobles de prueba).
+   * @param deployment despliegue asignado a la función embedding
+   * @param text pregunta a vectorizar
+   * @return el vector junto con el proveedor */
+  default EmbeddingResult embedQuery(ModelDeploymentSummary deployment, String text) {
+    return embed(text);
+  }
+
+  /** Vectoriza chunks del material con el despliegue que ya resolvió el AI
+   * Gateway. Por defecto ignora el despliegue, igual que {@link #embedQuery}.
+   * @param deployment despliegue asignado a la función embedding
+   * @param texts chunks a vectorizar
+   * @return un vector por chunk, en el mismo orden */
+  default List<EmbeddingResult> embedDocuments(
+      ModelDeploymentSummary deployment, List<String> texts) {
+    return embedBatch(texts);
+  }
 }
