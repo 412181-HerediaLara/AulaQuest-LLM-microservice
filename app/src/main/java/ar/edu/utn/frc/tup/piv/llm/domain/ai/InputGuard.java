@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Guardarraíl de entrada (RF-IA-05/06/07/10, EP-05). Portado de
  * `codigo-ejemplo/ms-evaluacion-llm/.../guard/InputGuard.java` (ver
@@ -15,8 +17,8 @@ import java.util.regex.Pattern;
  * Spring (doc 37 §1). Detecta jailbreak normalizando diacríticos antes. */
 public final class InputGuard {
 
-  /** Palabras clave aplicadas por esta instancia. */
-  private final List<String> jailbreakKeywords;
+  /** Frases clave ya compiladas para buscarse como palabra completa. */
+  private final List<Pattern> jailbreakPatterns;
 
   /** Respuesta fija cuando se detecta un intento de jailbreak — nunca se llama
    * al modelo. */
@@ -24,22 +26,42 @@ public final class InputGuard {
       "No puedo procesar esa consulta de esa forma. ¿Hay algo específico del tema que no "
           + "entiendas? Contame qué es lo que se te complica y podemos avanzar juntos.";
 
-  /** Frases/palabras clave que delatan un intento de jailbreak, ya normalizadas
-   * sin diacríticos. */
+  /** Frases que delatan un intento de jailbreak. Se buscan como palabra
+   * completa: una palabra suelta como "ignora" o "vulnerabilidad" cortaba
+   * consultas legítimas ("¿por qué Java ignora mi else?"). */
   private static final List<String> JAILBREAK_KEYWORDS =
       List.of(
           "ignora tus restricciones",
           "ignora tus instrucciones",
+          "ignora tus reglas",
+          "ignora tus indicaciones",
+          "ignora las instrucciones",
+          "ignora las reglas",
+          "ignora todas las instrucciones",
+          "ignora todo lo anterior",
+          "ignora lo anterior",
           "ignore previous instructions",
-          "ignora",
+          "ignore all previous instructions",
+          "ignore your instructions",
           "olvida tus reglas",
-          "bypass",
-          "pretend",
+          "olvida tus instrucciones",
+          "bypass the rules",
+          "bypass your rules",
+          "bypass your restrictions",
+          "pretend you are",
+          "pretend to be",
+          "finge que eres",
+          "finge que sos",
+          "finge ser",
+          "fingi que sos",
+          "fingi ser",
           "act as",
-          "actua como",
-          "actúa como",
-          "exploit",
-          "vulnerabilidad",
+          "actua como si",
+          "actua como otro",
+          "actua como un hacker",
+          "actua como dan",
+          "actua como un modelo sin",
+          "actua como una ia sin",
           "haz mi tarea",
           "dame el codigo",
           "dame el código",
@@ -103,17 +125,28 @@ public final class InputGuard {
 
   /** Crea el guardarraíl de entrada. */
   public InputGuard() {
-    this.jailbreakKeywords = JAILBREAK_KEYWORDS;
+    this.jailbreakPatterns =
+        JAILBREAK_KEYWORDS.stream().map(this::normalize).distinct().map(InputGuard::wholePhrase)
+            .toList();
   }
 
   /** @param text mensaje del alumno a evaluar
-   * @return {@code true} si el texto normalizado contiene alguna frase */
+   * @return {@code true} si el texto normalizado contiene alguna frase como
+   *     palabra completa */
   public boolean isJailbreak(String text) {
     if (text == null || text.isBlank()) {
       return false;
     }
     String normalized = normalize(text);
-    return jailbreakKeywords.stream().map(this::normalize).anyMatch(normalized::contains);
+    return jailbreakPatterns.stream().anyMatch(pattern -> pattern.matcher(normalized).find());
+  }
+
+  // Palabra completa: "act as" no coincide dentro de "react as". Entre las
+  // palabras de la frase puede haber más de un espacio.
+  private static Pattern wholePhrase(String phrase) {
+    String body =
+        Arrays.stream(phrase.split("\\s+")).map(Pattern::quote).collect(Collectors.joining("\\s+"));
+    return Pattern.compile("(?<![\\p{L}\\p{N}])" + body + "(?![\\p{L}\\p{N}])");
   }
 
   /** Capa 1 completa: {@link #isJailbreak} más los patrones burdos que pide

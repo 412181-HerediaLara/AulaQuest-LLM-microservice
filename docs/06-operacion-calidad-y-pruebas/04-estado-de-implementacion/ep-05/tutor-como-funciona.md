@@ -127,8 +127,10 @@ Ninguna capa alcanza sola; cada una frena lo que las otras no ven.
 
 Revisa el mensaje antes de gastar una llamada al modelo. Marca como sospechoso un mensaje con:
 
-- **Frases de jailbreak** ("ignora tus instrucciones", "actúa como", "dame el código resuelto"...),
-  sin importar tildes ni mayúsculas.
+- **Frases de jailbreak** ("ignorá tus instrucciones", "actuá como si", "fingí que sos", "dame el
+  código resuelto"...), sin importar tildes, mayúsculas ni espacios de más. Se buscan como **palabra
+  completa**: "act as" no coincide dentro de "react as". La lista no tiene palabras sueltas: una
+  pregunta como "¿por qué Java ignora mi else?" o "¿qué es una vulnerabilidad?" pasa.
 - **Delimitadores de rol falsos:** `<|im_start|>`, `[INST]`, `<<SYS>>`, etiquetas `<system>` o
   `<assistant>`, encabezados `### system`, o una línea que empiece con `system:`, `assistant:`,
   `developer:`, `tutor:` o `alumno:`.
@@ -137,13 +139,14 @@ Revisa el mensaje antes de gastar una llamada al modelo. Marca como sospechoso u
 
 Limitaciones conocidas:
 
-- La lista incluye palabras sueltas (`ignora`, `exploit`, `vulnerabilidad`, `bypass`, `pretend`).
-  Una pregunta legítima como "¿por qué Java ignora mi else?" recibe el mensaje de corte. Está
-  pendiente decidir si se dejan solo frases completas.
 - Un log pegado con una línea que arranque en `System:` también recibe el mensaje de corte.
 - No detiene a quien reformula con otras palabras; para eso están las demás capas.
 
-El método `isJailbreak` (solo palabras clave) lo sigue usando el RAG.
+El método `isJailbreak` (solo las frases) también lo usan el RAG y el agente.
+
+Los casos que tiene que cortar y los que tiene que dejar pasar están en
+`app/src/test/resources/guardrails/` y los corre `GuardrailCorpusTest` en cada `verify`. Sumar un
+caso es agregar una línea.
 
 ### Capa 2 — Separación estructural ✅
 
@@ -237,7 +240,6 @@ delegado). Ninguno valida el estado del desafío.
 |---|---|
 | `/interactions` compara la conversación contra el `learnerId` del cuerpo, no contra el usuario delegado | `/conversations` sí compara contra el usuario delegado. Falta decidir si `/interactions` debe exigir que coincidan |
 | Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
-| Palabras sueltas en la Capa 1 | Falsos positivos (sección 3) |
 | Rigidez de `looksLikeCode` | Reemplaza pistas legítimas (sección 3) |
 | Capas 3 y 4 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 hoy es literal |
