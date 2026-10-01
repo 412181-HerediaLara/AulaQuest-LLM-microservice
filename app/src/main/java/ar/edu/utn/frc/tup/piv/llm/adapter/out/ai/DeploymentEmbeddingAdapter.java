@@ -8,14 +8,16 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 /** {@link EmbeddingPort} de runtime (ADR-023): despacha al proveedor del
  * despliegue asignado a la función embedding, igual que {@link
- * LangChain4jModelAdapter} para texto. El proveedor {@code fake} se sigue
- * resolviendo con {@link FakeEmbeddingAdapter}, para que laboratorio y tests
- * conserven sus vectores determinísticos. */
+ * LangChain4jModelAdapter} para texto. El proveedor {@code fake} se resuelve
+ * con {@link FakeEmbeddingAdapter}, que solo existe con los perfiles
+ * {@code dev}/{@code test}: fuera de ellos, una asignación {@code fake} que
+ * haya quedado en la base falla explícito en vez de devolver vectores falsos. */
 @Primary
 @Component
 public class DeploymentEmbeddingAdapter implements EmbeddingPort {
@@ -31,16 +33,18 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
   /** Invoca al proveedor seleccionado. */
   private final ProviderInvocationGateway gateway;
 
-  /** Vectores determinísticos para despliegues del proveedor fake. */
-  private final FakeEmbeddingAdapter fake;
+  /** Vectores determinísticos para despliegues del proveedor fake; vacío
+   * fuera de los perfiles dev/test. */
+  private final Optional<FakeEmbeddingAdapter> fake;
 
   /** @param deploymentsParam repositorio de despliegues y credenciales
    * @param gatewayParam gateway de invocación de proveedores
-   * @param fakeParam adaptador determinístico para el proveedor fake */
+   * @param fakeParam adaptador determinístico para el proveedor fake, si el
+   *     perfil activo lo registra */
   public DeploymentEmbeddingAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
-      FakeEmbeddingAdapter fakeParam) {
+      Optional<FakeEmbeddingAdapter> fakeParam) {
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
     this.fake = fakeParam;
@@ -64,7 +68,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
   @Override
   public EmbeddingResult embedQuery(ModelDeploymentSummary deployment, String text) {
     if (FAKE_PROVIDER.equals(deployment.provider())) {
-      return fake.embed(text);
+      return fake().embed(text);
     }
     return viaProvider(deployment, List.of(text), EmbeddingInputType.QUERY).get(0);
   }
@@ -76,7 +80,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
   public List<EmbeddingResult> embedDocuments(
       ModelDeploymentSummary deployment, List<String> texts) {
     if (FAKE_PROVIDER.equals(deployment.provider())) {
-      return fake.embedBatch(texts);
+      return fake().embedBatch(texts);
     }
     return viaProvider(deployment, texts, EmbeddingInputType.DOCUMENT);
   }
@@ -120,6 +124,14 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
     return reply.vectors().stream()
         .map(vector -> new EmbeddingResult(vector, deployment.providerKey(), deployment.modelId()))
         .toList();
+  }
+
+  private FakeEmbeddingAdapter fake() {
+    return fake.orElseThrow(
+        () ->
+            new IllegalStateException(
+                "La función embedding está asignada al proveedor fake, que solo existe con los"
+                    + " perfiles dev/test: asignale un despliegue real (p. ej. onnx-local)"));
   }
 
   private static IllegalStateException withoutDeployment() {

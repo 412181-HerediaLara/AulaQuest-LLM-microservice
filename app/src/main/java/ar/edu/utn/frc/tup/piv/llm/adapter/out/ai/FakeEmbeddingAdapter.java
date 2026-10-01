@@ -7,6 +7,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /** Mismo espíritu que {@code FakeModelAdapter} para el puerto de embeddings
@@ -15,8 +16,12 @@ import org.springframework.stereotype.Component;
  * textos iguales den siempre el mismo vector — útil para probar la búsqueda por
  * similitud sin depender de una API externa. El proveedor real es
  * `provider-onnx-local` (ADR-023), al que despacha {@link
- * DeploymentEmbeddingAdapter} según el despliegue asignado. */
+ * DeploymentEmbeddingAdapter} según el despliegue asignado. Solo existe con
+ * los perfiles de laboratorio y prueba (mismo criterio que el proveedor fake
+ * del SPI): fuera de ellos, {@code EmbeddingPortProductionGuard} impide
+ * arrancar si este adaptador quedara como puerto de embeddings. */
 @Component
+@Profile({"dev", "test"})
 public class FakeEmbeddingAdapter implements EmbeddingPort {
   /** Dimensiones generadas por esta instancia. */
   private final int dimensions;

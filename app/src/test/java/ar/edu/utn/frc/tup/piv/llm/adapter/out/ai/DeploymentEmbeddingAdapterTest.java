@@ -34,7 +34,7 @@ class DeploymentEmbeddingAdapterTest {
   private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
   private final ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
   private final DeploymentEmbeddingAdapter adapter =
-      new DeploymentEmbeddingAdapter(deployments, gateway, new FakeEmbeddingAdapter());
+      new DeploymentEmbeddingAdapter(deployments, gateway, Optional.of(new FakeEmbeddingAdapter()));
   private final UUID deploymentId = UUID.randomUUID();
   private final UUID credentialId = UUID.randomUUID();
   private final ModelDeploymentSummary onnx =
@@ -90,6 +90,19 @@ class DeploymentEmbeddingAdapterTest {
     var chunks = adapter.embedDocuments(fake, List.of("misma pregunta"));
 
     assertThat(query.vector()).hasSize(768).isEqualTo(chunks.get(0).vector());
+    verifyNoInteractions(gateway, deployments);
+  }
+
+  @Test
+  void aLeftoverFakeAssignmentFailsOutsideTheLabProfiles() {
+    var withoutFake = new DeploymentEmbeddingAdapter(deployments, gateway, Optional.empty());
+    var fake = new ModelDeploymentSummary(deploymentId, "fake", "fake-embedding-768", "1", "ENABLED");
+
+    assertThatThrownBy(() -> withoutFake.embedQuery(fake, "x"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("solo existe con los perfiles dev/test");
+    assertThatThrownBy(() -> withoutFake.embedDocuments(fake, List.of("x")))
+        .isInstanceOf(IllegalStateException.class);
     verifyNoInteractions(gateway, deployments);
   }
 
