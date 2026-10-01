@@ -23,6 +23,9 @@ Puede ser intencional (RAG es Fase 2/3, fuera del MVP), pero si Tema 02 todavía
 mandarnos material por acá, hay que decirlo explícitamente antes de que alguien lo dé por
 hecho.
 
+**Borrador para la reunión (2026-10-01):** [adenda de ingesta por referencia autorizada](../../../contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md)
+— alternativas HTTP `202` vs. evento en `courses.events`, campos, retiro y preguntas abiertas.
+
 ## 🟡 Riesgo operativo ya observado
 
 El runbook de alta de curso (`06-operacion-e-ingenieria.md`) marca como fallo típico que
