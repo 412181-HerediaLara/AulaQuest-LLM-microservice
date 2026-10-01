@@ -138,6 +138,11 @@ public class QuotaRegistry {
           + retryAfter
           + " segundos.";
     }
+    if (FUNCTION_TUTOR.equals(function)) {
+      return "Agotaste las consultas diarias del tutor. Podés reintentar en "
+          + retryAfter
+          + " segundos.";
+    }
     return "Alcanzaste tu límite diario de consultas para la función '" + function + "'.";
   }
 
@@ -149,7 +154,8 @@ public class QuotaRegistry {
     }
   }
 
-  private long calculateSecondsUntilMidnightUtc() {
+  /** @return segundos restantes hasta la próxima medianoche UTC */
+  public long calculateSecondsUntilMidnightUtc() {
     ZonedDateTime now = ZonedDateTime.now(clock.withZone(ZoneOffset.UTC));
     ZonedDateTime nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC);
     return Math.max(1, Duration.between(now, nextMidnight).toSeconds());

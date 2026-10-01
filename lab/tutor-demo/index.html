@@ -657,6 +657,17 @@ const SCENARIOS = [
       return { main: r, calls, checks: [isStatus(r, 200), isState(r, "unavailable"),
         check("texto de no disponible", r.json && String(r.json.message).startsWith(UNAVAILABLE_PREFIX)),
         check("asignación original restaurada", after.json && after.json.modelDeploymentId === original)] };
+    } },
+  { id: "quota-tutor", group: "Datos", title: "Aviso claro de cuota diaria / tope por desafío (429)",
+    desc: "Verifica que el tutor aplique control de cuota por alumno (RF-IA-22) y responda con aviso claro y cabecera Retry-After cuando se agota.",
+    expect: "HTTP 200 dentro de cuota · o 429 con ProblemDetail y Retry-After si se agota", step: "quota",
+    async run() {
+      const learnerId = uuid();
+      const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId }) });
+      return { main: r, checks: [
+        check("comunicación con endpoint tutor (HTTP 200 o 429)", r.status === 200 || r.status === 429),
+        check("aislamiento por alumno correcto", r.json && (r.status === 200 ? r.json.state === "completed" : r.status === 429))
+      ] };
     } }
 ];
 

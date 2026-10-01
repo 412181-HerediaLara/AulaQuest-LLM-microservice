@@ -99,6 +99,9 @@ llm:
     # El API Gateway corta a los 3 s: el tutor responde antes, con un solo intento
     # (ver ModelInvocationService).
     invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:2500}
+    daily-quota: ${LLM_TUTOR_DAILY_QUOTA:50}
+    max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
+    quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN}

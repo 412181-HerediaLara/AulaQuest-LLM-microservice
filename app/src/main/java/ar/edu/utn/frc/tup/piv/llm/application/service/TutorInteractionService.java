@@ -17,9 +17,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -90,6 +93,13 @@ public class TutorInteractionService {
   /** Plantilla del prompt de usuario, leída de `prompts/tutor/user-v1.txt`. */
   private final String userPromptTemplate;
 
+  /** Registro y control de cuotas diarias por alumno. */
+  private final QuotaRegistry quotaRegistry;
+  /** Tope máximo de mensajes de tutor por desafío por alumno. */
+  private final int maxMessagesPerChallenge;
+  /** Habilitación de la cuota diaria del tutor. */
+  private final boolean quotaEnabled;
+
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
    * @param conversations repositorio de conversaciones
@@ -108,12 +118,19 @@ public class TutorInteractionService {
   /** @param modelsParam invocación al modelo tutor
    * @param bookkeeping idempotencia, auditoría y su mapper
    * @param store repositorios de conversaciones y mensajes
-   * @param timeoutMs timeout de invocación al modelo, en milisegundos */
+   * @param timeoutMs timeout de invocación al modelo, en milisegundos
+   * @param quotaRegistryParam registro de cuotas diarias por alumno
+   * @param maxMessagesPerChallengeParam tope de mensajes por desafío
+   * @param quotaEnabledParam bandera de habilitación de la cuota diaria del tutor */
+  @Autowired
   public TutorInteractionService(
       ModelInvocationService modelsParam,
       Bookkeeping bookkeeping,
       ConversationStore store,
-      @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs) {
+      @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
+      @Autowired(required = false) QuotaRegistry quotaRegistryParam,
+      @Value("${llm.tutor.max-messages-per-challenge:15}") int maxMessagesPerChallengeParam,
+      @Value("${llm.tutor.quota-enabled:true}") boolean quotaEnabledParam) {
     this.models = modelsParam;
     this.idempotency = bookkeeping.idempotency();
     this.audit = bookkeeping.audit();
@@ -123,6 +140,22 @@ public class TutorInteractionService {
     this.timeout = Duration.ofMillis(timeoutMs);
     this.systemPrompt = readPrompt("system-v1.txt");
     this.userPromptTemplate = readPrompt("user-v1.txt");
+    this.quotaRegistry = quotaRegistryParam != null ? quotaRegistryParam : new QuotaRegistry();
+    this.maxMessagesPerChallenge = maxMessagesPerChallengeParam;
+    this.quotaEnabled = quotaEnabledParam;
+  }
+
+  /** Constructor de compatibilidad para pruebas sin cuota explícita.
+   * @param modelsParam invocación al modelo tutor
+   * @param bookkeeping idempotencia, auditoría y su mapper
+   * @param store repositorios de conversaciones y mensajes
+   * @param timeoutMs timeout de invocación al modelo, en milisegundos */
+  public TutorInteractionService(
+      ModelInvocationService modelsParam,
+      Bookkeeping bookkeeping,
+      ConversationStore store,
+      long timeoutMs) {
+    this(modelsParam, bookkeeping, store, timeoutMs, new QuotaRegistry(), 15, true);
   }
 
   private String readPrompt(String file) {
@@ -161,15 +194,35 @@ public class TutorInteractionService {
     Conversation conversation =
         existing != null ? existing : conversations.save(nuevaConversacion(request));
     List<Message> recentHistory = recentHistory(conversation.id());
-    messages.save(conversation.crearMensajeAlumno(request.message()));
 
     boolean guardTriggered = false;
     Response response;
 
     if (inputGuard.isSuspicious(request.message())) {
+      messages.save(conversation.crearMensajeAlumno(request.message()));
       response = new Response(InputGuard.SAFE_REDIRECT, STATE_COMPLETED, conversation.id());
       guardTriggered = true;
     } else {
+      if (maxMessagesPerChallenge > 0 && request.challengeId() != null) {
+        long challengeStudentMessages =
+            countStudentMessagesForChallenge(
+                request.learnerId(), request.courseCohortId(), request.challengeId());
+        if (challengeStudentMessages >= maxMessagesPerChallenge) {
+          long retryAfter = quotaRegistry.calculateSecondsUntilMidnightUtc();
+          throw new QuotaExceededException(
+              QuotaRegistry.FUNCTION_TUTOR,
+              retryAfter,
+              "Alcanzaste el tope de "
+                  + maxMessagesPerChallenge
+                  + " consultas al tutor para este desafío.");
+        }
+      }
+
+      if (quotaEnabled && request.learnerId() != null) {
+        quotaRegistry.consume(QuotaRegistry.FUNCTION_TUTOR, request.learnerId().toString());
+      }
+
+      messages.save(conversation.crearMensajeAlumno(request.message()));
       response = invokeModel(request, conversation, recentHistory);
       // La solución esperada se compara siempre; la heurística de forma
       // de código solo en high/medium.
@@ -196,6 +249,31 @@ public class TutorInteractionService {
     idempotency.complete(
         OPERATION, actor, idempotencyKey, interactionId, mapper.valueToTree(response));
     return response;
+  }
+
+  private long countStudentMessagesForChallenge(
+      UUID learnerId, UUID courseCohortId, UUID challengeId) {
+    if (learnerId == null || challengeId == null) {
+      return 0;
+    }
+    List<Conversation> convs = conversations.find(learnerId, courseCohortId, challengeId);
+    return convs.stream()
+        .mapToLong(
+            c ->
+                messages.findByConversationId(c.id()).stream()
+                    .filter(m -> Message.ROL_ALUMNO.equals(m.rol()))
+                    .count())
+        .sum();
+  }
+
+  /** @return registro de cuotas diarias por alumno */
+  public QuotaRegistry quotaRegistry() {
+    return quotaRegistry;
+  }
+
+  /** @return tope máximo de mensajes de tutor por desafío */
+  public int maxMessagesPerChallenge() {
+    return maxMessagesPerChallenge;
   }
 
   /** Busca la conversación indicada y valida dueño y estado, sin crear nada.

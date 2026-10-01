@@ -36,6 +36,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * llamadas de {@link GatewayBudget} para TUTOR, que el AI Gateway incrementa en cada invocación.
  */
 @Import(AgentDailyQuotaIT.FixedClockConfig.class)
+@org.springframework.test.context.TestPropertySource(properties = "llm.tutor.quota-enabled=false")
 class AgentDailyQuotaIT extends AbstractIntegrationIT {
 
   private static final String MENTIONS = "/api/llm/v1/agent/mentions";

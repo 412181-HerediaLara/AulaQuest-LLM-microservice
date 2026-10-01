@@ -74,20 +74,29 @@ flowchart TD
    (recién ahora, después de reservar la clave). Si vino, se usa la existente. Se cargan los
    últimos 4 mensajes (2 turnos) como contexto.
 6. **Guardarraíl de entrada (Capa 1).** Si el mensaje es sospechoso, responde un mensaje fijo y no
-   invoca al modelo. El mensaje del alumno igual queda guardado y la interacción auditada.
-7. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta
+   invoca al modelo. El mensaje del alumno igual queda guardado y la interacción auditada. No consume
+   cuota diaria ni descuenta turnos del desafío.
+7. **Control de cuota diaria y tope por desafío (RF-IA-22 / D-8 / Task #4384-#4387).** Si el mensaje
+   es legítimo, antes de invocar al modelo se verifican dos barreras de volumen:
+   - **Tope por desafío:** máximo de 15 consultas por desafío por alumno. Si se supera, responde `429`
+     con ProblemDetail indicando el tope del ejercicio alcanzado, sin llamar al modelo.
+   - **Cuota diaria por alumno:** administrada en memoria por `QuotaRegistry` con un límite diario de
+     50 consultas (configurable hasta 60 vía `llm.tutor.daily-quota`). Si se agota, responde `429 Too Many Requests`
+     con cabecera `Retry-After` (segundos restantes hasta la medianoche UTC) y ProblemDetail
+     `urn:tpi:llm:problem:quota-exceeded`, sin gastar presupuesto ni invocar a la IA.
+8. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta
    y el historial van dentro de marcadores.
-8. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
+9. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
    presupuesto diario por función, hasta 3 intentos con espera y un circuit breaker por proveedor.
    Tope por llamada: 8 segundos (`llm.tutor.invocation-timeout-ms`). La respuesta tiene que ser
    prosa de hasta 4.000 caracteres (`ModelResponseSchema`), y el prompt pide 120 palabras como
    máximo.
-9. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
-   breaker abierto, presupuesto agotado, función sin modelo): 200 con `state: unavailable` y un
-   aviso fijo. Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
-10. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
+10. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
+    breaker abierto, presupuesto agotado, función sin modelo): 200 con `state: unavailable` y un
+    aviso fijo. Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
+11. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
     socrática fija y el `state` sigue en `completed`. El alumno nunca ve el texto original.
-11. **Cierre.** Guarda la respuesta del tutor, registra una fila en `audit_events` (acción
+12. **Cierre.** Guarda la respuesta del tutor, registra una fila en `audit_events` (acción
     `tutor.interaction`) con `riskLevel`, `state` y `guardTriggered`, y completa la
     `Idempotency-Key`.
 

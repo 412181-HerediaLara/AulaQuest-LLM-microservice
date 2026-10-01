@@ -446,7 +446,8 @@ paths:
       description: |
         Requiere scope `llm.tutor.interact` (M2M, `aud=llm-service`); el alumno es el `learnerId`. Cualquier fallo del
         modelo (timeout, proveedor caído, presupuesto agotado, función sin modelo) responde `200` con
-        `state: unavailable`; no hay 429 ni 503 en este endpoint. Un mismo `Idempotency-Key` con el mismo
+        `state: unavailable`. Si el alumno agota su cuota diaria o supera el tope de mensajes por desafío responde `429`
+        con cabecera `Retry-After`. Un mismo `Idempotency-Key` con el mismo
         payload devuelve la respuesta original.
       operationId: createTutorInteraction
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
@@ -459,6 +460,7 @@ paths:
         '404': { description: Conversación especificada en conversacionId inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Cuerpo inválido (campo obligatorio ausente, riskLevel fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
+        '429': { description: Cuota diaria del alumno agotada o tope de consultas por desafío alcanzado, content: { application/problem+json: { schema: { type: object } } } }
   /tutor/conversations:
     get:
       summary: List tutor conversations for a learner
