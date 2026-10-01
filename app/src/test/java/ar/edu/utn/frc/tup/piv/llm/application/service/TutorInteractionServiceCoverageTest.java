@@ -234,6 +234,7 @@ class TutorInteractionServiceCoverageTest {
         mock(ModelInvocationService.class),
         new TutorInteractionService.Bookkeeping(idempotency, mock(AuditRepository.class), mapper),
         new TutorInteractionService.ConversationStore(conversations, messages),
+        new TutorMetrics(),
         1000);
   }
 
@@ -263,6 +264,7 @@ class TutorInteractionServiceCoverageTest {
         models,
         new TutorInteractionService.Bookkeeping(idempotency, mock(AuditRepository.class), mapper),
         new TutorInteractionService.ConversationStore(conversations, messages),
+        new TutorMetrics(),
         1000);
   }
 
@@ -277,6 +279,7 @@ class TutorInteractionServiceCoverageTest {
         new TutorInteractionService.Bookkeeping(idempotency, mock(AuditRepository.class), mapper),
         new TutorInteractionService.ConversationStore(
             mock(ConversationRepository.class), mock(MessageRepository.class)),
+        new TutorMetrics(),
         1000);
   }
 

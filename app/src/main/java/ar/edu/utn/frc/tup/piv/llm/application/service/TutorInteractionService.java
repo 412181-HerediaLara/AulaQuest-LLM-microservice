@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -26,6 +28,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -81,6 +84,8 @@ public class TutorInteractionService {
   private final InputGuard inputGuard = new InputGuard();
   /** Evita que la respuesta filtre la solución esperada o código completo. */
   private final OutputAntiLeakGuard outputGuard = new OutputAntiLeakGuard();
+  /** Métricas de resultados y guardarraíles. */
+  private final TutorMetrics metrics;
   /** Timeout aplicado a la invocación del modelo tutor. */
   private final Duration timeout;
   /** Prompt de sistema, leído de `prompts/tutor/system-v1.txt` (o el default si
@@ -107,13 +112,16 @@ public class TutorInteractionService {
   /** @param modelsParam invocación al modelo tutor
    * @param bookkeeping idempotencia, auditoría y su mapper
    * @param store repositorios de conversaciones y mensajes
+   * @param metricsParam métricas de resultados y guardarraíles
    * @param timeoutMs timeout de invocación al modelo, en milisegundos */
   public TutorInteractionService(
       ModelInvocationService modelsParam,
       Bookkeeping bookkeeping,
       ConversationStore store,
+      TutorMetrics metricsParam,
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs) {
     this.models = modelsParam;
+    this.metrics = metricsParam;
     this.idempotency = bookkeeping.idempotency();
     this.audit = bookkeeping.audit();
     this.conversations = store.conversations();
@@ -162,39 +170,56 @@ public class TutorInteractionService {
     List<Message> recentHistory = recentHistory(conversation.id());
     messages.save(conversation.crearMensajeAlumno(request.message()));
 
-    boolean guardTriggered = false;
+    Guardrail guard;
     Response response;
 
     if (inputGuard.isSuspicious(request.message())) {
       response = new Response(InputGuard.SAFE_REDIRECT, STATE_COMPLETED, conversation.id());
-      guardTriggered = true;
+      guard = Guardrail.INPUT_SUSPICIOUS;
     } else {
       response = invokeModel(request, conversation, recentHistory);
-      // La solución esperada se compara siempre; la heurística de forma
-      // de código solo en high/medium.
-      boolean fuga =
-          STATE_COMPLETED.equals(response.state())
-              && (outputGuard.revealsExpectedSolution(
-                      response.message(), request.expectedSolution())
-                  || (!"low".equals(request.riskLevel())
-                      && outputGuard.looksLikeCode(response.message())));
-      if (fuga) {
+      guard = outputLeak(request, response);
+      if (guard != null) {
         response =
             new Response(OutputAntiLeakGuard.SAFE_REPLACEMENT, STATE_COMPLETED, conversation.id());
-        guardTriggered = true;
       }
     }
 
     messages.save(conversation.crearMensajeTutor(response.message()));
     audit.record(
-        OPERATION,
-        "tutor-interaction",
-        interactionId,
-        actor,
-        auditDetails(request, response, guardTriggered));
+        OPERATION, "tutor-interaction", interactionId, actor, auditDetails(request, response, guard));
     idempotency.complete(
         OPERATION, actor, idempotencyKey, interactionId, mapper.valueToTree(response));
+    metrics.recordOutcome(outcome(response, guard));
+    if (guard != null) {
+      metrics.recordGuardrail(guard);
+    }
     return response;
+  }
+
+  /** La solución esperada se compara siempre; la heurística de forma de código
+   * solo en high/medium.
+   * @param request pedido del alumno, con riesgo y solución esperada
+   * @param response respuesta del modelo
+   * @return el guardarraíl de salida que la reemplaza, o null si pasa */
+  private Guardrail outputLeak(Request request, Response response) {
+    if (!STATE_COMPLETED.equals(response.state())) {
+      return null;
+    }
+    if (outputGuard.revealsExpectedSolution(response.message(), request.expectedSolution())) {
+      return Guardrail.OUTPUT_SOLUTION;
+    }
+    if (!"low".equals(request.riskLevel()) && outputGuard.looksLikeCode(response.message())) {
+      return Guardrail.OUTPUT_CODE;
+    }
+    return null;
+  }
+
+  private static Outcome outcome(Response response, Guardrail guard) {
+    if (guard != null) {
+      return Outcome.BLOCKED;
+    }
+    return STATE_COMPLETED.equals(response.state()) ? Outcome.ANSWERED : Outcome.UNAVAILABLE;
   }
 
   /** Busca la conversación indicada y valida dueño y estado, sin crear nada.
@@ -297,7 +322,7 @@ public class TutorInteractionService {
     return out.toString();
   }
 
-  private String auditDetails(Request request, Response response, boolean guardTriggered) {
+  private String auditDetails(Request request, Response response, Guardrail guard) {
     return "{\"attemptId\":\""
         + request.attemptId()
         + "\",\"challengeId\":\""
@@ -313,7 +338,8 @@ public class TutorInteractionService {
         + "\",\"state\":\""
         + response.state()
         + "\",\"guardTriggered\":"
-        + guardTriggered
+        + (guard != null)
+        + (guard == null ? "" : ",\"guard\":\"" + guard.name().toLowerCase(Locale.ROOT) + "\"")
         + "}";
   }
 

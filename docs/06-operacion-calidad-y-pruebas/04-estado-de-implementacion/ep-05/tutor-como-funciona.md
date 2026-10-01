@@ -87,8 +87,25 @@ flowchart TD
 10. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
     socrática fija y el `state` sigue en `completed`. El alumno nunca ve el texto original.
 11. **Cierre.** Guarda la respuesta del tutor, registra una fila en `audit_events` (acción
-    `tutor.interaction`) con `riskLevel`, `state` y `guardTriggered`, y completa la
+    `tutor.interaction`) con `riskLevel`, `state`, `guardTriggered` y, si saltó un guardarraíl,
+    `guard` (`input_suspicious`, `output_solution` u `output_code`), y completa la
     `Idempotency-Key`.
+12. **Métricas.** Suma una consulta en `llm.tutor.interactions` y, si saltó un guardarraíl, un corte
+    en `llm.tutor.guardrails` (ver «Métricas» más abajo). Una repetición por la misma
+    `Idempotency-Key` no se vuelve a contar.
+
+### Métricas
+
+Se ven en `/actuator/prometheus`. Las etiquetas tienen valores cerrados: nunca llevan el alumno ni
+el texto del mensaje o de la respuesta.
+
+| Métrica | Etiquetas | Valores |
+|---|---|---|
+| `llm.tutor.interactions` | `outcome` | `answered` (respondió el modelo), `blocked` (cortó un guardarraíl), `unavailable` (el modelo no pudo responder) |
+| `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1), `output`/`solution` y `output`/`code` (Capa 6) |
+
+`blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
+`state: completed`.
 
 ### Lo que el tutor NO controla (decisión del equipo, 2026-09-27)
 
@@ -107,7 +124,7 @@ historial de git (commit `f8ff61f`) por si en otro sprint se decide recuperarlo.
 | Dato | Entra al prompt | Se guarda | Se audita |
 |---|---|---|---|
 | Mensaje del alumno | Sí (dentro de marcadores) | Sí, en `messages` | No (solo ids) |
-| Respuesta del tutor | — | Sí, en `messages` (la que ve el alumno) | No (solo `state` y `guardTriggered`) |
+| Respuesta del tutor | — | Sí, en `messages` (la que ve el alumno) | No (solo `state`, `guardTriggered` y `guard`) |
 | `expectedSolution` | **Nunca** | **Nunca** | **Nunca** (el `toString()` la muestra como `[REDACTED]`) |
 
 ## 3. Las 6 capas de seguridad
@@ -193,8 +210,9 @@ Tiene dos reglas con alcance distinto (decidido en la integración main↔dev de
 | `revealsExpectedSolution` | **En todos** los `riskLevel`, también `low` | La respuesta contiene literalmente el `expectedSolution` (sin distinguir mayúsculas, normalizando espacios) |
 | `looksLikeCode` | Solo en `medium` y `high` | Un bloque de código de más de 8 líneas, **cualquier texto entre backticks** (p. ej. `` `Arrays.sort` ``) o una línea con forma de código (empieza con `if`, `for`, `while`, `return`, `public`, `class`, `import`... o termina en `;`, `{` o `}`) |
 
-Si hay fuga, se reemplaza por una redirección socrática fija y la auditoría registra
-`guardTriggered = true`.
+Si hay fuga, se reemplaza por una redirección socrática fija. La auditoría registra
+`guardTriggered = true` con el motivo (`output_solution` u `output_code`), y la métrica
+`llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 
