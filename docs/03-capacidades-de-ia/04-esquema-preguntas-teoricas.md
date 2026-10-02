@@ -52,7 +52,31 @@ Todos tienen valor por defecto y se pueden cambiar por propiedad o variable de e
 Los límites inválidos (cero, mínimo mayor que máximo, menos de 2 opciones) se rechazan al armar
 `GeneratorLimits`.
 
+## Validación y regeneración (tarea ref 4626)
+
+Cada respuesta del modelo se lee contra este esquema y, para `SINGLE_WORD`, la respuesta tiene que
+aparecer en el fragmento fuente (sin distinguir mayúsculas ni acentos). Si falla, se vuelve a pedir la
+pregunta indicándole al modelo los errores, hasta 3 regeneraciones después del primer intento (4
+llamadas como máximo por pregunta). Pasado el tope la pregunta queda fallida con sus motivos y el resto
+del borrador sigue. Las fallas del gateway (presupuesto diario, timeout, proveedor caído) no cuentan
+como pregunta fallida: cortan el pedido para que el trabajo lo reintente.
+
+## Prompt y modelo (tareas ref 4625 y 4629)
+
+- El prompt vive en `QuestionPrompt` y su versión en `QuestionPrompt.VERSION`; cada borrador la registra
+  junto con el modelo, el proveedor, las llamadas y los tokens (`ModelUsage`). Cambiar el texto del prompt
+  obliga a subir la versión.
+- El material, el tema de foco y las indicaciones del docente viajan entre etiquetas (`<fragmento>`,
+  `<tema>`, `<indicaciones>`) como dato; las etiquetas propias se descartan si aparecen dentro del dato.
+- La llamada pasa por el AI Gateway con la función `generator` (`GatewayQuestionModel`), sin modificarlo:
+  `ModelInvocationService` no sirve a esta función porque `ModelResponseSchema` solo conoce al tutor y al
+  evaluador, así que el adaptador usa el mismo `GatewayExecutor` y valida el JSON en código del generador.
+- **El modelo se asigna sin redesplegar**, con `PUT /api/llm/model-assignments/generator` y el id de un
+  despliegue existente. Sin asignación, el pedido falla con "la función generator no tiene modelo
+  asignado". No hace falta ninguna migración.
+
 ## Fuera de esta tarea
 
-Que la respuesta esperada aparezca en el fragmento, la regeneración con el error (hasta 3 veces) y el
-filtro por cohorte de un adaptador real son de las tareas ref 4626 y 4627.
+El filtro por cohorte y por material vigente lo hace el puerto `GeneratorMaterialPort`; hoy solo existe
+su adaptador en memoria. El adaptador sobre las tablas del RAG, los fragmentos de evaluaciones anteriores
+(`usedFragmentIds`) y el cableado como bean quedan para el pedido y el trabajo de la historia ref 4607.
