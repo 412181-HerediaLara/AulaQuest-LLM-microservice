@@ -1,11 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 
 /** Plazo y contadores compartidos por todos los candidatos de una operación TUTOR. */
-public final class TutorOperation {
+public final class TutorOperation implements OperationDeadline {
   /** Conversión de nanos a milisegundos. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
   /** Fuente monotónica de tiempo. */
@@ -40,6 +41,7 @@ public final class TutorOperation {
   }
 
   /** @return milisegundos completos todavía disponibles, nunca negativos */
+  @Override
   public synchronized Duration remaining() {
     long elapsed = Math.max(0L, ticker.getAsLong() - started);
     return Duration.ofMillis(Math.max(0L, (totalNanos - elapsed) / NANOS_PER_MILLI));
