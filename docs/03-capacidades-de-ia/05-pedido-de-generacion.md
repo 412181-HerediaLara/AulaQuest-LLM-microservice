@@ -1,0 +1,160 @@
+# Pedido de generación de una evaluación y su estado (EP-11 · H01)
+
+> **Estado:** implementado para la demo local (aprobado por el usuario el 2026-10-02; el equipo y el
+> frontend compartido lo confirman después de la demo, no frena la demo). Tarea ref 4608, historia ref 4607.
+> Código: `GenerationRequestController`, `GenerationRequestService`, `GenerationJobRunner` y
+> `JdbcGenerationRequestStore`; tabla `generation_requests` (migración V50).
+> Todavía no está en `docs/contracts/llm-service.openapi.yaml`: se publica en la tarea ref 4614.
+
+## Qué es real y qué es simulado (primera entrega)
+
+Decisión del 2026-10-02: la primera entrega prueba el pedido, el estado y el trabajo con piezas
+simuladas, para no esperar a otros equipos ni a otras historias. **Nada de lo simulado habla con un
+proveedor de modelos ni con el RAG real.** Que `READY` aparezca no significa que haya preguntas
+generadas.
+
+| Pieza | Hoy | Cuándo pasa a lo real |
+|---|---|---|
+| Contenido generado | `SimulatedDraftProducer`: no llama a ningún modelo ni guarda preguntas; el pedido solo recorre sus estados | Historia H03: lo reemplaza un productor que usa `QuestionGenerationService` y el AI Gateway, con su migración de borradores (tarea ref 4631) |
+| Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
+| Servicio de cursos (¿es docente del curso?) | En las pruebas de integración, un stub HTTP; en la demo local, el `courses-mock` del laboratorio | El servicio de cursos real por el API Gateway (no cambia el código: ya usa `CourseAuthorization`) |
+| Identidad del docente | Headers que el Gateway inyecta; en el laboratorio los inyecta nginx | Gateway real, que debe enviar el scope `llm.generator.manage` |
+| Cupo diario | Valor estándar de prueba (3 por día) | Cupo según el plan del docente |
+
+Lo que sí es real y está probado contra PostgreSQL: la validación del pedido, la idempotencia, la
+tabla `generation_requests`, la cola con `SKIP LOCKED`, los reintentos, el cupo diario y los estados.
+
+## Cómo se enciende
+
+Todo lo de esta página (endpoints, trabajo y cola) existe solo con `llm.generator.jobs.enabled=true`
+(`LLM_GENERATOR_JOBS_ENABLED`); apagado por defecto, porque sin el generador real un pedido aceptado
+quedaría pendiente para siempre. Encendido exige un bean `GeneratorMaterialPort` (el RAG real llega con la
+historia ref 5362; la demo carga uno en memoria): sin él la aplicación no arranca. El Gateway tiene que
+enviar `X-Service-Id: admin-service` (`LLM_GENERATOR_TRUSTED_SERVICE`) y el scope `llm.generator.manage`
+(`LLM_GENERATOR_REQUIRED_SCOPE`), más el usuario delegado; el docente además tiene que serlo del
+curso-cohorte según el servicio de cursos.
+
+## Qué resuelve
+
+El docente pide una generación y sigue su estado sin esperar con la pantalla abierta. El pedido crea un
+trabajo que se procesa aparte; la respuesta del pedido no espera a la generación.
+
+## Endpoints
+
+Todos bajo el API Gateway, con `X-Request-Id` y `traceparent`. El curso-cohorte sale de la ruta y se
+autoriza contra el servicio de cursos; **no** viaja en el cuerpo.
+
+| Método y ruta | Para qué |
+|---|---|
+| `POST /api/llm/v1/courses/{courseCohortId}/generation-requests` | Pedir una generación |
+| `GET /api/llm/v1/courses/{courseCohortId}/generation-requests/{id}` | Consultar el estado de un pedido |
+| `GET /api/llm/v1/courses/{courseCohortId}/generation-requests` | Listar los pedidos del docente (más nuevo primero) |
+
+### Pedido
+
+Header obligatorio `Idempotency-Key` (UUID). Cuerpo:
+
+| Campo | Obligatorio | Reglas |
+|---|---|---|
+| `kind` | sí | `THEORY` o `PRACTICAL`. El generador real de cada uno llega con su historia; el simulado procesa ambos |
+| `totalQuestions` | sí | de 1 al tope (`llm.generator.max-questions`, hoy 30) |
+| `typePercent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`; suma 100 |
+| `difficultyPercent` | sí | porcentaje entero por `EASY`, `MEDIUM`, `HARD`; suma 100. Un nivel único es 100 % en ese nivel |
+| `documents` | sí | de 1 al tope (`max-documents`, hoy 5); cada uno `{documentId, pageFrom?, pageTo?}`, sin repetir |
+| `focusTopic` | no | hasta `max-focus-topic-chars` (hoy 200); solo orienta la preferencia |
+| `instructions` | no | hasta `max-instructions-chars` (hoy 1000); se guarda y viaja como dato, nunca como instrucción |
+
+Los documentos tienen que ser de la cohorte y seguir activos, y el rango de páginas tiene que existir en
+el documento. Las indicaciones y el tema de foco no cambian la cantidad, los tipos ni la regla de que toda
+pregunta sale del material.
+
+```json
+{
+  "kind": "THEORY",
+  "totalQuestions": 10,
+  "typePercent": {"MULTIPLE_CHOICE": 60, "TRUE_FALSE": 20, "SINGLE_WORD": 0, "ESSAY": 20},
+  "difficultyPercent": {"EASY": 0, "MEDIUM": 100, "HARD": 0},
+  "documents": [{"documentId": "…", "pageFrom": 1, "pageTo": 12}, {"documentId": "…"}],
+  "focusTopic": "normalización",
+  "instructions": "Preguntas cortas, sin código."
+}
+```
+
+### Respuestas del pedido
+
+| Caso | Respuesta |
+|---|---|
+| Aceptado | `202`, `Location` al pedido y `{id, status: "PENDING", …}` |
+| Repetido (misma clave, mismo cuerpo) | `200` con el mismo `id`; no se crea otro trabajo |
+| Misma clave con otro cuerpo | `422` `ProblemDetail`: la clave ya se usó con otro pedido |
+| Pedido inválido | `400` `ProblemDetail` con la lista de violaciones; no se crea nada |
+| Sin clave de idempotencia o clave no UUID | `400` `ProblemDetail` |
+| Cupo diario agotado | `429` `ProblemDetail` (`error: quota_exceeded`, `function: generator`, `retryAfter`) y header `Retry-After` en segundos hasta la medianoche UTC; no se crea nada |
+| No es docente del curso-cohorte, o el curso es de otro o no existe | `403`, la misma respuesta en los tres casos; no se crea nada ni se consume cupo |
+| Servicio de cursos caído | `503` |
+
+### Estado de un pedido
+
+```json
+{
+  "id": "…",
+  "kind": "THEORY",
+  "status": "PENDING",
+  "totalQuestions": 10,
+  "createdAt": "2026-10-02T10:00:00Z",
+  "attempts": 0
+}
+```
+
+Los campos sin valor (`startedAt`, `finishedAt`, `failureCode`, `failureDetail`) no se envían. Un pedido
+fallido trae además `failureCode` (`GENERATION_FAILED`, `INSUFFICIENT_MATERIAL`, `INVALID_REQUEST` o
+`ATTEMPTS_EXHAUSTED`) y `failureDetail`. Un pedido que vuelve a `PENDING` para reintentarse conserva el
+`failureCode` del último intento.
+
+`status` es siempre uno de cuatro valores:
+
+| Valor | Significa |
+|---|---|
+| `PENDING` | aceptado, esperando que un trabajo lo tome (también tras un fallo que aún tiene reintentos) |
+| `GENERATING` | un trabajo lo está procesando |
+| `READY` | terminó; el contenido lo entrega la historia de preguntas (H03) |
+| `FAILED` | agotó los reintentos; `failureCode` y `failureDetail` dicen el motivo |
+
+La respuesta no incluye datos de alumnos, el prompt ni el texto de las indicaciones libres. Un pedido de
+otro curso-cohorte o inexistente responde `404`.
+
+## Trabajo diferido
+
+- Los pedidos pendientes los toma un trabajo con `SELECT … FOR UPDATE SKIP LOCKED`: dos trabajos
+  concurrentes no toman el mismo pedido.
+- Un trabajo que falla vuelve a `PENDING` con una espera creciente hasta agotar los reintentos; agotados,
+  queda `FAILED` con el motivo. Un reintento no duplica el resultado.
+- Un pedido en `GENERATING` que supera el tiempo máximo (el trabajo murió) se vuelve a tomar.
+- El trabajo guarda `request_id` y `traceparent` del pedido y los usa al procesarlo.
+- En la primera entrega el trabajo usa un generador simulado y está apagado por defecto
+  (`llm.generator.jobs.enabled=false`); la demo lo enciende.
+
+## Límites
+
+Los topes de cantidad, documentos y largos ya existen (`04-esquema-preguntas-teoricas.md`). Nuevos
+(`llm.generator.jobs.*`):
+
+| Propiedad | Propuesto | Qué limita |
+|---|---|---|
+| `llm.generator.jobs.max-attempts` | 3 | intentos por pedido antes de quedar `FAILED` |
+| `llm.generator.jobs.retry-delay` | 30 s (se duplica por intento) | espera antes de reintentar |
+| `llm.generator.jobs.max-running` | 10 min | tiempo máximo de un trabajo antes de volver a tomarlo |
+| `llm.generator.jobs.poll-delay-ms` | 2000 | cada cuánto busca pedidos |
+| `llm.generator.jobs.simulated-delay` | 0 s | demora del generador simulado, para ver `GENERATING` en la demo |
+| `llm.generator.jobs.daily-quota` | 3 | pedidos por día UTC de un docente en un curso-cohorte |
+
+El cupo es un valor estándar de prueba: más adelante dependerá del plan del docente. Cuentan todos los
+pedidos aceptados del día, cualquiera sea su estado. No consumen cupo los pedidos rechazados, los
+repetidos (misma clave y mismo cuerpo) ni las consultas. Para probar o hacer una demo con más pedidos se
+sube con `LLM_GENERATOR_JOBS_DAILY_QUOTA`. Es independiente del tope global de la función `generator`
+del AI Gateway.
+
+## Fuera de esta entrega
+
+El contrato publicado en OpenAPI (tarea ref 4614), el contenido de las preguntas (H03), el cupo según el
+plan del docente y la pantalla (frontend compartido).
