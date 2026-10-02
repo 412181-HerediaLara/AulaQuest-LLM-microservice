@@ -61,11 +61,12 @@ public final class InvocationFailurePolicy {
     FAILURE,
     /** El provider respondió, aunque el schema sea inválido. */
     RESPONDED,
-    /** Sin evidencia para contabilizar una caída general del provider. */
+    /** Libera el permiso sin contabilizar caída ni éxito del provider.
+     * Incluye UNKNOWN y 429; no implementa un limitador de capacidad. */
     IGNORE
   }
 
-  /** Referencias seguras de acceso; nunca material de credenciales.
+  /** Referencias para el futuro selector; nunca material de credenciales.
    * @param providerKey clave del provider instalado
    * @param credentialId referencia de la credencial */
   public record Access(String providerKey, UUID credentialId) { }
@@ -75,7 +76,8 @@ public final class InvocationFailurePolicy {
    * @param nextConstraint condición de avance
    * @param availability observación de disponibilidad */
   public record Decision(Action action, NextConstraint nextConstraint, Availability availability) {
-    /** @param failed acceso que falló
+    /** Contrato para el futuro recorrido; no habilita failover por sí solo.
+     * @param failed acceso que falló
      * @param candidate acceso del próximo candidato ya declarado elegible
      * @param timeAvailable si el plazo de operación permite otro intento
      * @return si puede considerarse ese candidato, sin invocarlo */

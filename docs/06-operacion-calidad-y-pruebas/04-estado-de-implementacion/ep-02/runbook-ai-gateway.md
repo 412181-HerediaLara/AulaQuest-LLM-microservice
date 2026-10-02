@@ -3,7 +3,8 @@
 ## Cómo funciona una llamada
 `ModelInvocationService.invoke` → busca la función en `function_model_config` → elige el adaptador
 por proveedor → chequea presupuesto → chequea circuit breaker del proveedor → llama con timeout y
-hasta 3 intentos → valida el formato → registra latencia/costo/resultado.
+hasta 3 intentos en el perfil legacy → valida el formato → registra latencia/costo/resultado.
+TUTOR usa el perfil específico descrito abajo: no habilita retries del Gateway.
 
 La política es configurable sin tocar código: `llm.gateway.resilience.*` (`max-attempts`, `backoff-ms`,
 `breaker-min-calls`, `breaker-failure-rate`, `breaker-open-wait-s`, o las variables `LLM_GATEWAY_*`) y
@@ -29,3 +30,58 @@ La política es configurable sin tocar código: `llm.gateway.resilience.*` (`max
 | Logs `ALERTA proveedor X breaker ... OPEN` | Idem | Revisar estado del proveedor y `GROQ_API_KEY`/cuota del lado del proveedor |
 | Muchos `TIMEOUT` en `/calls` | Proveedor lento | Subir `llm.tutor.invocation-timeout-ms` o cambiar de modelo |
 | `INVALID_RESPONSE` | El modelo no cumple el formato | No se reintenta; revisar el prompt o cambiar de modelo |
+
+## Perfil TUTOR — normalización y política inicial (#4937 / #4938)
+
+Este perfil aplica a Tutor, generación de RAG chat y menciones/agentes cuando usan
+`ModelFunction.TUTOR`. EVALUATOR y los demás consumidores conservan el perfil legacy.
+La clasificación del SPI describe el fallo; `InvocationFailurePolicy` decide su tratamiento.
+La configuración productiva todavía contiene un solo deployment por función: una decisión
+`NEXT_CANDIDATE` termina como cadena agotada y conserva el error/degradación actual. No busca
+respaldos en el catálogo ni ejecuta todavía el recorrido A/B/C (#4932).
+
+### Disponibilidad y circuit breaker
+
+El perfil TUTOR cambia deliberadamente qué fallos contabiliza en el breaker existente:
+
+| Señal | Decisión | Efecto sobre el permiso adquirido |
+|---|---|---|
+| Timeout, fallo de transporte tipado o `PROVIDER_FAILURE` | `NEXT_CANDIDATE` | Registra fallo de disponibilidad |
+| `INVALID_CONFIGURATION`, `RESOURCE_NOT_FOUND`, `CAPACITY_LIMITED` | `NEXT_CANDIDATE` | Libera sin registrar fallo ni éxito |
+| `ACCESS_DENIED` | `NEXT_CANDIDATE`, solo con acceso independiente | Libera sin registrar fallo ni éxito |
+| `INVALID_REQUEST`, `UNKNOWN` | `STOP` | Libera sin registrar fallo ni éxito |
+| Respuesta inválida según el schema | `STOP` | Registra que el provider respondió |
+
+Budget agotado impide adquirir permiso. Si el breaker rechaza permiso, la política produce
+`NEXT_CANDIDATE` sin invocar al provider. Cada permiso adquirido se finaliza una sola vez.
+Budget, schema y cancelación no pueden evadirse cambiando de modelo.
+
+`CAPACITY_LIMITED` (por ejemplo, HTTP 429) no distingue cuota agotada de rate limit temporal.
+No abre este breaker de disponibilidad ni implementa cooldown: operaciones posteriores pueden
+volver a invocar al provider. Una política de capacidad requiere un diseño separado; no se
+atribuye una caída general a esa señal. `UNKNOWN` tampoco aporta evidencia suficiente de caída:
+una `IOException` genérica permanece desconocida si no hay otra causa estructurada reconocible.
+No se inspeccionan mensajes para adivinar transporte ni causas específicas de 401/403/404.
+
+### Contratos preparados, todavía sin recorrido ni límite global
+
+- `RETRY_SAME` está reservado para perfiles futuros; TUTOR nunca lo produce y sigue con `retry=false`.
+- `Access` y `Decision.allowsNext` son contratos para #4932. Hoy no hay un selector que los consuma.
+  `ACCESS_DENIED` sí produce `INDEPENDENT_ACCESS` en runtime: exige provider distinto y referencias
+  de credencial distintas/no nulas. Esta restricción se observa, pero todavía no enruta una llamada.
+- `DEADLINE_EXHAUSTED` prepara la señal de #4940: no implica que exista ya un deadline agregado.
+  El objetivo acordado de TUTOR es 2500 ms totales, sin reservar tiempo para respaldos; el timeout
+  actual de ejecución es 2500 ms. Coordinar intentos/retries SDK dentro de ese plazo sigue pendiente.
+- `GUARDRAIL` expresa que nunca debe evadirse un guardarraíl; su tratamiento actual no cambia y
+  no se agregó un productor nuevo de esa señal.
+
+Los retries internos de LangChain4j permanecen intactos (#4941), al igual que la granularidad del
+breaker por provider y su estado local a cada instancia (#4943–#4946). No hay recuperación nueva,
+persistencia de candidatos, auditoría durable ni cambio de contratos en este bloque.
+
+### Frontera de adapters
+
+Los tres adapters reales mantienen su mapping de excepciones LangChain4j dentro de cada módulo.
+La duplicación pequeña de `sdkSignal` es intencional por ahora: moverla al SPI lo acoplaría al SDK;
+compartirla correctamente requeriría evaluar un módulo de soporte separado. El SPI y application
+siguen sin depender de excepciones concretas del SDK. Los tests de normalización cubren cada adapter.

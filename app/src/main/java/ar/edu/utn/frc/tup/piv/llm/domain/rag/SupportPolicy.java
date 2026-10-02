@@ -5,6 +5,7 @@ import java.util.List;
 
 /** Respaldo RAG (LLM-EP09-H04): responde con minChunks dentro de topK sobre
  * minScore inclusivo; de lo contrario, se abstiene. Valores por parámetro.
+ * La comparación >= coincide con el filtro de {@code RagQueryService}.
  * @param minScore similitud coseno mínima inclusiva, en [-1, 1]
  * @param topK cantidad de mejores fragmentos considerados (>= 1)
  * @param minChunks fragmentos necesarios, entre 1 y {@code topK} */
