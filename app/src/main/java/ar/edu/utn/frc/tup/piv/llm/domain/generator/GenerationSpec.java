@@ -1,0 +1,62 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.generator;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Lo pedido; las indicaciones libres son dato, nunca instrucciones.
+ * @param kind tipo de evaluación
+ * @param plan cantidad y proporciones por tipo y dificultad
+ * @param scope documentos, páginas y tema de foco
+ * @param instructions indicaciones libres, opcionales
+ * @param seed semilla fija del sorteo de fragmentos
+ */
+public record GenerationSpec(
+    GenerationKind kind, PlanRequest plan, MaterialScope scope, String instructions, long seed) {
+
+  /**
+   * Huella del contenido del pedido, sin la semilla: dos pedidos iguales dan la
+   * misma huella aunque se hayan sorteado semillas distintas.
+   *
+   * @return SHA-256 en hexadecimal
+   */
+  public String fingerprint() {
+    StringBuilder canonical = new StringBuilder(kind.name()).append('|').append(plan.total());
+    appendPercents(canonical, new TreeMap<>(plan.typePercent()));
+    appendPercents(canonical, new TreeMap<>(plan.difficultyPercent()));
+    for (DocumentRange range : scope.documents()) {
+      canonical
+          .append("|doc:")
+          .append(range.documentId())
+          .append(':')
+          .append(range.pageFrom())
+          .append(':')
+          .append(range.pageTo());
+    }
+    canonical
+        .append("|focus:")
+        .append(scope.focusTopic())
+        .append("|instructions:")
+        .append(instructions);
+    return sha256(canonical.toString());
+  }
+
+  private static void appendPercents(StringBuilder canonical, Map<? extends Enum<?>, Integer> percents) {
+    canonical.append('|');
+    percents.forEach((key, value) -> canonical.append(key.name()).append('=').append(value).append(','));
+  }
+
+  private static String sha256(String text) {
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 no está disponible", e);
+    }
+  }
+}

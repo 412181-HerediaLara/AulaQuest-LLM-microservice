@@ -42,6 +42,33 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Pedido de generación inválido: 400 con todas las violaciones encontradas.
+   * @param exception reglas incumplidas.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400 y la lista de violaciones. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException.class)
+  ProblemDetail invalidGenerationRequest(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, "El pedido de generación no es válido", request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty("violations", exception.violations());
+    return p;
+  }
+
+  /** Clave de idempotencia ya usada con otro pedido: 422.
+   * @param exception error de reuso de la clave.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 422. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException.class)
+  ProblemDetail idempotencyKeyReused(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "idempotency_key_reused");
+    return p;
+  }
+
   @ExceptionHandler(GoldenSetSizeException.class)
   ProblemDetail goldenSetSize(GoldenSetSizeException exception, HttpServletRequest request) {
     return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
