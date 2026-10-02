@@ -128,6 +128,16 @@ class QuestionJsonReaderTest {
   }
 
   @Test
+  void anIndexTooBigForAnIntDoesNotWrapAroundToAValidOne() {
+    // 4294967296 = 2^32, que truncado a int daría 0.
+    assertThat(
+            errorsOf(
+                GOOD_CHOICE.replace("\"correctOptionIndex\":1", "\"correctOptionIndex\":4294967296"),
+                QuestionType.MULTIPLE_CHOICE))
+        .anyMatch(e -> e.contains("correctOptionIndex"));
+  }
+
+  @Test
   void theNumberOfOptionsFollowsTheConfiguration() {
     var base = GeneratorLimits.defaults();
     var threeOptions =

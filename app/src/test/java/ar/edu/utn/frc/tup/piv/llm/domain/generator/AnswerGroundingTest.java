@@ -38,6 +38,31 @@ class AnswerGroundingTest {
   }
 
   @Test
+  void aWordInsideALongerWordIsNotGrounded() {
+    var question =
+        question(new QuestionAnswer.SingleWord("var"), "Una variable guarda un valor.");
+
+    assertThat(AnswerGrounding.errorsOf(question))
+        .containsExactly("correctAnswer debe aparecer en el fragmento fuente");
+  }
+
+  @Test
+  void aWordNextToPunctuationIsGrounded() {
+    var question =
+        question(new QuestionAnswer.SingleWord("hash"), "La estructura (hash), o \"hash\".");
+
+    assertThat(AnswerGrounding.errorsOf(question)).isEmpty();
+  }
+
+  @Test
+  void theAnswerIsMatchedLiterallyAndNotAsARegex() {
+    var question = question(new QuestionAnswer.SingleWord("a.b"), "el valor axb no coincide");
+
+    assertThat(AnswerGrounding.errorsOf(question))
+        .containsExactly("correctAnswer debe aparecer en el fragmento fuente");
+  }
+
+  @Test
   void otherTypesAreLeftToTheTeacherReview() {
     assertThat(AnswerGrounding.errorsOf(question(new QuestionAnswer.TrueFalse(true), "x"))).isEmpty();
     assertThat(AnswerGrounding.errorsOf(question(new QuestionAnswer.Essay("guía"), "x"))).isEmpty();

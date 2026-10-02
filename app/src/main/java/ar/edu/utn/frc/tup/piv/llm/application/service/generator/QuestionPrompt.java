@@ -18,7 +18,8 @@ public final class QuestionPrompt {
 
   /** Etiquetas propias del prompt, que no pueden aparecer dentro del dato. */
   private static final Pattern RESERVED_TAGS =
-      Pattern.compile("</?(fragmento|indicaciones|tema)>", Pattern.CASE_INSENSITIVE);
+      Pattern.compile(
+          "<\\s*/?\\s*(?:fragmento|indicaciones|tema)\\b[^>]*>", Pattern.CASE_INSENSITIVE);
 
   /** Capacidad inicial del prompt de usuario. */
   private static final int USER_PROMPT_CAPACITY = 1024;
@@ -89,8 +90,16 @@ public final class QuestionPrompt {
     }
   }
 
+  // Repite hasta que no queden etiquetas: al quitar una pueden juntarse las
+  // mitades de otra.
   private static String clean(String value) {
-    return RESERVED_TAGS.matcher(value).replaceAll("").trim();
+    String current = value;
+    String previous;
+    do {
+      previous = current;
+      current = RESERVED_TAGS.matcher(previous).replaceAll("");
+    } while (!current.equals(previous));
+    return current.trim();
   }
 
   private static String shape(QuestionType type) {

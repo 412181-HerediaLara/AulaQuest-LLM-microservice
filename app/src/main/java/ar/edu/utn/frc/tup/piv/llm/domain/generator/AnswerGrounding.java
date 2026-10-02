@@ -15,6 +15,11 @@ public final class AnswerGrounding {
   /** Marcas de acento que quedan sueltas tras descomponer el texto. */
   private static final Pattern ACCENT_MARKS = Pattern.compile("\\p{M}+");
 
+  /** Borde izquierdo: ninguna letra ni dígito pegado antes de la respuesta. */
+  private static final String EDGE_BEFORE = "(?<![\\p{L}\\p{N}])";
+  /** Borde derecho: ninguna letra ni dígito pegado después de la respuesta. */
+  private static final String EDGE_AFTER = "(?![\\p{L}\\p{N}])";
+
   private AnswerGrounding() { }
 
   /**
@@ -25,10 +30,15 @@ public final class AnswerGrounding {
    */
   public static List<String> errorsOf(GeneratedQuestion question) {
     if (question.answer() instanceof QuestionAnswer.SingleWord word
-        && !normalize(question.source().text()).contains(normalize(word.key()))) {
+        && !appearsAsWord(normalize(question.source().text()), normalize(word.key()))) {
       return List.of("correctAnswer debe aparecer en el fragmento fuente");
     }
     return List.of();
+  }
+
+  // Palabra completa: "var" no queda respaldada por "variable".
+  private static boolean appearsAsWord(String text, String key) {
+    return Pattern.compile(EDGE_BEFORE + Pattern.quote(key) + EDGE_AFTER).matcher(text).find();
   }
 
   private static String normalize(String text) {

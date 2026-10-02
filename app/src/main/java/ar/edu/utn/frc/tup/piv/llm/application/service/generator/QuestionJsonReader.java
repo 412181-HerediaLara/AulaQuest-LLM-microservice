@@ -106,10 +106,11 @@ public final class QuestionJsonReader {
       }
     }
     JsonNode index = root.path("correctOptionIndex");
-    if (!index.isIntegralNumber() || index.asInt() < 0 || index.asInt() >= options.size()) {
+    if (!index.canConvertToInt() || !index.isIntegralNumber()
+        || index.asInt() < 0 || index.asInt() >= options.size()) {
       errors.add("correctOptionIndex debe indicar una sola opción existente");
     }
-    return new QuestionAnswer.Choice(options, index.asInt(-1));
+    return new QuestionAnswer.Choice(options, index.canConvertToInt() ? index.asInt(-1) : -1);
   }
 
   private static QuestionAnswer readTrueFalse(JsonNode root, List<String> errors) {
