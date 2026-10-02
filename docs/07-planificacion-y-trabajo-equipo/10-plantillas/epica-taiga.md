@@ -8,7 +8,7 @@
 > el número de grupo asignado por la cátedra y borrar los textos de ejemplo antes de
 > publicar.
 >
-> El catálogo de épicas del equipo (EP-01…EP-10, con pareja líder, sprints donde aporta,
+> El catálogo de épicas del equipo (EP-01…EP-11, con pareja líder, sprints donde aporta,
 > fase y requisitos que cubre) está en
 > [`35-backlog-ejecutable.md`](../04-backlog-ejecutable.md)
 > y en el índice [`epicas/README.md`](../09-epicas-historias-tareas-sprints/epicas/README.md); esta plantilla es el
