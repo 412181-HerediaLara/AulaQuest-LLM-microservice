@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import java.util.Locale;
 
 /** Invocación de modelo con la asignación persistida ya resuelta por aplicación.
@@ -10,7 +11,13 @@ import java.util.Locale;
  * @param deployment despliegue persistido seleccionado para esta invocación */
 public record ResolvedModelInvocation(
     ModelInvocationRequest request,
-    ModelDeploymentSummary deployment) {
+    ModelDeploymentSummary deployment,
+    TutorOperation operation) {
+
+  /** Construye una invocación legacy sin plazo global. */
+  public ResolvedModelInvocation(ModelInvocationRequest request, ModelDeploymentSummary deployment) {
+    this(request, deployment, null);
+  }
 
   /** Valida que siempre haya pedido y despliegue. */
   public ResolvedModelInvocation {

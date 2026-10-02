@@ -8,7 +8,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Ti
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Transient;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Availability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Action;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.NextConstraint;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +47,10 @@ final class TutorGatewayExecution {
    * @param observer hechos seguros en el hilo llamador
    * @return resultado validado o error público compatible */
   <T> T run(Spec<T> spec, Consumer<FailureObservation> observer) {
+    return run(spec, observer, null);
+  }
+
+  <T> T run(Spec<T> spec, Consumer<FailureObservation> observer, TutorOperation operation) {
     Objects.requireNonNull(observer, "observer");
     if (spec.function() != ModelFunction.TUTOR) {
       throw new IllegalArgumentException("El perfil TUTOR solo admite la función TUTOR");
@@ -54,6 +64,9 @@ final class TutorGatewayExecution {
       observer.accept(observe(cancelled, 0));
       throw cancelled;
     }
+    if (operation != null && !operation.canAttempt()) {
+      throw exhausted(spec, observer, operation);
+    }
     try {
       executor.checkBudget(spec, ctx);
       executor.checkBreaker(spec, ctx);
@@ -61,22 +74,37 @@ final class TutorGatewayExecution {
       observer.accept(observe(rejected, 0));
       throw rejected;
     }
+    Duration effective = operation == null ? null : operation.startAttempt(spec.timeout());
+    if (operation != null && effective.isZero()) {
+      finish(ctx, Availability.IGNORE, null);
+      throw exhausted(spec, observer, operation);
+    }
     try {
-      return executor.attemptOnce(spec, ctx, 1);
+      int attempt = operation == null ? 1 : operation.attempts();
+      return executor.attemptOnce(spec, ctx, attempt, effective);
     } catch (RuntimeException failure) {
-      throw failure(spec, ctx, failure, observer);
+      throw failure(spec, ctx, failure, observer, operation);
     } finally {
       finish(ctx, Availability.IGNORE, null);
     }
   }
 
   private RuntimeException failure(
-      Spec<?> spec, CallContext ctx, RuntimeException failure, Consumer<FailureObservation> observer) {
-    var observation = observe(failure, 1);
+      Spec<?> spec, CallContext ctx, RuntimeException failure, Consumer<FailureObservation> observer,
+      TutorOperation operation) {
+    int attempt = operation == null ? 1 : operation.attempts();
+    var original = observe(failure, attempt);
+    var observation = operation != null && operation.remaining().isZero()
+        && original.facts().signal() != Signal.CANCELLED
+        ? new FailureObservation(GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED),
+            new Decision(Action.STOP, NextConstraint.ELIGIBLE,
+                original.decision().availability()), attempt)
+        : original;
     if (!ctx.finished().get()) {
       finish(ctx, observation.decision().availability(), failure);
       executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
-          failure instanceof Timeout ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, 1);
+          failure instanceof Timeout ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
+          spec.inputTokens(), 0, attempt);
     }
     observer.accept(observation);
     return switch (failure) {
@@ -85,6 +113,20 @@ final class TutorGatewayExecution {
       case Transient ignored -> new IllegalStateException(spec.failureMessage(), failure);
       default -> failure;
     };
+  }
+
+  private RuntimeException exhausted(Spec<?> spec, Consumer<FailureObservation> observer,
+      TutorOperation operation) {
+    Signal signal = operation.remaining().isZero()
+        ? Signal.DEADLINE_EXHAUSTED : Signal.ATTEMPT_LIMIT_EXHAUSTED;
+    observer.accept(exhaustedObservation(signal, operation.attempts()));
+    return new ModelTimeoutException(spec.timeoutMessage());
+  }
+
+  private FailureObservation exhaustedObservation(Signal signal, int attempts) {
+    var facts = GatewayFailureSignal.gateway(signal);
+    return new FailureObservation(facts,
+        failurePolicy.decide(ModelFunction.TUTOR, facts.signal(), facts.failure()), attempts);
   }
 
   private FailureObservation observe(Throwable failure, int attempts) {

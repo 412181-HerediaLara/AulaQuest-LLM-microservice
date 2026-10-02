@@ -39,6 +39,8 @@ public final class InvocationFailurePolicy {
     INVALID_RESPONSE,
     /** Señal preparada para el futuro límite total. */
     DEADLINE_EXHAUSTED,
+    /** Se agotaron los intentos compartidos de la operación. */
+    ATTEMPT_LIMIT_EXHAUSTED,
     /** Cancelación o interrupción comprobada. */
     CANCELLED,
     /** Función sin configuración utilizable. */

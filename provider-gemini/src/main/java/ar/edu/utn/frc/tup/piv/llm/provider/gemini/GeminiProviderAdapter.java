@@ -114,7 +114,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .apiKey(credential.secret(API_KEY_FIELD))
               .modelName(invocation.modelId())
               .maxOutputTokens(settings.maxOutputTokens())
-              .timeout(invocation.timeout())
+              .timeout(invocation.effectiveTimeout())
               .logRequests(false)
               .logResponses(false);
       if (settings.temperature() != null) {

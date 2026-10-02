@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 
 /** Core gateway: decrypts only at the boundary and delegates to the selected
@@ -50,10 +51,22 @@ public class ProviderInvocationGateway {
       String prompt,
       InferenceSettings settings,
       Duration timeout) {
+    return invoke(credential, modelId, prompt, settings, timeout, null);
+  }
+
+  /** Invoca con un saldo temporal revalidable en el límite del SDK. */
+  public ProviderReply invoke(
+      ProviderCredentialRepository.Credential credential,
+      String modelId,
+      String prompt,
+      InferenceSettings settings,
+      Duration timeout,
+      Supplier<Duration> remainingTime) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     adapter.validate(material);
-    return adapter.invoke(material, new ProviderInvocation(modelId, prompt, settings, timeout));
+    return adapter.invoke(material,
+        new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime));
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)

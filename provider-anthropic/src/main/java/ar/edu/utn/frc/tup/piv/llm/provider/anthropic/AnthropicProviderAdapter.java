@@ -110,7 +110,7 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
               .apiKey(credential.secret(API_KEY_FIELD))
               .modelName(invocation.modelId())
               .maxTokens(settings.maxOutputTokens())
-              .timeout(invocation.timeout())
+              .timeout(invocation.effectiveTimeout())
               .logRequests(false)
               .logResponses(false);
       if (settings.temperature() != null) {

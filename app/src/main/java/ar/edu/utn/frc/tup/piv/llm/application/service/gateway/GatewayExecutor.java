@@ -11,10 +11,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -36,6 +38,10 @@ public class GatewayExecutor {
   private final GatewayUsageLog usageLog;
   /** Circuit breakers, uno por proveedor. */
   private final ProviderBreakers breakers;
+  /** Límites de la operación TUTOR, independientes de los retries legacy. */
+  private final GatewayProperties.Tutor tutorLimits;
+  /** Reloj monotónico para operaciones TUTOR. */
+  private final LongSupplier ticker;
 
   /** @param properties configuración del gateway (`llm.gateway.*`)
    * @param budgetParam presupuesto diario por función
@@ -43,7 +49,8 @@ public class GatewayExecutor {
   @Autowired
   public GatewayExecutor(
       GatewayProperties properties, GatewayBudget budgetParam, GatewayUsageLog usageLogParam) {
-    this(properties.policy(), budgetParam, usageLogParam);
+    this(properties.policy(), budgetParam, usageLogParam,
+        new ProviderBreakers(properties.policy()), properties.getTutor(), System::nanoTime);
   }
 
   /** @param policyParam política de reintentos/backoff/circuit breaker
@@ -59,10 +66,26 @@ public class GatewayExecutor {
    * @param breakersParam breakers compartidos por este executor */
   GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
       GatewayUsageLog usageLogParam, ProviderBreakers breakersParam) {
+    this(policyParam, budgetParam, usageLogParam, breakersParam,
+        new GatewayProperties.Tutor(), System::nanoTime);
+  }
+
+  GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
+      GatewayUsageLog usageLogParam, ProviderBreakers breakersParam,
+      GatewayProperties.Tutor tutorLimitsParam, LongSupplier tickerParam) {
     this.policy = policyParam;
     this.budget = budgetParam;
     this.usageLog = usageLogParam;
     this.breakers = breakersParam;
+    this.tutorLimits = tutorLimitsParam;
+    this.ticker = tickerParam;
+  }
+
+  /** Abre el plazo antes de resolver la configuración de la función.
+   * @param total límite temporal ya configurado por el llamador
+   * @return contexto reutilizable por todos los candidatos */
+  public TutorOperation startTutorOperation(Duration total) {
+    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(), ticker);
   }
 
   /** Sin reintentos, breaker ni presupuesto efectivo: comportamiento previo a
@@ -92,7 +115,13 @@ public class GatewayExecutor {
    * @param inputTokens tokens de entrada
    * @param timeout límite de tiempo
    * @param callbacks callbacks de invocación y validación */
-  public record Execution<T>(int inputTokens, Duration timeout, Callbacks<T> callbacks) { }
+  public record Execution<T>(int inputTokens, Duration timeout, Callbacks<T> callbacks,
+      Function<Duration, T> timedCall) {
+    /** Constructor compatible para consumidores sin deadline agregado. */
+    public Execution(int inputTokens, Duration timeout, Callbacks<T> callbacks) {
+      this(inputTokens, timeout, callbacks, null);
+    }
+  }
 
   /** Política de errores y reintentos.
    * @param timeoutMessage mensaje de timeout
@@ -134,6 +163,10 @@ public class GatewayExecutor {
     /** @return invocación al proveedor */
     public Supplier<T> call() {
       return execution.callbacks().call();
+    }
+    /** @return invocación que recibe el timeout restante, si corresponde */
+    public Function<Duration, T> timedCall() {
+      return execution.timedCall();
     }
     /** @return extracción del uso reportado */
     public Function<T, int[]> usage() {
@@ -229,6 +262,16 @@ public class GatewayExecutor {
     return new TutorGatewayExecution(this, policy, breakers).run(spec, observer);
   }
 
+  /** Ejecuta TUTOR sujeto al contexto global compartido.
+   * @param spec especificación del candidato
+   * @param operation plazo y contadores de toda la operación
+   * @param observer receptor de observaciones seguras
+   * @return respuesta validada */
+  public <T> T runTutor(Spec<T> spec, TutorOperation operation,
+      Consumer<FailureObservation> observer) {
+    return new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation);
+  }
+
   /** Datos de una ejecución en curso, para registrar el resultado.
    * @param breaker breaker del proveedor, o {@code null} si está deshabilitado
    * @param provider proveedor normalizado (minúsculas)
@@ -245,7 +288,11 @@ public class GatewayExecutor {
    * @param attempt número de este intento (1-based)
    * @return el resultado ya validado */
   final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt) {
-    T result = callOnce(spec);
+    return attemptOnce(spec, ctx, attempt, null);
+  }
+
+  final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout) {
+    T result = effectiveTimeout == null ? callOnce(spec) : callOnce(spec, effectiveTimeout);
     int[] tokens = spec.usage() != null ? spec.usage().apply(result) : null;
     int in = tokens != null ? tokens[0] : spec.inputTokens();
     int out = tokens != null ? tokens[1] : 0;
@@ -336,6 +383,29 @@ public class GatewayExecutor {
     } catch (java.util.concurrent.TimeoutException exception) {
       throw new Timeout(exception);
     } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception);
+    } catch (ExecutionException exception) {
+      Throwable cause = exception.getCause();
+      if (isNonTransient(cause)) {
+        throw new NonTransient((RuntimeException) cause, exception);
+      }
+      throw new Transient(exception);
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  private <T> T callOnce(Spec<T> spec, Duration timeout) {
+    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    Future<T> future = executor.submit(() -> spec.timedCall().apply(timeout));
+    try {
+      return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (java.util.concurrent.TimeoutException exception) {
+      future.cancel(true);
+      throw new Timeout(exception);
+    } catch (InterruptedException exception) {
+      future.cancel(true);
       Thread.currentThread().interrupt();
       throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception);
     } catch (ExecutionException exception) {
