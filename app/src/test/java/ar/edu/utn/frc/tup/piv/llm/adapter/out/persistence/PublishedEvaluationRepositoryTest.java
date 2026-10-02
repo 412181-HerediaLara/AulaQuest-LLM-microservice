@@ -1,0 +1,216 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+class PublishedEvaluationRepositoryTest {
+
+  private JdbcTemplate jdbc;
+  private PublishedEvaluationRepository repository;
+
+  @BeforeEach
+  void setUp() {
+    jdbc = mock(JdbcTemplate.class);
+    repository = new PublishedEvaluationRepository(jdbc);
+  }
+
+  @Test
+  void append_insertsHeaderAndAllDimensions() {
+    UUID evaluationId = UUID.randomUUID();
+    UUID attemptId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    UUID learnerId = UUID.randomUUID();
+    UUID rubricVersionId = UUID.randomUUID();
+    Instant createdAt = Instant.parse("2026-10-02T10:00:00Z");
+
+    List<DimensionRow> dimensions = List.of(
+        new DimensionRow(UUID.randomUUID(), evaluationId, "clarity", "Claridad", 40, 1, 85),
+        new DimensionRow(UUID.randomUUID(), evaluationId, "accuracy", "Exactitud", 60, 2, 90));
+
+    EvaluationRow row = new EvaluationRow(
+        evaluationId,
+        attemptId,
+        cohortId,
+        learnerId,
+        rubricVersionId,
+        "MODULAR_CUSTOM",
+        "openai",
+        "gpt-4o",
+        "v1",
+        "v1",
+        "a".repeat(64),
+        88,
+        createdAt,
+        dimensions);
+
+    UUID returnedId = repository.append(row);
+    assertThat(returnedId).isEqualTo(evaluationId);
+
+    // Verify evaluation header insertion
+    verify(jdbc).update(
+        anyString(),
+        eq(evaluationId),
+        eq(attemptId),
+        eq(cohortId),
+        eq(learnerId),
+        eq(rubricVersionId),
+        eq("MODULAR_CUSTOM"),
+        eq("openai"),
+        eq("gpt-4o"),
+        eq("v1"),
+        eq("v1"),
+        eq("a".repeat(64)),
+        eq(88),
+        eq(Timestamp.from(createdAt)));
+
+    // Verify 2 dimension insertions
+    verify(jdbc, times(2)).update(
+        anyString(),
+        any(UUID.class),
+        eq(evaluationId),
+        anyString(),
+        anyString(),
+        any(Integer.class),
+        any(Integer.class),
+        any(Integer.class));
+  }
+
+  @Test
+  void append_handlesNullIdAndDefaults() {
+    UUID attemptId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    UUID learnerId = UUID.randomUUID();
+    UUID rubricVersionId = UUID.randomUUID();
+
+    EvaluationRow row = new EvaluationRow(
+        null,
+        attemptId,
+        cohortId,
+        learnerId,
+        rubricVersionId,
+        "DEFAULT_INSTITUTIONAL",
+        "anthropic",
+        "claude-3-5-sonnet",
+        null,
+        null,
+        "b".repeat(64),
+        75,
+        null,
+        null);
+
+    UUID generatedId = repository.append(row);
+    assertThat(generatedId).isNotNull();
+
+    verify(jdbc).update(
+        anyString(),
+        eq(generatedId),
+        eq(attemptId),
+        eq(cohortId),
+        eq(learnerId),
+        eq(rubricVersionId),
+        eq("DEFAULT_INSTITUTIONAL"),
+        eq("anthropic"),
+        eq("claude-3-5-sonnet"),
+        eq(""),
+        eq(""),
+        eq("b".repeat(64)),
+        eq(75),
+        any(Timestamp.class));
+  }
+
+  @Test
+  void findByAttempt_returnsEvaluationWithDimensionsWhenFound() throws SQLException {
+    UUID attemptId = UUID.randomUUID();
+    UUID evaluationId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    UUID learnerId = UUID.randomUUID();
+    UUID rubricVersionId = UUID.randomUUID();
+    Timestamp createdAt = Timestamp.from(Instant.now());
+
+    ResultSet rsEvaluation = mock(ResultSet.class);
+    when(rsEvaluation.getObject("id", UUID.class)).thenReturn(evaluationId);
+    when(rsEvaluation.getObject("attempt_id", UUID.class)).thenReturn(attemptId);
+    when(rsEvaluation.getObject("course_cohort_id", UUID.class)).thenReturn(cohortId);
+    when(rsEvaluation.getObject("learner_id", UUID.class)).thenReturn(learnerId);
+    when(rsEvaluation.getObject("rubric_version_id", UUID.class)).thenReturn(rubricVersionId);
+    when(rsEvaluation.getString("rubric_kind")).thenReturn("MODULAR_CUSTOM");
+    when(rsEvaluation.getString("provider")).thenReturn("fake");
+    when(rsEvaluation.getString("model_version_id")).thenReturn("mock-model");
+    when(rsEvaluation.getString("prompt_version")).thenReturn("p-1");
+    when(rsEvaluation.getString("policy_version")).thenReturn("pol-1");
+    when(rsEvaluation.getString("evaluated_content_hash")).thenReturn("c".repeat(64));
+    when(rsEvaluation.getInt("score")).thenReturn(92);
+    when(rsEvaluation.getTimestamp("created_at")).thenReturn(createdAt);
+
+    ResultSet rsDim = mock(ResultSet.class);
+    UUID dimId = UUID.randomUUID();
+    when(rsDim.getObject("id", UUID.class)).thenReturn(dimId);
+    when(rsDim.getObject("evaluation_id", UUID.class)).thenReturn(evaluationId);
+    when(rsDim.getString("dimension_key")).thenReturn("d1");
+    when(rsDim.getString("label")).thenReturn("Dim 1");
+    when(rsDim.getInt("weight")).thenReturn(100);
+    when(rsDim.getInt("display_order")).thenReturn(1);
+    when(rsDim.getInt("score")).thenReturn(92);
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<RowMapper<EvaluationRow>> evalMapperCaptor = ArgumentCaptor.forClass(RowMapper.class);
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<RowMapper<DimensionRow>> dimMapperCaptor = ArgumentCaptor.forClass(RowMapper.class);
+
+    // Mock query execution
+    when(jdbc.query(anyString(), evalMapperCaptor.capture(), eq(attemptId)))
+        .thenAnswer(invocation -> {
+          RowMapper<EvaluationRow> mapper = evalMapperCaptor.getValue();
+          return List.of(mapper.mapRow(rsEvaluation, 1));
+        });
+
+    when(jdbc.query(anyString(), dimMapperCaptor.capture(), eq(evaluationId)))
+        .thenAnswer(invocation -> {
+          RowMapper<DimensionRow> mapper = dimMapperCaptor.getValue();
+          return List.of(mapper.mapRow(rsDim, 1));
+        });
+
+    Optional<EvaluationRow> result = repository.findByAttempt(attemptId);
+
+    assertThat(result).isPresent();
+    EvaluationRow found = result.get();
+    assertThat(found.id()).isEqualTo(evaluationId);
+    assertThat(found.attemptId()).isEqualTo(attemptId);
+    assertThat(found.rubricKind()).isEqualTo("MODULAR_CUSTOM");
+    assertThat(found.score()).isEqualTo(92);
+    assertThat(found.dimensions()).hasSize(1);
+    assertThat(found.dimensions().get(0).dimensionKey()).isEqualTo("d1");
+    assertThat(found.dimensions().get(0).score()).isEqualTo(92);
+  }
+
+  @Test
+  void findByAttempt_returnsEmptyWhenNotFound() {
+    UUID attemptId = UUID.randomUUID();
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(attemptId)))
+        .thenReturn(List.of());
+
+    Optional<EvaluationRow> result = repository.findByAttempt(attemptId);
+    assertThat(result).isEmpty();
+  }
+}
