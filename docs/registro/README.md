@@ -34,3 +34,4 @@ Product Owner.
 | 2026-09-24 | [fallos-preexistentes-suite-workbench](2026-09-24-fallos-preexistentes-suite-workbench.md) | 3 tests pre-existentes de `llm-workbench` que fallan (summary-page ×2, evaluator-shell ×1), ajenos a la US #174: reportados y pendientes del equipo dueño |
 | 2026-09-26 | [gate-local-antes-del-push](2026-09-26-gate-local-antes-del-push.md) | Se formaliza el gate local previo al push y la evidencia obligatoria de los agentes |
 | 2026-09-28 | [demo-tutor](2026-09-28-demo-tutor.md) | Perfil `tutor-demo`: página local que explica el tutor, ejecuta en vivo sus escenarios de seguridad y lista lo que falta |
+| 2026-09-30 | [demo-evaluador](2026-09-30-demo-evaluador.md) | Demo local del evaluador (`scripts/up.sh local evaluador-demo`): dispara `ATTEMPT_CLOSED` por un puente HTTP → Kafka y muestra el puntaje, el diferido y lo que falta |
