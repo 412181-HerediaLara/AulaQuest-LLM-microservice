@@ -25,7 +25,15 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
   @Override
   public ExtractedDocument extractTextWithPages(byte[] documentBytes) throws IOException {
     if (documentBytes == null || documentBytes.length == 0) {
-      throw new InvalidDocumentSourceException("El archivo está vacío: no tiene contenido para indexar.");
+      throw new InvalidDocumentSourceException("El archivo esta vacio: no tiene contenido para indexar.");
+    }
+
+    org.apache.tika.Tika tika = new org.apache.tika.Tika();
+    String mediaType = tika.detect(documentBytes);
+    if (!"application/pdf".equals(mediaType)
+        && !"application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(mediaType)
+        && !"application/vnd.openxmlformats-officedocument.presentationml.presentation".equals(mediaType)) {
+      throw new InvalidDocumentSourceException("El archivo detectado es " + mediaType + " y no esta en la lista blanca (PDF, DOCX, PPTX).");
     }
 
     AutoDetectParser parser = new AutoDetectParser();
@@ -33,15 +41,17 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     ParseContext context = new ParseContext();
 
     PageTrackingHandler handler = new PageTrackingHandler();
+    org.apache.tika.sax.WriteOutContentHandler secureHandler =
+        new org.apache.tika.sax.WriteOutContentHandler(handler, 26214400);
 
     try (ByteArrayInputStream stream = new ByteArrayInputStream(documentBytes)) {
-      parser.parse(stream, handler, metadata, context);
+      parser.parse(stream, secureHandler, metadata, context);
     } catch (EncryptedDocumentException e) {
       throw new InvalidDocumentSourceException(
-          "El archivo está protegido con contraseña. Subí una copia sin cifrar para poder indexarlo.", e);
+          "El archivo esta protegido con contrasena. Subi una copia sin cifrar para poder indexarlo.", e);
     } catch (TikaException | SAXException e) {
       throw new InvalidDocumentSourceException(
-          "El archivo no se pudo abrir como documento: está dañado o su formato es desconocido.", e);
+          "El archivo no se pudo abrir como documento: esta danado o su formato es desconocido.", e);
     }
 
     List<ExtractedPage> extractedPages = new ArrayList<>();
@@ -75,16 +85,18 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
   private static class PageTrackingHandler extends DefaultHandler {
     private final List<String> pages = new ArrayList<>();
     private StringBuilder currentPage = new StringBuilder();
+    private boolean started = false;
 
     @Override
     public void startElement(String uri, String localName, String qName, Attributes attributes) {
       if ("div".equalsIgnoreCase(localName) || "div".equalsIgnoreCase(qName)) {
         String clazz = attributes.getValue("class");
         if ("page".equals(clazz) || "slide-content".equals(clazz)) {
-          if (!currentPage.isEmpty()) {
+          if (started) {
             pages.add(currentPage.toString());
             currentPage = new StringBuilder();
           }
+          started = true;
         }
       } else if ("p".equalsIgnoreCase(localName) || "p".equalsIgnoreCase(qName)) {
         currentPage.append("\n");
@@ -98,7 +110,7 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
     @Override
     public void endDocument() {
-      if (!currentPage.isEmpty()) {
+      if (started || !currentPage.isEmpty()) {
         pages.add(currentPage.toString());
       }
     }

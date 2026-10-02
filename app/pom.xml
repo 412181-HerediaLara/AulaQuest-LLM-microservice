@@ -33,8 +33,8 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-jpa</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
     <!-- EP-09 (RAG): extracción de texto ofimático con Apache Tika. -->
-    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-core</artifactId><version>2.9.2</version></dependency>
-    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parsers-standard-package</artifactId><version>2.9.2</version></dependency>
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-core</artifactId><version>3.0.0</version></dependency>
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parsers-standard-package</artifactId><version>3.0.0</version></dependency>
     <!-- EP-09 (RAG): binding tipado para la columna vector(768) de pgvector. -->
     <dependency><groupId>com.pgvector</groupId><artifactId>pgvector</artifactId><version>0.1.6</version></dependency>
     <!-- EP-08 (H02): moderación determinista en memoria (Aho-Corasick y diccionarios con pesos). -->

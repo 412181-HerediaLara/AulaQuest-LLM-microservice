@@ -12,9 +12,9 @@ class DocumentChunkTest {
   void testNuevo() {
     UUID courseId = UUID.randomUUID();
     UUID docId = UUID.randomUUID();
-    
+
     DocumentChunk chunk = DocumentChunk.nuevo(courseId, docId, "doc.pdf", 1, 0, "contenido");
-    
+
     assertThat(chunk.id()).isNotNull();
     assertThat(chunk.courseCohortId()).isEqualTo(courseId);
     assertThat(chunk.documentId()).isEqualTo(docId);

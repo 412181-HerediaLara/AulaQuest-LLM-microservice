@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,11 +79,12 @@ public class PdfDiagramDetectionAdapter implements DiagramDetectionPort {
    * @return las imágenes/diagramas detectados en el PDF */
   @Override
   public List<ImageDetection> detectImages(byte[] pdfBytes) {
+    if (pdfBytes.length < 5 || pdfBytes[0] != '%' || pdfBytes[1] != 'P' || pdfBytes[2] != 'D' || pdfBytes[3] != 'F' || pdfBytes[4] != '-') return java.util.List.of();
     List<ImageDetection> detected = new ArrayList<>();
     if (pdfBytes == null || pdfBytes.length == 0) {
       return detected;
     }
-    try (PDDocument document = PDDocument.load(pdfBytes)) {
+    try (PDDocument document = Loader.loadPDF(pdfBytes)) {
       detected.addAll(figureDetector.detect(document));
     } catch (Exception exception) {
       LOG.warn("Error inspeccionando imágenes en el PDF: {}", exception.getMessage());
@@ -104,7 +106,7 @@ public class PdfDiagramDetectionAdapter implements DiagramDetectionPort {
     }
 
     ImageDetection target = images.get(targetImageIndex);
-    try (PDDocument document = PDDocument.load(pdfBytes)) {
+    try (PDDocument document = Loader.loadPDF(pdfBytes)) {
       String titleHint =
           target.titleHint() != null ? target.titleHint() : (PAGE_FIGURE_PREFIX + target.pageNumber());
       return analyzePageContentDeterministically(

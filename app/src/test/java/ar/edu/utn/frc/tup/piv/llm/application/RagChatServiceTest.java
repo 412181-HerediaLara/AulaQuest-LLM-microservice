@@ -383,7 +383,7 @@ class RagChatServiceTest {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), docId),
+                    new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), docId),
                     new DocumentChunk.Location("Docker_UTN.pdf", 4, 0),
                     new DocumentChunk.Content("Contenido relevante sobre Docker.", 0.92))));
     var embeddings = mock(EmbeddingInvocationService.class);
@@ -510,7 +510,7 @@ class RagChatServiceTest {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), docId),
+                    new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), docId),
                     new DocumentChunk.Location("Docker_UTN.pdf", 4, 0),
                     new DocumentChunk.Content("Contenido relevante sobre Docker.", 0.92))));
     var embeddings = mock(EmbeddingInvocationService.class);
@@ -681,7 +681,7 @@ class RagChatServiceTest {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID()),
+                    new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
                     new DocumentChunk.Location("material.pdf", 4, 0),
                     new DocumentChunk.Content("Contenido relevante.", 0.92))));
     var embeddings = mock(EmbeddingInvocationService.class);
@@ -733,7 +733,7 @@ class RagChatServiceTest {
     for (int index = 0; index < count; index++) {
       chunks.add(
           DocumentChunk.of(
-              new DocumentChunk.Identity(UUID.randomUUID(), docId),
+              new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), docId),
               new DocumentChunk.Location("Docker_UTN.pdf", index + 1, index),
               new DocumentChunk.Content(
                   "Fragmento " + index + " con contenido relevante sobre Docker y sus contenedores.",

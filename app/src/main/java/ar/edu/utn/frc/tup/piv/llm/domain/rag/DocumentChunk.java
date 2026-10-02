@@ -43,7 +43,7 @@ public record DocumentChunk(
   /** Contenido vectorizable y puntaje de similitud.
    * @param text texto indexado del fragmento
    * @param similarityScore similitud calculada contra una consulta */
-  public record Content(String text, double similarityScore) {
+  public record Content(@com.fasterxml.jackson.annotation.JsonProperty("content") String text, double similarityScore) {
     public Content {
       Objects.requireNonNull(text, "text es obligatorio");
     }

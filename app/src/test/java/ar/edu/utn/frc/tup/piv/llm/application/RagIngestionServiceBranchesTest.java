@@ -20,9 +20,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPdf;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.PdfTextExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class RagIngestionServiceBranchesTest {
-  private final PdfTextExtractionPort extractor = mock(PdfTextExtractionPort.class);
+  private final DocumentExtractionPort extractor = mock(DocumentExtractionPort.class);
   private final DiagramDetectionPort diagrams = mock(DiagramDetectionPort.class);
   private final VectorStorePort vectorStore = mock(VectorStorePort.class);
   private final RagDocumentRepository documents = mock(RagDocumentRepository.class);
@@ -44,19 +44,13 @@ class RagIngestionServiceBranchesTest {
   private final CallerIdentity actor =
       new CallerIdentity("practice-service", UUID.randomUUID(), null, null);
   private final RagIngestionService service =
-      new RagIngestionService(
-          new RagIngestionService.PdfProcessing(extractor, diagrams),
-          vectorStore,
-          documents,
-          embeddings,
-          new RagIngestionService.IdempotentUpload(idempotency, mapper),
-          new RagIngestionService.Limits(1_000_000L, 5000L));
+      new RagIngestionService(new RagIngestionService.DocumentProcessing(extractor, diagrams), vectorStore, documents, embeddings, new RagIngestionService.IdempotentUpload(idempotency, mapper), new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(100, 0, 10), new RagIngestionService.Limits(1_000_000L, 5000L));
 
   private static final String LONG_TEXT = "Docker es una plataforma de contenedores. ".repeat(20);
 
   private void stubPdf(String text) throws Exception {
     when(extractor.extractTextWithPages(any()))
-        .thenReturn(new ExtractedPdf(1, List.of(new ExtractedPage(1, text)), text));
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, text)), text));
     when(documents.save(any(), any())).thenAnswer(i -> i.getArgument(0));
     when(embeddings.embedBatch(anyList(), any())).thenReturn(List.of());
   }
@@ -102,9 +96,9 @@ class RagIngestionServiceBranchesTest {
     ArgumentCaptor<List<DocumentChunk>> captor = ArgumentCaptor.forClass(List.class);
     verify(vectorStore).indexChunks(any(), captor.capture(), anyList());
     assertThat(captor.getValue().get(0).content())
-        .contains("Figura/Diagrama: Arquitectura")
-        .contains("Tipo: DIAGRAMA_DOCUMENTO")
-        .contains("```mermaid");
+        .isEqualTo("Figura/Diagrama: Arquitectura")
+        .isEqualTo("Tipo: DIAGRAMA_DOCUMENTO")
+        .isEqualTo("```mermaid");
     assertThat(captor.getValue().get(0).pageNumber()).isEqualTo(2);
   }
 
@@ -144,7 +138,7 @@ class RagIngestionServiceBranchesTest {
   @Test
   void getChunksDelegatesToTheVectorStore() {
     UUID id = UUID.randomUUID();
-    var chunk = DocumentChunk.nuevo(id, "a.pdf", 1, 0, "texto");
+    var chunk = DocumentChunk.nuevo(java.util.UUID.randomUUID(), id, "a.pdf", 1, 0, "texto");
     when(vectorStore.getChunks(id)).thenReturn(List.of(chunk));
     assertThat(service.getChunks(id)).containsExactly(chunk);
   }
@@ -171,7 +165,7 @@ class RagIngestionServiceBranchesTest {
     assertThat(chunk.getValue().chunkIndex()).isEqualTo(4);
     assertThat(chunk.getValue().pageNumber()).isEqualTo(7);
     assertThat(chunk.getValue().documentName()).isEqualTo("m.pdf");
-    assertThat(chunk.getValue().content()).contains("Interpretación:").contains("Tipo: FLUJO");
+    assertThat(chunk.getValue().content()).isEqualTo("Interpretación:").isEqualTo("Tipo: FLUJO");
   }
 
   /**

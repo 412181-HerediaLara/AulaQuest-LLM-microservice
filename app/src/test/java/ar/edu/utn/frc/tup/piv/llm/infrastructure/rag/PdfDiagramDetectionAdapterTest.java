@@ -13,7 +13,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
-
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.junit.jupiter.api.Test;
@@ -102,7 +102,7 @@ class PdfDiagramDetectionAdapterTest {
       document.addPage(page);
       try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
         stream.beginText();
-        stream.setFont(PDType1Font.HELVETICA, 12);
+        stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
         stream.newLineAtOffset(50, 700);
         stream.showText(text);
         stream.endText();
@@ -148,7 +148,7 @@ class PdfDiagramDetectionAdapterTest {
       try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
         stream.drawImage(xObject, 50, 500, 200, 150);
         stream.beginText();
-        stream.setFont(PDType1Font.HELVETICA, 10);
+        stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 10);
         stream.newLineAtOffset(50, 480);
         stream.showText(caption);
         stream.endText();
@@ -166,7 +166,7 @@ class PdfDiagramDetectionAdapterTest {
       try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
         stream.drawImage(xObject, 50, 500, width, height);
         stream.beginText();
-        stream.setFont(PDType1Font.HELVETICA, 10);
+        stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 10);
         stream.newLineAtOffset(50, 480);
         stream.showText(text);
         stream.endText();

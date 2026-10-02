@@ -35,7 +35,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
 
   /** Vectores determinísticos para despliegues del proveedor fake; vacío
    * fuera de los perfiles dev/test. */
-  private final Optional<FakeEmbeddingAdapter> fakeAdapter;
+  private final Optional<FakeEmbeddingAdapter> fake;
 
   /** @param deploymentsParam repositorio de despliegues y credenciales
    * @param gatewayParam gateway de invocación de proveedores
@@ -47,7 +47,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
       Optional<FakeEmbeddingAdapter> fakeParam) {
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
-    this.fakeAdapter = fakeParam;
+    this.fake = fakeParam;
   }
 
   /** @throws IllegalStateException siempre: sin despliegue no hay proveedor */
@@ -127,7 +127,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
   }
 
   private FakeEmbeddingAdapter fake() {
-    return fakeAdapter.orElseThrow(
+    return fake.orElseThrow(
         () ->
             new IllegalStateException(
                 "La función embedding está asignada al proveedor fake, que solo existe con los"

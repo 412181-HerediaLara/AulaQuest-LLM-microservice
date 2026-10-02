@@ -15,7 +15,7 @@ class SupportPolicyTest {
   private static final UUID DOCUMENT = UUID.randomUUID();
 
   private static DocumentChunk chunk(String content, double score) {
-    return DocumentChunk.nuevo(DOCUMENT, "apunte.pdf", 1, 0, content).conSimilitud(score);
+    return DocumentChunk.nuevo(java.util.UUID.randomUUID(), DOCUMENT, "apunte.pdf", 1, 0, content).conSimilitud(score);
   }
 
   /** Consumo con switch exhaustivo sobre el tipo sellado, como lo hará el servicio. */
