@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
@@ -97,12 +98,11 @@ public class ConversationController {
         org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
     boolean isTeacher =
         auth != null
-            && (auth.getAuthorities().stream().anyMatch(a -> isTeacherRole(a.getAuthority()))
-                || (ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport.detailsOf(auth)
-                            .userRoles()
-                        != null
-                    && ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport
-                        .detailsOf(auth).userRoles().stream().anyMatch(this::isTeacherRole)));
+            && (auth.getAuthorities().stream()
+                    .anyMatch(a -> GatewayIdentitySupport.isTeacherRole(a.getAuthority()))
+                || (GatewayIdentitySupport.detailsOf(auth).userRoles() != null
+                    && GatewayIdentitySupport.detailsOf(auth).userRoles().stream()
+                        .anyMatch(GatewayIdentitySupport::isTeacherRole)));
     if (isTeacher && learnerId == null) {
       authorization.require();
       return service.messages(id, null);
@@ -113,19 +113,6 @@ public class ConversationController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "learnerId es obligatorio");
     }
     return service.messages(id, effectiveLearnerId);
-  }
-
-  private boolean isTeacherRole(String role) {
-    if (role == null) {
-      return false;
-    }
-    String normalized = role.toUpperCase(java.util.Locale.ROOT).trim();
-    return "TEACHER".equals(normalized)
-        || "DOCENTE".equals(normalized)
-        || "PROFESSOR".equals(normalized)
-        || "ROLE_TEACHER".equals(normalized)
-        || "ROLE_DOCENTE".equals(normalized)
-        || "ROLE_PROFESSOR".equals(normalized);
   }
 
   /** Agrega un mensaje a una conversación existente.

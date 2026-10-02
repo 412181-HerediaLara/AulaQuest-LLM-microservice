@@ -13,6 +13,20 @@ public interface MessageRepository {
   Message save(Message message);
 
   /**
+   * Persiste múltiples mensajes en orden.
+   * @param messages mensajes a persistir
+   * @return los mensajes persistidos
+   */
+  default List<Message> saveAll(List<Message> messages) {
+    if (messages != null) {
+      for (Message m : messages) {
+        save(m);
+      }
+    }
+    return messages;
+  }
+
+  /**
    * @param conversationId conversación cuyos mensajes se listan
    * @return los mensajes de la conversación, en orden cronológico
    */

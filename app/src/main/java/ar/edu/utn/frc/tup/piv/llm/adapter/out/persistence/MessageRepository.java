@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Persistencia JDBC directa de {@link Message}, sin puerto — ver {@link
  * ConversationRepository}. Portado de
@@ -45,6 +46,20 @@ public class MessageRepository
         message.latenciaMs(),
         message.motivoIncidente());
     return message;
+  }
+
+  /** Persiste múltiples mensajes en orden de manera atómica.
+   * @param messages mensajes a persistir.
+   * @return los mismos mensajes recibidos. */
+  @Override
+  @Transactional
+  public List<Message> saveAll(List<Message> messages) {
+    if (messages != null) {
+      for (Message message : messages) {
+        save(message);
+      }
+    }
+    return messages;
   }
 
   /** Lista los mensajes de una conversación, en orden cronológico.

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
@@ -232,30 +233,18 @@ public class ConversationService {
     if (auth == null) {
       return false;
     }
-    var details =
-        ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport.detailsOf(auth);
+    var details = GatewayIdentitySupport.detailsOf(auth);
     boolean hasTeacherRole =
-        auth.getAuthorities().stream().anyMatch(a -> isTeacherRole(a.getAuthority()))
+        auth.getAuthorities().stream()
+                .anyMatch(a -> GatewayIdentitySupport.isTeacherRole(a.getAuthority()))
             || (details.userRoles() != null
-                && details.userRoles().stream().anyMatch(this::isTeacherRole));
+                && details.userRoles().stream()
+                    .anyMatch(GatewayIdentitySupport::isTeacherRole));
     if (!hasTeacherRole) {
       return false;
     }
     String courseIdStr = conversation.courseCohortId().toString();
     return details.teacherCourseIds() != null && details.teacherCourseIds().contains(courseIdStr);
-  }
-
-  private boolean isTeacherRole(String role) {
-    if (role == null) {
-      return false;
-    }
-    String normalized = role.toUpperCase(java.util.Locale.ROOT).trim();
-    return "TEACHER".equals(normalized)
-        || "DOCENTE".equals(normalized)
-        || "PROFESSOR".equals(normalized)
-        || "ROLE_TEACHER".equals(normalized)
-        || "ROLE_DOCENTE".equals(normalized)
-        || "ROLE_PROFESSOR".equals(normalized);
   }
 
   /** @param conversationId id de la conversación

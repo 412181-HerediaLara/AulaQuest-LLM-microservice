@@ -169,7 +169,7 @@ class TutorQuotaBddTest {
 
     assertThat(response.state()).isEqualTo("completed");
     assertThat(response.message())
-        .isEqualTo("Soy el tutor socrático del curso. Mi función es guiarte, no resolver el desafío por ti.");
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard.SAFE_REDIRECT);
 
     int remainingFinal = quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, learnerId.toString());
     assertThat(remainingFinal).isEqualTo(remainingInicial);

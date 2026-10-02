@@ -55,6 +55,10 @@ public class TutorInteractionService {
   private static final String STATE_COMPLETED = "completed";
   /** Versión del prompt socrático de tutoría. */
   private static final String PROMPT_VERSION = "v1";
+  /** Archivo del system prompt socrático derivado de la versión. */
+  private static final String SYSTEM_PROMPT_FILE = "system-" + PROMPT_VERSION + ".txt";
+  /** Archivo de la plantilla de usuario derivada de la versión. */
+  private static final String USER_PROMPT_TEMPLATE_FILE = "user-" + PROMPT_VERSION + ".txt";
 
   /** Respaldo si `prompts/tutor/system-v1.txt` no se puede leer: conserva la
    * regla de la capa 2. */
@@ -70,6 +74,10 @@ public class TutorInteractionService {
    * (últimos 2 turnos). */
   private static final int HISTORY_WINDOW =
       4; // últimos 2 turnos, mismo criterio que RagChatService
+  /** Factor de sobremuestreo para filtrar mensajes no socráticos del historial. */
+  private static final int HISTORY_OVERSAMPLE_FACTOR = 3;
+  /** Tope de mensajes por defecto en compatibilidad. */
+  private static final int DEFAULT_MAX_MESSAGES_PER_CHALLENGE = 15;
 
   /** Invocación al modelo tutor, vía AI Gateway. */
   private final ModelInvocationService models;
@@ -130,7 +138,7 @@ public class TutorInteractionService {
       Bookkeeping bookkeeping,
       ConversationStore store,
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
-      @Autowired(required = false) QuotaRegistry quotaRegistryParam,
+      QuotaRegistry quotaRegistryParam,
       @Value("${llm.tutor.max-messages-per-challenge:15}") int maxMessagesPerChallengeParam,
       @Value("${llm.tutor.quota-enabled:true}") boolean quotaEnabledParam) {
     this.models = modelsParam;
@@ -140,8 +148,8 @@ public class TutorInteractionService {
     this.messages = store.messages();
     this.mapper = bookkeeping.mapper();
     this.timeout = Duration.ofMillis(timeoutMs);
-    this.systemPrompt = readPrompt("system-v1.txt");
-    this.userPromptTemplate = readPrompt("user-v1.txt");
+    this.systemPrompt = readPrompt(SYSTEM_PROMPT_FILE);
+    this.userPromptTemplate = readPrompt(USER_PROMPT_TEMPLATE_FILE);
     this.quotaRegistry = quotaRegistryParam != null ? quotaRegistryParam : new QuotaRegistry();
     this.maxMessagesPerChallenge = maxMessagesPerChallengeParam;
     this.quotaEnabled = quotaEnabledParam;
@@ -157,7 +165,14 @@ public class TutorInteractionService {
       Bookkeeping bookkeeping,
       ConversationStore store,
       long timeoutMs) {
-    this(modelsParam, bookkeeping, store, timeoutMs, new QuotaRegistry(), 15, true);
+    this(
+        modelsParam,
+        bookkeeping,
+        store,
+        timeoutMs,
+        new QuotaRegistry(),
+        DEFAULT_MAX_MESSAGES_PER_CHALLENGE,
+        true);
   }
 
   private String readPrompt(String file) {
@@ -209,7 +224,6 @@ public class TutorInteractionService {
     if (inputGuard.isSuspicious(request.message())) {
       Message studentMsg =
           Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId);
-      messages.save(studentMsg);
       Message tutorMsg =
           Message.deTutor(
               conversation.id(),
@@ -221,7 +235,7 @@ public class TutorInteractionService {
               null,
               0L,
               Message.INCIDENTE_JAILBREAK);
-      messages.save(tutorMsg);
+      messages.saveAll(List.of(studentMsg, tutorMsg));
       response = new Response(InputGuard.SAFE_REDIRECT, STATE_COMPLETED, conversation.id());
       guardTriggered = true;
     } else {
@@ -377,7 +391,9 @@ public class TutorInteractionService {
   }
 
   private List<Message> recentHistory(UUID conversationId) {
-    List<Message> all = messages.findRecentByConversationId(conversationId, HISTORY_WINDOW * 3);
+    List<Message> all =
+        messages.findRecentByConversationId(
+            conversationId, HISTORY_WINDOW * HISTORY_OVERSAMPLE_FACTOR);
     List<Message> eligible =
         all.stream()
             .filter(
@@ -593,6 +609,14 @@ public class TutorInteractionService {
       return safety.expectedSolution();
     }
 
+    /** Constructor de compatibilidad plana para pruebas.
+     * @param attemptIdParam intento
+     * @param challengeIdParam desafío
+     * @param courseCohortIdParam cohorte de curso
+     * @param learnerIdParam alumno
+     * @param messageParam mensaje
+     * @param riskLevelParam nivel de riesgo
+     * @param conversacionIdParam conversación opcional */
     public Request(
         UUID attemptIdParam,
         UUID challengeIdParam,
