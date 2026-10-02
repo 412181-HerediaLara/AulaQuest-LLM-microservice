@@ -31,7 +31,7 @@ jq_py() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 # Identidad como la inyecta el gateway: servicio de confianza con el scope de moderación.
 call() { # call <id> <texto> [sin-scope]
   local scopes="moderation:decide"; [[ "${3:-}" == "sin-scope" ]] && scopes="otro:scope"
-  curl -s -o /tmp/shadow-smoke-body -w '%{http_code}' -X POST "http://localhost:$proxy_port/moderation/v1/decisions" \
+  curl -s -o /tmp/shadow-smoke-body -w '%{http_code}' -X POST "http://localhost:$proxy_port/api/llm/moderation/v1/decisions" \
     -H 'Content-Type: application/json' -H 'X-Principal-Type: service' \
     -H 'X-Service-Id: chat-service' -H "X-Service-Scopes: $scopes" \
     -d "{\"message_id\":\"$1\",\"course_id\":\"curso-1\",\"sender_id\":\"alumno-1\",\"sender_role\":\"STUDENT\",\"text\":\"$2\"}"

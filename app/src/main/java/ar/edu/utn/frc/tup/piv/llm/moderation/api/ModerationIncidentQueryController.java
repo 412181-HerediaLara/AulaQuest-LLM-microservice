@@ -8,16 +8,20 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationIncident
 import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Controlador REST para consultar la bandeja de incidentes de moderación
- * docente (LLM-S12-H02 / T1 / CA1 / CA2). Expone GET /moderation/v1/incidents y
+ * docente (LLM-S12-H02 / T1 / CA1 / CA2). Expone GET
  * ${app.api.private-path}/moderation/v1/incidents con paginación y preview
  * acotado. */
 @RestController
+// EP-08 E-7: circuito humano de chat; solo con human-loop.enabled (INT-06).
+@ConditionalOnProperty(name = "llm.moderation.human-loop.enabled", havingValue = "true")
+@Deprecated(since = "EP-08")
 public class ModerationIncidentQueryController {
 
   /** Validador de pertenencia docente al curso. */
@@ -40,10 +44,7 @@ public class ModerationIncidentQueryController {
    * @param size tamaño de página solicitado
    * @param headers headers HTTP de la solicitud, validados contra el curso
    * @return 200 OK con la página de incidentes */
-  @GetMapping({
-    "/moderation/v1/incidents",
-    "${app.api.private-path:/api/llm}/moderation/v1/incidents"
-  })
+  @GetMapping("${app.api.private-path:/api/llm}/moderation/v1/incidents")
   public ResponseEntity<ModerationIncidentPageResponse> getIncidents(
       @RequestParam(name = "course_id") String courseId,
       @RequestParam(name = "status", required = false, defaultValue = "PENDING_REVIEW")
@@ -85,10 +86,7 @@ public class ModerationIncidentQueryController {
    * @param incidentId id del incidente a consultar
    * @param headers headers HTTP de la solicitud, validados contra el curso
    * @return 200 OK con el detalle del incidente */
-  @GetMapping({
-    "/moderation/v1/incidents/{incidentId}",
-    "${app.api.private-path:/api/llm}/moderation/v1/incidents/{incidentId}"
-  })
+  @GetMapping("${app.api.private-path:/api/llm}/moderation/v1/incidents/{incidentId}")
   public ResponseEntity<
           ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationIncidentDetailResponse>
       getIncidentById(

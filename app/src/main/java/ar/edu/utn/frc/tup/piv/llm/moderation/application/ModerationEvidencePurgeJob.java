@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -10,10 +10,10 @@ import org.springframework.stereotype.Component;
  * (LLM-S13-H02 / T2). Corre típicamente en horario nocturno (ej. diario a las
  * 03:00 AM) configurable por propiedad cron. */
 @Component
-@ConditionalOnProperty(
-    name = "moderation.retention.enabled",
-    havingValue = "true",
-    matchIfMissing = true)
+// EP-08 E-7: la purga de evidencia es de chat; solo con human-loop.enabled.
+@Deprecated(since = "EP-08")
+@ConditionalOnExpression(
+    "${llm.moderation.human-loop.enabled:false} and ${moderation.retention.enabled:true}")
 public class ModerationEvidencePurgeJob {
 
   /** Logger de la clase. */
