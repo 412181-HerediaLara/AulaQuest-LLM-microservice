@@ -36,7 +36,7 @@ import org.slf4j.LoggerFactory;
  * (LLM-S13-H02 / T2). Valida los criterios de aceptación CA1, CA2, CA_negativo_1 y la sanitización
  * estricta de logs (GDPR).
  */
-class ModerationDataPurgeJobTest {
+class ModerationEvidencePurgeJobTest {
 
   private SpringDataModerationIncidentRepository incidentRepository;
   private SpringDataModerationAppealRepository appealRepository;

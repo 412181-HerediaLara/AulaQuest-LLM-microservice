@@ -124,8 +124,8 @@ llm:
       max-distinct-urls-short-text: 3
       short-text-max-chars: 200
       max-token-repetition: 5
-    # EP-08 (E-7): appeal, teacher resolution, retention and purge belong to chat. Off = those endpoints
-    # and the purge job are not registered (dead code). true = plan B, decided in INT-06.
+    # EP-08 (E-7): appeal, teacher resolution and retention belong to chat. Off = those endpoints are
+    # not registered. true = plan B, decided in INT-06. The evidence purge is not behind this switch.
     human-loop:
       enabled: ${MODERATION_HUMAN_LOOP_ENABLED:false}
     retention:

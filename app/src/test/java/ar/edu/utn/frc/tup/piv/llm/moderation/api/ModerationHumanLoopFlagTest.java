@@ -15,18 +15,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 /**
- * EP-08 / TEC-01: the human loop belongs to chat (E-7). Its endpoints and the purge job stay in the code as
- * plan B, but are only registered with {@code llm.moderation.human-loop.enabled=true}.
+ * EP-08 / TEC-01: the human loop belongs to chat (E-7). Its endpoints stay in the code as plan B, but are only
+ * registered with {@code llm.moderation.human-loop.enabled=true}. The evidence purge is not part of the switch:
+ * while the v1.1 decision flow still stores message text, the purge must keep running.
  */
 @SuppressWarnings("deprecation")
 class ModerationHumanLoopFlagTest {
 
-    private static final List<Class<?>> HUMAN_LOOP_BEANS = List.of(
+    private static final List<Class<?>> HUMAN_LOOP_ENDPOINTS = List.of(
             ModerationAppealController.class,
             ModerationIncidentQueryController.class,
             ModerationIncidentResolveController.class,
-            ModerationRetentionPolicyController.class,
-            ModerationEvidencePurgeJob.class);
+            ModerationRetentionPolicyController.class);
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withBean(ModerationAppealUseCase.class, () -> mock(ModerationAppealUseCase.class))
@@ -36,24 +36,31 @@ class ModerationHumanLoopFlagTest {
             .withBean(ModerationCourseAuthorization.class, () -> mock(ModerationCourseAuthorization.class))
             .withBean(ModerationRetentionPolicyService.class, () -> mock(ModerationRetentionPolicyService.class))
             .withBean(ModerationPurgeService.class, () -> mock(ModerationPurgeService.class))
-            .withUserConfiguration(HUMAN_LOOP_BEANS.toArray(Class[]::new));
+            .withUserConfiguration(HUMAN_LOOP_ENDPOINTS.toArray(Class[]::new))
+            .withUserConfiguration(ModerationEvidencePurgeJob.class);
 
     @Test
     void humanLoopIsNotRegisteredByDefault() {
-        runner.run(context -> HUMAN_LOOP_BEANS.forEach(type ->
+        runner.run(context -> HUMAN_LOOP_ENDPOINTS.forEach(type ->
                 assertThat(context).as(type.getSimpleName()).doesNotHaveBean(type)));
     }
 
     @Test
     void humanLoopIsRegisteredWhenPlanBTurnsItOn() {
         runner.withPropertyValues("llm.moderation.human-loop.enabled=true")
-                .run(context -> HUMAN_LOOP_BEANS.forEach(type ->
+                .run(context -> HUMAN_LOOP_ENDPOINTS.forEach(type ->
                         assertThat(context).as(type.getSimpleName()).hasSingleBean(type)));
+    }
+
+    /** Must fail if the purge goes behind the switch while stored text would never be purged. */
+    @Test
+    void evidencePurgeKeepsRunningWithTheHumanLoopOff() {
+        runner.run(context -> assertThat(context).hasSingleBean(ModerationEvidencePurgeJob.class));
     }
 
     @Test
     void purgeJobStillHonoursTheRetentionSwitch() {
-        runner.withPropertyValues("llm.moderation.human-loop.enabled=true", "moderation.retention.enabled=false")
+        runner.withPropertyValues("moderation.retention.enabled=false")
                 .run(context -> assertThat(context).doesNotHaveBean(ModerationEvidencePurgeJob.class));
     }
 }

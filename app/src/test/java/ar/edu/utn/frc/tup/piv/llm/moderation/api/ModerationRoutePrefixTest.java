@@ -37,6 +37,11 @@ class ModerationRoutePrefixTest {
         List<String> paths = new ArrayList<>();
         for (var candidate : scanner.findCandidateComponents("ar.edu.utn.frc.tup.piv.llm.moderation")) {
             Class<?> controller = ClassUtils.forName(candidate.getBeanClassName(), null);
+            // A class-level prefix would sit in front of every method path, so it must follow the rule too.
+            RequestMapping classMapping = AnnotatedElementUtils.findMergedAnnotation(controller, RequestMapping.class);
+            if (classMapping != null) {
+                paths.addAll(List.of(classMapping.path()));
+            }
             for (Method method : controller.getDeclaredMethods()) {
                 RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
                 if (mapping != null) {
