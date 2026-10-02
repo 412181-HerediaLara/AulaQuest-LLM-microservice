@@ -122,6 +122,9 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
       if (settings.topK() != null) {
         builder.topK(settings.topK());
       }
+      if (!invocation.providerRetriesAllowed()) {
+        builder.maxRetries(0);
+      }
       return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
     } catch (Exception exception) {
       throw ProviderFailureNormalizer.normalize(

@@ -62,11 +62,24 @@ public class ProviderInvocationGateway {
       InferenceSettings settings,
       Duration timeout,
       Supplier<Duration> remainingTime) {
+    return invoke(credential, modelId, prompt, settings, timeout, remainingTime, true);
+  }
+
+  /** Invoca con una opción neutral de retries propia del provider. */
+  public ProviderReply invoke(
+      ProviderCredentialRepository.Credential credential,
+      String modelId,
+      String prompt,
+      InferenceSettings settings,
+      Duration timeout,
+      Supplier<Duration> remainingTime,
+      boolean providerRetriesAllowed) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     adapter.validate(material);
     return adapter.invoke(material,
-        new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime));
+        new ProviderInvocation(modelId, prompt, settings, timeout,
+            remainingTime, providerRetriesAllowed));
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)

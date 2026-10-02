@@ -59,7 +59,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         "runtime-v2", null, null, null, null, false, DEFAULT_MAX_OUTPUT_TOKENS);
     var reply = remaining == null
         ? gateway.invoke(credential, deployment.modelId(), prompt, settings, timeout)
-        : gateway.invoke(credential, deployment.modelId(), prompt, settings, timeout, remaining);
+        : gateway.invoke(credential, deployment.modelId(), prompt, settings, timeout,
+            remaining, request.providerRetriesAllowed());
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId());
   }
 

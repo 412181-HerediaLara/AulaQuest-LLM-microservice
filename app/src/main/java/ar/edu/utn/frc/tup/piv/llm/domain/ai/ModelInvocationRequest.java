@@ -13,7 +13,13 @@ public record ModelInvocationRequest(
     String systemPrompt,
     String userPrompt,
     Duration timeout,
-    String modelId) {
+    String modelId,
+    boolean providerRetriesAllowed) {
+  /** Constructor compatible: los perfiles existentes conservan retries del provider. */
+  public ModelInvocationRequest(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, String modelId) {
+    this(function, systemPrompt, userPrompt, timeout, modelId, true);
+  }
   /** Construye el pedido usando el modelo por defecto del adaptador (sin {@code
    * modelId} explícito).
    * @param functionParam función de IA para la que se invoca el modelo
@@ -22,7 +28,7 @@ public record ModelInvocationRequest(
    * @param timeoutParam tiempo máximo de espera de la invocación */
   public ModelInvocationRequest(
       ModelFunction functionParam, String systemPromptParam, String userPromptParam, Duration timeoutParam) {
-    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, null);
+    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, null, true);
   }
 
   /** Valida que la función, el prompt de usuario y el timeout sean

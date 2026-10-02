@@ -19,7 +19,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Perfil interno de ejecución de TUTOR, sin selección ni routing. */
 final class TutorGatewayExecution {
@@ -31,6 +33,14 @@ final class TutorGatewayExecution {
   private final ProviderBreakers breakers;
   /** Matriz pura que no modifica la clasificación del SPI. */
   private final InvocationFailurePolicy failurePolicy;
+  private final Function<GatewayFailureSignal, Decision> decisionFunction;
+  private final Sleeper sleeper;
+
+  /** Espera inyectable para comprobar backoff sin dormir en tests. */
+  @FunctionalInterface
+  interface Sleeper {
+    void sleep(long millis) throws InterruptedException;
+  }
 
   /** @param executorParam executor dueño del intento concreto
    * @param policyParam configuración existente
@@ -40,6 +50,20 @@ final class TutorGatewayExecution {
     policy = policyParam;
     breakers = breakersParam;
     failurePolicy = new InvocationFailurePolicy();
+    decisionFunction = facts -> failurePolicy.decide(ModelFunction.TUTOR,
+        facts.signal(), facts.failure());
+    sleeper = Thread::sleep;
+  }
+
+  TutorGatewayExecution(GatewayExecutor executorParam, GatewayPolicy policyParam,
+      ProviderBreakers breakersParam, Function<GatewayFailureSignal, Decision> decider,
+      Sleeper sleeperParam) {
+    executor = executorParam;
+    policy = policyParam;
+    breakers = breakersParam;
+    failurePolicy = new InvocationFailurePolicy();
+    decisionFunction = decider;
+    sleeper = sleeperParam;
   }
 
   /** @param <T> tipo del resultado
@@ -51,6 +75,34 @@ final class TutorGatewayExecution {
   }
 
   <T> T run(Spec<T> spec, Consumer<FailureObservation> observer, TutorOperation operation) {
+    if (operation == null) {
+      return runSingle(spec, observer, null);
+    }
+    while (true) {
+      var last = new AtomicReference<FailureObservation>();
+      try {
+        return runSingle(spec, observation -> {
+          last.set(observation);
+          observer.accept(observation);
+        }, operation);
+      } catch (RuntimeException failure) {
+        if (last.get() == null || last.get().decision().action() != Action.RETRY_SAME
+            || !operation.canWait(policy.backoff())) {
+          throw failure;
+        }
+        try {
+          sleeper.sleep(policy.backoff().toMillis());
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          observer.accept(observe(interrupted, operation.attempts()));
+          throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", interrupted);
+        }
+      }
+    }
+  }
+
+  private <T> T runSingle(Spec<T> spec, Consumer<FailureObservation> observer,
+      TutorOperation operation) {
     Objects.requireNonNull(observer, "observer");
     if (spec.function() != ModelFunction.TUTOR) {
       throw new IllegalArgumentException("El perfil TUTOR solo admite la función TUTOR");
@@ -81,7 +133,7 @@ final class TutorGatewayExecution {
     }
     try {
       int attempt = operation == null ? 1 : operation.attempts();
-      return executor.attemptOnce(spec, ctx, attempt, effective);
+      return executor.attemptOnce(spec, ctx, attempt, effective, operation);
     } catch (RuntimeException failure) {
       throw failure(spec, ctx, failure, observer, operation);
     } finally {
@@ -126,12 +178,12 @@ final class TutorGatewayExecution {
   private FailureObservation exhaustedObservation(Signal signal, int attempts) {
     var facts = GatewayFailureSignal.gateway(signal);
     return new FailureObservation(facts,
-        failurePolicy.decide(ModelFunction.TUTOR, facts.signal(), facts.failure()), attempts);
+        decisionFunction.apply(facts), attempts);
   }
 
   private FailureObservation observe(Throwable failure, int attempts) {
     var facts = GatewayFailureSignal.from(failure);
-    var decision = failurePolicy.decide(ModelFunction.TUTOR, facts.signal(), facts.failure());
+    var decision = decisionFunction.apply(facts);
     return new FailureObservation(facts, decision, attempts);
   }
 

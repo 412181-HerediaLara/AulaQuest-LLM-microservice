@@ -292,7 +292,15 @@ public class GatewayExecutor {
   }
 
   final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout) {
+    return attemptOnce(spec, ctx, attempt, effectiveTimeout, null);
+  }
+
+  final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
+      TutorOperation operation) {
     T result = effectiveTimeout == null ? callOnce(spec) : callOnce(spec, effectiveTimeout);
+    if (operation != null && operation.remaining().isZero()) {
+      throw new Timeout(new java.util.concurrent.TimeoutException());
+    }
     int[] tokens = spec.usage() != null ? spec.usage().apply(result) : null;
     int in = tokens != null ? tokens[0] : spec.inputTokens();
     int out = tokens != null ? tokens[1] : 0;

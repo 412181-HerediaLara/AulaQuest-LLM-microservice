@@ -72,4 +72,12 @@ public final class TutorOperation {
   public synchronized boolean canAttempt() {
     return attempts < maxAttempts && !remaining().isZero();
   }
+
+  /** @return si el backoff completo deja tiempo representable para otro intento */
+  public synchronized boolean canWait(Duration backoff) {
+    if (backoff == null || backoff.isNegative()) {
+      return false;
+    }
+    return attempts < maxAttempts && remaining().compareTo(backoff.plusMillis(1)) >= 0;
+  }
 }

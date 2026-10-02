@@ -69,14 +69,15 @@ No se inspeccionan mensajes para adivinar transporte ni causas específicas de 4
 - `Access` y `Decision.allowsNext` son contratos para #4932. Hoy no hay un selector que los consuma.
   `ACCESS_DENIED` sí produce `INDEPENDENT_ACCESS` en runtime: exige provider distinto y referencias
   de credencial distintas/no nulas. Esta restricción se observa, pero todavía no enruta una llamada.
-- `DEADLINE_EXHAUSTED` prepara la señal de #4940: no implica que exista ya un deadline agregado.
-  El objetivo acordado de TUTOR es 2500 ms totales, sin reservar tiempo para respaldos; el timeout
-  actual de ejecución es 2500 ms. Coordinar intentos/retries SDK dentro de ese plazo sigue pendiente.
+- `DEADLINE_EXHAUSTED` indica que terminó el plazo monotónico de la operación TUTOR.
+  El plazo actual es 2500 ms totales, sin reservar tiempo para respaldos.
 - `GUARDRAIL` expresa que nunca debe evadirse un guardarraíl; su tratamiento actual no cambia y
   no se agregó un productor nuevo de esa señal.
 
-Los retries internos de LangChain4j permanecen intactos (#4941), al igual que la granularidad del
-breaker por provider y su estado local a cada instancia (#4943–#4946). No hay recuperación nueva,
+Las invocaciones TUTOR desactivan los retries internos de LangChain4j con `maxRetries(0)`; el
+Gateway conserva la autoridad sobre los intentos y el backoff dentro del deadline. EVALUATOR y
+los perfiles legacy conservan el default SDK. La granularidad del breaker por provider y su estado
+local a cada instancia siguen pendientes (#4943–#4946). No hay recuperación nueva,
 persistencia de candidatos, auditoría durable ni cambio de contratos en este bloque.
 
 ## Política del límite total TUTOR (US #4922 / #4939)
