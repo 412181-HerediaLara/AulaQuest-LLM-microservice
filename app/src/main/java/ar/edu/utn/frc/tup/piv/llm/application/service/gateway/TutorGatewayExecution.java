@@ -125,6 +125,9 @@ final class TutorGatewayExecution {
     if (spec.function() != ModelFunction.TUTOR) {
       throw new IllegalArgumentException("El perfil TUTOR solo admite la función TUTOR");
     }
+    if (operation != null && spec.timedCall() == null) {
+      throw new IllegalArgumentException("La ejecución contextual de TUTOR requiere timedCall");
+    }
     String provider = spec.provider() == null ? "" : spec.provider().toLowerCase(Locale.ROOT);
     var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(provider) : null,
         provider, spec.function(), System.nanoTime(), new AtomicBoolean());
@@ -164,19 +167,22 @@ final class TutorGatewayExecution {
       TutorOperation operation) {
     int attempt = operation == null ? 1 : operation.attempts();
     var original = observe(failure, attempt);
-    var observation = operation != null && operation.remaining().isZero()
-        && original.facts().signal() != Signal.CANCELLED
+    boolean deadlineExhausted = operation != null && operation.remaining().isZero()
+        && original.facts().signal() != Signal.CANCELLED;
+    var observation = deadlineExhausted
         ? new FailureObservation(GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED),
-            new Decision(Action.STOP, NextConstraint.ELIGIBLE,
-                original.decision().availability()), attempt)
+            new Decision(Action.STOP, NextConstraint.ELIGIBLE, Availability.FAILURE), attempt)
         : original;
     if (!ctx.finished().get()) {
       finish(ctx, observation.decision().availability(), failure);
       executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
-          failure instanceof Timeout ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
+          deadlineExhausted || failure instanceof Timeout ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
           spec.inputTokens(), 0, attempt);
     }
     observer.accept(observation);
+    if (deadlineExhausted) {
+      return spec.timeoutFactory().apply(spec.timeoutMessage());
+    }
     return switch (failure) {
       case Timeout ignored -> spec.timeoutFactory().apply(spec.timeoutMessage());
       case NonTransient definitive -> definitive.getCause();

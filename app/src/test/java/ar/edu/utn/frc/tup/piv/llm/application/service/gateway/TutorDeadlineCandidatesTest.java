@@ -79,6 +79,33 @@ class TutorDeadlineCandidatesTest {
   }
 
   @Test
+  void adapterFailureAfterDeadlineIsReportedAsTimeout() {
+    var operation = operation();
+    var executor = executor(NO_BREAKER);
+    assertThat(operation.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", ignored -> {
+      advance(2500);
+      throw new IllegalStateException("adapter deadline");
+    }), operation, observations::add)).isInstanceOf(ModelTimeoutException.class);
+    assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.DEADLINE_EXHAUSTED);
+    assertThat(observations.getFirst().decision().availability()).isEqualTo(Availability.FAILURE);
+    assertThat(usage.recent(1).getFirst().outcome()).isEqualTo(GatewayUsageLog.Outcome.TIMEOUT);
+  }
+
+  @Test
+  void contextualTutorRequiresTimedCallback() {
+    var operation = operation();
+    var valid = spec("A", ignored -> "ok");
+    var missing = new GatewayExecutor.Spec<>(valid.target(),
+        new GatewayExecutor.Execution<>(valid.inputTokens(), valid.timeout(),
+            valid.execution().callbacks()), valid.failure());
+    assertThatThrownBy(() -> executor(NO_BREAKER).runTutor(missing, operation, observations::add))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("timedCall");
+    assertThat(operation.attempts()).isZero();
+  }
+
+  @Test
   void threeCandidatesShareClockAndFourthIsNotExamined() {
     var operation = operation();
     var executor = executor(NO_BREAKER);
