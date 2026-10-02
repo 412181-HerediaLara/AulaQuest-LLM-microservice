@@ -75,6 +75,29 @@ como pregunta fallida: cortan el pedido para que el trabajo lo reintente.
   despliegue existente. Sin asignación, el pedido falla con "la función generator no tiene modelo
   asignado". No hace falta ninguna migración.
 
+## Tipos posibles a futuro (no implementados)
+
+Lista de tipos de pregunta que pidió el equipo (la misma que ofrece Moodle). **No se implementa ninguno
+por ahora**: la primera versión queda en los cuatro tipos de arriba, decididos el 01/10/2026.
+
+| Tipo | Estado | Nota |
+|---|---|---|
+| Opción múltiple | implementado | `MULTIPLE_CHOICE` |
+| Verdadero/Falso | implementado | `TRUE_FALSE` |
+| Respuesta corta | parcial | `SINGLE_WORD` solo acepta una palabra, sin espacios |
+| Respuesta abierta | implementado | `ESSAY`, la corrige el docente |
+| Emparejamiento | pendiente | se puede generar desde un fragmento |
+| Poner en orden | pendiente | se puede generar desde un fragmento |
+| Elige la palabra perdida | pendiente | se puede generar desde un fragmento |
+| Numérica | pendiente | se puede generar desde un fragmento |
+| Respuestas anidadas (Cloze) | pendiente | se puede generar desde un fragmento |
+| Calculada, calculada opción múltiple, calculada simple | descartado por ahora | usan variables con comodines y fórmulas: no salen de un fragmento y obligan a cambiar la regla de la fuente |
+| Emparejamiento aleatorio | descartado por ahora | arma el ejercicio sacando preguntas cortas de un banco: no es un tipo que se genere |
+
+Sumar uno de los pendientes sigue el procedimiento de "Pregunta ya armada": un valor en `QuestionType`,
+una variante en `QuestionAnswer`, su lectura y validación, y una versión nueva del prompt. Además
+Tema 04 tiene que confirmar el esquema ampliado (historia ref 4620).
+
 ## Fuera de esta tarea
 
 El filtro por cohorte y por material vigente lo hace el puerto `GeneratorMaterialPort`; hoy solo existe
