@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 5.0.1
+  version: 5.1.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -43,14 +43,20 @@ channels:
     description: >
       Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios eventType con payloads distintos: cada consumidor
       filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
-      demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_*,
-      `messageId` para MESSAGE_UNBLOCKED, `rubricVersionId` para CALIBRATION_*. Dead Letter Topic oficial:
+      demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_*
+      (incluido `SCORE_DEFERRED_RETRY_EXHAUSTED`), `incidentId` para `EVALUATOR_UNAVAILABLE` y
+      `EVALUATOR_RECOVERED` (el incidente del evaluador es el agregado del aviso operativo; la cohorte queda
+      como campo opcional del payload), `messageId` para MESSAGE_UNBLOCKED, `rubricVersionId` para
+      CALIBRATION_*. Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
+scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
+      evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
+      evaluatorRecovered: { $ref: '#/components/messages/EvaluatorRecovered' }
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
@@ -88,6 +94,30 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishScoreDeferredRetryExhausted:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite PendingEvaluationWorker cuando una evaluación diferida agota su presupuesto de reintentos
+      (D-117, D-119). Message key `attemptId` (id del agregado, contrato v5): el aviso acompaña al
+      intento que agotó reintentos, no a la cohorte.
+  publishEvaluatorUnavailable:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite AttemptEvaluationService al abrir un incidente nuevo de evaluador caído. Se publica una
+      sola vez por incidente: si ya había un incidente OPEN, `openIncidentIfNone` no crea otro y el
+      evento no se reemite, así que el tópico no se inunda con una línea por cada intento diferido.
+      Message key `incidentId`.
+  publishEvaluatorRecovered:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite PendingEvaluationWorker al resolver el incidente, y sólo cuando ya no queda ninguna
+      evaluación diferida abierta asociada a él (D-112). Message key `incidentId`.
   publishCalibrationApproved:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -121,6 +151,15 @@ components:
     DeferredScore:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
+    ScoreDeferredRetryExhausted:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreDeferredRetryExhaustedEvent' }
+    EvaluatorUnavailable:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/EvaluatorUnavailableEvent' }
+    EvaluatorRecovered:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/EvaluatorRecoveredEvent' }
     CalibrationResult:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CalibrationResultEvent' }
@@ -200,9 +239,9 @@ components:
             eventType: { const: MODEL_CHANGED }
     ScoreCalculatedEvent:
       description: >
-        PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05 (consumidor).
-        Implementado en AttemptEvaluationService; el campo `score` lo calcula el código con los pesos
-        fijos de la rúbrica, no el modelo (RF-IA-15).
+        Publicado cuando un intento cerrado es evaluado con éxito por el modelo y ponderado con la rúbrica.
+        Soporta tanto la rúbrica institucional estándar de 5 dimensiones como rúbricas modulares de N dimensiones (US #368).
+        El campo `score` lo calcula el servicio con los pesos de la rúbrica, no el modelo (RF-IA-15).
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -210,23 +249,25 @@ components:
             eventType: { const: SCORE_CALCULATED }
             payload:
               type: object
-              required: [attemptId, courseCohortId, learnerId, rubricVersionId, score, dimensions, evaluator]
+              required: [attemptId, courseCohortId, learnerId, rubricVersionId, rubricKind, score, dimensions, evaluator]
               properties:
                 attemptId: { type: string, format: uuid }
                 courseCohortId: { type: string, format: uuid }
                 learnerId: { type: string, format: uuid }
                 rubricVersionId: { type: string, format: uuid }
+                rubricKind:
+                  type: string
+                  enum: [DEFAULT_INSTITUTIONAL, MODULAR_CUSTOM]
+                  description: "Clase de rúbrica aplicada (institucional estándar o modular personalizada)."
                 score: { type: integer, minimum: 0, maximum: 100, description: "Agregado ponderado, redondeado." }
                 dimensions:
                   type: object
-                  required: [autonomy, clarity, progression, compliance, efficiency]
-                  additionalProperties: false
-                  properties:
-                    autonomy: { type: integer, minimum: 0, maximum: 100 }
-                    clarity: { type: integer, minimum: 0, maximum: 100 }
-                    progression: { type: integer, minimum: 0, maximum: 100 }
-                    compliance: { type: integer, minimum: 0, maximum: 100 }
-                    efficiency: { type: integer, minimum: 0, maximum: 100 }
+                  minProperties: 1
+                  description: "Mapa clave-valor con puntaje entero 0-100 para cada dimensión de la rúbrica."
+                  additionalProperties:
+                    type: integer
+                    minimum: 0
+                    maximum: 100
                 evaluator:
                   type: object
                   required: [provider, model]
@@ -251,6 +292,72 @@ components:
                 learnerId: { type: string, format: uuid }
                 reason: { type: string, enum: [MODEL_UNAVAILABLE, INVALID_MODEL_RESPONSE, RUBRIC_UNAVAILABLE] }
                 retryFrom: { type: string, format: date-time }
+    ScoreDeferredRetryExhaustedEvent:
+      description: >
+        Publicado cuando una evaluación diferida alcanza el límite de 5 reintentos sin éxito (D-117, D-119).
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: SCORE_DEFERRED_RETRY_EXHAUSTED }
+            payload:
+              type: object
+              required: [attemptId, courseCohortId, learnerId, attemptCount, occurredAt]
+              properties:
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                attemptCount: { type: integer, minimum: 5 }
+                occurredAt: { type: string, format: date-time }
+    EvaluatorUnavailableEvent:
+      description: >
+        Publicado cuando el evaluador activo entra en indisponibilidad total por caída o cuota (D-109, D-110).
+        Message key `incidentId` (contrato v5: id del agregado). Desde v5.0.2 el payload lleva el alcance
+        afectado: sin `courseCohortId` ni `affectedAttemptCount` un consumidor no puede saber a quién avisar.
+        Ambos son OPCIONALES a propósito — un consumidor anterior sigue funcionando porque ignora campos
+        desconocidos, y un productor anterior sigue siendo válido.
+        `notification-service` resuelve los destinatarios en su lado, suscribiéndose a los eventos de dominio
+        (01-inventario-y-brechas.md): llm-service no manda avisos ni resuelve destinatarios.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: EVALUATOR_UNAVAILABLE }
+            payload:
+              type: object
+              required: [incidentId, reasonCode, occurredAt]
+              properties:
+                incidentId: { type: string, format: uuid }
+                deploymentId: { type: string, format: uuid, nullable: true }
+                reasonCode: { type: string }
+                occurredAt: { type: string, format: date-time }
+                courseCohortId:
+                  type: string
+                  format: uuid
+                  description: >
+                    Cohorte/curso cuyo intento disparó el incidente. Opcional porque el incidente puede
+                    originarse fuera del flujo de intentos; permite a un consumidor dimensionar el alcance
+                    por cohorte. La clave de partición es `incidentId` (contrato v5), no la cohorte.
+                affectedAttemptCount:
+                  type: integer
+                  minimum: 0
+                  description: >
+                    Evaluaciones diferidas abiertas asociadas al incidente en el momento de la emisión.
+                    Permite dimensionar el aviso sin que el consumidor tenga que consultar a llm-service.
+    EvaluatorRecoveredEvent:
+      description: >
+        Publicado ante la recuperación operativa del evaluador activo (D-112).
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: EVALUATOR_RECOVERED }
+            payload:
+              type: object
+              required: [incidentId, occurredAt]
+              properties:
+                incidentId: { type: string, format: uuid }
+                occurredAt: { type: string, format: date-time }
     CalibrationResultEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
       allOf:
@@ -285,6 +392,18 @@ components:
 
 # # Historial de versiones
 #
+# - **v5.1.0 (2026-10-02):** US #368 — Soporte de rúbricas modulares de N dimensiones en `SCORE_CALCULATED`.
+#   El campo `dimensions` pasa de un objeto con 5 propiedades fijas a un mapa dinámico con `minProperties: 1`
+#   y `additionalProperties: { type: integer, minimum: 0, maximum: 100 }`. Se añade el campo obligatorio `rubricKind`
+#   (`DEFAULT_INSTITUTIONAL` | `MODULAR_CUSTOM`) a nivel raíz del payload de `ScoreCalculatedEvent`.
+# - **v5.0.2 (2026-09-28):** se reincorporan sobre `llm.events` los tres eventos operativos de resiliencia
+#   que en v3.x vivían en el canal `evaluation.events` (eliminado en v5.0.0): `SCORE_DEFERRED_RETRY_EXHAUSTED`,
+#   `EVALUATOR_UNAVAILABLE` y `EVALUATOR_RECOVERED`. La adaptación es compatible con el espíritu de v5 (un
+#   dominio = un tópico, key = id del agregado): las keys pasan de `courseCohortId` a `attemptId`
+#   (`SCORE_DEFERRED_RETRY_EXHAUSTED`) e `incidentId` (`EVALUATOR_UNAVAILABLE` / `EVALUATOR_RECOVERED`);
+#   `courseCohortId` y `affectedAttemptCount` siguen como campos OPCIONALES del payload de
+#   `EVALUATOR_UNAVAILABLE` para que un consumidor dimensione el alcance afectado (D-110, D-111, D-117,
+#   D-119). No se agregó ningún canal nuevo; los consumers y el envelope no cambian.
 # - **Estado del broker (2026-09-28), sin cambio de versión:** `llm.events` y `llm.events.DLT` existen en el
 #   broker compartido (`x-topic-status: available`). Se agrega el servidor `mesh`
 #   (`tpi-plataforma.tail767776.ts.net:9092`), la dirección del bus desde la mesh de la plataforma; `event-bus:29092` solo

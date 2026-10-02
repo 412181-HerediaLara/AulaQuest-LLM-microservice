@@ -187,13 +187,13 @@ cerrarlos antes de integrar en serio (`producer`/`timestamp`, consumer group y s
 
 ## 3. Qué va a hacer el bot de prueba
 
-El texto del tutor es **de plantilla y no razona sobre lo que escribe el alumno**: siempre es la misma
-pregunta, citando las primeras 12 palabras del `message` del alumno. Lo que se valida en esta fase es la
+El texto del tutor es **de plantilla y no tiene relación con lo que escribe el alumno**: cita palabras
+del prompt que armamos por dentro, así que puede leerse raro. Lo que se valida en esta fase es la
 **forma** de la conversación, no su contenido. Una respuesta real del bot:
 
 ```json
 {
-  "message": "¿Qué estructura o patrón te ayudaría a resolver \"No entiendo por que mi recursion no corta\" sin escribir todavía el código completo? Contame qué probaste hasta ahora.",
+  "message": "¿Qué estructura o patrón te ayudaría a resolver \"TEMA DE LA CONVERSACIÓN: Desafío b1e2c3d4-0002-4a00-8000-000000000002 HISTÓRICO DE CHAT: PREGUNTA ACTUAL DEL\" sin escribir todavía el código completo? Contame qué probaste hasta ahora.",
   "state": "completed",
   "conversacionId": "ee5345bc-c945-4425-a33d-81496d4d785b"
 }
@@ -393,8 +393,9 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 |---|---|---|
 | `attemptId`, `courseCohortId`, `learnerId` | UUID | Los del evento de entrada |
 | `rubricVersionId` | UUID | Rúbrica con la que se evaluó |
+| `rubricKind` | string | `DEFAULT_INSTITUTIONAL` o `MODULAR_CUSTOM` (US #368) |
 | `score` | entero 0-100 | Agregado ponderado con los pesos de la rúbrica, calculado por código (no por el modelo) |
-| `dimensions` | objeto | `autonomy`, `clarity`, `progression`, `compliance`, `efficiency`: enteros 0-100 |
+| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100 |
 | `evaluator` | `{provider, model}` | Texto opaco |
 
 ```json
@@ -409,6 +410,7 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
     "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
     "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
     "rubricVersionId": "10000000-0000-0000-0000-000000000002",
+    "rubricKind": "DEFAULT_INSTITUTIONAL",
     "score": 76,
     "dimensions": { "autonomy": 80, "clarity": 71, "progression": 68, "compliance": 90, "efficiency": 74 },
     "evaluator": { "provider": "fake", "model": "fake-evaluator-v1" }
