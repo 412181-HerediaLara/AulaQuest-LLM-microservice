@@ -21,7 +21,7 @@
 > | Historias de S1 (ID, épica, pareja, horas) | [`35`](04-backlog-ejecutable.md) · sección «S1» |
 > | Historias de S1 en formato largo (Taiga) | [`historias/`](09-epicas-historias-tareas-sprints/historias/README.md)(por épica) · índice y demo en [`sprints/sprint-1/s1-historias.md`](09-epicas-historias-tareas-sprints/sprints/sprint-1/s1-historias.md)
 > | Tareas SMART por historia | [`tareas/`](09-epicas-historias-tareas-sprints/tareas/README.md)
-> | Épicas (EP-01…EP-10) en formato Taiga, una por archivo | [`epicas/`](09-epicas-historias-tareas-sprints/epicas/README.md)
+> | Épicas (EP-01…EP-11) en formato Taiga, una por archivo | [`epicas/`](09-epicas-historias-tareas-sprints/epicas/README.md)
 > | Acta del Sprint 0 | [`sprints/sprint-0/sprint-0.md`](09-epicas-historias-tareas-sprints/sprints/sprint-0/sprint-0.md)
 > | Método para redactar/estimar HU | [29](08-guia-de-historias-de-usuario.md)
 > | Templates de Taiga | [`plantillas/historia-de-usuario-taiga.md`](10-plantillas/historia-de-usuario-taiga.md)· [`plantillas/epica-taiga.md`](10-plantillas/epica-taiga.md)
@@ -198,7 +198,7 @@ planificar por **velocidad** una vez que el equipo tenga 2–3 sprints cerrados
 
 ## 4. Primeras épicas
 
-La relación entre las diez épicas y las historias de las tres fases está definida una sola vez en
+La relación entre las once épicas y las historias de las tres fases está definida una sola vez en
 el [backlog ejecutable, sección «Épicas»](04-backlog-ejecutable.md#épicas): cada historia
 `LLM-Sxx-Hyy` pertenece a una épica, el **sprint** dice *cuándo* se construye y la **épica** *para
 qué sirve en el producto*. Las épicas **no se estiman ni se comprometen**; se cierran cuando todas
@@ -270,7 +270,7 @@ después de reiniciar el servicio.
 > negativos, ≥ 3 escenarios BDD, Prototipo, Estimación, Dependencias) están agrupadas por
 > épica en [`historias/ep-01/`](09-epicas-historias-tareas-sprints/historias/ep-01/README.md)y [`historias/ep-03/`](09-epicas-historias-tareas-sprints/historias/ep-03/README.md)
 > (índice del sprint y demo en [`sprints/sprint-1/s1-historias.md`](09-epicas-historias-tareas-sprints/sprints/sprint-1/s1-historias.md); tareas
-> SMART en [`tareas/`](09-epicas-historias-tareas-sprints/tareas/README.md)); las diez épicas (EP-01…EP-10), una por archivo, en
+> SMART en [`tareas/`](09-epicas-historias-tareas-sprints/tareas/README.md)); las once épicas (EP-01…EP-11), una por archivo, en
 > [`epicas/`](09-epicas-historias-tareas-sprints/epicas/README.md) — las activas en S1 son EP-01 y EP-03. El arranque como acta
 > se registra en [`sprints/sprint-0/sprint-0.md`](09-epicas-historias-tareas-sprints/sprints/sprint-0/sprint-0.md)
 
