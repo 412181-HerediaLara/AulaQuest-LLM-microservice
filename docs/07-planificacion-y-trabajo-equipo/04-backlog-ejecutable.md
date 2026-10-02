@@ -19,7 +19,7 @@ Este documento tiene tres capas: las **épicas** (para qué producto), el **Spri
 
 ## Épicas
 
-Diez épicas cubren el alcance de las tres fases. Cada historia `LLM-Sxx-Hyy` pertenece a una épica: el **sprint** dice *cuándo* se construye y la **épica** *para qué sirve en el producto*. Las épicas no se estiman ni se comprometen; se cierran cuando todas sus historias pasan la DoD.
+Once épicas cubren el alcance de las tres fases. Cada historia `LLM-Sxx-Hyy` pertenece a una épica: el **sprint** dice *cuándo* se construye y la **épica** *para qué sirve en el producto*. Las épicas no se estiman ni se comprometen; se cierran cuando todas sus historias pasan la DoD.
 
 | Épica | Nombre | Resultado que habilita | Pareja líder | Sprints | Requisitos (orientativo) |
 |---|---|---|---|---|---|
@@ -33,6 +33,7 @@ Diez épicas cubren el alcance de las tres fases. Cada historia `LLM-Sxx-Hyy` pe
 | **EP-08** | Moderación integrada (F2) | Los mensajes del chat real se permiten o bloquean antes de entregarse, con revisión humana y retención acordada | P3 + P2 + P1 | S11–S13 | RF-CHT-09 a 14 |
 | **EP-09** | RAG y consulta de material (F3) | El material docente autorizado es consultable con fuente y página; sin respaldo el asistente se abstiene | P5 + P3 | S14–S16 | RF-IA-06/07/08 |
 | **EP-10** | Personalización y agente (F3) | El alumno resuelve desafíos personalizados y menciona a `@agente`, con efectos idempotentes y salida moderada | P5 + P4 + P3 | S17–S18 | RF-DES-05; RF-CHT-05/08 |
+| **EP-11** | Generador de evaluaciones (F3) | El docente pide, revisa y aprueba preguntas teóricas y desafíos prácticos generados desde su material, y nada llega a los alumnos sin su aprobación | *(a asignar)* | *(backlog, sin sprint)* | *(sin RF vigente; a definir con el PO)* |
 
 > Los números de RF son orientativos. La traza fina historia → requisito se mantiene en [21 · matriz de trazabilidad](../00-gobierno-y-evolucion/04-matriz-trazabilidad.md). Las parejas P1–P5 se definen en [23 · §3](03-plan-de-construccion-del-producto.md)
 
@@ -105,7 +106,7 @@ S1 es un sprint de arranque: **casi todo es habilitador técnico**. Sólo H05–
 - **H05, H06, H07** se cargan como **HU** con el [template oficial](10-plantillas/historia-de-usuario-taiga.md): Como/Quiero/Para con rol real (docente), BDD de camino feliz + 2 negativos, puntos Fibonacci.
 - **H01–H04, H08, H09** se cargan como **tareas** bajo EP-01 (o bajo una HU habilitadora «Base operable del servicio»), sin exigirles formato COMO/QUIERO/PARA ni puntos de valor.
 
-> Las nueve historias ya están redactadas en el **formato largo del template de Taiga** (Como/Quiero/Para, Notas, CA con negativos, ≥ 3 escenarios BDD, Prototipo, Estimación y Dependencias) en [`docs/historias/`](09-epicas-historias-tareas-sprints/historias/README.md); las diez épicas (EP-01…EP-10), una por archivo en formato Taiga, en [`docs/epicas/`](09-epicas-historias-tareas-sprints/epicas/README.md) (las activas en S1 son EP-01 y EP-03). Esta tabla sigue siendo la fuente de ID, épica, pareja, dependencias y horas.
+> Las nueve historias ya están redactadas en el **formato largo del template de Taiga** (Como/Quiero/Para, Notas, CA con negativos, ≥ 3 escenarios BDD, Prototipo, Estimación y Dependencias) en [`docs/historias/`](09-epicas-historias-tareas-sprints/historias/README.md); las once épicas (EP-01…EP-11), una por archivo en formato Taiga, en [`docs/epicas/`](09-epicas-historias-tareas-sprints/epicas/README.md) (las activas en S1 son EP-01 y EP-03). Esta tabla sigue siendo la fuente de ID, épica, pareja, dependencias y horas.
 
 La columna **h** es la referencia de planificación del plan. Los **puntos Fibonacci** de las HU se asignan en el Sprint 0 con Planning Poker contra la historia canónica (candidata: **H06**); no se pre-cargan acá para no inventar estimaciones. La columna *Aceptación* es la forma comprimida de trabajo; el BDD completo (≥ 3 escenarios) vive en [`docs/historias/`](09-epicas-historias-tareas-sprints/historias/README.md) y en la ficha de Taiga.
 

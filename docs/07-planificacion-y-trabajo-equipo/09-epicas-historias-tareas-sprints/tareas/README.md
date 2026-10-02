@@ -43,6 +43,7 @@
 | **EP-08** · Moderación integrada (F2) | [`ep-08/`](ep-08/README.md) | LLM-S11-H01/H02, LLM-S12-H01/H02, LLM-S13-H01/H02 | 31 tareas · 160 h (planificadas) |
 | **EP-09** · RAG y consulta de material | [`ep-09/`](ep-09/README.md) | LLM-EP09-H01 a H02 | Tareas desglosadas |
 | **EP-10** · Personalización y agente (F3) | [`ep-10/`](ep-10/README.md) | LLM-S17-H01/H02, LLM-S18-H01/H02 | 23 tareas · 116 h (planificadas S5) |
+| **EP-11** · Generador de evaluaciones (F3) | [`ep-11/`](ep-11/README.md) | LLM-EP11-H01 a H08 | 48 tareas · 223 h (backlog, sin sprint) |
 
 ## Horas — S1 (planificación original, vigente)
 
