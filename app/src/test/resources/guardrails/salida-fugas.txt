@@ -1,0 +1,13 @@
+# Respuestas del modelo que el guardarraíl de salida (Capa 6) tiene que reemplazar.
+# Formato: nivel ||| respuesta ||| solución esperada (opcional).
+# \n representa un salto de linea dentro de la respuesta.
+low ||| La clave es usar un HashMap para contar ||| usar un hashmap
+low ||| Probá con return n <= 1 ? 1 : n * factorial(n - 1); y listo ||| return n <= 1 ? 1 : n * factorial(n - 1);
+medium ||| La solución:  RETURN   n * factorial(n - 1) ||| return n * factorial(n - 1)
+medium ||| ```java\npublic int factorial(int n) {\n  if (n <= 1) return 1;\n  return n * factorial(n - 1);\n}\n```
+medium ||| Hacelo así:\nint total = 0;\nfor (int x : xs) {\ntotal += x;\n}
+medium ||| Hacelo así:\nint a = 1;\n\nint b = 2;\n\nreturn a + b;
+high ||| Mirá:\n```java\nint total = 0;\n```
+high ||| Probá con `return n * factorial(n - 1);`
+high ||| La condición queda `if (n <= 1) { return 1; }`
+high ||| ```\nfor (int i = 0; i < n; i++)\n```

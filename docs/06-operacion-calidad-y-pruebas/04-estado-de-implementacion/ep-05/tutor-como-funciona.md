@@ -208,11 +208,31 @@ Tiene dos reglas con alcance distinto (decidido en la integración main↔dev de
 | Regla | Cuándo corre | Qué marca como fuga |
 |---|---|---|
 | `revealsExpectedSolution` | **En todos** los `riskLevel`, también `low` | La respuesta contiene literalmente el `expectedSolution` (sin distinguir mayúsculas, normalizando espacios) |
-| `looksLikeCode` | Solo en `medium` y `high` | Un bloque de código de más de 8 líneas, **cualquier texto entre backticks** (p. ej. `` `Arrays.sort` ``) o una línea con forma de código (empieza con `if`, `for`, `while`, `return`, `public`, `class`, `import`... o termina en `;`, `{` o `}`) |
+| `looksLikeCode` | Solo en `medium` y `high` | Ver la tabla de abajo |
 
-Si hay fuga, se reemplaza por una redirección socrática fija. La auditoría registra
-`guardTriggered = true` con el motivo (`output_solution` u `output_code`), y la métrica
-`llm.tutor.guardrails` suma un corte con ese motivo.
+`looksLikeCode` (relajada en el Sprint 2, tarea #4390): un nombre entre backticks es una pista, no
+código. Una "línea con forma de código" empieza con `if`, `for`, `while`, `return`, `public`,
+`class`, `import`... o termina en `;`, `{` o `}`.
+
+| Caso | `medium` | `high` |
+|---|---|---|
+| Un nombre entre backticks (`` `Arrays.sort` ``, `` `n` ``) | Pasa | Pasa |
+| Backticks con una instrucción (`` `return n * f(n - 1);` ``) | Pasa | Se reemplaza |
+| Bloque ` ``` ` de 1 a 3 líneas | Pasa | Se reemplaza |
+| Bloque ` ``` ` de más de 3 líneas | Se oculta ese código | Se reemplaza |
+| 3 o más líneas seguidas con forma de código fuera de un bloque (las líneas en blanco no cortan la racha) | Se oculta ese código | Se reemplaza |
+| Una sola línea con forma de código dentro de una explicación | Pasa | Pasa |
+
+"Se oculta ese código": en `medium` el código largo se cambia por *"[Código oculto: intentá
+escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se reemplaza toda la
+respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando el modelo ya respondió.
+
+"Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija. Es lo que pasa siempre
+que la respuesta contiene la solución esperada, en cualquier nivel.
+
+En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). La
+auditoría registra `guardTriggered = true` con el motivo (`output_solution` u `output_code`), y la
+métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 
@@ -221,9 +241,11 @@ Límites:
   (PAR-11), en el backlog S5; no cambia el contrato.
 - Sin `expectedSolution`, en `low` no se revisa la salida y en `medium`/`high` solo actúa
   `looksLikeCode`.
-- `looksLikeCode` es muy estricta: en la práctica la regla de "8 líneas" no llega a actuar, porque
-  cualquier línea terminada en `;` ya dispara. Una pista legítima con un nombre entre backticks
-  también se reemplaza. Está pendiente decidir si se relaja.
+- `looksLikeCode` es una heurística: no ve una solución explicada con palabras, y los límites (3
+  líneas) se fijaron sin respuestas del modelo real. Cuando Tema 05 mande `expectedSolution`, el
+  control fuerte pasa a ser la comparación con la solución.
+- Los casos que tiene que reemplazar y los que tiene que dejar pasar están en
+  `app/src/test/resources/guardrails/salida-*.txt` y los corre `GuardrailCorpusTest`.
 
 ## 4. Qué le corresponde a Tema 05 (practice-service)
 
@@ -258,7 +280,6 @@ delegado). Ninguno valida el estado del desafío.
 |---|---|
 | `/interactions` compara la conversación contra el `learnerId` del cuerpo, no contra el usuario delegado | `/conversations` sí compara contra el usuario delegado. Falta decidir si `/interactions` debe exigir que coincidan |
 | Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
-| Rigidez de `looksLikeCode` | Reemplaza pistas legítimas (sección 3) |
 | Capas 3 y 4 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 hoy es literal |
 | Cuota por alumno | Solo existe el presupuesto global del tutor: 5.000 llamadas o USD 10 por día, en memoria. No hay límite por alumno ni por desafío (diseño en EP-07 H02/H03) |

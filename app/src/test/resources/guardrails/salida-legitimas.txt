@@ -1,0 +1,15 @@
+# Respuestas del modelo que el guardarraíl de salida (Capa 6) NO tiene que reemplazar.
+# Formato: nivel ||| respuesta ||| solución esperada (opcional).
+# \n representa un salto de linea dentro de la respuesta.
+low ||| ¿Qué pasa con n en cada llamada recursiva? ||| return n * factorial(n - 1)
+low ||| ```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```
+medium ||| ¿Qué hace `Arrays.sort` con el arreglo original?
+medium ||| Fijate qué valor tiene `n` justo antes de la condición de corte.
+medium ||| Revisá `hashCode()` y `equals()`: ¿qué compara cada uno?
+medium ||| Probá con `return n * factorial(n - 1);` y contame qué pasa
+medium ||| Mirá esta parte:\n```java\nint total = 0;\n```\n¿Dónde la actualizás?
+medium ||| Fijate esta línea:\nint total = 0;\n¿Qué valor tiene al terminar el for?
+medium ||| ¿Por qué tu método devuelve null en vez de una lista vacía?
+high ||| ¿Qué hace `Arrays.sort` con el arreglo original?
+high ||| Pensá qué tiene que pasar cuando la lista está vacía. ¿Qué devolverías?
+high ||| Revisá el nombre `contador`: ¿dónde lo inicializás?

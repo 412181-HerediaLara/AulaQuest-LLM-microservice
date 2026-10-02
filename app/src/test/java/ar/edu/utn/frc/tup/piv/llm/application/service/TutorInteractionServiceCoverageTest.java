@@ -123,19 +123,72 @@ class TutorInteractionServiceCoverageTest {
   }
 
   @Test
-  void replacesTheCompletionWhenItLeaksInlineCode() {
+  void replacesTheCompletionWhenItLeaksAnInlineInstructionInHigh() {
     var models = mock(ModelInvocationService.class);
     when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
         .thenReturn(
             new ModelInvocationResult(
-                "mirá, la solución usa `while` para recorrer", "fake", "fake"));
+                "mirá, la solución es `while (i < n) { i++; }`", "fake", "fake"));
     var service = service(models);
 
-    var response = service.respond(request("¿cómo itero?", "medium"), UUID.randomUUID(), actor);
+    var response = service.respond(request("¿cómo itero?", "high"), UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("completed");
     assertThat(response.message())
         .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.SAFE_REPLACEMENT);
+  }
+
+  @Test
+  void hidesOnlyTheLongCodeAndKeepsTheExplanationInMedium() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenReturn(
+            new ModelInvocationResult(
+                "Pensá en cada elemento.\n```java\nint a = 1;\nint b = 2;\nint c = 3;\n"
+                    + "int d = 4;\n```\n¿Qué guardás?",
+                "fake",
+                "fake"));
+    var service = service(models);
+
+    var response = service.respond(request("¿cómo sigo?", "medium"), UUID.randomUUID(), actor);
+
+    assertThat(response.message())
+        .contains("Pensá en cada elemento.")
+        .contains(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.HIDDEN_CODE)
+        .contains("¿Qué guardás?")
+        .doesNotContain("int a = 1;");
+  }
+
+  @Test
+  void replacesEverythingWhenOnlyCodeWouldBeLeftInMediumOrTheLevelIsHigh() {
+    var models = mock(ModelInvocationService.class);
+    String onlyCode = "```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```";
+    String withExplanation = "Pensá en cada elemento.\n" + onlyCode;
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult(onlyCode, "fake", "fake"))
+        .thenReturn(new ModelInvocationResult(withExplanation, "fake", "fake"));
+    var service = service(models);
+
+    var medium = service.respond(request("¿cómo sigo?", "medium"), UUID.randomUUID(), actor);
+    var high = service.respond(request("¿cómo sigo?", "high"), UUID.randomUUID(), actor);
+
+    assertThat(medium.message())
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.SAFE_REPLACEMENT);
+    assertThat(high.message())
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.SAFE_REPLACEMENT);
+  }
+
+  @Test
+  void letsAHintWithANameBetweenBackticksReachTheLearnerInMedium() {
+    var models = mock(ModelInvocationService.class);
+    String hint = "¿Qué pasa con `while` cuando la condición nunca cambia?";
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult(hint, "fake", "fake"));
+    var service = service(models);
+
+    var response = service.respond(request("¿cómo itero?", "medium"), UUID.randomUUID(), actor);
+
+    assertThat(response.message()).isEqualTo(hint);
   }
 
   @Test

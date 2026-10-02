@@ -181,7 +181,10 @@ public class TutorInteractionService {
       guard = outputLeak(request, response);
       if (guard != null) {
         response =
-            new Response(OutputAntiLeakGuard.SAFE_REPLACEMENT, STATE_COMPLETED, conversation.id());
+            new Response(
+                safeMessage(guard, request, response.message()),
+                STATE_COMPLETED,
+                conversation.id());
       }
     }
 
@@ -209,10 +212,27 @@ public class TutorInteractionService {
     if (outputGuard.revealsExpectedSolution(response.message(), request.expectedSolution())) {
       return Guardrail.OUTPUT_SOLUTION;
     }
-    if (!"low".equals(request.riskLevel()) && outputGuard.looksLikeCode(response.message())) {
+    if (!"low".equals(request.riskLevel())
+        && outputGuard.looksLikeCode(response.message(), "high".equals(request.riskLevel()))) {
       return Guardrail.OUTPUT_CODE;
     }
     return null;
+  }
+
+  /** En `medium`, un código largo se oculta y la explicación llega; si no
+   * queda explicación, o en `high`, o si reveló la solución, se reemplaza todo.
+   * @param guard guardarraíl de salida que actuó
+   * @param request pedido del alumno, con el nivel de riesgo
+   * @param message respuesta del modelo
+   * @return lo que ve el alumno */
+  private String safeMessage(Guardrail guard, Request request, String message) {
+    if (guard == Guardrail.OUTPUT_CODE && "medium".equals(request.riskLevel())) {
+      String hidden = outputGuard.hideCode(message);
+      if (!hidden.replace(OutputAntiLeakGuard.HIDDEN_CODE, "").isBlank()) {
+        return hidden;
+      }
+    }
+    return OutputAntiLeakGuard.SAFE_REPLACEMENT;
   }
 
   private static Outcome outcome(Response response, Guardrail guard) {
