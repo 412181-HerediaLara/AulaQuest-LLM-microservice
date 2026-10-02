@@ -16,7 +16,9 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class Us172AiGatewayBddIT extends AbstractIntegrationIT {
   @Autowired ProviderRegistry registry;
   @Autowired ModelInvocationService models;
@@ -31,15 +33,15 @@ class Us172AiGatewayBddIT extends AbstractIntegrationIT {
 
   @Test
   void bdd1PersistedTutorConfigSelectsValidFakeProviderAndPassesTutorSchema() {
-    seedFakeFunctionAssignment("tutor", "us172-fake-tutor-valid");
+    seedFakeFunctionAssignment("tutor", "fake-tutor-valid");
 
     var result = models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofSeconds(1));
 
     assertThat(result.provider()).isEqualTo("fake");
-    assertThat(result.model()).isEqualTo("us172-fake-tutor-valid");
+    assertThat(result.model()).isEqualTo("fake-tutor-valid");
     assertThat(result.text()).contains("¿Qué estructura o patrón");
 
-    CallRecord record = onlyRecordFor("us172-fake-tutor-valid");
+    CallRecord record = onlyRecordFor("fake-tutor-valid");
     assertThat(record.provider()).isEqualTo("fake");
     assertThat(record.outcome()).isEqualTo(Outcome.OK);
     assertThat(record.attempts()).isEqualTo(1);
@@ -48,36 +50,36 @@ class Us172AiGatewayBddIT extends AbstractIntegrationIT {
 
   @Test
   void bdd2PersistedTutorConfigSelectsInvalidFakeProviderAndSchemaRejectsWithoutRetry() {
-    seedFakeFunctionAssignment("tutor", "us172-fake-tutor-invalid");
+    seedFakeFunctionAssignment("tutor", "fake-tutor-invalid");
 
     assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofSeconds(1)))
         .isInstanceOf(InvalidModelResponseException.class)
         .hasMessageContaining("vacía");
 
-    CallRecord record = onlyRecordFor("us172-fake-tutor-invalid");
+    CallRecord record = onlyRecordFor("fake-tutor-invalid");
     assertThat(record.provider()).isEqualTo("fake");
     assertThat(record.outcome()).isEqualTo(Outcome.INVALID_RESPONSE);
     assertThat(record.attempts()).isEqualTo(1);
-    assertThat(recordsFor("us172-fake-tutor-invalid"))
+    assertThat(recordsFor("fake-tutor-invalid"))
         .extracting(CallRecord::outcome)
         .doesNotContain(Outcome.OK, Outcome.PROVIDER_ERROR, Outcome.TIMEOUT);
   }
 
   @Test
   void bdd3PersistedTutorConfigSelectsSlowFakeProviderAndGatewayReturnsControlledTimeout() throws Exception {
-    seedFakeFunctionAssignment("tutor", "us172-fake-tutor-slow");
+    seedFakeFunctionAssignment("tutor", "fake-tutor-slow");
 
     assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofMillis(50)))
         .isInstanceOf(ModelTimeoutException.class)
         .hasMessageContaining("timeout");
 
-    CallRecord record = onlyRecordFor("us172-fake-tutor-slow");
+    CallRecord record = onlyRecordFor("fake-tutor-slow");
     assertThat(record.provider()).isEqualTo("fake");
     assertThat(record.outcome()).isEqualTo(Outcome.TIMEOUT);
     assertThat(record.attempts()).isGreaterThanOrEqualTo(1);
 
     Thread.sleep(350);
-    assertThat(recordsFor("us172-fake-tutor-slow"))
+    assertThat(recordsFor("fake-tutor-slow"))
         .extracting(CallRecord::outcome)
         .doesNotContain(Outcome.OK);
   }
