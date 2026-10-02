@@ -159,7 +159,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
 
   /** Un vector nulo o vacío (texto que no se pudo vectorizar, tolerado por
    * {@code EmbeddingInvocationService.embedBatch}) se guarda como {@code NULL}:
-   * pgvector rechaza un vector de 0 dimensiones y abortaría el lote entero. */
+   * pgvector rechaza un vector de 0 dimensiones y abortaría el lote entero.
+   * @param embedding resultado de vectorización del fragmento
+   * @return vector PostgreSQL, o {@code null} si no hay vector utilizable */
   private PGvector toPgVector(EmbeddingResult embedding) {
     return (embedding != null && embedding.vector() != null && embedding.vector().length > 0)
         ? new PGvector(embedding.vector())
