@@ -1,0 +1,132 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Política pura de TUTOR; clasificar un fallo no decide su tratamiento. */
+public final class InvocationFailurePolicy {
+  /** Perfil al que se aplica esta matriz; no reemplaza la política legacy. */
+  private final ModelFunction profile;
+
+  /** Política inmutable sin dependencias de infraestructura. */
+  public InvocationFailurePolicy() {
+    profile = ModelFunction.TUTOR;
+  }
+
+  /** Acción conceptual; el Gateway no recorre deployments. */
+  public enum Action {
+    /** Reservada para perfiles futuros; TUTOR nunca la produce. */
+    RETRY_SAME,
+    /** Considerar el siguiente candidato elegible, sujeto a las restricciones. */
+    NEXT_CANDIDATE,
+    /** Finalizar sin nuevas llamadas. */
+    STOP
+  }
+
+  /** Señales propias del Gateway, separadas de las categorías del provider. */
+  public enum Signal {
+    /** Fallo normalizado de un provider. */
+    PROVIDER,
+    /** Se agotó el timeout del intento, no necesariamente el plazo global. */
+    ATTEMPT_TIMEOUT,
+    /** El breaker no concedió permiso. */
+    BREAKER_REJECTED,
+    /** Se agotó el presupuesto de la función. */
+    BUDGET_EXHAUSTED,
+    /** Respuesta rechazada por el schema del Gateway. */
+    INVALID_RESPONSE,
+    /** Señal preparada para el futuro límite total. */
+    DEADLINE_EXHAUSTED,
+    /** Cancelación o interrupción comprobada. */
+    CANCELLED,
+    /** Función sin configuración utilizable. */
+    FUNCTION_UNAVAILABLE,
+    /** Nunca cambiar de modelo para evadir un guardarraíl. */
+    GUARDRAIL
+  }
+
+  /** Restricción que debe comprobar el futuro selector. */
+  public enum NextConstraint {
+    /** Candidato elegible y con tiempo disponible. */
+    ELIGIBLE,
+    /** Además, provider y referencia de credencial independientes. */
+    INDEPENDENT_ACCESS
+  }
+
+  /** Efecto de la señal sobre disponibilidad, independiente de la acción. */
+  public enum Availability {
+    /** Fallo comprobado de disponibilidad. */
+    FAILURE,
+    /** El provider respondió, aunque el schema sea inválido. */
+    RESPONDED,
+    /** Sin evidencia para contabilizar una caída general del provider. */
+    IGNORE
+  }
+
+  /** Referencias seguras de acceso; nunca material de credenciales.
+   * @param providerKey clave del provider instalado
+   * @param credentialId referencia de la credencial */
+  public record Access(String providerKey, UUID credentialId) { }
+
+  /** Decisión sin causas técnicas ni mensajes libres.
+   * @param action acción conceptual
+   * @param nextConstraint condición de avance
+   * @param availability observación de disponibilidad */
+  public record Decision(Action action, NextConstraint nextConstraint, Availability availability) {
+    /** @param failed acceso que falló
+     * @param candidate acceso del próximo candidato ya declarado elegible
+     * @param timeAvailable si el plazo de operación permite otro intento
+     * @return si puede considerarse ese candidato, sin invocarlo */
+    public boolean allowsNext(Access failed, Access candidate, boolean timeAvailable) {
+      return action == Action.NEXT_CANDIDATE && timeAvailable
+          && (nextConstraint == NextConstraint.ELIGIBLE || independent(failed, candidate));
+    }
+  }
+
+  /** @param function función de IA; solo TUTOR adopta esta matriz
+   * @param signal señal comprobada del Gateway o provider
+   * @param failure metadata normalizada, UNKNOWN para señales del Gateway
+   * @return decisión segura; no modifica perfiles legacy */
+  public Decision decide(ModelFunction function, Signal signal, ProviderFailure failure) {
+    Objects.requireNonNull(signal, "signal");
+    Objects.requireNonNull(failure, "failure");
+    if (function != profile) {
+      return stop(Availability.IGNORE);
+    }
+    return switch (signal) {
+      case PROVIDER -> provider(failure);
+      case ATTEMPT_TIMEOUT -> next(Availability.FAILURE);
+      case BREAKER_REJECTED -> next(Availability.IGNORE);
+      case INVALID_RESPONSE -> stop(Availability.RESPONDED);
+      default -> stop(Availability.IGNORE);
+    };
+  }
+
+  private Decision provider(ProviderFailure failure) {
+    return switch (failure.category()) {
+      case INVALID_CONFIGURATION, RESOURCE_NOT_FOUND, CAPACITY_LIMITED -> next(Availability.IGNORE);
+      case ACCESS_DENIED -> new Decision(Action.NEXT_CANDIDATE, NextConstraint.INDEPENDENT_ACCESS, Availability.IGNORE);
+      case TIMEOUT, TRANSPORT_FAILURE, PROVIDER_FAILURE -> next(Availability.FAILURE);
+      default -> stop(Availability.IGNORE);
+    };
+  }
+
+  private static Decision stop(Availability availability) {
+    return new Decision(Action.STOP, NextConstraint.ELIGIBLE, availability);
+  }
+
+  private static Decision next(Availability availability) {
+    return new Decision(Action.NEXT_CANDIDATE, NextConstraint.ELIGIBLE, availability);
+  }
+
+  private static boolean independent(Access failed, Access candidate) {
+    return failed != null && candidate != null
+        && failed.providerKey() != null && !failed.providerKey().isBlank()
+        && candidate.providerKey() != null && !candidate.providerKey().isBlank()
+        && !failed.providerKey().equalsIgnoreCase(candidate.providerKey())
+        && failed.credentialId() != null && candidate.credentialId() != null
+        && !failed.credentialId().equals(candidate.credentialId());
+  }
+}
