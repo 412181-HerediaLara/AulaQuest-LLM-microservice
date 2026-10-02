@@ -112,3 +112,13 @@ Los tres adapters reales mantienen su mapping de excepciones LangChain4j dentro 
 La duplicación pequeña de `sdkSignal` es intencional por ahora: moverla al SPI lo acoplaría al SDK;
 compartirla correctamente requeriría evaluar un módulo de soporte separado. El SPI y application
 siguen sin depender de excepciones concretas del SDK. Los tests de normalización cubren cada adapter.
+
+### Cobertura preparatoria de #4942
+
+`TutorDeadlineCandidatesTest` comparte un contexto monotónico entre candidatos A/B/C simulados.
+Comprueba el tiempo restante que recibe B, el corte antes de B al vencer el plazo, el límite de
+tres candidatos y de tres intentos Gateway, rechazos del breaker sin intento de inferencia,
+budget, retry/backoff sintético y cancelación. Los tests de los tres adapters comprueban
+`maxRetries(0)` para TUTOR y el default SDK para las invocaciones legacy. Estos doubles no
+implementan selección productiva: #4942 conserva pendiente la verificación final con #4932,
+incluidas elegibilidad, orden y recorrido real de deployments.
