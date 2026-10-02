@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.E
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -71,7 +72,7 @@ class AttemptEvaluationServiceTest {
   @Test
   void aValidEvaluationPublishesTheScoreKeyedByCohortWithTheWeightedAggregate() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
                 "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}",
@@ -91,15 +92,47 @@ class AttemptEvaluationServiceTest {
     assertThat(score.attemptId()).isEqualTo(attempt.attemptId());
     assertThat(score.learnerId()).isEqualTo(attempt.learnerId());
     assertThat(score.rubricVersionId()).isEqualTo(rubricVersionId);
+    assertThat(score.rubricKind()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind.DEFAULT_INSTITUTIONAL);
     assertThat(score.score()).isEqualTo(64);
     assertThat(score.dimensions()).containsEntry("autonomy", 80).containsEntry("efficiency", 20);
     assertThat(score.evaluator().provider()).isEqualTo("fake");
   }
 
   @Test
+  void aModularCustomRubricWithNDimensionsEvaluatesCorrectly() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(
+            List.of(
+                new DimensionCustomInput("design", "Diseño", "arquitectura clara", null, BigDecimal.valueOf(50)),
+                new DimensionCustomInput("tests", "Testing", "cobertura adecuada", null, BigDecimal.valueOf(30)),
+                new DimensionCustomInput("syntax", "Sintaxis", "convenciones de estilo", null, BigDecimal.valueOf(20))));
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(
+            new ModelInvocationResult(
+                "{\"design\":90,\"tests\":80,\"syntax\":70}",
+                "fake",
+                "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attempt.attemptId().toString()),
+            eq("SCORE_CALCULATED"),
+            payload.capture());
+    var score = (ScoreCalculated) payload.getValue();
+    assertThat(score.rubricKind()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind.MODULAR_CUSTOM);
+    assertThat(score.score()).isEqualTo(83); // 90*0.5 + 80*0.3 + 70*0.2 = 45 + 24 + 14 = 83
+    assertThat(score.dimensions()).containsEntry("design", 90).containsEntry("tests", 80).containsEntry("syntax", 70);
+  }
+
+  @Test
   void theTranscriptReachesTheModelUntruncated() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
                 "{\"autonomy\":1,\"clarity\":1,\"progression\":1,\"compliance\":1,\"efficiency\":1}",
@@ -109,14 +142,14 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     var userPrompt = ArgumentCaptor.forClass(String.class);
-    verify(models).invoke(eq(ModelFunction.EVALUATOR), anyString(), userPrompt.capture(), any());
+    verify(models).invoke(eq(ModelFunction.EVALUATOR), anyString(), userPrompt.capture(), any(), any());
     assertThat(userPrompt.getValue()).contains("no entiendo mi recursión");
   }
 
   @Test
   void aModelThatIsDownDefersTheAttemptInsteadOfFailingTheConsumer() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenThrow(new ProviderUnavailableException("groq caído"));
 
     service.evaluate(attempt);
@@ -127,7 +160,7 @@ class AttemptEvaluationServiceTest {
   @Test
   void aResponseThatIsNotJsonIsDeferredAsInvalid() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("no soy json", "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
@@ -138,7 +171,7 @@ class AttemptEvaluationServiceTest {
   @Test
   void aResponseMissingADimensionIsDeferredAsInvalid() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("{\"autonomy\":80}", "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
@@ -153,7 +186,7 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
   }
 
   @Test

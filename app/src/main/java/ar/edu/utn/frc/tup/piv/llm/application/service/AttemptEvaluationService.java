@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
-import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -83,11 +82,13 @@ public class AttemptEvaluationService {
 
   /** Resultado de la evaluación publicada.
    * @param rubricVersionId versión de rúbrica aplicada
+   * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
    * @param score puntaje resultante
    * @param dimensions puntajes por dimensión
    * @param evaluator proveedor y modelo evaluadores */
   public record ScoreDetails(
       UUID rubricVersionId,
+      RubricKind rubricKind,
       int score,
       Map<String, Integer> dimensions,
       EvaluatorInfo evaluator) { }
@@ -116,6 +117,11 @@ public class AttemptEvaluationService {
     /** @return versión de rúbrica aplicada */
     public UUID rubricVersionId() {
       return details.rubricVersionId();
+    }
+
+    /** @return clase de rúbrica aplicada */
+    public RubricKind rubricKind() {
+      return details.rubricKind();
     }
 
     /** @return puntaje resultante */
@@ -175,15 +181,23 @@ public class AttemptEvaluationService {
    * del consumidor del evento.
    * @param attempt intento cerrado a evaluar */
   public void evaluate(ClosedAttempt attempt) {
-    var rubric = EvaluatorPrompt.render(rubrics.weightsAndPrompts(rubricVersionId));
     try {
-      if (rubric.weights().size() != Dimension.values().length) {
+      EffectiveRubric effectiveRubric;
+      try {
+        effectiveRubric = resolveEffectiveRubric(rubricVersionId);
+      } catch (RuntimeException e) {
+        throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
+      }
+
+      if (effectiveRubric.dimensions().isEmpty()) {
         throw new Deferral(
             RUBRIC_UNAVAILABLE,
-            "la rúbrica " + rubricVersionId + " no define las cinco dimensiones");
+            "la rúbrica " + rubricVersionId + " no define dimensiones de evaluación");
       }
+
+      var rubric = EvaluatorPrompt.renderEffective(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);
-      publishScore(attempt, result, scoreFrom(result, rubric));
+      publishScore(attempt, result, scoreFrom(result, rubric), effectiveRubric.rubricKind());
     } catch (Deferral deferral) {
       LOG.warn(
           "Intento {} diferido [reason={}]: {}",
@@ -203,11 +217,49 @@ public class AttemptEvaluationService {
     }
   }
 
+  private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
+    String kindStr = rubrics.rubricKindOf(versionId);
+    RubricKind kind = "MODULAR_CUSTOM".equalsIgnoreCase(kindStr)
+        ? RubricKind.MODULAR_CUSTOM
+        : RubricKind.DEFAULT_INSTITUTIONAL;
+    var rawDimensions = rubrics.effectiveDimensions(versionId);
+    if (rawDimensions == null || rawDimensions.isEmpty()) {
+      var institutional = rubrics.weightsAndPrompts(versionId);
+      if (institutional != null && !institutional.isEmpty()) {
+        rawDimensions = institutional.stream()
+            .map(d -> new RubricDraftService.DimensionCustomInput(
+                d.key().name().toLowerCase(Locale.ROOT),
+                d.label(),
+                d.criterion(),
+                d.anchors(),
+                d.weight()))
+            .toList();
+      }
+    }
+    if (rawDimensions == null || rawDimensions.isEmpty()) {
+      throw new IllegalArgumentException("La rúbrica no define dimensiones");
+    }
+    var dimensions = rawDimensions.stream()
+        .map(d -> new EffectiveRubricResolver.EffectiveDimension(
+            d.key(),
+            d.label(),
+            d.criterion(),
+            d.anchors(),
+            d.weight(),
+            kind == RubricKind.MODULAR_CUSTOM
+                ? EffectiveRubricResolver.EffectiveDimension.Origin.OVERLAY
+                : EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL))
+        .toList();
+    return new EffectiveRubric(versionId, kind, dimensions);
+  }
+
   private ModelInvocationResult invokeModel(
       EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt) {
     var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), attempt.transcript());
+    var expectedKeys = rubric.weights().keySet().stream().toList();
     try {
-      return models.invoke(ModelFunction.EVALUATOR, rubric.systemPrompt(), userPrompt, timeout);
+      return models.invoke(
+          ModelFunction.EVALUATOR, rubric.systemPrompt(), userPrompt, timeout, expectedKeys);
     } catch (InvalidModelResponseException invalid) {
       throw new Deferral(INVALID_MODEL_RESPONSE, invalid.getMessage(), invalid);
     } catch (RuntimeException unavailable) {
@@ -218,20 +270,24 @@ public class AttemptEvaluationService {
   private AttemptScore scoreFrom(ModelInvocationResult result, EvaluatorPrompt.Rendered rubric) {
     try {
       return AttemptScore.of(
-          EvaluatorPrompt.scoresFrom(mapper.readTree(result.text())), rubric.weights());
+          EvaluatorPrompt.scoresFrom(mapper.readTree(result.text()), rubric.weights().keySet()),
+          rubric.weights());
     } catch (Exception invalid) {
       throw new Deferral(
           INVALID_MODEL_RESPONSE,
-          "la respuesta del evaluador no tiene las cinco dimensiones: " + invalid.getMessage(),
+          "la respuesta del evaluador no tiene las dimensiones esperadas: " + invalid.getMessage(),
           invalid);
     }
   }
 
   private void publishScore(
-      ClosedAttempt attempt, ModelInvocationResult result, AttemptScore score) {
+      ClosedAttempt attempt,
+      ModelInvocationResult result,
+      AttemptScore score,
+      RubricKind rubricKind) {
     Map<String, Integer> dimensions = new LinkedHashMap<>();
-    for (Dimension dimension : Dimension.values()) {
-      dimensions.put(dimension.name().toLowerCase(Locale.ROOT), score.dimensions().get(dimension));
+    for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
+      dimensions.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
     }
     events.enqueue(
         KafkaTopics.LLM_EVENTS,
@@ -241,14 +297,16 @@ public class AttemptEvaluationService {
             new AttemptIdentity(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId()),
             new ScoreDetails(
                 rubricVersionId,
+                rubricKind,
                 score.overall(),
                 dimensions,
                 new EvaluatorInfo(result.provider(), result.model()))));
     LOG.info(
-        "Intento {} evaluado [score={}, proveedor={}]",
+        "Intento {} evaluado [score={}, proveedor={}, rubricKind={}]",
         attempt.attemptId(),
         score.overall(),
-        result.provider());
+        result.provider(),
+        rubricKind);
   }
 
   /** Motivo por el que el intento no se pudo evaluar ahora; se traduce en

@@ -41,6 +41,8 @@ public class CalibrationEvaluationRunner {
   private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
   /** Valor de progreso (%) que marca una corrida como completada. */
   private static final int PROGRESS_COMPLETE = 100;
+  /** Clase de rúbrica modular/custom. */
+  private static final String KIND_MODULAR_CUSTOM = "MODULAR_CUSTOM";
 
   /** Repositorio de corridas de calibración. */
   private final CalibrationRunRepository runs;
@@ -114,8 +116,15 @@ public class CalibrationEvaluationRunner {
   }
 
   private void evaluate(UUID runId, CalibrationRun run) {
+    String kind = rubrics.rubricKindOf(run.rubricVersionId());
+    if (KIND_MODULAR_CUSTOM.equalsIgnoreCase(kind)) {
+      throw new UnsupportedOperationException(
+          "La calibración de rúbricas modulares (MODULAR_CUSTOM) todavía no está soportada "
+              + "por la restricción de integridad del golden set");
+    }
+
     var rendered = EvaluatorPrompt.render(rubrics.weightsAndPrompts(run.rubricVersionId()));
-    Map<Dimension, Integer> weights = rendered.weights();
+    Map<Dimension, Integer> weights = rendered.dimensionWeights();
     String systemPrompt = rendered.systemPrompt();
 
     List<GoldenSetCaseDetail> cases = goldenSets.casesOf(run.goldenSetVersionId());

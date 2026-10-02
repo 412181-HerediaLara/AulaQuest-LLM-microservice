@@ -113,11 +113,21 @@ public class ShadowEvaluationRunner {
     if (source == null) {
       throw new IllegalStateException("No hay fuente para " + run.source());
     }
+    String baselineKind = rubrics.rubricKindOf(run.baselineRubricVersionId());
+    String candidateKind = rubrics.rubricKindOf(run.candidateRubricVersionId());
+    if ("MODULAR_CUSTOM".equalsIgnoreCase(baselineKind)
+        || "MODULAR_CUSTOM".equalsIgnoreCase(candidateKind)) {
+      store.fail(
+          run.id(),
+          "UNSUPPORTED_MODULAR_RUBRIC: La evaluación en sombra de rúbricas modulares "
+              + "todavía no está soportada");
+      return;
+    }
     var baseline = EvaluatorPrompt.render(rubrics.weightsAndPrompts(run.baselineRubricVersionId()));
     var candidate =
         EvaluatorPrompt.render(rubrics.weightsAndPrompts(run.candidateRubricVersionId()));
-    if (baseline.weights().size() != Dimension.values().length
-        || candidate.weights().size() != Dimension.values().length) {
+    if (baseline.dimensionWeights().size() != Dimension.values().length
+        || candidate.dimensionWeights().size() != Dimension.values().length) {
       store.fail(run.id(), "INVALID_RUBRIC");
       return;
     }
@@ -144,7 +154,7 @@ public class ShadowEvaluationRunner {
             maxFailedShare);
     store.complete(
         run.id(),
-        ShadowMetrics.summarize(outcomes, baseline.weights(), candidate.weights(), criteria));
+        ShadowMetrics.summarize(outcomes, baseline.dimensionWeights(), candidate.dimensionWeights(), criteria));
   }
 
   private ShadowMetrics.CaseOutcome evaluateSample(

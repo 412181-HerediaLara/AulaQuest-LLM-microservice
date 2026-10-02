@@ -55,7 +55,8 @@ class EvaluatorPromptTest {
                     null,
                     BigDecimal.valueOf(25))));
 
-    assertThat(rendered.weights()).containsEntry(Dimension.CLARITY, 25);
+    assertThat(rendered.dimensionWeights()).containsEntry(Dimension.CLARITY, 25);
+    assertThat(rendered.weights()).containsEntry("clarity", 25);
     assertThat(rendered.systemPrompt()).contains("- clarity (peso 25): explica con claridad");
   }
 }

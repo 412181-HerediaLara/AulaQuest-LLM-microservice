@@ -121,14 +121,29 @@ public class ModelInvocationService {
     this.executor = executorParam;
   }
 
-  /** @param function función de IA a invocar
+  /** @param function función de IA
    * @param systemPrompt prompt de sistema
    * @param userPrompt prompt de usuario
-   * @param timeout timeout de la invocación
-   * @return resultado ya validado contra el schema de la función
-   * @throws IllegalStateException si la función no tiene modelo asignado */
+   * @param timeout timeout de invocación
+   * @return resultado ya validado
+   * @throws IllegalStateException si no hay modelo */
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
+    return invoke(function, systemPrompt, userPrompt, timeout, null);
+  }
+
+  /** @param function función de IA
+   * @param systemPrompt prompt del sistema
+   * @param userPrompt prompt del usuario
+   * @param timeout timeout de invocación
+   * @param expectedScoreKeys claves esperadas
+   * @return resultado ya validado */
+  public ModelInvocationResult invoke(
+      ModelFunction function,
+      String systemPrompt,
+      String userPrompt,
+      Duration timeout,
+      List<String> expectedScoreKeys) {
     var config =
         configs
             .find(function)
@@ -155,13 +170,17 @@ public class ModelInvocationService {
     var invocation = new ResolvedModelInvocation(request, deployment);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
+    var callSchema =
+        expectedScoreKeys != null
+            ? new ModelResponseSchema(expectedScoreKeys)
+            : new ModelResponseSchema();
     var spec = new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
             new GatewayExecutor.Execution<>(
                 estimatedIn,
                 timeout,
                 new GatewayExecutor.Callbacks<>(
-                    () -> normalized(function, adapter.invoke(invocation)),
+                    () -> normalized(function, adapter.invoke(invocation), callSchema),
                     result ->
                         new int[] {
                           result.inputTokens() != null ? result.inputTokens() : estimatedIn,
@@ -169,7 +188,7 @@ public class ModelInvocationService {
                               ? result.outputTokens()
                               : GatewayUsageLog.estimateTokens(result.text())
                         },
-                    result -> schema.validate(function, result.text()))),
+                    result -> callSchema.validate(function, result.text()))),
             new GatewayExecutor.FailurePolicy(
                 "El adaptador de "
                     + name(function)
@@ -213,9 +232,11 @@ public class ModelInvocationService {
 
   /** @param function función de IA invocada
    * @param result respuesta cruda del adaptador
+   * @param callSchema schema a utilizar para normalizar la respuesta
    * @return la respuesta con el texto ya normalizado para validarla */
-  private ModelInvocationResult normalized(ModelFunction function, ModelInvocationResult result) {
-    String text = schema.normalize(function, result.text());
+  private ModelInvocationResult normalized(
+      ModelFunction function, ModelInvocationResult result, ModelResponseSchema callSchema) {
+    String text = callSchema.normalize(function, result.text());
     return Objects.equals(text, result.text())
         ? result
         : new ModelInvocationResult(
