@@ -145,7 +145,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
 
   @Test
   void functionAssignmentSwitchesBetweenFakeAndRealProviderWithoutRestart() {
-    seedFakeFunctionAssignment("tutor", "fake-tutor-valid");
+    seedFakeFunctionAssignment("tutor", "us232-fake-tutor-valid");
     var fake = models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofSeconds(1));
     assertThat(fake.provider()).isEqualTo("fake");
 
@@ -154,7 +154,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
     assertThat(real.provider()).isEqualTo("openai-compatible");
     assertThat(real.model()).isEqualTo("us232-switch-real");
 
-    seedFakeFunctionAssignment("tutor", "fake-tutor-valid");
+    seedFakeFunctionAssignment("tutor", "us232-fake-tutor-valid");
     var backToFake = models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofSeconds(1));
     assertThat(backToFake.provider()).isEqualTo("fake");
   }
