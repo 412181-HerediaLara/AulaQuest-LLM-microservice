@@ -6,15 +6,17 @@ import java.util.function.Supplier;
 public record ProviderInvocation(
     String modelId, String prompt, InferenceSettings settings, Duration timeout,
     Supplier<Duration> remainingTime, boolean providerRetriesAllowed) {
-  /** Construye una invocación sin plazo agregado, conservando el comportamiento legacy. */
-  public ProviderInvocation(String modelId, String prompt, InferenceSettings settings, Duration timeout) {
-    this(modelId, prompt, settings, timeout, null, true);
+  /** Construye una invocación sin plazo agregado.
+   * Conserva el comportamiento legacy. */
+  public ProviderInvocation(String modelIdParam, String promptParam, InferenceSettings settingsParam,
+      Duration timeoutParam) {
+    this(modelIdParam, promptParam, settingsParam, timeoutParam, null, true);
   }
 
   /** Construye una invocación con plazo agregado y defaults legacy del provider. */
-  public ProviderInvocation(String modelId, String prompt, InferenceSettings settings,
-      Duration timeout, Supplier<Duration> remainingTime) {
-    this(modelId, prompt, settings, timeout, remainingTime, true);
+  public ProviderInvocation(String modelIdParam, String promptParam, InferenceSettings settingsParam,
+      Duration timeoutParam, Supplier<Duration> remainingTimeParam) {
+    this(modelIdParam, promptParam, settingsParam, timeoutParam, remainingTimeParam, true);
   }
 
   /** @return timeout positivo revalidado justo antes de invocar el SDK */

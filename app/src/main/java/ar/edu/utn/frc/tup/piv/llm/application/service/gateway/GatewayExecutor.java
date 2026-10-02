@@ -4,14 +4,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Ou
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -114,12 +112,16 @@ public class GatewayExecutor {
    * @param <T> tipo del resultado
    * @param inputTokens tokens de entrada
    * @param timeout límite de tiempo
-   * @param callbacks callbacks de invocación y validación */
+   * @param callbacks callbacks de invocación y validación
+   * @param timedCall invocación con timeout efectivo */
   public record Execution<T>(int inputTokens, Duration timeout, Callbacks<T> callbacks,
       Function<Duration, T> timedCall) {
-    /** Constructor compatible para consumidores sin deadline agregado. */
-    public Execution(int inputTokens, Duration timeout, Callbacks<T> callbacks) {
-      this(inputTokens, timeout, callbacks, null);
+    /** Constructor compatible para consumidores sin deadline agregado.
+     * @param inputTokensParam tokens de entrada
+     * @param timeoutParam timeout configurado
+     * @param callbacksParam callbacks de invocación */
+    public Execution(int inputTokensParam, Duration timeoutParam, Callbacks<T> callbacksParam) {
+      this(inputTokensParam, timeoutParam, callbacksParam, null);
     }
   }
 
@@ -201,50 +203,7 @@ public class GatewayExecutor {
    * @param spec especificación de la llamada a ejecutar
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
-    String provider =
-        spec.provider() == null ? "" : spec.provider().toLowerCase(java.util.Locale.ROOT);
-    var ctx =
-        new CallContext(
-            policy.breakerEnabled() ? breakers.of(provider) : null,
-            provider,
-            spec.function(),
-            System.nanoTime(),
-            new AtomicBoolean());
-    checkBudget(spec, ctx);
-    checkBreaker(spec, ctx);
-
-    int maxAttempts = spec.retry() ? policy.maxAttempts() : 1;
-    RuntimeException last = null;
-    boolean timedOut = false;
-    int attempt = 0;
-    while (attempt < maxAttempts) {
-      attempt++;
-      try {
-        return attemptOnce(spec, ctx, attempt);
-      } catch (Timeout timeout) {
-        timedOut = true;
-        last = timeout;
-      } catch (NonTransient failure) {
-        RuntimeException cause = failure.getCause();
-        cause.addSuppressed(failure);
-        recordOutcome(
-            ctx,
-            spec.model(),
-            elapsed(ctx.started()),
-            Outcome.PROVIDER_ERROR,
-            spec.inputTokens(),
-            0,
-            attempt);
-        throw cause;
-      } catch (Transient failure) {
-        timedOut = false;
-        last = failure;
-      }
-      if (attempt < maxAttempts) {
-        pause();
-      }
-    }
-    throw failAfterRetries(spec, ctx, timedOut, last, attempt);
+    return new LegacyGatewayExecution(this, policy, breakers).run(spec);
   }
 
   /** Observación segura del fallo original y su intención, sin causa técnica.
@@ -263,6 +222,7 @@ public class GatewayExecutor {
   }
 
   /** Ejecuta TUTOR sujeto al contexto global compartido.
+   * @param <T> tipo del resultado
    * @param spec especificación del candidato
    * @param operation plazo y contadores de toda la operación
    * @param observer receptor de observaciones seguras
@@ -297,7 +257,7 @@ public class GatewayExecutor {
 
   final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
       TutorOperation operation) {
-    T result = effectiveTimeout == null ? callOnce(spec) : callOnce(spec, effectiveTimeout);
+    T result = effectiveTimeout == null ? callOnce(spec) : TutorTimedCall.call(spec, effectiveTimeout);
     if (operation != null && operation.remaining().isZero()) {
       throw new Timeout(new java.util.concurrent.TimeoutException());
     }
@@ -350,31 +310,6 @@ public class GatewayExecutor {
     }
   }
 
-  /** @param spec especificación de la llamada
-   * @param ctx datos de la ejecución en curso
-   * @param timedOut si el último intento falló por timeout
-   * @param last última excepción de intento
-   * @param attempt intentos realizados
-   * @return la excepción a lanzar, agotados los reintentos */
-  private RuntimeException failAfterRetries(
-      Spec<?> spec, CallContext ctx, boolean timedOut, RuntimeException last, int attempt) {
-    if (ctx.breaker() != null) {
-      ctx.breaker().onError(elapsed(ctx.started()), TimeUnit.MILLISECONDS, last);
-    }
-    recordOutcome(
-        ctx,
-        spec.model(),
-        elapsed(ctx.started()),
-        timedOut ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
-        spec.inputTokens(),
-        0,
-        attempt);
-    if (timedOut) {
-      return spec.timeoutFactory().apply(spec.timeoutMessage());
-    }
-    return new IllegalStateException(spec.failureMessage(), last);
-  }
-
   final void recordOutcome(
       CallContext ctx, String model, long latencyMs, Outcome outcome, int in, int out, int attempt) {
     usageLog.record(
@@ -395,74 +330,17 @@ public class GatewayExecutor {
       throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception);
     } catch (ExecutionException exception) {
       Throwable cause = exception.getCause();
-      if (isNonTransient(cause)) {
+      if (TutorTimedCall.isNonTransient(cause)) {
         throw new NonTransient((RuntimeException) cause, exception);
       }
       throw new Transient(exception);
     } finally {
       executor.shutdownNow();
     }
-  }
-
-  private <T> T callOnce(Spec<T> spec, Duration timeout) {
-    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-    Future<T> future = executor.submit(() -> spec.timedCall().apply(timeout));
-    try {
-      return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-    } catch (java.util.concurrent.TimeoutException exception) {
-      future.cancel(true);
-      throw new Timeout(exception);
-    } catch (InterruptedException exception) {
-      future.cancel(true);
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception);
-    } catch (ExecutionException exception) {
-      Throwable cause = exception.getCause();
-      if (isNonTransient(cause)) {
-        throw new NonTransient((RuntimeException) cause, exception);
-      }
-      throw new Transient(exception);
-    } finally {
-      executor.shutdownNow();
-    }
-  }
-
-  private boolean isNonTransient(Throwable cause) {
-    if (cause instanceof ProviderException providerException) {
-      String code = providerException.code();
-      if (code == null) {
-        return false;
-      }
-      if (code.startsWith("PROVIDER_HTTP_4")) {
-        return true;
-      }
-      return switch (code) {
-        case "INVALID_CREDENTIAL",
-            "INVALID_CONFIGURATION",
-            "INVALID_PROVIDER",
-            "PROVIDER_NOT_INSTALLED",
-            "PROVIDER_AUTHENTICATION_FAILED",
-            "PROVIDER_INVALID_REQUEST",
-            "PROVIDER_MODEL_NOT_FOUND" -> true;
-        default -> false;
-      };
-    }
-    return false;
   }
 
   final long elapsed(long startedNanos) {
     return (System.nanoTime() - startedNanos) / NANOS_PER_MILLI;
-  }
-
-  private void pause() {
-    if (policy.backoff().isZero()) {
-      return;
-    }
-    try {
-      Thread.sleep(policy.backoff().toMillis());
-    } catch (InterruptedException exception) {
-      Thread.currentThread().interrupt();
-    }
   }
 
   /** Señal interna de timeout de un intento; no lleva stacktrace. */

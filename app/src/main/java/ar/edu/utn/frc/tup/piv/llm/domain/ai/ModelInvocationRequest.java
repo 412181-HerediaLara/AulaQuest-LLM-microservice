@@ -2,12 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.time.Duration;
 
-/** Solicitud de invocación al modelo; el prompt de usuario es siempre dato.
- * @param function función de IA invocada
+/** @param function función de IA invocada
  * @param systemPrompt instrucciones de sistema
  * @param userPrompt prompt de usuario
  * @param timeout tiempo máximo de espera
- * @param modelId modelo asignado */
+ * @param modelId modelo asignado
+ * @param providerRetriesAllowed permite retries internos del provider */
 public record ModelInvocationRequest(
     ModelFunction function,
     String systemPrompt,
@@ -16,9 +16,9 @@ public record ModelInvocationRequest(
     String modelId,
     boolean providerRetriesAllowed) {
   /** Constructor compatible: los perfiles existentes conservan retries del provider. */
-  public ModelInvocationRequest(ModelFunction function, String systemPrompt, String userPrompt,
-      Duration timeout, String modelId) {
-    this(function, systemPrompt, userPrompt, timeout, modelId, true);
+  public ModelInvocationRequest(ModelFunction functionParam, String systemPromptParam, String userPromptParam,
+      Duration timeoutParam, String modelIdParam) {
+    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, modelIdParam, true);
   }
   /** Construye el pedido usando el modelo por defecto del adaptador (sin {@code
    * modelId} explícito).

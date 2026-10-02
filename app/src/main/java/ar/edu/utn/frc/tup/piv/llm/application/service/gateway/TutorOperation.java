@@ -6,14 +6,22 @@ import java.util.function.LongSupplier;
 
 /** Plazo y contadores compartidos por todos los candidatos de una operación TUTOR. */
 public final class TutorOperation {
+  /** Conversión de nanos a milisegundos. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
+  /** Fuente monotónica de tiempo. */
   private final LongSupplier ticker;
+  /** Inicio de la operación. */
   private final long started;
+  /** Presupuesto temporal total en nanos. */
   private final long totalNanos;
+  /** Candidatos examinables. */
   private final int maxCandidates;
+  /** Intentos despachables. */
   private final int maxAttempts;
-  private int candidates;
-  private int attempts;
+  /** Candidatos ya examinados. */
+  private int examinedCount;
+  /** Intentos ya despachados. */
+  private int attemptCount;
 
   /** @param total plazo de la operación completa
    * @param candidateLimit candidatos que se pueden examinar
@@ -39,10 +47,10 @@ public final class TutorOperation {
 
   /** @return si se pudo examinar otro candidato dentro del plazo y del límite */
   public synchronized boolean examineCandidate() {
-    if (candidates >= maxCandidates || remaining().isZero()) {
+    if (examinedCount >= maxCandidates || remaining().isZero()) {
       return false;
     }
-    candidates++;
+    examinedCount++;
     return true;
   }
 
@@ -51,33 +59,34 @@ public final class TutorOperation {
    * @return timeout efectivo, o cero si no se debe iniciar */
   public synchronized Duration startAttempt(Duration perAttemptTimeout) {
     Duration left = remaining();
-    if (attempts >= maxAttempts || left.isZero()) {
+    if (attemptCount >= maxAttempts || left.isZero()) {
       return Duration.ZERO;
     }
-    attempts++;
+    attemptCount++;
     return left.compareTo(perAttemptTimeout) < 0 ? left : perAttemptTimeout;
   }
 
   /** @return cantidad de candidatos examinados */
   public synchronized int candidates() {
-    return candidates;
+    return examinedCount;
   }
 
   /** @return cantidad de intentos Gateway despachados */
   public synchronized int attempts() {
-    return attempts;
+    return attemptCount;
   }
 
   /** @return si resta capacidad temporal y de intentos */
   public synchronized boolean canAttempt() {
-    return attempts < maxAttempts && !remaining().isZero();
+    return attemptCount < maxAttempts && !remaining().isZero();
   }
 
-  /** @return si el backoff completo deja tiempo representable para otro intento */
+  /** @param backoff espera antes de otro intento
+   * @return si el backoff completo deja tiempo representable para otro intento */
   public synchronized boolean canWait(Duration backoff) {
     if (backoff == null || backoff.isNegative()) {
       return false;
     }
-    return attempts < maxAttempts && remaining().compareTo(backoff.plusMillis(1)) >= 0;
+    return attemptCount < maxAttempts && remaining().compareTo(backoff.plusMillis(1)) >= 0;
   }
 }

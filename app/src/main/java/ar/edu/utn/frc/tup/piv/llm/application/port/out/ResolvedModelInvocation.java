@@ -8,15 +8,16 @@ import java.util.Locale;
 /** Invocación de modelo con la asignación persistida ya resuelta por aplicación.
  *
  * @param request pedido neutral de aplicación
- * @param deployment despliegue persistido seleccionado para esta invocación */
+ * @param deployment despliegue persistido seleccionado para esta invocación
+ * @param operation contexto de operación TUTOR, si corresponde */
 public record ResolvedModelInvocation(
     ModelInvocationRequest request,
     ModelDeploymentSummary deployment,
     TutorOperation operation) {
 
   /** Construye una invocación legacy sin plazo global. */
-  public ResolvedModelInvocation(ModelInvocationRequest request, ModelDeploymentSummary deployment) {
-    this(request, deployment, null);
+  public ResolvedModelInvocation(ModelInvocationRequest requestParam, ModelDeploymentSummary deploymentParam) {
+    this(requestParam, deploymentParam, null);
   }
 
   /** Valida que siempre haya pedido y despliegue. */

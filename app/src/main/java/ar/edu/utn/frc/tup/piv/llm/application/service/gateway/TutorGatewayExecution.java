@@ -33,12 +33,16 @@ final class TutorGatewayExecution {
   private final ProviderBreakers breakers;
   /** Matriz pura que no modifica la clasificación del SPI. */
   private final InvocationFailurePolicy failurePolicy;
+  /** Decisor inyectable para tests del contrato RETRY_SAME. */
   private final Function<GatewayFailureSignal, Decision> decisionFunction;
+  /** Espera del backoff existente. */
   private final Sleeper sleeper;
 
   /** Espera inyectable para comprobar backoff sin dormir en tests. */
   @FunctionalInterface
   interface Sleeper {
+    /** @param millis espera en milisegundos
+     * @throws InterruptedException cancelación del hilo llamador */
     void sleep(long millis) throws InterruptedException;
   }
 
@@ -55,6 +59,12 @@ final class TutorGatewayExecution {
     sleeper = Thread::sleep;
   }
 
+  /** Constructor de test para observar RETRY_SAME sin activarlo en producción.
+   * @param executorParam executor del intento
+   * @param policyParam política de backoff
+   * @param breakersParam breakers existentes
+   * @param decider matriz simulada de decisión
+   * @param sleeperParam espera controlada */
   TutorGatewayExecution(GatewayExecutor executorParam, GatewayPolicy policyParam,
       ProviderBreakers breakersParam, Function<GatewayFailureSignal, Decision> decider,
       Sleeper sleeperParam) {
@@ -78,8 +88,9 @@ final class TutorGatewayExecution {
     if (operation == null) {
       return runSingle(spec, observer, null);
     }
+    var last = new AtomicReference<FailureObservation>();
     while (true) {
-      var last = new AtomicReference<FailureObservation>();
+      last.set(null);
       try {
         return runSingle(spec, observation -> {
           last.set(observation);
@@ -95,10 +106,17 @@ final class TutorGatewayExecution {
         } catch (InterruptedException interrupted) {
           Thread.currentThread().interrupt();
           observer.accept(observe(interrupted, operation.attempts()));
-          throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", interrupted);
+          throw cancelled(spec, failure, interrupted);
         }
       }
     }
+  }
+
+  private RuntimeException cancelled(Spec<?> spec, RuntimeException failure,
+      InterruptedException interrupted) {
+    var result = new IllegalStateException(spec.failureMessage() + " (interrumpida)", failure);
+    result.addSuppressed(interrupted);
+    return result;
   }
 
   private <T> T runSingle(Spec<T> spec, Consumer<FailureObservation> observer,

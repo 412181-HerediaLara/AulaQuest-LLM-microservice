@@ -162,8 +162,8 @@ public class ModelInvocationService {
     var invocation = new ResolvedModelInvocation(request, deployment);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
-    var timedCall = operation == null ? null : (java.util.function.Function<Duration, ModelInvocationResult>)
-        effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
+    java.util.function.Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
+        : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
                 effectiveTimeout, deployment.modelId(), false), deployment, operation)));
     var spec = new GatewayExecutor.Spec<>(

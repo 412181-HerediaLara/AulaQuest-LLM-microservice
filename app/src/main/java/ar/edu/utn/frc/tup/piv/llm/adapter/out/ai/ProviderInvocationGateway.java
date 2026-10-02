@@ -13,7 +13,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 
 /** Core gateway: decrypts only at the boundary and delegates to the selected
@@ -51,35 +50,19 @@ public class ProviderInvocationGateway {
       String prompt,
       InferenceSettings settings,
       Duration timeout) {
-    return invoke(credential, modelId, prompt, settings, timeout, null);
+    return invoke(credential, new ProviderInvocation(modelId, prompt, settings, timeout));
   }
 
-  /** Invoca con un saldo temporal revalidable en el límite del SDK. */
+  /** @param credential credencial resuelta
+   * @param invocation opciones neutrales de la llamada al provider
+   * @return respuesta del proveedor */
   public ProviderReply invoke(
       ProviderCredentialRepository.Credential credential,
-      String modelId,
-      String prompt,
-      InferenceSettings settings,
-      Duration timeout,
-      Supplier<Duration> remainingTime) {
-    return invoke(credential, modelId, prompt, settings, timeout, remainingTime, true);
-  }
-
-  /** Invoca con una opción neutral de retries propia del provider. */
-  public ProviderReply invoke(
-      ProviderCredentialRepository.Credential credential,
-      String modelId,
-      String prompt,
-      InferenceSettings settings,
-      Duration timeout,
-      Supplier<Duration> remainingTime,
-      boolean providerRetriesAllowed) {
+      ProviderInvocation invocation) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     adapter.validate(material);
-    return adapter.invoke(material,
-        new ProviderInvocation(modelId, prompt, settings, timeout,
-            remainingTime, providerRetriesAllowed));
+    return adapter.invoke(material, invocation);
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)

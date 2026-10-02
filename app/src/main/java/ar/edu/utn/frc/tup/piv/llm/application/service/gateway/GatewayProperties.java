@@ -125,8 +125,12 @@ public class GatewayProperties {
 
   /** Topes de candidatos examinados e intentos compartidos de TUTOR. */
   public static class Tutor {
-    private int maxCandidates = 3;
-    private int maxAttempts = 3;
+    /** Límite acordado para candidatos e intentos. */
+    private static final int DEFAULT_LIMIT = 3;
+    /** Máximo de candidatos examinados. */
+    private int maxCandidates = DEFAULT_LIMIT;
+    /** Máximo de intentos Gateway. */
+    private int maxAttempts = DEFAULT_LIMIT;
 
     /** @return máximo de candidatos examinados */
     public int getMaxCandidates() {
