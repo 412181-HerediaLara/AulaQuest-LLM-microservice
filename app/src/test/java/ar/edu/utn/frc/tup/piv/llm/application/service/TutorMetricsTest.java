@@ -89,6 +89,20 @@ class TutorMetricsTest {
   }
 
   @Test
+  void hidingOnlyTheCodeCountsAsAnsweredWithItsOwnGuardrailReason() {
+    modelAnswers(
+        "Pensá en cada elemento.\n```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```\n"
+            + "¿Qué guardás?");
+
+    service().respond(request("¿cómo sigo?", "medium", null), UUID.randomUUID(), actor);
+
+    assertThat(interactions("answered")).isEqualTo(1.0);
+    assertThat(interactions("blocked")).isZero();
+    assertThat(guardrails("output", "code_hidden")).isEqualTo(1.0);
+    assertThat(guardrails("output", "code")).isZero();
+  }
+
+  @Test
   void aModelFailureCountsAsUnavailable() {
     when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
         .thenThrow(new ModelTimeoutException("timeout"));

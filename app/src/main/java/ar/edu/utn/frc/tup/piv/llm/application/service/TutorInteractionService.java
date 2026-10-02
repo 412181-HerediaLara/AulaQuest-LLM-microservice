@@ -170,7 +170,7 @@ public class TutorInteractionService {
     List<Message> recentHistory = recentHistory(conversation.id());
     messages.save(conversation.crearMensajeAlumno(request.message()));
 
-    Guardrail guard;
+    Guardrail guard = null;
     Response response;
 
     if (inputGuard.isSuspicious(request.message())) {
@@ -178,13 +178,14 @@ public class TutorInteractionService {
       guard = Guardrail.INPUT_SUSPICIOUS;
     } else {
       response = invokeModel(request, conversation, recentHistory);
-      guard = outputLeak(request, response);
-      if (guard != null) {
-        response =
-            new Response(
-                safeMessage(guard, request, response.message()),
-                STATE_COMPLETED,
-                conversation.id());
+      var verdict =
+          STATE_COMPLETED.equals(response.state())
+              ? outputGuard.review(
+                  response.message(), request.expectedSolution(), request.riskLevel())
+              : null;
+      if (verdict != null) {
+        guard = Guardrail.forOutput(verdict.reason());
+        response = new Response(verdict.message(), STATE_COMPLETED, conversation.id());
       }
     }
 
@@ -200,43 +201,9 @@ public class TutorInteractionService {
     return response;
   }
 
-  /** La solución esperada se compara siempre; la heurística de forma de código
-   * solo en high/medium.
-   * @param request pedido del alumno, con riesgo y solución esperada
-   * @param response respuesta del modelo
-   * @return el guardarraíl de salida que la reemplaza, o null si pasa */
-  private Guardrail outputLeak(Request request, Response response) {
-    if (!STATE_COMPLETED.equals(response.state())) {
-      return null;
-    }
-    if (outputGuard.revealsExpectedSolution(response.message(), request.expectedSolution())) {
-      return Guardrail.OUTPUT_SOLUTION;
-    }
-    if (!"low".equals(request.riskLevel())
-        && outputGuard.looksLikeCode(response.message(), "high".equals(request.riskLevel()))) {
-      return Guardrail.OUTPUT_CODE;
-    }
-    return null;
-  }
-
-  /** En `medium`, un código largo se oculta y la explicación llega; si no
-   * queda explicación, o en `high`, o si reveló la solución, se reemplaza todo.
-   * @param guard guardarraíl de salida que actuó
-   * @param request pedido del alumno, con el nivel de riesgo
-   * @param message respuesta del modelo
-   * @return lo que ve el alumno */
-  private String safeMessage(Guardrail guard, Request request, String message) {
-    if (guard == Guardrail.OUTPUT_CODE && "medium".equals(request.riskLevel())) {
-      String hidden = outputGuard.hideCode(message);
-      if (!hidden.replace(OutputAntiLeakGuard.HIDDEN_CODE, "").isBlank()) {
-        return hidden;
-      }
-    }
-    return OutputAntiLeakGuard.SAFE_REPLACEMENT;
-  }
-
+  // Si solo se ocultó el código, la explicación llegó: cuenta como respondida.
   private static Outcome outcome(Response response, Guardrail guard) {
-    if (guard != null) {
+    if (guard != null && guard != Guardrail.OUTPUT_CODE_HIDDEN) {
       return Outcome.BLOCKED;
     }
     return STATE_COMPLETED.equals(response.state()) ? Outcome.ANSWERED : Outcome.UNAVAILABLE;

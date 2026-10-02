@@ -46,17 +46,78 @@ class OutputAntiLeakGuardCoverageTest {
   }
 
   @Test
-  void hideCodeHidesARunOfCodeLinesAndKeepsShortBlocks() {
-    String response =
-        "Mirá:\n```java\nint total = 0;\n```\nY después:\nint a = 1;\n\nint b = 2;\n"
-            + "return a + b;\n\n¿Qué devuelve?";
+  void hideCodeHidesARunOfThreeLooseCodeLinesAndKeepsTheExplanation() {
+    String response = "Hacelo así:\nint a = 1;\n\nint b = 2;\nreturn a + b;\n\n¿Qué devuelve?";
 
     String hidden = guard.hideCode(response);
 
     assertThat(hidden)
-        .contains("int total = 0;")
         .doesNotContain("return a + b;")
-        .endsWith(OutputAntiLeakGuard.HIDDEN_CODE + "\n\n¿Qué devuelve?");
+        .isEqualTo("Hacelo así:\n" + OutputAntiLeakGuard.HIDDEN_CODE + "\n\n¿Qué devuelve?");
+  }
+
+  @Test
+  void hideCodeCountsTheCodeOfTheWholeResponseAcrossBlocksAndLooseLines() {
+    String shortBlocks =
+        "Mirá:\n```java\nint a = 1;\nint b = 2;\n```\nY:\n```java\nint c = a + b;\n"
+            + "int d = c * 2;\n```\n¿Qué vale d?";
+    String blockAndLooseLines =
+        "Mirá:\n```java\nint total = 0;\nint max = 0;\n```\nY después:\nint a = 1;\nint b = 2;\n"
+            + "¿Y ahora?";
+
+    assertThat(guard.hideCode(shortBlocks))
+        .doesNotContain("int a = 1;")
+        .doesNotContain("int d = c * 2;")
+        .contains("¿Qué vale d?");
+    assertThat(guard.hideCode(blockAndLooseLines))
+        .doesNotContain("int total = 0;")
+        .doesNotContain("int b = 2;")
+        .contains("¿Y ahora?");
+  }
+
+  @Test
+  void reviewDecidesWhatTheLearnerSeesAndWhy() {
+    String code = "```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```";
+    String withExplanation = "Pensá en cada elemento.\n" + code;
+
+    assertThat(guard.review("Usá un HashMap para contar", "usar un hashmap", "low")).isNull();
+    assertThat(guard.review("Usá un hashmap para contar", "un hashmap", "low").reason())
+        .isEqualTo(OutputAntiLeakGuard.Reason.SOLUTION);
+    assertThat(guard.review(code, null, "low")).isNull();
+    assertThat(guard.review("¿Qué hace `Arrays.sort`?", null, "high")).isNull();
+    assertThat(guard.review(withExplanation, null, "high"))
+        .isEqualTo(
+            new OutputAntiLeakGuard.Verdict(
+                OutputAntiLeakGuard.SAFE_REPLACEMENT, OutputAntiLeakGuard.Reason.CODE));
+    assertThat(guard.review(code, null, "medium").reason())
+        .isEqualTo(OutputAntiLeakGuard.Reason.CODE);
+    var hidden = guard.review(withExplanation, null, "medium");
+    assertThat(hidden.reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE_HIDDEN);
+    assertThat(hidden.message())
+        .contains("Pensá en cada elemento.")
+        .contains(OutputAntiLeakGuard.HIDDEN_CODE);
+  }
+
+  @Test
+  void aKeywordAloneBetweenBackticksIsANameEvenInHigh() {
+    assertThat(guard.looksLikeCode("Usá un `for` o un `while` para recorrer la lista.", true))
+        .isFalse();
+    assertThat(guard.looksLikeCode("Te falta el `import` de `java.util.List`.", true)).isFalse();
+    assertThat(guard.looksLikeCode("Probá `for (int i = 0; i < n; i++)`", true)).isTrue();
+  }
+
+  @Test
+  void highRejectsASingleLooseCodeLineAndMediumLetsItThrough() {
+    String oneLine = "Pensá:\nreturn n * f(n - 1);";
+    assertThat(guard.looksLikeCode(oneLine, true)).isTrue();
+    assertThat(guard.looksLikeCode(oneLine, false)).isFalse();
+  }
+
+  @Test
+  void bulletsEndingInASemicolonAreNotCode() {
+    String bullets = "Pasos:\n- leé el enunciado;\n- pensá los casos borde;\n- probá ejemplos;";
+    assertThat(guard.looksLikeCode(bullets, false)).isFalse();
+    assertThat(guard.looksLikeCode(bullets, true)).isFalse();
   }
 
   @Test

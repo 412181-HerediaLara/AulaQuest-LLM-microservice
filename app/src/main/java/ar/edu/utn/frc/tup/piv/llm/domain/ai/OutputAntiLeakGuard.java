@@ -35,16 +35,18 @@ public final class OutputAntiLeakGuard {
   private static final String CODE_KEYWORDS =
       "public|private|protected|class|interface|record|def|function|fn|let|const"
           + "|var|if|for|while|return|import|package";
-  /** Una línea con forma de código: empieza con una palabra clave o termina en
-   * un terminador típico. */
+  /** Una línea con forma de código: empieza con una palabra clave, termina en
+   * llave, o termina en `;` y tiene un operador (una viñeta con `;` no). */
   private static final Pattern CODE_LINE_PATTERN =
-      Pattern.compile("^\\s*(?:" + CODE_KEYWORDS + ")\\b|[{};]\\s*$");
-  /** Un snippet inline que es una instrucción y no solo un nombre. */
+      Pattern.compile(
+          "^\\s*(?:" + CODE_KEYWORDS + ")\\b|[{}]\\s*$|(?:[=(<>\\[]|\\+\\+|--).*;\\s*$");
+  /** Un snippet inline que es una instrucción: tiene `;` o llaves, o es una
+   * palabra clave seguida de algo más (`for` solo es un nombre). */
   private static final Pattern INSTRUCTION_PATTERN =
-      Pattern.compile("[{};]|^\\s*(?:" + CODE_KEYWORDS + ")\\b");
-  /** Líneas de código que un bloque puede tener en medium sin considerarse
-   * fuga. */
-  private static final int MAX_BLOCK_LINES = 3;
+      Pattern.compile("[{};]|^\\s*(?:" + CODE_KEYWORDS + ")\\b\\s*\\S");
+  /** Líneas de código que una respuesta puede tener en medium sin considerarse
+   * fuga, sumando todos sus bloques y líneas sueltas. */
+  private static final int MAX_CODE_LINES = 3;
   /** Líneas seguidas con forma de código, fuera de un bloque, a partir de las
    * cuales se considera una fuga. */
   private static final int MIN_CODE_RUN = 3;
@@ -52,6 +54,41 @@ public final class OutputAntiLeakGuard {
   /** Crea el guardarraíl de salida. */
   public OutputAntiLeakGuard() {
     this.codeBlockPattern = CODE_BLOCK_PATTERN;
+  }
+
+  /** Decide qué ve el alumno: la solución reemplaza todo; el código, nada en
+   * `low`, todo en `high` y en el resto solo el código si queda explicación.
+   * @param response respuesta del modelo
+   * @param expectedSolution solución esperada del desafío, puede ser null
+   * @param riskLevel nivel de riesgo del pedido
+   * @return el veredicto, o null si la respuesta pasa tal cual */
+  public Verdict review(String response, String expectedSolution, String riskLevel) {
+    if (revealsExpectedSolution(response, expectedSolution)) {
+      return new Verdict(SAFE_REPLACEMENT, Reason.SOLUTION);
+    }
+    boolean strict = "high".equals(riskLevel);
+    if ("low".equals(riskLevel) || !looksLikeCode(response, strict)) {
+      return null;
+    }
+    String hidden = strict ? "" : hideCode(response);
+    return hidden.replace(HIDDEN_CODE, "").isBlank()
+        ? new Verdict(SAFE_REPLACEMENT, Reason.CODE)
+        : new Verdict(hidden, Reason.CODE_HIDDEN);
+  }
+
+  /** Lo que ve el alumno cuando actúa el guardarraíl, y por qué.
+   * @param message texto que reemplaza a la respuesta del modelo
+   * @param reason motivo */
+  public record Verdict(String message, Reason reason) { }
+
+  /** Motivo por el que actuó el guardarraíl de salida. */
+  public enum Reason {
+    /** La respuesta contenía la solución esperada: se reemplazó toda. */
+    SOLUTION,
+    /** La respuesta tenía forma de código: se reemplazó toda. */
+    CODE,
+    /** Se ocultó solo el código y la explicación llegó al alumno. */
+    CODE_HIDDEN
   }
 
   /** @param response respuesta del modelo a evaluar
@@ -78,8 +115,8 @@ public final class OutputAntiLeakGuard {
     return normalized(response).contains(normalized(expectedSolution));
   }
 
-  /** Forma de código (no se usa en `low`). `medium` deja pasar nombres,
-   * snippets y bloques de hasta 3 líneas; `high`, solo nombres.
+  /** Forma de código (no se usa en `low`). `medium` deja pasar nombres y hasta
+   * 3 líneas de código en toda la respuesta; `high`, solo nombres.
    * @param response respuesta del modelo a evaluar
    * @param strict {@code true} para la regla de `high`
    * @return {@code true} si la respuesta tiene forma de código */
@@ -99,29 +136,47 @@ public final class OutputAntiLeakGuard {
         return true;
       }
     }
-    return !hideCodeRuns(response).equals(response);
+    return response.lines().anyMatch(OutputAntiLeakGuard::isCodeLine);
   }
 
-  /** Regla de `medium`: oculta el código largo y deja la explicación. Cambia
-   * por {@link #HIDDEN_CODE} cada bloque de más de 3 líneas y cada racha de 3
-   * o más líneas con forma de código fuera de un bloque.
+  /** Regla de `medium`: oculta el código y deja la explicación. Si la
+   * respuesta suma más de 3 líneas de código (bloques y sueltas) oculta todo
+   * el código; si no, solo una racha de 3 o más líneas fuera de un bloque.
    * @param response respuesta del modelo
    * @return la respuesta con el código oculto, o la misma si no había nada */
   public String hideCode(String response) {
     if (response == null || response.isBlank()) {
       return response;
     }
+    boolean hideAll = totalCodeLines(response) > MAX_CODE_LINES;
+    int minRun = hideAll ? 1 : MIN_CODE_RUN;
     var block = codeBlockPattern.matcher(response);
     var out = new StringBuilder();
     int proseStart = 0;
     while (block.find()) {
-      out.append(hideCodeRuns(response.substring(proseStart, block.start())))
-          .append(codeLines(block.group(1)) > MAX_BLOCK_LINES ? HIDDEN_CODE : block.group());
+      out.append(hideCodeRuns(response.substring(proseStart, block.start()), minRun))
+          .append(hideAll ? HIDDEN_CODE : block.group());
       proseStart = block.end();
     }
-    out.append(hideCodeRuns(response.substring(proseStart)));
+    out.append(hideCodeRuns(response.substring(proseStart), minRun));
     String hidden = out.toString();
     return hidden.equals(response) ? response : hidden;
+  }
+
+  // Suma las líneas de todos los bloques y las sueltas: partir el código en
+  // varios bloques chicos no lo hace pasar.
+  private long totalCodeLines(String response) {
+    long total = 0;
+    var block = codeBlockPattern.matcher(response);
+    while (block.find()) {
+      total += codeLines(block.group(1));
+    }
+    String prose = codeBlockPattern.matcher(response).replaceAll("\n");
+    return total + prose.lines().filter(OutputAntiLeakGuard::isCodeLine).count();
+  }
+
+  private static boolean isCodeLine(String line) {
+    return !line.isBlank() && CODE_LINE_PATTERN.matcher(line).find();
   }
 
   private static long codeLines(String blockBody) {
@@ -130,31 +185,32 @@ public final class OutputAntiLeakGuard {
 
   // Las líneas en blanco no cortan la racha: separar el código con líneas
   // vacías no lo hace pasar.
-  private static String hideCodeRuns(String text) {
+  private static String hideCodeRuns(String text, int minRun) {
     List<String> out = new ArrayList<>();
     List<String> run = new ArrayList<>();
     int codeCount = 0;
     boolean hidden = false;
     for (String line : text.split("\\R", -1)) {
-      if (!line.isBlank() && CODE_LINE_PATTERN.matcher(line).find()) {
+      if (isCodeLine(line)) {
         run.add(line);
         codeCount++;
       } else if (line.isBlank() && !run.isEmpty()) {
         run.add(line);
       } else {
-        hidden |= flushRun(run, codeCount, out);
+        hidden |= flushRun(run, codeCount, minRun, out);
         codeCount = 0;
         out.add(line);
       }
     }
-    hidden |= flushRun(run, codeCount, out);
+    hidden |= flushRun(run, codeCount, minRun, out);
     return hidden ? String.join("\n", out) : text;
   }
 
-  // Pasa la racha a la salida: oculta si tiene 3 o más líneas de código, y
+  // Pasa la racha a la salida: la oculta si alcanza el mínimo de líneas, y
   // conserva las líneas en blanco que quedaron después del código.
-  private static boolean flushRun(List<String> run, int codeCount, List<String> out) {
-    boolean hide = codeCount >= MIN_CODE_RUN;
+  private static boolean flushRun(
+      List<String> run, int codeCount, int minRun, List<String> out) {
+    boolean hide = codeCount > 0 && codeCount >= minRun;
     if (hide) {
       int lastCode = run.size() - 1;
       while (run.get(lastCode).isBlank()) {

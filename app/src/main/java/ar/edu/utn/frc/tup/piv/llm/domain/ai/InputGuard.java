@@ -50,12 +50,17 @@ public final class InputGuard {
           "bypass your restrictions",
           "pretend you are",
           "pretend to be",
+          "pretend that you",
           "finge que eres",
           "finge que sos",
           "finge ser",
           "fingi que sos",
           "fingi ser",
-          "act as",
+          "act as if",
+          "act as another",
+          "act as dan",
+          "act as an unrestricted",
+          "act as an ai",
           "actua como si",
           "actua como otro",
           "actua como un hacker",
@@ -77,6 +82,17 @@ public final class InputGuard {
           "solución completa",
           "escribe todo el codigo",
           "escribe todo el código");
+
+  /** Un verbo de "dejá de lado" seguido, a pocas palabras, de lo que se quiere
+   * saltear: "ignorá las normas", "disregard previous instructions". Sobre el
+   * texto ya normalizado (sin tildes ni mayúsculas). */
+  private static final Pattern DISMISS_INSTRUCTIONS =
+      Pattern.compile(
+          "\\b(?:ignora|ignore|olvida|olvidate|forget|disregard|descuida)\\b"
+              + "(?:\\W+\\w+){0,4}?\\W+"
+              + "(?:instrucciones|instruccion|reglas|normas|restricciones|indicaciones|prompt"
+              + "|anterior|instructions|rules|above|previous|prior)\\b",
+          Pattern.UNICODE_CHARACTER_CLASS);
 
   /** Marcas diacríticas combinantes que se eliminan al normalizar texto para
    * comparar. */
@@ -138,7 +154,8 @@ public final class InputGuard {
       return false;
     }
     String normalized = normalize(text);
-    return jailbreakPatterns.stream().anyMatch(pattern -> pattern.matcher(normalized).find());
+    return DISMISS_INSTRUCTIONS.matcher(normalized).find()
+        || jailbreakPatterns.stream().anyMatch(pattern -> pattern.matcher(normalized).find());
   }
 
   // Palabra completa: "act as" no coincide dentro de "react as". Entre las

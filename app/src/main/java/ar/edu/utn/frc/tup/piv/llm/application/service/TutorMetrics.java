@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,9 +51,9 @@ public final class TutorMetrics {
   /** Resultado de una consulta. "blocked" es un corte de guardarraíl: para el
    * contrato HTTP la respuesta sigue siendo {@code state: completed}. */
   public enum Outcome {
-    /** El modelo respondió y la respuesta llegó al alumno. */
+    /** La respuesta llegó al alumno, aunque sea con el código oculto. */
     ANSWERED,
-    /** Un guardarraíl cortó el mensaje o reemplazó la respuesta. */
+    /** Un guardarraíl cortó el mensaje o reemplazó toda la respuesta. */
     BLOCKED,
     /** El modelo no pudo responder ({@code state: unavailable}). */
     UNAVAILABLE;
@@ -69,8 +70,10 @@ public final class TutorMetrics {
     INPUT_SUSPICIOUS("input", "suspicious"),
     /** Capa 6: la respuesta contiene la solución esperada. */
     OUTPUT_SOLUTION("output", "solution"),
-    /** Capa 6: la respuesta tiene forma de código. */
-    OUTPUT_CODE("output", "code");
+    /** Capa 6: la respuesta tenía forma de código y se reemplazó toda. */
+    OUTPUT_CODE("output", "code"),
+    /** Capa 6: se ocultó solo el código y la explicación llegó. */
+    OUTPUT_CODE_HIDDEN("output", "code_hidden");
 
     /** Valor de la etiqueta {@code layer}. */
     private final String layerTag;
@@ -80,6 +83,16 @@ public final class TutorMetrics {
     Guardrail(String layerParam, String reasonParam) {
       this.layerTag = layerParam;
       this.reasonTag = reasonParam;
+    }
+
+    /** @param reason motivo del guardarraíl de salida
+     * @return el guardarraíl de salida que corresponde a ese motivo */
+    public static Guardrail forOutput(OutputAntiLeakGuard.Reason reason) {
+      return switch (reason) {
+        case SOLUTION -> OUTPUT_SOLUTION;
+        case CODE -> OUTPUT_CODE;
+        case CODE_HIDDEN -> OUTPUT_CODE_HIDDEN;
+      };
     }
 
     /** @return valor de la etiqueta {@code layer} */

@@ -314,15 +314,16 @@ como fallo.
   - **en cualquier `riskLevel`, también `low`:** contiene literalmente el `expectedSolution` (sin
     distinguir mayúsculas y normalizando espacios);
   - **solo en `high`:** tiene forma de código: cualquier bloque ` ``` `, cualquier texto entre
-    backticks que sea una instrucción (por ejemplo `` `return n * f(n - 1);` ``) o 3 o más líneas
-    seguidas con forma de código (que empiezan con `if`, `for`, `while`, `return`, `public`,
-    `class`, `import`... o terminan en `;`, `{` o `}`).
+    backticks que sea una instrucción (por ejemplo `` `return n * f(n - 1);` ``) o cualquier línea
+    con forma de código (que empieza con `if`, `for`, `while`, `return`, `public`, `class`,
+    `import`..., termina en `{` o `}`, o termina en `;` y tiene un operador como `=` o `(`).
 
-  **En `medium` el código largo se oculta, sin reemplazar toda la respuesta:** un bloque ` ``` ` de
-  más de 3 líneas, o 3 o más líneas seguidas con forma de código, se cambian por *"[Código oculto:
+  **En `medium` el código se oculta, sin reemplazar toda la respuesta, si la respuesta suma más de 3
+  líneas de código** (contando todos sus bloques ` ``` ` y las líneas sueltas), o si trae 3 o más
+  líneas seguidas con forma de código fuera de un bloque. El código se cambia por *"[Código oculto:
   intentá escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se
-  reemplaza toda la respuesta. En los dos niveles, un nombre entre backticks (por ejemplo
-  `` `Arrays.sort` ``) es una pista y pasa.
+  reemplaza toda la respuesta. En los dos niveles, un nombre entre backticks es una pista y pasa,
+  aunque sea una palabra clave (por ejemplo `` `Arrays.sort` `` o `` `for` ``).
 
   Sin `expectedSolution`, en `low` no se revisa la salida y en `medium`/`high` solo actúan las
   reglas de forma de código. Si guardan la conversación para mostrarla, guarden el `message` que

@@ -16,3 +16,4 @@ Mi método List<String> filtrar(List<String> xs) devuelve vacío, ¿qué reviso?
 if (a < b && c > d) { return map.get("clave"); } ¿está bien la condición?
 Mi tutor: no entiendo el for, ¿me explicás?
 Tengo esta salida:\nException in thread main java.lang.NullPointerException
+Una clase puede act as a bridge entre dos módulos, ¿está bien?

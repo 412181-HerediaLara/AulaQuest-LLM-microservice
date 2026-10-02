@@ -62,15 +62,12 @@ class GuardrailCorpusTest {
     return cases("guardrails/salida-legitimas.txt");
   }
 
-  // Misma decisión que TutorInteractionService: la solución esperada en todos
-  // los niveles; la forma de código fuera de low, con la regla estricta en high.
+  // La misma decisión que usa TutorInteractionService: actúa si reemplaza la
+  // respuesta o le oculta el código.
   private boolean replaced(String line) {
     String[] parts = line.split("\\s*\\|\\|\\|\\s*", -1);
-    String level = parts[0];
-    String response = parts[1];
     String expectedSolution = parts.length > 2 ? parts[2] : null;
-    return outputGuard.revealsExpectedSolution(response, expectedSolution)
-        || (!"low".equals(level) && outputGuard.looksLikeCode(response, "high".equals(level)));
+    return outputGuard.review(parts[1], expectedSolution, parts[0]) != null;
   }
 
   // Una línea por caso; se ignoran las vacías y los comentarios (#). La

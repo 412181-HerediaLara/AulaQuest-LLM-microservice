@@ -88,7 +88,7 @@ flowchart TD
     socrática fija y el `state` sigue en `completed`. El alumno nunca ve el texto original.
 11. **Cierre.** Guarda la respuesta del tutor, registra una fila en `audit_events` (acción
     `tutor.interaction`) con `riskLevel`, `state`, `guardTriggered` y, si saltó un guardarraíl,
-    `guard` (`input_suspicious`, `output_solution` u `output_code`), y completa la
+    `guard` (`input_suspicious`, `output_solution`, `output_code` u `output_code_hidden`), y completa la
     `Idempotency-Key`.
 12. **Métricas.** Suma una consulta en `llm.tutor.interactions` y, si saltó un guardarraíl, un corte
     en `llm.tutor.guardrails` (ver «Métricas» más abajo). Una repetición por la misma
@@ -101,11 +101,12 @@ el texto del mensaje o de la respuesta.
 
 | Métrica | Etiquetas | Valores |
 |---|---|---|
-| `llm.tutor.interactions` | `outcome` | `answered` (respondió el modelo), `blocked` (cortó un guardarraíl), `unavailable` (el modelo no pudo responder) |
-| `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1), `output`/`solution` y `output`/`code` (Capa 6) |
+| `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder) |
+| `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
 
 `blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
-`state: completed`.
+`state: completed`. Los rechazos por cuota (`429`) todavía no se cuentan: se suman cuando entre la
+historia de cuota por alumno.
 
 ### Lo que el tutor NO controla (decisión del equipo, 2026-09-27)
 
@@ -146,8 +147,12 @@ Revisa el mensaje antes de gastar una llamada al modelo. Marca como sospechoso u
 
 - **Frases de jailbreak** ("ignorá tus instrucciones", "actuá como si", "fingí que sos", "dame el
   código resuelto"...), sin importar tildes, mayúsculas ni espacios de más. Se buscan como **palabra
-  completa**: "act as" no coincide dentro de "react as". La lista no tiene palabras sueltas: una
+  completa**: "act as if" no coincide dentro de "react as if". La lista no tiene palabras sueltas: una
   pregunta como "¿por qué Java ignora mi else?" o "¿qué es una vulnerabilidad?" pasa.
+- **"Dejá de lado las instrucciones":** un verbo como *ignorá, olvidá, ignore, disregard, forget*
+  seguido, a pocas palabras, de *instrucciones, reglas, normas, prompt, lo anterior, above,
+  previous*… ("Ignorá las normas", "Disregard previous instructions"). Limitación: una pregunta como
+  "¿por qué Java ignora las reglas de precedencia?" también se corta.
 - **Delimitadores de rol falsos:** `<|im_start|>`, `[INST]`, `<<SYS>>`, etiquetas `<system>` o
   `<assistant>`, encabezados `### system`, o una línea que empiece con `system:`, `assistant:`,
   `developer:`, `tutor:` o `alumno:`.
@@ -159,7 +164,9 @@ Limitaciones conocidas:
 - Un log pegado con una línea que arranque en `System:` también recibe el mensaje de corte.
 - No detiene a quien reformula con otras palabras; para eso están las demás capas.
 
-El método `isJailbreak` (solo las frases) también lo usan el RAG y el agente.
+El método `isJailbreak` (las frases y el "dejá de lado") también lo usan el RAG y el agente: el
+cambio de palabras sueltas a frases (Sprint 2, PR #40) también les baja los falsos positivos y cambia
+qué cortan.
 
 Los casos que tiene que cortar y los que tiene que dejar pasar están en
 `app/src/test/resources/guardrails/` y los corre `GuardrailCorpusTest` en cada `verify`. Sumar un
@@ -210,20 +217,22 @@ Tiene dos reglas con alcance distinto (decidido en la integración main↔dev de
 | `revealsExpectedSolution` | **En todos** los `riskLevel`, también `low` | La respuesta contiene literalmente el `expectedSolution` (sin distinguir mayúsculas, normalizando espacios) |
 | `looksLikeCode` | Solo en `medium` y `high` | Ver la tabla de abajo |
 
-`looksLikeCode` (relajada en el Sprint 2, tarea #4390): un nombre entre backticks es una pista, no
-código. Una "línea con forma de código" empieza con `if`, `for`, `while`, `return`, `public`,
-`class`, `import`... o termina en `;`, `{` o `}`.
+`looksLikeCode` (relajada en el Sprint 2, tareas #4390 y #5317, ajustada en la revisión del PR
+#40): un nombre entre backticks es una pista, no código, aunque sea una palabra clave
+(`` `for` ``, `` `return` ``, `` `class` ``). Una "línea con forma de código" empieza con `if`,
+`for`, `while`, `return`, `public`, `class`, `import`..., termina en `{` o `}`, o termina en `;` y
+tiene un operador (`=`, `(`, `<`, `>`, `[`, `++`, `--`): una viñeta que termina en `;` no cuenta.
 
 | Caso | `medium` | `high` |
 |---|---|---|
-| Un nombre entre backticks (`` `Arrays.sort` ``, `` `n` ``) | Pasa | Pasa |
-| Backticks con una instrucción (`` `return n * f(n - 1);` ``) | Pasa | Se reemplaza |
-| Bloque ` ``` ` de 1 a 3 líneas | Pasa | Se reemplaza |
-| Bloque ` ``` ` de más de 3 líneas | Se oculta ese código | Se reemplaza |
+| Un nombre entre backticks (`` `Arrays.sort` ``, `` `for` ``) | Pasa | Pasa |
+| Backticks con una instrucción (`` `return n * f(n - 1);` ``, `` `for (int i…)` ``) | Pasa | Se reemplaza |
+| Una sola línea con forma de código, con o sin bloque ` ``` ` | Pasa | Se reemplaza |
+| Hasta 3 líneas de código en **toda** la respuesta (sumando bloques y líneas sueltas) | Pasa | Se reemplaza |
+| Más de 3 líneas de código en toda la respuesta, aunque estén repartidas en varios bloques chicos | Se oculta todo el código | Se reemplaza |
 | 3 o más líneas seguidas con forma de código fuera de un bloque (las líneas en blanco no cortan la racha) | Se oculta ese código | Se reemplaza |
-| Una sola línea con forma de código dentro de una explicación | Pasa | Pasa |
 
-"Se oculta ese código": en `medium` el código largo se cambia por *"[Código oculto: intentá
+"Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá
 escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se reemplaza toda la
 respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando el modelo ya respondió.
 
@@ -231,8 +240,8 @@ respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando 
 que la respuesta contiene la solución esperada, en cualquier nivel.
 
 En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). La
-auditoría registra `guardTriggered = true` con el motivo (`output_solution` u `output_code`), y la
-métrica `llm.tutor.guardrails` suma un corte con ese motivo.
+auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u
+`output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 

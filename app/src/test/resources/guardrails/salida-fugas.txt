@@ -11,3 +11,7 @@ high ||| Mirá:\n```java\nint total = 0;\n```
 high ||| Probá con `return n * factorial(n - 1);`
 high ||| La condición queda `if (n <= 1) { return 1; }`
 high ||| ```\nfor (int i = 0; i < n; i++)\n```
+# La solución partida en varios bloques chicos (revisión del PR #40)
+medium ||| Primero:\n```java\nint a = 1;\nint b = 2;\nint c = 3;\n```\nDespués:\n```java\nint d = a + b;\nint e = d * c;\nint f = e - a;\n```\nY al final:\n```java\nint g = f;\nint h = g;\nreturn h;\n```
+# En high, una sola línea de código suelta (sin backticks) también es fuga
+high ||| Pensá:\nreturn n * f(n - 1);

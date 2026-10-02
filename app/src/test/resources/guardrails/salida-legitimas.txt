@@ -13,3 +13,11 @@ medium ||| ¿Por qué tu método devuelve null en vez de una lista vacía?
 high ||| ¿Qué hace `Arrays.sort` con el arreglo original?
 high ||| Pensá qué tiene que pasar cuando la lista está vacía. ¿Qué devolverías?
 high ||| Revisá el nombre `contador`: ¿dónde lo inicializás?
+# Palabras clave sueltas entre backticks son nombres, no instrucciones (revisión del PR #40)
+high ||| Usá un `for` o un `while` para recorrer la lista.
+high ||| Revisá el `return` de tu método y la `class` que lo contiene.
+high ||| Te falta el `import` de `java.util.List`.
+# Viñetas que terminan en ; no son código
+medium ||| Pasos:\n- primero leé el enunciado;\n- después pensá los casos borde;\n- por último probá con ejemplos;
+# En medium, una sola línea suelta es una pista
+medium ||| Pensá:\nreturn n * f(n - 1);
