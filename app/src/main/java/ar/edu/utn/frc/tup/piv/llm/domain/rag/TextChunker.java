@@ -13,13 +13,11 @@ public final class TextChunker {
   private final int defaultChunkSize;
   /** Solapamiento aplicado por esta instancia. */
   private final int defaultChunkOverlap;
-  /** Largo objetivo, en caracteres, de cada fragmento antes de buscar un límite
-   * natural. */
-  private static final int DEFAULT_CHUNK_SIZE = 1000;
-  /** Solapamiento, en caracteres, entre fragmentos consecutivos. */
-  private static final int DEFAULT_CHUNK_OVERLAP = 200;
   /** Largo mínimo, en caracteres, para que un fragmento se conserve. */
-  private static final int MIN_CHUNK_SIZE = 100;
+  private final int minChunkSize;
+
+  private final ChunkSanitizer sanitizer = new ChunkSanitizer();
+
   /** Distancia mínima desde el inicio para aceptar un límite de párrafo/oración
    * como corte. */
   private static final int MIN_BOUNDARY_DISTANCE_STRONG = 150;
@@ -29,18 +27,23 @@ public final class TextChunker {
   /** Distancia mínima desde el inicio para aceptar un espacio como corte. */
   private static final int MIN_BOUNDARY_DISTANCE_SPACE = 50;
 
-  /** Crea el segmentador con sus límites de fragmentación predeterminados. */
-  public TextChunker() {
-    this.defaultChunkSize = DEFAULT_CHUNK_SIZE;
-    this.defaultChunkOverlap = DEFAULT_CHUNK_OVERLAP;
+  /** Crea el segmentador con límites dinámicos.
+   * @param chunkSize tamaño de bloque
+   * @param chunkOverlap solapamiento
+   * @param minChunkSize tamaño mínimo */
+  public TextChunker(int chunkSize, int chunkOverlap, int minChunkSize) {
+    this.defaultChunkSize = chunkSize;
+    this.defaultChunkOverlap = chunkOverlap;
+    this.minChunkSize = minChunkSize;
   }
 
-  /** @param documentId identificador del documento fuente
+  /** @param courseCohortId cohorte propietaria
+   * @param documentId identificador del documento fuente
    * @param documentName nombre del documento fuente
-   * @param pages páginas ya extraídas del PDF, en orden
-   * @return los fragmentos contextuales del documento */
+   * @param pages páginas ya extraídas, en orden
+   * @return los fragmentos contextuales del documento, purificados */
   public List<DocumentChunk> createChunks(
-      UUID documentId, String documentName, List<ExtractedPage> pages) {
+      UUID courseCohortId, UUID documentId, String documentName, List<ExtractedPage> pages) {
     List<DocumentChunk> chunks = new ArrayList<>();
     int globalChunkIndex = 0;
 
@@ -51,15 +54,13 @@ public final class TextChunker {
       }
 
       for (String piece : splitIntoPieces(pageText, defaultChunkSize, defaultChunkOverlap)) {
-        if (piece.length() >= MIN_CHUNK_SIZE) {
-          chunks.add(
-              DocumentChunk.nuevo(
-                  documentId, documentName, page.pageNumber(), globalChunkIndex, piece));
-          globalChunkIndex++;
-        }
+        chunks.add(
+            DocumentChunk.nuevo(
+                courseCohortId, documentId, documentName, page.pageNumber(), globalChunkIndex, piece));
+        globalChunkIndex++;
       }
     }
-    return chunks;
+    return sanitizer.sanitize(chunks, minChunkSize);
   }
 
   private List<String> splitIntoPieces(String text, int targetSize, int overlap) {

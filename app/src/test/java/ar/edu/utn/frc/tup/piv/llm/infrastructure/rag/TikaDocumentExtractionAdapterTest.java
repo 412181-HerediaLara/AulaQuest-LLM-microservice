@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidPdfSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -12,11 +12,10 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 
-class PdfTextExtractionAdapterTest {
-  private final PdfTextExtractionAdapter adapter = new PdfTextExtractionAdapter();
+class TikaDocumentExtractionAdapterTest {
+  private final TikaDocumentExtractionAdapter adapter = new TikaDocumentExtractionAdapter();
 
   @Test
   void extractsTheTextOfEachPageWithItsPageNumber() throws Exception {
@@ -33,41 +32,30 @@ class PdfTextExtractionAdapterTest {
 
   @Test
   void rejectsNullOrEmptyBytes() {
-    // #669: pasó de IllegalArgumentException a un rechazo de fuente con motivo propio; ambos
-    // terminan en 422, pero ahora el mensaje dice cuál de los cinco casos se rechazó.
     assertThatThrownBy(() -> adapter.extractTextWithPages(null))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("vacío");
     assertThatThrownBy(() -> adapter.extractTextWithPages(new byte[0]))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("vacío");
   }
 
-  /**
-   * #669 — `Loader.loadPDF` lanza `InvalidPasswordException` para un PDF con contraseña real ANTES
-   * de que el adaptador pueda chequear `document.isEncrypted()`. Antes esa IOException escapaba sin
-   * mapear (500); ahora se traduce a un rechazo con el motivo exacto.
-   */
   @Test
   void aPasswordProtectedPdfIsRejectedAsEncrypted() throws Exception {
     byte[] pdf = encryptedPdf();
 
     assertThatThrownBy(() -> adapter.extractTextWithPages(pdf))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("contraseña");
   }
 
-  /**
-   * #669 — el caso que documentaba `TutorRagIT` como pendiente: un archivo que no es PDF hacía
-   * escapar la IOException de PDFBox como 500.
-   */
   @Test
-  void aFileThatIsNotAPdfIsRejectedAsUnreadable() {
-    byte[] docx = new byte[] {0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00};
+  void aFileThatIsNotADocumentIsRejectedAsUnreadable() {
+    byte[] invalid = new byte[] {0x00, 0x01, 0x02, 0x03, 0x04};
 
-    assertThatThrownBy(() -> adapter.extractTextWithPages(docx))
-        .isInstanceOf(InvalidPdfSourceException.class)
-        .hasMessageContaining("no se pudo abrir como PDF");
+    assertThatThrownBy(() -> adapter.extractTextWithPages(invalid))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("dañado");
   }
 
   @Test
@@ -76,7 +64,7 @@ class PdfTextExtractionAdapterTest {
     byte[] truncado = java.util.Arrays.copyOf(valido, valido.length / 2);
 
     assertThatThrownBy(() -> adapter.extractTextWithPages(truncado))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("dañado");
   }
 
@@ -86,7 +74,7 @@ class PdfTextExtractionAdapterTest {
       document.addPage(page);
       try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
         stream.beginText();
-        stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+        stream.setFont(PDType1Font.HELVETICA, 12);
         stream.newLineAtOffset(50, 700);
         stream.showText(text);
         stream.endText();

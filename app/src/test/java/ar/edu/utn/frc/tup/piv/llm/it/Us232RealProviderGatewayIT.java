@@ -216,7 +216,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), documentId),
+                    new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), documentId),
                     new DocumentChunk.Location("material.pdf", 1, 0),
                     new DocumentChunk.Content(
                         "Material sintético sobre pruebas de borde.", 0.95))));

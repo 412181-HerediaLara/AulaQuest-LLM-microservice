@@ -35,7 +35,7 @@ class SupportPolicyTest {
 
     assertThat(assessment).isInstanceOf(SupportAssessment.Supported.class);
     assertThat(((SupportAssessment.Supported) assessment).evidence())
-        .extracting(DocumentChunk::content)
+        .extracting(DocumentChunk::contentText)
         .containsExactly("a", "b");
     assertThat(describe(assessment)).isEqualTo("responde con 2");
     assertThat(policy.supports(List.of(chunk("a", 0.91), chunk("b", 0.85)))).isTrue();
@@ -86,7 +86,7 @@ class SupportPolicyTest {
     var assessment = policy.evaluate(unordered);
 
     assertThat(((SupportAssessment.Supported) assessment).evidence())
-        .extracting(DocumentChunk::content)
+        .extracting(DocumentChunk::contentText)
         .containsExactly("alto", "medio");
   }
 

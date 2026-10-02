@@ -7,10 +7,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPdf;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.PdfTextExtractionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.PdfUploadValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
@@ -38,7 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Casos de uso de `/api/llm/rag/documents/**` (EP-09): sube y procesa un
- * PDF (texto, chunking, detección/decodificación de diagramas, embeddings)
+ * documento (texto, chunking, detección/decodificación de diagramas, embeddings)
  * e indexa en {@link VectorStorePort}. Portado de
  * `RagController.processAndIndexPdf`, separando la orquestación (acá) de
  * la extracción/decodificación (puertos hacia `infrastructure`). */
@@ -48,14 +49,14 @@ public class RagIngestionService {
   private static final int PREVIEW_LENGTH = 250;
   /** Nombre de operación usado para idempotencia. */
   private static final String OPERATION = "rag.document.upload";
-  /** Nombre del PDF de demostración PRD cargado por {@link #uploadSample}. */
+  /** Nombre del documento de demostración PRD cargado por {@link #uploadSample}. */
   private static final String SAMPLE_PDF_NAME = "PRD-Plataforma-Gamificada-TP.pdf";
-  /** Carpeta donde vive el PDF de demostración en cada ubicación candidata. */
+  /** Carpeta donde vive el documento de demostración en cada ubicación candidata. */
   private static final String SAMPLE_PDF_FOLDER = "fuentes";
 
-  /** Extrae texto y páginas del PDF subido. */
-  private final PdfTextExtractionPort textExtractor;
-  /** Detecta y decodifica diagramas/imágenes dentro del PDF. */
+  /** Extrae texto y páginas del documento subido. */
+  private final DocumentExtractionPort textExtractor;
+  /** Detecta y decodifica diagramas/imágenes dentro del documento. */
   private final DiagramDetectionPort diagramDetector;
   /** Almacén vectorial donde se indexan los chunks del documento. */
   private final VectorStorePort vectorStore;
@@ -68,23 +69,23 @@ public class RagIngestionService {
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
   /** Divide el texto extraído en fragmentos indexables. */
-  private final TextChunker chunker = new TextChunker();
-  /** Valida tamaño/formato del PDF subido. */
-  private final PdfUploadValidator uploadValidator;
-  /** Tamaño máximo permitido del PDF, en bytes. */
+  private final TextChunker chunker;
+  /** Valida tamaño/formato del documento subido. */
+  private final DocumentUploadValidator uploadValidator;
+  /** Tamaño máximo permitido del documento, en bytes. */
   private final long maxUploadBytes;
   /** Timeout aplicado a la generación de embeddings de los chunks. */
   private final Duration embeddingTimeout;
 
-  /** Extracción de texto y detección de diagramas del PDF: siempre se invocan
+  /** Extracción de texto y detección de diagramas del documento: siempre se invocan
    * juntas al subir.
-   * @param textExtractor extrae texto y páginas del PDF
-   * @param diagramDetector detecta y decodifica diagramas/imágenes del PDF */
-  public record PdfProcessing(
-      PdfTextExtractionPort textExtractor, DiagramDetectionPort diagramDetector) { }
+   * @param textExtractor extrae texto y páginas del documento
+   * @param diagramDetector detecta y decodifica diagramas/imágenes del documento */
+  public record DocumentProcessing(
+      DocumentExtractionPort textExtractor, DiagramDetectionPort diagramDetector) { }
 
   /** Límites de la subida, tunables por configuración.
-   * @param maxUploadBytes tamaño máximo permitido del PDF, en bytes
+   * @param maxUploadBytes tamaño máximo permitido del documento, en bytes
    * @param embeddingTimeoutMs timeout de generación de embeddings */
   public record Limits(long maxUploadBytes, long embeddingTimeoutMs) { }
 
@@ -94,34 +95,37 @@ public class RagIngestionService {
    * @param mapper mapper Jackson para el payload idempotente */
   public record IdempotentUpload(IdempotencyRepository idempotency, ObjectMapper mapper) { }
 
-  /** @param pdfProcessing extracción de texto y detección de diagramas
+  /** @param documentProcessing extracción de texto y detección de diagramas
    * @param vectorStoreParam almacén vectorial de indexación
    * @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam vectorización de los chunks
    * @param idempotentUpload repositorio de idempotencia y su mapper
+   * @param chunkerParam divide el texto extraído en fragmentos indexables
    * @param limits límites de tamaño de subida y timeout de embeddings */
   public RagIngestionService(
-      PdfProcessing pdfProcessing,
+      DocumentProcessing documentProcessing,
       VectorStorePort vectorStoreParam,
       RagDocumentRepository documentsParam,
       EmbeddingInvocationService embeddingsParam,
       IdempotentUpload idempotentUpload,
+      TextChunker chunkerParam,
       Limits limits) {
-    this.textExtractor = pdfProcessing.textExtractor();
-    this.diagramDetector = pdfProcessing.diagramDetector();
+    this.textExtractor = documentProcessing.textExtractor();
+    this.diagramDetector = documentProcessing.diagramDetector();
     this.vectorStore = vectorStoreParam;
     this.documents = documentsParam;
     this.embeddings = embeddingsParam;
     this.idempotency = idempotentUpload.idempotency();
     this.mapper = idempotentUpload.mapper();
+    this.chunker = chunkerParam;
     this.maxUploadBytes = limits.maxUploadBytes();
-    this.uploadValidator = new PdfUploadValidator(limits.maxUploadBytes());
+    this.uploadValidator = new DocumentUploadValidator(limits.maxUploadBytes());
     this.embeddingTimeout = Duration.ofMillis(limits.embeddingTimeoutMs());
   }
 
   /** @param courseCohortId cohorte propietaria
    * @param fileName nombre del archivo
-   * @param bytes contenido del PDF
+   * @param bytes contenido del documento
    * @param idempotencyKey clave de idempotencia
    * @param actor identidad solicitante
    * @return documento indexado */
@@ -142,29 +146,28 @@ public class RagIngestionService {
     }
 
     UUID documentId = UUID.randomUUID();
-    ExtractedPdf extracted;
+    ExtractedDocument extracted;
     try {
       extracted = textExtractor.extractTextWithPages(bytes);
-    } catch (IOException exception) {
-      // Un archivo vacío, que no es PDF, cifrado o dañado se rechaza con 422 y no deja
-      // ninguna fuente creada (CA3 de LLM-EP09-H01). Sin este mapeo la IOException de
-      // PDFBox escapaba como 500.
+    } catch (IOException | InvalidDocumentSourceException exception) {
+      // Un archivo vacío, que no es soportado, cifrado o dañado se rechaza con 422 y no deja
+      // ninguna fuente creada (CA3 de LLM-EP09-H01). Sin este mapeo la IOException escapaba como 500.
       throw new ResponseStatusException(
           HttpStatus.UNPROCESSABLE_ENTITY,
-          "El archivo no es un PDF válido o está dañado",
+          "El archivo no es un documento válido o está dañado",
           exception);
     }
     List<DocumentChunk> chunks =
-        new ArrayList<>(chunker.createChunks(documentId, fileName, extracted.pages()));
+        new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, extracted.pages()));
 
-    appendDiagramChunks(documentId, fileName, bytes, chunks);
+    appendDiagramChunks(courseCohortId, documentId, fileName, bytes, chunks);
 
     String preview =
         extracted.fullText().length() > PREVIEW_LENGTH
             ? extracted.fullText().substring(0, PREVIEW_LENGTH) + "..."
             : extracted.fullText();
 
-    List<String> chunkTexts = chunks.stream().map(DocumentChunk::content).toList();
+    List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
     List<EmbeddingResult> chunkEmbeddings = embeddings.embedBatch(chunkTexts, embeddingTimeout);
 
     RagDocument document =
@@ -216,12 +219,13 @@ public class RagIngestionService {
 
   /** Detecta imágenes genuinas y las auto-indexa como chunks (descarta las
    * `DESCONOCIDO`). Un fallo acá no aborta la subida, solo se deja constancia.
+   * @param courseCohortId cohorte propietaria
    * @param documentId id del documento en proceso de subida
    * @param fileName nombre del archivo
    * @param bytes contenido del PDF
    * @param chunks lista de chunks a la que se agregan los diagramas */
   private void appendDiagramChunks(
-      UUID documentId, String fileName, byte[] bytes, List<DocumentChunk> chunks) {
+      UUID courseCohortId, UUID documentId, String fileName, byte[] bytes, List<DocumentChunk> chunks) {
     try {
       List<ImageDetection> images = diagramDetector.detectImages(bytes);
       for (ImageDetection image : images) {
@@ -230,6 +234,7 @@ public class RagIngestionService {
             decoded.classification().tipoDiagrama())) {
           chunks.add(
               DocumentChunk.nuevo(
+                  courseCohortId,
                   documentId,
                   fileName,
                   decoded.pageNumber(),
@@ -322,6 +327,7 @@ public class RagIngestionService {
     String content = diagramChunkContent(document.fileName(), result);
     DocumentChunk chunk =
         DocumentChunk.nuevo(
+            document.courseCohortId(),
             documentId,
             document.fileName(),
             result.pageNumber(),

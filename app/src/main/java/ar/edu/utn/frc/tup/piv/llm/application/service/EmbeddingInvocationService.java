@@ -131,7 +131,8 @@ public class EmbeddingInvocationService {
 
   /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo
    * vectorizar (se tolera, ver {@link #embedBatch}); uno de otra dimensión es
-   * un modelo mal configurado y corta todo el lote antes de persistirlo. */
+   * un modelo mal configurado y corta todo el lote antes de persistirlo.
+   * @param batch resultados de la llamada al proveedor de embeddings. */
   private void validateBatch(List<EmbeddingResult> batch) {
     for (EmbeddingResult result : batch) {
       if (result != null

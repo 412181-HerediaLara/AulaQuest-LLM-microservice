@@ -11,7 +11,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.junit.jupiter.api.Test;
@@ -32,7 +32,7 @@ class PdfDiagramDetectionAdapterBranchesTest {
 
   private static void text(PDPageContentStream s, float x, float y, String t) throws IOException {
     s.beginText();
-    s.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 10);
+    s.setFont(PDType1Font.HELVETICA, 10);
     s.newLineAtOffset(x, y);
     s.showText(t);
     s.endText();

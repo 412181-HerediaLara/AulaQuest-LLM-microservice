@@ -1,0 +1,51 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.rag;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class DocumentChunkTest {
+
+  @Test
+  void testNuevo() {
+    UUID courseId = UUID.randomUUID();
+    UUID docId = UUID.randomUUID();
+    
+    DocumentChunk chunk = DocumentChunk.nuevo(courseId, docId, "doc.pdf", 1, 0, "contenido");
+    
+    assertThat(chunk.id()).isNotNull();
+    assertThat(chunk.courseCohortId()).isEqualTo(courseId);
+    assertThat(chunk.documentId()).isEqualTo(docId);
+    assertThat(chunk.documentName()).isEqualTo("doc.pdf");
+    assertThat(chunk.pageNumber()).isEqualTo(1);
+    assertThat(chunk.chunkIndex()).isEqualTo(0);
+    assertThat(chunk.contentText()).isEqualTo("contenido");
+    assertThat(chunk.similarityScore()).isZero();
+  }
+
+  @Test
+  void testIdentityNullValues() {
+    assertThatThrownBy(() -> new DocumentChunk.Identity(null, UUID.randomUUID(), UUID.randomUUID()))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new DocumentChunk.Identity(UUID.randomUUID(), null, UUID.randomUUID()))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), null))
+        .isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void testLocationValidation() {
+    assertThatThrownBy(() -> new DocumentChunk.Location("doc", 0, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new DocumentChunk.Location("doc", 1, -1))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void testContentNull() {
+    assertThatThrownBy(() -> new DocumentChunk.Content(null, 0.0))
+        .isInstanceOf(NullPointerException.class);
+  }
+}

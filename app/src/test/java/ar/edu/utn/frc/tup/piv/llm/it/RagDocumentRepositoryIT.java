@@ -121,14 +121,14 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     vectorStore.indexChunks(
         document.id(),
         List.of(
-            DocumentChunk.nuevo(document.id(), "doc.pdf", 1, 0, "uno"),
-            DocumentChunk.nuevo(document.id(), "doc.pdf", 2, 1, "dos")),
+            DocumentChunk.nuevo(document.courseCohortId(), document.id(), "doc.pdf", 1, 0, "uno"),
+            DocumentChunk.nuevo(document.courseCohortId(), document.id(), "doc.pdf", 2, 1, "dos")),
         null);
 
     repository.deactivate(document.id());
 
     assertThat(vectorStore.getChunks(document.id()))
-        .extracting(DocumentChunk::content)
+        .extracting(DocumentChunk::contentText)
         .containsExactly("uno", "dos");
   }
 }

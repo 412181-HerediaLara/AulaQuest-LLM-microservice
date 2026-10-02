@@ -50,7 +50,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             chunk.documentName(),
             chunk.pageNumber(),
             chunk.chunkIndex(),
-            chunk.content(),
+            chunk.contentText(),
             toPgVector(embedding)
           });
     }
@@ -73,7 +73,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
         chunk.documentName(),
         chunk.pageNumber(),
         chunk.chunkIndex(),
-        chunk.content(),
+        chunk.contentText(),
         toPgVector(embedding));
   }
 
@@ -101,7 +101,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // una fuente ajena o retirada no ocupa lugares del top-K aunque el
     // llamador la haya pedido por id.
     String sql =
-        "select c.id, c.document_id, c.document_name, c.page_number, c.chunk_index, c.content, (1 -"
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number, c.chunk_index, c.content, (1 -"
             + " (c.embedding OPERATOR(llm.<=>) ?)) as similarity from llm.rag_chunks c join"
             + " llm.rag_documents d on d.id = c.document_id and d.active = true and"
             + " d.course_cohort_id = ? where c.document_id in ("
@@ -121,7 +121,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
         (rs, row) ->
             DocumentChunk.of(
                 new DocumentChunk.Identity(
-                    rs.getObject("id", UUID.class), rs.getObject("document_id", UUID.class)),
+                    rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class), rs.getObject("document_id", UUID.class)),
                 new DocumentChunk.Location(
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
@@ -136,12 +136,12 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> getChunks(UUID documentId) {
     return jdbc.query(
-        "select id, document_id, document_name, page_number, chunk_index, content from"
-            + " llm.rag_chunks where document_id = ? order by chunk_index asc",
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number, c.chunk_index, c.content from"
+            + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id where c.document_id = ? order by c.chunk_index asc",
         (rs, row) ->
             DocumentChunk.of(
                 new DocumentChunk.Identity(
-                    rs.getObject("id", UUID.class), rs.getObject("document_id", UUID.class)),
+                    rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class), rs.getObject("document_id", UUID.class)),
                 new DocumentChunk.Location(
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
@@ -159,7 +159,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
 
   /** Un vector nulo o vacío (texto que no se pudo vectorizar, tolerado por
    * {@code EmbeddingInvocationService.embedBatch}) se guarda como {@code NULL}:
-   * pgvector rechaza un vector de 0 dimensiones y abortaría el lote entero. */
+   * pgvector rechaza un vector de 0 dimensiones y abortaría el lote entero.
+   * @param embedding resultado cuyo vector se traduce a {@code embedding}.
+   * @return el vector de pgvector, o {@code null} si no tiene dimensiones. */
   private PGvector toPgVector(EmbeddingResult embedding) {
     return (embedding != null && embedding.vector() != null && embedding.vector().length > 0)
         ? new PGvector(embedding.vector())

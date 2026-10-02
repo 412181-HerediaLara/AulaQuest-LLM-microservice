@@ -25,17 +25,17 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   /**
    * Cohorte de referencia de esta clase: searchTopK filtra por ella dentro de la consulta (#675).
    */
-  private static final UUID COHORT = UUID.randomUUID();
+  private static final UUID COURSE_COHORT_ID = UUID.randomUUID();
 
   private UUID setupDocument() {
-    return setupDocument(COHORT, true);
+    return setupDocument(COURSE_COHORT_ID, true);
   }
 
-  private UUID setupDocument(UUID cohort, boolean active) {
+  private UUID setupDocument(UUID COURSE_COHORT_ID, boolean active) {
     UUID documentId = UUID.randomUUID();
     documents.save(
         new RagDocument(
-            new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+            new RagDocument.Identity(documentId, COURSE_COHORT_ID, OffsetDateTime.now()),
             new RagDocument.Metadata("test.pdf", 10, 1, 0, "preview"),
             new RagDocument.Lifecycle(active)),
         "pdf".getBytes());
@@ -55,8 +55,8 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   @Test
   void indexChunksStoresTheChunksRetrievableInOrder() {
     UUID documentId = setupDocument();
-    DocumentChunk first = DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "primer fragmento");
-    DocumentChunk second = DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "segundo fragmento");
+    DocumentChunk first = DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "primer fragmento");
+    DocumentChunk second = DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 2, 1, "segundo fragmento");
 
     vectorStore.indexChunks(
         documentId,
@@ -66,7 +66,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     var chunks = vectorStore.getChunks(documentId);
     assertThat(chunks).hasSize(2);
     assertThat(chunks)
-        .extracting(DocumentChunk::content)
+        .extracting(DocumentChunk::contentText)
         .containsExactly("primer fragmento", "segundo fragmento");
   }
 
@@ -75,12 +75,12 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     UUID documentId = setupDocument();
     vectorStore.indexChunks(
         documentId,
-        List.of(DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "original")),
+        List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "original")),
         List.of(embedding(axisVector(0))));
 
     vectorStore.indexChunks(
         documentId,
-        List.of(DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "reemplazo")),
+        List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "reemplazo")),
         List.of(embedding(axisVector(0))));
 
     var chunks = vectorStore.getChunks(documentId);
@@ -93,7 +93,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     UUID documentId = setupDocument();
 
     vectorStore.addChunk(
-        DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "chunk individual"),
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "chunk individual"),
         embedding(axisVector(0)));
 
     assertThat(vectorStore.getChunks(documentId)).hasSize(1);
@@ -103,7 +103,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   void addChunkToleratesANullEmbedding() {
     UUID documentId = setupDocument();
 
-    vectorStore.addChunk(DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "sin vector"), null);
+    vectorStore.addChunk(DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "sin vector"), null);
 
     assertThat(vectorStore.getChunks(documentId)).hasSize(1);
   }
@@ -114,11 +114,11 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     vectorStore.indexChunks(
         documentId,
         List.of(
-            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "cercano"),
-            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "lejano")),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "cercano"),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 2, 1, "lejano")),
         List.of(embedding(axisVector(0)), embedding(axisVector(1))));
 
-    var results = vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 2);
+    var results = vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), axisVector(0), 2);
 
     assertThat(results).hasSize(2);
     assertThat(results.get(0).content()).isEqualTo("cercano");
@@ -131,12 +131,12 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     List<DocumentChunk> chunks = new ArrayList<>();
     List<EmbeddingResult> embeddings = new ArrayList<>();
     for (int i = 0; i < 5; i++) {
-      chunks.add(DocumentChunk.nuevo(documentId, "test.pdf", i + 1, i, "chunk " + i));
+      chunks.add(DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", i + 1, i, "chunk " + i));
       embeddings.add(embedding(axisVector(0)));
     }
     vectorStore.indexChunks(documentId, chunks, embeddings);
 
-    assertThat(vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 3)).hasSize(3);
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), axisVector(0), 3)).hasSize(3);
   }
 
   @Test
@@ -145,14 +145,14 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     UUID documentB = setupDocument();
     vectorStore.indexChunks(
         documentA,
-        List.of(DocumentChunk.nuevo(documentA, "a.pdf", 1, 0, "contenido A")),
+        List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, documentA, "a.pdf", 1, 0, "contenido A")),
         List.of(embedding(axisVector(0))));
     vectorStore.indexChunks(
         documentB,
-        List.of(DocumentChunk.nuevo(documentB, "b.pdf", 1, 0, "contenido B")),
+        List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, documentB, "b.pdf", 1, 0, "contenido B")),
         List.of(embedding(axisVector(0))));
 
-    var results = vectorStore.searchTopK(COHORT, List.of(documentA), axisVector(0), 5);
+    var results = vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentA), axisVector(0), 5);
 
     assertThat(results).hasSize(1);
     assertThat(results.get(0).documentId()).isEqualTo(documentA);
@@ -160,12 +160,12 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
 
   @Test
   void searchTopKWithNoDocumentsReturnsEmpty() {
-    assertThat(vectorStore.searchTopK(COHORT, List.of(), axisVector(0), 5)).isEmpty();
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, List.of(), axisVector(0), 5)).isEmpty();
   }
 
   @Test
   void searchTopKWithANullVectorReturnsEmpty() {
-    assertThat(vectorStore.searchTopK(COHORT, List.of(UUID.randomUUID()), null, 5)).isEmpty();
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, List.of(UUID.randomUUID()), null, 5)).isEmpty();
   }
 
   @Test
@@ -174,8 +174,8 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     vectorStore.indexChunks(
         documentId,
         List.of(
-            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "a"),
-            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "b")),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "a"),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 2, 1, "b")),
         List.of(embedding(axisVector(0)), embedding(axisVector(1))));
 
     vectorStore.deleteChunks(documentId);
@@ -192,10 +192,10 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     UUID ajeno = setupDocument(UUID.randomUUID(), true);
     vectorStore.indexChunks(
         ajeno,
-        List.of(DocumentChunk.nuevo(ajeno, "ajeno.pdf", 1, 0, "material de otra cohorte")),
+        List.of(DocumentChunk.nuevo(UUID.randomUUID(), ajeno, "ajeno.pdf", 1, 0, "material de otra cohorte")),
         List.of(embedding(axisVector(0))));
 
-    assertThat(vectorStore.searchTopK(COHORT, List.of(ajeno), axisVector(0), 5)).isEmpty();
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, List.of(ajeno), axisVector(0), 5)).isEmpty();
     assertThat(vectorStore.searchTopK(null, List.of(ajeno), axisVector(0), 5)).isEmpty();
   }
 
@@ -206,17 +206,17 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   @Test
   void searchTopKExcludesRetiredDocumentsWithoutConsumingTopKSlots() {
     UUID vigente = setupDocument();
-    UUID retirada = setupDocument(COHORT, false);
+    UUID retirada = setupDocument(COURSE_COHORT_ID, false);
     vectorStore.indexChunks(
         retirada,
-        List.of(DocumentChunk.nuevo(retirada, "retirada.pdf", 1, 0, "mas cercano pero retirado")),
+        List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, retirada, "retirada.pdf", 1, 0, "mas cercano pero retirado")),
         List.of(embedding(axisVector(0))));
     vectorStore.indexChunks(
         vigente,
-        List.of(DocumentChunk.nuevo(vigente, "vigente.pdf", 1, 0, "menos cercano pero vigente")),
+        List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, vigente, "vigente.pdf", 1, 0, "menos cercano pero vigente")),
         List.of(embedding(axisVector(1))));
 
-    var results = vectorStore.searchTopK(COHORT, List.of(retirada, vigente), axisVector(0), 1);
+    var results = vectorStore.searchTopK(COURSE_COHORT_ID, List.of(retirada, vigente), axisVector(0), 1);
 
     assertThat(results).hasSize(1);
     assertThat(results.get(0).content()).isEqualTo("menos cercano pero vigente");
@@ -230,14 +230,14 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     vectorStore.indexChunks(
         documentId,
         List.of(
-            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "sin vector"),
-            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "cercano"),
-            DocumentChunk.nuevo(documentId, "test.pdf", 3, 2, "lejano")),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "sin vector"),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 2, 1, "cercano"),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 3, 2, "lejano")),
         java.util.Arrays.asList(null, embedding(axisVector(0)), embedding(axisVector(1))));
 
-    var results = vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 3);
+    var results = vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), axisVector(0), 3);
 
-    assertThat(results).extracting(DocumentChunk::content).containsExactly("cercano", "lejano");
+    assertThat(results).extracting(DocumentChunk::contentText).containsExactly("cercano", "lejano");
     assertThat(vectorStore.getChunks(documentId)).hasSize(3);
   }
 
@@ -245,10 +245,10 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   void indexChunksWithoutEmbeddingsStoresTheChunksButTheyAreNotSearchable() {
     UUID documentId = setupDocument();
     vectorStore.indexChunks(
-        documentId, List.of(DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "solo texto")), null);
+        documentId, List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "solo texto")), null);
 
     assertThat(vectorStore.getChunks(documentId)).hasSize(1);
-    assertThat(vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 5)).isEmpty();
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), axisVector(0), 5)).isEmpty();
   }
 
   @Test
@@ -257,19 +257,19 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     vectorStore.indexChunks(
         documentId,
         List.of(
-            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "con vector"),
-            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "sin vector")),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "con vector"),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 2, 1, "sin vector")),
         List.of(embedding(axisVector(0))));
 
     assertThat(vectorStore.getChunks(documentId)).hasSize(2);
-    assertThat(vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 5))
-        .extracting(DocumentChunk::content)
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), axisVector(0), 5))
+        .extracting(DocumentChunk::contentText)
         .containsExactly("con vector");
   }
 
   @Test
   void searchTopKWithNullDocumentIdsReturnsEmpty() {
-    assertThat(vectorStore.searchTopK(COHORT, null, axisVector(0), 5)).isEmpty();
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, null, axisVector(0), 5)).isEmpty();
   }
 
   /** Un vector vacío (texto que no se pudo vectorizar, tolerado por
@@ -281,16 +281,16 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     vectorStore.indexChunks(
         documentId,
         List.of(
-            DocumentChunk.nuevo(documentId, "test.pdf", 1, 0, "   "),
-            DocumentChunk.nuevo(documentId, "test.pdf", 2, 1, "con vector")),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "   "),
+            DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 2, 1, "con vector")),
         List.of(embedding(new float[0]), embedding(axisVector(0))));
     vectorStore.addChunk(
-        DocumentChunk.nuevo(documentId, "test.pdf", 3, 2, "diagrama sin vector"),
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 3, 2, "diagrama sin vector"),
         embedding(new float[0]));
 
     assertThat(vectorStore.getChunks(documentId)).hasSize(3);
-    assertThat(vectorStore.searchTopK(COHORT, List.of(documentId), axisVector(0), 5))
-        .extracting(DocumentChunk::content)
+    assertThat(vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), axisVector(0), 5))
+        .extracting(DocumentChunk::contentText)
         .containsExactly("con vector");
   }
 }

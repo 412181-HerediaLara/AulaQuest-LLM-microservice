@@ -2,27 +2,32 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.PdfTextExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.config.RagChunkingProperties;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+
 /** Arma los records de parámetros agrupados de {@link RagIngestionService} a
  * partir de sus beans. */
 @Configuration
+@EnableConfigurationProperties(RagChunkingProperties.class)
 public class RagIngestionServiceConfig {
 
-  /** @param textExtractor extrae texto y páginas del PDF
-   * @param diagramDetector detecta y decodifica diagramas/imágenes del PDF
+  /** @param textExtractor extrae texto y páginas del documento
+   * @param diagramDetector detecta y decodifica diagramas/imágenes del documento
    * @return extracción y detección de diagramas agrupadas */
   @Bean
-  public RagIngestionService.PdfProcessing ragIngestionPdfProcessing(
-      PdfTextExtractionPort textExtractor, DiagramDetectionPort diagramDetector) {
-    return new RagIngestionService.PdfProcessing(textExtractor, diagramDetector);
+  public RagIngestionService.DocumentProcessing ragIngestionDocumentProcessing(
+      DocumentExtractionPort textExtractor, DiagramDetectionPort diagramDetector) {
+    return new RagIngestionService.DocumentProcessing(textExtractor, diagramDetector);
   }
 
-  /** @param maxUploadBytes tamaño máximo permitido del PDF, en bytes
+  /** @param maxUploadBytes tamaño máximo permitido del documento, en bytes
    * @param embeddingTimeoutMs timeout de generación de embeddings
    * @return límites de subida agrupados */
   @Bean
@@ -39,5 +44,12 @@ public class RagIngestionServiceConfig {
   public RagIngestionService.IdempotentUpload ragIngestionIdempotentUpload(
       IdempotencyRepository idempotency, ObjectMapper mapper) {
     return new RagIngestionService.IdempotentUpload(idempotency, mapper);
+  }
+
+  /** @param properties propiedades de fragmentación
+   * @return segmentador de texto configurado */
+  @Bean
+  public TextChunker textChunker(RagChunkingProperties properties) {
+    return new TextChunker(properties.size(), properties.overlap(), properties.minSize());
   }
 }

@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 /** Límite de estrategia para un módulo proveedor: la app depende solo de este
  * SPI; cada adapter posee su SDK, autenticación y mapeo de request/response. */
 public interface AiProviderAdapter {
-  /** @return metadatos estáticos del proveedor (clave, nombre, versión, capacidades) */
+  /** @return metadatos estáticos del proveedor (clave, nombre, capacidades) */
   ProviderDescriptor descriptor();
 
   /** @param credential material de credencial a validar
@@ -37,13 +37,12 @@ public interface AiProviderAdapter {
     return reply;
   }
 
-  /** Por defecto el proveedor no genera embeddings; solo los adapters que los
-   * soportan sobrescriben este método.
+  /** Por defecto el proveedor no genera embeddings; solo los que los soportan
+   * sobrescriben este método.
    * @param credential credencial a usar
    * @param request modelo, textos y rol de los textos
    * @return un vector por texto, en el mismo orden
-   * @throws ProviderException con código {@code UNSUPPORTED_OPERATION} si el
-   *     proveedor no genera embeddings */
+   * @throws ProviderException {@code UNSUPPORTED_OPERATION} si no los genera */
   default ProviderEmbeddings embed(
       ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
     throw new ProviderException(
