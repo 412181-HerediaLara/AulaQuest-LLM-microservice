@@ -1,0 +1,25 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+/** La API conserva su contrato y no publica causas o metadata del SDK. */
+class ApiExceptionHandlerProviderNormalizationTest {
+  @Test
+  void normalizedFailureDoesNotExposeTechnicalCauseOrChangePublicProblemContract() throws Exception {
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Request-Id", "normalization-test");
+    var cause = new RuntimeException("synthetic-body-prompt-key-private");
+    var failure = new ProviderException("PROVIDER_INVOCATION_FAILED", "mensaje controlado", cause, ProviderFailure.http(401));
+    var problem = new ApiExceptionHandler().providerFailure(failure, request);
+    assertThat(problem.getStatus()).isEqualTo(503);
+    assertThat(problem.getDetail()).isEqualTo("mensaje controlado");
+    assertThat(problem.getProperties()).containsEntry("provider_code", "PROVIDER_INVOCATION_FAILED");
+    assertThat(new ObjectMapper().writeValueAsString(problem)).doesNotContain("synthetic-body-prompt-key-private", "ACCESS_DENIED");
+  }
+}

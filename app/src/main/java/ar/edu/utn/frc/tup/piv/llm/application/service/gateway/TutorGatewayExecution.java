@@ -1,0 +1,108 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.CallContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.FailureObservation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.NonTransient;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Spec;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Timeout;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Transient;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Availability;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+/** Perfil interno de ejecución de TUTOR, sin selección ni routing. */
+final class TutorGatewayExecution {
+  /** Ejecución concreta y registros existentes del Gateway. */
+  private final GatewayExecutor executor;
+  /** Configuración existente, sin retries nuevos. */
+  private final GatewayPolicy policy;
+  /** Breakers existentes compartidos con el perfil legacy. */
+  private final ProviderBreakers breakers;
+  /** Matriz pura que no modifica la clasificación del SPI. */
+  private final InvocationFailurePolicy failurePolicy;
+
+  /** @param executorParam executor dueño del intento concreto
+   * @param policyParam configuración existente
+   * @param breakersParam breakers existentes */
+  TutorGatewayExecution(GatewayExecutor executorParam, GatewayPolicy policyParam, ProviderBreakers breakersParam) {
+    executor = executorParam;
+    policy = policyParam;
+    breakers = breakersParam;
+    failurePolicy = new InvocationFailurePolicy();
+  }
+
+  /** @param <T> tipo del resultado
+   * @param spec candidato TUTOR concreto
+   * @param observer hechos seguros en el hilo llamador
+   * @return resultado validado o error público compatible */
+  <T> T run(Spec<T> spec, Consumer<FailureObservation> observer) {
+    Objects.requireNonNull(observer, "observer");
+    if (spec.function() != ModelFunction.TUTOR) {
+      throw new IllegalArgumentException("El perfil TUTOR solo admite la función TUTOR");
+    }
+    String provider = spec.provider() == null ? "" : spec.provider().toLowerCase(Locale.ROOT);
+    var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(provider) : null,
+        provider, spec.function(), System.nanoTime(), new AtomicBoolean());
+    if (Thread.currentThread().isInterrupted()) {
+      var cancelled = new IllegalStateException(spec.failureMessage() + " (interrumpida)", new InterruptedException());
+      executor.recordOutcome(ctx, spec.model(), 0, Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, 0);
+      observer.accept(observe(cancelled, 0));
+      throw cancelled;
+    }
+    try {
+      executor.checkBudget(spec, ctx);
+      executor.checkBreaker(spec, ctx);
+    } catch (RuntimeException rejected) {
+      observer.accept(observe(rejected, 0));
+      throw rejected;
+    }
+    try {
+      return executor.attemptOnce(spec, ctx, 1);
+    } catch (RuntimeException failure) {
+      throw failure(spec, ctx, failure, observer);
+    } finally {
+      finish(ctx, Availability.IGNORE, null);
+    }
+  }
+
+  private RuntimeException failure(
+      Spec<?> spec, CallContext ctx, RuntimeException failure, Consumer<FailureObservation> observer) {
+    var observation = observe(failure, 1);
+    if (!ctx.finished().get()) {
+      finish(ctx, observation.decision().availability(), failure);
+      executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
+          failure instanceof Timeout ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, 1);
+    }
+    observer.accept(observation);
+    return switch (failure) {
+      case Timeout ignored -> spec.timeoutFactory().apply(spec.timeoutMessage());
+      case NonTransient definitive -> definitive.getCause();
+      case Transient ignored -> new IllegalStateException(spec.failureMessage(), failure);
+      default -> failure;
+    };
+  }
+
+  private FailureObservation observe(Throwable failure, int attempts) {
+    var facts = GatewayFailureSignal.from(failure);
+    var decision = failurePolicy.decide(ModelFunction.TUTOR, facts.signal(), facts.failure());
+    return new FailureObservation(facts, decision, attempts);
+  }
+
+  private void finish(CallContext ctx, Availability availability, Throwable failure) {
+    if (ctx.finished().compareAndSet(false, true) && ctx.breaker() != null) {
+      long latency = executor.elapsed(ctx.started());
+      if (availability == Availability.FAILURE) {
+        ctx.breaker().onError(latency, TimeUnit.MILLISECONDS, failure);
+      } else if (availability == Availability.RESPONDED) {
+        ctx.breaker().onSuccess(latency, TimeUnit.MILLISECONDS);
+      } else {
+        ctx.breaker().releasePermission();
+      }
+    }
+  }
+}
