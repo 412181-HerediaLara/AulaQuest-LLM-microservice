@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InsufficientMaterialException;
 import java.time.Duration;
@@ -73,6 +74,28 @@ class GenerationRequestIT extends AbstractGenerationIT {
     assertThat(received.spec().instructions()).isEqualTo("Preguntas cortas");
     assertThat(received.trace().requestId()).isEqualTo("req-it-1");
     assertThat(received.trace().traceparent()).startsWith("00-0af765");
+  }
+
+  @Test
+  void theDocumentsAreStoredWithSnakeCaseKeysAndReadBackUnchanged() throws Exception {
+    String ranged =
+        validBody()
+            .replace(
+                "{\"documentId\":\"" + SampleCourseMaterial.NOTES.id() + "\"}",
+                "{\"documentId\":\"" + SampleCourseMaterial.NOTES.id() + "\",\"pageFrom\":2,\"pageTo\":3}");
+    mvc.perform(create(ranged, UUID.randomUUID())).andExpect(status().isAccepted());
+
+    String stored = jdbc.queryForObject("select documents::text from llm.generation_requests", String.class);
+    assertThat(stored)
+        .contains("\"document_id\"", "\"page_from\": 2", "\"page_to\": 3")
+        .doesNotContain("documentId", "pageFrom", "pageTo");
+
+    runner.runNext();
+
+    assertThat(producer.produced().get(0).spec().scope().documents())
+        .containsExactly(
+            new DocumentRange(SampleCourseMaterial.NOTES.id(), 2, 3),
+            new DocumentRange(SampleCourseMaterial.GUIDE.id(), null, null));
   }
 
   @Test

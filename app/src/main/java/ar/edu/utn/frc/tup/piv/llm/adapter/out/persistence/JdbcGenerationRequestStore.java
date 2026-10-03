@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -64,8 +65,8 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
   private static final TypeReference<Map<QuestionType, Integer>> TYPE_PERCENT = new TypeReference<>() { };
   /** Tipo del mapa de porcentajes por dificultad. */
   private static final TypeReference<Map<Difficulty, Integer>> DIFFICULTY_PERCENT = new TypeReference<>() { };
-  /** Tipo de la lista de documentos. */
-  private static final TypeReference<List<DocumentRange>> DOCUMENTS = new TypeReference<>() { };
+  /** Tipo de la lista de documentos guardada. */
+  private static final TypeReference<List<StoredRange>> DOCUMENTS = new TypeReference<>() { };
 
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
@@ -109,7 +110,7 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
             spec.plan().total(),
             write(spec.plan().typePercent()),
             write(spec.plan().difficultyPercent()),
-            write(spec.scope().documents()),
+            write(spec.scope().documents().stream().map(StoredRange::of).toList()),
             spec.scope().focusTopic(),
             spec.instructions(),
             spec.seed(),
@@ -243,7 +244,9 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
             rs.getInt("total_questions"),
             read(rs.getString("type_percent"), TYPE_PERCENT),
             read(rs.getString("difficulty_percent"), DIFFICULTY_PERCENT));
-    var scope = new MaterialScope(read(rs.getString("documents"), DOCUMENTS), rs.getString("focus_topic"));
+    List<DocumentRange> documents =
+        read(rs.getString("documents"), DOCUMENTS).stream().map(StoredRange::toRange).toList();
+    var scope = new MaterialScope(documents, rs.getString("focus_topic"));
     var spec =
         new GenerationSpec(
             GenerationKind.valueOf(rs.getString("kind")),
@@ -291,6 +294,26 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
       return mapper.readValue(json, type);
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("Pedido de generación ilegible", e);
+    }
+  }
+
+  /**
+   * Documento en la columna JSONB, con claves snake_case como las columnas.
+   * @param documentId documento del curso
+   * @param pageFrom primera página, o null
+   * @param pageTo última página, o null
+   */
+  private record StoredRange(
+      @JsonProperty("document_id") UUID documentId,
+      @JsonProperty("page_from") Integer pageFrom,
+      @JsonProperty("page_to") Integer pageTo) {
+
+    static StoredRange of(DocumentRange range) {
+      return new StoredRange(range.documentId(), range.pageFrom(), range.pageTo());
+    }
+
+    DocumentRange toRange() {
+      return new DocumentRange(documentId, pageFrom, pageTo);
     }
   }
 }
