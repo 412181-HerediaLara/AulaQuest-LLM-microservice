@@ -187,13 +187,13 @@ cerrarlos antes de integrar en serio (`producer`/`timestamp`, consumer group y s
 
 ## 3. Qué va a hacer el bot de prueba
 
-El texto del tutor es **de plantilla y no tiene relación con lo que escribe el alumno**: cita palabras
-del prompt que armamos por dentro, así que puede leerse raro. Lo que se valida en esta fase es la
+El texto del tutor es **de plantilla y no razona sobre lo que escribe el alumno**: siempre es la misma
+pregunta, citando las primeras 12 palabras del `message` del alumno. Lo que se valida en esta fase es la
 **forma** de la conversación, no su contenido. Una respuesta real del bot:
 
 ```json
 {
-  "message": "¿Qué estructura o patrón te ayudaría a resolver \"TEMA DE LA CONVERSACIÓN: Desafío b1e2c3d4-0002-4a00-8000-000000000002 HISTÓRICO DE CHAT: PREGUNTA ACTUAL DEL\" sin escribir todavía el código completo? Contame qué probaste hasta ahora.",
+  "message": "¿Qué estructura o patrón te ayudaría a resolver \"No entiendo por que mi recursion no corta\" sin escribir todavía el código completo? Contame qué probaste hasta ahora.",
   "state": "completed",
   "conversacionId": "ee5345bc-c945-4425-a33d-81496d4d785b"
 }
