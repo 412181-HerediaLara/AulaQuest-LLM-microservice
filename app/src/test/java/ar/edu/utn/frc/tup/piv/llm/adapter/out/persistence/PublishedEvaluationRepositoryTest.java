@@ -45,10 +45,10 @@ class PublishedEvaluationRepositoryTest {
     Instant createdAt = Instant.parse("2026-10-02T10:00:00Z");
 
     List<DimensionRow> dimensions = List.of(
-        new DimensionRow(UUID.randomUUID(), evaluationId, "clarity", "Claridad", new java.math.BigDecimal("40"), 1, 85),
-        new DimensionRow(UUID.randomUUID(), evaluationId, "accuracy", "Exactitud", new java.math.BigDecimal("60"), 2, 90));
+        new DimensionRow(UUID.randomUUID(), "clarity", "Claridad", new java.math.BigDecimal("40"), 1, 85),
+        new DimensionRow(UUID.randomUUID(), "accuracy", "Exactitud", new java.math.BigDecimal("60"), 2, 90));
 
-    EvaluationRow row = new EvaluationRow(
+    EvaluationRow row = PublishedEvaluationRows.flat(
         evaluationId,
         attemptId,
         cohortId,
@@ -103,7 +103,7 @@ class PublishedEvaluationRepositoryTest {
     UUID learnerId = UUID.randomUUID();
     UUID rubricVersionId = UUID.randomUUID();
 
-    EvaluationRow row = new EvaluationRow(
+    EvaluationRow row = PublishedEvaluationRows.flat(
         null,
         attemptId,
         cohortId,

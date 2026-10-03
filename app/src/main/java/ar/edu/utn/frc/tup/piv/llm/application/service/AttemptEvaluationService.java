@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluatedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationVersions;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -337,22 +339,20 @@ public class AttemptEvaluationService {
       if (dimScore == null) {
         throw new Deferral(INVALID_MODEL_RESPONSE, "Falta puntaje para " + dim.key());
       }
-      dimRows.add(new DimensionRow(null, null, dim.key().toLowerCase(Locale.ROOT), dim.label(), dim.weight(), displayOrder++, dimScore));
+      dimRows.add(new DimensionRow(null, dim.key().toLowerCase(Locale.ROOT), dim.label(), dim.weight(), displayOrder++, dimScore));
     }
 
     String hash = sha256(contentHashOf(attempt));
     EvaluationRow row = new EvaluationRow(
         null,
-        attempt.attemptId(),
-        attempt.courseCohortId(),
-        attempt.learnerId(),
-        rubric.rubricVersionId(),
-        rubric.rubricKind().name(),
-        result.provider(),
-        result.model(),
-        "",
-        "",
-        hash,
+        new EvaluatedAttempt(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), hash),
+        new EvaluationVersions(
+            rubric.rubricVersionId(),
+            rubric.rubricKind().name(),
+            result.provider(),
+            result.model(),
+            "",
+            ""),
         score.overall(),
         Instant.now(),
         dimRows);

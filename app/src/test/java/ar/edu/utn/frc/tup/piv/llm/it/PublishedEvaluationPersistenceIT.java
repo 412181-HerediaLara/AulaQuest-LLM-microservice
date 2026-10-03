@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRows;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -54,10 +55,10 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     String contentHash = sha256(transcriptText);
 
     List<DimensionRow> dimensions = List.of(
-        new DimensionRow(null, null, "clarity", "Claridad conceptual", new java.math.BigDecimal("60"), 1, 90),
-        new DimensionRow(null, null, "efficiency", "Eficiencia de consulta", new java.math.BigDecimal("40"), 2, 85));
+        new DimensionRow(null, "clarity", "Claridad conceptual", new java.math.BigDecimal("60"), 1, 90),
+        new DimensionRow(null, "efficiency", "Eficiencia de consulta", new java.math.BigDecimal("40"), 2, 85));
 
-    EvaluationRow row = new EvaluationRow(
+    EvaluationRow row = PublishedEvaluationRows.flat(
         null,
         attemptId,
         cohortId,
@@ -101,7 +102,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     UUID rubricVersionId = UUID.fromString(SEEDED_RUBRIC);
     String contentHash = sha256("test-transcript");
 
-    EvaluationRow first = new EvaluationRow(
+    EvaluationRow first = PublishedEvaluationRows.flat(
         null,
         attemptId,
         UUID.randomUUID(),
@@ -115,11 +116,11 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         contentHash,
         80,
         Instant.now(),
-        List.of(new DimensionRow(null, null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 80)));
+        List.of(new DimensionRow(null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 80)));
 
     repository.append(first);
 
-    EvaluationRow duplicate = new EvaluationRow(
+    EvaluationRow duplicate = PublishedEvaluationRows.flat(
         null,
         attemptId,
         UUID.randomUUID(),
@@ -133,7 +134,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         contentHash,
         90,
         Instant.now(),
-        List.of(new DimensionRow(null, null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 90)));
+        List.of(new DimensionRow(null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 90)));
 
     assertThatThrownBy(() -> repository.append(duplicate))
         .isInstanceOf(DataIntegrityViolationException.class);
@@ -146,7 +147,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     UUID rubricVersionId = UUID.fromString(SEEDED_RUBRIC);
     String contentHash = sha256("test-trigger-update");
 
-    EvaluationRow row = new EvaluationRow(
+    EvaluationRow row = PublishedEvaluationRows.flat(
         null,
         attemptId,
         UUID.randomUUID(),
@@ -177,7 +178,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     UUID rubricVersionId = UUID.fromString(SEEDED_RUBRIC);
     String contentHash = sha256("test-trigger-delete");
 
-    EvaluationRow row = new EvaluationRow(
+    EvaluationRow row = PublishedEvaluationRows.flat(
         null,
         attemptId,
         UUID.randomUUID(),
@@ -209,7 +210,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     String contentHash = sha256("test-dim-trigger");
 
     UUID dimId = UUID.randomUUID();
-    EvaluationRow row = new EvaluationRow(
+    EvaluationRow row = PublishedEvaluationRows.flat(
         null,
         attemptId,
         UUID.randomUUID(),
@@ -223,7 +224,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         contentHash,
         85,
         Instant.now(),
-        List.of(new DimensionRow(dimId, null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 85)));
+        List.of(new DimensionRow(dimId, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 85)));
 
     repository.append(row);
 
@@ -240,7 +241,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     UUID attemptId = UUID.randomUUID();
     UUID rubricId = UUID.fromString(SEEDED_RUBRIC);
 
-    EvaluationRow row = new EvaluationRow(
+    EvaluationRow row = PublishedEvaluationRows.flat(
         null,
         attemptId,
         UUID.randomUUID(),
@@ -255,9 +256,9 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         80,
         Instant.now(),
         List.of(
-            new DimensionRow(null, null, "dim1", "L1", new java.math.BigDecimal("33.33"), 1, 90),
-            new DimensionRow(null, null, "dim2", "L2", new java.math.BigDecimal("33.33"), 2, 80),
-            new DimensionRow(null, null, "dim3", "L3", new java.math.BigDecimal("33.34"), 3, 70)
+            new DimensionRow(null, "dim1", "L1", new java.math.BigDecimal("33.33"), 1, 90),
+            new DimensionRow(null, "dim2", "L2", new java.math.BigDecimal("33.33"), 2, 80),
+            new DimensionRow(null, "dim3", "L3", new java.math.BigDecimal("33.34"), 3, 70)
         )
     );
 
