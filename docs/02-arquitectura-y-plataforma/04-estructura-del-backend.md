@@ -185,14 +185,15 @@ backend y representa sólo la dependencia Courses.
 |---|---|---|
 | Tablas y columnas (Flyway) | `snake_case` en inglés (normativa de cátedra §2.2) | `generation_requests.total_questions` |
 | Claves dentro de una columna `JSONB` | `snake_case`, igual que las columnas | `documents`: `[{"document_id": "…", "page_from": 1}]` |
-| JSON de la API (`/api/llm/**`, OpenAPI) | `camelCase`, como el resto del contrato | `totalQuestions`, `createdAt` |
+| JSON de la API de `generation-requests` (EP-11) | `snake_case`, con `@JsonNaming(SnakeCaseStrategy)` en el DTO web | `total_questions`, `created_at` |
+| JSON del resto de la API (`/api/llm/**`, OpenAPI) | `camelCase`, como el contrato vigente | `courseCohortId`, `createdAt` |
 | Valores de enums y `eventType` de Kafka | `SCREAMING_SNAKE_CASE` | `MULTIPLE_CHOICE`, `ATTEMPT_CLOSED` |
 | Código corto `error` de un `ProblemDetail` | `snake_case` | `validation_error`, `quota_exceeded` |
 | Rutas | `kebab-case`; parámetros en `camelCase` | `/generation-requests/{generationRequestId}` |
 
 El formato de cada capa es independiente: el adaptador de persistencia no guarda en `JSONB` el
-record del dominio ni el DTO web tal cual, porque Jackson los escribe en `camelCase` y el formato
-guardado quedaría atado al contrato. Usa un record privado del adaptador con `@JsonProperty` en
+record del dominio ni el DTO web tal cual, porque el formato guardado quedaría atado al contrato
+(y a su estrategia de nombres). Usa un record privado del adaptador con `@JsonProperty` en
 `snake_case` y lo convierte al tipo del dominio al leer (ver `StoredRange` en
 `JdbcGenerationRequestStore`). Así el dominio no importa Jackson y un cambio en la API no cambia
 lo que ya está guardado.

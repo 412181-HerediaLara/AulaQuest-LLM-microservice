@@ -77,7 +77,7 @@ public class GenerationJobRunner {
     putTrace(request.trace());
     try {
       if (request.state().attempts() > policy.maxAttempts()) {
-        store.fail(request.id(), ATTEMPTS_EXHAUSTED, EXHAUSTED_DETAIL);
+        store.fail(request.id(), request.state().attempts(), ATTEMPTS_EXHAUSTED, EXHAUSTED_DETAIL);
       } else {
         produce(request);
       }
@@ -89,10 +89,10 @@ public class GenerationJobRunner {
   private void produce(GenerationRequest request) {
     try {
       producer.produce(request);
-      store.markReady(request.id());
+      store.markReady(request.id(), request.state().attempts());
     } catch (InsufficientMaterialException | InvalidGenerationRequestException e) {
       LOG.warn("Pedido {} sin solución por reintento: {}", request.id(), e.getMessage());
-      store.fail(request.id(), codeOf(e), detailOf(e));
+      store.fail(request.id(), request.state().attempts(), codeOf(e), detailOf(e));
     } catch (RuntimeException e) {
       LOG.warn("Falló el intento {} del pedido {}", request.state().attempts(), request.id(), e);
       retryOrFail(request);
@@ -102,9 +102,9 @@ public class GenerationJobRunner {
   private void retryOrFail(GenerationRequest request) {
     int attempts = request.state().attempts();
     if (policy.isExhausted(attempts)) {
-      store.fail(request.id(), GENERATION_FAILED, GENERIC_DETAIL);
+      store.fail(request.id(), attempts, GENERATION_FAILED, GENERIC_DETAIL);
     } else {
-      store.retryLater(request.id(), policy.delayAfter(attempts), GENERATION_FAILED);
+      store.retryLater(request.id(), attempts, policy.delayAfter(attempts), GENERATION_FAILED);
     }
   }
 

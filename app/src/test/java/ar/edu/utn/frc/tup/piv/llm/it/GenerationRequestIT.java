@@ -38,7 +38,7 @@ class GenerationRequestIT extends AbstractGenerationIT {
     MvcResult result = mvc.perform(create(validBody(), UUID.randomUUID())).andExpect(status().isAccepted())
         .andExpect(jsonPath("$.status").value("PENDING"))
         .andExpect(jsonPath("$.kind").value("THEORY"))
-        .andExpect(jsonPath("$.totalQuestions").value(10))
+        .andExpect(jsonPath("$.total_questions").value(10))
         .andReturn();
     String id = json.readTree(result.getResponse().getContentAsString()).get("id").asText();
     assertThat(result.getResponse().getHeader("Location")).isEqualTo(BASE + "/" + id);
@@ -51,8 +51,8 @@ class GenerationRequestIT extends AbstractGenerationIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("READY"))
         .andExpect(jsonPath("$.attempts").value(1))
-        .andExpect(jsonPath("$.finishedAt").exists())
-        .andExpect(jsonPath("$.failureCode").doesNotExist());
+        .andExpect(jsonPath("$.finished_at").exists())
+        .andExpect(jsonPath("$.failure_code").doesNotExist());
     assertThat(runner.runNext()).isFalse();
     assertThat(producer.produced()).hasSize(1);
   }
@@ -81,8 +81,8 @@ class GenerationRequestIT extends AbstractGenerationIT {
     String ranged =
         validBody()
             .replace(
-                "{\"documentId\":\"" + SampleCourseMaterial.NOTES.id() + "\"}",
-                "{\"documentId\":\"" + SampleCourseMaterial.NOTES.id() + "\",\"pageFrom\":2,\"pageTo\":3}");
+                "{\"document_id\":\"" + SampleCourseMaterial.NOTES.id() + "\"}",
+                "{\"document_id\":\"" + SampleCourseMaterial.NOTES.id() + "\",\"page_from\":2,\"page_to\":3}");
     mvc.perform(create(ranged, UUID.randomUUID())).andExpect(status().isAccepted());
 
     String stored = jdbc.queryForObject("select documents::text from llm.generation_requests", String.class);
@@ -141,7 +141,7 @@ class GenerationRequestIT extends AbstractGenerationIT {
     List<String> invalid =
         List.of(
             validBody().replace("THEORY", "OTHER"),
-            validBody().replace("\"totalQuestions\":10", "\"totalQuestions\":0"),
+            validBody().replace("\"total_questions\":10", "\"total_questions\":0"),
             validBody().replace("\"MULTIPLE_CHOICE\":60", "\"MULTIPLE_CHOICE\":50"),
             validBody().replace("\"MEDIUM\":100", "\"MEDIUM\":90"),
             requestBody(SampleCourseMaterial.RETIRED.id()),
@@ -164,8 +164,8 @@ class GenerationRequestIT extends AbstractGenerationIT {
     String beyond =
         validBody()
             .replace(
-                "{\"documentId\":\"" + SampleCourseMaterial.NOTES.id() + "\"}",
-                "{\"documentId\":\"" + SampleCourseMaterial.NOTES.id() + "\",\"pageFrom\":1,\"pageTo\":99}");
+                "{\"document_id\":\"" + SampleCourseMaterial.NOTES.id() + "\"}",
+                "{\"document_id\":\"" + SampleCourseMaterial.NOTES.id() + "\",\"page_from\":1,\"page_to\":99}");
 
     mvc.perform(create(beyond, UUID.randomUUID()))
         .andExpect(status().isBadRequest())
@@ -243,9 +243,9 @@ class GenerationRequestIT extends AbstractGenerationIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("FAILED"))
         .andExpect(jsonPath("$.attempts").value(MAX_ATTEMPTS))
-        .andExpect(jsonPath("$.failureCode").value("GENERATION_FAILED"))
-        .andExpect(jsonPath("$.failureDetail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("sk-secreta"))))
-        .andExpect(jsonPath("$.finishedAt").exists());
+        .andExpect(jsonPath("$.failure_code").value("GENERATION_FAILED"))
+        .andExpect(jsonPath("$.failure_detail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("sk-secreta"))))
+        .andExpect(jsonPath("$.finished_at").exists());
     assertThat(producer.produced()).hasSize(MAX_ATTEMPTS);
     makeRetryDue(id);
     assertThat(runner.runNext()).as("un pedido fallido no se vuelve a tomar").isFalse();
@@ -265,7 +265,7 @@ class GenerationRequestIT extends AbstractGenerationIT {
     mvc.perform(asTeacher(get(BASE + "/" + id), COHORT))
         .andExpect(jsonPath("$.status").value("READY"))
         .andExpect(jsonPath("$.attempts").value(2))
-        .andExpect(jsonPath("$.failureCode").doesNotExist());
+        .andExpect(jsonPath("$.failure_code").doesNotExist());
     assertThat(runner.runNext()).isFalse();
   }
 
@@ -279,8 +279,8 @@ class GenerationRequestIT extends AbstractGenerationIT {
     mvc.perform(asTeacher(get(BASE + "/" + id), COHORT))
         .andExpect(jsonPath("$.status").value("FAILED"))
         .andExpect(jsonPath("$.attempts").value(1))
-        .andExpect(jsonPath("$.failureCode").value("INSUFFICIENT_MATERIAL"))
-        .andExpect(jsonPath("$.failureDetail").value(org.hamcrest.Matchers.containsString("necesita 10")));
+        .andExpect(jsonPath("$.failure_code").value("INSUFFICIENT_MATERIAL"))
+        .andExpect(jsonPath("$.failure_detail").value(org.hamcrest.Matchers.containsString("necesita 10")));
   }
 
   @Test
@@ -346,7 +346,7 @@ class GenerationRequestIT extends AbstractGenerationIT {
 
     mvc.perform(asTeacher(get(BASE + "/" + id), COHORT))
         .andExpect(jsonPath("$.status").value("FAILED"))
-        .andExpect(jsonPath("$.failureCode").value("ATTEMPTS_EXHAUSTED"));
+        .andExpect(jsonPath("$.failure_code").value("ATTEMPTS_EXHAUSTED"));
     assertThat(producer.produced()).isEmpty();
   }
 
@@ -355,10 +355,26 @@ class GenerationRequestIT extends AbstractGenerationIT {
     String id = accept(UUID.randomUUID());
     UUID requestId = UUID.fromString(id);
 
-    assertThat(store.markReady(requestId)).isFalse();
-    assertThat(store.retryLater(requestId, Duration.ofSeconds(1), "X")).isFalse();
-    assertThat(store.fail(requestId, "X", "detalle")).isFalse();
+    assertThat(store.markReady(requestId, 1)).isFalse();
+    assertThat(store.retryLater(requestId, 1, Duration.ofSeconds(1), "X")).isFalse();
+    assertThat(store.fail(requestId, 1, "X", "detalle")).isFalse();
     assertThat(statusOf(id)).isEqualTo("PENDING");
+  }
+
+  @Test
+  void aWorkerThatLostTheRequestToAnotherAttemptChangesNothing() throws Exception {
+    String id = accept(UUID.randomUUID());
+    UUID requestId = UUID.fromString(id);
+    jdbc.update(
+        "update llm.generation_requests set status = 'GENERATING', attempts = 2, started_at = now()"
+            + " where id = ?::uuid",
+        id);
+
+    assertThat(store.markReady(requestId, 1)).isFalse();
+    assertThat(store.retryLater(requestId, 1, Duration.ofSeconds(1), "X")).isFalse();
+    assertThat(store.fail(requestId, 1, "X", "detalle")).isFalse();
+    assertThat(statusOf(id)).isEqualTo("GENERATING");
+    assertThat(store.markReady(requestId, 2)).isTrue();
   }
 
   private void makeRetryDue(String id) {

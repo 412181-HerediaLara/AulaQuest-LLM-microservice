@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -117,23 +119,37 @@ public class GenerationRequestController {
     return actor;
   }
 
-  // Cuerpo del pedido; ver el contrato en 05-pedido-de-generacion.md.
+  // Cuerpo del pedido en snake_case (ver 05-pedido-de-generacion.md).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record Body(
       GenerationKind kind,
       Integer totalQuestions,
       Map<QuestionType, Integer> typePercent,
       Map<Difficulty, Integer> difficultyPercent,
-      List<DocumentRange> documents,
+      List<DocumentItem> documents,
       String focusTopic,
       String instructions) {
 
     GenerationRequestService.Command toCommand() {
+      List<DocumentRange> ranges =
+          documents == null ? null : documents.stream().map(DocumentItem::toRange).toList();
       return new GenerationRequestService.Command(
-          kind, totalQuestions, typePercent, difficultyPercent, documents, focusTopic, instructions);
+          kind, totalQuestions, typePercent, difficultyPercent, ranges, focusTopic, instructions);
     }
   }
 
-  // Estado de un pedido, sin las indicaciones libres ni datos de alumnos.
+  // Documento del pedido, con claves snake_case.
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record DocumentItem(UUID documentId, Integer pageFrom, Integer pageTo) {
+
+    // Un elemento nulo pasa como nulo para que lo rechace el validador.
+    static DocumentRange toRange(DocumentItem item) {
+      return item == null ? null : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
+    }
+  }
+
+  // Estado del pedido en snake_case, sin indicaciones libres.
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record Status(
       UUID id,
       GenerationKind kind,

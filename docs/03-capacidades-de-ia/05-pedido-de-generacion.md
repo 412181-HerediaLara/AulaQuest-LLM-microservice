@@ -57,11 +57,11 @@ Header obligatorio `Idempotency-Key` (UUID). Cuerpo:
 | Campo | Obligatorio | Reglas |
 |---|---|---|
 | `kind` | sí | `THEORY` o `PRACTICAL`. El generador real de cada uno llega con su historia; el simulado procesa ambos |
-| `totalQuestions` | sí | de 1 al tope (`llm.generator.max-questions`, hoy 30) |
-| `typePercent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`; suma 100 |
-| `difficultyPercent` | sí | porcentaje entero por `EASY`, `MEDIUM`, `HARD`; suma 100. Un nivel único es 100 % en ese nivel |
-| `documents` | sí | de 1 al tope (`max-documents`, hoy 5); cada uno `{documentId, pageFrom?, pageTo?}`, sin repetir |
-| `focusTopic` | no | hasta `max-focus-topic-chars` (hoy 200); solo orienta la preferencia |
+| `total_questions` | sí | de 1 al tope (`llm.generator.max-questions`, hoy 30) |
+| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`; suma 100 |
+| `difficulty_percent` | sí | porcentaje entero por `EASY`, `MEDIUM`, `HARD`; suma 100. Un nivel único es 100 % en ese nivel |
+| `documents` | sí | de 1 al tope (`max-documents`, hoy 5); cada uno `{document_id, page_from?, page_to?}`, sin repetir |
+| `focus_topic` | no | hasta `max-focus-topic-chars` (hoy 200); solo orienta la preferencia |
 | `instructions` | no | hasta `max-instructions-chars` (hoy 1000); se guarda y viaja como dato, nunca como instrucción |
 
 Los documentos tienen que ser de la cohorte y seguir activos, y el rango de páginas tiene que existir en
@@ -71,11 +71,11 @@ pregunta sale del material.
 ```json
 {
   "kind": "THEORY",
-  "totalQuestions": 10,
-  "typePercent": {"MULTIPLE_CHOICE": 60, "TRUE_FALSE": 20, "SINGLE_WORD": 0, "ESSAY": 20},
-  "difficultyPercent": {"EASY": 0, "MEDIUM": 100, "HARD": 0},
-  "documents": [{"documentId": "…", "pageFrom": 1, "pageTo": 12}, {"documentId": "…"}],
-  "focusTopic": "normalización",
+  "total_questions": 10,
+  "type_percent": {"MULTIPLE_CHOICE": 60, "TRUE_FALSE": 20, "SINGLE_WORD": 0, "ESSAY": 20},
+  "difficulty_percent": {"EASY": 0, "MEDIUM": 100, "HARD": 0},
+  "documents": [{"document_id": "…", "page_from": 1, "page_to": 12}, {"document_id": "…"}],
+  "focus_topic": "normalización",
   "instructions": "Preguntas cortas, sin código."
 }
 ```
@@ -100,16 +100,16 @@ pregunta sale del material.
   "id": "…",
   "kind": "THEORY",
   "status": "PENDING",
-  "totalQuestions": 10,
-  "createdAt": "2026-10-02T10:00:00Z",
+  "total_questions": 10,
+  "created_at": "2026-10-02T10:00:00Z",
   "attempts": 0
 }
 ```
 
-Los campos sin valor (`startedAt`, `finishedAt`, `failureCode`, `failureDetail`) no se envían. Un pedido
-fallido trae además `failureCode` (`GENERATION_FAILED`, `INSUFFICIENT_MATERIAL`, `INVALID_REQUEST` o
-`ATTEMPTS_EXHAUSTED`) y `failureDetail`. Un pedido que vuelve a `PENDING` para reintentarse conserva el
-`failureCode` del último intento.
+Los campos sin valor (`started_at`, `finished_at`, `failure_code`, `failure_detail`) no se envían. Un pedido
+fallido trae además `failure_code` (`GENERATION_FAILED`, `INSUFFICIENT_MATERIAL`, `INVALID_REQUEST` o
+`ATTEMPTS_EXHAUSTED`) y `failure_detail`. Un pedido que vuelve a `PENDING` para reintentarse conserva el
+`failure_code` del último intento.
 
 `status` es siempre uno de cuatro valores:
 
@@ -118,7 +118,7 @@ fallido trae además `failureCode` (`GENERATION_FAILED`, `INSUFFICIENT_MATERIAL`
 | `PENDING` | aceptado, esperando que un trabajo lo tome (también tras un fallo que aún tiene reintentos) |
 | `GENERATING` | un trabajo lo está procesando |
 | `READY` | terminó; el contenido lo entrega la historia de preguntas (H03) |
-| `FAILED` | agotó los reintentos; `failureCode` y `failureDetail` dicen el motivo |
+| `FAILED` | agotó los reintentos; `failure_code` y `failure_detail` dicen el motivo |
 
 La respuesta no incluye datos de alumnos, el prompt ni el texto de las indicaciones libres. Un pedido de
 otro curso-cohorte o inexistente responde `404`.

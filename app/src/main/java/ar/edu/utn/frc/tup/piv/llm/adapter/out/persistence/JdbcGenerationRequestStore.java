@@ -54,8 +54,9 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
   private static final String OWNED = "where course_cohort_id = ? and requested_by = ? ";
   /** Prefijo de las transiciones: solo un pedido en generación puede cambiar. */
   private static final String UPDATE = "update llm.generation_requests set ";
-  /** Condición común de las transiciones. */
-  private static final String WHILE_GENERATING = " where id = ? and status = 'GENERATING'";
+  /** Condición común de las transiciones: sigue en generación y es el mismo intento. */
+  private static final String WHILE_GENERATING =
+      " where id = ? and status = 'GENERATING' and attempts = ?";
   /** Máximo de pedidos que devuelve el listado. */
   private static final int LIST_LIMIT = 100;
   /** Milisegundos por segundo, para pasar una duración a segundos con decimales. */
@@ -202,18 +203,19 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
 
   /** {@inheritDoc}. */
   @Override
-  public boolean markReady(UUID id) {
+  public boolean markReady(UUID id, int attempt) {
     return jdbc.update(
             UPDATE
                 + "status = 'READY', finished_at = now(), failure_code = null, failure_detail = null"
                 + WHILE_GENERATING,
-            id)
+            id,
+            attempt)
         == 1;
   }
 
   /** {@inheritDoc}. */
   @Override
-  public boolean retryLater(UUID id, Duration delay, String code) {
+  public boolean retryLater(UUID id, int attempt, Duration delay, String code) {
     return jdbc.update(
             UPDATE
                 + "status = 'PENDING', started_at = null, failure_code = ?,"
@@ -221,20 +223,22 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
                 + WHILE_GENERATING,
             code,
             delay.toMillis() / MILLIS_PER_SECOND,
-            id)
+            id,
+            attempt)
         == 1;
   }
 
   /** {@inheritDoc}. */
   @Override
-  public boolean fail(UUID id, String code, String detail) {
+  public boolean fail(UUID id, int attempt, String code, String detail) {
     return jdbc.update(
             UPDATE
                 + "status = 'FAILED', finished_at = now(), failure_code = ?, failure_detail = ?"
                 + WHILE_GENERATING,
             code,
             detail,
-            id)
+            id,
+            attempt)
         == 1;
   }
 

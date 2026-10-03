@@ -92,13 +92,13 @@ abstract class AbstractGenerationIT extends AbstractIntegrationIT {
   protected static String requestBody(UUID... documents) {
     StringBuilder docs = new StringBuilder();
     for (UUID document : documents) {
-      docs.append(docs.length() == 0 ? "" : ",").append("{\"documentId\":\"").append(document).append("\"}");
+      docs.append(docs.length() == 0 ? "" : ",").append("{\"document_id\":\"").append(document).append("\"}");
     }
     return """
-        {"kind":"THEORY","totalQuestions":10,
-         "typePercent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
-         "difficultyPercent":{"MEDIUM":100},
-         "documents":[%s],"focusTopic":"listas","instructions":"Preguntas cortas"}"""
+        {"kind":"THEORY","total_questions":10,
+         "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
+         "difficulty_percent":{"MEDIUM":100},
+         "documents":[%s],"focus_topic":"listas","instructions":"Preguntas cortas"}"""
         .formatted(docs);
   }
 

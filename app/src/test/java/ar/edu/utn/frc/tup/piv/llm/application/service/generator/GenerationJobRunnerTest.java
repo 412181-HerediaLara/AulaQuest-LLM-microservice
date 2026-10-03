@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -56,8 +57,8 @@ class GenerationJobRunnerTest {
 
     var order = inOrder(producer, store);
     order.verify(producer).produce(request);
-    order.verify(store).markReady(request.id());
-    verify(store, never()).fail(eq(request.id()), anyString(), anyString());
+    order.verify(store).markReady(request.id(), request.state().attempts());
+    verify(store, never()).fail(eq(request.id()), anyInt(), anyString(), anyString());
   }
 
   @Test
@@ -67,8 +68,10 @@ class GenerationJobRunnerTest {
 
     runner.runNext();
 
-    verify(store).retryLater(request.id(), Duration.ofSeconds(30), GenerationJobRunner.GENERATION_FAILED);
-    verify(store, never()).markReady(request.id());
+    verify(store)
+        .retryLater(
+            request.id(), request.state().attempts(), Duration.ofSeconds(30), GenerationJobRunner.GENERATION_FAILED);
+    verify(store, never()).markReady(request.id(), request.state().attempts());
   }
 
   @Test
@@ -78,7 +81,9 @@ class GenerationJobRunnerTest {
 
     runner.runNext();
 
-    verify(store).retryLater(request.id(), Duration.ofSeconds(60), GenerationJobRunner.GENERATION_FAILED);
+    verify(store)
+        .retryLater(
+            request.id(), request.state().attempts(), Duration.ofSeconds(60), GenerationJobRunner.GENERATION_FAILED);
   }
 
   @Test
@@ -89,9 +94,11 @@ class GenerationJobRunnerTest {
     runner.runNext();
 
     var detail = org.mockito.ArgumentCaptor.forClass(String.class);
-    verify(store).fail(eq(request.id()), eq(GenerationJobRunner.GENERATION_FAILED), detail.capture());
+    verify(store).fail(eq(request.id()), anyInt(), eq(GenerationJobRunner.GENERATION_FAILED), detail.capture());
     assertThat(detail.getValue()).doesNotContain("sk-secreta").contains("identificador del pedido");
-    verify(store, never()).retryLater(request.id(), Duration.ofSeconds(120), GenerationJobRunner.GENERATION_FAILED);
+    verify(store, never())
+        .retryLater(
+            request.id(), request.state().attempts(), Duration.ofSeconds(120), GenerationJobRunner.GENERATION_FAILED);
   }
 
   @Test
@@ -101,8 +108,8 @@ class GenerationJobRunnerTest {
 
     runner.runNext();
 
-    verify(store).fail(eq(request.id()), eq(GenerationJobRunner.INSUFFICIENT_MATERIAL), anyString());
-    verify(store, never()).retryLater(eq(request.id()), org.mockito.ArgumentMatchers.any(), anyString());
+    verify(store).fail(eq(request.id()), anyInt(), eq(GenerationJobRunner.INSUFFICIENT_MATERIAL), anyString());
+    verify(store, never()).retryLater(eq(request.id()), anyInt(), org.mockito.ArgumentMatchers.any(), anyString());
   }
 
   @Test
@@ -115,7 +122,11 @@ class GenerationJobRunnerTest {
     runner.runNext();
 
     verify(store)
-        .fail(request.id(), GenerationJobRunner.INVALID_REQUEST, "El documento ya no está disponible");
+        .fail(
+            request.id(),
+            request.state().attempts(),
+            GenerationJobRunner.INVALID_REQUEST,
+            "El documento ya no está disponible");
   }
 
   @Test
@@ -126,7 +137,7 @@ class GenerationJobRunnerTest {
     runner.runNext();
 
     var detail = org.mockito.ArgumentCaptor.forClass(String.class);
-    verify(store).fail(eq(request.id()), eq(GenerationJobRunner.INVALID_REQUEST), detail.capture());
+    verify(store).fail(eq(request.id()), anyInt(), eq(GenerationJobRunner.INVALID_REQUEST), detail.capture());
     assertThat(detail.getValue()).hasSize(300);
   }
 
@@ -138,7 +149,7 @@ class GenerationJobRunnerTest {
     runner.runNext();
 
     var detail = org.mockito.ArgumentCaptor.forClass(String.class);
-    verify(store).fail(eq(request.id()), eq(GenerationJobRunner.INVALID_REQUEST), detail.capture());
+    verify(store).fail(eq(request.id()), anyInt(), eq(GenerationJobRunner.INVALID_REQUEST), detail.capture());
     assertThat(detail.getValue()).contains("identificador del pedido");
   }
 
@@ -148,7 +159,7 @@ class GenerationJobRunnerTest {
 
     runner.runNext();
 
-    verify(store).fail(eq(request.id()), eq(GenerationJobRunner.ATTEMPTS_EXHAUSTED), anyString());
+    verify(store).fail(eq(request.id()), anyInt(), eq(GenerationJobRunner.ATTEMPTS_EXHAUSTED), anyString());
     verifyNoInteractions(producer);
   }
 
@@ -183,6 +194,6 @@ class GenerationJobRunnerTest {
     when(store.claimNext(POLICY.maxRunning())).thenReturn(Optional.of(untraced));
 
     assertThat(runner.runNext()).isTrue();
-    verify(store).markReady(untraced.id());
+    verify(store).markReady(untraced.id(), untraced.state().attempts());
   }
 }

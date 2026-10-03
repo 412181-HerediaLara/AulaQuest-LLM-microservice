@@ -9,8 +9,8 @@ import java.util.UUID;
 
 /**
  * Persistencia de los pedidos de generación y de su cola. Todo cambio de
- * estado es condicional al estado anterior: un trabajo que perdió su
- * pedido (lo retomó otro tras vencer) no pisa al que lo tiene.
+ * estado es condicional al estado y al intento anteriores: un trabajo que
+ * perdió su pedido (lo retomó otro tras vencer) no pisa al que lo tiene.
  */
 public interface GenerationRequestStore {
 
@@ -103,27 +103,28 @@ public interface GenerationRequestStore {
    * Marca el pedido como listo.
    *
    * @param id pedido en generación
-   * @return falso si ya no estaba en generación
+   * @param attempt intento que lo terminó
+   * @return falso si ya no es de ese intento
    */
-  boolean markReady(UUID id);
+  boolean markReady(UUID id, int attempt);
 
   /**
-   * Devuelve el pedido a pendiente para reintentarlo después de la espera.
-   *
+   * Devuelve el pedido a pendiente para reintentarlo.
    * @param id pedido en generación
+   * @param attempt intento que falló
    * @param delay espera antes del próximo intento
-   * @param code código del fallo que motivó el reintento
-   * @return falso si ya no estaba en generación
+   * @param code código del fallo
+   * @return falso si ya no es de ese intento
    */
-  boolean retryLater(UUID id, Duration delay, String code);
+  boolean retryLater(UUID id, int attempt, Duration delay, String code);
 
   /**
    * Deja el pedido fallido con su motivo.
-   *
    * @param id pedido en generación
+   * @param attempt intento que falló
    * @param code código corto del fallo
    * @param detail explicación apta para el docente
-   * @return falso si ya no estaba en generación
+   * @return falso si ya no es de ese intento
    */
-  boolean fail(UUID id, String code, String detail);
+  boolean fail(UUID id, int attempt, String code, String detail);
 }

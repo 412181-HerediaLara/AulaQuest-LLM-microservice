@@ -45,11 +45,11 @@ class GenerationRequestControllerTest {
   private static final String KEY = "6f9619ff-8b86-d011-b42d-00c04fc964ff";
   private static final String BODY =
       """
-      {"kind":"THEORY","totalQuestions":10,
-       "typePercent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
-       "difficultyPercent":{"MEDIUM":100},
-       "documents":[{"documentId":"11111111-1111-1111-1111-111111111111","pageFrom":1,"pageTo":3}],
-       "focusTopic":"listas","instructions":"Preguntas cortas"}""";
+      {"kind":"THEORY","total_questions":10,
+       "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
+       "difficulty_percent":{"MEDIUM":100},
+       "documents":[{"document_id":"11111111-1111-1111-1111-111111111111","page_from":1,"page_to":3}],
+       "focus_topic":"listas","instructions":"Preguntas cortas"}""";
 
   private final GenerationRequestService service = mock(GenerationRequestService.class);
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
@@ -102,10 +102,10 @@ class GenerationRequestControllerTest {
         .andExpect(jsonPath("$.id").value(request.id().toString()))
         .andExpect(jsonPath("$.status").value("PENDING"))
         .andExpect(jsonPath("$.kind").value("THEORY"))
-        .andExpect(jsonPath("$.totalQuestions").value(10))
+        .andExpect(jsonPath("$.total_questions").value(10))
         .andExpect(jsonPath("$.attempts").value(0))
         .andExpect(jsonPath("$.instructions").doesNotExist())
-        .andExpect(jsonPath("$.failureCode").doesNotExist());
+        .andExpect(jsonPath("$.failure_code").doesNotExist());
     verify(courses).requireTeacher(eq(course), any());
   }
 
@@ -268,11 +268,11 @@ class GenerationRequestControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("FAILED"))
         .andExpect(jsonPath("$.attempts").value(3))
-        .andExpect(jsonPath("$.failureCode").value("GENERATION_FAILED"))
-        .andExpect(jsonPath("$.failureDetail").value("La generación falló"))
-        .andExpect(jsonPath("$.createdAt").exists())
-        .andExpect(jsonPath("$.startedAt").exists())
-        .andExpect(jsonPath("$.finishedAt").exists())
+        .andExpect(jsonPath("$.failure_code").value("GENERATION_FAILED"))
+        .andExpect(jsonPath("$.failure_detail").value("La generación falló"))
+        .andExpect(jsonPath("$.created_at").exists())
+        .andExpect(jsonPath("$.started_at").exists())
+        .andExpect(jsonPath("$.finished_at").exists())
         .andExpect(jsonPath("$.instructions").doesNotExist());
   }
 
