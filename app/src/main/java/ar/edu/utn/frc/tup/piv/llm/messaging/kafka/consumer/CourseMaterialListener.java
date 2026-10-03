@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -47,6 +48,9 @@ public class CourseMaterialListener {
   /** Permite la baja lógica de un material retirado. */
   private final RagDocumentRepository documents;
 
+  /** Permite descartar los trabajos pendientes de un material retirado. */
+  private final RagIngestionJobRepository ingestionJobs;
+
   /** Deduplicación del lado consumidor. */
   private final KafkaConsumedEventsRepository consumedEvents;
 
@@ -58,17 +62,20 @@ public class CourseMaterialListener {
 
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param documentsParam repositorio de documentos RAG
+   * @param ingestionJobsParam repositorio de la cola de ingesta
    * @param consumedEventsParam repositorio de deduplicación
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param mapperParam parser del envelope */
   public CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
       RagDocumentRepository documentsParam,
+      RagIngestionJobRepository ingestionJobsParam,
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam) {
     this.materialIngestion = materialIngestionParam;
     this.documents = documentsParam;
+    this.ingestionJobs = ingestionJobsParam;
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
@@ -167,10 +174,13 @@ public class CourseMaterialListener {
           KafkaTopics.COURSES_EVENTS, key, rawValue, "COURSE_MATERIAL_REMOVED sin cohorte o contentId");
       return;
     }
+    // Primero se descartan los trabajos abiertos: uno en cola volvería a indexar
+    // el material que el paso siguiente desactiva.
+    int cancelled = ingestionJobs.cancelOpenFor(courseCohortId, contentId);
     for (RagDocument active : documents.findActiveByContent(courseCohortId, contentId)) {
       documents.deactivate(active.id());
     }
-    LOG.info("Material retirado [contentId={}]", contentId);
+    LOG.info("Material retirado [contentId={}, jobsDescartados={}]", contentId, cancelled);
   }
 
   private static boolean isMaterialEvent(String eventType) {

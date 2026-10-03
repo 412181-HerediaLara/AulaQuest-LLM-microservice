@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
@@ -24,7 +25,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Indexa el texto ya extraído de un material del curso (HU 4477, T4486),
  * reutilizando el pipeline de chunking, embeddings y pgvector, con Shadow
- * Indexing atómico al reemplazar una versión. */
+ * Indexing atómico al reemplazar una versión.
+ *
+ * <p>Riesgo aceptado: un trabajo {@code RUNNING} sin {@code markSucceeded} es el
+ * que el scheduler recupera cada {@code stale-running-recovery-ms} y manda a DLQ
+ * si agotó intentos. No hay heartbeat: un material muy largo puede processing
+ * más que el umbral y su documento se contaría como huérfano. Se acepta porque el
+ * costo de corregirlo (columna de heartbeat y barrido por_last heartbeat) no está
+ * justificado mientras los jobs tarden segundos; si aparecen fuentes de video
+ * largas, agregar heartbeat antes que subir el umbral. */
 @Service
 public class RagMaterialIndexer {
   /** Longitud del extracto de preview guardado con el documento. */
@@ -36,6 +45,9 @@ public class RagMaterialIndexer {
   private final VectorStorePort vectorStore;
   /** Repositorio de documentos RAG. */
   private final RagDocumentRepository documents;
+
+  /** Cola de ingesta: permite confirmar que el trabajo sigue vigente. */
+  private final RagIngestionJobRepository ingestionJobs;
   /** Vectorización de los chunks. */
   private final EmbeddingInvocationService embeddings;
   /** Divide el texto extraído en fragmentos indexables. */
@@ -47,6 +59,7 @@ public class RagMaterialIndexer {
 
   /** @param vectorStoreParam almacén vectorial
    * @param documentsParam repositorio de documentos RAG
+   * @param ingestionJobsParam repositorio de la cola de ingesta
    * @param embeddingsParam vectorización de chunks
    * @param chunkerParam segmentador de texto configurado
    * @param transactionManagerParam gestor de transacciones del datasource propio
@@ -54,12 +67,14 @@ public class RagMaterialIndexer {
   public RagMaterialIndexer(
       VectorStorePort vectorStoreParam,
       RagDocumentRepository documentsParam,
+      RagIngestionJobRepository ingestionJobsParam,
       EmbeddingInvocationService embeddingsParam,
       TextChunker chunkerParam,
       PlatformTransactionManager transactionManagerParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs) {
     this.vectorStore = vectorStoreParam;
     this.documents = documentsParam;
+    this.ingestionJobs = ingestionJobsParam;
     this.embeddings = embeddingsParam;
     this.chunker = chunkerParam;
     this.embeddingTimeout = Duration.ofMillis(embeddingTimeoutMs);
@@ -112,6 +127,12 @@ public class RagMaterialIndexer {
     // Escrituras y switch en una sola transacción: o queda todo, o nada.
     return transactionTemplate.<RagDocument>execute(
         status -> {
+          // Última comprobación antes de escribir: si el material se dio de baja
+          // mientras se generaban los embeddings, el trabajo ya no está RUNNING y
+          // persistir aquí lo resucitaría por encima de la baja.
+          if (!ingestionJobs.isRunning(job.id())) {
+            throw new MaterialRemovedException(contentId);
+          }
           documents.saveMaterial(document, job.source());
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
           if (replacing) {
@@ -119,6 +140,18 @@ public class RagMaterialIndexer {
           }
           return document;
         });
+  }
+
+  /** El material fue dado de baja mientras se procesaba su trabajo: no hay nada
+   * que indexar. Se propaga para desenrollar la transacción de escritura, pero
+   * el trabajo ya está en DEAD_LETTER (lo canceló el listener), así que el
+   * clasificador y las transiciones del worker quedan sin efecto y no se emite
+   * evento de fallo: para Tema 02 el material fue retirado, no falló. */
+  public static final class MaterialRemovedException extends RuntimeException {
+    /** @param contentId material dado de baja */
+    public MaterialRemovedException(String contentId) {
+      super("El material fue dado de baja mientras se ingestaba [contentId=" + contentId + "]");
+    }
   }
 
   /** @param sourceType tipo de origen del material

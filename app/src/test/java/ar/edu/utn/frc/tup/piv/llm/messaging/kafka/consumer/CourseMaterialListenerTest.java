@@ -3,12 +3,14 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -17,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import org.mockito.InOrder;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,7 @@ class CourseMaterialListenerTest {
 
   private RagMaterialIngestionService materialIngestion;
   private RagDocumentRepository documents;
+  private RagIngestionJobRepository ingestionJobs;
   private KafkaConsumedEventsRepository consumedEvents;
   private DeadLetterPublisher deadLetterPublisher;
   private CourseMaterialListener listener;
@@ -35,10 +39,17 @@ class CourseMaterialListenerTest {
   void setUp() {
     materialIngestion = mock(RagMaterialIngestionService.class);
     documents = mock(RagDocumentRepository.class);
+    ingestionJobs = mock(RagIngestionJobRepository.class);
     consumedEvents = mock(KafkaConsumedEventsRepository.class);
     deadLetterPublisher = mock(DeadLetterPublisher.class);
-    listener = new CourseMaterialListener(
-        materialIngestion, documents, consumedEvents, deadLetterPublisher, new ObjectMapper());
+    listener =
+        new CourseMaterialListener(
+            materialIngestion,
+            documents,
+            ingestionJobs,
+            consumedEvents,
+            deadLetterPublisher,
+            new ObjectMapper());
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
   }
 
@@ -98,9 +109,10 @@ class CourseMaterialListenerTest {
   }
 
   @Test
-  void aRemovedMaterialIsDeactivated() {
+  void aRemovedMaterialCancelsItsOpenJobsBeforeDeactivatingIt() {
     UUID cohort = UUID.randomUUID();
     UUID docId = UUID.randomUUID();
+    when(ingestionJobs.cancelOpenFor(cohort, "c1")).thenReturn(2);
     when(documents.findActiveByContent(cohort, "c1"))
         .thenReturn(List.of(new RagDocument(
             new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
@@ -113,7 +125,11 @@ class CourseMaterialListenerTest {
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    verify(documents).deactivate(docId);
+    // El orden importa: si un trabajo en cola sobreviviera al descarte, volvería
+    // a indexar el material que el paso siguiente desactiva.
+    InOrder order = inOrder(ingestionJobs, documents);
+    order.verify(ingestionJobs).cancelOpenFor(cohort, "c1");
+    order.verify(documents).deactivate(docId);
   }
 
   @Test

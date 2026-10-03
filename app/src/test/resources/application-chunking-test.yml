@@ -1,6 +1,0 @@
-llm:
-  rag:
-    chunking:
-      size: 1500
-      overlap: 150
-      min-size: 75

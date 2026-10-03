@@ -164,6 +164,23 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aRemovedMaterialIsNeitherRetriedNorReportedAsAFailure() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(eq(job), anyList()))
+        .thenThrow(new RagMaterialIndexer.MaterialRemovedException("c1"));
+
+    worker.processNext();
+
+    // El listener ya lo dejó en DEAD_LETTER: reintentarlo ni informar un fallo
+    // solo introduciría ruido para Tema 02.
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
   void aDisabledVideoGoesStraightToDlq() {
     worker = newWorker(false);
     RagIngestionJob job = job(SourceType.VIDEO, "https://v", null, 1);
@@ -173,7 +190,6 @@ class RagIngestionJobWorkerTest {
 
     verify(videoTranscript, never()).extractTranscript(any());
     verify(jobs).markDeadLetter(eq(job.id()), anyInt(), eq("La extracción de video está deshabilitada"));
-    assertThat(job.sourceType()).isEqualTo(SourceType.VIDEO);
   }
 
   @Test

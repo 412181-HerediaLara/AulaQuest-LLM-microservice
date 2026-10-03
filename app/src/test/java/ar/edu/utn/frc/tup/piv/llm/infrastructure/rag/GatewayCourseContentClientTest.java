@@ -73,9 +73,14 @@ class GatewayCourseContentClientTest {
 
   @Test
   void a404IsAPermanentFailure() {
-    wireMock.stubFor(get(urlEqualTo("/missing")).willReturn(aResponse().withStatus(404)));
+    wireMock
+        .stubFor(
+            get(urlEqualTo("/api/courses/contents/missing/download"))
+                .willReturn(aResponse().withStatus(404)));
 
-    assertThatThrownBy(() -> client.downloadDocument("/missing", null, "req-3"))
+    assertThatThrownBy(
+            () ->
+                client.downloadDocument("/api/courses/contents/missing/download", null, "req-3"))
         .isInstanceOfSatisfying(
             CourseContentException.class, failure -> assertThat(failure.httpStatus()).isEqualTo(404));
   }
@@ -102,7 +107,13 @@ class GatewayCourseContentClientTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"//otro-host/api/x", "/api/../../etc/passwd", "/api/x\\..\\..\\y"})
+  @ValueSource(
+      strings = {
+        "//otro-host/api/x",
+        "/api/../../etc/passwd",
+        "/api/x\\..\\..\\y",
+        "/api/%2e%2e/admin/x"
+      })
   void rejectsPathsThatAreNotStrictlyRelative(String path) {
     assertThatThrownBy(() -> client.downloadDocument(path, null, "req-7"))
         .isInstanceOfSatisfying(
@@ -111,11 +122,24 @@ class GatewayCourseContentClientTest {
   }
 
   @Test
+  void aRelativePathOutsideTheContentPrefixWouldLeakTheServiceTokenAndIsRejected() {
+    assertThatThrownBy(() -> client.downloadDocument("/api/identities/usuarios", null, "req-8"))
+        .isInstanceOfSatisfying(
+            CourseContentException.class,
+            failure -> assertThat(failure.httpStatus()).isEqualTo(400));
+
+    wireMock.verify(0, getRequestedFor(urlMatching(".*")));
+  }
+
+  @Test
   void aBodyLargerThanTheCapIsRejected() {
     byte[] big = new byte[2048];
-    wireMock.stubFor(get(urlEqualTo("/big")).willReturn(aResponse().withStatus(200).withBody(big)));
+    wireMock
+        .stubFor(
+            get(urlEqualTo("/api/courses/contents/big/download"))
+                .willReturn(aResponse().withStatus(200).withBody(big)));
 
-    assertThatThrownBy(() -> client.downloadDocument("/big", null, "req-4"))
+    assertThatThrownBy(() -> client.downloadDocument("/api/courses/contents/big/download", null, "req-4"))
         .isInstanceOfSatisfying(
             CourseContentException.class, failure -> assertThat(failure.httpStatus()).isEqualTo(413));
   }

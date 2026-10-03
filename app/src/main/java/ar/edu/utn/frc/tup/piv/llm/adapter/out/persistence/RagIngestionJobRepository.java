@@ -25,6 +25,9 @@ public class RagIngestionJobRepository {
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
 
+  /** Causa registrada cuando el material se dio de baja mientras el trabajo esperaba. */
+  static final String MATERIAL_REMOVED = "MATERIAL_REMOVED";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -159,6 +162,39 @@ public class RagIngestionJobRepository {
             id)
         .stream()
         .findFirst();
+  }
+
+  /** Descarta los trabajos de un material dado de baja. Sin esto, un job en cola
+   * de un material retirado se ejecutaría igual y volvería a indexar el contenido
+   * que el listener acaba de desactivar (resurrección).
+   *
+   * <p>Se incluyen los {@code RUNNING}: su indexación se aborta sola, porque
+   * {@link #isRunning(UUID)} devuelve {@code false} antes de persistir y las
+   * transiciones del worker exigen el estado {@code RUNNING}.
+   *
+   * @param courseCohortId cohorte propietaria
+   * @param contentId material retirado
+   * @return cantidad de trabajos descartados */
+  public int cancelOpenFor(UUID courseCohortId, String contentId) {
+    return jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+            + " updated_at = now() where course_cohort_id = ? and content_id = ?"
+            + " and state in ('QUEUED', 'RUNNING')",
+        MATERIAL_REMOVED,
+        courseCohortId,
+        contentId);
+  }
+
+  /** @param id trabajo que el worker tiene reclamado
+   * @return {@code true} si el trabajo sigue {@code RUNNING}, es decir si todavía
+   *     nadie lo descartó y su indexación sigue siendo válida */
+  public boolean isRunning(UUID id) {
+    Integer count =
+        jdbc.queryForObject(
+            "select count(*) from llm.rag_ingestion_jobs where id = ? and state = 'RUNNING'",
+            Integer.class,
+            id);
+    return count != null && count > 0;
   }
 
   private RagIngestionJob withState(RagIngestionJob job, RagJobState state) {

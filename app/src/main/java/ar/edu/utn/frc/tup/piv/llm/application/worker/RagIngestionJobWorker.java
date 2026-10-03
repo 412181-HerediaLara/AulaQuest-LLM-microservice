@@ -75,6 +75,12 @@ public class RagIngestionJobWorker {
   /** Intentos máximos antes de descartar un trabajo transitorio en DLQ. */
   private static final int MAX_ATTEMPTS = 3;
 
+  /** Primer status HTTP de la familia 4xx (RFC 9110). */
+  private static final int HTTP_CLIENT_ERROR_MIN = 400;
+
+  /** Primer status HTTP fuera de la familia 4xx. */
+  private static final int HTTP_CLIENT_ERROR_MAX = 500;
+
   /** Antigüedad a partir de la cual un {@code RUNNING} se considera huérfano.
    * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
    * así que el umbral es holgado para no robarle el job a un worker lento. */
@@ -243,6 +249,13 @@ public class RagIngestionJobWorker {
   /** @param job trabajo fallido
    * @param failure fallo capturado */
   private void handleFailure(RagIngestionJob job, RuntimeException failure) {
+    if (failure instanceof RagMaterialIndexer.MaterialRemovedException) {
+      // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No se
+      // reintenta ni se emite evento: un INGESTION_FAILED por un material
+      // deliberadamente retirado sería ruido para Tema 02.
+      LOG.info("Ingesta abortada, el material fue dado de baja [jobId={}]", job.id());
+      return;
+    }
     int attempts = job.attempts() + 1;
     String reason =
         failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
@@ -283,7 +296,7 @@ public class RagIngestionJobWorker {
   }
 
   private static boolean isClientError(int httpStatus) {
-    return httpStatus >= 400 && httpStatus < 500;
+    return httpStatus >= HTTP_CLIENT_ERROR_MIN && httpStatus < HTTP_CLIENT_ERROR_MAX;
   }
 
   /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.

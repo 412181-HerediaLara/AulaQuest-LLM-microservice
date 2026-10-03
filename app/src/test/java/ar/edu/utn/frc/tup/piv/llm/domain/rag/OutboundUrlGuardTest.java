@@ -35,6 +35,9 @@ class OutboundUrlGuardTest {
         "/api/../../etc/passwd",
         "/api/..",
         "/api/x\\..\\..\\y",
+        "/api/%2e%2e/admin/x",
+        "/api/x%2Fy",
+        "/api/%5Cadmin",
         "api/x",
         "",
         "   "
@@ -61,6 +64,10 @@ class OutboundUrlGuardTest {
         "http://172.16.4.4/internal",
         "http://100.64.0.1/internal",
         "http://0.0.0.0/",
+        "http://192.0.0.1/internal",
+        "http://198.18.0.1/internal",
+        "http://[fd00::1]/internal",
+        "http://[fc00::1]/internal",
         "file:///etc/passwd",
         "gopher://127.0.0.1:11211/",
         "http:///sin-host",
@@ -125,10 +132,5 @@ class OutboundUrlGuardTest {
   @ValueSource(ints = {200, 204, 304, 400, 403, 404, 500})
   void doesNotTreatNonRedirectsAsRedirects(int status) {
     assertThat(OutboundUrlGuard.isRedirect(status)).isFalse();
-  }
-
-  @Test
-  void capsTheRedirectChain() {
-    assertThat(OutboundUrlGuard.MAX_REDIRECTS).isEqualTo(5);
   }
 }

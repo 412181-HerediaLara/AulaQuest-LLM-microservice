@@ -20,9 +20,13 @@ import org.junit.jupiter.api.Test;
 class VideoTranscriptExtractionAdapterTest {
   private static final String TRACK_JSON =
       "{\"events\":[{\"segs\":[{\"utf8\":\"Hola \"},{\"utf8\":\"mundo\"}]}]}";
+  private static final int TIMEOUT_MS = 5000;
+  private static final int MAX_BODY_BYTES = 26214400;
+  private static final int TINY_BODY_BYTES = 32;
   private static WireMockServer wireMock;
   private VideoTranscriptExtractionAdapter adapter;
   private VideoTranscriptExtractionAdapter strictAdapter;
+  private VideoTranscriptExtractionAdapter smallBodyAdapter;
 
   @BeforeAll
   static void startServer() {
@@ -39,8 +43,13 @@ class VideoTranscriptExtractionAdapterTest {
   void setUp() {
     wireMock.resetAll();
     VideoCaptionParser parser = new VideoCaptionParser(new ObjectMapper());
-    adapter = new VideoTranscriptExtractionAdapter(5000, parser, OutboundUrlGuard.DestinationPolicy.ANY);
-    strictAdapter = new VideoTranscriptExtractionAdapter(5000, parser);
+    adapter =
+        new VideoTranscriptExtractionAdapter(
+            TIMEOUT_MS, MAX_BODY_BYTES, parser, OutboundUrlGuard.DestinationPolicy.ANY);
+    strictAdapter = new VideoTranscriptExtractionAdapter(TIMEOUT_MS, MAX_BODY_BYTES, parser);
+    smallBodyAdapter =
+        new VideoTranscriptExtractionAdapter(
+            TIMEOUT_MS, TINY_BODY_BYTES, parser, OutboundUrlGuard.DestinationPolicy.ANY);
   }
 
   private String pageWithTrack(String trackUrl) {
@@ -65,6 +74,23 @@ class VideoTranscriptExtractionAdapterTest {
   void rejectsAVideoUrlPointingToTheCloudMetadataService() {
     assertThatThrownBy(() -> strictAdapter.extractTranscript("http://169.254.169.254/latest/"))
         .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
+  void rejectsAPageLargerThanTheConfiguredBodyLimit() {
+    // El tope se aplica sobre los bytes realmente leídos del stream, no sobre el
+    // Content-Length que declara el origen: un cuerpo gigante no puede agotar la
+    // memoria del worker aun cuando el servidor lo mande completo.
+    wireMock.stubFor(
+        get(urlEqualTo("/watch-enorme"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withBody("x".repeat(TINY_BODY_BYTES + 1))));
+
+    assertThatThrownBy(() -> smallBodyAdapter.extractTranscript(wireMock.baseUrl() + "/watch-enorme"))
+        .isInstanceOf(TranscriptNotFoundException.class)
+        .hasRootCauseMessage("La transcripción supera el tamaño máximo permitido");
   }
 
   @Test

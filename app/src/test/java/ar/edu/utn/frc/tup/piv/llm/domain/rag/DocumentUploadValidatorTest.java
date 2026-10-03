@@ -43,17 +43,55 @@ class DocumentUploadValidatorTest {
   }
 
   @Test
+  void rejectsAFileShorterThanAnySignature() {
+    byte[] truncated = {'%', 'P'};
+    assertThatThrownBy(() -> validator.validateContent(truncated, "corto.pdf"))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("no es un documento válido");
+  }
+
+  @Test
+  void acceptsAFileExactlyAtTheLimit() {
+    byte[] atLimit = new byte[(int) MAX];
+    atLimit[0] = '%';
+    atLimit[1] = 'P';
+    atLimit[2] = 'D';
+    atLimit[3] = 'F';
+    atLimit[4] = '-';
+    assertThatCode(() -> validator.validateContent(atLimit, "limite.pdf"))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   void rejectsEmptyAndOversized() {
     assertThatThrownBy(() -> validator.validateContent(new byte[0], "a.pdf"))
-        .isInstanceOf(InvalidDocumentSourceException.class);
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("está vacío");
+    assertThatThrownBy(() -> validator.validateContent(oversizedPdf(), "grande.pdf"))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("supera el máximo")
+        .hasMessageContaining("1 MB");
+  }
+
+  @Test
+  void eachRejectionHasItsOwnMessage() {
+    // El motivo concreto importa: el docente necesita saber si corregir el
+    // tamaño, el formato o la firma, no un "archivo inválido" genérico.
+    assertThatThrownBy(() -> validator.validateContent(new byte[0], "a.pdf"))
+        .hasMessageContaining("está vacío");
+    assertThatThrownBy(() -> validator.validateContent(oversizedPdf(), "a.pdf"))
+        .hasMessageContaining("supera el máximo");
+    assertThatThrownBy(() -> validator.validateContent(new byte[] {0x00, 0x01}, "a.pdf"))
+        .hasMessageContaining("no es un documento válido");
+  }
+
+  private static byte[] oversizedPdf() {
     byte[] big = new byte[(int) MAX + 1];
     big[0] = '%';
     big[1] = 'P';
     big[2] = 'D';
     big[3] = 'F';
     big[4] = '-';
-    assertThatThrownBy(() -> validator.validateContent(big, "grande.pdf"))
-        .isInstanceOf(InvalidDocumentSourceException.class)
-        .hasMessageContaining("supera el máximo");
+    return big;
   }
 }

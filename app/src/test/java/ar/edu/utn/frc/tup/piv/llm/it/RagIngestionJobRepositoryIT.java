@@ -27,10 +27,14 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   }
 
   private RagIngestionJob enqueued() {
+    return enqueueFor(UUID.randomUUID(), "c1");
+  }
+
+  private RagIngestionJob enqueueFor(UUID courseCohortId, String contentId) {
     return repository.enqueue(
-        UUID.randomUUID(),
+        courseCohortId,
         new RagIngestionJob.Source(
-            "c1",
+            contentId,
             SourceType.LINK,
             "https://x",
             null,
@@ -176,5 +180,47 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     assertThat(found.state()).isEqualTo(RagJobState.QUEUED);
     assertThat(found.attempts()).isEqualTo(1);
     assertThat(repository.claimNextQueued()).isPresent();
+  }
+
+  @Test
+  void cancelOpenForDiscardsOnlyTheOpenJobsOfThatMaterial() {
+    UUID cohort = UUID.randomUUID();
+    RagIngestionJob queued = enqueueFor(cohort, "c1");
+    RagIngestionJob running = enqueueFor(cohort, "c1");
+    RagIngestionJob finished = enqueueFor(cohort, "c1");
+    RagIngestionJob otherCohort = enqueueFor(UUID.randomUUID(), "c1");
+    RagIngestionJob otherContent = enqueueFor(cohort, "c2");
+    forceState(running.id(), "RUNNING", 1, OffsetDateTime.now());
+    forceState(finished.id(), "SUCCEEDED", 1, OffsetDateTime.now());
+
+    assertThat(repository.cancelOpenFor(cohort, "c1")).isEqualTo(2);
+
+    assertThat(repository.findById(queued.id()).orElseThrow().lastError())
+        .isEqualTo("MATERIAL_REMOVED");
+    assertThat(repository.findById(queued.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.DEAD_LETTER);
+    assertThat(repository.findById(running.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.DEAD_LETTER);
+    assertThat(repository.findById(finished.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.SUCCEEDED);
+    assertThat(repository.findById(otherCohort.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.QUEUED);
+    assertThat(repository.findById(otherContent.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.QUEUED);
+  }
+
+  @Test
+  void isRunningTurnsFalseAsSoonAsTheMaterialIsRemoved() {
+    RagIngestionJob job = enqueued();
+    assertThat(repository.isRunning(job.id())).isFalse();
+
+    forceState(job.id(), "RUNNING", 1, OffsetDateTime.now());
+    assertThat(repository.isRunning(job.id())).isTrue();
+
+    repository.cancelOpenFor(job.courseCohortId(), job.contentId());
+
+    // El indexador consulta esto antes de persistir: en falso es lo que aborta
+    // la indexación en vuelo y evita resucitar el material dado de baja.
+    assertThat(repository.isRunning(job.id())).isFalse();
   }
 }

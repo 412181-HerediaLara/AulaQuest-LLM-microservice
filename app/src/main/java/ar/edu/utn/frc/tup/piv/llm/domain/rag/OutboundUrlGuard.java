@@ -4,6 +4,7 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
+import java.util.List;
 import java.util.Locale;
 
 /** Valida el destino de una petición HTTP saliente antes de emitirla (HU 4477).
@@ -77,11 +78,36 @@ public final class OutboundUrlGuard {
   /** Octeto alto del rango 100.64.0.0/10. */
   private static final int CGNAT_FIRST_OCTET = 100;
 
+  /** Máscara para leer un byte {@code byte} como entero sin signo. */
+  private static final int OCTET_MASK = 0xFF;
+
   /** Máscara del segundo octeto para 100.64.0.0/10. */
   private static final int CGNAT_SECOND_OCTET_MASK = 0xC0;
 
   /** Valor del segundo octeto para 100.64.0.0/10. */
   private static final int CGNAT_SECOND_OCTET = 64;
+
+  /** Longitud en bytes de una dirección IPv4, tal como la representa Java. */
+  private static final int IPV4_BYTE_LENGTH = 4;
+
+  /** Longitud en bytes de una dirección IPv6, tal como la representa Java. */
+  private static final int IPV6_BYTE_LENGTH = 16;
+
+  /** Máscara de los siete primeros bits, todos en uno en el rango fc00::/7. */
+  private static final int ULA_MASK = 0xFE;
+
+  /** Valor de esos siete primeros bits para el rango fc00::/7. */
+  private static final int ULA_MARKER = 0xFC;
+
+  /** Prefijos IPv4 no públicos que {@code isSiteLocalAddress} no cubre: 0.0.0.0/8
+   * (este host en esta red), 192.0.0.0/24 (asignaciones IETF) y 198.18.0.0/15
+   * (benchmarking). Todos son alcanzables desde el contenedor y usarse para
+   * pivotar hacia un servicio interno. */
+  private static final List<String> RESERVED_IPV4_PREFIXES =
+      List.of("0.", "192.0.0.", "198.18.", "198.19.");
+
+  /** Escapes que el Gateway decodificaría como punto, barra o antidiagonal. */
+  private static final List<String> FORBIDDEN_PATH_ESCAPES = List.of("%2e", "%2f", "%5c");
 
   private OutboundUrlGuard() {
     // Clase de reglas: no instanciable.
@@ -95,6 +121,11 @@ public final class OutboundUrlGuard {
    * authority) y cualquier barra invertida, que algunos clientes normalizan a
    * separador de ruta. También rechaza {@code ..} para que la ruta no pueda
    * escapar del prefijo del Gateway.
+   *
+   * <p>Los escapes {@code %2e}, {@code %2f} y {@code %5c} se rechazan sin
+   * decodificar: las rutas que emite Cursos nunca los necesitan, y aceptarlos
+   * permitiría que un {@code %2e%2e%2f} se convirtiera en traversal recién
+   * cuando el Gateway lo decodifique, es decir fuera de esta validación.
    *
    * @param path ruta recibida en el evento de Kafka
    * @return la misma ruta, ya verificada
@@ -112,6 +143,12 @@ public final class OutboundUrlGuard {
     }
     if (candidate.indexOf('\\') >= 0) {
       throw reject("las barras invertidas pueden normalizarse a separador de ruta");
+    }
+    String lowerCased = candidate.toLowerCase(Locale.ROOT);
+    for (String escape : FORBIDDEN_PATH_ESCAPES) {
+      if (lowerCased.contains(escape)) {
+        throw reject("la ruta no puede traer escapes de punto, barra ni antidiagonal");
+      }
     }
     URI uri = parse(candidate);
     if (uri.isAbsolute() || uri.getScheme() != null || uri.getAuthority() != null) {
@@ -133,9 +170,18 @@ public final class OutboundUrlGuard {
    *
    * <p>Rechaza esquemas no HTTP ({@code file:}, {@code ftp:}, {@code gopher:}),
    * URLs sin host y cualquier host que resuelva a una dirección loopback,
-   * link-local, site-local, multicast o del rango 100.64.0.0/10. Si un host
-   * resuelve a varias IP se rechazan todas las que no sean públicas: basta una
-   * para que el cliente termine conectándose a la interna.
+   * link-local, site-local, multicast, unicast local IPv6 (fc00::/7), un rango
+   * reservado o del rango 100.64.0.0/10. Si un host resuelve a varias IP se
+   * rechazan todas las que no sean públicas: basta una para que el cliente termine
+   * conectándose a la interna.
+   *
+   * <p><b>Riesgo aceptado:</b> la validación resuelve el nombre y descarta la
+   * dirección; el cliente resuelve otra vez al conectar, así que un dominio bajo
+   * control del docente con TTL muy corto puede devolver una IP pública en la
+   * validación y una interna en la conexión (DNS rebinding). Cubrirlo exige
+   * conectar por IP ya validada y fijar el {@code Host}, lo que rompe TLS y
+   * redirecciones legítimas. Mitigación disponible cuando haga falta: resolver y
+   * validar en cada salto (ya se hace) y lista de destinos permitidos en el borde.
    *
    * @param url URL a validar, incluida la de cada salto de redirect
    * @return la URL normalizada
@@ -225,16 +271,41 @@ public final class OutboundUrlGuard {
         || address.isLinkLocalAddress()
         || address.isSiteLocalAddress()
         || address.isMulticastAddress()
-        || isCarrierGradeNat(address);
+        || isCarrierGradeNat(address)
+        || isUniqueLocalIpv6(address)
+        || isReservedIpv4(address);
+  }
+
+  /** Rango fc00::/7 (unicast local IPv6): el equivalente IPv6 de las redes
+   * privadas, que {@code isSiteLocalAddress} no cubre. El caso {@code ::1} ya cae
+   * en {@code isLoopbackAddress}.
+   * @param address dirección ya resuelta
+   * @return {@code true} si está en el rango fc00::/7 */
+  private static boolean isUniqueLocalIpv6(InetAddress address) {
+    byte[] octets = address.getAddress();
+    return octets.length == IPV6_BYTE_LENGTH && (octets[0] & ULA_MASK) == ULA_MARKER;
+  }
+
+  /** Prefijos IPv4 reservados que {@code isSiteLocalAddress} no cubre.
+   * @param address dirección ya resuelta
+   * @return {@code true} si cae en 0.0.0.0/8, 192.0.0.0/24 o 198.18.0.0/15 */
+  private static boolean isReservedIpv4(InetAddress address) {
+    if (address.getAddress().length != IPV4_BYTE_LENGTH) {
+      return false;
+    }
+    String dotted = address.getHostAddress();
+    return RESERVED_IPV4_PREFIXES.stream().anyMatch(dotted::startsWith);
   }
 
   /** Rango 100.64.0.0/10: {@code isSiteLocalAddress} no lo cubre, pero lo usan
-   * redes internas reales (Tailscale y afines), así que también se bloquea. */
+   * redes internas reales (Tailscale y afines), así que también se bloquea.
+   * @param address dirección ya resuelta
+   * @return {@code true} si está en el rango 100.64.0.0/10 */
   private static boolean isCarrierGradeNat(InetAddress address) {
     byte[] octets = address.getAddress();
-    return octets.length == 4
-        && (octets[0] & 0xFF) == CGNAT_FIRST_OCTET
-        && (octets[1] & 0xFF & CGNAT_SECOND_OCTET_MASK) == CGNAT_SECOND_OCTET;
+    return octets.length == IPV4_BYTE_LENGTH
+        && (octets[0] & OCTET_MASK) == CGNAT_FIRST_OCTET
+        && (octets[1] & OCTET_MASK & CGNAT_SECOND_OCTET_MASK) == CGNAT_SECOND_OCTET;
   }
 
   private static URI parse(String candidate) {
