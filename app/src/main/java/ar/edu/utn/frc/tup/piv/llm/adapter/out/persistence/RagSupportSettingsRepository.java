@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagSupportSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import java.time.OffsetDateTime;
@@ -11,7 +12,7 @@ import org.springframework.stereotype.Repository;
 /** Persistencia JDBC de la fila única de {@code rag_support_settings} (V51):
  * los parámetros de la política de respaldo del chat RAG que edita el ADMIN. */
 @Repository
-public class RagSupportSettingsRepository implements SupportPolicyPort {
+public class RagSupportSettingsRepository implements SupportPolicyPort, RagSupportSettingsPort {
   /** Columnas leídas por {@link #settings()}. */
   private static final String SELECT =
       "select min_score, top_k, min_chunks, updated_at, updated_by_user_id"
@@ -34,9 +35,10 @@ public class RagSupportSettingsRepository implements SupportPolicyPort {
 
   /** @return la política vigente junto con quién y cuándo la cambió.
    * @throws IllegalStateException si la fila sembrada por V51 no existe */
-  public Settings settings() {
+  @Override
+  public RagSupportSettings settings() {
     return jdbc.query(SELECT, (rs, row) ->
-            new Settings(
+            new RagSupportSettings(
                 new SupportPolicy(
                     rs.getDouble("min_score"), rs.getInt("top_k"), rs.getInt("min_chunks")),
                 rs.getObject("updated_at", OffsetDateTime.class),
@@ -50,6 +52,7 @@ public class RagSupportSettingsRepository implements SupportPolicyPort {
   /** Reemplaza los parámetros, dejando registrado quién los cambió.
    * @param policy política ya validada por el dominio
    * @param actor identidad del ADMIN que la cambia */
+  @Override
   public void update(SupportPolicy policy, CallerIdentity actor) {
     jdbc.update(
         "update llm.rag_support_settings set min_score = ?, top_k = ?, min_chunks = ?,"
@@ -72,10 +75,4 @@ public class RagSupportSettingsRepository implements SupportPolicyPort {
             minScore)
         > 0;
   }
-
-  /** @param policy parámetros vigentes
-   * @param updatedAt último cambio
-   * @param updatedBy ADMIN que hizo el último cambio, o {@code null} si son los
-   *     valores de la migración */
-  public record Settings(SupportPolicy policy, OffsetDateTime updatedAt, UUID updatedBy) { }
 }
