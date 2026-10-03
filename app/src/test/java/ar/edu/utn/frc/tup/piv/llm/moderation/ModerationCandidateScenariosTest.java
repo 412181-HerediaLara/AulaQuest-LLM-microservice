@@ -78,7 +78,7 @@ class ModerationCandidateScenariosTest {
     private MockMvc mvc;
     private ModerationDecisionRepositoryPort repository;
     private ModerationRemoderationQueuePort queue;
-    private final List<String> classifierInputs = new ArrayList<>();
+    private final List<ClassificationRequest> classifierInputs = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -177,12 +177,19 @@ class ModerationCandidateScenariosTest {
         return Stream.of("sé dónde vivís, cuidate a la salida", "te voy a esperar a la salida del aula y vas a ver");
     }
 
-    /** The classifier gets the candidate tagged by position, so it knows which message is being judged. */
+    /**
+     * P3-1: the classifier gets the raw candidate and its context apart, so the adapter tags it by position
+     * once. Tagging in the service too sent the context twice and classified the queue path differently.
+     */
     @Test
-    void theClassifierReceivesTheCandidateTaggedByPosition() throws Exception {
+    void theClassifierReceivesTheRawCandidateWithItsContextApart() throws Exception {
         send("msg-tags", "sos un pelotudo", "¿quién subió el TP?", "dejá de molestar");
 
-        assertThat(classifierInputs).containsExactly("[-2] ¿quién subió el TP? [-1] dejá de molestar [CANDIDATO] sos un pelotudo");
+        assertThat(classifierInputs).singleElement().satisfies(request -> {
+            assertThat(request.candidate()).isEqualTo("sos un pelotudo");
+            assertThat(request.context()).extracting(c -> c.position() + " " + c.text())
+                    .containsExactlyInAnyOrder("-2 ¿quién subió el TP?", "-1 dejá de molestar");
+        });
     }
 
     // ---- Leak suite ----
@@ -276,8 +283,8 @@ class ModerationCandidateScenariosTest {
     }
 
     private Recorded recordedFor(ClassificationRequest request) {
-        classifierInputs.add(request.candidate());
-        String candidate = request.candidate().substring(request.candidate().indexOf("[CANDIDATO] ") + "[CANDIDATO] ".length());
+        classifierInputs.add(request);
+        String candidate = request.candidate();
         return RECORDED.getOrDefault(candidate, Recorded.BENIGN);
     }
 

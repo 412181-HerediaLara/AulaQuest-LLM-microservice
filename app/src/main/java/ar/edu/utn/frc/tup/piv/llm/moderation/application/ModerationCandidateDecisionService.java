@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionC
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextMessage;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
@@ -12,10 +11,11 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
-import java.util.Comparator;
-import java.util.List;
+import jakarta.annotation.PreDestroy;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,9 +36,11 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       LoggerFactory.getLogger(ModerationCandidateDecisionService.class);
   /** Límite por defecto hacia notificaciones, en ms (contrato 1.2.0). */
   private static final long DEFAULT_TIMEOUT_MS = 800;
-  /** Capacidad inicial del texto etiquetado para el clasificador. */
-  private static final int LABELED_TEXT_CAPACITY = 256;
 
+  /** Un hilo virtual por clasificación: el pool común de Java tiene núcleos - 1
+   * hilos y, con llamadas HTTP bloqueantes, encolaría los candidatos hasta
+   * vencer el límite (mismo arreglo que ModerationProviderResilience). */
+  private final ExecutorService classifications = Executors.newVirtualThreadPerTaskExecutor();
   /** Decisiones append-only e idempotentes. */
   private final ModerationDecisionRepositoryPort repository;
   /** Cola de re-moderación para los PENDING. */
@@ -100,7 +102,8 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     Optional<ClassificationResult> result;
     try {
       result =
-          CompletableFuture.supplyAsync(() -> router.classify(toClassificationRequest(command)))
+          CompletableFuture.supplyAsync(
+                  () -> router.classify(toClassificationRequest(command)), classifications)
               .orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
               .join();
     } catch (RuntimeException e) {
@@ -163,23 +166,21 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     return persisted;
   }
 
-  /** Etiqueta el texto por posición para que el clasificador sepa cuál se juzga:
-   * [-2] ... [-1] ... [CANDIDATO] ... [1] ...
+  /** Candidato crudo y su contexto aparte: el etiquetado por posición lo hace
+   * el adapter (ClassifierInput). Etiquetar acá duplicaba el contexto y hacía
+   * que el mismo mensaje se clasificara distinto que desde la cola.
    * @param command candidato y contexto
    * @return solicitud de clasificación */
-  private ClassificationRequest toClassificationRequest(ModerationDecisionCommand command) {
-    List<ContextMessage> ordered =
-        command.context().stream().sorted(Comparator.comparingInt(ContextMessage::position)).toList();
-    StringBuilder labeled = new StringBuilder(LABELED_TEXT_CAPACITY);
-    ordered.stream()
-        .filter(c -> c.position() < 0)
-        .forEach(c -> labeled.append('[').append(c.position()).append("] ").append(c.text()).append(' '));
-    labeled.append("[CANDIDATO] ").append(command.candidate());
-    ordered.stream()
-        .filter(c -> c.position() > 0)
-        .forEach(c -> labeled.append(" [").append(c.position()).append("] ").append(c.text()));
+  private static ClassificationRequest toClassificationRequest(ModerationDecisionCommand command) {
     return new ClassificationRequest(
-        labeled.toString(), command.context(), command.courseId(), command.senderRole());
+        command.candidate(), command.context(), command.courseId(), command.senderRole());
+  }
+
+  /** Corta las clasificaciones en curso al bajar el contexto. No pensado para
+   * extensión. */
+  @PreDestroy
+  public void shutdown() {
+    classifications.shutdownNow();
   }
 
   /** @param text texto a resumir

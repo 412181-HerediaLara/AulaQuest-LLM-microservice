@@ -37,7 +37,7 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertTextForgotten(mine.get().id());
   }
 
-  /** E-7 + V45: the student's text is kept only while the job is pending, never after it ends. */
+  /** E-7 + V52: the student's text is kept only while the job is pending, never after it ends. */
   private void assertTextForgotten(long id) {
     var row = jdbc.queryForMap(
         "SELECT candidate, context_json FROM llm.moderation_remoderation_queue WHERE id = ?", id);

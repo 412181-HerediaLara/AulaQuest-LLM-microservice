@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -123,7 +124,7 @@ class ModerationCandidateDecisionServiceTest {
     }
 
     @Test
-    void contextIsLabeledByPositionInClassificationRequest() {
+    void candidateGoesRawWithItsContextApartSoTheAdapterLabelsItOnce() {
         var ctx = new ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextMessage(-2, "alumno-2", "dejá de molestar");
         var command = new ModerationDecisionCommand("msg-1", "curso-42", new ModerationDecisionCommand.Sender("student", null), "sos un pelotudo", Map.of(), List.of(ctx));
 
@@ -136,10 +137,35 @@ class ModerationCandidateDecisionServiceTest {
 
         service.decideCandidate(command);
 
-// El candidato debe ir etiquetado con [CANDIDATO] y el contexto con su posición.
-        assertThat(captured.get().candidate())
-                .contains("[CANDIDATO]")
-                .contains("[-2]");
+        // P3-1: the adapter (ClassifierInput) labels by position; labeling here too sent the context twice.
+        assertThat(captured.get().candidate()).isEqualTo("sos un pelotudo");
+        assertThat(captured.get().context()).containsExactly(ctx);
+    }
+
+    /** P3-2: must fail if the classification runs on the common pool (cores - 1 threads queue the candidates). */
+    @Test
+    void classificationRunsOnAVirtualThread() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        java.util.concurrent.atomic.AtomicBoolean virtual = new java.util.concurrent.atomic.AtomicBoolean();
+        when(router.classify(any())).thenAnswer(inv -> {
+            virtual.set(Thread.currentThread().isVirtual());
+            return Optional.of(ClassificationResult.allow("fake"));
+        });
+
+        service.decideCandidate(command("hola"));
+
+        assertThat(virtual).isTrue();
+    }
+
+    @Test
+    void afterShutdownTheCandidateIsPendingNeverAllow() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+
+        service.shutdown();
+        ModerationDecision decision = service.decideCandidate(command("hola"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        verify(router, never()).classify(any());
     }
 
     @Test
