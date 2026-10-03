@@ -204,4 +204,58 @@ class ReviewDraftTest {
     assertThat(v2Q2.position()).isEqualTo(2);
     assertThat(v2Q2.reviewStatus()).isEqualTo(ReviewStatus.DISCARDED);
   }
+
+  @Test
+  @DisplayName("Invariantes del constructor rechazan configuraciones inválidas")
+  void constructorInvariants() {
+    ReviewedQuestion q = GeneratorFixtures.reviewedQuestion(1, ReviewStatus.PENDING, source);
+
+    assertThatThrownBy(
+            () ->
+                new ReviewDraft(
+                    UUID.randomUUID(), requestId, cohortId, 0, DraftStatus.IN_REVIEW,
+                    null, teacherId, ModelUsage.none("v1"), List.of(q), null, null, Instant.now()))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThatThrownBy(
+            () ->
+                new ReviewDraft(
+                    UUID.randomUUID(), requestId, cohortId, 1, DraftStatus.APPROVED,
+                    null, teacherId, ModelUsage.none("v1"), List.of(q), teacherId, null, Instant.now()))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThatThrownBy(
+            () ->
+                new ReviewDraft(
+                    UUID.randomUUID(), requestId, cohortId, 1, DraftStatus.IN_REVIEW,
+                    null, teacherId, ModelUsage.none("v1"), List.of(q), teacherId, Instant.now(), Instant.now()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @DisplayName("recordFailedRegeneration y contadores de revisión")
+  void recordFailedRegenerationAndCounters() {
+    ReviewedQuestion q1 = GeneratorFixtures.reviewedQuestion(1, ReviewStatus.PENDING, source);
+    ReviewedQuestion q2 = GeneratorFixtures.reviewedQuestion(2, ReviewStatus.DISCARDED, source);
+    ReviewDraft draft =
+        GeneratorFixtures.reviewDraft(requestId, cohortId, teacherId, List.of(q1, q2));
+
+    assertThat(draft.discardedCount()).isEqualTo(1);
+    assertThat(draft.pendingCount()).isEqualTo(1);
+
+    ReviewDraft afterFail =
+        draft.recordFailedRegeneration(q1.id(), List.of("Timeout del modelo"));
+    ReviewedQuestion updatedQ1 = afterFail.question(q1.id());
+    assertThat(updatedQ1.regenerationsUsed()).isEqualTo(1);
+    assertThat(updatedQ1.failureReasons()).containsExactly("Timeout del modelo");
+
+    // Buscar pregunta inexistente lanza excepción
+    UUID unknown = UUID.randomUUID();
+    assertThatThrownBy(() -> draft.question(unknown))
+        .isInstanceOf(java.util.NoSuchElementException.class);
+
+    // Intentar abrir siguiente versión desde un borrador IN_REVIEW lanza excepción
+    assertThatThrownBy(() -> draft.createNextVersion(UUID.randomUUID(), teacherId, Instant.now()))
+        .isInstanceOf(IllegalStateException.class);
+  }
 }
