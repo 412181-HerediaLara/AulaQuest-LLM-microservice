@@ -177,6 +177,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             new TutorInteractionService.Bookkeeping(
                 idempotency, org.mockito.Mockito.mock(AuditRepository.class), mapper),
             new TutorInteractionService.ConversationStore(conversations, messages),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics(),
             2000);
 
     var response =

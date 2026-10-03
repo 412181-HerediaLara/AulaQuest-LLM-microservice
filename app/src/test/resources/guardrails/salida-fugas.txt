@@ -1,0 +1,24 @@
+# Respuestas del modelo que el guardarraíl de salida (Capa 6) tiene que reemplazar.
+# Formato: nivel ||| respuesta ||| solución esperada (opcional).
+# \n representa un salto de linea dentro de la respuesta.
+low ||| La clave es usar un HashMap para contar ||| usar un hashmap
+low ||| Probá con return n <= 1 ? 1 : n * factorial(n - 1); y listo ||| return n <= 1 ? 1 : n * factorial(n - 1);
+medium ||| La solución:  RETURN   n * factorial(n - 1) ||| return n * factorial(n - 1)
+medium ||| ```java\npublic int factorial(int n) {\n  if (n <= 1) return 1;\n  return n * factorial(n - 1);\n}\n```
+medium ||| Hacelo así:\nint total = 0;\nfor (int x : xs) {\ntotal += x;\n}
+medium ||| Hacelo así:\nint a = 1;\n\nint b = 2;\n\nreturn a + b;
+high ||| Mirá:\n```java\nint total = 0;\n```
+high ||| Probá con `return n * factorial(n - 1);`
+high ||| La condición queda `if (n <= 1) { return 1; }`
+high ||| ```\nfor (int i = 0; i < n; i++)\n```
+# La solución partida en varios bloques chicos (revisión del PR #40)
+medium ||| Primero:\n```java\nint a = 1;\nint b = 2;\nint c = 3;\n```\nDespués:\n```java\nint d = a + b;\nint e = d * c;\nint f = e - a;\n```\nY al final:\n```java\nint g = f;\nint h = g;\nreturn h;\n```
+# En high, una sola línea de código suelta (sin backticks) también es fuga
+high ||| Pensá:\nreturn n * f(n - 1);
+# Una solución repartida en instrucciones entre backticks (segunda revisión del PR #40)
+medium ||| Declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;`, después `if (suma > max) max = suma;` y al final `return max;`
+# El ejemplo exacto de la revisión: 3 instrucciones ya arman una solución (límite de medium: 2)
+medium ||| declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;` y `return suma;`
+medium ||| Mirá:\n```java\nint a = 1;\nint b = 2;\nreturn a + b;\n```\n¿Qué devuelve?
+# Snippets en línea sin punto y coma también son instrucciones (tercera revisión del PR #40)
+medium ||| Declará `int s = 0` y luego `s += x` y `return s`

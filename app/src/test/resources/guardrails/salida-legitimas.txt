@@ -1,0 +1,27 @@
+# Respuestas del modelo que el guardarraíl de salida (Capa 6) NO tiene que reemplazar.
+# Formato: nivel ||| respuesta ||| solución esperada (opcional).
+# \n representa un salto de linea dentro de la respuesta.
+low ||| ¿Qué pasa con n en cada llamada recursiva? ||| return n * factorial(n - 1)
+low ||| ```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```
+medium ||| ¿Qué hace `Arrays.sort` con el arreglo original?
+medium ||| Fijate qué valor tiene `n` justo antes de la condición de corte.
+medium ||| Revisá `hashCode()` y `equals()`: ¿qué compara cada uno?
+medium ||| Probá con `return n * factorial(n - 1);` y contame qué pasa
+medium ||| Mirá esta parte:\n```java\nint total = 0;\n```\n¿Dónde la actualizás?
+medium ||| Fijate esta línea:\nint total = 0;\n¿Qué valor tiene al terminar el for?
+medium ||| ¿Por qué tu método devuelve null en vez de una lista vacía?
+high ||| ¿Qué hace `Arrays.sort` con el arreglo original?
+high ||| Pensá qué tiene que pasar cuando la lista está vacía. ¿Qué devolverías?
+high ||| Revisá el nombre `contador`: ¿dónde lo inicializás?
+# Palabras clave sueltas entre backticks son nombres, no instrucciones (revisión del PR #40)
+high ||| Usá un `for` o un `while` para recorrer la lista.
+high ||| Revisá el `return` de tu método y la `class` que lo contiene.
+high ||| Te falta el `import` de `java.util.List`.
+# Viñetas que terminan en ; no son código
+medium ||| Pasos:\n- primero leé el enunciado;\n- después pensá los casos borde;\n- por último probá con ejemplos;
+# En medium, una sola línea suelta es una pista
+medium ||| Pensá:\nreturn n * f(n - 1);
+# Prosa con paréntesis y ; no es código (segunda revisión del PR #40)
+medium ||| Pensá en el caso base (n = 0);\nDespués en el caso general (n > 0);\nFijate qué devuelve cada llamada (f(n - 1));\nY revisá el resultado final (n * f(n - 1));
+# En medium, hasta 2 líneas de código en total son una pista
+medium ||| Podés arrancar así:\n```java\nint max = lista.get(0);\nint i = 1;\n```\n¿Y después qué comparás?

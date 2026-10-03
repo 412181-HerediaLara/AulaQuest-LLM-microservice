@@ -93,10 +93,18 @@ class OpenApiContractTest {
 
   private static Set<String> controllerOperations() {
     StandardEnvironment env = new StandardEnvironment();
+    // Las rutas apagadas por flag (el pedido de generación, EP-11·H01) se cuentan como construidas:
+    // el contrato las describe aunque el flag esté apagado por defecto.
     env.getPropertySources()
-        .addFirst(new MapPropertySource("test", Map.of("app.api.private-path", "/api/llm")));
+        .addFirst(
+            new MapPropertySource(
+                "test",
+                Map.of(
+                    "app.api.private-path", "/api/llm",
+                    "llm.generator.jobs.enabled", "true")));
     ClassPathScanningCandidateComponentProvider scanner =
         new ClassPathScanningCandidateComponentProvider(false);
+    scanner.setEnvironment(env);
     scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
     Set<String> operations = new TreeSet<>();
     for (BeanDefinition definition : scanner.findCandidateComponents(BASE_PACKAGE)) {

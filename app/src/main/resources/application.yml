@@ -57,6 +57,34 @@ management:
         enabled: true
       show-details: never
 llm:
+  # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
+  generator:
+    max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}
+    max-documents: ${LLM_GENERATOR_MAX_DOCUMENTS:5}
+    max-focus-topic-chars: ${LLM_GENERATOR_MAX_FOCUS_TOPIC_CHARS:200}
+    max-instructions-chars: ${LLM_GENERATOR_MAX_INSTRUCTIONS_CHARS:1000}
+    statement-min-chars: ${LLM_GENERATOR_STATEMENT_MIN_CHARS:10}
+    statement-max-chars: ${LLM_GENERATOR_STATEMENT_MAX_CHARS:500}
+    choice-options: ${LLM_GENERATOR_CHOICE_OPTIONS:4}
+    option-max-chars: ${LLM_GENERATOR_OPTION_MAX_CHARS:200}
+    single-word-max-chars: ${LLM_GENERATOR_SINGLE_WORD_MAX_CHARS:40}
+    essay-answer-min-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MIN_CHARS:20}
+    essay-answer-max-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MAX_CHARS:1000}
+    # EP-11·H01: identidad que el Gateway debe enviar para pedir y consultar generaciones.
+    trusted-service: ${LLM_GENERATOR_TRUSTED_SERVICE:admin-service}
+    required-scope: ${LLM_GENERATOR_REQUIRED_SCOPE:llm.generator.manage}
+    # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
+    # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
+    jobs:
+      enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
+      # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
+      # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
+      daily-quota: ${LLM_GENERATOR_JOBS_DAILY_QUOTA:3}
+      max-attempts: ${LLM_GENERATOR_JOBS_MAX_ATTEMPTS:3}
+      retry-delay: ${LLM_GENERATOR_JOBS_RETRY_DELAY:30s}
+      max-running: ${LLM_GENERATOR_JOBS_MAX_RUNNING:10m}
+      poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
+      simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
   gateway:
     trusted-service: admin-service
     required-scope: llm.golden-set.manage
@@ -127,14 +155,70 @@ llm:
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
       model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
       timeout-ms: 300
+    # EP-08 / H04-02: phase-1 classifiers of the Round Robin. Keys only from the environment, never in code or logs.
+    classifiers:
+      omni:
+        base-url: ${LLM_MODERATION_OMNI_URL:https://api.openai.com}
+        api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
+        model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
+        timeout-ms: 300
+      llama-guard:
+        # Off until H04-07: Groq decommissioned meta-llama/llama-guard-4-12b, so the adapter is not
+        # registered in the Round Robin. Turning it on requires an explicit model (no default).
+        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:false}
+        base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
+        api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
+        model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:}
+        timeout-ms: 300
     offensive:
       default-threshold: 0.70
+    # EP-08 (H03-02): umbrales BAJA/MEDIA/ALTA por proveedor. Los valores provisorios se recalibran
+    # con el golden set (MOD-H05). Viven en config para que un ajuste no requiera redespliegue.
+    severity:
+      providers:
+        default:
+          media: 0.50
+          alta: 0.85
+        omni-moderation:
+          media: 0.50
+          alta: 0.85
+        llama-guard:
+          media: 0.50
+          alta: 0.85
+      # EP-08 (H03-03): Llama Guard answers a hazard code, not a score, so its severity comes from the
+      # category (MLCommons hazards S1-S14). Provisional until calibration (D-5); an unlisted code is MEDIA.
+      categories:
+        llama-guard:
+          S1: ALTA    # violent crimes (threats)
+          S2: MEDIA   # non-violent crimes
+          S3: ALTA    # sex-related crimes
+          S4: ALTA    # child sexual exploitation
+          S5: MEDIA   # defamation
+          S6: MEDIA   # specialized advice
+          S7: ALTA    # privacy (doxxing, exposing someone's address)
+          S8: MEDIA   # intellectual property
+          S9: ALTA    # indiscriminate weapons
+          S10: ALTA   # hate
+          S11: ALTA   # suicide and self-harm (the teacher must know)
+          S12: MEDIA  # sexual content
+          S13: MEDIA  # elections
+          S14: MEDIA  # code interpreter abuse
+    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 300 ms + métricas).
+    resilience:
+      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:300}
+      minimum-calls: ${LLM_MODERATION_RESILIENCE_MINIMUM_CALLS:5}
+      failure-rate-threshold: ${LLM_MODERATION_RESILIENCE_FAILURE_RATE_THRESHOLD:50.0}
+      open-wait-ms: ${LLM_MODERATION_RESILIENCE_OPEN_WAIT_MS:30000}
     obfuscation:
       entropy-threshold: 4.5
     spam:
       max-distinct-urls-short-text: 3
       short-text-max-chars: 200
       max-token-repetition: 5
+    # EP-08 (E-7): appeal, teacher resolution and retention belong to chat. Off = those endpoints are
+    # not registered. true = plan B, decided in INT-06. The evidence purge is not behind this switch.
+    human-loop:
+      enabled: ${MODERATION_HUMAN_LOOP_ENABLED:false}
     retention:
       enabled: ${MODERATION_RETENTION_ENABLED:true}
       days: ${MODERATION_RETENTION_DAYS:30}

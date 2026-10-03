@@ -143,7 +143,8 @@ public abstract class AbstractIntegrationIT {
         .header("X-Service-Id", "admin-service")
         .header(
             "X-Service-Scopes",
-            "llm.golden-set.manage llm.rubric-template.manage llm.tutor.interact llm.rag.query")
+            "llm.golden-set.manage llm.rubric-template.manage llm.tutor.interact llm.rag.query"
+                + " llm.generator.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "TEACHER")

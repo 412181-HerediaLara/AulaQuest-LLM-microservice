@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRetentionPoli
 import java.util.Arrays;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -17,8 +18,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Controlador REST para configurar y consultar políticas de retención de
  * evidencia de moderación (LLM-S13-H02 / CA4). Expone PUT
- * /api/v1/operations/retention-policy/moderation restringido a rol ADMIN. */
+ * /api/llm/operations/retention-policy/moderation restringido a rol ADMIN. */
 @RestController
+// EP-08 E-7: circuito humano de chat; solo con human-loop.enabled (INT-06).
+@ConditionalOnProperty(name = "llm.moderation.human-loop.enabled", havingValue = "true")
 public class ModerationRetentionPolicyController {
 
   /** Si el modo workbench está habilitado: omite la exigencia de rol ADMIN (solo
@@ -36,11 +39,7 @@ public class ModerationRetentionPolicyController {
 
   /** No pensado para extensión.
    * @return 200 OK con las políticas de retención vigentes */
-  @GetMapping({
-    "/api/v1/operations/retention-policy/moderation",
-    "/operations/retention-policy/moderation",
-    "${app.api.private-path:/api/llm}/operations/retention-policy/moderation"
-  })
+  @GetMapping("${app.api.private-path:/api/llm}/operations/retention-policy/moderation")
   public ResponseEntity<Map<String, Integer>> getRetentionPolicies() {
     return ResponseEntity.ok(policyService.getPolicies());
   }
@@ -49,11 +48,7 @@ public class ModerationRetentionPolicyController {
    * para extensión.
    * @param body mapa de tipo de incidente a nueva cantidad de días de retención
    * @return 200 OK con las políticas vigentes tras la actualización */
-  @PutMapping({
-    "/api/v1/operations/retention-policy/moderation",
-    "/operations/retention-policy/moderation",
-    "${app.api.private-path:/api/llm}/operations/retention-policy/moderation"
-  })
+  @PutMapping("${app.api.private-path:/api/llm}/operations/retention-policy/moderation")
   public ResponseEntity<Map<String, Integer>> updateRetentionPolicies(
       @RequestBody Map<String, Object> body) {
 

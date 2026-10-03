@@ -101,7 +101,7 @@ class ModerationDecisionControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -133,7 +133,7 @@ class ModerationDecisionControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "chat-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
@@ -158,7 +158,7 @@ class ModerationDecisionControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
         .andExpect(status().isUnauthorized());
@@ -179,7 +179,7 @@ class ModerationDecisionControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwtWithoutScope)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -201,7 +201,7 @@ class ModerationDecisionControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -222,7 +222,7 @@ class ModerationDecisionControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -247,7 +247,7 @@ class ModerationDecisionControllerTest {
             tooLongText);
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -274,7 +274,7 @@ class ModerationDecisionControllerTest {
 
     // Primera invocación: procesa y persiste
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -294,7 +294,7 @@ class ModerationDecisionControllerTest {
     // Segunda invocación con idéntico message_id: debe devolver la misma decisión sin llamar a save
     // nuevamente
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -328,7 +328,7 @@ class ModerationDecisionControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(differentPayload))
@@ -379,7 +379,7 @@ class ModerationDecisionControllerTest {
 
     timeoutMvc
         .perform(
-            post("/moderation/v1/decisions")
+            post("/api/llm/moderation/v1/decisions")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
