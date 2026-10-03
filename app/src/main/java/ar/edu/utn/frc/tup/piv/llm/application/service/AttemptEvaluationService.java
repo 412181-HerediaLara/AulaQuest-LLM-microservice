@@ -10,8 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,8 +42,7 @@ public class AttemptEvaluationService {
   /** Tipo de evento publicado cuando la evaluación se difiere para reintentar
    * más tarde. */
   public static final String SCORE_DEFERRED = "SCORE_DEFERRED";
-  /** Motivo de diferimiento: la rúbrica configurada no define las cinco
-   * dimensiones. */
+  /** Motivo de diferimiento: la rúbrica configurada no es válida. */
   static final String RUBRIC_UNAVAILABLE = "RUBRIC_UNAVAILABLE";
   /** Motivo de diferimiento: la respuesta del modelo no se pudo interpretar como
    * score válido. */
@@ -60,8 +57,6 @@ public class AttemptEvaluationService {
   private final RubricVersionRepository rubrics;
   /** Invocación al modelo evaluador, vía AI Gateway. */
   private final ModelInvocationService models;
-  /** Productor Kafka usado para publicar. */
-  private final KafkaEventProducer events;
   /** Mapper Jackson usado para leer la respuesta del evaluador y armar el
    * prompt. */
   private final ObjectMapper mapper;
@@ -73,6 +68,17 @@ public class AttemptEvaluationService {
   private final Duration timeout;
   /** Tiempo sugerido de reintento informado en `SCORE_DEFERRED`. */
   private final Duration retryAfter;
+  /** Publica el resultado y mantiene la cola diferida y los incidentes. */
+  private final EvaluationOutcomeRecorder outcomes;
+
+  /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
+   * para contar el reintento. */
+  public enum EvaluationOutcome {
+    /** El intento tiene su evaluación publicada. */
+    COMPLETED,
+    /** No se pudo evaluar ahora: se publicó `SCORE_DEFERRED`. */
+    DEFERRED
+  }
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja tal cual
    * llegó, sin truncar.
@@ -171,35 +177,37 @@ public class AttemptEvaluationService {
 
   /** @param rubricsParam repositorio de rúbricas
    * @param modelsParam invocación al modelo evaluador
-   * @param eventsParam productor Kafka
-   * @param publishedParam repositorio de persistencia para los eventos de evaluación
+   * @param publishedParam evaluaciones publicadas, append-only
    * @param mapperParam mapper Jackson para prompt/respuesta
-   * @param config versión de rúbrica, timeout y tiempo de reintento */
+   * @param config versión de rúbrica, timeout y tiempo de reintento
+   * @param outcomesParam publicación del resultado, cola e incidentes */
   public AttemptEvaluationService(
       RubricVersionRepository rubricsParam,
       ModelInvocationService modelsParam,
-      KafkaEventProducer eventsParam,
       PublishedEvaluationRepository publishedParam,
       ObjectMapper mapperParam,
-      EvaluationConfig config) {
+      EvaluationConfig config,
+      EvaluationOutcomeRecorder outcomesParam) {
     this.rubrics = rubricsParam;
     this.models = modelsParam;
-    this.events = eventsParam;
     this.published = publishedParam;
     this.mapper = mapperParam;
     this.rubricVersionId = config.rubricVersionId();
     this.timeout = config.timeout();
     this.retryAfter = config.retryAfter();
+    this.outcomes = outcomesParam;
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED` o, si algo impide
    * evaluarlo ahora, `SCORE_DEFERRED`. Debe llamarse dentro de la transacción
-   * del consumidor del evento.
-   * @param attempt intento cerrado a evaluar */
-  public void evaluate(ClosedAttempt attempt) {
+   * del consumidor del evento o del worker de reintentos.
+   * @param attempt intento cerrado a evaluar
+   * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
+  public EvaluationOutcome evaluate(ClosedAttempt attempt) {
     if (published.findByAttempt(attempt.attemptId()).isPresent()) {
       LOG.warn("Intento {} ya fue evaluado, suprimiendo evento duplicado", attempt.attemptId());
-      return;
+      outcomes.recordAlreadyScored(attempt.attemptId());
+      return EvaluationOutcome.COMPLETED;
     }
     try {
       EffectiveRubric effectiveRubric;
@@ -211,22 +219,13 @@ public class AttemptEvaluationService {
       var rubric = EvaluatorPrompt.renderEffective(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);
       publishScore(attempt, result, scoreFrom(result, rubric), effectiveRubric);
+      return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
-      LOG.warn(
-          "Intento {} diferido [reason={}]: {}",
-          attempt.attemptId(),
-          deferral.reason,
-          deferral.getMessage());
-      events.enqueue(
-          KafkaTopics.LLM_EVENTS,
-          attempt.attemptId().toString(),
-          SCORE_DEFERRED,
-          new ScoreDeferred(
-              attempt.attemptId(),
-              attempt.courseCohortId(),
-              attempt.learnerId(),
-              deferral.reason,
-              Instant.now().plus(retryAfter).toString()));
+      LOG.warn("Intento {} diferido [reason={}]", attempt.attemptId(), deferral.reason);
+      // El detalle puede traer datos internos del proveedor: solo a DEBUG.
+      LOG.debug("Detalle del diferimiento de {}: {}", attempt.attemptId(), deferral.getMessage());
+      outcomes.recordDeferred(attempt, deferral.reason, Instant.now().plus(retryAfter));
+      return EvaluationOutcome.DEFERRED;
     }
   }
 
@@ -303,16 +302,14 @@ public class AttemptEvaluationService {
     if (!persistPublishedEvaluation(attempt, result, score, rubric)) {
       // Otro consumidor guardó la evaluación entre el chequeo inicial y el insert.
       LOG.warn("Intento {} ya fue evaluado en paralelo, suprimiendo evento duplicado", attempt.attemptId());
+      outcomes.recordAlreadyScored(attempt.attemptId());
       return;
     }
     Map<String, Integer> dimensions = new LinkedHashMap<>();
     for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
       dimensions.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
     }
-    events.enqueue(
-        KafkaTopics.LLM_EVENTS,
-        attempt.attemptId().toString(),
-        SCORE_CALCULATED,
+    outcomes.recordScored(
         new ScoreCalculated(
             new AttemptIdentity(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId()),
             new ScoreDetails(
