@@ -52,7 +52,7 @@ class PgVectorRequiredIT {
       flyway.migrate();
       flyway.validate();
 
-      assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("50");
+      assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("52");
     }
   }
 
