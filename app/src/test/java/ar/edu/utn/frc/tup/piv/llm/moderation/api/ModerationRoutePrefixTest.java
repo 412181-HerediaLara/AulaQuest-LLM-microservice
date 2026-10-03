@@ -20,35 +20,35 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ModerationRoutePrefixTest {
 
-    private static final String PRIVATE_PREFIX = "${app.api.private-path:/api/llm}/";
+  private static final String PRIVATE_PREFIX = "${app.api.private-path:/api/llm}/";
 
-    @Test
-    void everyModerationRouteLivesUnderTheGatewayPrefix() throws Exception {
-        List<String> paths = moderationControllerPaths();
+  @Test
+  void everyModerationRouteLivesUnderTheGatewayPrefix() throws Exception {
+    List<String> paths = moderationControllerPaths();
 
-        assertThat(paths).isNotEmpty();
-        assertThat(paths).allSatisfy(path -> assertThat(path).startsWith(PRIVATE_PREFIX));
-    }
+    assertThat(paths).isNotEmpty();
+    assertThat(paths).allSatisfy(path -> assertThat(path).startsWith(PRIVATE_PREFIX));
+  }
 
-    private static List<String> moderationControllerPaths() throws ClassNotFoundException {
-        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
-        scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
+  private static List<String> moderationControllerPaths() throws ClassNotFoundException {
+    ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+    scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
 
-        List<String> paths = new ArrayList<>();
-        for (var candidate : scanner.findCandidateComponents("ar.edu.utn.frc.tup.piv.llm.moderation")) {
-            Class<?> controller = ClassUtils.forName(candidate.getBeanClassName(), null);
-            // A class-level prefix would sit in front of every method path, so it must follow the rule too.
-            RequestMapping classMapping = AnnotatedElementUtils.findMergedAnnotation(controller, RequestMapping.class);
-            if (classMapping != null) {
-                paths.addAll(List.of(classMapping.path()));
-            }
-            for (Method method : controller.getDeclaredMethods()) {
-                RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
-                if (mapping != null) {
-                    paths.addAll(List.of(mapping.path()));
-                }
-            }
+    List<String> paths = new ArrayList<>();
+    for (var candidate : scanner.findCandidateComponents("ar.edu.utn.frc.tup.piv.llm.moderation")) {
+      Class<?> controller = ClassUtils.forName(candidate.getBeanClassName(), null);
+      // A class-level prefix would sit in front of every method path, so it must follow the rule too.
+      RequestMapping classMapping = AnnotatedElementUtils.findMergedAnnotation(controller, RequestMapping.class);
+      if (classMapping != null) {
+        paths.addAll(List.of(classMapping.path()));
+      }
+      for (Method method : controller.getDeclaredMethods()) {
+        RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
+        if (mapping != null) {
+          paths.addAll(List.of(mapping.path()));
         }
-        return paths;
+      }
     }
+    return paths;
+  }
 }

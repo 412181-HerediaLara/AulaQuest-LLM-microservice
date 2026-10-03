@@ -4,12 +4,12 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRetentionPoli
 import java.util.Arrays;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,7 +22,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 // EP-08 E-7: circuito humano de chat; solo con human-loop.enabled (INT-06).
 @ConditionalOnProperty(name = "llm.moderation.human-loop.enabled", havingValue = "true")
-@Deprecated(since = "EP-08")
 public class ModerationRetentionPolicyController {
 
   /** Si el modo workbench está habilitado: omite la exigencia de rol ADMIN (solo

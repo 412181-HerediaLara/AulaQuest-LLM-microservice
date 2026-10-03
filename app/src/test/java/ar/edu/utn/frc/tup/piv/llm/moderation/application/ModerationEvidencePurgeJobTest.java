@@ -256,14 +256,14 @@ class ModerationEvidencePurgeJobTest {
   }
 
   @Test
-    @DisplayName("El job de purga y la purga manual ejecutan correctamente sin evidencia vencida")
-    void purgeJobAndManualPurgeRunWithNothingExpired() {
+  @DisplayName("El job de purga y la purga manual ejecutan correctamente sin evidencia vencida")
+  void purgeJobAndManualPurgeRunWithNothingExpired() {
     when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), any()))
         .thenReturn(Collections.emptyList());
     when(decisionJdbcRepository.purgeStandaloneBefore(any(), any())).thenReturn(0);
 
-        purgeJob.executePurge();
-        ModerationPurgeService.PurgeExecutionSummary summary = purgeService.purgeExpiredEvidence();
+    purgeJob.executePurge();
+    ModerationPurgeService.PurgeExecutionSummary summary = purgeService.purgeExpiredEvidence();
 
     assertThat(summary).isNotNull();
   }

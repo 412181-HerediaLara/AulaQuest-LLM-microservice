@@ -9,11 +9,11 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationIncident;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationIncidentRepositoryPort;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -26,7 +26,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 // EP-08 E-7: circuito humano de chat; solo con human-loop.enabled (INT-06).
 @ConditionalOnProperty(name = "llm.moderation.human-loop.enabled", havingValue = "true")
-@Deprecated(since = "EP-08")
 public class ModerationIncidentResolveController {
 
   /** Longitud mínima permitida para el motivo de resolución. */

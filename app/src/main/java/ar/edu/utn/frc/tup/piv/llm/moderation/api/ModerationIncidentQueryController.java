@@ -6,9 +6,9 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationIncidentS
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.PagedResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationIncidentQueryUseCase;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 // EP-08 E-7: circuito humano de chat; solo con human-loop.enabled (INT-06).
 @ConditionalOnProperty(name = "llm.moderation.human-loop.enabled", havingValue = "true")
-@Deprecated(since = "EP-08")
 public class ModerationIncidentQueryController {
 
   /** Validador de pertenencia docente al curso. */
