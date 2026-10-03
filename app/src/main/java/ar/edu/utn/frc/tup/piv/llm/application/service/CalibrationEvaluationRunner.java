@@ -42,7 +42,7 @@ public class CalibrationEvaluationRunner {
   /** Valor de progreso (%) que marca una corrida como completada. */
   private static final int PROGRESS_COMPLETE = 100;
   /** Clase de rúbrica modular/custom. */
-  private static final String KIND_MODULAR_CUSTOM = "MODULAR_CUSTOM";
+  private static final String KIND_MODULAR_CUSTOM = RubricKind.MODULAR_CUSTOM.name();
 
   /** Repositorio de corridas de calibración. */
   private final CalibrationRunRepository runs;

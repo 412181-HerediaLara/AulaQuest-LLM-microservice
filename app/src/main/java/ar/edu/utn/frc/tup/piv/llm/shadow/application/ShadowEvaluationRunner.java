@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepositor
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorPrompt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RealCaseAnonymizer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowMetrics;
@@ -115,8 +116,8 @@ public class ShadowEvaluationRunner {
     }
     String baselineKind = rubrics.rubricKindOf(run.baselineRubricVersionId());
     String candidateKind = rubrics.rubricKindOf(run.candidateRubricVersionId());
-    if ("MODULAR_CUSTOM".equalsIgnoreCase(baselineKind)
-        || "MODULAR_CUSTOM".equalsIgnoreCase(candidateKind)) {
+    if (RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(baselineKind)
+        || RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(candidateKind)) {
       store.fail(
           run.id(),
           "UNSUPPORTED_MODULAR_RUBRIC: La evaluación en sombra de rúbricas modulares "

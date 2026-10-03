@@ -33,6 +33,12 @@ class PublishedEvaluationRepositoryTest {
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
     repository = new PublishedEvaluationRepository(jdbc);
+    headerInsertReturns(1);
+  }
+
+  private void headerInsertReturns(int rows) {
+    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(rows);
   }
 
   @Test
@@ -64,8 +70,7 @@ class PublishedEvaluationRepositoryTest {
         createdAt,
         dimensions);
 
-    UUID returnedId = repository.append(row);
-    assertThat(returnedId).isEqualTo(evaluationId);
+    assertThat(repository.append(row)).contains(evaluationId);
 
     // Verify evaluation header insertion
     verify(jdbc).update(
@@ -119,8 +124,7 @@ class PublishedEvaluationRepositoryTest {
         null,
         null);
 
-    UUID generatedId = repository.append(row);
-    assertThat(generatedId).isNotNull();
+    UUID generatedId = repository.append(row).orElseThrow();
 
     verify(jdbc).update(
         anyString(),
@@ -212,5 +216,20 @@ class PublishedEvaluationRepositoryTest {
 
     Optional<EvaluationRow> result = repository.findByAttempt(attemptId);
     assertThat(result).isEmpty();
+  }
+
+  @Test
+  void append_returnsEmptyAndSkipsDimensionsWhenTheAttemptAlreadyHasAnEvaluation() {
+    headerInsertReturns(0);
+    EvaluationRow row = PublishedEvaluationRows.flat(
+        null, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+        "DEFAULT_INSTITUTIONAL", "fake", "fake-evaluator-v1", "", "", "c".repeat(64), 70, null,
+        List.of(new DimensionRow(null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 70)));
+
+    assertThat(repository.append(row)).isEmpty();
+
+    verify(jdbc, times(0)).update(
+        anyString(), any(UUID.class), any(UUID.class), anyString(), anyString(),
+        any(java.math.BigDecimal.class), any(Integer.class), any(Integer.class));
   }
 }

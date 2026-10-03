@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -411,5 +412,70 @@ class AttemptEvaluationServiceTest {
     var order = org.mockito.Mockito.inOrder(published, events);
     order.verify(published).append(any());
     order.verify(events).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+  }
+
+  @BeforeEach
+  void appendInsertsByDefault() {
+    when(published.append(any())).thenReturn(Optional.of(UUID.randomUUID()));
+  }
+
+  @Test
+  void aConcurrentConsumerThatAlreadyStoredTheEvaluationPublishesNoSecondScore() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+    when(published.append(any())).thenReturn(Optional.empty());
+
+    service.evaluate(attempt);
+
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void rubricKeysWithUpperCaseAreNormalizedSoTheModelAnswerIsAccepted() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("Claridad", "Claridad", "se entiende", null, BigDecimal.valueOf(60)),
+            new DimensionCustomInput("Diseño", "Diseño", "arquitectura", null, BigDecimal.valueOf(40))));
+    var userPrompt = ArgumentCaptor.forClass(String.class);
+    var systemPrompt = ArgumentCaptor.forClass(String.class);
+    when(models.invoke(eq(ModelFunction.EVALUATOR), systemPrompt.capture(), userPrompt.capture(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"claridad\":80,\"diseño\":60}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    assertThat(systemPrompt.getValue()).contains("claridad, diseño").doesNotContain("Claridad,");
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    assertThat(((ScoreCalculated) payload.getValue()).dimensions()).containsOnlyKeys("claridad", "diseño");
+  }
+
+  @Test
+  void aRubricKeyWithSpacesIsDeferredAsRubricUnavailable() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("buen diseño", "Diseño", "arquitectura", null, BigDecimal.valueOf(100))));
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+  }
+
+  @Test
+  void weightsWithMoreThanTwoDecimalsAreDeferredAsRubricUnavailable() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("design", "Diseño", "a", null, new BigDecimal("33.333")),
+            new DimensionCustomInput("tests", "Testing", "b", null, new BigDecimal("33.333")),
+            new DimensionCustomInput("syntax", "Sintaxis", "c", null, new BigDecimal("33.334"))));
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
+    verify(published, never()).append(any());
   }
 }

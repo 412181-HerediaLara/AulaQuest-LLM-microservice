@@ -22,7 +22,7 @@ import org.springframework.dao.DataIntegrityViolationException;
  * Pruebas de integración sobre PostgreSQL real con Testcontainers para verificar
  * la persistencia inmutable de evaluaciones publicadas (US #368):
  * - append inserta fila madre y dimensiones hijas en llm.published_evaluations y dimensions.
- * - segundo append con el mismo attempt_id falla por el índice único uq_published_evaluations_attempt.
+ * - segundo append con el mismo attempt_id no inserta (devuelve vacío) y el índice único sigue rechazando un INSERT directo.
  * - UPDATE sobre published_evaluations es rechazado por el trigger prevent_evaluation_mutation.
  * - DELETE sobre published_evaluations es rechazado por el trigger prevent_evaluation_mutation.
  * - UPDATE sobre published_evaluation_dimensions es rechazado por el trigger.
@@ -74,7 +74,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         Instant.now(),
         dimensions);
 
-    UUID savedId = repository.append(row);
+    UUID savedId = repository.append(row).orElseThrow();
     assertThat(savedId).isNotNull();
 
     var found = repository.findByAttempt(attemptId);
@@ -96,8 +96,8 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("segundo append del mismo attempt_id falla por violación de índice único")
-  void duplicateAttemptIdFailsWithUniqueConstraintViolation() {
+  @DisplayName("segundo append del mismo attempt_id no inserta y el índice único sigue vigente")
+  void aDuplicateAttemptIdIsNotStoredTwiceAndTheUniqueIndexStillHolds() {
     UUID attemptId = UUID.randomUUID();
     UUID rubricVersionId = UUID.fromString(SEEDED_RUBRIC);
     String contentHash = sha256("test-transcript");
@@ -136,7 +136,17 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         Instant.now(),
         List.of(new DimensionRow(null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 90)));
 
-    assertThatThrownBy(() -> repository.append(duplicate))
+    assertThat(repository.append(duplicate)).isEmpty();
+    assertThat(repository.findByAttempt(attemptId).orElseThrow().score()).isEqualTo(80);
+    assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM llm.published_evaluations WHERE attempt_id = ?", Integer.class, attemptId))
+        .isEqualTo(1);
+    assertThatThrownBy(() -> jdbc.update(
+            "INSERT INTO llm.published_evaluations (attempt_id, course_cohort_id, learner_id,"
+                + " rubric_version_id, rubric_kind, provider, model_version_id,"
+                + " evaluated_content_hash, score) VALUES (?, gen_random_uuid(), gen_random_uuid(),"
+                + " ?, 'DEFAULT_INSTITUTIONAL', 'fake', 'm', ?, 50)",
+            attemptId, rubricVersionId, contentHash))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
 
@@ -163,7 +173,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         Instant.now(),
         List.of());
 
-    UUID evalId = repository.append(row);
+    UUID evalId = repository.append(row).orElseThrow();
 
     assertThatThrownBy(() -> jdbc.update(
         "UPDATE llm.published_evaluations SET score = 100 WHERE id = ?", evalId))
@@ -194,7 +204,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         Instant.now(),
         List.of());
 
-    UUID evalId = repository.append(row);
+    UUID evalId = repository.append(row).orElseThrow();
 
     assertThatThrownBy(() -> jdbc.update(
         "DELETE FROM llm.published_evaluations WHERE id = ?", evalId))

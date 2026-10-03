@@ -10,14 +10,14 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Adapter sin llamadas de red ni credenciales, para integrar y probar el
  * circuito completo (tutor y evaluador) antes de tener un proveedor real
@@ -211,9 +211,9 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * [{@value #SCORE_MIN}, {@value #SCORE_MIN} + {@value #SCORE_SPAN} - 1] con
    * una pequeña variación por dimensión; no evalúa nada real.
    * @param prompt contexto del desafío y transcripción a "evaluar".
-   * @return el JSON con las cinco dimensiones, listo para {@code
+   * @return el JSON con una clave por dimensión del prompt, listo para {@code
    *     EvaluatorPrompt.scoresFrom}. */
-    private String evaluatorReply(String prompt) {
+  private String evaluatorReply(String prompt) {
     int base = SCORE_MIN + Math.floorMod(prompt.hashCode(), SCORE_SPAN);
     Map<String, Integer> scores = new LinkedHashMap<>();
 

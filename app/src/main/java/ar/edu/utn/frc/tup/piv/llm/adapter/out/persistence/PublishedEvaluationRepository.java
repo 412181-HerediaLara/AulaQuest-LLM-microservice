@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class PublishedEvaluationRepository {
 
-  /** Inserta la cabecera de la evaluación publicada. */
+  /** Inserta la cabecera; si el intento ya tiene evaluación, no inserta nada. */
   private static final String INSERT_EVALUATION =
       """
       INSERT INTO llm.published_evaluations (
@@ -26,6 +26,7 @@ public class PublishedEvaluationRepository {
         provider, model_version_id, prompt_version, policy_version,
         evaluated_content_hash, score, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (attempt_id) DO NOTHING
       """;
 
   /** Inserta una dimensión evaluada. */
@@ -63,17 +64,19 @@ public class PublishedEvaluationRepository {
     this.jdbc = jdbcParam;
   }
 
-  /** Persiste la evaluación y sus dimensiones en la misma transacción.
+  /** Persiste la evaluación y sus dimensiones en la misma transacción. Dos
+   * consumidores concurrentes del mismo intento no fallan: el segundo no
+   * inserta y recibe vacío, sin abortar su transacción.
    * @param row evaluación con su cabecera y dimensiones
-   * @return identificador asignado a la evaluación publicada */
+   * @return el id asignado, o vacío si el intento ya tenía evaluación */
   @Transactional
-  public UUID append(EvaluationRow row) {
+  public Optional<UUID> append(EvaluationRow row) {
     UUID evaluationId = row.id() != null ? row.id() : UUID.randomUUID();
     Instant createdAt = row.createdAt() != null ? row.createdAt() : Instant.now();
     EvaluatedAttempt attempt = row.attempt();
     EvaluationVersions versions = row.versions();
 
-    jdbc.update(
+    int inserted = jdbc.update(
         INSERT_EVALUATION,
         evaluationId,
         attempt.attemptId(),
@@ -88,6 +91,9 @@ public class PublishedEvaluationRepository {
         attempt.evaluatedContentHash(),
         row.score(),
         Timestamp.from(createdAt));
+    if (inserted == 0) {
+      return Optional.empty();
+    }
 
     if (row.dimensions() != null) {
       for (DimensionRow dim : row.dimensions()) {
@@ -104,7 +110,7 @@ public class PublishedEvaluationRepository {
       }
     }
 
-    return evaluationId;
+    return Optional.of(evaluationId);
   }
 
   /** @param attemptId identificador del intento cerrado

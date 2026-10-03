@@ -62,7 +62,7 @@ public final class EvaluatorPrompt {
   }
 
   /** Renderiza el prompt del evaluador desde una lista de dimensiones efectivas.
-   * @param dimensions dimensiones y pesos de la rubrica a renderizar
+   * @param dimensions dimensiones y pesos de la rúbrica a renderizar
    * @return prompt de sistema y pesos por dimensión */
   public static Rendered renderEffective(List<EffectiveRubricResolver.EffectiveDimension> dimensions) {
     Map<String, BigDecimal> weights = new LinkedHashMap<>();
@@ -73,16 +73,17 @@ public final class EvaluatorPrompt {
     boolean isDefaultFive = keys.size() == Dimension.values().length
         && keys.containsAll(List.of("autonomy", "clarity", "progression", "compliance", "efficiency"));
     if (isDefaultFive) {
+      // Idéntico al de develop: es el prompt calibrado.
       prompt.append(
-          "Eres un evaluador que puntua una transcripcion de tutoria en cinco dimensiones,"
-              + " cada una de 0 a 100. Responde unicamente un JSON con las cinco claves en"
-              + " minuscula: autonomy, clarity, progression, compliance, efficiency.\n\n");
+          "Eres un evaluador que puntúa una transcripción de tutoría en cinco dimensiones,"
+              + " cada una de 0 a 100. Respondé únicamente un JSON con las cinco claves en"
+              + " minúscula: autonomy, clarity, progression, compliance, efficiency.\n\n");
     } else {
       prompt
-          .append("Eres un evaluador que puntua una transcripcion de tutoria segun las ")
+          .append("Eres un evaluador que puntúa una transcripción de tutoría según las ")
           .append(keys.size())
-          .append(" dimensiones que define esta rubrica, cada una de 0 a 100. "
-              + "Responde unicamente un JSON con exactamente estas claves en minuscula: ")
+          .append(" dimensiones que define esta rúbrica, cada una de 0 a 100. "
+              + "Respondé únicamente un JSON con exactamente estas claves en minúscula: ")
           .append(keysList)
           .append(". No agregues ni omitas ninguna.\n\n");
     }

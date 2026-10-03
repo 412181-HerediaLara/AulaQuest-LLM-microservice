@@ -67,7 +67,7 @@ class EvaluatorPromptTest {
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("syntax", "Sintaxis", "estilo", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
     var rendered = EvaluatorPrompt.renderEffective(dimensions);
-    assertThat(rendered.systemPrompt()).contains("segun las 3 dimensiones que define esta rubrica");
+    assertThat(rendered.systemPrompt()).contains("según las 3 dimensiones que define esta rúbrica");
     assertThat(rendered.systemPrompt()).doesNotContain("cinco dimensiones");
     assertThat(rendered.systemPrompt()).contains("design, tests, syntax");
     assertThat(rendered.systemPrompt()).doesNotContain("autonomy");
@@ -85,7 +85,7 @@ class EvaluatorPromptTest {
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim7", "L7", "C7", null, new BigDecimal("14.32"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
     var rendered = EvaluatorPrompt.renderEffective(dimensions);
-    assertThat(rendered.systemPrompt()).contains("segun las 7 dimensiones que define esta rubrica");
+    assertThat(rendered.systemPrompt()).contains("según las 7 dimensiones que define esta rúbrica");
     assertThat(rendered.systemPrompt()).contains("dim1, dim2, dim3, dim4, dim5, dim6, dim7");
   }
 
@@ -134,5 +134,27 @@ class EvaluatorPromptTest {
 
     assertThat(EvaluatorPrompt.userPrompt(context, transcript))
         .isEqualTo("CONTEXTO DEL DESAFÍO:\n" + context + "\n\nTRANSCRIPCIÓN:\n" + transcript);
+  }
+
+  @Test
+  void theInstitutionalPromptKeepsTheExactTextThatWasCalibratedOnDevelop() {
+    var dimensions =
+        List.of(
+            new RubricDraftService.DimensionInput(Dimension.AUTONOMY, "Autonomía", "decide solo", null, new BigDecimal("30")),
+            new RubricDraftService.DimensionInput(Dimension.CLARITY, "Claridad", "se entiende", null, new BigDecimal("20")),
+            new RubricDraftService.DimensionInput(Dimension.PROGRESSION, "Progresión", "avanza", null, new BigDecimal("20")),
+            new RubricDraftService.DimensionInput(Dimension.COMPLIANCE, "Cumplimiento", "respeta", null, new BigDecimal("15")),
+            new RubricDraftService.DimensionInput(Dimension.EFFICIENCY, "Eficiencia", "no repite", null, new BigDecimal("15")));
+
+    assertThat(EvaluatorPrompt.render(dimensions).systemPrompt())
+        .isEqualTo(
+            "Eres un evaluador que puntúa una transcripción de tutoría en cinco dimensiones,"
+                + " cada una de 0 a 100. Respondé únicamente un JSON con las cinco claves en"
+                + " minúscula: autonomy, clarity, progression, compliance, efficiency.\n\n"
+                + "- autonomy (peso 30): decide solo\n"
+                + "- clarity (peso 20): se entiende\n"
+                + "- progression (peso 20): avanza\n"
+                + "- compliance (peso 15): respeta\n"
+                + "- efficiency (peso 15): no repite\n");
   }
 }

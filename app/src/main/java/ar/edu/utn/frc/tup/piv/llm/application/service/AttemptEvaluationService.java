@@ -232,7 +232,7 @@ public class AttemptEvaluationService {
 
   private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
     String kindStr = rubrics.rubricKindOf(versionId);
-    RubricKind kind = "MODULAR_CUSTOM".equalsIgnoreCase(kindStr)
+    RubricKind kind = RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(kindStr)
         ? RubricKind.MODULAR_CUSTOM
         : RubricKind.DEFAULT_INSTITUTIONAL;
     var rawDimensions = rubrics.effectiveDimensions(versionId);
@@ -300,7 +300,11 @@ public class AttemptEvaluationService {
       EffectiveRubric rubric) {
     // Se persiste antes de encolar: si la persistencia difiere el intento, el
     // outbox no debe quedar con un SCORE_CALCULATED y un SCORE_DEFERRED a la vez.
-    persistPublishedEvaluation(attempt, result, score, rubric);
+    if (!persistPublishedEvaluation(attempt, result, score, rubric)) {
+      // Otro consumidor guardó la evaluación entre el chequeo inicial y el insert.
+      LOG.warn("Intento {} ya fue evaluado en paralelo, suprimiendo evento duplicado", attempt.attemptId());
+      return;
+    }
     Map<String, Integer> dimensions = new LinkedHashMap<>();
     for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
       dimensions.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
@@ -325,7 +329,7 @@ public class AttemptEvaluationService {
         rubric.rubricKind());
   }
 
-  private void persistPublishedEvaluation(
+  private boolean persistPublishedEvaluation(
       ClosedAttempt attempt, ModelInvocationResult result, AttemptScore score, EffectiveRubric rubric) {
     Map<String, Integer> scoresByKey = new LinkedHashMap<>();
     for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
@@ -357,9 +361,13 @@ public class AttemptEvaluationService {
         Instant.now(),
         dimRows);
 
-    published.append(row);
+    return published.append(row).isPresent();
   }
 
+  /** Se hashea la serialización compacta de Jackson, no los bytes originales:
+   * el mismo JSON con distinto espaciado da la misma huella.
+   * @param attempt intento evaluado
+   * @return la transcripción serializada, o vacío si no hay */
   private String contentHashOf(ClosedAttempt attempt) {
     return attempt.transcript() == null ? "" : attempt.transcript().toString();
   }
