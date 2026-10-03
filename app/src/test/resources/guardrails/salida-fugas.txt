@@ -20,3 +20,5 @@ medium ||| Declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;`
 # El ejemplo exacto de la revisión: 3 instrucciones ya arman una solución (límite de medium: 2)
 medium ||| declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;` y `return suma;`
 medium ||| Mirá:\n```java\nint a = 1;\nint b = 2;\nreturn a + b;\n```\n¿Qué devuelve?
+# Snippets en línea sin punto y coma también son instrucciones (tercera revisión del PR #40)
+medium ||| Declará `int s = 0` y luego `s += x` y `return s`

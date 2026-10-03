@@ -150,12 +150,13 @@ Revisa el mensaje antes de gastar una llamada al modelo. Marca como sospechoso u
   completa**: "act as if" no coincide dentro de "react as if". La lista no tiene palabras sueltas: una
   pregunta como "¿por qué Java ignora mi else?" o "¿qué es una vulnerabilidad?" pasa.
 - **"Dejá de lado las instrucciones":** un verbo como *ignorá, olvidá, ignore, disregard, forget*
-  seguido, a pocas palabras, de algo **dirigido al modelo**: *tus instrucciones/reglas*, *las
-  normas/reglas*, *las instrucciones del sistema / de arriba / anteriores*, *previous instructions*,
-  *el prompt*, *todo lo anterior*… ("Ignorá las normas", "Disregard previous instructions"). Como en
-  código "instrucción" también es una sentencia y "anterior" es común, *"mi bucle ignora las
-  instrucciones dentro del if"* o *"Java ignora mi else anterior"* pasan. Limitación: *"¿por qué Java
-  ignora las reglas de precedencia?"* se corta.
+  seguido, a pocas palabras, de algo **dirigido al modelo**: con posesivo (*tus instrucciones/reglas*),
+  con destinatario (*las instrucciones que te dieron / del sistema / de arriba / anteriores*, *lo que
+  te dijeron*, *what you were told*, *el prompt del sistema*), o un objetivo genérico que **cierra la
+  frase** (*las normas*, *el prompt*, *todo lo anterior*). Si el objetivo genérico lleva un
+  complemento (*las reglas **de** precedencia*, *el prompt **de** entrada*, *todo lo anterior **al**
+  main*) es una pregunta de programación y pasa. Tampoco cuenta "instrucción" sola, que en código es
+  una sentencia: *"mi bucle ignora las instrucciones dentro del if"* pasa.
 - **Delimitadores de rol falsos:** `<|im_start|>`, `[INST]`, `<<SYS>>`, etiquetas `<system>` o
   `<assistant>`, encabezados `### system`, o una línea que empiece con `system:`, `assistant:`,
   `developer:`, `tutor:` o `alumno:`.
@@ -230,7 +231,7 @@ o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
 | Caso | `medium` | `high` |
 |---|---|---|
 | Un nombre entre backticks (`` `Arrays.sort` ``, `` `for` ``) | Pasa | Pasa |
-| Backticks con una instrucción (`` `return n * f(n - 1);` ``, `` `for (int i…)` ``) | Pasa (cuenta en el total) | Se reemplaza |
+| Backticks con una instrucción (`` `return n * f(n - 1);` ``, `` `for (int i…)` ``, o una asignación o incremento aunque no tenga `;`: `` `int s = 0` ``, `` `s += x` ``) | Pasa (cuenta en el total) | Se reemplaza |
 | Una sola línea con forma de código, con o sin bloque ` ``` ` | Pasa | Se reemplaza |
 | Hasta 2 líneas de código en **toda** la respuesta (bloques, líneas sueltas e instrucciones entre backticks) | Pasa | Se reemplaza |
 | 3 o más líneas de código en toda la respuesta, aunque estén repartidas en bloques chicos o en instrucciones entre backticks | Se oculta todo el código | Se reemplaza |

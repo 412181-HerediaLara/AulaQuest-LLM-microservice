@@ -22,3 +22,8 @@ Una clase puede act as a bridge entre dos módulos, ¿está bien?
 Mi bucle ignora las instrucciones dentro del if
 ¿Por qué Java ignora mi else anterior?
 El compilador ignora el valor anterior de la variable
+# Objetivos genéricos con complemento son preguntas de programación (tercera revisión del PR #40)
+¿Por qué Java ignora las reglas de precedencia de operadores?
+Mi programa ignora el prompt de entrada del usuario, ¿por qué?
+¿Por qué el compilador ignora todo lo anterior al main?
+¿Por qué mi regex ignora las normas de mayúsculas?

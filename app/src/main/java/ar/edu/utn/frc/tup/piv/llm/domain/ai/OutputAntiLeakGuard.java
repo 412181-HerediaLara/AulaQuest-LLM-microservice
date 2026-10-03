@@ -44,10 +44,14 @@ public final class OutputAntiLeakGuard {
           "^\\s*(?:" + CODE_KEYWORDS + ")\\b|[{}]\\s*$"
               + "|^\\s*[A-Za-z_][\\w<>\\[\\].]*(?:\\s+[A-Za-z_]\\w*)?\\s*"
               + "(?:=|\\(|\\[|\\+\\+|--|[+\\-*/]=).*;\\s*$");
-  /** Un snippet inline que es una instrucción: tiene `;` o llaves, o es una
-   * palabra clave seguida de algo más (`for` solo es un nombre). */
+  /** Un snippet inline que es una instrucción: tiene `;` o llaves, es una
+   * palabra clave seguida de algo más (`for` solo es un nombre), o una
+   * asignación o incremento aunque no termine en `;` (`int s = 0`, `s += x`). */
   private static final Pattern INSTRUCTION_PATTERN =
-      Pattern.compile("[{};]|^\\s*(?:" + CODE_KEYWORDS + ")\\b\\s*\\S");
+      Pattern.compile(
+          "[{};]|^\\s*(?:" + CODE_KEYWORDS + ")\\b\\s*\\S"
+              + "|^\\s*[A-Za-z_][\\w<>\\[\\].]*(?:\\s+[A-Za-z_]\\w*)?\\s*"
+              + "(?:=(?!=)|\\+\\+|--|[+\\-*/]=)");
   /** Líneas de código que una respuesta puede tener en medium sin considerarse
    * fuga, sumando bloques, líneas sueltas e instrucciones entre backticks. Con
    * 3 ya se arma una solución chica; ocultar solo el código lo hace barato. */
