@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -18,21 +19,21 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Autowired;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -198,60 +199,70 @@ public class TutorInteractionService {
       return parse(replay.get());
     }
 
-    UUID interactionId = UUID.randomUUID();
-    Conversation conversation =
-        existing != null ? existing : conversations.save(nuevaConversacion(request));
-    List<Message> recentHistory = recentHistory(conversation.id());
-    String traceId =
-        actor != null
-            ? (actor.traceparent() != null && !actor.traceparent().isBlank()
-                ? actor.traceparent()
-                : actor.requestId())
-            : null;
+    try {
+      UUID interactionId = UUID.randomUUID();
+      String traceId = actor != null ? actor.traceId() : null;
 
-    Guardrail guard;
-    Response response;
+      Guardrail guard;
+      Response response;
 
-    if (inputGuard.isSuspicious(request.message())) {
-      Message studentMsg =
-          Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId);
-      Message tutorMsg =
-          Message.deTutor(
-              conversation.id(),
-              InputGuard.SAFE_REDIRECT,
-              Message.ORIGEN_GUARDARRAIL_ENTRADA,
-              new Message.AuditMetadata(
-                  request.attemptId(), traceId, null, null, 0L, Message.INCIDENTE_JAILBREAK));
-      messages.saveAll(List.of(studentMsg, tutorMsg));
-      response = new Response(InputGuard.SAFE_REDIRECT, STATE_COMPLETED, conversation.id());
-      guard = Guardrail.INPUT_SUSPICIOUS;
-    } else {
-      quotaPolicy.enforce(
-          request.learnerId(),
-          request.courseCohortId(),
-          request.challengeId(),
-          conversations,
-          messages,
-          metrics);
+      if (inputGuard.isSuspicious(request.message())) {
+        Conversation conversation =
+            existing != null ? existing : conversations.save(nuevaConversacion(request));
+        Message studentMsg =
+            new Message(
+                new Message.Core(
+                    UUID.randomUUID(),
+                    conversation.id(),
+                    Message.ROL_ALUMNO,
+                    request.message(),
+                    OffsetDateTime.now()),
+                new Message.Audit(request.attemptId(), traceId, Message.ORIGEN_GUARDARRAIL_ENTRADA),
+                new Message.Execution(null, null, 0L, Message.INCIDENTE_JAILBREAK));
+        Message tutorMsg =
+            Message.deTutor(
+                conversation.id(),
+                InputGuard.SAFE_REDIRECT,
+                Message.ORIGEN_GUARDARRAIL_ENTRADA,
+                new Message.AuditMetadata(
+                    request.attemptId(), traceId, null, null, 0L, Message.INCIDENTE_JAILBREAK));
+        messages.saveAll(List.of(studentMsg, tutorMsg));
+        response = new Response(InputGuard.SAFE_REDIRECT, STATE_COMPLETED, conversation.id());
+        guard = Guardrail.INPUT_SUSPICIOUS;
+      } else {
+        quotaPolicy.enforce(
+            request.learnerId(),
+            request.courseCohortId(),
+            request.challengeId(),
+            conversations,
+            messages,
+            metrics);
 
-      Message studentMsg =
-          Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId);
-      messages.save(studentMsg);
-      InvocationOutcome outcome = invokeModel(request, conversation, recentHistory);
-      TurnResult turn = processTurn(outcome, request, conversation, traceId);
-      response = turn.response();
-      guard = turn.guard();
+        Conversation conversation =
+            existing != null ? existing : conversations.save(nuevaConversacion(request));
+        List<Message> recentHistory = recentHistory(conversation.id());
+        Message studentMsg =
+            Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId);
+        messages.save(studentMsg);
+        InvocationOutcome outcome = invokeModel(request, conversation, recentHistory);
+        TurnResult turn = processTurn(outcome, request, conversation, traceId);
+        response = turn.response();
+        guard = turn.guard();
+      }
+
+      audit.record(
+          OPERATION, "tutor-interaction", interactionId, actor, auditDetails(request, response, guard));
+      idempotency.complete(
+          OPERATION, actor, idempotencyKey, interactionId, mapper.valueToTree(response));
+      metrics.recordOutcome(outcome(response, guard));
+      if (guard != null) {
+        metrics.recordGuardrail(guard);
+      }
+      return response;
+    } catch (RuntimeException ex) {
+      idempotency.release(OPERATION, actor, idempotencyKey);
+      throw ex;
     }
-
-    audit.record(
-        OPERATION, "tutor-interaction", interactionId, actor, auditDetails(request, response, guard));
-    idempotency.complete(
-        OPERATION, actor, idempotencyKey, interactionId, mapper.valueToTree(response));
-    metrics.recordOutcome(outcome(response, guard));
-    if (guard != null) {
-      metrics.recordGuardrail(guard);
-    }
-    return response;
   }
 
   // Si solo se ocultó el código, la explicación llegó: cuenta como respondida.
@@ -313,6 +324,7 @@ public class TutorInteractionService {
             conversationId, HISTORY_WINDOW * HISTORY_OVERSAMPLE_FACTOR);
     List<Message> eligible =
         all.stream()
+            .filter(m -> !Message.ORIGEN_GUARDARRAIL_ENTRADA.equals(m.origen()))
             .filter(
                 m ->
                     Message.ROL_ALUMNO.equals(m.rol())
@@ -357,18 +369,21 @@ public class TutorInteractionService {
     if (verdict != null) {
       Guardrail guard = Guardrail.forOutput(verdict.reason());
       Response response = new Response(verdict.message(), STATE_COMPLETED, conversation.id());
+      boolean isCodeHidden = verdict.reason() == OutputAntiLeakGuard.Reason.CODE_HIDDEN;
+      String origen = isCodeHidden ? Message.ORIGEN_MODELO : Message.ORIGEN_GUARDARRAIL_SALIDA;
+      String motivo = isCodeHidden ? Message.INCIDENTE_CODIGO_OCULTO : Message.INCIDENTE_FUGA_SOLUCION;
       Message tutorMsg =
           Message.deTutor(
               conversation.id(),
               verdict.message(),
-              Message.ORIGEN_GUARDARRAIL_SALIDA,
+              origen,
               new Message.AuditMetadata(
                   request.attemptId(),
                   traceId,
                   outcome.model(),
                   outcome.promptVersion(),
                   outcome.latenciaMs(),
-                  Message.INCIDENTE_FUGA_SOLUCION));
+                  motivo));
       messages.save(tutorMsg);
       return new TurnResult(response, guard);
     }

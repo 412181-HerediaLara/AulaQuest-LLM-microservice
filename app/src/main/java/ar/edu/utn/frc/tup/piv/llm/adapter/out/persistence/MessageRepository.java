@@ -148,9 +148,7 @@ public class MessageRepository
           "select count(m.id) from llm.messages m "
               + "join llm.conversations c on m.conversation_id = c.id "
               + "where c.learner_id = ? and c.challenge_id = ? and m.rol = 'alumno' "
-              + "and not exists ("
-              + "select 1 from llm.messages m2 where m2.conversation_id = m.conversation_id "
-              + "and m2.attempt_id = m.attempt_id and m2.origen = 'guardrail_input')";
+              + "and (m.origen is null or m.origen != 'guardrail_input')";
       Long count = jdbc.queryForObject(sql, Long.class, learnerId, challengeId);
       return count != null ? count : 0L;
     }
@@ -158,9 +156,7 @@ public class MessageRepository
         "select count(m.id) from llm.messages m "
             + "join llm.conversations c on m.conversation_id = c.id "
             + "where c.learner_id = ? and c.challenge_id = ? and c.course_cohort_id = ? "
-            + "and m.rol = 'alumno' and not exists ("
-            + "select 1 from llm.messages m2 where m2.conversation_id = m.conversation_id "
-            + "and m2.attempt_id = m.attempt_id and m2.origen = 'guardrail_input')";
+            + "and m.rol = 'alumno' and (m.origen is null or m.origen != 'guardrail_input')";
     Long count = jdbc.queryForObject(sql, Long.class, learnerId, challengeId, courseCohortId);
     return count != null ? count : 0L;
   }

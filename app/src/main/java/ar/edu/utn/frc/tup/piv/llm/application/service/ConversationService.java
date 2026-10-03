@@ -17,6 +17,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Caso de uso de `POST/GET /api/llm/tutor/conversations` y `GET
@@ -63,6 +64,7 @@ public class ConversationService {
    * @param auditParam registro de auditoría
    * @param mapperParam mapper Jackson para el payload idempotente
    * @param accessPolicyParam política de acceso a conversaciones */
+  @Autowired
   public ConversationService(
       ConversationRepository conversationsParam,
       MessageRepository messagesParam,
@@ -152,18 +154,29 @@ public class ConversationService {
     return list(learnerId, courseCohortId, null);
   }
 
+  /** Contexto opcional para agregar un mensaje.
+   * @param idempotencyKey clave de idempotencia
+   * @param actor identidad solicitante
+   * @param attemptId intento asociado */
+  public record AppendContext(UUID idempotencyKey, CallerIdentity actor, UUID attemptId) {
+    /** Constructor de compatibilidad sin intento.
+     * @param key clave
+     * @param caller identidad */
+    public AppendContext(UUID key, CallerIdentity caller) {
+      this(key, caller, null);
+    }
+  }
+
   /** @param conversationId conversación destino
    * @param requestingLearnerId alumno solicitante
    * @param contenido texto del mensaje
-   * @param idempotencyKey clave de idempotencia
-   * @param actor identidad solicitante
+   * @param context contexto opcional
    * @return mensaje creado */
   public Message appendMessage(
       UUID conversationId,
       UUID requestingLearnerId,
       String contenido,
-      UUID idempotencyKey,
-      CallerIdentity actor) {
+      AppendContext context) {
     if (contenido == null || contenido.isBlank()) {
       throw new IllegalArgumentException("El contenido del mensaje no puede estar vacío");
     }
@@ -176,10 +189,14 @@ public class ConversationService {
     if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
       throw new ConversationOwnershipException(conversationId);
     }
+    CallerIdentity actor = context != null ? context.actor() : null;
+    UUID attemptId = context != null ? context.attemptId() : null;
+    UUID idempotencyKey = context != null ? context.idempotencyKey() : null;
+    String traceId = actor != null ? actor.traceId() : null;
     // Crear el mensaje valida que la conversación siga abierta. Va antes de
     // reservar la Idempotency-Key: si fallara después, la clave quedaría
     // reservada y cada reintento daría 409.
-    Message mensaje = conversation.crearMensajeAlumno(contenido.trim());
+    Message mensaje = conversation.crearMensajeAlumno(contenido.trim(), attemptId, traceId);
     if (idempotencyKey != null && actor != null) {
       String hash = hashMessage(conversationId, contenido);
       var replay = idempotency.replay("tutor.conversation.message", actor, idempotencyKey, hash);
@@ -196,6 +213,22 @@ public class ConversationService {
       return saved;
     }
     return messageRepository.save(mensaje);
+  }
+
+  /** @param conversationId conversación destino
+   * @param requestingLearnerId alumno solicitante
+   * @param contenido texto del mensaje
+   * @param idempotencyKey clave de idempotencia
+   * @param actor identidad solicitante
+   * @return mensaje creado */
+  public Message appendMessage(
+      UUID conversationId,
+      UUID requestingLearnerId,
+      String contenido,
+      UUID idempotencyKey,
+      CallerIdentity actor) {
+    return appendMessage(
+        conversationId, requestingLearnerId, contenido, new AppendContext(idempotencyKey, actor));
   }
 
   /** @param conversationId id de la conversación

@@ -33,6 +33,8 @@ public record Message(
   public static final String INCIDENTE_FUGA_SOLUCION = "fuga_solucion";
   /** Motivo de incidente: proveedor no disponible. */
   public static final String INCIDENTE_PROVEEDOR_NO_DISPONIBLE = "provider_unavailable";
+  /** Motivo de incidente: código ocultado en respuesta de salida. */
+  public static final String INCIDENTE_CODIGO_OCULTO = "codigo_oculto";
 
   /** @param id id
    * @param conversationId conversación
@@ -203,5 +205,14 @@ public record Message(
             meta.promptVersion(),
             meta.latenciaMs(),
             meta.motivoIncidente()));
+  }
+
+  /** Crea una copia del mensaje ocultando metadatos internos para alumnos.
+   * @return mensaje con metadatos de auditoría omitidos */
+  public Message paraAlumno() {
+    return new Message(
+        this.core,
+        new Audit(audit != null ? audit.attemptId() : null, null, null),
+        Execution.EMPTY);
   }
 }

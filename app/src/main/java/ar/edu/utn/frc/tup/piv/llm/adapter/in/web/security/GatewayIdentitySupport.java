@@ -140,4 +140,3 @@ public final class GatewayIdentitySupport {
         || "ROLE_PROFESSOR".equals(normalized);
   }
 }
-

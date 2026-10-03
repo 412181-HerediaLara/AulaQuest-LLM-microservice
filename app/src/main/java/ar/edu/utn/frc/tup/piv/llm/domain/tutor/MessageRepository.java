@@ -66,22 +66,30 @@ public interface MessageRepository {
     }
     List<Conversation> convs = conversations.find(learnerId, courseCohortId, challengeId);
     return convs.stream()
-        .mapToLong(
-            c -> {
-              List<Message> all = findByConversationId(c.id());
-              java.util.Set<UUID> blocked =
-                  all.stream()
-                      .filter(
-                          m ->
-                              Message.ORIGEN_GUARDARRAIL_ENTRADA.equals(m.origen())
-                                  && m.attemptId() != null)
-                      .map(Message::attemptId)
-                      .collect(java.util.stream.Collectors.toSet());
-              return all.stream()
-                  .filter(m -> Message.ROL_ALUMNO.equals(m.rol()))
-                  .filter(m -> m.attemptId() == null || !blocked.contains(m.attemptId()))
-                  .count();
-            })
+        .mapToLong(c -> countValidTurnMessages(findByConversationId(c.id())))
         .sum();
+  }
+
+  private long countValidTurnMessages(List<Message> msgs) {
+    long count = 0;
+    for (int i = 0; i < msgs.size(); i++) {
+      Message m = msgs.get(i);
+      if (Message.ROL_ALUMNO.equals(m.rol()) && !isBlockedTurn(msgs, i, m)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private boolean isBlockedTurn(List<Message> msgs, int index, Message m) {
+    if (Message.ORIGEN_GUARDARRAIL_ENTRADA.equals(m.origen())) {
+      return true;
+    }
+    if (index + 1 < msgs.size()) {
+      Message next = msgs.get(index + 1);
+      return Message.ROL_TUTOR.equals(next.rol())
+          && Message.ORIGEN_GUARDARRAIL_ENTRADA.equals(next.origen());
+    }
+    return false;
   }
 }

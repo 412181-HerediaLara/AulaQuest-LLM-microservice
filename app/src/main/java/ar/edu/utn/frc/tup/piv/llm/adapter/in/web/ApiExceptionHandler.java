@@ -118,7 +118,10 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getReason(), request);
     p.setType(QUOTA_EXCEEDED_TYPE);
-    p.setTitle("Cuota diaria agotada");
+    p.setTitle(
+        exception.getRetryAfterSeconds() > 0
+            ? "Cuota diaria agotada"
+            : "Tope por desafío alcanzado");
     p.setProperty(PROP_ERROR, "quota_exceeded");
     p.setProperty("function", exception.getFunctionKey());
     var response =

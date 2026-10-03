@@ -49,9 +49,9 @@ existente en vez de un servicio paralelo:
    en todas las rutas (`TutorGatewayAuthorization.requireLearner`). Si no viene delegado, se toma
    `learnerId` (obligatorio, 400 si falta), salvo para docentes que auditan la conversación por el id de la misma.
 
-## Registro completo y auditoría de mensajes (G03 / V44)
+## Registro completo y auditoría de mensajes (G03 / V51)
 
-A partir de la migración `V44__tutor_message_audit_metadata.sql`, cada mensaje en `llm.messages` almacena su trazabilidad completa:
+A partir de la migración `V51__tutor_message_audit_metadata.sql`, cada mensaje en `llm.messages` almacena su trazabilidad completa:
 - `attempt_id`: UUID del intento de práctica del alumno (`idx_messages_attempt`).
 - `trace_id`: ID de correlación / W3C `traceparent` de la solicitud.
 - `origen`: origen explícito de la respuesta:

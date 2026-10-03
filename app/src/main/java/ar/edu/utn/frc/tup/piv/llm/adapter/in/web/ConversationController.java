@@ -127,7 +127,9 @@ public class ConversationController {
     if (isTeacher) {
       return service.messages(id, effectiveLearnerId, teacherCourseIds, true);
     }
-    return service.messages(id, effectiveLearnerId);
+    return service.messages(id, effectiveLearnerId).stream()
+        .map(Message::paraAlumno)
+        .toList();
   }
 
   /** Agrega un mensaje a una conversación existente.
@@ -150,7 +152,18 @@ public class ConversationController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
     }
     Message message =
-        service.appendMessage(id, effectiveLearnerId, body.contenido(), idempotencyKey, actor);
+        body.attemptId() != null
+            ? service.appendMessage(
+                id,
+                effectiveLearnerId,
+                body.contenido(),
+                new ConversationService.AppendContext(idempotencyKey, actor, body.attemptId()))
+            : service.appendMessage(
+                id,
+                effectiveLearnerId,
+                body.contenido(),
+                idempotencyKey,
+                actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(message);
   }
 
@@ -163,12 +176,20 @@ public class ConversationController {
       UUID courseCohortId, UUID learnerId, UUID challengeId, String titulo) { }
 
   /** @param contenido texto del mensaje
-   * @param learnerId alumno que envía el mensaje */
-  public record AppendMessageRequest(String contenido, UUID learnerId) {
+   * @param learnerId alumno que envía el mensaje
+   * @param attemptId intento asociado */
+  public record AppendMessageRequest(String contenido, UUID learnerId, UUID attemptId) {
     /** Constructor de compatibilidad con solo contenido.
      * @param texto texto del mensaje */
     public AppendMessageRequest(String texto) {
-      this(texto, null);
+      this(texto, null, null);
+    }
+
+    /** Constructor de compatibilidad con contenido y alumno.
+     * @param texto texto del mensaje
+     * @param alumnoId alumno */
+    public AppendMessageRequest(String texto, UUID alumnoId) {
+      this(texto, alumnoId, null);
     }
   }
 }

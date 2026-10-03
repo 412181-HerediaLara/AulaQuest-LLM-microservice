@@ -51,10 +51,13 @@ public class TutorConversationShadowSource implements ShadowSampleSource {
                   raw.stream()
                       .filter(
                           m ->
-                              "alumno".equals(m.rol())
-                                  || m.origen() == null
-                                  || ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message.ORIGEN_MODELO.equals(
-                                      m.origen()))
+                              !ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message
+                                  .ORIGEN_GUARDARRAIL_ENTRADA.equals(m.origen()))
+                      .filter(
+                          m ->
+                              ("alumno".equals(m.rol()) && m.origen() == null)
+                                  || ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message
+                                      .ORIGEN_MODELO.equals(m.origen()))
                       .toList();
               if (history.size() < MIN_MESSAGES_TO_EVALUATE) {
                 return null;
