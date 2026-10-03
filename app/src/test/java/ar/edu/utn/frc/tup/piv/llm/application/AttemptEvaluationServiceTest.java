@@ -182,7 +182,7 @@ class AttemptEvaluationServiceTest {
   }
 
   @Test
-  void aRubricWithoutTheFiveDimensionsIsDeferredWithoutCallingTheModel() {
+  void aRubricWithoutDimensionsIsDeferredWithoutCallingTheModel() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(List.of());
 
     service.evaluate(attempt);

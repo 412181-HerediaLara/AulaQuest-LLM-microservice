@@ -76,6 +76,9 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * pregunta y no se citan. */
   private static final Pattern DELIMITER_TAG = Pattern.compile("</?[\\p{L}_]+>");
 
+  /** Patrón para extraer claves de dimensión del prompt del evaluador. */
+  private static final Pattern DIMENSION_LINE = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):");
+
   /** Puntaje mínimo (inclusive) que puede devolver el evaluador fake. */
   private static final int SCORE_MIN = 55;
 
@@ -215,7 +218,7 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
     Map<String, Integer> scores = new LinkedHashMap<>();
 
     List<String> keys = new ArrayList<>();
-    Matcher m = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):").matcher(prompt);
+    Matcher m = DIMENSION_LINE.matcher(prompt);
     while (m.find()) {
       keys.add(m.group(1));
     }

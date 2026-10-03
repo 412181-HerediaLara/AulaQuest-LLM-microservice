@@ -16,6 +16,7 @@ public class FakeModelAdapter implements ModelInvocationPort {
   private static final String PROVIDER = "fake";
   private static final String MODEL = "fake-socratic-v1";
   private static final String EVALUATOR_MODEL = "fake-evaluator-v1";
+  private static final Pattern DIMENSION_LINE = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):");
 
   private final Duration artificialDelay;
   private final boolean forceInvalidResponse;
@@ -93,7 +94,7 @@ public class FakeModelAdapter implements ModelInvocationPort {
   private String respondAsEvaluator(ModelInvocationRequest request) {
     int seed = (request.userPrompt() == null ? "" : request.userPrompt()).hashCode();
     List<String> keys = new ArrayList<>();
-    Matcher m = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):").matcher(request.systemPrompt() != null ? request.systemPrompt() : "");
+    Matcher m = DIMENSION_LINE.matcher(request.systemPrompt() != null ? request.systemPrompt() : "");
     while (m.find()) {
       keys.add(m.group(1));
     }
