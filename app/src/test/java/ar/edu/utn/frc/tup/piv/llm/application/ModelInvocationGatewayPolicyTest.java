@@ -331,6 +331,18 @@ class ModelInvocationGatewayPolicyTest {
     assertThat(log.costOf("desconocido", 500, 500)).isZero();
   }
 
+  @Test
+  void groqIsPricedUnderTheProviderKeyOfItsDeployment() {
+    var log =
+        new GatewayUsageLog(
+            null, new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayProperties());
+
+    // Groq se registra como "openai-compatible": antes el precio estaba bajo "groq" y daba 0.
+    assertThat(log.costOf("openai-compatible", 675, 85)).isPositive();
+    assertThat(log.costOf("OPENAI-COMPATIBLE", 1000, 0)).isEqualTo(0.0002);
+    assertThat(log.costOf("groq", 1000, 0)).isZero();
+  }
+
   /**
    * Desde la V26 la asignación función→modelo guarda el id del despliegue; proveedor y modelo se
    * leen de {@code ModelDeploymentRepository}. Registra el despliegue en el mock y devuelve el

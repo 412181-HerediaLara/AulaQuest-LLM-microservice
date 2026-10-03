@@ -93,12 +93,14 @@ public class GatewayProperties {
   /** Propiedades de pricing enlazables por Spring Boot desde
    * `llm.gateway.pricing.*`. */
   public static class Pricing {
-    /** Precio por defecto (USD) cada 1000 tokens para el proveedor Groq. */
-    private static final double GROQ_USD_PER_1K_TOKENS = 0.0002;
+    /** Precio por defecto (USD) cada 1000 tokens de "openai-compatible", el
+     * proveedor con el que se registra Groq. */
+    private static final double OPENAI_COMPATIBLE_USD_PER_1K_TOKENS = 0.0002;
     /** Precio en USD por cada 1000 tokens, por nombre de proveedor en
-     * minúsculas. */
+     * minúsculas (el providerKey del deployment). */
     private Map<String, Double> usdPer1kTokens =
-        new HashMap<>(Map.of("groq", GROQ_USD_PER_1K_TOKENS, "fake", 0.0));
+        new HashMap<>(
+            Map.of("openai-compatible", OPENAI_COMPATIBLE_USD_PER_1K_TOKENS, "fake", 0.0));
 
     /** @return precios por proveedor configurados actualmente */
     public Map<String, Double> getUsdPer1kTokens() {

@@ -72,7 +72,11 @@ llm:
       breaker-open-wait-s: ${LLM_GATEWAY_BREAKER_OPEN_WAIT_S:30}
     pricing:
       usd-per-1k-tokens:
-        groq: 0.0002
+        # La clave es el proveedor del deployment: Groq se registra como "openai-compatible".
+        # Promedio de openai/gpt-oss-120b (USD 0.15/M entrada, 0.60/M salida, precios de Groq al
+        # 2026-10-03) con el consumo medido del tutor (~675 de entrada y ~85 de salida por consulta).
+        # Sobreestima a gpt-oss-20b, que cuesta la mitad. Ver ep-05/medicion-modelo-real.md.
+        openai-compatible: 0.0002
         fake: 0.0
         onnx-local: 0.0
   provider:
