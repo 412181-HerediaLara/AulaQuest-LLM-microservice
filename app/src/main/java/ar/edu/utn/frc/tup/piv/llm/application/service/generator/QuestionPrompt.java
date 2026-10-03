@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -42,19 +43,19 @@ public final class QuestionPrompt {
     return SYSTEM_PROMPT;
   }
 
-  /**
-   * Pedido de una pregunta para un lugar del plan.
-   * @param assignment lugar del plan y su fragmento
+  /** @param assignment lugar del plan y su fragmento
    * @param focusTopic tema de foco, opcional
-   * @param instructions indicaciones libres del docente, opcionales
-   * @param previousErrors errores del intento anterior; vacío en el primero
+   * @param instructions indicaciones del docente, opcionales
+   * @param previousErrors errores del intento anterior
+   * @param choiceOptions opciones de la múltiple
    * @return prompt de usuario
    */
   public static String user(
       QuestionAssignment assignment,
       String focusTopic,
       String instructions,
-      List<String> previousErrors) {
+      List<String> previousErrors,
+      int choiceOptions) {
     StringBuilder prompt = new StringBuilder(USER_PROMPT_CAPACITY);
     prompt
         .append("Tipo: ")
@@ -62,7 +63,7 @@ public final class QuestionPrompt {
         .append("\nDificultad: ")
         .append(assignment.slot().difficulty().name())
         .append("\nFormato de la respuesta: ")
-        .append(shape(assignment.slot().type()))
+        .append(shape(assignment.slot().type(), choiceOptions))
         .append("\n\n<fragmento>\n")
         .append(clean(assignment.fragment().text()))
         .append("\n</fragmento>\n");
@@ -102,13 +103,14 @@ public final class QuestionPrompt {
     return current.trim();
   }
 
-  // Formato pedido para generator-theory-v1 (4 opciones por defecto).
-  private static String shape(QuestionType type) {
+  // Con 4 opciones el texto es el de generator-theory-v1.
+  private static String shape(QuestionType type, int choiceOptions) {
     return switch (type) {
       case MULTIPLE_CHOICE ->
-          "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"...\",\"options\":[\"...\",\"...\","
-              + "\"...\",\"...\"],\"correctOptionIndex\":0} con 4 opciones distintas y una sola "
-              + "correcta (índice desde 0)";
+          "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"...\",\"options\":["
+              + String.join(",", Collections.nCopies(choiceOptions, "\"...\""))
+              + "],\"correctOptionIndex\":0} con " + choiceOptions
+              + " opciones distintas y una sola correcta (índice desde 0)";
       case TRUE_FALSE ->
           "{\"type\":\"TRUE_FALSE\",\"statement\":\"afirmación\",\"correctAnswer\":true}";
       case SINGLE_WORD ->

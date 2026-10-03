@@ -165,6 +165,34 @@ class QuestionGenerationServiceTest {
   }
 
   @Test
+  void theConfiguredNumberOfOptionsReachesThePromptAndNoQuestionFails() {
+    var base = GeneratorLimits.defaults();
+    var threeOptions =
+        new GeneratorLimits(
+            base.request(),
+            new GeneratorLimits.QuestionLimits(
+                base.question().statement(), base.question().essayAnswer(), 3, 200, 40));
+    var model =
+        new ScriptedModel(
+            prompt ->
+                prompt.contains("con 3 opciones")
+                    ? "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + STATEMENT
+                        + "\",\"options\":[\"a\",\"b\",\"c\"],\"correctOptionIndex\":1}"
+                    : "{}");
+    var strict =
+        new QuestionGenerationService(
+            new FragmentSelectionService(material, VALIDATOR),
+            model,
+            new QuestionJsonReader(new ObjectMapper(), threeOptions),
+            VALIDATOR);
+
+    var draft = strict.generate(request(plan(4, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.questions()).allMatch(q -> q.question() != null);
+    assertThat(model.prompts).hasSize(4);
+  }
+
+  @Test
   void escenario2_anInvalidQuestionIsRegeneratedWithTheError() {
     var calls = new int[1];
     var model =

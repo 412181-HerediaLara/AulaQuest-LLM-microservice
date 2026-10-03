@@ -44,6 +44,11 @@ public final class QuestionJsonReader {
     this.limits = limitsParam.question();
   }
 
+  /** @return cantidad exacta de opciones que exige una pregunta de opción múltiple */
+  public int choiceOptions() {
+    return limits.choiceOptions();
+  }
+
   /** Lee la pregunta del modelo; si incumple el esquema falla con todos los
    * errores juntos en una InvalidQuestionException.
    * @param json respuesta del modelo
@@ -99,13 +104,15 @@ public final class QuestionJsonReader {
       errors.add("options debe tener exactamente " + limits.choiceOptions() + " opciones");
     }
     Set<String> distinct = new HashSet<>();
+    boolean repeated = false;
     GeneratorLimits.LengthRange optionLength =
         new GeneratorLimits.LengthRange(1, limits.optionMaxChars());
     for (String option : options) {
       checkLength(option, "cada opción", optionLength, errors);
-      if (!distinct.add(option.toLowerCase(Locale.ROOT))) {
-        errors.add("las opciones deben ser distintas entre sí");
-      }
+      repeated |= !distinct.add(option.toLowerCase(Locale.ROOT));
+    }
+    if (repeated) {
+      errors.add("las opciones deben ser distintas entre sí");
     }
     JsonNode index = root.path("correctOptionIndex");
     if (!index.canConvertToInt() || !index.isIntegralNumber()

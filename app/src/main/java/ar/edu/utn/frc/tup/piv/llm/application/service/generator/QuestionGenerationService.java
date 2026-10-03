@@ -85,7 +85,8 @@ public final class QuestionGenerationService {
                   assignment,
                   request.scope().focusTopic(),
                   request.instructions(),
-                  verdict.errors()));
+                  verdict.errors(),
+                  reader.choiceOptions()));
       usage = usage.plus(reply.provider(), reply.model(), reply.inputTokens(), reply.outputTokens());
       verdict = judge(reply.text(), assignment);
       if (verdict.errors().isEmpty()) {

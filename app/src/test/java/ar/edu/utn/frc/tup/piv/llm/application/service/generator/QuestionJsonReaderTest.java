@@ -164,6 +164,17 @@ class QuestionJsonReaderTest {
   }
 
   @Test
+  void repeatedOptionsAreReportedOnlyOnce() {
+    var json =
+        "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + STATEMENT
+            + "\",\"options\":[\"a\",\"a\",\"a\",\"a\"],\"correctOptionIndex\":0}";
+
+    assertThat(errorsOf(json, QuestionType.MULTIPLE_CHOICE))
+        .filteredOn(e -> e.contains("distintas"))
+        .hasSize(1);
+  }
+
+  @Test
   void trueFalseNeedsARealBoolean() {
     var asText = "{\"type\":\"TRUE_FALSE\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":\"true\"}";
     var missing = "{\"type\":\"TRUE_FALSE\",\"statement\":\"" + STATEMENT + "\"}";

@@ -102,4 +102,4 @@ Tema 04 tiene que confirmar el esquema ampliado (historia ref 4620).
 
 El filtro por cohorte y por material vigente lo hace el puerto `GeneratorMaterialPort`; hoy solo existe
 su adaptador en memoria. El adaptador sobre las tablas del RAG, los fragmentos de evaluaciones anteriores
-(`usedFragmentIds`) y el cableado como bean quedan para el pedido y el trabajo de la historia ref 4607.
+(`usedFragmentIds`) quedan para la historia ref 5362; el cableado como bean, el pedido y el trabajo, para la historia ref 4607.
