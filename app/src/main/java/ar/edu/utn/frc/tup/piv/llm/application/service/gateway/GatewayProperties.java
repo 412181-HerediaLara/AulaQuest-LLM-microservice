@@ -93,9 +93,9 @@ public class GatewayProperties {
   /** Propiedades de pricing enlazables por Spring Boot desde
    * `llm.gateway.pricing.*`. */
   public static class Pricing {
-    /** Precio por defecto (USD) cada 1000 tokens de "openai-compatible", el
-     * proveedor con el que se registra Groq. */
-    private static final double OPENAI_COMPATIBLE_USD_PER_1K_TOKENS = 0.0002;
+    /** Cota (USD) cada 1000 tokens de "openai-compatible", el proveedor con
+     * el que se registra Groq: el precio de salida de gpt-oss-120b. */
+    private static final double OPENAI_COMPATIBLE_USD_PER_1K_TOKENS = 0.0006;
     /** Precio en USD por cada 1000 tokens, por nombre de proveedor en
      * minúsculas (el providerKey del deployment). */
     private Map<String, Double> usdPer1kTokens =

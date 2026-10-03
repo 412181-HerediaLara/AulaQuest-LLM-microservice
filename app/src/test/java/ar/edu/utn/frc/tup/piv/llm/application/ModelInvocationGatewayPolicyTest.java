@@ -339,7 +339,9 @@ class ModelInvocationGatewayPolicyTest {
 
     // Groq se registra como "openai-compatible": antes el precio estaba bajo "groq" y daba 0.
     assertThat(log.costOf("openai-compatible", 675, 85)).isPositive();
-    assertThat(log.costOf("OPENAI-COMPATIBLE", 1000, 0)).isEqualTo(0.0002);
+    // Cota: el precio de salida de gpt-oss-120b (USD 0.60/M) para entrada y salida.
+    assertThat(log.costOf("OPENAI-COMPATIBLE", 1000, 0)).isEqualTo(0.0006);
+    assertThat(log.costOf("openai-compatible", 0, 1000)).isEqualTo(0.0006);
     assertThat(log.costOf("groq", 1000, 0)).isZero();
   }
 

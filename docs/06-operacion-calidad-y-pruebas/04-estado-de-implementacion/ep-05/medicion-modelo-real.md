@@ -101,13 +101,26 @@ en `application.yml` y en los valores por defecto de `GatewayProperties`. Precio
 | `openai/gpt-oss-20b` | USD 0,075 | USD 0,30 |
 | `qwen/qwen3.8-27b` | USD 0,80 | USD 4,00 |
 
-Como el servicio usa un único precio por 1000 tokens (entrada y salida juntas), se cargó el promedio de
-`gpt-oss-120b` con el consumo medido: (675 × 0,15 + 85 × 0,60) / 760 ≈ USD 0,0002 cada 1000 tokens. Si
-responde `gpt-oss-20b` (respaldo), el costo se sobreestima al doble: el tope diario nunca deja pasar de más.
+El servicio usa un único precio por 1000 tokens: lo aplica a todo deployment `openai-compatible` y a la
+entrada y la salida por igual. Por eso **el costo registrado es una estimación, no el gasto real**, y se
+cargó una **cota conservadora**: USD 0,0006 cada 1000 tokens, el precio de salida de `gpt-oss-120b`
+(USD 0,60/M), el más caro de los dos modelos del tutor. Con `gpt-oss-120b` o `gpt-oss-20b` el costo
+registrado nunca queda por debajo del real, cualquiera sea la proporción de entrada y salida.
 
-Límites que siguen abiertos: el precio es por proveedor y no por modelo, y `openai-compatible` también
-puede usarse con otros proveedores (por ejemplo OpenAI), con otros precios. Pasar a precio por modelo, con
-entrada y salida separadas, encaja en la tarea #5013 (contador de costo por función, proveedor y modelo).
+Con el consumo medido (675 de entrada y 85 de salida), una consulta a `gpt-oss-120b` cuesta USD 0,00015 y
+se registra como USD 0,00046: se sobreestima unas 3 veces (6 con `gpt-oss-20b`). El tope de USD 10 por día
+equivale así a unas 21.900 consultas; el tope de 5000 llamadas por día sigue llegando antes.
+
+El promedio medido (USD 0,0002) se descartó porque subestima: una respuesta más larga que la muestra ya
+cuesta más que lo registrado.
+
+Límites que siguen abiertos:
+
+- **La cota no cubre modelos más caros.** Con `qwen/qwen3.8-27b` una consulta cuesta USD 0,00088 y se
+  registraría como USD 0,00046. Tampoco cubre otros proveedores `openai-compatible` (por ejemplo OpenAI).
+  Antes de asignar al tutor un modelo que no sea `gpt-oss-120b` o `gpt-oss-20b` hay que revisar este precio.
+- **El precio es por proveedor**, no por modelo ni por tipo de token. Pasar a precio por modelo, con entrada
+  y salida separadas, encaja en la tarea #5013 (contador de costo por función, proveedor y modelo).
 
 ### 2. Límite del plan gratuito
 
@@ -125,7 +138,7 @@ no pasó. Conviene repetir la medición en el servidor de la plataforma antes de
 
 | Tarea | Qué falta |
 |---|---|
-| #4400 · Precio real | Hecho: precio bajo `openai-compatible` (hallazgo 1). Precio por modelo queda para #5013 |
+| #4400 · Precio real | Hecho: cota conservadora bajo `openai-compatible` (hallazgo 1). Precio por modelo y por tipo de token queda para #5013 |
 | #4399 · Credencial en producción | Registrar la credencial `openai-compatible` de Groq en el servidor |
 | #4402 · Asignar el modelo real | Asignar `gpt-oss-120b` a `tutor` en producción y dejar `gpt-oss-20b` como candidato de respaldo |
 | Plan de Groq | Definir si se usa el plan pago o el failover antes de habilitarlo para alumnos |
