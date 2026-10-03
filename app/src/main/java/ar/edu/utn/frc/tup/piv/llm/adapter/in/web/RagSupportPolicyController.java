@@ -1,0 +1,76 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagSupportSettingsRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.time.OffsetDateTime;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Consulta y edición por ADMIN de la política de respaldo del chat RAG
+ * (LLM-EP09-H04, Taiga #3955): umbral de similitud, top-k y mínimo de
+ * fragmentos. Aplica en la próxima pregunta, sin redeploy. Exige rol ADMIN
+ * además del servicio y scope de la configuración global de IA (RF-IA-24). */
+@RestController
+@RequestMapping("${app.api.private-path}/admin/rag/support-policy")
+public class RagSupportPolicyController {
+  /** Parámetros persistidos de la política. */
+  private final RagSupportSettingsRepository settings;
+
+  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  private final GoldenSetAuthorization authorization;
+
+  /** @param settingsParam parámetros persistidos de la política
+   * @param authorizationParam resolución de identidad del llamador */
+  public RagSupportPolicyController(
+      RagSupportSettingsRepository settingsParam, GoldenSetAuthorization authorizationParam) {
+    this.settings = settingsParam;
+    this.authorization = authorizationParam;
+  }
+
+  /** @return la política vigente y quién la cambió por última vez */
+  @GetMapping
+  public SupportPolicyView get() {
+    authorization.requireAdmin();
+    return SupportPolicyView.of(settings.settings());
+  }
+
+  /** Reemplaza la política. Valores fuera de rango responden 422 (las
+   * invariantes son las del constructor de {@link SupportPolicy}).
+   * @param body nuevos parámetros
+   * @return la política aplicada */
+  @PutMapping
+  public SupportPolicyView put(@Valid @RequestBody SupportPolicyInput body) {
+    var actor = authorization.requireAdmin();
+    settings.update(
+        new SupportPolicy(body.minScore(), body.topK(), body.minChunks()), actor);
+    return SupportPolicyView.of(settings.settings());
+  }
+
+  /** @param minScore similitud coseno mínima, entre -1 y 1
+   * @param topK fragmentos mejor puntuados que se consideran (>= 1)
+   * @param minChunks fragmentos sobre el umbral que hacen falta (1..topK) */
+  public record SupportPolicyInput(
+      @NotNull Double minScore, @NotNull Integer topK, @NotNull Integer minChunks) { }
+
+  /** @param minScore similitud coseno mínima
+   * @param topK fragmentos considerados
+   * @param minChunks fragmentos sobre el umbral requeridos
+   * @param updatedAt último cambio
+   * @param updatedBy ADMIN del último cambio, o {@code null} si son los defaults */
+  public record SupportPolicyView(
+      double minScore, int topK, int minChunks, OffsetDateTime updatedAt, UUID updatedBy) {
+    static SupportPolicyView of(RagSupportSettingsRepository.Settings settings) {
+      SupportPolicy policy = settings.policy();
+      return new SupportPolicyView(
+          policy.minScore(), policy.topK(), policy.minChunks(), settings.updatedAt(),
+          settings.updatedBy());
+    }
+  }
+}
