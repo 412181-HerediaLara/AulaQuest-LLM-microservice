@@ -26,10 +26,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
@@ -70,7 +74,7 @@ class GenerationDraftControllerTest {
   void setUp() {
     var controller =
         new GenerationDraftController(
-            service, new GeneratorGatewayAuthorization(TRUSTED, SCOPE), courses);
+            service, new GeneratorGatewayAuthorization(TRUSTED, SCOPE), courses, "/api/llm");
     mvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new ApiExceptionHandler())
@@ -109,6 +113,22 @@ class GenerationDraftControllerTest {
         teacher,
         ModelUsage.none("v1"),
         List.of(question()),
+        Instant.parse("2026-10-03T12:00:00Z"));
+  }
+
+  private ReviewDraft approvedDraft() {
+    return new ReviewDraft(
+        UUID.randomUUID(),
+        requestId,
+        course,
+        1,
+        DraftStatus.APPROVED,
+        null,
+        teacher,
+        ModelUsage.none("v1"),
+        List.of(question()),
+        teacher,
+        Instant.parse("2026-10-03T12:00:00Z"),
         Instant.parse("2026-10-03T12:00:00Z"));
   }
 
@@ -334,5 +354,72 @@ class GenerationDraftControllerTest {
         .andExpect(status().isTooManyRequests())
         .andExpect(jsonPath("$.error").value("budget_exceeded"))
         .andExpect(jsonPath("$.function").value("generator"));
+  }
+
+  @Test
+  void approveReturnsTheApprovedDraft() throws Exception {
+    when(service.approve(eq(course), eq(requestId), eq(false), any()))
+        .thenReturn(approvedDraft());
+
+    mvc.perform(asTeacher(post(base + "/approval")).content("{\"acknowledge_retired_sources\":false}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("APPROVED"))
+        .andExpect(jsonPath("$.approved_by").exists())
+        .andExpect(jsonPath("$.approved_at").exists());
+  }
+
+  @Test
+  void approveWithoutABodyStillDefaultsToNoAcknowledgement() throws Exception {
+    when(service.approve(eq(course), eq(requestId), eq(false), any()))
+        .thenReturn(approvedDraft());
+
+    mvc.perform(asTeacher(post(base + "/approval"))).andExpect(status().isOk());
+  }
+
+  @Test
+  void approveWithPendingQuestionsIs409WithTheirIds() throws Exception {
+    var pending = UUID.randomUUID();
+    when(service.approve(eq(course), eq(requestId), any(Boolean.class), any()))
+        .thenThrow(new PendingQuestionsException(List.of(pending)));
+
+    mvc.perform(asTeacher(post(base + "/approval")).content("{}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("pending_questions"))
+        .andExpect(jsonPath("$.pending_question_ids[0]").value(pending.toString()));
+  }
+
+  @Test
+  void approveWithARetiredSourceIs409WithTheAffectedIds() throws Exception {
+    var affected = UUID.randomUUID();
+    when(service.approve(eq(course), eq(requestId), any(Boolean.class), any()))
+        .thenThrow(new RetiredSourcesException(List.of(affected)));
+
+    mvc.perform(asTeacher(post(base + "/approval")).content("{}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("retired_sources"))
+        .andExpect(jsonPath("$.affected_question_ids[0]").value(affected.toString()));
+  }
+
+  @Test
+  void createVersionReturns201WithItsLocation() throws Exception {
+    when(service.createVersion(eq(course), eq(requestId), any())).thenReturn(draft());
+
+    mvc.perform(asTeacher(post(base + "/versions")))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.version").value(1))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .header()
+                .string("Location", org.hamcrest.Matchers.containsString("/draft?version=1")));
+  }
+
+  @Test
+  void createVersionWithAnotherInReviewIs409() throws Exception {
+    when(service.createVersion(eq(course), eq(requestId), any()))
+        .thenThrow(new DraftVersionInReviewException());
+
+    mvc.perform(asTeacher(post(base + "/versions")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("version_in_review_exists"));
   }
 }

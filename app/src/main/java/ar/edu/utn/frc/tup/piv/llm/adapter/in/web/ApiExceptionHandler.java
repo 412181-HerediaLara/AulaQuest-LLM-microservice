@@ -110,6 +110,47 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Aprobación con preguntas pendientes: 409 con sus identificadores.
+   * @param exception pendientes que bloquean la aprobación.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409 y la lista de pendientes. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException.class)
+  ProblemDetail pendingQuestions(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "pending_questions");
+    p.setProperty("pending_question_ids", exception.pendingQuestionIds());
+    return p;
+  }
+
+  /** Aprobación con fuentes retiradas sin confirmar: 409 con las preguntas afectadas.
+   * @param exception preguntas que dependen de fuentes retiradas.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409 y la lista de afectadas. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException.class)
+  ProblemDetail retiredSources(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "retired_sources");
+    p.setProperty("affected_question_ids", exception.affectedQuestionIds());
+    return p;
+  }
+
+  /** Apertura de versión con otra ya en revisión: 409.
+   * @param exception versión en revisión existente.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema 409 con el código de la versión en revisión. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException.class)
+  ProblemDetail versionInReview(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "version_in_review_exists");
+    return p;
+  }
+
   /** Clave de idempotencia ya usada con otro pedido: 422.
    * @param exception error de reuso de la clave.
    * @param request petición HTTP en curso, usada para propagar el request id.

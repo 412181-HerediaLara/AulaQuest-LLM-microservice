@@ -3,13 +3,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlan;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
@@ -23,12 +27,17 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -56,24 +65,30 @@ public class DraftReviewService {
   private final ObjectProvider<QuestionGenerationService> generation;
   /** Serializador para armar el JSON de la edición. */
   private final ObjectMapper mapper;
+  /** Material del curso-cohorte, para detectar fuentes retiradas al aprobar. */
+  private final ObjectProvider<GeneratorMaterialPort> material;
+  /** Reloj del servicio, para la fecha de aprobación y versiones. */
+  private final Clock clock;
 
-  /**
-   * Crea el servicio de revisión.
-   *
-   * @param draftsParam almacén del borrador
+  /** @param draftsParam almacén del borrador
    * @param readerParam lector del JSON de cada pregunta
    * @param generationParam generación de preguntas para regenerar
    * @param mapperParam serializador JSON
-   */
+   * @param materialParam material del curso-cohorte, puede faltar con el simulado
+   * @param clockParam reloj del servicio */
   public DraftReviewService(
       GenerationDraftStore draftsParam,
       QuestionJsonReader readerParam,
       ObjectProvider<QuestionGenerationService> generationParam,
-      ObjectMapper mapperParam) {
+      ObjectMapper mapperParam,
+      ObjectProvider<GeneratorMaterialPort> materialParam,
+      Clock clockParam) {
     this.drafts = draftsParam;
     this.reader = readerParam;
     this.generation = generationParam;
     this.mapper = mapperParam;
+    this.material = materialParam;
+    this.clock = clockParam;
   }
 
   // Campos editables de una pregunta tal como llegan en snake_case.
@@ -195,6 +210,75 @@ public class DraftReviewService {
                   : draft.regenerateQuestion(questionId, result.question());
           return persist(courseCohortId, draft, updated, questionId);
         });
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param acknowledgeRetiredSources aprueba aunque haya fuentes retiradas
+   * @param actor docente que aprueba
+   * @return el borrador aprobado con sus conteos */
+  @Transactional
+  public ReviewDraft approve(
+      UUID courseCohortId,
+      UUID generationRequestId,
+      boolean acknowledgeRetiredSources,
+      CallerIdentity actor) {
+    return traced(
+        actor,
+        () -> {
+          ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
+          draft.ensureEditable();
+          Instant now = clock.instant();
+          ReviewDraft approved =
+              draft.approve(
+                  actor.delegatedUserId(),
+                  now,
+                  activeDocuments(courseCohortId, draft).orElse(null),
+                  acknowledgeRetiredSources);
+          var approval =
+              new GenerationDraftStore.DraftApproval(
+                  actor.delegatedUserId(), now, approved.approvedCount(), approved.discardedCount());
+          if (!drafts.markApproved(courseCohortId, draft.id(), approval)) {
+            throw new ResourceNotFoundException(NOT_FOUND_MESSAGE);
+          }
+          return approved;
+        });
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param actor docente que abre la versión
+   * @return la nueva versión en revisión, con las preguntas de la aprobada */
+  @Transactional
+  public ReviewDraft createVersion(
+      UUID courseCohortId, UUID generationRequestId, CallerIdentity actor) {
+    return traced(
+        actor,
+        () -> {
+          ReviewDraft latest = lockLatest(courseCohortId, generationRequestId);
+          if (latest.status() == DraftStatus.IN_REVIEW) {
+            throw new DraftVersionInReviewException();
+          }
+          ReviewDraft next =
+              latest.createNextVersion(
+                  UUID.randomUUID(), actor.delegatedUserId(), clock.instant());
+          return drafts.createNextVersion(next);
+        });
+  }
+
+  private Optional<Set<UUID>> activeDocuments(UUID courseCohortId, ReviewDraft draft) {
+    GeneratorMaterialPort port = material.getIfAvailable();
+    if (port == null) {
+      return Optional.empty();
+    }
+    Set<UUID> requested =
+        draft.questions().stream()
+            .map(question -> question.source().documentId())
+            .collect(Collectors.toSet());
+    return Optional.of(
+        port.activeDocuments(courseCohortId, requested).stream()
+            .map(MaterialDocument::id)
+            .collect(Collectors.toSet()));
   }
 
   private ReviewDraft findVersion(

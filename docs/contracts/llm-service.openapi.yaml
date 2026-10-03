@@ -865,6 +865,70 @@ paths:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
         '503':
           description: Proveedor del modelo caído.
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/approval:
+    post:
+      tags: [Generation]
+      summary: Aprueba el conjunto de preguntas del borrador (EP-11 · H03)
+      description: Valida completitud (sin PENDING) y al menos una APPROVED. Fuentes retiradas devuelven 409 salvo acknowledge_retired_sources.
+      operationId: approveDraft
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApproveDraft' }
+            example: { acknowledge_retired_sources: false }
+      responses:
+        '200':
+          description: Borrador aprobado con éxito.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationDraft' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: Hay preguntas pendientes o fuentes retiradas no confirmadas.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: Quedan preguntas pendientes de revisión, error: pending_questions, pending_question_ids: [11111111-2222-3333-4444-555555555555], requestId: req-1 }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/versions:
+    post:
+      tags: [Generation]
+      summary: Crea una nueva versión a partir de la aprobada (EP-11 · H03)
+      description: Abre una nueva versión en revisión copiando las preguntas con su estado y contador. Solo si la última versión está APPROVED.
+      operationId: createDraftVersion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+      responses:
+        '201':
+          description: Versión creada. Retorna Location hacia el borrador.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationDraft' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: Ya existe una versión en revisión.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: Ya existe una versión en revisión para este pedido, error: version_in_review_exists, requestId: req-1 }
   /evaluator-skills:
     get:
       summary: List the evaluator skills catalog

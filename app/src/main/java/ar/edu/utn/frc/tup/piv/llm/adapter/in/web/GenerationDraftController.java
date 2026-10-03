@@ -15,10 +15,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,6 +51,8 @@ public class GenerationDraftController {
   private final GeneratorGatewayAuthorization authorization;
   /** Verifica que el actor sea docente del curso-cohorte. */
   private final CourseAuthorization courses;
+  /** Prefijo de las rutas privadas, para armar el {@code Location}. */
+  private final String privatePath;
 
   /**
    * Crea el controller.
@@ -55,14 +60,17 @@ public class GenerationDraftController {
    * @param serviceParam casos de uso de la revisión
    * @param authorizationParam resolución de identidad desde los headers
    * @param coursesParam verificación de rol docente sobre el curso-cohorte
+   * @param privatePathParam prefijo de las rutas privadas
    */
   public GenerationDraftController(
       DraftReviewService serviceParam,
       GeneratorGatewayAuthorization authorizationParam,
-      CourseAuthorization coursesParam) {
+      CourseAuthorization coursesParam,
+      @Value("${app.api.private-path}") String privatePathParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
+    this.privatePath = privatePathParam;
   }
 
   /** @param courseCohortId curso-cohorte
@@ -126,6 +134,41 @@ public class GenerationDraftController {
         service.regenerateQuestion(courseCohortId, generationRequestId, questionId, actor));
   }
 
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param body opciones de aprobación, opcional
+   * @return el borrador aprobado */
+  @PostMapping("/approval")
+  public DraftResponse approve(
+      @PathVariable UUID courseCohortId,
+      @PathVariable UUID generationRequestId,
+      @RequestBody(required = false) ApproveBody body) {
+    CallerIdentity actor = authorize(courseCohortId);
+    boolean ack = body != null && Boolean.TRUE.equals(body.acknowledgeRetiredSources());
+    return DraftResponse.of(
+        service.approve(courseCohortId, generationRequestId, ack, actor));
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @return 201 con la versión nueva y su {@code Location} */
+  @PostMapping("/versions")
+  public ResponseEntity<DraftResponse> createVersion(
+      @PathVariable UUID courseCohortId, @PathVariable UUID generationRequestId) {
+    CallerIdentity actor = authorize(courseCohortId);
+    ReviewDraft created = service.createVersion(courseCohortId, generationRequestId, actor);
+    URI location =
+        URI.create(
+            privatePath
+                + "/v1/courses/"
+                + courseCohortId
+                + "/generation-requests/"
+                + generationRequestId
+                + "/draft?version="
+                + created.version());
+    return ResponseEntity.created(location).body(DraftResponse.of(created));
+  }
+
   private CallerIdentity authorize(UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     try {
@@ -165,6 +208,10 @@ public class GenerationDraftController {
   // Cuerpo del dictamen de revisión, en snake_case (ver ReviewDraftQuestion).
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record ReviewBody(ReviewStatus reviewStatus) { }
+
+  // Cuerpo de la aprobación del conjunto, en snake_case (ver ApproveDraft).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record ApproveBody(Boolean acknowledgeRetiredSources) { }
 
   // Borrador completo, en snake_case (ver GenerationDraft).
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)

@@ -17,24 +17,30 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.InMemoryGeneratorMateria
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequestValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -56,6 +62,9 @@ class DraftReviewServiceTest {
   @SuppressWarnings("unchecked")
   private final ObjectProvider<QuestionGenerationService> provider =
       mock(ObjectProvider.class);
+  @SuppressWarnings("unchecked")
+  private final ObjectProvider<GeneratorMaterialPort> material = mock(ObjectProvider.class);
+  private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
   private final UUID cohort = UUID.randomUUID();
   private final UUID requestId = UUID.randomUUID();
@@ -70,7 +79,12 @@ class DraftReviewServiceTest {
   void setUp() {
     service =
         new DraftReviewService(
-            store, new QuestionJsonReader(new ObjectMapper(), LIMITS), provider, new ObjectMapper());
+            store,
+            new QuestionJsonReader(new ObjectMapper(), LIMITS),
+            provider,
+            new ObjectMapper(),
+            material,
+            clock);
   }
 
   private SourceFragment source() {
@@ -299,5 +313,103 @@ class DraftReviewServiceTest {
         .isInstanceOf(RegenerationLimitReachedException.class);
     verify(provider, never()).getIfAvailable();
     verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void approveMarksTheDraftAndStoresTheCounts() {
+    var draft =
+        draft(
+            reviewedQuestion(1, ReviewStatus.APPROVED, source()),
+            reviewedQuestion(2, ReviewStatus.DISCARDED, source()));
+    lockReturns(draft);
+    when(store.markApproved(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    var approved = service.approve(cohort, requestId, false, actor);
+
+    assertThat(approved.status()).isEqualTo(DraftStatus.APPROVED);
+    assertThat(approved.approvedBy()).isEqualTo(teacher);
+    assertThat(approved.approvedAt()).isEqualTo(NOW);
+    assertThat(approved.approvedCount()).isEqualTo(1);
+    assertThat(approved.discardedCount()).isEqualTo(1);
+    var captor = ArgumentCaptor.forClass(GenerationDraftStore.DraftApproval.class);
+    verify(store).markApproved(eq(cohort), eq(draft.id()), captor.capture());
+    assertThat(captor.getValue().approvedBy()).isEqualTo(teacher);
+    assertThat(captor.getValue().approvedCount()).isEqualTo(1);
+    assertThat(captor.getValue().discardedCount()).isEqualTo(1);
+  }
+
+  @Test
+  void approveWithPendingQuestionsIsRejectedAndChangesNothing() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.PENDING, source()));
+    lockReturns(draft);
+
+    assertThatThrownBy(() -> service.approve(cohort, requestId, false, actor))
+        .isInstanceOf(PendingQuestionsException.class);
+    verify(store, never()).markApproved(any(), any(), any());
+  }
+
+  @Test
+  void approveWithoutAnApprovedQuestionIsRejected() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.DISCARDED, source()));
+    lockReturns(draft);
+
+    assertThatThrownBy(() -> service.approve(cohort, requestId, false, actor))
+        .isInstanceOf(IllegalStateException.class);
+    verify(store, never()).markApproved(any(), any(), any());
+  }
+
+  @Test
+  void approveWithARetiredSourceIsRejectedWithoutAcknowledgement() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.APPROVED, source()));
+    lockReturns(draft);
+    var port = mock(GeneratorMaterialPort.class);
+    when(material.getIfAvailable()).thenReturn(port);
+    when(port.activeDocuments(eq(cohort), any())).thenReturn(List.of());
+
+    assertThatThrownBy(() -> service.approve(cohort, requestId, false, actor))
+        .isInstanceOf(RetiredSourcesException.class);
+    verify(store, never()).markApproved(any(), any(), any());
+  }
+
+  @Test
+  void approveWithARetiredSourceAndAcknowledgementSucceeds() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.APPROVED, source()));
+    lockReturns(draft);
+    var port = mock(GeneratorMaterialPort.class);
+    when(material.getIfAvailable()).thenReturn(port);
+    when(port.activeDocuments(eq(cohort), any())).thenReturn(List.of());
+    when(store.markApproved(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    var approved = service.approve(cohort, requestId, true, actor);
+
+    assertThat(approved.status()).isEqualTo(DraftStatus.APPROVED);
+    verify(store).markApproved(eq(cohort), eq(draft.id()), any());
+  }
+
+  @Test
+  void createVersionCopiesTheQuestionsWithTheirStatusAndCounter() {
+    var base = reviewedQuestion(1, ReviewStatus.APPROVED, source());
+    var approved = approvedDraft(base);
+    lockReturns(approved);
+    when(store.createNextVersion(any())).thenAnswer(call -> call.getArgument(0));
+
+    var created = service.createVersion(cohort, requestId, actor);
+
+    assertThat(created.version()).isEqualTo(2);
+    assertThat(created.status()).isEqualTo(DraftStatus.IN_REVIEW);
+    assertThat(created.questions()).hasSize(1);
+    assertThat(created.questions().get(0).reviewStatus()).isEqualTo(ReviewStatus.APPROVED);
+    assertThat(created.questions().get(0).regenerationsUsed()).isZero();
+    verify(store).createNextVersion(any());
+  }
+
+  @Test
+  void createVersionWithAnotherVersionInReviewIsRejected() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.APPROVED, source()));
+    lockReturns(draft);
+
+    assertThatThrownBy(() -> service.createVersion(cohort, requestId, actor))
+        .isInstanceOf(DraftVersionInReviewException.class);
+    verify(store, never()).createNextVersion(any());
   }
 }
