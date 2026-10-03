@@ -1,0 +1,136 @@
+package ar.edu.utn.frc.tup.piv.llm.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorRagContextService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.RagQueryService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** #3961: el contexto RAG para el tutor usa la recuperación por cohorte existente y la misma
+ * política de respaldo que el chat. */
+class TutorRagContextServiceTest {
+  private final RagDocumentRepository documents = mock(RagDocumentRepository.class);
+  private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
+  private final VectorStorePort vectorStore = mock(VectorStorePort.class);
+  private final UUID cohort = UUID.randomUUID();
+  private final UUID documentId = UUID.randomUUID();
+  private boolean excludeSuspect;
+  private TutorRagContextPort port;
+
+  @BeforeEach
+  void setUp() {
+    when(documents.findActiveByCourse(cohort))
+        .thenReturn(
+            List.of(
+                new RagDocument(
+                    new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+                    new RagDocument.Metadata("apunte.pdf", 10, 1, 1, "p"),
+                    new RagDocument.Lifecycle(true))));
+    when(embeddings.embed(anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[4], "fake", "m"));
+    SupportPolicyPort policies =
+        new SupportPolicyPort() {
+          @Override
+          public SupportPolicy current() {
+            return new SupportPolicy(0.7, 3, 2);
+          }
+
+          @Override
+          public boolean excludeSuspectChunks() {
+            return excludeSuspect;
+          }
+        };
+    port =
+        new TutorRagContextService(new RagQueryService(documents, embeddings, vectorStore), policies);
+  }
+
+  private DocumentChunk chunk(int page, double score) {
+    return DocumentChunk.nuevo(cohort, documentId, "apunte.pdf", page, page, "texto " + page)
+        .conSimilitud(score);
+  }
+
+  @Test
+  void withSupportReturnsTheEvidenceWithItsCitations() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8), chunk(3, 0.2)));
+
+    var context = port.contextFor(cohort, "¿qué es un AVL?");
+
+    assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
+    assertThat(context.fragments()).extracting(DocumentChunk::pageNumber).containsExactly(1, 2);
+    assertThat(context.citations())
+        .extracting(TutorRagContextPort.Citation::pageNumber)
+        .containsExactly(1, 2);
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+  }
+
+  @Test
+  void withoutSupportNothingIsHandedToTheTutor() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.1)));
+
+    var context = port.contextFor(cohort, "¿qué es un AVL?");
+
+    assertThat(context.support()).isEqualTo(new SupportAssessment.InsufficientSupport(1, 2));
+    assertThat(context.fragments()).isEmpty();
+    assertThat(context.citations()).isEmpty();
+  }
+
+  @Test
+  void aCohortWithoutMaterialOrAFailedEmbeddingIsInsufficientSupport() {
+    UUID otherCohort = UUID.randomUUID();
+    when(documents.findActiveByCourse(otherCohort)).thenReturn(List.of());
+
+    assertThat(port.contextFor(otherCohort, "pregunta").support().supported()).isFalse();
+
+    when(embeddings.embed(anyString(), any())).thenThrow(new EmbeddingTimeoutException("t"));
+    assertThat(port.contextFor(cohort, "pregunta").support())
+        .isEqualTo(new SupportAssessment.InsufficientSupport(0, 2));
+  }
+
+  @Test
+  void theSuspectChunkExclusionIsRespected() {
+    excludeSuspect = true;
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt(), eq(true))).thenReturn(List.of());
+
+    port.contextFor(cohort, "pregunta");
+
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3), eq(true));
+  }
+
+  @Test
+  void theExistingAgentQueryKeepsItsOwnThresholdAndDefaultTopK() {
+    var ragQuery = new RagQueryService(documents, embeddings, vectorStore);
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.1)));
+
+    assertThat(ragQuery.queryCohortContext(cohort, "pregunta", 0))
+        .extracting(DocumentChunk::pageNumber)
+        .containsExactly(1);
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(4));
+    assertThat(ragQuery.retrieveCohortContext(cohort, "pregunta", 0, false)).isEmpty();
+    assertThat(ragQuery.retrieveCohortContext(null, "pregunta", 3, false)).isEmpty();
+  }
+}

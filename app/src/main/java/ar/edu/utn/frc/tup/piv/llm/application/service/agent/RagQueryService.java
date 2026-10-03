@@ -80,7 +80,38 @@ public class RagQueryService {
    * @param topK cantidad máxima a recuperar ({@link #DEFAULT_TOP_K} si &lt;= 0)
    * @return fragmentos recuperados con score de similitud suficiente */
   public List<DocumentChunk> queryCohortContext(UUID cohortId, String queryText, int topK) {
-    if (cohortId == null || queryText == null || queryText.isBlank()) {
+    List<DocumentChunk> chunks =
+        retrieveCohortContext(cohortId, queryText, topK > 0 ? topK : DEFAULT_TOP_K, false);
+    if (chunks.isEmpty()) {
+      return List.of();
+    }
+
+    // 4. Filtrar por umbral de suficiencia de respaldo
+    List<DocumentChunk> sufficientChunks =
+        chunks.stream().filter(c -> c.similarityScore() >= minScoreThreshold).toList();
+
+    LOG.debug(
+        "Recuperados {} fragmentos con score >= {} para cohorte '{}'",
+        sufficientChunks.size(),
+        minScoreThreshold,
+        cohortId);
+
+    return sufficientChunks;
+  }
+
+  /** Recupera fragmentos activos de la cohorte con su puntaje, SIN aplicar el
+   * umbral de este servicio: lo usa quien evalúa el respaldo con la
+   * {@code SupportPolicy} (LLM-EP09-H04, #3961). Mismo aislamiento por cohorte
+   * y documentos activos que {@link #queryCohortContext}.
+   * @param cohortId id de la cohorte a la que se restringe la búsqueda
+   * @param queryText texto de la consulta, a vectorizar
+   * @param topK cantidad máxima a recuperar (debe ser positiva)
+   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados en la ingesta
+   * @return fragmentos recuperados, de mayor a menor similitud; vacía si no hay
+   *     material o falló el embedding */
+  public List<DocumentChunk> retrieveCohortContext(
+      UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
+    if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
       return List.of();
     }
 
@@ -105,22 +136,10 @@ public class RagQueryService {
     }
 
     // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
-    int k = topK > 0 ? topK : DEFAULT_TOP_K;
-    List<DocumentChunk> chunks = vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, k);
-    if (chunks == null || chunks.isEmpty()) {
-      return List.of();
-    }
-
-    // 4. Filtrar por umbral de suficiencia de respaldo
-    List<DocumentChunk> sufficientChunks =
-        chunks.stream().filter(c -> c.similarityScore() >= minScoreThreshold).toList();
-
-    LOG.debug(
-        "Recuperados {} fragmentos con score >= {} para cohorte '{}'",
-        sufficientChunks.size(),
-        minScoreThreshold,
-        cohortId);
-
-    return sufficientChunks;
+    List<DocumentChunk> chunks =
+        excludeInstructionSuspect
+            ? vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, topK, true)
+            : vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, topK);
+    return chunks == null ? List.of() : chunks;
   }
 }
