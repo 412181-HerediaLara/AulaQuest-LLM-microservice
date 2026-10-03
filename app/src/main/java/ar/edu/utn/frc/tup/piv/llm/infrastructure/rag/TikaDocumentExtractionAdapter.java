@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
 import org.apache.tika.exception.EncryptedDocumentException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.metadata.Metadata;
@@ -22,13 +23,35 @@ import org.xml.sax.helpers.DefaultHandler;
 @Component
 public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
+  /** Tope de caracteres que el handler acumula antes de cortar la extracción.
+   * 25 MiB: holgado para un curso, acotado para no retener un archivo hostil. */
+  private static final int MAX_EXTRACTED_CHARS = 25 * 1024 * 1024;
+
+  /** Detector de tipo MIME reutilizable entre subidas. */
+  private final org.apache.tika.Tika tika;
+
+  /** Parser auto-detectante reutilizable: recrearlo por cada subida recargaba
+   * todos los parsers. */
+  private final AutoDetectParser parser;
+
+  /** Crea el adaptador con el detector y el parser compartidos entre subidas. */
+  public TikaDocumentExtractionAdapter() {
+    this.tika = new org.apache.tika.Tika();
+    this.parser = new AutoDetectParser();
+  }
+
+  /** Extrae el texto página por página, del PDF, DOCX o PPTX.
+   * @param documentBytes contenido crudo del documento subido
+   * @return texto extraído y paginado, sin las páginas en blanco
+   * @throws IOException si la lectura del stream falla
+   * @throws InvalidDocumentSourceException si el archivo está vacío, cifrado,
+   *     dañado o su formato no está en la lista blanca */
   @Override
   public ExtractedDocument extractTextWithPages(byte[] documentBytes) throws IOException {
     if (documentBytes == null || documentBytes.length == 0) {
       throw new InvalidDocumentSourceException("El archivo esta vacio: no tiene contenido para indexar.");
     }
 
-    org.apache.tika.Tika tika = new org.apache.tika.Tika();
     String mediaType = tika.detect(documentBytes);
     if (!"application/pdf".equals(mediaType)
         && !"application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(mediaType)
@@ -36,13 +59,12 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
       throw new InvalidDocumentSourceException("El archivo detectado es " + mediaType + " y no esta en la lista blanca (PDF, DOCX, PPTX).");
     }
 
-    AutoDetectParser parser = new AutoDetectParser();
     Metadata metadata = new Metadata();
     ParseContext context = new ParseContext();
 
     PageTrackingHandler handler = new PageTrackingHandler();
     org.apache.tika.sax.WriteOutContentHandler secureHandler =
-        new org.apache.tika.sax.WriteOutContentHandler(handler, 26214400);
+        new org.apache.tika.sax.WriteOutContentHandler(handler, MAX_EXTRACTED_CHARS);
 
     try (ByteArrayInputStream stream = new ByteArrayInputStream(documentBytes)) {
       parser.parse(stream, secureHandler, metadata, context);
@@ -82,10 +104,14 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
         .trim();
   }
 
-  private static class PageTrackingHandler extends DefaultHandler {
+  /** Acumula el texto de cada página en `div.page` o `div.slide-content`. */
+  private static final class PageTrackingHandler extends DefaultHandler {
+    /** Texto acumulado por página, ya cerrado. */
     private final List<String> pages = new ArrayList<>();
-    private StringBuilder currentPage = new StringBuilder();
-    private boolean started = false;
+    /** Texto de la página que se está acumulando. */
+    private StringJoiner currentPage = new StringJoiner("");
+    /** Si ya se detectó el inicio de la primera página. */
+    private boolean started;
 
     @Override
     public void startElement(String uri, String localName, String qName, Attributes attributes) {
@@ -94,29 +120,29 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
         if ("page".equals(clazz) || "slide-content".equals(clazz)) {
           if (started) {
             pages.add(currentPage.toString());
-            currentPage = new StringBuilder();
+            currentPage = new StringJoiner("");
           }
           started = true;
         }
       } else if ("p".equalsIgnoreCase(localName) || "p".equalsIgnoreCase(qName)) {
-        currentPage.append("\n");
+        currentPage.add("\n");
       }
     }
 
     @Override
     public void characters(char[] ch, int start, int length) {
-      currentPage.append(ch, start, length);
+      currentPage.add(new String(ch, start, length));
     }
 
     @Override
     public void endDocument() {
-      if (started || !currentPage.isEmpty()) {
+      if (started || currentPage.length() > 0) {
         pages.add(currentPage.toString());
       }
     }
 
     public List<String> getPages() {
-      if (pages.isEmpty() && !currentPage.isEmpty()) {
+      if (pages.isEmpty() && currentPage.length() > 0) {
         return List.of(currentPage.toString());
       }
       return pages;

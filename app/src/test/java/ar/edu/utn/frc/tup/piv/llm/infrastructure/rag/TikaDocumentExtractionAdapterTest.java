@@ -13,7 +13,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.junit.jupiter.api.Test;
 
 class TikaDocumentExtractionAdapterTest {
@@ -23,7 +23,7 @@ class TikaDocumentExtractionAdapterTest {
     ByteArrayOutputStream baos = new ByteArrayOutputStream();
     try (ZipOutputStream zos = new ZipOutputStream(baos)) {
       zos.putNextEntry(new ZipEntry("[Content_Types].xml"));
-      zos.write(("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>").getBytes());
+      zos.write(("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>").getBytes());
       zos.closeEntry();
       zos.putNextEntry(new ZipEntry("word/document.xml"));
       zos.write(("<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>" + text + "</w:t></w:r></w:p></w:body></w:document>").getBytes());
@@ -92,19 +92,69 @@ class TikaDocumentExtractionAdapterTest {
 
     assertThatThrownBy(() -> adapter.extractTextWithPages(truncado))
         .isInstanceOf(InvalidDocumentSourceException.class)
-        .hasMessageContaining("blanca");
+        .hasMessageContaining("danado");
   }
 
-  private byte[] pdfWithText(String text) throws IOException {
+  @Test
+  void extractsEachPageOfAMultiPagePdfWithItsPageNumber() throws Exception {
+    byte[] pdf = pdfWithText("Contenido de la primera pagina", "Contenido de la segunda pagina");
+
+    var extracted = adapter.extractTextWithPages(pdf);
+
+    assertThat(extracted.totalPages()).isEqualTo(2);
+    assertThat(extracted.pages()).hasSize(2);
+    assertThat(extracted.pages().get(0).pageNumber()).isEqualTo(1);
+    assertThat(extracted.pages().get(0).text()).contains("primera pagina");
+    assertThat(extracted.pages().get(1).pageNumber()).isEqualTo(2);
+    assertThat(extracted.pages().get(1).text()).contains("segunda pagina");
+  }
+
+  @Test
+  void extractsTheTextOfAPptx() throws Exception {
+    byte[] pptx = minimalPptx("Contenido de prueba PPTX");
+
+    var extracted = adapter.extractTextWithPages(pptx);
+
+    assertThat(extracted.pages()).hasSize(1);
+    assertThat(extracted.pages().get(0).pageNumber()).isEqualTo(1);
+    assertThat(extracted.fullText()).contains("Contenido de prueba PPTX");
+  }
+
+  @Test
+  void aPlainZipThatIsNotAnOfficeDocumentIsRejectedByTheWhitelist() throws Exception {
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+      zos.putNextEntry(new ZipEntry("notas.txt"));
+      zos.write("solo un zip comun".getBytes());
+      zos.closeEntry();
+    }
+
+    assertThatThrownBy(() -> adapter.extractTextWithPages(baos.toByteArray()))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("lista blanca");
+  }
+
+  private byte[] minimalPptx(String text) throws IOException {
+    try (XMLSlideShow ppt = new XMLSlideShow()) {
+      ppt.createSlide().createTextBox().setText(text);
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      ppt.write(out);
+      return out.toByteArray();
+    }
+  }
+
+  private byte[] pdfWithText(String... texts) throws IOException {
     try (PDDocument document = new PDDocument()) {
-      PDPage page = new PDPage();
-      document.addPage(page);
-      try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
-        stream.beginText();
-        stream.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
-        stream.newLineAtOffset(50, 700);
-        stream.showText(text);
-        stream.endText();
+      for (String text : texts) {
+        PDPage page = new PDPage();
+        document.addPage(page);
+        try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+          stream.beginText();
+          stream.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+          stream.newLineAtOffset(50, 700);
+          stream.showText(text);
+          stream.endText();
+        }
       }
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       document.save(out);

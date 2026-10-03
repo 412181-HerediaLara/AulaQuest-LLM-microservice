@@ -44,7 +44,15 @@ class RagIngestionServiceBranchesTest {
   private final CallerIdentity actor =
       new CallerIdentity("practice-service", UUID.randomUUID(), null, null);
   private final RagIngestionService service =
-      new RagIngestionService(new RagIngestionService.DocumentProcessing(extractor, diagrams), vectorStore, documents, embeddings, new RagIngestionService.IdempotentUpload(idempotency, mapper), new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(100, 0, 10), new RagIngestionService.Limits(1_000_000L, 5000L));
+      new RagIngestionService(
+          new RagIngestionService.DocumentProcessing(extractor, diagrams),
+          new RagIngestionService.Indexing(
+              vectorStore,
+              documents,
+              embeddings,
+              new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(100, 0, 10)),
+          new RagIngestionService.IdempotentUpload(idempotency, mapper),
+          new RagIngestionService.Limits(1_000_000L, 5000L));
 
   private static final String LONG_TEXT = "Docker es una plataforma de contenedores. ".repeat(20);
 
@@ -95,10 +103,10 @@ class RagIngestionServiceBranchesTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<List<DocumentChunk>> captor = ArgumentCaptor.forClass(List.class);
     verify(vectorStore).indexChunks(any(), captor.capture(), anyList());
-    assertThat(captor.getValue().get(0).content())
-        .isEqualTo("Figura/Diagrama: Arquitectura")
-        .isEqualTo("Tipo: DIAGRAMA_DOCUMENTO")
-        .isEqualTo("```mermaid");
+    assertThat(captor.getValue().get(0).contentText())
+        .contains("Figura/Diagrama: Arquitectura")
+        .contains("Tipo: DIAGRAMA_DOCUMENTO")
+        .contains("```mermaid");
     assertThat(captor.getValue().get(0).pageNumber()).isEqualTo(2);
   }
 
@@ -165,7 +173,7 @@ class RagIngestionServiceBranchesTest {
     assertThat(chunk.getValue().chunkIndex()).isEqualTo(4);
     assertThat(chunk.getValue().pageNumber()).isEqualTo(7);
     assertThat(chunk.getValue().documentName()).isEqualTo("m.pdf");
-    assertThat(chunk.getValue().content()).isEqualTo("Interpretación:").isEqualTo("Tipo: FLUJO");
+    assertThat(chunk.getValue().contentText()).contains("Interpretación:").contains("Tipo: FLUJO");
   }
 
   /**

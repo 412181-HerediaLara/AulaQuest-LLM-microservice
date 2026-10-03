@@ -36,16 +36,18 @@ class DocumentChunkTest {
   }
 
   @Test
-  void testLocationValidation() {
-    assertThatThrownBy(() -> new DocumentChunk.Location("doc", 0, 0))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new DocumentChunk.Location("doc", 1, -1))
-        .isInstanceOf(IllegalArgumentException.class);
+  void testLocationAllowsNullDocumentNameForRetrievedChunks() {
+    DocumentChunk.Location location = new DocumentChunk.Location(null, 3, 1);
+
+    assertThat(location.documentName()).isNull();
+    assertThat(location.pageNumber()).isEqualTo(3);
+    assertThat(location.chunkIndex()).isEqualTo(1);
   }
 
   @Test
-  void testContentNull() {
-    assertThatThrownBy(() -> new DocumentChunk.Content(null, 0.0))
-        .isInstanceOf(NullPointerException.class);
+  void testContentAllowsNullTextForRetrievedChunks() {
+    DocumentChunk.Content content = new DocumentChunk.Content(null, 0.0);
+
+    assertThat(content.text()).isNull();
   }
 }

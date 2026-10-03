@@ -85,7 +85,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
 
     var chunks = vectorStore.getChunks(documentId);
     assertThat(chunks).hasSize(1);
-    assertThat(chunks.get(0).content()).isEqualTo("reemplazo");
+    assertThat(chunks.get(0).contentText()).isEqualTo("reemplazo");
   }
 
   @Test
@@ -121,7 +121,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     var results = vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), axisVector(0), 2);
 
     assertThat(results).hasSize(2);
-    assertThat(results.get(0).content()).isEqualTo("cercano");
+    assertThat(results.get(0).contentText()).isEqualTo("cercano");
     assertThat(results.get(0).similarityScore()).isGreaterThan(results.get(1).similarityScore());
   }
 
@@ -219,7 +219,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     var results = vectorStore.searchTopK(COURSE_COHORT_ID, List.of(retirada, vigente), axisVector(0), 1);
 
     assertThat(results).hasSize(1);
-    assertThat(results.get(0).content()).isEqualTo("menos cercano pero vigente");
+    assertThat(results.get(0).contentText()).isEqualTo("menos cercano pero vigente");
   }
 
   /** Un chunk sin vector (embedding fallido o tolerado en el lote) no rompe la consulta ni ocupa

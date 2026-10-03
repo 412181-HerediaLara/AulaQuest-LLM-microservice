@@ -175,11 +175,13 @@ class RagIngestionServiceTest {
         new RagIngestionService(
             new RagIngestionService.DocumentProcessing(
                 mock(DocumentExtractionPort.class), mock(DiagramDetectionPort.class)),
-            mock(VectorStorePort.class),
-            mock(RagDocumentRepository.class),
-            mock(EmbeddingInvocationService.class),
+            new RagIngestionService.Indexing(
+                mock(VectorStorePort.class),
+                mock(RagDocumentRepository.class),
+                mock(EmbeddingInvocationService.class),
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
             new RagIngestionService.IdempotentUpload(idempotency, mapper),
-            new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100), new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L));
 
     RagDocument result =
         service.upload(UUID.randomUUID(), "docker.pdf", fakePdf("bytes"), UUID.randomUUID(), actor);
@@ -213,12 +215,14 @@ class RagIngestionServiceTest {
     RagIngestionService service =
         new RagIngestionService(
             new RagIngestionService.DocumentProcessing(extractor, diagrams),
-            vectorStore,
-            documents,
-            embeddings,
+            new RagIngestionService.Indexing(
+                vectorStore,
+                documents,
+                embeddings,
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
-            new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100), new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L));
 
     UUID idempotencyKey = UUID.randomUUID();
     service.upload(
@@ -319,8 +323,8 @@ class RagIngestionServiceTest {
             mock(RagDocumentRepository.class),
             mock(EmbeddingInvocationService.class));
 
-    // Un archivo sin la firma %PDF- lo rechaza PdfUploadValidator antes de llegar al extractor
-    // (#669); InvalidDocumentSourceException tambien se mapea a 422 en ApiExceptionHandler.
+    // Un archivo sin firmas PDF ni ZIP lo rechaza DocumentUploadValidator antes de llegar al
+    // extractor (#669); InvalidDocumentSourceException tambien se mapea a 422 en ApiExceptionHandler.
     assertThatThrownBy(
             () ->
                 service.upload(
@@ -330,7 +334,7 @@ class RagIngestionServiceTest {
                     UUID.randomUUID(),
                     actor))
         .isInstanceOf(InvalidDocumentSourceException.class)
-        .hasMessageContaining("no es un PDF");
+        .hasMessageContaining("no es un documento válido");
 
     // Un archivo que SI tiene la firma pero que PDFBox no puede leer sigue cortando en 422.
     assertThatThrownBy(
@@ -612,19 +616,21 @@ class RagIngestionServiceTest {
     var service =
         new RagIngestionService(
             new RagIngestionService.DocumentProcessing(extractor, mock(DiagramDetectionPort.class)),
-            vectorStore,
-            documents,
-            mock(EmbeddingInvocationService.class),
+            new RagIngestionService.Indexing(
+                vectorStore,
+                documents,
+                mock(EmbeddingInvocationService.class),
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
-            new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100), new RagIngestionService.Limits(26_214_400L, 8000L));
-    // Un .docx renombrado: firma ZIP "PK\003\004", no "%PDF-".
-    byte[] docx = new byte[] {0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00};
+            new RagIngestionService.Limits(26_214_400L, 8000L));
+    // Un ejecutable renombrado a .pdf: firma "MZ", ni PDF ni ofimático (ZIP).
+    byte[] exe = new byte[] {0x4D, 0x5A, (byte) 0x90, 0x00, 0x03, 0x00, 0x00, 0x00};
 
     assertThatThrownBy(
-            () -> service.upload(UUID.randomUUID(), "trabajo.pdf", docx, UUID.randomUUID(), actor))
+            () -> service.upload(UUID.randomUUID(), "trabajo.pdf", exe, UUID.randomUUID(), actor))
         .isInstanceOf(InvalidDocumentSourceException.class)
-        .hasMessageContaining("no es un PDF");
+        .hasMessageContaining("no es un documento válido");
 
     verify(documents, never()).save(any(), any());
     verify(vectorStore, never()).indexChunks(any(), anyList(), anyList());
@@ -688,12 +694,14 @@ class RagIngestionServiceTest {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     return new RagIngestionService(
         new RagIngestionService.DocumentProcessing(extractor, diagrams),
-        vectorStore,
-        documents,
-        embeddings,
+        new RagIngestionService.Indexing(
+            vectorStore,
+            documents,
+            embeddings,
+            new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
         new RagIngestionService.IdempotentUpload(
             idempotency, new ObjectMapper().findAndRegisterModules()),
-        new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100), new RagIngestionService.Limits(26_214_400L, 8000L));
+        new RagIngestionService.Limits(26_214_400L, 8000L));
   }
 
   /**

@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
@@ -95,29 +94,34 @@ public class RagIngestionService {
    * @param mapper mapper Jackson para el payload idempotente */
   public record IdempotentUpload(IdempotencyRepository idempotency, ObjectMapper mapper) { }
 
-  /** @param documentProcessing extracción de texto y detección de diagramas
+  /** Colaboradores que participan en la indexación de los fragmentos.
    * @param vectorStoreParam almacén vectorial de indexación
    * @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam vectorización de los chunks
-   * @param idempotentUpload repositorio de idempotencia y su mapper
-   * @param chunkerParam divide el texto extraído en fragmentos indexables
-   * @param limits límites de tamaño de subida y timeout de embeddings */
-  public RagIngestionService(
-      DocumentProcessing documentProcessing,
+   * @param chunkerParam divide el texto extraído en fragmentos indexables */
+  public record Indexing(
       VectorStorePort vectorStoreParam,
       RagDocumentRepository documentsParam,
       EmbeddingInvocationService embeddingsParam,
+      TextChunker chunkerParam) { }
+
+  /** @param documentProcessing extracción de texto y detección de diagramas
+   * @param indexing colaboradores de indexación de fragmentos
+   * @param idempotentUpload repositorio de idempotencia y su mapper
+   * @param limits límites de tamaño de subida y timeout de embeddings */
+  public RagIngestionService(
+      DocumentProcessing documentProcessing,
+      Indexing indexing,
       IdempotentUpload idempotentUpload,
-      TextChunker chunkerParam,
       Limits limits) {
     this.textExtractor = documentProcessing.textExtractor();
     this.diagramDetector = documentProcessing.diagramDetector();
-    this.vectorStore = vectorStoreParam;
-    this.documents = documentsParam;
-    this.embeddings = embeddingsParam;
+    this.vectorStore = indexing.vectorStoreParam();
+    this.documents = indexing.documentsParam();
+    this.embeddings = indexing.embeddingsParam();
     this.idempotency = idempotentUpload.idempotency();
     this.mapper = idempotentUpload.mapper();
-    this.chunker = chunkerParam;
+    this.chunker = indexing.chunkerParam();
     this.maxUploadBytes = limits.maxUploadBytes();
     this.uploadValidator = new DocumentUploadValidator(limits.maxUploadBytes());
     this.embeddingTimeout = Duration.ofMillis(limits.embeddingTimeoutMs());
@@ -149,9 +153,11 @@ public class RagIngestionService {
     ExtractedDocument extracted;
     try {
       extracted = textExtractor.extractTextWithPages(bytes);
-    } catch (IOException | InvalidDocumentSourceException exception) {
-      // Un archivo vacío, que no es soportado, cifrado o dañado se rechaza con 422 y no deja
-      // ninguna fuente creada (CA3 de LLM-EP09-H01). Sin este mapeo la IOException escapaba como 500.
+    } catch (IOException exception) {
+      // Una IOException del extractor se rechaza con 422 y no deja ninguna
+      // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
+      // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
+      // propaga tal cual para que ApiExceptionHandler no pierda su motivo.
       throw new ResponseStatusException(
           HttpStatus.UNPROCESSABLE_ENTITY,
           "El archivo no es un documento válido o está dañado",
@@ -217,8 +223,7 @@ public class RagIngestionService {
     }
   }
 
-  /** Detecta imágenes genuinas y las auto-indexa como chunks (descarta las
-   * `DESCONOCIDO`). Un fallo acá no aborta la subida, solo se deja constancia.
+  /** Auto-indexa las imágenes genuinas; las `DESCONOCIDO` se descartan.
    * @param courseCohortId cohorte propietaria
    * @param documentId id del documento en proceso de subida
    * @param fileName nombre del archivo

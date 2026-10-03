@@ -16,6 +16,7 @@ public final class TextChunker {
   /** Largo mínimo, en caracteres, para que un fragmento se conserve. */
   private final int minChunkSize;
 
+  /** Saneador compartido: descarta fragmentos demasiado cortos. */
   private final ChunkSanitizer sanitizer = new ChunkSanitizer();
 
   /** Distancia mínima desde el inicio para aceptar un límite de párrafo/oración
@@ -30,11 +31,11 @@ public final class TextChunker {
   /** Crea el segmentador con límites dinámicos.
    * @param chunkSize tamaño de bloque
    * @param chunkOverlap solapamiento
-   * @param minChunkSize tamaño mínimo */
-  public TextChunker(int chunkSize, int chunkOverlap, int minChunkSize) {
+   * @param minimumChunkSize tamaño mínimo */
+  public TextChunker(int chunkSize, int chunkOverlap, int minimumChunkSize) {
     this.defaultChunkSize = chunkSize;
     this.defaultChunkOverlap = chunkOverlap;
-    this.minChunkSize = minChunkSize;
+    this.minChunkSize = minimumChunkSize;
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -44,8 +45,7 @@ public final class TextChunker {
    * @return los fragmentos contextuales del documento, purificados */
   public List<DocumentChunk> createChunks(
       UUID courseCohortId, UUID documentId, String documentName, List<ExtractedPage> pages) {
-    List<DocumentChunk> chunks = new ArrayList<>();
-    int globalChunkIndex = 0;
+    List<DocumentChunk> candidates = new ArrayList<>();
 
     for (ExtractedPage page : pages) {
       String pageText = page.text();
@@ -54,13 +54,28 @@ public final class TextChunker {
       }
 
       for (String piece : splitIntoPieces(pageText, defaultChunkSize, defaultChunkOverlap)) {
-        chunks.add(
+        candidates.add(
             DocumentChunk.nuevo(
-                courseCohortId, documentId, documentName, page.pageNumber(), globalChunkIndex, piece));
-        globalChunkIndex++;
+                courseCohortId, documentId, documentName, page.pageNumber(), 0, piece));
       }
     }
-    return sanitizer.sanitize(chunks, minChunkSize);
+
+    // Se numera DESPUÉS de descartar basura: si un fragmento se filtra, los índices
+    // conservados quedan contiguos (0..n-1) en vez de dejar huecos.
+    List<DocumentChunk> valid = sanitizer.sanitize(candidates, minChunkSize);
+    List<DocumentChunk> chunks = new ArrayList<>(valid.size());
+    for (int i = 0; i < valid.size(); i++) {
+      DocumentChunk chunk = valid.get(i);
+      chunks.add(
+          DocumentChunk.nuevo(
+              chunk.courseCohortId(),
+              chunk.documentId(),
+              chunk.documentName(),
+              chunk.pageNumber(),
+              i,
+              chunk.contentText()));
+    }
+    return chunks;
   }
 
   private List<String> splitIntoPieces(String text, int targetSize, int overlap) {

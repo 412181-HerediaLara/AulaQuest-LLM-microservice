@@ -64,6 +64,25 @@ class TextChunkerTest {
   }
 
   @Test
+  void aDiscardedFragmentLeavesNoHoleInTheIndexSequence() {
+    var chunks =
+        chunker.createChunks(
+            courseCohortId,
+            documentId,
+            "doc.pdf",
+            List.of(
+                new ExtractedPage(1, "Oración número uno. ".repeat(120)),
+                new ExtractedPage(2, "muy corto"),
+                new ExtractedPage(3, PAGE_TEXT_OVER_MIN_SIZE)));
+
+    assertThat(chunks).isNotEmpty();
+    assertThat(chunks).noneMatch(chunk -> chunk.pageNumber() == 2);
+    for (int i = 0; i < chunks.size(); i++) {
+      assertThat(chunks.get(i).chunkIndex()).isEqualTo(i);
+    }
+  }
+
+  @Test
   void splitsAtParagraphAndQuestionBoundaries() {
     String textWithParagraphs =
         "Párrafo inicial con información relevante sobre el tema estudiado. ".repeat(15)

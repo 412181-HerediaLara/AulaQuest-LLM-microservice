@@ -13,6 +13,7 @@ public record DocumentChunk(
     @JsonUnwrapped Location location,
     @JsonUnwrapped Content content) {
 
+  /** Constructor defensivo: los tres grupos semánticos son obligatorios. */
   public DocumentChunk {
     Objects.requireNonNull(identity, "identity es obligatorio");
     Objects.requireNonNull(location, "location es obligatorio");
@@ -24,30 +25,28 @@ public record DocumentChunk(
    * @param courseCohortId cohorte propietaria
    * @param documentId identificador del documento fuente */
   public record Identity(UUID id, UUID courseCohortId, UUID documentId) {
+    /** Constructor defensivo: la identidad completa es obligatoria, porque
+     * {@code courseCohortId} es la clave de partición obligatoria de la plataforma. */
     public Identity {
+      Objects.requireNonNull(id, "id es obligatorio");
       Objects.requireNonNull(courseCohortId, "courseCohortId es obligatorio");
       Objects.requireNonNull(documentId, "documentId es obligatorio");
     }
   }
 
-  /** Ubicación textual del fragmento dentro de un documento.
-   * @param documentName nombre del documento fuente
+  /** Ubicación textual del fragmento dentro de un documento. El nombre del
+   * documento puede ser nulo: al recuperar chunks del vector store no siempre
+   * está disponible (#669), y el código que los cita lo tolera.
+   * @param documentName nombre del documento fuente, o {@code null}
    * @param pageNumber página de origen
    * @param chunkIndex índice secuencial del fragmento */
-  public record Location(String documentName, int pageNumber, int chunkIndex) {
-    public Location {
-      Objects.requireNonNull(documentName, "documentName es obligatorio");
-    }
-  }
+  public record Location(String documentName, int pageNumber, int chunkIndex) { }
 
-  /** Contenido vectorizable y puntaje de similitud.
-   * @param text texto indexado del fragmento
+  /** Contenido vectorizable y puntaje de similitud. El texto puede ser nulo:
+   * un chunk recuperado sin contenido se cita como extracto vacío.
+   * @param text texto indexado del fragmento, o {@code null}
    * @param similarityScore similitud calculada contra una consulta */
-  public record Content(@com.fasterxml.jackson.annotation.JsonProperty("content") String text, double similarityScore) {
-    public Content {
-      Objects.requireNonNull(text, "text es obligatorio");
-    }
-  }
+  public record Content(@com.fasterxml.jackson.annotation.JsonProperty("content") String text, double similarityScore) { }
 
   /** Crea un fragmento a partir de sus grupos semánticos.
    * @param identity identidad del fragmento y documento
@@ -61,16 +60,13 @@ public record DocumentChunk(
   /** @param courseCohortId cohorte propietaria
    * @param documentId identificador del documento fuente
    * @param documentName nombre del documento fuente
-   * @param pageNumber página del documento donde se originó el fragmento
-   * @param chunkIndex índice secuencial del fragmento dentro del documento
-   * @param content texto del fragmento
-   * @return un fragmento nuevo, con id generado y similitud en 0 */
+   * @param pageNumber página donde se originó el fragmento
+   * @param chunkIndex índice secuencial dentro del documento
+   * @param content texto del fragmento */
   public static DocumentChunk nuevo(
       UUID courseCohortId, UUID documentId, String documentName, int pageNumber, int chunkIndex, String content) {
-    return new DocumentChunk(
-        new Identity(UUID.randomUUID(), courseCohortId, documentId),
-        new Location(documentName, pageNumber, chunkIndex),
-        new Content(content, 0.0));
+    return of(new Identity(UUID.randomUUID(), courseCohortId, documentId),
+        new Location(documentName, pageNumber, chunkIndex), new Content(content, 0.0));
   }
 
   /** @param score similitud calculada contra una consulta
@@ -82,12 +78,43 @@ public record DocumentChunk(
         new Content(content.text(), score));
   }
 
-  public UUID id() { return identity.id(); }
-  public UUID courseCohortId() { return identity.courseCohortId(); }
-  public UUID documentId() { return identity.documentId(); }
-  public String documentName() { return location.documentName(); }
-  public int pageNumber() { return location.pageNumber(); }
-  public int chunkIndex() { return location.chunkIndex(); }
-  public String contentText() { return content.text(); }
-  public double similarityScore() { return content.similarityScore(); }
+  /** @return el identificador del fragmento */
+  public UUID id() {
+    return identity.id();
+  }
+
+  /** @return la cohorte propietaria del fragmento */
+  public UUID courseCohortId() {
+    return identity.courseCohortId();
+  }
+
+  /** @return el identificador del documento fuente */
+  public UUID documentId() {
+    return identity.documentId();
+  }
+
+  /** @return el nombre del documento fuente, o {@code null} si no se conoce */
+  public String documentName() {
+    return location.documentName();
+  }
+
+  /** @return la página del documento donde se originó el fragmento */
+  public int pageNumber() {
+    return location.pageNumber();
+  }
+
+  /** @return el índice secuencial del fragmento dentro del documento */
+  public int chunkIndex() {
+    return location.chunkIndex();
+  }
+
+  /** @return el texto indexado del fragmento, o {@code null} si no se conservó */
+  public String contentText() {
+    return content.text();
+  }
+
+  /** @return la similitud calculada del fragmento contra una consulta */
+  public double similarityScore() {
+    return content.similarityScore();
+  }
 }

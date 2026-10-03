@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -44,6 +46,21 @@ public class RagIngestionServiceConfig {
   public RagIngestionService.IdempotentUpload ragIngestionIdempotentUpload(
       IdempotencyRepository idempotency, ObjectMapper mapper) {
     return new RagIngestionService.IdempotentUpload(idempotency, mapper);
+  }
+
+  /** @param vectorStoreParam almacén vectorial de indexación
+   * @param documentsParam repositorio de documentos RAG
+   * @param embeddingsParam vectorización de los fragmentos
+   * @param chunkerParam segmentador de texto configurado
+   * @return colaboradores de indexación agrupados */
+  @Bean
+  public RagIngestionService.Indexing ragIngestionIndexing(
+      VectorStorePort vectorStoreParam,
+      RagDocumentRepository documentsParam,
+      EmbeddingInvocationService embeddingsParam,
+      TextChunker chunkerParam) {
+    return new RagIngestionService.Indexing(
+        vectorStoreParam, documentsParam, embeddingsParam, chunkerParam);
   }
 
   /** @param properties propiedades de fragmentación
