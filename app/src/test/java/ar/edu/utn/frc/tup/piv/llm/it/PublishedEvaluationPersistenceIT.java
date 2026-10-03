@@ -238,7 +238,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
   @DisplayName("los pesos decimales sobreviven el viaje de ida y vuelta por NUMERIC(5,2)")
   void decimalWeightsSurviveTheRoundTrip() {
     UUID attemptId = UUID.randomUUID();
-    UUID rubricId = UUID.randomUUID();
+    UUID rubricId = UUID.fromString(SEEDED_RUBRIC);
     
     EvaluationRow row = new EvaluationRow(
         null,

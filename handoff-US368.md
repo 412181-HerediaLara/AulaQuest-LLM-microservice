@@ -23,7 +23,10 @@ Se ha completado la refactorización y resolución de los errores críticos de l
    - Todos los tests de sombra (`ShadowEvaluationRunnerTest`) y calibración (`CalibrationEvaluationRunnerTest`) fueron actualizados para instanciar correctamente las dependencias ante la inyección de rúbricas customizadas y para comprobar correctamente que estas tareas rechazan rúbricas no institucionales (`DEFAULT_INSTITUTIONAL`).
 
 6. **Limpieza de Documentación y Contratos**:
-   - Se actualizó `llm-service.asyncapi.yaml` incrementando `eventVersion` a 1 y eliminando las referencias pendientes a la US #369 que ya no son aplicables.
+   - Se actualizó `llm-service.asyncapi.yaml` manteniendo `eventVersion` en 1 (cambio aditivo en properties de dimensions) y eliminando las referencias pendientes a la US #369 que ya no son aplicables.
+
+## Bloqueantes y Defectos Conocidos
+- Existe un defecto visual con el \	oString()\ de anchors que debe corregirse a futuro.
 
 ## Estado Final
 - Pruebas unitarias y de integración: 100% verde y funcionales sin fallas ni dependencias truncadas.

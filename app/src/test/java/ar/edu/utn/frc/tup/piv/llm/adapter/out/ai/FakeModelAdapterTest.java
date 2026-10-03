@@ -83,4 +83,18 @@ class FakeModelAdapterTest {
     return new ResolvedModelInvocation(
         request, new ModelDeploymentSummary(UUID.randomUUID(), "fake", modelId, "1", "ENABLED"));
   }
+  @Test
+  void respondsWithEvaluatorDimensionsExtractedFromSystemPrompt() {
+    var adapter = new FakeModelAdapter(Duration.ZERO, false);
+    var request =
+        new ModelInvocationRequest(
+            ModelFunction.EVALUATOR, "- performance (peso 50.00):\n- security (peso 50.00):\n", "transcripcion", Duration.ofSeconds(1));
+
+    var result = adapter.invoke(invocation(request, "fake-evaluator-v1"));
+
+    assertThat(result.text()).contains("\"performance\":").contains("\"security\":");
+  }
+
 }
+
+

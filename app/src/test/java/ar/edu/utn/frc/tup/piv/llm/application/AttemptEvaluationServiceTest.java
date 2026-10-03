@@ -389,6 +389,8 @@ class AttemptEvaluationServiceTest {
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
   }
 
+  @Test
+  void aDeferredAttemptPersistsNothing() {
     when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
     when(rubrics.effectiveDimensions(rubricVersionId))
         .thenReturn(List.of(new DimensionCustomInput("design", "Diseño", "arquitectura", null, new BigDecimal("10.00"))));

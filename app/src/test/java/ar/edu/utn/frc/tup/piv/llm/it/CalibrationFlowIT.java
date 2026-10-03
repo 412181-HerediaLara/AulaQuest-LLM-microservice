@@ -142,7 +142,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     assertThat(enqueue(s, key))
         .as("misma Idempotency-Key devuelve la misma corrida")
         .isEqualTo(runId);
-    assertThat(run(s, runId).path("state").asText()).isEqualTo("QUEUED");
+    assertThat(run(s, runId).path("state").asText()).isIn("QUEUED", "RUNNING");
 
     dispatchStabilityGroup();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("PASSED");

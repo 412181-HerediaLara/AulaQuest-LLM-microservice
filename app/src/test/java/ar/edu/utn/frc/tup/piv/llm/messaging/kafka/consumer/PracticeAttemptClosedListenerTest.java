@@ -291,4 +291,17 @@ class PracticeAttemptClosedListenerTest {
         + learnerId
         + "\",\"transcript\":[{\"role\":\"student\"}]}";
   }
+  @Test
+  void aMessageReceivedTwiceWithTheSameEventIdIsEvaluatedOnlyOnce() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
+        .thenReturn(true)
+        .thenReturn(false);
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation, times(1)).evaluate(any());
+  }
+
 }
+

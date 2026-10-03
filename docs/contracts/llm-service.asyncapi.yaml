@@ -443,3 +443,4 @@ components:
 #   Skill Hub). Retirado de docs/contracts/ el 2026-09-22; ver registro/2026-09-20-estandar-kafka-del-pdf.md.
 # - **v1.0.0:** envelope `{eventId, version, occurredAt, producer, data}`, un topic por eventType
 #   (`intento_cerrado.v1`, `score_de_ia_calculado.v1`, etc.). Retirado de docs/contracts/ el 2026-09-22.
+

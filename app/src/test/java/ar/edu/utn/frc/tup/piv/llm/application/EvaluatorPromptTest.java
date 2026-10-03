@@ -62,12 +62,12 @@ class EvaluatorPromptTest {
   @Test
   void rendersTheNDimensionHeaderListingTheRealKeys() {
     var dimensions = List.of(
-            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "Diseño", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "DiseÃƒÂ±o", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("tests", "Testing", "cobertura", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("syntax", "Sintaxis", "estilo", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
     var rendered = EvaluatorPrompt.renderEffective(dimensions);
-    assertThat(rendered.systemPrompt()).contains("según las 3 dimensiones que define esta rúbrica");
+    assertThat(rendered.systemPrompt()).contains("segun las 3 dimensiones que define esta rubrica");
     assertThat(rendered.systemPrompt()).doesNotContain("cinco dimensiones");
     assertThat(rendered.systemPrompt()).contains("design, tests, syntax");
     assertThat(rendered.systemPrompt()).doesNotContain("autonomy");
@@ -85,7 +85,7 @@ class EvaluatorPromptTest {
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim7", "L7", "C7", null, new BigDecimal("14.32"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
     var rendered = EvaluatorPrompt.renderEffective(dimensions);
-    assertThat(rendered.systemPrompt()).contains("según las 7 dimensiones que define esta rúbrica");
+    assertThat(rendered.systemPrompt()).contains("segun las 7 dimensiones que define esta rubrica");
     assertThat(rendered.systemPrompt()).contains("dim1, dim2, dim3, dim4, dim5, dim6, dim7");
   }
 
@@ -106,7 +106,7 @@ class EvaluatorPromptTest {
   @Test
   void exposesTheKeysOfTheRubricInOrder() {
     var dimensions = List.of(
-            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "Diseño", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "DiseÃƒÂ±o", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("tests", "Testing", "cobertura", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("syntax", "Sintaxis", "estilo", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
@@ -117,7 +117,7 @@ class EvaluatorPromptTest {
   @Test
   void rendersTheWeightAsItIsWithoutTruncatingIt() {
     var dimensions = List.of(
-            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim1", "Diseño", "arquitectura", null, new BigDecimal("33.33"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim1", "DiseÃƒÂ±o", "arquitectura", null, new BigDecimal("33.33"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim2", "Testing", "cobertura", null, new BigDecimal("33.33"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim3", "Sintaxis", "estilo", null, new BigDecimal("33.34"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
