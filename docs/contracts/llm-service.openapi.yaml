@@ -998,7 +998,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [THEORY, PRACTICAL] }
-        status: { type: string, enum: [PENDING, GENERATING, READY, FAILED], description: "PENDING también entre reintentos; READY no implica preguntas generadas en la primera entrega (generador simulado)." }
+        status: { type: string, enum: [PENDING, GENERATING, READY, FAILED], description: "PENDING también entre reintentos; READY indica finalización del pedido y borrador de preguntas disponible para revisión cuando se utiliza el productor real." }
         total_questions: { type: integer }
         created_at: { type: string, format: date-time }
         started_at: { type: string, format: date-time, description: Inicio del intento en curso o del último. }
@@ -1014,11 +1014,96 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, description: "Código corto: validation_error, forbidden, not_found, idempotency_key_reused, quota_exceeded." }
-        violations: { type: array, items: { type: string }, description: Solo en 400 de validación del pedido. }
+        error: { type: string, description: "Código corto: validation_error, forbidden, not_found, idempotency_key_reused, quota_exceeded, pending_questions, retired_sources, regeneration_limit_reached, draft_not_editable." }
+        violations: { type: array, items: { type: string }, description: Solo en 400 de validación del pedido o edición. }
         function: { type: string, description: Solo en 429; vale generator. }
         retryAfter: { type: integer, description: Solo en 429; segundos hasta la renovación del cupo. }
         requestId: { type: string }
+        pending_question_ids: { type: array, items: { type: string, format: uuid }, description: "Solo en 409 de aprobación con preguntas pendientes." }
+        affected_question_ids: { type: array, items: { type: string, format: uuid }, description: "Solo en 409 de aprobación con fuentes retiradas no confirmadas." }
+        limit: { type: integer, description: "Solo en 409 de tope de regeneraciones alcanzado (tope: 3)." }
+    GenerationDraft:
+      type: object
+      required: [generation_request_id, version, status, questions, counts, created_at]
+      description: "Borrador de preguntas generado para revisión docente (EP-11 · H03)."
+      properties:
+        generation_request_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [IN_REVIEW, APPROVED] }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/DraftQuestion' }
+        counts:
+          type: object
+          required: [pending, approved, discarded]
+          properties:
+            pending: { type: integer, minimum: 0 }
+            approved: { type: integer, minimum: 0 }
+            discarded: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        approved_by: { type: string, format: uuid, description: "Docente que aprobó la versión; solo presente en estado APPROVED." }
+        approved_at: { type: string, format: date-time, description: "Fecha y hora de aprobación; solo presente en estado APPROVED." }
+    DraftQuestion:
+      type: object
+      required: [id, position, type, difficulty, review_status, edited, regenerations_used, regenerations_left, generation_failed, source]
+      description: "Pregunta individual dentro de un borrador de evaluación."
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, minimum: 1 }
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY] }
+        difficulty: { type: string, enum: [EASY, MEDIUM, HARD] }
+        statement: { type: string, description: "Enunciado de la pregunta. Puede ser nulo si generation_failed es true." }
+        options:
+          type: array
+          items: { type: string }
+          description: "Opciones posibles para MULTIPLE_CHOICE."
+        correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
+        correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
+        expected_answer: { type: string, description: "Respuesta esperada para SINGLE_WORD o guía esperada para ESSAY." }
+        review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
+        edited: { type: boolean, description: "Indica si la pregunta fue modificada manualmente por el docente." }
+        regenerations_used: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones consumidas por esta pregunta." }
+        regenerations_left: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones restantes disponibles (máximo 3)." }
+        generation_failed: { type: boolean, description: "Indica si falló la generación de la pregunta por parte del modelo." }
+        failure_reasons:
+          type: array
+          items: { type: string }
+          description: "Motivos de fallo en la generación si generation_failed es true."
+        source:
+          type: object
+          required: [document_id, document_name, page_number, text]
+          properties:
+            document_id: { type: string, format: uuid }
+            document_name: { type: string }
+            page_number: { type: integer, minimum: 1 }
+            text: { type: string }
+    EditDraftQuestion:
+      type: object
+      required: [statement]
+      description: "Cuerpo para editar manualmente el enunciado y la respuesta de una pregunta. Tipo, dificultad y fragmento fuente no se modifican."
+      properties:
+        statement: { type: string, minLength: 1 }
+        options:
+          type: array
+          items: { type: string }
+          description: "Opciones para MULTIPLE_CHOICE."
+        correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
+        correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
+        expected_answer: { type: string, description: "Respuesta esperada para SINGLE_WORD o guía para ESSAY." }
+    ReviewDraftQuestion:
+      type: object
+      required: [review_status]
+      description: "Acción de revisión individual sobre una pregunta."
+      properties:
+        review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
+    ApproveDraft:
+      type: object
+      description: "Parámetros para la aprobación del conjunto de preguntas del borrador."
+      properties:
+        acknowledge_retired_sources:
+          type: boolean
+          default: false
+          description: "Si es true, permite aprobar el conjunto aun cuando algún fragmento fuente pertenezca a un documento retirado."
     CreateShadowRunRequest:
       type: object
       required: [candidateRubricVersionId, source]
