@@ -39,6 +39,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
 
   @Test
   void validBatchIsValidatedAndCommittedIntoTheDraft() throws Exception {
+    UUID c = UUID.randomUUID();
     String gid = draft(c);
     String bid = batch(c, gid, ROW + "," + ROW);
     String base = "/api/llm/courses/" + c + "/golden-set-imports/" + bid;
@@ -83,7 +84,6 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
 
   @Test
   void modelAssignmentsAreReadAndReplaced() throws Exception {
-    UUID c = UUID.randomUUID();
     // La V26 guarda la asignación como despliegue real: el @BeforeEach de la base siembra
     // tutor/evaluator/embedding.
     var current =
