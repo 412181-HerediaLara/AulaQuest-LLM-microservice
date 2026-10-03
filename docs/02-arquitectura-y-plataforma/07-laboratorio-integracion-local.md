@@ -103,3 +103,64 @@ Con el proveedor `fake` (el de `compose.yaml`) las respuestas son determinístic
 tokens. El escenario «Modelo caído» asigna por un momento al tutor el deployment fake
 `fake-tutor-invalid` (en un slot de candidato libre), pregunta, restaura la asignación original y
 archiva ese deployment. Si no hay slot libre, no toca nada y lo informa.
+
+## Demo del evaluador
+
+Una página para ver al evaluador de llm-service trabajar: cierra un intento, muestra el puntaje (o el
+diferido) que publica y deja a la vista lo que todavía falta. Es el lugar donde se prueba a mano cada
+cambio del evaluador.
+
+```bash
+bash scripts/up.sh local evaluador-demo     # http://localhost:8091
+bash scripts/down.sh local evaluador-demo   # para bajarlo
+```
+
+```text
+Navegador -- /api/llm/** --> evaluador-demo (nginx, identidad inyectada) --> llm-service
+          -- /demo/kafka/** -> evaluador-demo --> evaluador-bridge --> kafka-local (tópico llm.events)
+llm-service -- /api/courses/** --> courses-mock
+```
+
+- **Por qué hay un puente.** El evaluador se dispara por Kafka (`ATTEMPT_CLOSED`) y el navegador no puede
+  publicar ahí. `lab/evaluador-demo/bridge/Bridge.java` es un servidor HTTP mínimo que publica lo que la
+  página le pide (con los headers `traceparent` y `X-Request-Id` del contrato) y lee `llm.events` para
+  mostrar el `SCORE_CALCULATED` o el `SCORE_DEFERRED`. Se compila en su Dockerfile contra los jars de la
+  imagen `apache/kafka`, no agrega dependencias al `pom.xml` y no publica puertos al host.
+- **Identidad.** Igual que en la demo del tutor: el navegador no manda identidad; nginx la pone según el
+  prefijo de ruta (sin prefijo: el servicio de desafíos prácticos; `/demo/admin/`: `admin-service`
+  delegando al docente del curso `2222…`). `courses-mock` atiende a llm-service por la red.
+- **Proveedor.** Usa el `fake` de `compose.yaml`: no gasta tokens y el puntaje es determinístico.
+- **Qué tiene la página.** Cinco escenarios con ✔/✘ (cierre válido, mismo evento repetido, mismo intento
+  con otro `eventId`, eventos inválidos, evaluador caído), un formulario para cerrar un intento a mano y
+  ver sus eventos, las lecturas de rúbricas, calibración, pendientes y uso del gateway, y la tabla de
+  estado y pendientes.
+- **El escenario «Mismo intento, eventId nuevo»** documenta un hueco: hoy no hay idempotencia por
+  intento y se evalúa dos veces. Cuando se agregue, hay que invertirlo.
+- **El dead-letter no se puede mostrar.** `event_dead_letter` es una tabla sin endpoint; la página lo
+  dice en vez de inventar uno. Para verlo, `scripts/probar-bot-evaluador.sh`.
+- **Lecturas incompletas.** El puente lee `llm.events` desde el principio y corta a los 6 s. Si no llegó
+  al final (o dejó mensajes fuera por el tope de cantidad) responde `truncated: true`, y los escenarios
+  que comprueban que algo *no* apareció fallan con «lectura completa de llm.events» en vez de pasar sin
+  haber visto todo el tópico.
+- **Intento testigo.** "No apareció un puntaje" solo prueba algo si el evaluador ya procesó lo publicado.
+  Los escenarios 2 y 4 publican detrás un intento válido con la misma clave Kafka (misma partición, mismo
+  orden) y esperan su resultado; si el testigo no llega, el escenario falla en vez de pasar por no haber
+  visto nada.
+- **Si «Evaluador caído» queda a medias.** Ese escenario asigna por un momento el modelo
+  `fake-evaluator-invalid` al evaluador. Si se recarga o se cierra la pestaña antes de que termine, la
+  asignación queda cambiada en la base local y todo cierre sale `SCORE_DEFERRED`. La página lo anota en
+  el navegador antes de crear el deployment temporal y lo deshace sola al volver a abrirla (avisa arriba
+  de los escenarios): archiva ese deployment y devuelve la asignación original solo si el evaluador
+  sigue apuntando al temporal, para no pisar un cambio hecho después. Desde otro
+  navegador hay que reasignar a mano con `PUT /api/llm/model-assignments/evaluator`, o bajar el stack
+  con `scripts/down.sh local evaluador-demo -- --volumes`, que borra la base local.
+
+### Cómo sumar un cambio del evaluador a la demo
+
+Cada historia del evaluador lleva una tarea «Reflejar el cambio en la demo del evaluador»:
+
+1. Agregar el escenario a `SCENARIOS` en `lab/evaluador-demo/index.html` (o una lectura a `RELATED`).
+2. Sumar o actualizar su fila en `STATUS` (de «Falta» a «Parcial» o «Anda»).
+3. Si hay un endpoint nuevo, agregarlo al `location` de `lab/evaluador-demo/default.conf.template` solo si
+   necesita una identidad distinta de las dos existentes.
+4. Anotar la evidencia en una entrada de [`registro/`](../registro/README.md).

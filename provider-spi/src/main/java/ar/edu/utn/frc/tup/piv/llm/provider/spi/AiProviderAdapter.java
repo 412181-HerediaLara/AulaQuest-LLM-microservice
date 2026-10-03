@@ -37,13 +37,12 @@ public interface AiProviderAdapter {
     return reply;
   }
 
-  /** Por defecto el proveedor no genera embeddings; solo los adapters que los
-   * soportan sobrescriben este método.
+  /** Por defecto el proveedor no genera embeddings; solo los adapters
+   * que los soportan sobrescriben este metodo.
    * @param credential credencial a usar
    * @param request modelo, textos y rol de los textos
    * @return un vector por texto, en el mismo orden
-   * @throws ProviderException con código {@code UNSUPPORTED_OPERATION} si el
-   *     proveedor no genera embeddings */
+   * @throws ProviderException si no genera embeddings */
   default ProviderEmbeddings embed(
       ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
     throw new ProviderException(

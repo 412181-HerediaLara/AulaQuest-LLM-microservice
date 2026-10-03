@@ -1,6 +1,6 @@
 # Épicas del `llm-service` — fichas en formato Taiga
 
-> **Qué es esta carpeta.** Las **diez épicas** del producto (EP-01…EP-10), cada una en su
+> **Qué es esta carpeta.** Las **once épicas** del producto (EP-01…EP-11), cada una en su
 > propio archivo con el formato exacto del [template oficial de Épica de la Wiki de
 > Taiga](../../10-plantillas/epica-taiga.md): *Objetivo*, *Suposiciones y Restricciones*,
 > *Criterios de Aceptación a nivel Épico* y *Dependencias / Impactos*.
@@ -47,6 +47,7 @@ no en la ficha. Si un dato de una ficha no coincide con esta tabla, **manda la t
 | **EP-08** | [`ep-08.md`](ep-08.md) | Moderación integrada (F2) | F2 | P3 + P2 + P1 | S11–S13 | RF-CHT-09 a 14 |
 | **EP-09** | [`ep-09.md`](ep-09.md) | RAG y consulta de material (F3) | F3 | P5 + P3 | S14–S16 | RF-IA-06/07/08 |
 | **EP-10** | [`ep-10.md`](ep-10.md) | Personalización y agente (F3) | F3 | P5 + P4 + P3 | S17–S18 | RF-DES-05; RF-CHT-05/08 |
+| **EP-11** | [`ep-11.md`](ep-11.md) | Generador de evaluaciones (F3) | F3 | *(a asignar)* | *(backlog, sin sprint)* | *(sin RF vigente; a definir con el PO)* |
 
 > Los números de RF son orientativos; la traza fina historia → requisito se mantiene en
 > [21 · matriz de trazabilidad](../../../00-gobierno-y-evolucion/04-matriz-trazabilidad.md). Las parejas P1–P5 se
@@ -61,6 +62,10 @@ no en la ficha. Si un dato de una ficha no coincide con esta tabla, **manda la t
   EP-07. EP-07 cubre el panel operativo y la recuperación de trabajos.
 - La **definición de la rúbrica** (pesos, dimensiones) se acuerda en **EP-03**; **EP-04**
   y **EP-06** la consumen, no la cambian.
+- El **generador de evaluaciones del docente** (preguntas teóricas y desafíos prácticos, con
+  revisión humana obligatoria) es de **EP-11**; el **desafío personalizado pedido por el alumno**
+  es de **EP-10**. Comparten la selección de fragmentos y el trabajo de generación durable, que se
+  construye una sola vez.
 
 ## Estado por sprint
 

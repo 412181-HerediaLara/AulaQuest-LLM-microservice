@@ -19,10 +19,13 @@ info:
     **Autenticación:** este servicio NO valida JWT; confía en los headers `X-*` que inyecta el
     API Gateway (DEC-08). Para probar directo contra el servicio usar esos headers (ver `securitySchemes`).
 
-    **Rutas:** todas también existen bajo el prefijo del Gateway `/api/llm` (ej. `/api/llm/moderation/v1/decisions`).
+    **Rutas:** desde EP-08 (H01-06) viven solo bajo el prefijo del Gateway `/api/llm`
+    (ej. `/api/llm/moderation/v1/decisions`); las variantes sin prefijo ya no existen. Apelaciones,
+    incidentes y política de retención pasaron a chat (TEC-01): solo se registran con
+    `llm.moderation.human-loop.enabled=true` (plan B) y por defecto responden `404`.
 servers:
-  - url: http://localhost:8086
-    description: llm-service directo (overlay compose.debug.yaml)
+  - url: http://localhost:8086/api/llm
+    description: llm-service directo (overlay compose.debug.yaml); desde H01-06 solo responde bajo /api/llm
   - url: http://localhost:4011
     description: Mock Prism (ver docs/contracts/MOCK.md)
 tags:

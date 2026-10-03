@@ -7,8 +7,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class TextChunkerTest {
-  private final TextChunker chunker = new TextChunker();
+  private final TextChunker chunker = new TextChunker(1000, 200, 100);
   private final UUID documentId = UUID.randomUUID();
+  private final UUID courseCohortId = UUID.randomUUID();
 
   private static final String PAGE_TEXT_OVER_MIN_SIZE =
       "Texto de una sola página, pero con la longitud suficiente (más de 100 caracteres) para "
@@ -18,11 +19,12 @@ class TextChunkerTest {
   void aShortPageBecomesASingleChunk() {
     var chunks =
         chunker.createChunks(
-            documentId, "doc.pdf", List.of(new ExtractedPage(1, PAGE_TEXT_OVER_MIN_SIZE)));
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, PAGE_TEXT_OVER_MIN_SIZE)));
 
     assertThat(chunks).hasSize(1);
     assertThat(chunks.get(0).pageNumber()).isEqualTo(1);
     assertThat(chunks.get(0).documentId()).isEqualTo(documentId);
+    assertThat(chunks.get(0).courseCohortId()).isEqualTo(courseCohortId);
     assertThat(chunks.get(0).chunkIndex()).isZero();
   }
 
@@ -30,7 +32,7 @@ class TextChunkerTest {
   void aLongPageIsSplitWithOverlapAndKeepsPageNumbering() {
     String longText = "Oración número uno. ".repeat(120); // bien por encima de los 1000 caracteres
     var chunks =
-        chunker.createChunks(documentId, "doc.pdf", List.of(new ExtractedPage(3, longText)));
+        chunker.createChunks(courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(3, longText)));
 
     assertThat(chunks.size()).isGreaterThan(1);
     assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.pageNumber()).isEqualTo(3));
@@ -44,6 +46,7 @@ class TextChunkerTest {
   void blankPagesAreSkipped() {
     var chunks =
         chunker.createChunks(
+            courseCohortId,
             documentId,
             "doc.pdf",
             List.of(new ExtractedPage(1, "   "), new ExtractedPage(2, PAGE_TEXT_OVER_MIN_SIZE)));
@@ -55,9 +58,28 @@ class TextChunkerTest {
   @Test
   void fragmentsShorterThanTheMinimumSizeAreDropped() {
     var chunks =
-        chunker.createChunks(documentId, "doc.pdf", List.of(new ExtractedPage(1, "muy corto")));
+        chunker.createChunks(courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, "muy corto")));
 
     assertThat(chunks).isEmpty();
+  }
+
+  @Test
+  void aDiscardedFragmentLeavesNoHoleInTheIndexSequence() {
+    var chunks =
+        chunker.createChunks(
+            courseCohortId,
+            documentId,
+            "doc.pdf",
+            List.of(
+                new ExtractedPage(1, "Oración número uno. ".repeat(120)),
+                new ExtractedPage(2, "muy corto"),
+                new ExtractedPage(3, PAGE_TEXT_OVER_MIN_SIZE)));
+
+    assertThat(chunks).isNotEmpty();
+    assertThat(chunks).noneMatch(chunk -> chunk.pageNumber() == 2);
+    for (int i = 0; i < chunks.size(); i++) {
+      assertThat(chunks.get(i).chunkIndex()).isEqualTo(i);
+    }
   }
 
   @Test
@@ -68,28 +90,28 @@ class TextChunkerTest {
                 .repeat(15);
     var chunks =
         chunker.createChunks(
-            documentId, "doc.pdf", List.of(new ExtractedPage(1, textWithParagraphs)));
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, textWithParagraphs)));
     assertThat(chunks.size()).isGreaterThan(1);
 
     String textWithQuestions =
         "¿Cuál es la respuesta correcta a este problema planteado aquí? ".repeat(25);
     var questionChunks =
         chunker.createChunks(
-            documentId, "doc.pdf", List.of(new ExtractedPage(2, textWithQuestions)));
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(2, textWithQuestions)));
     assertThat(questionChunks.size()).isGreaterThan(1);
 
     String textWithExclamations =
         "¡Atención a este paso fundamental en la arquitectura del sistema! ".repeat(25);
     var exclChunks =
         chunker.createChunks(
-            documentId, "doc.pdf", List.of(new ExtractedPage(3, textWithExclamations)));
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(3, textWithExclamations)));
     assertThat(exclChunks.size()).isGreaterThan(1);
 
     String textWithLinebreaks =
         "Línea sin punto pero con salto de línea continuo para probar\n".repeat(30);
     var lbChunks =
         chunker.createChunks(
-            documentId, "doc.pdf", List.of(new ExtractedPage(4, textWithLinebreaks)));
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(4, textWithLinebreaks)));
     assertThat(lbChunks.size()).isGreaterThan(1);
   }
 
@@ -97,14 +119,14 @@ class TextChunkerTest {
   void consecutivePiecesDoNotExceedTheChunkSizeOrOverlap() {
     String longText = "Oración número uno con contenido suficiente para el fragmento. ".repeat(60);
     List<DocumentChunk> chunks =
-        chunker.createChunks(documentId, "doc.pdf", List.of(new ExtractedPage(1, longText)));
+        chunker.createChunks(courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, longText)));
 
     assertThat(chunks.size()).isGreaterThan(1);
     for (DocumentChunk chunk : chunks) {
-      assertThat(chunk.content().length()).isLessThanOrEqualTo(1000);
+      assertThat(chunk.contentText().length()).isLessThanOrEqualTo(1000);
     }
     for (int i = 1; i < chunks.size(); i++) {
-      int overlap = overlapBetween(chunks.get(i - 1).content(), chunks.get(i).content());
+      int overlap = overlapBetween(chunks.get(i - 1).contentText(), chunks.get(i).contentText());
       assertThat(overlap).isLessThanOrEqualTo(200);
     }
   }
@@ -114,11 +136,11 @@ class TextChunkerTest {
     String longText =
         "Una oración con contexto que se repite hasta superar el tamaño del fragmento. ".repeat(50);
     List<DocumentChunk> chunks =
-        chunker.createChunks(documentId, "doc.pdf", List.of(new ExtractedPage(1, longText)));
+        chunker.createChunks(courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, longText)));
 
     assertThat(chunks.size()).isGreaterThan(1);
     for (int i = 1; i < chunks.size(); i++) {
-      int overlap = overlapBetween(chunks.get(i - 1).content(), chunks.get(i).content());
+      int overlap = overlapBetween(chunks.get(i - 1).contentText(), chunks.get(i).contentText());
       assertThat(overlap).isGreaterThan(0);
     }
   }

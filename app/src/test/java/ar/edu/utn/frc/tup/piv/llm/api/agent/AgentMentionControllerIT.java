@@ -111,7 +111,7 @@ class AgentMentionControllerIT {
 
     DocumentChunk chunk1 =
         DocumentChunk.of(
-            new DocumentChunk.Identity(UUID.randomUUID(), DOC_ID),
+            new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), DOC_ID),
             new DocumentChunk.Location("Apunte de Sistemas", 47, 1),
             new DocumentChunk.Content(
                 "Un puntero es una variable que guarda la direccion de memoria de otro dato en C.",

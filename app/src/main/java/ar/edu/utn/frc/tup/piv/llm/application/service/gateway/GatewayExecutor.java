@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -11,6 +12,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -48,10 +50,19 @@ public class GatewayExecutor {
    * @param budgetParam presupuesto diario por función
    * @param usageLogParam registro de uso/costo/latencia */
   public GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam, GatewayUsageLog usageLogParam) {
+    this(policyParam, budgetParam, usageLogParam, new ProviderBreakers(policyParam));
+  }
+
+  /** @param policyParam política vigente
+   * @param budgetParam presupuesto de función
+   * @param usageLogParam registro de uso
+   * @param breakersParam breakers compartidos por este executor */
+  GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
+      GatewayUsageLog usageLogParam, ProviderBreakers breakersParam) {
     this.policy = policyParam;
     this.budget = budgetParam;
     this.usageLog = usageLogParam;
-    this.breakers = new ProviderBreakers(policyParam);
+    this.breakers = breakersParam;
   }
 
   /** Sin reintentos, breaker ni presupuesto efectivo: comportamiento previo a
@@ -164,7 +175,8 @@ public class GatewayExecutor {
             policy.breakerEnabled() ? breakers.of(provider) : null,
             provider,
             spec.function(),
-            System.nanoTime());
+            System.nanoTime(),
+            new AtomicBoolean());
     checkBudget(spec, ctx);
     checkBreaker(spec, ctx);
 
@@ -202,12 +214,29 @@ public class GatewayExecutor {
     throw failAfterRetries(spec, ctx, timedOut, last, attempt);
   }
 
+  /** Observación segura del fallo original y su intención, sin causa técnica.
+   * @param facts señal y metadata comprobadas
+   * @param decision decisión conceptual para el futuro selector
+   * @param attempts intentos Gateway consumidos, no requests internos del SDK */
+  public record FailureObservation(GatewayFailureSignal facts, Decision decision, int attempts) { }
+
+  /** Perfil nuevo de TUTOR: un solo candidato e intento, sin routing ni retries.
+   * @param <T> tipo del resultado
+   * @param spec especificación de un deployment TUTOR
+   * @param observer receptor de hechos seguros, en el hilo llamador
+   * @return resultado validado, o el error controlado compatible */
+  public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
+    return new TutorGatewayExecution(this, policy, breakers).run(spec, observer);
+  }
+
   /** Datos de una ejecución en curso, para registrar el resultado.
    * @param breaker breaker del proveedor, o {@code null} si está deshabilitado
    * @param provider proveedor normalizado (minúsculas)
    * @param function función de IA solicitada
-   * @param started inicio, en nanos de {@link System#nanoTime()} */
-  private record CallContext(CircuitBreaker breaker, String provider, ModelFunction function, long started) { }
+   * @param started inicio, en nanos de {@link System#nanoTime()}
+   * @param finished permiso ya finalizado; evita doble cierre en TUTOR */
+  record CallContext(
+      CircuitBreaker breaker, String provider, ModelFunction function, long started, AtomicBoolean finished) { }
 
   /** Realiza un único intento, valida la respuesta y registra el resultado.
    * @param <T> tipo del resultado
@@ -215,7 +244,7 @@ public class GatewayExecutor {
    * @param ctx datos de la ejecución en curso
    * @param attempt número de este intento (1-based)
    * @return el resultado ya validado */
-  private <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt) {
+  final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt) {
     T result = callOnce(spec);
     int[] tokens = spec.usage() != null ? spec.usage().apply(result) : null;
     int in = tokens != null ? tokens[0] : spec.inputTokens();
@@ -237,6 +266,7 @@ public class GatewayExecutor {
   /** Notifica éxito al circuit breaker del proveedor, si hay uno habilitado.
    * @param ctx datos de la ejecución en curso */
   private void onCallFinished(CallContext ctx) {
+    ctx.finished().set(true);
     if (ctx.breaker() != null) {
       ctx.breaker().onSuccess(elapsed(ctx.started()), TimeUnit.MILLISECONDS);
     }
@@ -245,7 +275,7 @@ public class GatewayExecutor {
   /** Verifica el presupuesto diario, registrando y relanzando si se excedió.
    * @param spec especificación de la llamada
    * @param ctx datos de la ejecución en curso */
-  private void checkBudget(Spec<?> spec, CallContext ctx) {
+  final void checkBudget(Spec<?> spec, CallContext ctx) {
     try {
       budget.check(ctx.function());
     } catch (RuntimeException exception) {
@@ -257,7 +287,7 @@ public class GatewayExecutor {
   /** Verifica que el circuit breaker del proveedor admita la llamada.
    * @param spec especificación de la llamada
    * @param ctx datos de la ejecución en curso */
-  private void checkBreaker(Spec<?> spec, CallContext ctx) {
+  final void checkBreaker(Spec<?> spec, CallContext ctx) {
     if (ctx.breaker() != null && !ctx.breaker().tryAcquirePermission()) {
       recordOutcome(ctx, spec.model(), 0, Outcome.BREAKER_OPEN, spec.inputTokens(), 0, 0);
       throw new ProviderUnavailableException(
@@ -290,7 +320,7 @@ public class GatewayExecutor {
     return new IllegalStateException(spec.failureMessage(), last);
   }
 
-  private void recordOutcome(
+  final void recordOutcome(
       CallContext ctx, String model, long latencyMs, Outcome outcome, int in, int out, int attempt) {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(
@@ -342,7 +372,7 @@ public class GatewayExecutor {
     return false;
   }
 
-  private long elapsed(long startedNanos) {
+  final long elapsed(long startedNanos) {
     return (System.nanoTime() - startedNanos) / NANOS_PER_MILLI;
   }
 
@@ -358,7 +388,7 @@ public class GatewayExecutor {
   }
 
   /** Señal interna de timeout de un intento; no lleva stacktrace. */
-  private static final class Timeout extends RuntimeException {
+  static final class Timeout extends RuntimeException {
     private static final long serialVersionUID = 1L;
     Timeout(Throwable cause) {
       super(null, cause, false, false);
@@ -366,7 +396,7 @@ public class GatewayExecutor {
   }
 
   /** Señal interna de falla transitoria de un intento, con su causa. */
-  private static final class Transient extends RuntimeException {
+  static final class Transient extends RuntimeException {
     private static final long serialVersionUID = 1L;
     Transient(Throwable cause) {
       super(cause == null ? null : cause.getMessage(), cause);
@@ -374,7 +404,7 @@ public class GatewayExecutor {
   }
 
   /** Señal interna de falla no transitoria: se registra una vez y no reintenta. */
-  private static final class NonTransient extends RuntimeException {
+  static final class NonTransient extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     NonTransient(RuntimeException cause, ExecutionException wrapper) {

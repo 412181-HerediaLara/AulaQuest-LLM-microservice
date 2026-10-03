@@ -63,7 +63,7 @@ class AgentModerationInterceptorTest {
 
     // Por defecto: hay chunks disponibles
     DocumentChunk chunk =
-        DocumentChunk.nuevo(UUID.randomUUID(), "Apunte", 10, 0, "Contenido académico")
+        DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Apunte", 10, 0, "Contenido académico")
             .conSimilitud(0.8);
     when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
         .thenReturn(List.of(chunk));

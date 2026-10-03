@@ -1,0 +1,71 @@
+package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
+
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+/** HTTP común de los adapters de clasificadores. La API key sale de la
+ * configuración y nunca se loguea: un fallo registra proveedor, latencia y
+ * status, sin key, sin texto y sin cuerpo de respuesta. */
+final class ClassifierHttp {
+
+  /** Logger de la clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(ClassifierHttp.class);
+  /** Tope del timeout de conexión, en ms. */
+  private static final int MAX_CONNECT_TIMEOUT_MS = 200;
+  /** Nanosegundos por milisegundo. */
+  private static final long NANOS_PER_MILLI = 1_000_000L;
+
+  private ClassifierHttp() { }
+
+  /** @param baseUrl URL base del proveedor
+   * @param apiKey API key (vacía: sin Authorization)
+   * @param timeoutMs timeout de lectura, en ms
+   * @return cliente HTTP configurado */
+  static RestClient client(String baseUrl, String apiKey, int timeoutMs) {
+    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+    factory.setConnectTimeout(Math.min(MAX_CONNECT_TIMEOUT_MS, timeoutMs));
+    factory.setReadTimeout(timeoutMs);
+
+    RestClient.Builder builder =
+        RestClient.builder()
+            .baseUrl(baseUrl)
+            .requestFactory(factory)
+            .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+    if (apiKey != null && !apiKey.isBlank()) {
+      builder.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey);
+    }
+    return builder.build();
+  }
+
+  /** Ejecuta la llamada y, si falla, loguea sin datos sensibles y relanza.
+   * @param provider id del proveedor
+   * @param request llamada HTTP
+   * @param <T> tipo de la respuesta
+   * @return respuesta del proveedor */
+  static <T> T call(String provider, Supplier<T> request) {
+    long start = System.nanoTime();
+    try {
+      return request.get();
+    } catch (RestClientResponseException e) {
+      logFailure(provider, start, String.valueOf(e.getStatusCode().value()));
+      throw e;
+    } catch (RuntimeException e) {
+      logFailure(provider, start, e.getClass().getSimpleName());
+      throw e;
+    }
+  }
+
+  /** @param provider id del proveedor
+   * @param start inicio de la llamada, en ns
+   * @param status status HTTP o tipo de error */
+  private static void logFailure(String provider, long start, String status) {
+    long latencyMs = (System.nanoTime() - start) / NANOS_PER_MILLI;
+    LOG.warn("Moderation classifier '{}' failed after {} ms ({})", provider, latencyMs, status);
+  }
+}

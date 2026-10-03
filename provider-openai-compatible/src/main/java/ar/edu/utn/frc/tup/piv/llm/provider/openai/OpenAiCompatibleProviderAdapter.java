@@ -8,10 +8,21 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.exception.AuthenticationException;
+import dev.langchain4j.exception.HttpException;
+import dev.langchain4j.exception.InternalServerException;
+import dev.langchain4j.exception.InvalidRequestException;
+import dev.langchain4j.exception.ModelNotFoundException;
+import dev.langchain4j.exception.RateLimitException;
+import dev.langchain4j.exception.TimeoutException;
+import dev.langchain4j.exception.UnresolvedModelServerException;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -65,10 +76,11 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   public void validate(ProviderCredentialMaterial credential) {
     String baseUrl = credential.configuration("baseUrl");
     if (baseUrl == null || baseUrl.isBlank() || !esUrlSegura(baseUrl)) {
-      throw new ProviderException("INVALID_CONFIGURATION", "baseUrl debe ser una URL HTTPS válida");
+      throw invalidBaseUrl(null);
     }
     if (credential.secret(API_KEY_FIELD) == null || credential.secret(API_KEY_FIELD).isBlank()) {
-      throw new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria");
+      throw new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null,
+          ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
     }
   }
 
@@ -76,7 +88,12 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
    * @param baseUrl URL base a validar
    * @return {@code true} si la URL es HTTPS, o HTTP apuntando a loopback */
   private boolean esUrlSegura(String baseUrl) {
-    URI uri = URI.create(baseUrl);
+    URI uri;
+    try {
+      uri = URI.create(baseUrl);
+    } catch (IllegalArgumentException exception) {
+      throw invalidBaseUrl(exception);
+    }
     String scheme =
         uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
     boolean https = "https".equals(scheme);
@@ -147,11 +164,28 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       }
       return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
     } catch (Exception exception) {
-      throw new ProviderException(
-          "PROVIDER_INVOCATION_FAILED",
-          "El proveedor OpenAI compatible no pudo responder",
-          exception);
+      throw ProviderFailureNormalizer.normalize(
+          "El proveedor OpenAI compatible no pudo responder", exception, OpenAiCompatibleProviderAdapter::sdkSignal);
     }
+  }
+
+  private static ProviderFailure sdkSignal(Throwable cause) {
+    return switch (cause) {
+      case HttpException http -> ProviderFailure.http(http.statusCode());
+      case AuthenticationException access -> ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED);
+      case ModelNotFoundException missing -> ProviderFailure.of(ProviderFailureCategory.RESOURCE_NOT_FOUND);
+      case InvalidRequestException request -> ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST);
+      case RateLimitException capacity -> ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED);
+      case TimeoutException timeout -> ProviderFailure.of(ProviderFailureCategory.TIMEOUT);
+      case InternalServerException processing -> ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE);
+      case UnresolvedModelServerException address -> ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE);
+      default -> ProviderFailure.UNKNOWN;
+    };
+  }
+
+  private static ProviderException invalidBaseUrl(Throwable cause) {
+    return new ProviderException("INVALID_CONFIGURATION", "baseUrl debe ser una URL HTTPS válida", cause,
+        ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
   }
 
   private String baseUrl(ProviderCredentialMaterial credential) {

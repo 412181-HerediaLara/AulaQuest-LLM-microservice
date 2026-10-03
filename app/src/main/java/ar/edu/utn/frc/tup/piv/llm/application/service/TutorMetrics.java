@@ -1,0 +1,108 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Locale;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/** Métricas del tutor en {@code /actuator/prometheus}: consultas por resultado
+ * y cortes de los guardarraíles. Las etiquetas tienen valores cerrados: nunca
+ * llevan el alumno ni el texto del mensaje o de la respuesta. */
+@Component
+public final class TutorMetrics {
+
+  /** Consultas al tutor, por resultado. */
+  static final String INTERACTIONS = "llm.tutor.interactions";
+  /** Veces que un guardarraíl cortó o reemplazó una consulta. */
+  static final String GUARDRAILS = "llm.tutor.guardrails";
+
+  /** Registro Micrometer, o {@code null} si no hay uno. */
+  private final MeterRegistry meters;
+
+  /** Sin registro: no cuenta nada. */
+  public TutorMetrics() {
+    this(null);
+  }
+
+  /** @param metersParam registro Micrometer, o {@code null} si no hay uno */
+  @Autowired
+  public TutorMetrics(@Autowired(required = false) MeterRegistry metersParam) {
+    this.meters = metersParam;
+  }
+
+  /** @param outcome resultado de una consulta procesada (una repetición por
+   *     la misma Idempotency-Key no se cuenta) */
+  public void recordOutcome(Outcome outcome) {
+    if (meters != null) {
+      meters.counter(INTERACTIONS, "outcome", outcome.tag()).increment();
+    }
+  }
+
+  /** @param guardrail guardarraíl que cortó o reemplazó la consulta */
+  public void recordGuardrail(Guardrail guardrail) {
+    if (meters != null) {
+      meters
+          .counter(GUARDRAILS, "layer", guardrail.layer(), "reason", guardrail.reason())
+          .increment();
+    }
+  }
+
+  /** Resultado de una consulta. "blocked" es un corte de guardarraíl: para el
+   * contrato HTTP la respuesta sigue siendo {@code state: completed}. */
+  public enum Outcome {
+    /** La respuesta llegó al alumno, aunque sea con el código oculto. */
+    ANSWERED,
+    /** Un guardarraíl cortó el mensaje o reemplazó toda la respuesta. */
+    BLOCKED,
+    /** El modelo no pudo responder ({@code state: unavailable}). */
+    UNAVAILABLE;
+
+    /** @return valor de la etiqueta {@code outcome} */
+    String tag() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  /** Guardarraíl que actuó, con su capa y su motivo. */
+  public enum Guardrail {
+    /** Capa 1: el mensaje del alumno es sospechoso. */
+    INPUT_SUSPICIOUS("input", "suspicious"),
+    /** Capa 6: la respuesta contiene la solución esperada. */
+    OUTPUT_SOLUTION("output", "solution"),
+    /** Capa 6: la respuesta tenía forma de código y se reemplazó toda. */
+    OUTPUT_CODE("output", "code"),
+    /** Capa 6: se ocultó solo el código y la explicación llegó. */
+    OUTPUT_CODE_HIDDEN("output", "code_hidden");
+
+    /** Valor de la etiqueta {@code layer}. */
+    private final String layerTag;
+    /** Valor de la etiqueta {@code reason}. */
+    private final String reasonTag;
+
+    Guardrail(String layerParam, String reasonParam) {
+      this.layerTag = layerParam;
+      this.reasonTag = reasonParam;
+    }
+
+    /** @param reason motivo del guardarraíl de salida
+     * @return el guardarraíl de salida que corresponde a ese motivo */
+    public static Guardrail forOutput(OutputAntiLeakGuard.Reason reason) {
+      return switch (reason) {
+        case SOLUTION -> OUTPUT_SOLUTION;
+        case CODE -> OUTPUT_CODE;
+        case CODE_HIDDEN -> OUTPUT_CODE_HIDDEN;
+      };
+    }
+
+    /** @return valor de la etiqueta {@code layer} */
+    String layer() {
+      return layerTag;
+    }
+
+    /** @return valor de la etiqueta {@code reason} */
+    String reason() {
+      return reasonTag;
+    }
+  }
+}

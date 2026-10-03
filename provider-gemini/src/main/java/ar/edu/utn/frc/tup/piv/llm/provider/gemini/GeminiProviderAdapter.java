@@ -8,10 +8,21 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.exception.AuthenticationException;
+import dev.langchain4j.exception.HttpException;
+import dev.langchain4j.exception.InternalServerException;
+import dev.langchain4j.exception.InvalidRequestException;
+import dev.langchain4j.exception.ModelNotFoundException;
+import dev.langchain4j.exception.RateLimitException;
+import dev.langchain4j.exception.TimeoutException;
+import dev.langchain4j.exception.UnresolvedModelServerException;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -63,7 +74,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   @Override
   public void validate(ProviderCredentialMaterial credential) {
     if (credential.secret(API_KEY_FIELD) == null || credential.secret(API_KEY_FIELD).isBlank()) {
-      throw new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria");
+      throw new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null,
+          ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
     }
   }
 
@@ -119,9 +131,23 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       }
       return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
     } catch (Exception exception) {
-      throw new ProviderException(
-          "PROVIDER_INVOCATION_FAILED", "Gemini no pudo responder", exception);
+      throw ProviderFailureNormalizer.normalize(
+          "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
     }
+  }
+
+  private static ProviderFailure sdkSignal(Throwable cause) {
+    return switch (cause) {
+      case HttpException http -> ProviderFailure.http(http.statusCode());
+      case AuthenticationException access -> ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED);
+      case ModelNotFoundException missing -> ProviderFailure.of(ProviderFailureCategory.RESOURCE_NOT_FOUND);
+      case InvalidRequestException request -> ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST);
+      case RateLimitException capacity -> ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED);
+      case TimeoutException timeout -> ProviderFailure.of(ProviderFailureCategory.TIMEOUT);
+      case InternalServerException processing -> ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE);
+      case UnresolvedModelServerException address -> ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE);
+      default -> ProviderFailure.UNKNOWN;
+    };
   }
 
   private String send(HttpRequest request) {

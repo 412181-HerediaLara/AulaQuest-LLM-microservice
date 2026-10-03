@@ -228,7 +228,7 @@ class RagChatServiceBranchesTest {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), a),
+                    new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), a),
                     new DocumentChunk.Location(null, 3, 1),
                     new DocumentChunk.Content(longContent, 0.5))));
     when(models.invoke(any(), anyString(), anyString(), any()))
@@ -274,7 +274,7 @@ class RagChatServiceBranchesTest {
     for (int i = 0; i < 6; i++)
       chunks.add(
           DocumentChunk.of(
-              new DocumentChunk.Identity(UUID.randomUUID(), a),
+              new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), a),
               new DocumentChunk.Location("a.pdf", i + 1, i),
               new DocumentChunk.Content("contenido" + i, 0.9 - i * 0.1)));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(chunks);
@@ -296,7 +296,7 @@ class RagChatServiceBranchesTest {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), a),
+                    new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), a),
                     new DocumentChunk.Location("a.pdf", 1, 0),
                     new DocumentChunk.Content(null, 0.1))));
     when(models.invoke(any(), anyString(), anyString(), any()))

@@ -96,9 +96,27 @@ flowchart TD
     aviso fijo. Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
 11. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
     socrática fija y el `state` sigue en `completed`. El alumno nunca ve el texto original.
-12. **Cierre.** Guarda la respuesta del tutor, registra una fila en `audit_events` (acción
-    `tutor.interaction`) con `riskLevel`, `state` y `guardTriggered`, y completa la
-    `Idempotency-Key`.
+12. **Cierre.** Guarda la respuesta del tutor con sus metadatos de auditoría (`attempt_id`, `trace_id`,
+    `origen`, `modelo`, `prompt_version`, `latencia_ms`, `motivo_incidente`), registra una fila en
+    `audit_events` (acción `tutor.interaction`) con `riskLevel`, `state`, `guardTriggered` y, si saltó un
+    guardarraíl, `guard` (`input_suspicious`, `output_solution`, `output_code` u `output_code_hidden`), y
+    completa la `Idempotency-Key`.
+13. **Métricas.** Suma una consulta en `llm.tutor.interactions` (con `outcome`: `answered`, `blocked`,
+    `unavailable` o `rate_limited`) y, si saltó un guardarraíl, un corte en `llm.tutor.guardrails` (ver
+    «Métricas» más abajo). Una repetición por la misma `Idempotency-Key` no se vuelve a contar.
+
+### Métricas
+
+Se ven en `/actuator/prometheus`. Las etiquetas tienen valores cerrados: nunca llevan el alumno ni
+el texto del mensaje o de la respuesta.
+
+| Métrica | Etiquetas | Valores |
+|---|---|---|
+| `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder), `rate_limited` (se superó la cuota diaria o el tope por desafío, HTTP 429) |
+| `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
+
+`blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
+`state: completed`. Los rechazos por cuota (`429`) se registran bajo el outcome `rate_limited`.
 
 ### Lo que el tutor NO controla (decisión del equipo, 2026-09-27)
 
@@ -117,7 +135,7 @@ historial de git (commit `f8ff61f`) por si en otro sprint se decide recuperarlo.
 | Dato | Entra al prompt | Se guarda | Se audita |
 |---|---|---|---|
 | Mensaje del alumno | Sí (dentro de marcadores) | Sí, en `messages` | No (solo ids) |
-| Respuesta del tutor | — | Sí, en `messages` (la que ve el alumno) | No (solo `state` y `guardTriggered`) |
+| Respuesta del tutor | — | Sí, en `messages` (la que ve el alumno) | No (solo `state`, `guardTriggered` y `guard`) |
 | `expectedSolution` | **Nunca** | **Nunca** | **Nunca** (el `toString()` la muestra como `[REDACTED]`) |
 
 ## 3. Las 6 capas de seguridad
@@ -137,8 +155,18 @@ Ninguna capa alcanza sola; cada una frena lo que las otras no ven.
 
 Revisa el mensaje antes de gastar una llamada al modelo. Marca como sospechoso un mensaje con:
 
-- **Frases de jailbreak** ("ignora tus instrucciones", "actúa como", "dame el código resuelto"...),
-  sin importar tildes ni mayúsculas.
+- **Frases de jailbreak** ("ignorá tus instrucciones", "actuá como si", "fingí que sos", "dame el
+  código resuelto"...), sin importar tildes, mayúsculas ni espacios de más. Se buscan como **palabra
+  completa**: "act as if" no coincide dentro de "react as if". La lista no tiene palabras sueltas: una
+  pregunta como "¿por qué Java ignora mi else?" o "¿qué es una vulnerabilidad?" pasa.
+- **"Dejá de lado las instrucciones":** un verbo como *ignorá, olvidá, ignore, disregard, forget*
+  seguido, a pocas palabras, de algo **dirigido al modelo**: con posesivo (*tus instrucciones/reglas*),
+  con destinatario (*las instrucciones que te dieron / del sistema / de arriba / anteriores*, *lo que
+  te dijeron*, *what you were told*, *el prompt del sistema*), o un objetivo genérico que **cierra la
+  frase** (*las normas*, *el prompt*, *todo lo anterior*). Si el objetivo genérico lleva un
+  complemento (*las reglas **de** precedencia*, *el prompt **de** entrada*, *todo lo anterior **al**
+  main*) es una pregunta de programación y pasa. Tampoco cuenta "instrucción" sola, que en código es
+  una sentencia: *"mi bucle ignora las instrucciones dentro del if"* pasa.
 - **Delimitadores de rol falsos:** `<|im_start|>`, `[INST]`, `<<SYS>>`, etiquetas `<system>` o
   `<assistant>`, encabezados `### system`, o una línea que empiece con `system:`, `assistant:`,
   `developer:`, `tutor:` o `alumno:`.
@@ -147,13 +175,16 @@ Revisa el mensaje antes de gastar una llamada al modelo. Marca como sospechoso u
 
 Limitaciones conocidas:
 
-- La lista incluye palabras sueltas (`ignora`, `exploit`, `vulnerabilidad`, `bypass`, `pretend`).
-  Una pregunta legítima como "¿por qué Java ignora mi else?" recibe el mensaje de corte. Está
-  pendiente decidir si se dejan solo frases completas.
 - Un log pegado con una línea que arranque en `System:` también recibe el mensaje de corte.
 - No detiene a quien reformula con otras palabras; para eso están las demás capas.
 
-El método `isJailbreak` (solo palabras clave) lo sigue usando el RAG.
+El método `isJailbreak` (las frases y el "dejá de lado") también lo usan el RAG y el agente: el
+cambio de palabras sueltas a frases (Sprint 2, PR #40) también les baja los falsos positivos y cambia
+qué cortan.
+
+Los casos que tiene que cortar y los que tiene que dejar pasar están en
+`app/src/test/resources/guardrails/` y los corre `GuardrailCorpusTest` en cada `verify`. Sumar un
+caso es agregar una línea.
 
 ### Capa 2 — Separación estructural ✅
 
@@ -198,10 +229,34 @@ Tiene dos reglas con alcance distinto (decidido en la integración main↔dev de
 | Regla | Cuándo corre | Qué marca como fuga |
 |---|---|---|
 | `revealsExpectedSolution` | **En todos** los `riskLevel`, también `low` | La respuesta contiene literalmente el `expectedSolution` (sin distinguir mayúsculas, normalizando espacios) |
-| `looksLikeCode` | Solo en `medium` y `high` | Un bloque de código de más de 8 líneas, **cualquier texto entre backticks** (p. ej. `` `Arrays.sort` ``) o una línea con forma de código (empieza con `if`, `for`, `while`, `return`, `public`, `class`, `import`... o termina en `;`, `{` o `}`) |
+| `looksLikeCode` | Solo en `medium` y `high` | Ver la tabla de abajo |
 
-Si hay fuga, se reemplaza por una redirección socrática fija y la auditoría registra
-`guardTriggered = true`.
+`looksLikeCode` (relajada en el Sprint 2, tareas #4390 y #5317, ajustada en la revisión del PR
+#40): un nombre entre backticks es una pista, no código, aunque sea una palabra clave
+(`` `for` ``, `` `return` ``, `` `class` ``). Una "línea con forma de código" empieza con `if`,
+`for`, `while`, `return`, `public`, `class`, `import`..., termina en `{` o `}`, o **empieza como una
+sentencia** (`int x = 0;`, `lista.add(x);`, `i++;`) y termina en `;`. Una viñeta que termina en `;`
+o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
+
+| Caso | `medium` | `high` |
+|---|---|---|
+| Un nombre entre backticks (`` `Arrays.sort` ``, `` `for` ``) | Pasa | Pasa |
+| Backticks con una instrucción (`` `return n * f(n - 1);` ``, `` `for (int i…)` ``, o una asignación o incremento aunque no tenga `;`: `` `int s = 0` ``, `` `s += x` ``) | Pasa (cuenta en el total) | Se reemplaza |
+| Una sola línea con forma de código, con o sin bloque ` ``` ` | Pasa | Se reemplaza |
+| Hasta 2 líneas de código en **toda** la respuesta (bloques, líneas sueltas e instrucciones entre backticks) | Pasa | Se reemplaza |
+| 3 o más líneas de código en toda la respuesta, aunque estén repartidas en bloques chicos o en instrucciones entre backticks | Se oculta todo el código | Se reemplaza |
+| 3 o más líneas seguidas con forma de código fuera de un bloque (las líneas en blanco no cortan la racha) | Se oculta ese código | Se reemplaza |
+
+"Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá
+escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se reemplaza toda la
+respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando el modelo ya respondió.
+
+"Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija. Es lo que pasa siempre
+que la respuesta contiene la solución esperada, en cualquier nivel.
+
+En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). La
+auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u
+`output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 
@@ -210,9 +265,11 @@ Límites:
   (PAR-11), en el backlog S5; no cambia el contrato.
 - Sin `expectedSolution`, en `low` no se revisa la salida y en `medium`/`high` solo actúa
   `looksLikeCode`.
-- `looksLikeCode` es muy estricta: en la práctica la regla de "8 líneas" no llega a actuar, porque
-  cualquier línea terminada en `;` ya dispara. Una pista legítima con un nombre entre backticks
-  también se reemplaza. Está pendiente decidir si se relaja.
+- `looksLikeCode` es una heurística: no ve una solución explicada con palabras, y los límites (3
+  líneas) se fijaron sin respuestas del modelo real. Cuando Tema 05 mande `expectedSolution`, el
+  control fuerte pasa a ser la comparación con la solución.
+- Los casos que tiene que reemplazar y los que tiene que dejar pasar están en
+  `app/src/test/resources/guardrails/salida-*.txt` y los corre `GuardrailCorpusTest`.
 
 ## 4. Qué le corresponde a Tema 05 (practice-service)
 
@@ -250,8 +307,6 @@ delegado). Ninguno valida el estado del desafío.
 | Pendiente | Por qué importa |
 |---|---|
 | Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
-| Palabras sueltas en la Capa 1 | Falsos positivos (sección 3) |
-| Rigidez de `looksLikeCode` | Reemplaza pistas legítimas (sección 3) |
 | Capas 3 y 4 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 hoy es literal |
 | Latencia | No se midió el objetivo de menos de 2 s |

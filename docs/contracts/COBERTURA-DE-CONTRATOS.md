@@ -10,7 +10,7 @@
 | Contrato | Versión | Consumidor principal | Rutas que cubre |
 |---|---|---|---|
 | [`llm-service.openapi.yaml`](llm-service.openapi.yaml) | 2.0.0 (OpenAPI 3.1.0) | `admin-service`, equipos de integración | Golden set, calibración, rúbrica, proveedores, shadow, credenciales |
-| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 1.0 (OpenAPI 3.1.0) | `chat-service`, moderadores | Decisiones, apelaciones, incidentes, retención |
+| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 1.1.0 (OpenAPI 3.0.3) | `chat-service`, moderadores | Decisiones; apelaciones, incidentes y retención solo con el plan B (`llm.moderation.human-loop.enabled=true`) |
 | [`llm-service.asyncapi.yaml`](llm-service.asyncapi.yaml) | AsyncAPI 3.0.0 | `practice-service`, `notifications-service` | Eventos Kafka (productor/consumidor) |
 
 ---
@@ -19,36 +19,20 @@
 
 Resultado del 2026-09-23: `OpenApiContractTest` reportó 41 rutas en código que `llm-service.openapi.yaml` no documenta. Su clasificación formal es la siguiente:
 
-### Grupo A — Cubiertas por `llm-service-v1-moderacion.openapi.yaml` (16 rutas)
+### Grupo A — Cubiertas por `llm-service-v1-moderacion.openapi.yaml` (2 rutas)
 
-Estas rutas existen en dos variantes: con prefijo de API Gateway (`/api/llm/…`) y sin prefijo (ruta directa `chat-service` sin pasar por el gateway). Ambas variantes están cubiertas por el contrato de moderación.
+> **Actualizado el 2026-10-02 (EP-08)** con la salida de `OpenApiContractTest` de ese día. Los grupos B y C
+> siguen siendo la foto del 2026-09-23.
+
+Desde `H01-06` la moderación responde solo bajo `/api/llm` (se quitaron las variantes sin prefijo). Desde
+`TEC-01` apelaciones, incidentes y política de retención pasaron a chat: siguen en el código como plan B pero
+solo se registran con `llm.moderation.human-loop.enabled=true`, y el test (que respeta ese flag) ya no las
+cuenta. La vista HTML `/moderation/ui/incidents` se borró. Quedan:
 
 ```
 DELETE /api/llm/moderation/v1/decisions/{}
-DELETE /moderation/v1/decisions/{}
-GET    /api/llm/moderation/ui/incidents
-GET    /api/llm/moderation/v1/appeals/{}
-GET    /api/llm/moderation/v1/incidents
-GET    /api/llm/moderation/v1/incidents/{}
-GET    /api/llm/operations/retention-policy/moderation
-GET    /api/v1/operations/retention-policy/moderation
-GET    /moderation/ui/incidents
-GET    /moderation/v1/appeals/{}
-GET    /moderation/v1/incidents
-GET    /moderation/v1/incidents/{}
-GET    /operations/retention-policy/moderation
-POST   /api/llm/moderation/v1/appeals
 POST   /api/llm/moderation/v1/decisions
-POST   /api/llm/moderation/v1/incidents/{}/resolve
-POST   /moderation/v1/appeals
-POST   /moderation/v1/decisions
-POST   /moderation/v1/incidents/{}/resolve
-PUT    /api/llm/operations/retention-policy/moderation
-PUT    /api/v1/operations/retention-policy/moderation
-PUT    /operations/retention-policy/moderation
 ```
-
-> **Nota:** el test cuenta las variantes `/api/llm/moderation/…` y `/moderation/…` como rutas separadas porque son registros distintos en Spring. Funcionalmente es el mismo contrato. El número exacto varía entre 16 y 22 según cómo el scanner resuelva los alias.
 
 ### Grupo B — Pendientes de contrato (EP-09 RAG y Tutor, sprint futuro) (11 rutas)
 

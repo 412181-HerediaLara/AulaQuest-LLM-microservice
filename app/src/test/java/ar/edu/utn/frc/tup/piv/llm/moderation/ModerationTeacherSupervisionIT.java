@@ -121,7 +121,7 @@ class ModerationTeacherSupervisionIT {
             reason);
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -156,7 +156,7 @@ class ModerationTeacherSupervisionIT {
   @Test
   void bddScenario2TeacherOfAnotherCourseAttemptsToAccessIncidents() throws Exception {
     mvc.perform(
-            get("/moderation/v1/incidents")
+            get("/api/llm/moderation/v1/incidents")
                 .param("course_id", "curso-42")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-20")
@@ -195,7 +195,7 @@ class ModerationTeacherSupervisionIT {
         """;
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -240,7 +240,7 @@ class ModerationTeacherSupervisionIT {
             reason);
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")

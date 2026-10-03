@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,6 +34,8 @@ public class PdfDiagramDetectionAdapter implements DiagramDetectionPort {
 
   /** Logger de esta clase. */
   private static final Logger LOG = LoggerFactory.getLogger(PdfDiagramDetectionAdapter.class);
+  /** Firma binaria obligatoria del encabezado de todo PDF. */
+  private static final String PDF_HEADER_SIGNATURE = "%PDF-";
   /** Ancho mínimo, en píxeles, para que una imagen se considere una figura de
    * contenido. */
   private static final int MIN_IMAGE_WIDTH_PX = 80;
@@ -79,10 +82,13 @@ public class PdfDiagramDetectionAdapter implements DiagramDetectionPort {
    * @return las imágenes/diagramas detectados en el PDF */
   @Override
   public List<ImageDetection> detectImages(byte[] pdfBytes) {
-    List<ImageDetection> detected = new ArrayList<>();
-    if (pdfBytes == null || pdfBytes.length == 0) {
-      return detected;
+    if (pdfBytes == null
+        || pdfBytes.length < PDF_HEADER_SIGNATURE.length()
+        || !PDF_HEADER_SIGNATURE.equals(
+            new String(pdfBytes, 0, PDF_HEADER_SIGNATURE.length(), StandardCharsets.US_ASCII))) {
+      return List.of();
     }
+    List<ImageDetection> detected = new ArrayList<>();
     try (PDDocument document = Loader.loadPDF(pdfBytes)) {
       detected.addAll(figureDetector.detect(document));
     } catch (Exception exception) {
