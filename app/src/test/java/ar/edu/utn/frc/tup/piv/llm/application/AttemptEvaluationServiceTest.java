@@ -379,7 +379,16 @@ class AttemptEvaluationServiceTest {
   }
 
   @Test
-  void aDeferredAttemptPersistsNothing() {
+  void aDuplicateAttemptDoesNotInvokeTheModelAgain() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(published.findByAttempt(attempt.attemptId())).thenReturn(java.util.Optional.of(mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class)));
+
+    service.evaluate(attempt);
+
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+  }
+
     when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
     when(rubrics.effectiveDimensions(rubricVersionId))
         .thenReturn(List.of(new DimensionCustomInput("design", "Diseño", "arquitectura", null, new BigDecimal("10.00"))));

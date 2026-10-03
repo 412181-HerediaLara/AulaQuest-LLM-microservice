@@ -135,7 +135,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     }
 
     @Test
-    void theSameAttemptDeliveredTwiceWithADifferentEventIdIsIgnoredWithAWarning() {
+    void theSameAttemptEvaluatedTwiceIsIgnoredByTheAttemptIdPreCheck() {
         UUID attemptId = UUID.randomUUID();
         triggerEvaluation(attemptId);
         
@@ -162,7 +162,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     }
 
     @Test
-    void theEventIdDeduplicationIsUnchanged() {
+    void theEventIdDeduplicationPreventsReprocessingTheSameEventId() {
         // Just verify duplicate delivery is ignored by published_evaluations check
         UUID attemptId = UUID.randomUUID();
         triggerEvaluation(attemptId);
