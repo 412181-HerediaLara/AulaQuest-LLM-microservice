@@ -52,8 +52,8 @@ abstract class AbstractGenerationReviewIT extends AbstractGenerationIT {
   /** Cohorte cuyo servicio de cursos responde 503, para el fallo de servidor. */
   protected static final UUID DOWN_COHORT =
       UUID.fromString("00000000-0000-0000-0000-00000000d0d0");
-  /** Cohorte donde el actor es alumno activo, no docente. */
-  protected static final UUID STUDENT_COHORT =
+  /** Alumno activo de cualquier cohorte: nunca es docente. */
+  protected static final UUID STUDENT_USER =
       UUID.fromString("00000000-0000-0000-0000-0000000057de");
   /** Documento ampliado para que el plan de 15 preguntas tenga fragmentos suficientes. */
   protected static final UUID EXTRA_DOC =
@@ -163,7 +163,7 @@ abstract class AbstractGenerationReviewIT extends AbstractGenerationIT {
         if (DOWN_COHORT.equals(cohort)) {
           throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "courses down");
         }
-        if (STUDENT_COHORT.equals(cohort)) {
+        if (STUDENT_USER.equals(user)) {
           return new CourseMembershipPort.Membership("STUDENT", "ACTIVE");
         }
         return real.membership(cohort, user, caller);
