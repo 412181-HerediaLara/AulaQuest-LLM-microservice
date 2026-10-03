@@ -54,8 +54,8 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     String contentHash = sha256(transcriptText);
 
     List<DimensionRow> dimensions = List.of(
-        new DimensionRow(null, null, "clarity", "Claridad conceptual", 60, 1, 90),
-        new DimensionRow(null, null, "efficiency", "Eficiencia de consulta", 40, 2, 85));
+        new DimensionRow(null, null, "clarity", "Claridad conceptual", new java.math.BigDecimal("60"), 1, 90),
+        new DimensionRow(null, null, "efficiency", "Eficiencia de consulta", new java.math.BigDecimal("40"), 2, 85));
 
     EvaluationRow row = new EvaluationRow(
         null,
@@ -115,7 +115,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         contentHash,
         80,
         Instant.now(),
-        List.of(new DimensionRow(null, null, "autonomy", "Autonomía", 100, 1, 80)));
+        List.of(new DimensionRow(null, null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 80)));
 
     repository.append(first);
 
@@ -133,7 +133,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         contentHash,
         90,
         Instant.now(),
-        List.of(new DimensionRow(null, null, "autonomy", "Autonomía", 100, 1, 90)));
+        List.of(new DimensionRow(null, null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 90)));
 
     assertThatThrownBy(() -> repository.append(duplicate))
         .isInstanceOf(DataIntegrityViolationException.class);
@@ -223,7 +223,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         contentHash,
         85,
         Instant.now(),
-        List.of(new DimensionRow(dimId, null, "autonomy", "Autonomía", 100, 1, 85)));
+        List.of(new DimensionRow(dimId, null, "autonomy", "Autonomía", new java.math.BigDecimal("100"), 1, 85)));
 
     repository.append(row);
 
@@ -231,5 +231,46 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
         "UPDATE llm.published_evaluation_dimensions SET score = 99 WHERE id = ?", dimId))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("Una evaluación publicada no se edita ni se borra");
+  }
+
+
+  @Test
+  @DisplayName("los pesos decimales sobreviven el viaje de ida y vuelta por NUMERIC(5,2)")
+  void decimalWeightsSurviveTheRoundTrip() {
+    UUID attemptId = UUID.randomUUID();
+    UUID rubricId = UUID.randomUUID();
+    
+    EvaluationRow row = new EvaluationRow(
+        null,
+        attemptId,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        rubricId,
+        "MODULAR_CUSTOM",
+        "fake",
+        "fake-model",
+        "p1",
+        "pol",
+        "xyz",
+        80,
+        Instant.now(),
+        List.of(
+            new DimensionRow(null, null, "dim1", "L1", new java.math.BigDecimal("33.33"), 1, 90),
+            new DimensionRow(null, null, "dim2", "L2", new java.math.BigDecimal("33.33"), 2, 80),
+            new DimensionRow(null, null, "dim3", "L3", new java.math.BigDecimal("33.34"), 3, 70)
+        )
+    );
+
+    repository.append(row);
+
+    java.util.Optional<EvaluationRow> recoveredOpt = repository.findByAttempt(attemptId);
+    assertThat(recoveredOpt).isPresent();
+    EvaluationRow recovered = recoveredOpt.get();
+
+    assertThat(recovered.dimensions()).hasSize(3);
+    assertThat(recovered.dimensions().get(0).weight()).isEqualByComparingTo(new java.math.BigDecimal("33.33"));
+    assertThat(recovered.dimensions().get(0).weight().scale()).isEqualTo(2);
+    assertThat(recovered.dimensions().get(1).weight()).isEqualByComparingTo(new java.math.BigDecimal("33.33"));
+    assertThat(recovered.dimensions().get(2).weight()).isEqualByComparingTo(new java.math.BigDecimal("33.34"));
   }
 }

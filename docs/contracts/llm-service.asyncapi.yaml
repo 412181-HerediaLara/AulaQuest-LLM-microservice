@@ -54,7 +54,7 @@ channels:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
-scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
+      scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
       evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
       evaluatorRecovered: { $ref: '#/components/messages/EvaluatorRecovered' }
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }

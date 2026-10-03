@@ -33,7 +33,7 @@ CREATE TABLE llm.published_evaluation_dimensions (
     REFERENCES llm.published_evaluations(id) ON DELETE RESTRICT,
   dimension_key VARCHAR(64) NOT NULL,
   label VARCHAR(160) NOT NULL DEFAULT '',
-  weight SMALLINT NOT NULL CHECK (weight >= 0 AND weight <= 100),
+  weight NUMERIC(5,2) NOT NULL CHECK (weight >= 0 AND weight <= 100),
   display_order SMALLINT NOT NULL,
   score SMALLINT NOT NULL CHECK (score >= 0 AND score <= 100),
   CONSTRAINT uq_published_evaluation_dimension

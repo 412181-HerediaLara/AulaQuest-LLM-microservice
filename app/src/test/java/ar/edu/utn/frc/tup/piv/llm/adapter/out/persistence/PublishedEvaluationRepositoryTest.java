@@ -45,8 +45,8 @@ class PublishedEvaluationRepositoryTest {
     Instant createdAt = Instant.parse("2026-10-02T10:00:00Z");
 
     List<DimensionRow> dimensions = List.of(
-        new DimensionRow(UUID.randomUUID(), evaluationId, "clarity", "Claridad", 40, 1, 85),
-        new DimensionRow(UUID.randomUUID(), evaluationId, "accuracy", "Exactitud", 60, 2, 90));
+        new DimensionRow(UUID.randomUUID(), evaluationId, "clarity", "Claridad", new java.math.BigDecimal("40"), 1, 85),
+        new DimensionRow(UUID.randomUUID(), evaluationId, "accuracy", "Exactitud", new java.math.BigDecimal("60"), 2, 90));
 
     EvaluationRow row = new EvaluationRow(
         evaluationId,
@@ -91,7 +91,7 @@ class PublishedEvaluationRepositoryTest {
         eq(evaluationId),
         anyString(),
         anyString(),
-        any(Integer.class),
+        any(java.math.BigDecimal.class),
         any(Integer.class),
         any(Integer.class));
   }

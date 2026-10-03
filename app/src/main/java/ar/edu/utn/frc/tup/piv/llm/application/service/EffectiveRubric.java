@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -17,8 +18,10 @@ public record EffectiveRubric(
     RubricKind rubricKind,
     List<EffectiveRubricResolver.EffectiveDimension> dimensions) {
 
-  /** Peso total requerido y valor máximo de una dimensión. */
-  private static final int ONE_HUNDRED = 100;
+  /** Constante cien. */
+  public static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
+  /** Constante cero. */
+  private static final BigDecimal ZERO = BigDecimal.ZERO;
 
   /** Valida las invariantes de la rúbrica efectiva. */
   public EffectiveRubric {
@@ -30,7 +33,7 @@ public record EffectiveRubric(
     dimensions = List.copyOf(dimensions);
 
     Set<String> seenKeys = new HashSet<>();
-    int totalWeight = 0;
+    BigDecimal totalWeight = ZERO;
     for (var dim : dimensions) {
       if (dim.key() == null || dim.key().isBlank()) {
         throw new IllegalArgumentException("La clave de dimensión no puede ser vacía");
@@ -38,12 +41,12 @@ public record EffectiveRubric(
       if (!seenKeys.add(dim.key())) {
         throw new IllegalArgumentException("Clave de dimensión repetida: " + dim.key());
       }
-      if (dim.weight() == null || dim.weight().intValue() < 0 || dim.weight().intValue() > ONE_HUNDRED) {
+      if (dim.weight() == null || dim.weight().compareTo(ZERO) < 0 || dim.weight().compareTo(ONE_HUNDRED) > 0) {
         throw new IllegalArgumentException("Peso inválido para la dimensión: " + dim.key());
       }
-      totalWeight += dim.weight().intValue();
+      totalWeight = totalWeight.add(dim.weight());
     }
-    if (totalWeight != ONE_HUNDRED) {
+    if (totalWeight.compareTo(ONE_HUNDRED) != 0) {
       throw new IllegalArgumentException("Los pesos de la rúbrica deben sumar exactamente 100");
     }
   }

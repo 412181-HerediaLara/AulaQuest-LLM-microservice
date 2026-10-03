@@ -2,45 +2,70 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-/** El prompt del evaluador armado desde una rúbrica y el parseo de su respuesta.
- * Lo comparten la calibración ({@link CalibrationEvaluationRunner}) y el shadow
- * del evaluador (E-31), para que ambos midan exactamente lo mismo. */
+/** El prompt del evaluador armado desde una rúbrica y el parseo de su respuesta. */
 public final class EvaluatorPrompt {
-  /** Capacidad inicial del prompt: encabezado fijo más margen para las cinco
-   * líneas de dimensión que se le agregan. */
+  /** Capacidad inicial. */
   private static final int PROMPT_INITIAL_CAPACITY = 700;
 
   private EvaluatorPrompt() { }
 
-  /** El prompt de sistema y los pesos enteros por dimensión.
-   * @param systemPrompt prompt de sistema con las instrucciones y criterios
-   * @param weights peso entero (0-100) por dimensión, redondeado de la rúbrica */
-  public record Rendered(String systemPrompt, Map<String, Integer> weights) {
+  /** El prompt de sistema y los pesos por dimensión.
+   * @param systemPrompt prompt de sistema
+   * @param weights peso por dimensión */
+  public record Rendered(String systemPrompt, Map<String, BigDecimal> weights) {
+    /** Constructor de Rendered. */
+    public Rendered {
+      weights = Collections.unmodifiableMap(new LinkedHashMap<>(weights));
+    }
+
+    /** @return las claves */
+    public Set<String> keys() {
+      return weights.keySet();
+    }
+
     /** @return vista de pesos convertida a enum Dimension para compatibilidad */
     public Map<Dimension, Integer> dimensionWeights() {
       Map<Dimension, Integer> enumWeights = new EnumMap<>(Dimension.class);
       for (Dimension dim : Dimension.values()) {
-        Integer weight = weights.get(dim.name().toLowerCase(Locale.ROOT));
+        BigDecimal weight = weights.get(dim.name().toLowerCase(Locale.ROOT));
         if (weight != null) {
-          enumWeights.put(dim, weight);
+          enumWeights.put(dim, weight.setScale(0, RoundingMode.HALF_UP).intValueExact());
         }
       }
       return enumWeights;
     }
   }
 
+  /** @param dimensions dimensiones y pesos de la rúbrica a renderizar
+   * @return prompt de sistema y pesos por dimensión */
+  public static Rendered render(List<RubricDraftService.DimensionInput> dimensions) {
+    List<EffectiveRubricResolver.EffectiveDimension> effective = dimensions.stream()
+        .map(d -> new EffectiveRubricResolver.EffectiveDimension(
+            d.key().name().toLowerCase(Locale.ROOT),
+            d.label(),
+            d.criterion(),
+            d.anchors(),
+            d.weight(),
+            EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL))
+        .toList();
+    return renderEffective(effective);
+  }
+
   /** Renderiza el prompt del evaluador desde una lista de dimensiones efectivas.
    * @param dimensions dimensiones y pesos de la rúbrica a renderizar
-   * @return prompt de sistema y pesos enteros por dimensión */
+   * @return prompt de sistema y pesos por dimensión */
   public static Rendered renderEffective(List<EffectiveRubricResolver.EffectiveDimension> dimensions) {
-    Map<String, Integer> weights = new LinkedHashMap<>();
+    Map<String, BigDecimal> weights = new LinkedHashMap<>();
     List<String> keys = dimensions.stream().map(EffectiveRubricResolver.EffectiveDimension::key).toList();
     String keysList = String.join(", ", keys);
 
@@ -62,8 +87,7 @@ public final class EvaluatorPrompt {
     }
 
     for (var dimension : dimensions) {
-      weights.put(
-          dimension.key(), dimension.weight().setScale(0, RoundingMode.HALF_UP).intValueExact());
+      weights.put(dimension.key(), dimension.weight());
       prompt
           .append("- ")
           .append(dimension.key().toLowerCase(Locale.ROOT))
@@ -76,29 +100,13 @@ public final class EvaluatorPrompt {
       }
       prompt.append('\n');
     }
+
     return new Rendered(prompt.toString(), weights);
   }
 
-  /** @param dimensions dimensiones y pesos de la rúbrica a renderizar
-   * @return prompt de sistema y pesos enteros por dimensión */
-  public static Rendered render(List<RubricDraftService.DimensionInput> dimensions) {
-    List<EffectiveRubricResolver.EffectiveDimension> effective =
-        dimensions.stream()
-            .map(
-                d ->
-                    new EffectiveRubricResolver.EffectiveDimension(
-                        d.key().name().toLowerCase(Locale.ROOT),
-                        d.label(),
-                        d.criterion(),
-                        d.anchors(),
-                        d.weight(),
-                        EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL))
-            .toList();
-    return renderEffective(effective);
-  }
-
-  /** @param challengeContext contexto del desafío evaluado
-   * @param transcript transcripción del intento a evaluar
+  /**
+   * @param challengeContext contexto del desafío
+   * @param transcript transcripción
    * @return prompt de usuario con contexto y transcripción */
   public static String userPrompt(JsonNode challengeContext, JsonNode transcript) {
     return "CONTEXTO DEL DESAFÍO:\n" + challengeContext + "\n\nTRANSCRIPCIÓN:\n" + transcript;
@@ -108,7 +116,7 @@ public final class EvaluatorPrompt {
    * @param node JSON con las dimensiones como claves
    * @param expectedKeys claves de dimensiones esperadas
    * @return puntaje entero por dimensión */
-  public static Map<String, Integer> scoresFrom(JsonNode node, java.util.Set<String> expectedKeys) {
+  public static Map<String, Integer> scoresFrom(JsonNode node, Set<String> expectedKeys) {
     if (node == null || !node.isObject()) {
       throw new IllegalStateException("El JSON de puntajes no es un objeto");
     }

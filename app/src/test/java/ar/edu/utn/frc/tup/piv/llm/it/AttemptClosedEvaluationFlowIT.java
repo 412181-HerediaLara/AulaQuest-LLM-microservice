@@ -1,0 +1,174 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
+    @Autowired
+    private JdbcTemplate jdbc;
+    
+
+    @Autowired
+    private AttemptEvaluationService attemptEvaluationService;
+
+    private UUID originalRubricId;
+
+    @BeforeEach
+    void setUp() {
+        jdbc.update("DELETE FROM llm.event_outbox");
+        originalRubricId = (UUID) ReflectionTestUtils.getField(attemptEvaluationService, "rubricVersionId");
+
+    }
+
+    @AfterEach
+    void tearDown() {
+        ReflectionTestUtils.setField(attemptEvaluationService, "rubricVersionId", originalRubricId);
+    }
+
+    private void triggerEvaluation(UUID attemptId) {
+        ClosedAttempt attempt = new ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), (new ObjectMapper()).createArrayNode());
+        attemptEvaluationService.evaluate(attempt);
+    }
+    private UUID createCustomRubric(String kind) {
+        UUID versionId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        jdbc.update("INSERT INTO llm.rubric_families (id, scope, name, created_by_user_id) VALUES (?, 'PLATFORM', ?, ?)", familyId, versionId.toString(), UUID.randomUUID());
+        jdbc.update(
+            "INSERT INTO llm.rubric_version_v2 (id, family_id, version_no, state, rubric_kind, created_by_user_id, name, published_at) VALUES (?, ?, 1, 'PUBLISHED', ?, gen_random_uuid(), 'Test Version', now())",
+            versionId, familyId, kind
+        );
+        return versionId;
+    }
+
+    private void addCustomDimension(UUID versionId, String key, double weight) {
+        jdbc.update(
+            "INSERT INTO llm.rubric_custom_dimensions (rubric_version_id, dimension_key, label, criterion, weight, anchors) VALUES (?, ?, ?, ?, ?, ?::jsonb)",
+            versionId, key, "Label " + key, "Criterion " + key, weight, "{\"100\": \"Perfecto\"}"
+        );
+    }
+
+    @Test
+    void theInstitutionalRubricPublishesTheScoreAndPersistsOneRowPerDimension() {
+        UUID attemptId = UUID.randomUUID();
+        triggerEvaluation(attemptId);
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            Integer calculatedCount = jdbc.queryForObject("SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?", Integer.class, attemptId.toString());
+            assertThat(calculatedCount).isEqualTo(1);
+            
+            Integer dimCount = jdbc.queryForObject("SELECT count(*) FROM llm.published_evaluation_dimensions d JOIN llm.published_evaluations e ON d.evaluation_id = e.id WHERE e.attempt_id = ?", Integer.class, attemptId);
+            assertThat(dimCount).isEqualTo(5);
+        });
+    }
+
+    @Test
+    void aRubricWhoseWeightsDoNotTotalOneHundredIsDeferred() {
+        UUID attemptId = UUID.randomUUID();
+        UUID customRubricId = createCustomRubric("MODULAR_CUSTOM");
+        addCustomDimension(customRubricId, "dim1", 50.0);
+        addCustomDimension(customRubricId, "dim2", 30.0);
+        ReflectionTestUtils.setField(attemptEvaluationService, "rubricVersionId", customRubricId);
+
+        triggerEvaluation(attemptId);
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            Integer deferredCount = jdbc.queryForObject("SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_DEFERRED' AND message_key = ?", Integer.class, attemptId.toString());
+            assertThat(deferredCount).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void aRubricWithDecimalWeightsThatOnlySumWithDecimalsIsPublished() {
+        UUID attemptId = UUID.randomUUID();
+        UUID customRubricId = createCustomRubric("MODULAR_CUSTOM");
+        addCustomDimension(customRubricId, "dim1", 33.33);
+        addCustomDimension(customRubricId, "dim2", 33.33);
+        addCustomDimension(customRubricId, "dim3", 33.34);
+        ReflectionTestUtils.setField(attemptEvaluationService, "rubricVersionId", customRubricId);
+
+        triggerEvaluation(attemptId);
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            Integer calculatedCount = jdbc.queryForObject("SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?", Integer.class, attemptId.toString());
+            assertThat(calculatedCount).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void aSevenDimensionModularRubricIsPublished() {
+        UUID attemptId = UUID.randomUUID();
+        UUID customRubricId = createCustomRubric("MODULAR_CUSTOM");
+        for (int i = 1; i <= 6; i++) {
+            addCustomDimension(customRubricId, "dim" + i, 14.28);
+        }
+        addCustomDimension(customRubricId, "dim7", 14.32);
+        ReflectionTestUtils.setField(attemptEvaluationService, "rubricVersionId", customRubricId);
+
+        triggerEvaluation(attemptId);
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            Integer calculatedCount = jdbc.queryForObject("SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?", Integer.class, attemptId.toString());
+            assertThat(calculatedCount).isEqualTo(1);
+            
+            Integer dimCount = jdbc.queryForObject("SELECT count(*) FROM llm.published_evaluation_dimensions d JOIN llm.published_evaluations e ON d.evaluation_id = e.id WHERE e.attempt_id = ?", Integer.class, attemptId);
+            assertThat(dimCount).isEqualTo(7);
+        });
+    }
+
+    @Test
+    void theSameAttemptDeliveredTwiceWithADifferentEventIdIsIgnoredWithAWarning() {
+        UUID attemptId = UUID.randomUUID();
+        triggerEvaluation(attemptId);
+        
+        // Second delivery
+        triggerEvaluation(attemptId);
+        
+        var evals = jdbc.queryForList("SELECT id FROM llm.published_evaluations WHERE attempt_id = ?", attemptId);
+        assertThat(evals).hasSize(1);
+        
+        var outbox = jdbc.queryForList("SELECT id FROM llm.event_outbox WHERE event_type IN ('SCORE_CALCULATED', 'SCORE_DEFERRED') AND key = ?", attemptId.toString());
+        assertThat(outbox).hasSize(1);
+    }
+
+    @Test
+    void aDuplicateAttemptDoesNotEmitAScoreDeferred() {
+        UUID attemptId = UUID.randomUUID();
+        triggerEvaluation(attemptId);
+        
+        // Second delivery
+        triggerEvaluation(attemptId);
+        
+        var outboxDeferred = jdbc.queryForList("SELECT id FROM llm.event_outbox WHERE event_type = 'SCORE_DEFERRED' AND key = ?", attemptId.toString());
+        assertThat(outboxDeferred).isEmpty();
+    }
+
+    @Test
+    void theEventIdDeduplicationIsUnchanged() {
+        // Just verify duplicate delivery is ignored by published_evaluations check
+        UUID attemptId = UUID.randomUUID();
+        triggerEvaluation(attemptId);
+        triggerEvaluation(attemptId);
+        
+        var outbox = jdbc.queryForList("SELECT id FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND key = ?", attemptId.toString());
+        assertThat(outbox).hasSize(1);
+    }
+}

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.math.BigDecimal;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -150,7 +151,7 @@ public class PublishedEvaluationRepository {
             rs.getObject("evaluation_id", UUID.class),
             rs.getString("dimension_key"),
             rs.getString("label"),
-            rs.getInt("weight"),
+            rs.getBigDecimal("weight"),
             rs.getInt("display_order"),
             rs.getInt("score")),
         evaluationId);
@@ -171,7 +172,7 @@ public class PublishedEvaluationRepository {
       UUID evaluationId,
       String dimensionKey,
       String label,
-      int weight,
+      BigDecimal weight,
       int displayOrder,
       int score) { }
 
