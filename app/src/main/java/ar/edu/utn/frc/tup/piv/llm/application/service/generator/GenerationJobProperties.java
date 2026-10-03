@@ -50,6 +50,11 @@ public class GenerationJobProperties {
     return new DailyQuota(dailyLimit);
   }
 
+  /** @return pedidos por día de un docente en un curso-cohorte */
+  public int getDailyQuota() {
+    return dailyLimit;
+  }
+
   /** @param v pedidos por día de un docente en un curso-cohorte */
   public void setDailyQuota(int v) {
     this.dailyLimit = v;

@@ -62,6 +62,26 @@ class GenerationJobRunnerTest {
   }
 
   @Test
+  void aResultThatAnotherAttemptAlreadyReplacedIsDiscardedWithoutFailing() {
+    var request = claimed(1);
+    when(store.markReady(request.id(), 1)).thenReturn(false);
+
+    assertThat(runner.runNext()).isTrue();
+
+    verify(store, never()).fail(eq(request.id()), anyInt(), anyString(), anyString());
+  }
+
+  @Test
+  void aResultThatIsAppliedIsNotReportedAsLost() {
+    var request = claimed(1);
+    when(store.markReady(request.id(), 1)).thenReturn(true);
+
+    assertThat(runner.runNext()).isTrue();
+
+    verify(store).markReady(request.id(), 1);
+  }
+
+  @Test
   void aFailureWithAttemptsLeftSendsTheRequestBackToPendingAfterAWait() {
     var request = claimed(1);
     doThrow(new IllegalStateException("el proveedor no respondió")).when(producer).produce(request);

@@ -42,6 +42,7 @@ class GenerationJobPropertiesTest {
     assertThat(properties.dailyQuota().limit()).isEqualTo(3);
 
     properties.setDailyQuota(100);
+    assertThat(properties.getDailyQuota()).isEqualTo(100);
 
     assertThat(properties.dailyQuota().limit()).isEqualTo(100);
   }
