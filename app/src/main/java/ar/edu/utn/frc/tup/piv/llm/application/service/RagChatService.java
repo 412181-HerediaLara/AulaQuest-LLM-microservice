@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CitationCheck;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.PromptLeakCheck;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +66,20 @@ public class RagChatService {
   /** Estado de la respuesta cuando el modelo citó una fuente/página que no
    * estaba entre los fragmentos recuperados (LLM-EP09-H04, #3958). */
   public static final String ESTADO_CITA_INVALIDA = "ABSTAINED_INVALID_CITATION";
+  /** Estado cuando la respuesta reproducía el prompt de sistema (#3959): es
+   * el resultado de una inyección, mismo estado que el guardarraíl de entrada. */
+  static final String ESTADO_FUGA_DE_PROMPT = "BLOCKED_INJECTION";
+  /** Estados en los que la respuesta del modelo se descarta: sin fuentes ni
+   * caché. */
+  private static final Set<String> ESTADOS_DESCARTADOS =
+      Set.of(ESTADO_CITA_INVALIDA, ESTADO_FUGA_DE_PROMPT);
+  /** Delimitadores del prompt v2 que un fragmento no puede traer adentro: si
+   * aparecen en el material se neutralizan para que no cierre su bloque. */
+  private static final Pattern PROMPT_TAGS =
+      Pattern.compile(
+          "<\\s*/?\\s*(material_no_confiable|contexto_fuentes|historial_reciente|pregunta_estudiante)"
+              + "[^>]*>",
+          Pattern.CASE_INSENSITIVE);
   /** Texto al alumno cuando la respuesta se descarta por una cita inválida. */
   static final String MENSAJE_CITA_INVALIDA =
       "No puedo darte una respuesta respaldada por el material seleccionado para esta pregunta."
@@ -104,10 +121,10 @@ public class RagChatService {
   /** Timeout aplicado a la generación del embedding de la pregunta. */
   private final Duration embeddingTimeout;
   /** Plantilla del prompt de sistema, leída de
-   * `prompts/tutor-rag/system-v1.txt`. */
+   * `prompts/tutor-rag/system-v2.txt` (#3959; v1 se conserva). */
   private final String systemPromptTemplate;
   /** Plantilla del prompt de usuario, leída de
-   * `prompts/tutor-rag/user-v1.txt`. */
+   * `prompts/tutor-rag/user-v2.txt` (#3959; v1 se conserva). */
   private final String userPromptTemplate;
 
   /** Recuperación RAG: embeddings de la pregunta, búsqueda semántica, fuentes
@@ -162,8 +179,8 @@ public class RagChatService {
     this.mapper = bookkeeping.mapper();
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
-    this.systemPromptTemplate = readPrompt("system-v1.txt");
-    this.userPromptTemplate = readPrompt("user-v1.txt");
+    this.systemPromptTemplate = readPrompt("system-v2.txt");
+    this.userPromptTemplate = readPrompt("user-v2.txt");
   }
 
   private String readPrompt(String file) {
@@ -317,7 +334,16 @@ public class RagChatService {
     try {
       var result = models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout);
       var invalid = CitationCheck.invalidCitations(result.text(), contextChunks);
-      if (invalid.isEmpty()) {
+      if (PromptLeakCheck.leaks(result.text(), systemPrompt)) {
+        LOG.warn(
+            "Respuesta RAG descartada por reproducir el prompt de sistema [courseCohortId={},"
+                + " traceparent={}, requestId={}]",
+            request.courseCohortId(),
+            actor.traceparent(),
+            actor.requestId());
+        respuestaTexto = InputGuard.SAFE_REDIRECT;
+        estado = ESTADO_FUGA_DE_PROMPT;
+      } else if (invalid.isEmpty()) {
         respuestaTexto = result.text();
         estado = "OK";
       } else {
@@ -350,7 +376,7 @@ public class RagChatService {
                 estado,
                 validationMessage(estado, authorizedDocIds.size())),
             new Usage(tokensEstimados, false, DEFAULT_TUTOR_ROLE),
-            new Sources(ESTADO_CITA_INVALIDA.equals(estado) ? List.of() : fuentes,
+            new Sources(ESTADOS_DESCARTADOS.contains(estado) ? List.of() : fuentes,
                 conversation.id()));
 
     audit.record(
@@ -367,7 +393,7 @@ public class RagChatService {
             + "\",\"estado\":\""
             + estado
             + "\"}");
-    if (!ESTADO_CITA_INVALIDA.equals(estado)) {
+    if (!ESTADOS_DESCARTADOS.contains(estado)) {
       guardrail.cacheResponse(docKey, request.pregunta(), response);
     }
     return response;
@@ -446,11 +472,13 @@ public class RagChatService {
       List<DocumentChunk> chunks, List<Message> historico, String pregunta) {
     StringBuilder contexto = new StringBuilder();
     for (DocumentChunk chunk : chunks) {
-      String docLabel = chunk.documentName() != null ? chunk.documentName() : "Documento";
+      String docLabel =
+          chunk.documentName() != null ? untrusted(chunk.documentName()).replace("\"", "'")
+              : "Documento";
       contexto.append(
           String.format(
-              "[Fuente: \"%s\" | Página %d]: %s%n%n",
-              docLabel, chunk.pageNumber(), chunk.contentText()));
+              "<material_no_confiable>%n[Fuente: \"%s\" | Página %d]%n%s%n</material_no_confiable>%n%n",
+              docLabel, chunk.pageNumber(), untrusted(chunk.contentText())));
     }
     StringBuilder hist = new StringBuilder();
     for (Message m : historico) {
@@ -472,6 +500,14 @@ public class RagChatService {
         .replace("{contexto}", contexto.toString().trim())
         .replace("{historico}", hist.toString().trim())
         .replace("{pregunta}", pregunta.trim());
+  }
+
+  /** Neutraliza los delimitadores del prompt dentro de texto no confiable
+   * (material del curso): un fragmento no puede cerrar su bloque ni abrir otro.
+   * @param text texto del material, puede ser {@code null}
+   * @return el texto sin etiquetas del prompt */
+  static String untrusted(String text) {
+    return text == null ? "" : PROMPT_TAGS.matcher(text).replaceAll("[etiqueta removida]");
   }
 
   private String truncate(String text, int maxLength) {
