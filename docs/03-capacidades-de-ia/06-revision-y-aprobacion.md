@@ -38,6 +38,12 @@ Prefijo base:
 | `POST …/draft/approval` | Aprueba el conjunto de preguntas revisadas | `200`, `404`, `409` (`pending_questions` o `retired_sources`) |
 | `POST …/draft/versions` | Abre una nueva versión en revisión a partir de una aprobada | `201` (`Location`), `404`, `409` si ya hay una versión en revisión |
 
+> **Nota sobre la publicación en el OpenAPI:** `OpenApiContractTest` exige que toda operación
+> publicada tenga un controller detrás. Por eso estas seis rutas no entraron al contrato junto con
+> este documento: cada ruta se publica en el mismo commit que su controller (cuatro con el de
+> editar, descartar y regenerar, y dos con el de aprobar y versiones). El contrato descrito acá no
+> cambia.
+
 ---
 
 ### 1. Consulta de borrador (`GET …/draft`)
@@ -201,6 +207,28 @@ Permite reabrir la revisión creando una nueva versión a partir de una versión
 | **D16 · Código de tope** | Alcanzar el límite de 3 regeneraciones retorna `409 Conflict` con `error: "regeneration_limit_reached"`. |
 | **D17 · Métricas y conteos** | Se almacenan conteos en la base de datos y se incrementan métricas en Micrometer. |
 | **D18 · Material en pruebas y demo** | La demo y pruebas utilizan material en memoria simulado hasta la disponibilidad del adaptador RAG definitivo. |
+
+---
+
+## Demo local
+
+La primera entrega de esta historia es una demo local con una página de prueba, como las del tutor y
+del evaluador. El recorrido completo está en
+[`../registro/2026-10-03-generador-revision-y-aprobacion.md`](../registro/2026-10-03-generador-revision-y-aprobacion.md).
+
+```bash
+scripts/up.sh local generador-demo   # abre http://localhost:8092
+scripts/down.sh local generador-demo
+```
+
+La página ([`lab/generador-demo/index.html`](../../lab/generador-demo/index.html)) usa el borde con
+identidad inyectada de [`lab/generador-demo/default.conf.template`](../../lab/generador-demo/default.conf.template)
+y el compose [`compose.generador-demo.yaml`](../../compose.generador-demo.yaml). Muestra: asignar el
+modelo `fake-generator` a la función `generator`, pedir una evaluación teórica (y un pedido inválido,
+`400`), seguir el estado hasta `READY`, cargar el borrador, editar, descartar, regenerar (con el tope
+de 3 en `409 regeneration_limit_reached`), aprobar el conjunto, abrir una versión nueva y releer una
+versión anterior. El material del curso se carga en memoria desde `lab/generador-demo/material.json`
+y el modelo de la demo es `fake-generator`: recorre el AI Gateway real sin gastar tokens.
 
 ---
 
