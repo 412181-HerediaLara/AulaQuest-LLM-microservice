@@ -546,4 +546,20 @@ class AttemptEvaluationServiceTest {
     verify(deferredQueue, never()).enqueue(any(), anyString(), any());
     verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
   }
+
+  @Test
+  void aModelThatDoesNotAnswerInTimeIsDeferredAsUnavailableUsingTheConfiguredTimeout() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    var timeout = ArgumentCaptor.forClass(Duration.class);
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), timeout.capture(), any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException("superó el timeout"));
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.DEFERRED);
+    assertThat(timeout.getValue()).isEqualTo(Duration.ofMillis(1000));
+    assertThat(deferred().reason()).isEqualTo("MODEL_UNAVAILABLE");
+    verify(deferredQueue).enqueue(any(), eq("MODEL_UNAVAILABLE"), any());
+    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+  }
 }
