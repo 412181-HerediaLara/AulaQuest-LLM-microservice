@@ -12,31 +12,31 @@ import java.util.Locale;
  */
 public class FakeClassifier implements ModerationClassifierPort {
 
-    private static final String PROVIDER = "fake";
-    private final ClassificationResult fixed;
+  private static final String PROVIDER = "fake";
+  private final ClassificationResult fixed;
 
-    public FakeClassifier() {
-        this(null);
-    }
+  public FakeClassifier() {
+    this(null);
+  }
 
-    /** @param fixed si no es null, siempre devuelve esta respuesta (para escenarios inyectables). */
-    public FakeClassifier(ClassificationResult fixed) {
-        this.fixed = fixed;
-    }
+  /** @param fixed si no es null, siempre devuelve esta respuesta (para escenarios inyectables). */
+  public FakeClassifier(ClassificationResult fixed) {
+    this.fixed = fixed;
+  }
 
-    @Override
-    public ClassificationResult classify(ClassificationRequest request) {
-        if (fixed != null) {
-            return fixed;
-        }
-        String text = request == null || request.candidate() == null ? "" : request.candidate();
-        String normalized = text.toLowerCase(Locale.ROOT);
-        if (normalized.contains("pelotudo") || normalized.contains("forro")) {
-            return ClassificationResult.block("OFFENSIVE", 0.9, PROVIDER);
-        }
-        if (normalized.contains("te voy a") || normalized.contains("cuidate a la salida")) {
-            return ClassificationResult.block("THREAT", 0.93, PROVIDER);
-        }
-        return ClassificationResult.allow(PROVIDER);
+  @Override
+  public ClassificationResult classify(ClassificationRequest request) {
+    if (fixed != null) {
+      return fixed;
     }
+    String text = request == null || request.candidate() == null ? "" : request.candidate();
+    String normalized = text.toLowerCase(Locale.ROOT);
+    if (normalized.contains("pelotudo") || normalized.contains("forro")) {
+      return ClassificationResult.block("OFFENSIVE", 0.9, PROVIDER);
+    }
+    if (normalized.contains("te voy a") || normalized.contains("cuidate a la salida")) {
+      return ClassificationResult.block("THREAT", 0.93, PROVIDER);
+    }
+    return ClassificationResult.allow(PROVIDER);
+  }
 }

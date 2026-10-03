@@ -26,7 +26,7 @@ final class ClassifierInput {
             .filter(m -> m.position() > 0)
             .sorted(Comparator.comparingInt(ContextMessage::position))
             .map(ClassifierInput::line);
-    return Stream.of(before, Stream.of("[CANDIDATE] " + request.candidate()), after)
+    return Stream.of(before, Stream.of("[CANDIDATE] " + oneLine(request.candidate())), after)
         .flatMap(s -> s)
         .collect(Collectors.joining("\n"));
   }
@@ -36,6 +36,14 @@ final class ClassifierInput {
   private static String line(ContextMessage message) {
     String tag =
         message.position() > 0 ? "+" + message.position() : String.valueOf(message.position());
-    return "[" + tag + "] " + message.text();
+    return "[" + tag + "] " + oneLine(message.text());
+  }
+
+  /** Cada mensaje ocupa una sola línea: un salto de línea en el texto del
+   * alumno no puede inventar otra etiqueta, como un [CANDIDATE] falso.
+   * @param text texto del alumno
+   * @return el texto con los saltos de línea como espacios */
+  private static String oneLine(String text) {
+    return text == null ? "" : text.replaceAll("\\R", " ");
   }
 }

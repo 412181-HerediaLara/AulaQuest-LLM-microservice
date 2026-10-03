@@ -77,20 +77,51 @@ public class OpenAiModerationAdapter implements ModerationClassifierPort {
     ModerationResultItem item = response.results().get(0);
     Map<String, Double> scores = item.categoryScores() != null ? item.categoryScores() : Map.of();
 
-    String topCategory = null;
-    double topScore = 0.0;
-    for (String category : SCORED_CATEGORIES) {
-      Double score = scores.get(category);
-      if (score != null && score > topScore) {
-        topScore = score;
-        topCategory = category;
+    boolean flagged = Boolean.TRUE.equals(item.flagged());
+    Top top = highest(scores, SCORED_CATEGORIES);
+    if (flagged) {
+      // Una categoría marcada fuera de las calibradas (self-harm,
+      // sexual/minors...) manda: con el score bajo de acoso la
+      // severidad la publicaría como BAJA.
+      Top marked = highest(scores, markedCategories(item));
+      if (marked.score() > top.score()) {
+        top = marked;
       }
     }
-    boolean flagged = Boolean.TRUE.equals(item.flagged());
     String category =
-        flagged && topCategory != null
-            ? topCategory.toUpperCase(Locale.ROOT).replace('/', '_')
+        flagged && top.category() != null
+            ? top.category().toUpperCase(Locale.ROOT).replace('/', '_')
             : ModerationReasonCode.CLEAN;
-    return new ClassificationResult(topScore, flagged, category, PROVIDER);
+    return new ClassificationResult(top.score(), flagged, category, PROVIDER);
   }
+
+  /** @param scores score por categoría
+   * @param categories categorías a comparar
+   * @return la de mayor score (categoría null y 0 si no hay ninguna) */
+  private static Top highest(Map<String, Double> scores, List<String> categories) {
+    String best = null;
+    double bestScore = 0.0;
+    for (String category : categories) {
+      Double score = scores.get(category);
+      if (score != null && score > bestScore) {
+        bestScore = score;
+        best = category;
+      }
+    }
+    return new Top(best, bestScore);
+  }
+
+  /** @param item resultado de omni
+   * @return las categorías que omni marcó como verdaderas */
+  private static List<String> markedCategories(ModerationResultItem item) {
+    Map<String, Boolean> categories = item.categories() != null ? item.categories() : Map.of();
+    return categories.entrySet().stream()
+        .filter(e -> Boolean.TRUE.equals(e.getValue()))
+        .map(Map.Entry::getKey)
+        .toList();
+  }
+
+  /** @param category categoría de omni, o null
+   * @param score su score */
+  private record Top(String category, double score) { }
 }

@@ -11,6 +11,8 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -35,6 +37,10 @@ public class ModerationProviderResilience implements ModerationAvailabilityPort 
 
   /** Breaker por proveedor, creado al primer uso. */
   private final Map<String, CircuitBreaker> breakers = new ConcurrentHashMap<>();
+  /** Un hilo virtual por llamada: el pool común de Java tiene tantos hilos como
+   * núcleos menos uno, y con llamadas HTTP bloqueantes encolaría los
+   * candidatos hasta vencer el timeout. */
+  private final ExecutorService calls = Executors.newVirtualThreadPerTaskExecutor();
   /** Timeout de cada llamada. */
   private final Duration callTimeout;
   /** Llamadas mínimas antes de evaluar la tasa de fallas. */
@@ -95,7 +101,9 @@ public class ModerationProviderResilience implements ModerationAvailabilityPort 
     long started = System.nanoTime();
     try {
       T result =
-          timeLimiter.decorateFutureSupplier(() -> CompletableFuture.supplyAsync(invocation)).call();
+          timeLimiter
+              .decorateFutureSupplier(() -> CompletableFuture.supplyAsync(invocation, calls))
+              .call();
       breaker.onSuccess(elapsedMillis(started), TimeUnit.MILLISECONDS);
       return result;
     } catch (Exception e) {

@@ -20,193 +20,193 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class RoundRobinModerationRouterTest {
 
-    private static final ClassificationRequest REQ =
-            new ClassificationRequest("sos un pelotudo", List.of(), "curso-42", "student");
+  private static final ClassificationRequest REQ =
+      new ClassificationRequest("sos un pelotudo", List.of(), "curso-42", "student");
 
-    @Test
-    void distributesCallsEvenlyAcrossAvailableProviders() {
-        CountingClassifier omni = new CountingClassifier("omni");
-        CountingClassifier llama = new CountingClassifier("llama_guard");
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(
-                List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-                allAvailable());
+  @Test
+  void distributesCallsEvenlyAcrossAvailableProviders() {
+    CountingClassifier omni = new CountingClassifier("omni");
+    CountingClassifier llama = new CountingClassifier("llama_guard");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", omni), candidate("llama_guard", llama)),
+        allAvailable());
 
-        for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 8; i++) {
+      router.classify(REQ);
+    }
+
+    assertThat(omni.calls.get()).isEqualTo(4);
+    assertThat(llama.calls.get()).isEqualTo(4);
+  }
+
+  @Test
+  void fallsBackToNextProviderWhenTurnProviderFails() {
+    FailingClassifier omni = new FailingClassifier("omni");
+    CountingClassifier llama = new CountingClassifier("llama_guard");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", omni), candidate("llama_guard", llama)),
+        allAvailable());
+
+    Optional<ClassificationResult> result = router.classify(REQ);
+
+    assertThat(result).isPresent();
+    assertThat(omni.calls.get()).isEqualTo(1);
+    assertThat(llama.calls.get()).isEqualTo(1);
+    assertThat(result.get().provider()).isEqualTo("llama_guard");
+  }
+
+  @Test
+  void skipsProviderWithOpenBreakerWithoutCallingIt() {
+    CountingClassifier omni = new CountingClassifier("omni");
+    CountingClassifier llama = new CountingClassifier("llama_guard");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", omni), candidate("llama_guard", llama)),
+        availableSet(Set.of("llama_guard")));
+
+    // Aunque el turno (0) sea omni, está caído: se saltea sin llamarlo.
+    for (int i = 0; i < 4; i++) {
+      router.classify(REQ);
+    }
+
+    assertThat(omni.calls.get()).isZero();
+    assertThat(llama.calls.get()).isEqualTo(4);
+  }
+
+  @Test
+  void returnsEmptyAndMakesZeroCallsWhenAllBreakersOpen() {
+    CountingClassifier omni = new CountingClassifier("omni");
+    CountingClassifier llama = new CountingClassifier("llama_guard");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", omni), candidate("llama_guard", llama)),
+        availableSet(Set.of()));
+
+    Optional<ClassificationResult> result = router.classify(REQ);
+
+    assertThat(result).isEmpty();
+    assertThat(omni.calls.get()).isZero();
+    assertThat(llama.calls.get()).isZero();
+  }
+
+  @Test
+  void neverMakesMoreThanTwoAttempts() {
+    FailingClassifier omni = new FailingClassifier("omni");
+    FailingClassifier llama = new FailingClassifier("llama_guard");
+    FailingClassifier perspective = new FailingClassifier("perspective");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(
+            candidate("omni", omni),
+            candidate("llama_guard", llama),
+            candidate("perspective", perspective)),
+        allAvailable());
+
+    Optional<ClassificationResult> result = router.classify(REQ);
+
+    assertThat(result).isEmpty();
+    assertThat(omni.calls.get() + llama.calls.get() + perspective.calls.get())
+        .isLessThanOrEqualTo(2);
+  }
+
+  @Test
+  void returnsEmptyWhenNoCandidatesConfigured() {
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(List.of(), allAvailable());
+    assertThat(router.classify(REQ)).isEmpty();
+  }
+
+  @Test
+  void balancesDistributionUnderConcurrency() throws InterruptedException {
+    int threads = 50;
+    int perThread = 20;
+    CountingClassifier omni = new CountingClassifier("omni");
+    CountingClassifier llama = new CountingClassifier("llama_guard");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", omni), candidate("llama_guard", llama)),
+        allAvailable());
+
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CountDownLatch ready = new CountDownLatch(threads);
+    CountDownLatch start = new CountDownLatch(1);
+    CountDownLatch done = new CountDownLatch(threads);
+    for (int t = 0; t < threads; t++) {
+      pool.submit(() -> {
+        ready.countDown();
+        try {
+          start.await();
+          for (int i = 0; i < perThread; i++) {
             router.classify(REQ);
+          }
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        } finally {
+          done.countDown();
         }
+      });
+    }
+    ready.await(5, TimeUnit.SECONDS);
+    start.countDown();
+    done.await(10, TimeUnit.SECONDS);
+    pool.shutdown();
 
-        assertThat(omni.calls.get()).isEqualTo(4);
-        assertThat(llama.calls.get()).isEqualTo(4);
+    int total = threads * perThread;
+    assertThat(omni.calls.get() + llama.calls.get()).isEqualTo(total);
+    assertThat(Math.abs(omni.calls.get() - llama.calls.get())).isLessThanOrEqualTo(1);
+  }
+
+  @Test
+  void validatesAvailabilityAndCandidateAreRequired() {
+    assertThat(org.junit.jupiter.api.Assertions.assertThrows(
+        IllegalArgumentException.class,
+        () -> new RoundRobinModerationRouter(
+            List.of(candidate("omni", new CountingClassifier("omni"))), null)))
+        .isNotNull();
+    assertThat(org.junit.jupiter.api.Assertions.assertThrows(
+        IllegalArgumentException.class,
+        () -> new ModerationClassifierCandidate("omni", null)))
+        .isNotNull();
+  }
+
+  private static ModerationClassifierCandidate candidate(String provider, ModerationClassifierPortStub classifier) {
+    return new ModerationClassifierCandidate(provider, classifier);
+  }
+
+  private static ModerationAvailabilityPort allAvailable() {
+    return provider -> true;
+  }
+
+  private static ModerationAvailabilityPort availableSet(Set<String> available) {
+    return available::contains;
+  }
+
+  /** Stub mínimo para contar llamadas y devolver un resultado del provider dado. */
+  private interface ModerationClassifierPortStub extends ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort {
+  }
+
+  private static class CountingClassifier implements ModerationClassifierPortStub {
+    final String provider;
+    final AtomicInteger calls = new AtomicInteger();
+
+    CountingClassifier(String provider) {
+      this.provider = provider;
     }
 
-    @Test
-    void fallsBackToNextProviderWhenTurnProviderFails() {
-        FailingClassifier omni = new FailingClassifier("omni");
-        CountingClassifier llama = new CountingClassifier("llama_guard");
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(
-                List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-                allAvailable());
+    @Override
+    public ClassificationResult classify(ClassificationRequest request) {
+      calls.incrementAndGet();
+      return ClassificationResult.allow(provider);
+    }
+  }
 
-        Optional<ClassificationResult> result = router.classify(REQ);
+  private static class FailingClassifier implements ModerationClassifierPortStub {
+    final String provider;
+    final AtomicInteger calls = new AtomicInteger();
 
-        assertThat(result).isPresent();
-        assertThat(omni.calls.get()).isEqualTo(1);
-        assertThat(llama.calls.get()).isEqualTo(1);
-        assertThat(result.get().provider()).isEqualTo("llama_guard");
+    FailingClassifier(String provider) {
+      this.provider = provider;
     }
 
-    @Test
-    void skipsProviderWithOpenBreakerWithoutCallingIt() {
-        CountingClassifier omni = new CountingClassifier("omni");
-        CountingClassifier llama = new CountingClassifier("llama_guard");
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(
-                List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-                availableSet(Set.of("llama_guard")));
-
-        // Aunque el turno (0) sea omni, está caído: se saltea sin llamarlo.
-        for (int i = 0; i < 4; i++) {
-            router.classify(REQ);
-        }
-
-        assertThat(omni.calls.get()).isZero();
-        assertThat(llama.calls.get()).isEqualTo(4);
+    @Override
+    public ClassificationResult classify(ClassificationRequest request) {
+      calls.incrementAndGet();
+      throw new RuntimeException("provider down: " + provider);
     }
-
-    @Test
-    void returnsEmptyAndMakesZeroCallsWhenAllBreakersOpen() {
-        CountingClassifier omni = new CountingClassifier("omni");
-        CountingClassifier llama = new CountingClassifier("llama_guard");
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(
-                List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-                availableSet(Set.of()));
-
-        Optional<ClassificationResult> result = router.classify(REQ);
-
-        assertThat(result).isEmpty();
-        assertThat(omni.calls.get()).isZero();
-        assertThat(llama.calls.get()).isZero();
-    }
-
-    @Test
-    void neverMakesMoreThanTwoAttempts() {
-        FailingClassifier omni = new FailingClassifier("omni");
-        FailingClassifier llama = new FailingClassifier("llama_guard");
-        FailingClassifier perspective = new FailingClassifier("perspective");
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(
-                List.of(
-                        candidate("omni", omni),
-                        candidate("llama_guard", llama),
-                        candidate("perspective", perspective)),
-                allAvailable());
-
-        Optional<ClassificationResult> result = router.classify(REQ);
-
-        assertThat(result).isEmpty();
-        assertThat(omni.calls.get() + llama.calls.get() + perspective.calls.get())
-                .isLessThanOrEqualTo(2);
-    }
-
-    @Test
-    void returnsEmptyWhenNoCandidatesConfigured() {
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(List.of(), allAvailable());
-        assertThat(router.classify(REQ)).isEmpty();
-    }
-
-    @Test
-    void balancesDistributionUnderConcurrency() throws InterruptedException {
-        int threads = 50;
-        int perThread = 20;
-        CountingClassifier omni = new CountingClassifier("omni");
-        CountingClassifier llama = new CountingClassifier("llama_guard");
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(
-                List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-                allAvailable());
-
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        CountDownLatch ready = new CountDownLatch(threads);
-        CountDownLatch start = new CountDownLatch(1);
-        CountDownLatch done = new CountDownLatch(threads);
-        for (int t = 0; t < threads; t++) {
-            pool.submit(() -> {
-                ready.countDown();
-                try {
-                    start.await();
-                    for (int i = 0; i < perThread; i++) {
-                        router.classify(REQ);
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    done.countDown();
-                }
-            });
-        }
-        ready.await(5, TimeUnit.SECONDS);
-        start.countDown();
-        done.await(10, TimeUnit.SECONDS);
-        pool.shutdown();
-
-        int total = threads * perThread;
-        assertThat(omni.calls.get() + llama.calls.get()).isEqualTo(total);
-        assertThat(Math.abs(omni.calls.get() - llama.calls.get())).isLessThanOrEqualTo(1);
-    }
-
-    @Test
-    void validatesAvailabilityAndCandidateAreRequired() {
-        assertThat(org.junit.jupiter.api.Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () -> new RoundRobinModerationRouter(
-                        List.of(candidate("omni", new CountingClassifier("omni"))), null)))
-                .isNotNull();
-        assertThat(org.junit.jupiter.api.Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () -> new ModerationClassifierCandidate("omni", null)))
-                .isNotNull();
-    }
-
-    private static ModerationClassifierCandidate candidate(String provider, ModerationClassifierPortStub classifier) {
-        return new ModerationClassifierCandidate(provider, classifier);
-    }
-
-    private static ModerationAvailabilityPort allAvailable() {
-        return provider -> true;
-    }
-
-    private static ModerationAvailabilityPort availableSet(Set<String> available) {
-        return available::contains;
-    }
-
-    /** Stub mínimo para contar llamadas y devolver un resultado del provider dado. */
-    private interface ModerationClassifierPortStub extends ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort {
-    }
-
-    private static class CountingClassifier implements ModerationClassifierPortStub {
-        final String provider;
-        final AtomicInteger calls = new AtomicInteger();
-
-        CountingClassifier(String provider) {
-            this.provider = provider;
-        }
-
-        @Override
-        public ClassificationResult classify(ClassificationRequest request) {
-            calls.incrementAndGet();
-            return ClassificationResult.allow(provider);
-        }
-    }
-
-    private static class FailingClassifier implements ModerationClassifierPortStub {
-        final String provider;
-        final AtomicInteger calls = new AtomicInteger();
-
-        FailingClassifier(String provider) {
-            this.provider = provider;
-        }
-
-        @Override
-        public ClassificationResult classify(ClassificationRequest request) {
-            calls.incrementAndGet();
-            throw new RuntimeException("provider down: " + provider);
-        }
-    }
+  }
 }

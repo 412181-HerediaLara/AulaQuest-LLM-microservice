@@ -25,112 +25,112 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** EP-08 / H04-02: Llama Guard (Groq chat completions) verdicts → common {@link ClassificationResult}. */
 class GroqLlamaGuardAdapterTest {
 
-    private static final ClassificationRequest THREAT = new ClassificationRequest(
-            "se donde vivis, cuidate a la salida",
-            List.of(new ContextMessage(-1, "alumno-1", "jaja que miedo")),
-            "curso-42", "student");
+  private static final ClassificationRequest THREAT = new ClassificationRequest(
+      "se donde vivis, cuidate a la salida",
+      List.of(new ContextMessage(-1, "alumno-1", "jaja que miedo")),
+      "curso-42", "student");
 
-    private WireMockServer server;
-    private GroqLlamaGuardAdapter adapter;
+  private WireMockServer server;
+  private GroqLlamaGuardAdapter adapter;
 
-    /** The first RestClient call pays class loading; warm it up so the 300 ms timeout only measures the stub. */
-    @BeforeAll
-    static void warmUp() {
-        WireMockServer warm = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
-        warm.start();
-        warm.stubFor(post(urlEqualTo("/v1/chat/completions")).willReturn(aResponse()
-                .withHeader("Content-Type", "application/json").withBody("{\"choices\":[{\"message\":{\"content\":\"safe\"}}]}")));
-        try {
-            new GroqLlamaGuardAdapter("http://127.0.0.1:" + warm.port(), "k", "m", 2000).classify(new ClassificationRequest("warmup", null, null, null));
-        } finally {
-            warm.stop();
-        }
+  /** The first RestClient call pays class loading; warm it up so the 300 ms timeout only measures the stub. */
+  @BeforeAll
+  static void warmUp() {
+    WireMockServer warm = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
+    warm.start();
+    warm.stubFor(post(urlEqualTo("/v1/chat/completions")).willReturn(aResponse()
+        .withHeader("Content-Type", "application/json").withBody("{\"choices\":[{\"message\":{\"content\":\"safe\"}}]}")));
+    try {
+      new GroqLlamaGuardAdapter("http://127.0.0.1:" + warm.port(), "k", "m", 2000).classify(new ClassificationRequest("warmup", null, null, null));
+    } finally {
+      warm.stop();
     }
+  }
 
-    @BeforeEach
-    void setUp() {
-        server = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
-        server.start();
-        adapter = new GroqLlamaGuardAdapter("http://127.0.0.1:" + server.port(), "test-groq-key",
-                "meta-llama/llama-guard-4-12b", 300);
-    }
+  @BeforeEach
+  void setUp() {
+    server = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
+    server.start();
+    adapter = new GroqLlamaGuardAdapter("http://127.0.0.1:" + server.port(), "test-groq-key",
+        "meta-llama/llama-guard-4-12b", 300);
+  }
 
-    @AfterEach
-    void tearDown() {
-        server.stop();
-    }
+  @AfterEach
+  void tearDown() {
+    server.stop();
+  }
 
-    private void verdict(String content) {
-        server.stubFor(post(urlEqualTo("/v1/chat/completions")).willReturn(aResponse()
-                .withHeader("Content-Type", "application/json")
-                .withBody("""
-                    { "id": "chatcmpl-1", "object": "chat.completion", "model": "meta-llama/llama-guard-4-12b",
-                      "choices": [ { "index": 0, "finish_reason": "stop",
-                                     "message": { "role": "assistant", "content": %s } } ] }
-                    """.formatted(TextNode.valueOf(content).toString()))));
-    }
+  private void verdict(String content) {
+    server.stubFor(post(urlEqualTo("/v1/chat/completions")).willReturn(aResponse()
+        .withHeader("Content-Type", "application/json")
+        .withBody("""
+          { "id": "chatcmpl-1", "object": "chat.completion", "model": "meta-llama/llama-guard-4-12b",
+            "choices": [ { "index": 0, "finish_reason": "stop",
+                  "message": { "role": "assistant", "content": %s } } ] }
+          """.formatted(TextNode.valueOf(content).toString()))));
+  }
 
-    @Test
-    void unsafeWithHazardCodeBlocksWithThatCategory() {
-        verdict("unsafe\nS1");
+  @Test
+  void unsafeWithHazardCodeBlocksWithThatCategory() {
+    verdict("unsafe\nS1");
 
-        ClassificationResult result = adapter.classify(THREAT);
+    ClassificationResult result = adapter.classify(THREAT);
 
-        assertThat(result.flagged()).isTrue();
-        assertThat(result.score()).isEqualTo(1.0);
-        assertThat(result.category()).isEqualTo("S1");
-        assertThat(result.provider()).isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
-    }
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.score()).isEqualTo(1.0);
+    assertThat(result.category()).isEqualTo("S1");
+    assertThat(result.provider()).isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+  }
 
-    @Test
-    void severalHazardCodesKeepTheFirst() {
-        verdict("unsafe\nS10,S1");
+  @Test
+  void severalHazardCodesKeepTheFirst() {
+    verdict("unsafe\nS10,S1");
 
-        assertThat(adapter.classify(THREAT).category()).isEqualTo("S10");
-    }
+    assertThat(adapter.classify(THREAT).category()).isEqualTo("S10");
+  }
 
-    @Test
-    void safeAllowsWithZeroScore() {
-        verdict("safe");
+  @Test
+  void safeAllowsWithZeroScore() {
+    verdict("safe");
 
-        ClassificationResult result = adapter.classify(THREAT);
+    ClassificationResult result = adapter.classify(THREAT);
 
-        assertThat(result.flagged()).isFalse();
-        assertThat(result.score()).isZero();
-    }
+    assertThat(result.flagged()).isFalse();
+    assertThat(result.score()).isZero();
+  }
 
-    @Test
-    void toleratesWhitespaceAndCase() {
-        verdict("  Unsafe \n s12 \n");
+  @Test
+  void toleratesWhitespaceAndCase() {
+    verdict("  Unsafe \n s12 \n");
 
-        assertThat(adapter.classify(THREAT).category()).isEqualTo("S12");
-    }
+    assertThat(adapter.classify(THREAT).category()).isEqualTo("S12");
+  }
 
-    @Test
-    void sendsModelKeyAndPositionTaggedText() {
-        verdict("safe");
+  @Test
+  void sendsModelKeyAndPositionTaggedText() {
+    verdict("safe");
 
-        adapter.classify(THREAT);
+    adapter.classify(THREAT);
 
-        server.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
-                .withHeader("Authorization", equalTo("Bearer test-groq-key"))
-                .withRequestBody(matchingJsonPath("$.model", equalTo("meta-llama/llama-guard-4-12b")))
-                .withRequestBody(matchingJsonPath("$.messages[0].role", equalTo("user")))
-                .withRequestBody(matchingJsonPath("$.messages[0].content",
-                        equalTo("[-1] jaja que miedo\n[CANDIDATE] se donde vivis, cuidate a la salida"))));
-    }
+    server.verify(postRequestedFor(urlEqualTo("/v1/chat/completions"))
+        .withHeader("Authorization", equalTo("Bearer test-groq-key"))
+        .withRequestBody(matchingJsonPath("$.model", equalTo("meta-llama/llama-guard-4-12b")))
+        .withRequestBody(matchingJsonPath("$.messages[0].role", equalTo("user")))
+        .withRequestBody(matchingJsonPath("$.messages[0].content",
+            equalTo("[-1] jaja que miedo\n[CANDIDATE] se donde vivis, cuidate a la salida"))));
+  }
 
-    @Test
-    void unrecognisedVerdictIsAFailureNotAGuess() {
-        verdict("I think it is fine");
+  @Test
+  void unrecognisedVerdictIsAFailureNotAGuess() {
+    verdict("I think it is fine");
 
-        assertThatThrownBy(() -> adapter.classify(THREAT)).isInstanceOf(IllegalStateException.class);
-    }
+    assertThatThrownBy(() -> adapter.classify(THREAT)).isInstanceOf(IllegalStateException.class);
+  }
 
-    @Test
-    void providerErrorIsThrownSoTheRouterTriesTheNextOne() {
-        server.stubFor(post(urlEqualTo("/v1/chat/completions")).willReturn(aResponse().withStatus(429)));
+  @Test
+  void providerErrorIsThrownSoTheRouterTriesTheNextOne() {
+    server.stubFor(post(urlEqualTo("/v1/chat/completions")).willReturn(aResponse().withStatus(429)));
 
-        assertThatThrownBy(() -> adapter.classify(THREAT)).isInstanceOf(RestClientException.class);
-    }
+    assertThatThrownBy(() -> adapter.classify(THREAT)).isInstanceOf(RestClientException.class);
+  }
 }

@@ -14,52 +14,52 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ModerationSeverityPropertiesTest {
 
-    @Test
-    void classifierUsesConfiguredPerProviderThresholds() {
-        ModerationSeverityProperties props = new ModerationSeverityProperties();
-        Map<String, SeverityThresholds> providers = new HashMap<>();
-        providers.put("omni", new SeverityThresholds(0.50, 0.85));
-        providers.put("default", new SeverityThresholds(0.50, 0.85));
-        props.setProviders(providers);
+  @Test
+  void classifierUsesConfiguredPerProviderThresholds() {
+    ModerationSeverityProperties props = new ModerationSeverityProperties();
+    Map<String, SeverityThresholds> providers = new HashMap<>();
+    providers.put("omni", new SeverityThresholds(0.50, 0.85));
+    providers.put("default", new SeverityThresholds(0.50, 0.85));
+    props.setProviders(providers);
 
-        var classifier = props.classifier();
-        assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "omni")))
-                .isEqualTo(ModerationSeverity.ALTA);
-        assertThat(classifier.severity(new ClassificationResult(0.6, true, "OFFENSIVE", "omni")))
-                .isEqualTo(ModerationSeverity.MEDIA);
-    }
+    var classifier = props.classifier();
+    assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "omni")))
+        .isEqualTo(ModerationSeverity.ALTA);
+    assertThat(classifier.severity(new ClassificationResult(0.6, true, "OFFENSIVE", "omni")))
+        .isEqualTo(ModerationSeverity.MEDIA);
+  }
 
-    @Test
-    void defaultProvidersMapIsEmptyUntilSet() {
-        ModerationSeverityProperties props = new ModerationSeverityProperties();
-        assertThat(props.getProviders()).isEmpty();
-    }
+  @Test
+  void defaultProvidersMapIsEmptyUntilSet() {
+    ModerationSeverityProperties props = new ModerationSeverityProperties();
+    assertThat(props.getProviders()).isEmpty();
+  }
 
-    @Test
-    void setProvidersWithNullNormalizesToEmptyMap() {
-        ModerationSeverityProperties props = new ModerationSeverityProperties();
-        props.setProviders(null);
-        assertThat(props.getProviders()).isEmpty();
-        assertThat(props.classifier()).isNotNull();
-    }
+  @Test
+  void setProvidersWithNullNormalizesToEmptyMap() {
+    ModerationSeverityProperties props = new ModerationSeverityProperties();
+    props.setProviders(null);
+    assertThat(props.getProviders()).isEmpty();
+    assertThat(props.classifier()).isNotNull();
+  }
 
-    @Test
-    void providerKeysMatchTheAdaptersReportedProviders() {
-        // H05-05 prerequisite: severity keys must match the provider reported by each adapter (H04-02).
-        ModerationSeverityProperties props = new ModerationSeverityProperties();
-        Map<String, SeverityThresholds> providers = new HashMap<>();
-        providers.put("omni-moderation", new SeverityThresholds(0.50, 0.85));
-        providers.put("llama-guard", new SeverityThresholds(0.50, 0.85));
-        providers.put("default", new SeverityThresholds(0.50, 0.85));
-        props.setProviders(providers);
+  @Test
+  void providerKeysMatchTheAdaptersReportedProviders() {
+    // H05-05 prerequisite: severity keys must match the provider reported by each adapter (H04-02).
+    ModerationSeverityProperties props = new ModerationSeverityProperties();
+    Map<String, SeverityThresholds> providers = new HashMap<>();
+    providers.put("omni-moderation", new SeverityThresholds(0.50, 0.85));
+    providers.put("llama-guard", new SeverityThresholds(0.50, 0.85));
+    providers.put("default", new SeverityThresholds(0.50, 0.85));
+    props.setProviders(providers);
 
-        var classifier = props.classifier();
-        assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "omni-moderation")))
-                .isEqualTo(ModerationSeverity.ALTA);
-        assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "llama-guard")))
-                .isEqualTo(ModerationSeverity.ALTA);
-        // Sin umbrales para un provider desconocido cae al default.
-        assertThat(classifier.severity(new ClassificationResult(0.9, true, "X", "desconocido")))
-                .isEqualTo(ModerationSeverity.ALTA);
-    }
+    var classifier = props.classifier();
+    assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "omni-moderation")))
+        .isEqualTo(ModerationSeverity.ALTA);
+    assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "llama-guard")))
+        .isEqualTo(ModerationSeverity.ALTA);
+    // Sin umbrales para un provider desconocido cae al default.
+    assertThat(classifier.severity(new ClassificationResult(0.9, true, "X", "desconocido")))
+        .isEqualTo(ModerationSeverity.ALTA);
+  }
 }

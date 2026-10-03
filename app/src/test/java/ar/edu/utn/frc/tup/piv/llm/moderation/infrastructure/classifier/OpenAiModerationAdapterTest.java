@@ -25,127 +25,144 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** EP-08 / H04-02: omni-moderation responses (shape of the public API) → common {@link ClassificationResult}. */
 class OpenAiModerationAdapterTest {
 
-    private static final ClassificationRequest INSULT = new ClassificationRequest(
-            "sos un pelotudo",
-            List.of(new ContextMessage(-1, "alumno-1", "y vos que sabes"),
-                    new ContextMessage(-2, "alumno-2", "no tenes idea de nada")),
-            "curso-42", "student");
+  private static final ClassificationRequest INSULT = new ClassificationRequest(
+      "sos un pelotudo",
+      List.of(new ContextMessage(-1, "alumno-1", "y vos que sabes"),
+          new ContextMessage(-2, "alumno-2", "no tenes idea de nada")),
+      "curso-42", "student");
 
-    private WireMockServer server;
-    private OpenAiModerationAdapter adapter;
+  private WireMockServer server;
+  private OpenAiModerationAdapter adapter;
 
-    /** The first RestClient call pays class loading; warm it up so the 300 ms timeout only measures the stub. */
-    @BeforeAll
-    static void warmUp() {
-        WireMockServer warm = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
-        warm.start();
-        warm.stubFor(post(urlEqualTo("/v1/moderations")).willReturn(aResponse()
-                .withHeader("Content-Type", "application/json").withBody("{\"results\":[{\"flagged\":false}]}")));
-        try {
-            new OpenAiModerationAdapter("http://127.0.0.1:" + warm.port(), "k", "m", 2000).classify(new ClassificationRequest("warmup", null, null, null));
-        } finally {
-            warm.stop();
-        }
+  /** The first RestClient call pays class loading; warm it up so the 300 ms timeout only measures the stub. */
+  @BeforeAll
+  static void warmUp() {
+    WireMockServer warm = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
+    warm.start();
+    warm.stubFor(post(urlEqualTo("/v1/moderations")).willReturn(aResponse()
+        .withHeader("Content-Type", "application/json").withBody("{\"results\":[{\"flagged\":false}]}")));
+    try {
+      new OpenAiModerationAdapter("http://127.0.0.1:" + warm.port(), "k", "m", 2000).classify(new ClassificationRequest("warmup", null, null, null));
+    } finally {
+      warm.stop();
     }
+  }
 
-    @BeforeEach
-    void setUp() {
-        server = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
-        server.start();
-        adapter = new OpenAiModerationAdapter("http://127.0.0.1:" + server.port(), "test-omni-key",
-                "omni-moderation-latest", 300);
-    }
+  @BeforeEach
+  void setUp() {
+    server = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
+    server.start();
+    adapter = new OpenAiModerationAdapter("http://127.0.0.1:" + server.port(), "test-omni-key",
+        "omni-moderation-latest", 300);
+  }
 
-    @AfterEach
-    void tearDown() {
-        server.stop();
-    }
+  @AfterEach
+  void tearDown() {
+    server.stop();
+  }
 
-    private void respond(String body) {
-        server.stubFor(post(urlEqualTo("/v1/moderations"))
-                .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(body)));
-    }
+  private void respond(String body) {
+    server.stubFor(post(urlEqualTo("/v1/moderations"))
+        .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(body)));
+  }
 
-    @Test
-    void flaggedInsultBecomesHighestScoredCategory() {
-        respond("""
-            { "id": "modr-1", "model": "omni-moderation-latest", "results": [ {
-                "flagged": true,
-                "categories": { "harassment": true, "hate": false, "violence": false, "sexual": false },
-                "category_scores": { "harassment": 0.83, "harassment/threatening": 0.04, "hate": 0.12,
-                                     "violence": 0.02, "sexual": 0.91 } } ] }
-        """);
+  @Test
+  void flaggedInsultBecomesHighestScoredCategory() {
+    respond("""
+      { "id": "modr-1", "model": "omni-moderation-latest", "results": [ {
+        "flagged": true,
+        "categories": { "harassment": true, "hate": false, "violence": false, "sexual": false },
+        "category_scores": { "harassment": 0.83, "harassment/threatening": 0.04, "hate": 0.12,
+                  "violence": 0.02, "sexual": 0.91 } } ] }
+    """);
 
-        ClassificationResult result = adapter.classify(INSULT);
+    ClassificationResult result = adapter.classify(INSULT);
 
-        assertThat(result.flagged()).isTrue();
-        assertThat(result.score()).isEqualTo(0.83);
-        assertThat(result.category()).isEqualTo("HARASSMENT");
-        assertThat(result.provider()).isEqualTo(OpenAiModerationAdapter.PROVIDER);
-    }
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.score()).isEqualTo(0.83);
+    assertThat(result.category()).isEqualTo("HARASSMENT");
+    assertThat(result.provider()).isEqualTo(OpenAiModerationAdapter.PROVIDER);
+  }
 
-    @Test
-    void notFlaggedStillKeepsTheScoreForCalibration() {
-        respond("""
-            { "results": [ { "flagged": false,
-                "category_scores": { "harassment": 0.18, "hate": 0.01, "violence": 0.0 } } ] }
-        """);
+  /** Must fail if a flag outside harassment/hate/violence keeps the low harassment score (it would publish as BAJA). */
+  @Test
+  void flagOutsideTheCalibratedCategoriesDrivesScoreAndCategory() {
+    respond("""
+      { "results": [ { "flagged": true,
+        "categories": { "harassment": false, "self-harm": true, "self-harm/intent": true },
+        "category_scores": { "harassment": 0.06, "hate": 0.01, "violence": 0.02,
+                  "self-harm": 0.88, "self-harm/intent": 0.93 } } ] }
+    """);
 
-        ClassificationResult result = adapter.classify(INSULT);
+    ClassificationResult result = adapter.classify(INSULT);
 
-        assertThat(result.flagged()).isFalse();
-        assertThat(result.score()).isEqualTo(0.18);
-        assertThat(result.category()).isEqualTo(ModerationReasonCode.CLEAN);
-    }
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.score()).isEqualTo(0.93);
+    assertThat(result.category()).isEqualTo("SELF-HARM_INTENT");
+  }
 
-    @Test
-    void threateningVariantIsNormalisedAsCategory() {
-        respond("""
-            { "results": [ { "flagged": true,
-                "category_scores": { "harassment": 0.40, "harassment/threatening": 0.93, "violence": 0.61 } } ] }
-        """);
+  @Test
+  void notFlaggedStillKeepsTheScoreForCalibration() {
+    respond("""
+      { "results": [ { "flagged": false,
+        "category_scores": { "harassment": 0.18, "hate": 0.01, "violence": 0.0 } } ] }
+    """);
 
-        assertThat(adapter.classify(INSULT).category()).isEqualTo("HARASSMENT_THREATENING");
-    }
+    ClassificationResult result = adapter.classify(INSULT);
 
-    @Test
-    void sendsModelKeyAndPositionTaggedText() {
-        respond("""
-            { "results": [ { "flagged": false, "category_scores": {} } ] }
-        """);
+    assertThat(result.flagged()).isFalse();
+    assertThat(result.score()).isEqualTo(0.18);
+    assertThat(result.category()).isEqualTo(ModerationReasonCode.CLEAN);
+  }
 
-        adapter.classify(INSULT);
+  @Test
+  void threateningVariantIsNormalisedAsCategory() {
+    respond("""
+      { "results": [ { "flagged": true,
+        "category_scores": { "harassment": 0.40, "harassment/threatening": 0.93, "violence": 0.61 } } ] }
+    """);
 
-        server.verify(postRequestedFor(urlEqualTo("/v1/moderations"))
-                .withHeader("Authorization", equalTo("Bearer test-omni-key"))
-                .withRequestBody(matchingJsonPath("$.model", equalTo("omni-moderation-latest")))
-                .withRequestBody(matchingJsonPath("$.input",
-                        equalTo("[-2] no tenes idea de nada\n[-1] y vos que sabes\n[CANDIDATE] sos un pelotudo"))));
-    }
+    assertThat(adapter.classify(INSULT).category()).isEqualTo("HARASSMENT_THREATENING");
+  }
 
-    @Test
-    void providerErrorIsThrownSoTheRouterTriesTheNextOne() {
-        server.stubFor(post(urlEqualTo("/v1/moderations")).willReturn(aResponse().withStatus(500)));
+  @Test
+  void sendsModelKeyAndPositionTaggedText() {
+    respond("""
+      { "results": [ { "flagged": false, "category_scores": {} } ] }
+    """);
 
-        assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(RestClientException.class);
-    }
+    adapter.classify(INSULT);
 
-    @Test
-    void slowProviderTimesOut() {
-        server.stubFor(post(urlEqualTo("/v1/moderations")).willReturn(aResponse()
-                .withHeader("Content-Type", "application/json")
-                .withBody("{\"results\":[{\"flagged\":false}]}")
-                .withFixedDelay(600)));
+    server.verify(postRequestedFor(urlEqualTo("/v1/moderations"))
+        .withHeader("Authorization", equalTo("Bearer test-omni-key"))
+        .withRequestBody(matchingJsonPath("$.model", equalTo("omni-moderation-latest")))
+        .withRequestBody(matchingJsonPath("$.input",
+            equalTo("[-2] no tenes idea de nada\n[-1] y vos que sabes\n[CANDIDATE] sos un pelotudo"))));
+  }
 
-        assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(RestClientException.class);
-    }
+  @Test
+  void providerErrorIsThrownSoTheRouterTriesTheNextOne() {
+    server.stubFor(post(urlEqualTo("/v1/moderations")).willReturn(aResponse().withStatus(500)));
 
-    @Test
-    void emptyResultIsAFailureNotAnAllow() {
-        respond("""
-            { "results": [] }
-        """);
+    assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(RestClientException.class);
+  }
 
-        assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(IllegalStateException.class);
-    }
+  @Test
+  void slowProviderTimesOut() {
+    server.stubFor(post(urlEqualTo("/v1/moderations")).willReturn(aResponse()
+        .withHeader("Content-Type", "application/json")
+        .withBody("{\"results\":[{\"flagged\":false}]}")
+        .withFixedDelay(600)));
+
+    assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(RestClientException.class);
+  }
+
+  @Test
+  void emptyResultIsAFailureNotAnAllow() {
+    respond("""
+      { "results": [] }
+    """);
+
+    assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(IllegalStateException.class);
+  }
 }

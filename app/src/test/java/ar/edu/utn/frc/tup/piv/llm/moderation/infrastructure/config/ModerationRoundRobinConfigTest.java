@@ -20,42 +20,42 @@ import static org.mockito.Mockito.mock;
  */
 class ModerationRoundRobinConfigTest {
 
-    @Test
-    void providerOfUsesAdapterReportedProvider() {
-        assertThat(ModerationRoundRobinConfig.providerOf(mock(OpenAiModerationAdapter.class)))
-                .isEqualTo(OpenAiModerationAdapter.PROVIDER);
-        assertThat(ModerationRoundRobinConfig.providerOf(mock(GroqLlamaGuardAdapter.class)))
-                .isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+  @Test
+  void providerOfUsesAdapterReportedProvider() {
+    assertThat(ModerationRoundRobinConfig.providerOf(mock(OpenAiModerationAdapter.class)))
+        .isEqualTo(OpenAiModerationAdapter.PROVIDER);
+    assertThat(ModerationRoundRobinConfig.providerOf(mock(GroqLlamaGuardAdapter.class)))
+        .isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+  }
+
+  @Test
+  void providerOfFallsBackToSimpleNameForUnknownClassifier() {
+    assertThat(ModerationRoundRobinConfig.providerOf(new CustomClassifier()))
+        .isEqualTo("customclassifier");
+  }
+
+  @Test
+  void routerWrapsClassifiersSoBreakerOpensAfterFailures() {
+    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig();
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 2, 50, 30000, new SimpleMeterRegistry());
+
+    // Un clasificador que siempre falla: con minimum-calls=2 el breaker debe abrirse.
+    var router = config.moderationRouter(List.of(new CustomClassifier()), resilience);
+
+    var request = new ClassificationRequest("x", List.of(), "curso", "student");
+    for (int i = 0; i < 2; i++) {
+      router.classify(request);
     }
 
-    @Test
-    void providerOfFallsBackToSimpleNameForUnknownClassifier() {
-        assertThat(ModerationRoundRobinConfig.providerOf(new CustomClassifier()))
-                .isEqualTo("customclassifier");
+    assertThat(resilience.stateOf("customclassifier")).isEqualTo(CircuitBreaker.State.OPEN);
+  }
+
+  /** Clase con nombre propio para que {@code getSimpleName()} no sea vacío. */
+  static class CustomClassifier implements ModerationClassifierPort {
+    @Override
+    public ClassificationResult classify(ClassificationRequest request) {
+      throw new RuntimeException("provider down");
     }
-
-    @Test
-    void routerWrapsClassifiersSoBreakerOpensAfterFailures() {
-        ModerationRoundRobinConfig config = new ModerationRoundRobinConfig();
-        ModerationProviderResilience resilience =
-                new ModerationProviderResilience(300, 2, 50, 30000, new SimpleMeterRegistry());
-
-        // Un clasificador que siempre falla: con minimum-calls=2 el breaker debe abrirse.
-        var router = config.moderationRouter(List.of(new CustomClassifier()), resilience);
-
-        var request = new ClassificationRequest("x", List.of(), "curso", "student");
-        for (int i = 0; i < 2; i++) {
-            router.classify(request);
-        }
-
-        assertThat(resilience.stateOf("customclassifier")).isEqualTo(CircuitBreaker.State.OPEN);
-    }
-
-    /** Clase con nombre propio para que {@code getSimpleName()} no sea vacío. */
-    static class CustomClassifier implements ModerationClassifierPort {
-        @Override
-        public ClassificationResult classify(ClassificationRequest request) {
-            throw new RuntimeException("provider down");
-        }
-    }
+  }
 }

@@ -19,30 +19,30 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ModerationSeverityCategoriesBindingTest {
 
-    private static ModerationSeverityProperties bindApplicationYml() throws IOException {
-        StandardEnvironment env = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"))
-                .forEach(env.getPropertySources()::addLast);
-        return new Binder(ConfigurationPropertySources.get(env))
-                .bind("llm.moderation.severity", ModerationSeverityProperties.class)
-                .orElseGet(ModerationSeverityProperties::new);
-    }
+  private static ModerationSeverityProperties bindApplicationYml() throws IOException {
+    StandardEnvironment env = new StandardEnvironment();
+    new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"))
+        .forEach(env.getPropertySources()::addLast);
+    return new Binder(ConfigurationPropertySources.get(env))
+        .bind("llm.moderation.severity", ModerationSeverityProperties.class)
+        .orElseGet(ModerationSeverityProperties::new);
+  }
 
-    @Test
-    void llamaGuardCategoriesBindUnderTheAdapterProviderId() throws IOException {
-        ModerationSeverityProperties properties = bindApplicationYml();
+  @Test
+  void llamaGuardCategoriesBindUnderTheAdapterProviderId() throws IOException {
+    ModerationSeverityProperties properties = bindApplicationYml();
 
-        assertThat(properties.getCategories()).containsKey(GroqLlamaGuardAdapter.PROVIDER);
-        assertThat(properties.getCategories().get(GroqLlamaGuardAdapter.PROVIDER)).hasSize(14);
-    }
+    assertThat(properties.getCategories()).containsKey(GroqLlamaGuardAdapter.PROVIDER);
+    assertThat(properties.getCategories().get(GroqLlamaGuardAdapter.PROVIDER)).hasSize(14);
+  }
 
-    @Test
-    void parsedLlamaGuardVerdictsGetTheConfiguredSeverity() throws IOException {
-        SeverityClassifier classifier = bindApplicationYml().classifier();
+  @Test
+  void parsedLlamaGuardVerdictsGetTheConfiguredSeverity() throws IOException {
+    SeverityClassifier classifier = bindApplicationYml().classifier();
 
-        assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("unsafe\nS1"))).isEqualTo(ModerationSeverity.ALTA);
-        assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("unsafe\nS10"))).isEqualTo(ModerationSeverity.ALTA);
-        assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("unsafe\nS12"))).isEqualTo(ModerationSeverity.MEDIA);
-        assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("safe"))).isEqualTo(ModerationSeverity.BAJA);
-    }
+    assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("unsafe\nS1"))).isEqualTo(ModerationSeverity.ALTA);
+    assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("unsafe\nS10"))).isEqualTo(ModerationSeverity.ALTA);
+    assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("unsafe\nS12"))).isEqualTo(ModerationSeverity.MEDIA);
+    assertThat(classifier.severity(GroqLlamaGuardAdapter.parse("safe"))).isEqualTo(ModerationSeverity.BAJA);
+  }
 }
