@@ -17,15 +17,22 @@ public class GatewayProperties {
   private final Resilience resilience;
   /** Precios por proveedor (`llm.gateway.pricing.*`). */
   private final Pricing pricing;
+  /** Límites exclusivos de la operación TUTOR. */
+  private final Tutor tutor;
 
   /** Crea propiedades con las configuraciones predeterminadas. */
   public GatewayProperties() {
-    this(new Resilience(), new Pricing());
+    this(new Resilience(), new Pricing(), new Tutor());
   }
 
   GatewayProperties(Resilience resilienceParam, Pricing pricingParam) {
+    this(resilienceParam, pricingParam, new Tutor());
+  }
+
+  GatewayProperties(Resilience resilienceParam, Pricing pricingParam, Tutor tutorParam) {
     this.resilience = resilienceParam;
     this.pricing = pricingParam;
+    this.tutor = tutorParam;
   }
 
   /** @return configuración de resiliencia enlazada desde */
@@ -36,6 +43,11 @@ public class GatewayProperties {
   /** @return configuración de pricing enlazada desde `llm.gateway.pricing.*` */
   public Pricing getPricing() {
     return pricing;
+  }
+
+  /** @return límites de operación TUTOR */
+  public Tutor getTutor() {
+    return tutor;
   }
 
   /** @return política de reintentos/circuit breaker construida a partir */
@@ -108,6 +120,36 @@ public class GatewayProperties {
     /** @param v nuevos precios por proveedor a aplicar */
     public void setUsdPer1kTokens(Map<String, Double> v) {
       this.usdPer1kTokens = v;
+    }
+  }
+
+  /** Topes de candidatos examinados e intentos compartidos de TUTOR. */
+  public static class Tutor {
+    /** Límite acordado para candidatos e intentos. */
+    private static final int DEFAULT_LIMIT = 3;
+    /** Máximo de candidatos examinados. */
+    private int maxCandidates = DEFAULT_LIMIT;
+    /** Máximo de intentos Gateway. */
+    private int maxAttempts = DEFAULT_LIMIT;
+
+    /** @return máximo de candidatos examinados */
+    public int getMaxCandidates() {
+      return maxCandidates;
+    }
+
+    /** @param value nuevo máximo, al menos uno */
+    public void setMaxCandidates(int value) {
+      maxCandidates = Math.max(1, value);
+    }
+
+    /** @return máximo de intentos Gateway en una operación */
+    public int getMaxAttempts() {
+      return maxAttempts;
+    }
+
+    /** @param value nuevo máximo, al menos uno */
+    public void setMaxAttempts(int value) {
+      maxAttempts = Math.max(1, value);
     }
   }
 }

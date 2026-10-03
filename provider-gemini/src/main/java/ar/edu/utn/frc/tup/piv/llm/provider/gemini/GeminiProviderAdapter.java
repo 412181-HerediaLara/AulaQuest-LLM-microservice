@@ -114,7 +114,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .apiKey(credential.secret(API_KEY_FIELD))
               .modelName(invocation.modelId())
               .maxOutputTokens(settings.maxOutputTokens())
-              .timeout(invocation.timeout())
+              .timeout(invocation.effectiveTimeout())
               .logRequests(false)
               .logResponses(false);
       if (settings.temperature() != null) {
@@ -128,6 +128,9 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       }
       if (settings.seed() != null) {
         builder.seed(Math.toIntExact(settings.seed()));
+      }
+      if (!invocation.providerRetriesAllowed()) {
+        builder.maxRetries(0);
       }
       return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
     } catch (Exception exception) {

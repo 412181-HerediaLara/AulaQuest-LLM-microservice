@@ -98,6 +98,9 @@ llm:
       breaker-min-calls: ${LLM_GATEWAY_BREAKER_MIN_CALLS:5}
       breaker-failure-rate: ${LLM_GATEWAY_BREAKER_FAILURE_RATE:50}
       breaker-open-wait-s: ${LLM_GATEWAY_BREAKER_OPEN_WAIT_S:30}
+    tutor:
+      max-candidates: ${LLM_GATEWAY_TUTOR_MAX_CANDIDATES:3}
+      max-attempts: ${LLM_GATEWAY_TUTOR_MAX_ATTEMPTS:3}
     pricing:
       usd-per-1k-tokens:
         groq: 0.0002

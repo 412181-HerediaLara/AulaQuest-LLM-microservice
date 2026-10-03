@@ -110,7 +110,7 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
               .apiKey(credential.secret(API_KEY_FIELD))
               .modelName(invocation.modelId())
               .maxTokens(settings.maxOutputTokens())
-              .timeout(invocation.timeout())
+              .timeout(invocation.effectiveTimeout())
               .logRequests(false)
               .logResponses(false);
       if (settings.temperature() != null) {
@@ -121,6 +121,9 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
       }
       if (settings.topK() != null) {
         builder.topK(settings.topK());
+      }
+      if (!invocation.providerRetriesAllowed()) {
+        builder.maxRetries(0);
       }
       return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
     } catch (Exception exception) {

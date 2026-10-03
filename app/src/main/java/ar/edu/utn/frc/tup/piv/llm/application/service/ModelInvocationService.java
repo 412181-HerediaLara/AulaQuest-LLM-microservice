@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSign
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Action;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -129,6 +131,8 @@ public class ModelInvocationService {
    * @throws IllegalStateException si la función no tiene modelo asignado */
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
+    TutorOperation operation = function == ModelFunction.TUTOR
+        ? executor.startTutorOperation(timeout) : null;
     var config =
         configs
             .find(function)
@@ -149,12 +153,25 @@ public class ModelInvocationService {
     String providerKey =
         deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
 
+    if (operation != null && !operation.examineCandidate()) {
+      var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
+      var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
+      recordTutorFailure(deployment.id(), new GatewayExecutor.FailureObservation(facts, decision,
+          operation.attempts()));
+      executor.recordTutorDeadlineBeforeCandidate(providerKey, deployment.modelId());
+      throw new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
+    }
+
     var request =
         new ModelInvocationRequest(
             function, systemPrompt, userPrompt, timeout, deployment.modelId());
     var invocation = new ResolvedModelInvocation(request, deployment);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
+    Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
+        : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
+            new ModelInvocationRequest(function, systemPrompt, userPrompt,
+                effectiveTimeout, deployment.modelId(), false), deployment, operation)));
     var spec = new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
             new GatewayExecutor.Execution<>(
@@ -169,7 +186,7 @@ public class ModelInvocationService {
                               ? result.outputTokens()
                               : GatewayUsageLog.estimateTokens(result.text())
                         },
-                    result -> schema.validate(function, result.text()))),
+                    result -> schema.validate(function, result.text())), timedCall),
             new GatewayExecutor.FailurePolicy(
                 "El adaptador de "
                     + name(function)
@@ -180,7 +197,8 @@ public class ModelInvocationService {
                 ModelTimeoutException::new,
                 retries(function)));
     return function == ModelFunction.TUTOR
-        ? executor.runTutor(spec, observation -> recordTutorFailure(deployment.id(), observation))
+        ? executor.runTutor(spec, operation,
+            observation -> recordTutorFailure(deployment.id(), observation))
         : executor.run(spec);
   }
 
