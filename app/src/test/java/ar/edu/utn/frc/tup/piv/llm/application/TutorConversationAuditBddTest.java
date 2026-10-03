@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
@@ -12,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -312,6 +315,68 @@ class TutorConversationAuditBddTest {
                     conv.id(), docenteOtroCurso, cursosOtroDocente, true))
         .isInstanceOf(ConversationOwnershipException.class)
         .hasMessage("Conversación no encontrada: " + conv.id());
+  }
+
+  @Test
+  @DisplayName("Escenario 7 — Cuando el guardarraíl de salida solo oculta código, registra origen 'model' e incidente 'codigo_oculto'")
+  void escenario7_codigoOcultoRegistraOrigenModeloEMotivoCodigoOculto() {
+    UUID learnerId = UUID.randomUUID();
+    UUID courseCohortId = UUID.randomUUID();
+    UUID challengeId = UUID.randomUUID();
+    UUID attemptId = UUID.randomUUID();
+
+    String respuestaConCodigo =
+        "Podés usar una estructura iterativa:\n"
+            + "int i = 0;\n"
+            + "while (i < n) {\n"
+            + "  i++;\n"
+            + "}\n"
+            + "Pensá en cómo incrementás la variable.";
+
+    when(models.invoke(any(), any(), any(), any()))
+        .thenReturn(new ModelInvocationResult(respuestaConCodigo, "gpt-4o-mini", "v1"));
+
+    var request =
+        new TutorInteractionService.Request(
+            new TutorInteractionService.Request.Identity(attemptId, challengeId, courseCohortId, learnerId),
+            new TutorInteractionService.Request.Content("¿Cómo hago el bucle?", null),
+            new TutorInteractionService.Request.Safety("medium", null));
+
+    var response = tutorService.respond(request, UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("completed");
+    assertThat(response.message()).contains("[Código oculto: intentá escribirlo vos]");
+    assertThat(response.message()).doesNotContain("while (i < n)");
+
+    List<Message> turnos = messageRepo.findByConversationId(response.conversacionId());
+    assertThat(turnos).hasSize(2);
+    Message tutorMsg = turnos.get(1);
+    assertThat(tutorMsg.origen()).isEqualTo(Message.ORIGEN_MODELO);
+    assertThat(tutorMsg.motivoIncidente()).isEqualTo(Message.INCIDENTE_CODIGO_OCULTO);
+    assertThat(tutorMsg.contenido()).contains("[Código oculto: intentá escribirlo vos]");
+  }
+
+  @Test
+  @DisplayName("Escenario 8 — Rechazo por cuota libera la Idempotency-Key y permite reintentar con la misma clave")
+  void escenario8_rechazoPorCuotaLiberaClaveIdempotencia() {
+    UUID learnerId = UUID.randomUUID();
+    UUID courseCohortId = UUID.randomUUID();
+    UUID challengeId = UUID.randomUUID();
+    UUID attemptId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+
+    tutorService.quotaRegistry().exhaustQuota("tutor", learnerId.toString());
+
+    var request =
+        new TutorInteractionService.Request(
+            new TutorInteractionService.Request.Identity(attemptId, challengeId, courseCohortId, learnerId),
+            new TutorInteractionService.Request.Content("¿Cómo resuelvo?", null),
+            new TutorInteractionService.Request.Safety("low", null));
+
+    assertThatThrownBy(() -> tutorService.respond(request, idempotencyKey, actor))
+        .isInstanceOf(QuotaExceededException.class);
+
+    verify(idempotency).release(eq("tutor.interaction"), eq(actor), eq(idempotencyKey));
   }
 
   // Repositorios en memoria para pruebas

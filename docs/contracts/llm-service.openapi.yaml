@@ -446,8 +446,9 @@ paths:
       description: |
         Requiere scope `llm.tutor.interact` (M2M, `aud=llm-service`); el alumno es el `learnerId`. Cualquier fallo del
         modelo (timeout, proveedor caído, presupuesto agotado, función sin modelo) responde `200` con
-        `state: unavailable`. Si el alumno agota su cuota diaria o supera el tope de mensajes por desafío responde `429`
-        con cabecera `Retry-After`. Un mismo `Idempotency-Key` con el mismo
+        `state: unavailable`. Si el alumno agota su cuota diaria responde `429` con cabecera `Retry-After`
+        (segundos restantes hasta medianoche UTC); si supera el tope de mensajes por desafío responde `429`
+        sin cabecera `Retry-After`. Un mismo `Idempotency-Key` con el mismo
         payload devuelve la respuesta original.
       operationId: createTutorInteraction
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
@@ -460,7 +461,7 @@ paths:
         '404': { description: Conversación especificada en conversacionId inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Cuerpo inválido (campo obligatorio ausente, riskLevel fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
-        '429': { description: Cuota diaria del alumno agotada o tope de consultas por desafío alcanzado, content: { application/problem+json: { schema: { type: object } } } }
+        '429': { description: Cuota diaria del alumno agotada (con cabecera Retry-After) o tope de consultas por desafío alcanzado (sin Retry-After), content: { application/problem+json: { schema: { type: object } } } }
   /tutor/conversations:
     get:
       summary: List tutor conversations for a learner
@@ -961,6 +962,7 @@ components:
       properties:
         contenido: {type: string, minLength: 1}
         learnerId: {type: string, format: uuid, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User (opcional si se envía por query param).}
+        attemptId: {type: string, format: uuid, description: Identificador del intento del alumno asociado al mensaje.}
     Conversation:
       type: object
       required: [id, courseCohortId, learnerId, challengeId, titulo]
@@ -973,13 +975,20 @@ components:
         createdAt: {type: string, format: date-time}
     Message:
       type: object
-      required: [id, conversationId, role, content]
+      required: [id, conversationId, rol, contenido]
       properties:
         id: {type: string, format: uuid}
         conversationId: {type: string, format: uuid}
-        role: {type: string, enum: [STUDENT, TUTOR]}
-        content: {type: string, minLength: 1}
-        createdAt: {type: string, format: date-time}
+        rol: {type: string, enum: [alumno, tutor]}
+        contenido: {type: string, minLength: 1}
+        timestamp: {type: string, format: date-time}
+        attemptId: {type: string, format: uuid, description: Identificador del intento del alumno}
+        traceId: {type: string, maxLength: 100, description: Identificador de traza o correlación}
+        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable], description: Origen de la respuesta}
+        modelo: {type: string, description: Identificador del modelo que generó la respuesta}
+        promptVersion: {type: string, description: Versión de la plantilla de prompt}
+        latenciaMs: {type: integer, format: int64, description: Tiempo de respuesta del modelo en milisegundos}
+        motivoIncidente: {type: string, description: Motivo de incidente o bloqueo (jailbreak, fuga_solucion, codigo_oculto, provider_unavailable)}
     CreateGenerationRequest:
       type: object
       required: [kind, total_questions, type_percent, difficulty_percent, documents]

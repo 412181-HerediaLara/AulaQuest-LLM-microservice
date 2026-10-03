@@ -55,14 +55,14 @@ A partir de la migración `V51__tutor_message_audit_metadata.sql`, cada mensaje 
 - `attempt_id`: UUID del intento de práctica del alumno (`idx_messages_attempt`).
 - `trace_id`: ID de correlación / W3C `traceparent` de la solicitud.
 - `origen`: origen explícito de la respuesta:
-  - `modelo`: respuesta generada exitosamente por el LLM.
+  - `model`: respuesta generada exitosamente por el LLM.
   - `guardrail_input`: corte preventivo por detección de jailbreak / prompt injection.
-  - `guardrail_output`: intervención del guardarraíl anti-fuga (solución esperada o bloque de código).
+  - `guardrail_output`: intervención del guardarraíl anti-fuga (solución esperada o bloque de código reemplazado).
   - `unavailable`: respuesta degradada por caída, timeout, breaker o falla del proveedor.
 - `modelo`: identificador del modelo que respondió (ej. `gpt-4o-mini`).
 - `prompt_version`: versión de la plantilla de prompt utilizada (`v1`).
 - `latencia_ms`: tiempo de respuesta medido en milisegundos.
-- `motivo_incidente`: causa registrada ante incidentes de seguridad o servicio (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
+- `motivo_incidente`: causa registrada ante incidentes de seguridad o servicio (`jailbreak`, `fuga_solucion`, `codigo_oculto`, `provider_unavailable`).
 
 > [!IMPORTANT]
 > **Garantía anti-fuga (CA3):** Si el guardarraíl de salida bloquea una respuesta porque revelaba código o la solución esperada, el texto original generado por el modelo **NUNCA** se persiste en la conversación ni se entrega al alumno. Solo se guarda el reemplazo socrático seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con el motivo `fuga_solucion`.

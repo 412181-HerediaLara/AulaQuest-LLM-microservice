@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
@@ -11,8 +10,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -101,19 +98,8 @@ public class ConversationController {
   public List<Message> messages(
       @PathVariable UUID id,
       @RequestParam(required = false) UUID learnerId) {
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    var details = GatewayIdentitySupport.detailsOf(auth);
-    boolean isTeacher =
-        auth != null
-            && (auth.getAuthorities().stream()
-                    .anyMatch(a -> GatewayIdentitySupport.isTeacherRole(a.getAuthority()))
-                || (details.userRoles() != null
-                    && details.userRoles().stream()
-                        .anyMatch(GatewayIdentitySupport::isTeacherRole)));
-    Set<String> teacherCourseIds =
-        details != null && details.teacherCourseIds() != null
-            ? details.teacherCourseIds()
-            : Set.of();
+    boolean isTeacher = authorization.isTeacher();
+    Set<String> teacherCourseIds = authorization.teacherCourseIds();
     if (isTeacher && learnerId == null) {
       authorization.require();
       return service.messages(id, null, teacherCourseIds, true);
@@ -152,19 +138,12 @@ public class ConversationController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
     }
     Message message =
-        body.attemptId() != null
-            ? service.appendMessage(
-                id,
-                effectiveLearnerId,
-                body.contenido(),
-                new ConversationService.AppendContext(idempotencyKey, actor, body.attemptId()))
-            : service.appendMessage(
-                id,
-                effectiveLearnerId,
-                body.contenido(),
-                idempotencyKey,
-                actor);
-    return ResponseEntity.status(HttpStatus.CREATED).body(message);
+        service.appendMessage(
+            id,
+            effectiveLearnerId,
+            body.contenido(),
+            new ConversationService.AppendContext(idempotencyKey, actor, body.attemptId()));
+    return ResponseEntity.status(HttpStatus.CREATED).body(message.paraAlumno());
   }
 
   /** Espejo de `CreateConversationRequest` del contrato v1.

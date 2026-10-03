@@ -69,7 +69,8 @@ public class TutorPromptTemplate {
     var matcher = PLACEHOLDER.matcher(template);
     var out = new StringBuilder();
     while (matcher.find()) {
-      matcher.appendReplacement(out, Matcher.quoteReplacement(values.get(matcher.group(1))));
+      String replacement = values.getOrDefault(matcher.group(1), matcher.group(0));
+      matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
     }
     matcher.appendTail(out);
     return out.toString();

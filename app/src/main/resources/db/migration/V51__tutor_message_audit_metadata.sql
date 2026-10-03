@@ -12,3 +12,11 @@ ALTER TABLE llm.messages ADD COLUMN IF NOT EXISTS motivo_incidente VARCHAR(100);
 
 CREATE INDEX IF NOT EXISTS idx_messages_attempt
   ON llm.messages (attempt_id);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_messages_origen') THEN
+    ALTER TABLE llm.messages ADD CONSTRAINT chk_messages_origen
+      CHECK (origen IS NULL OR origen IN ('model', 'guardrail_input', 'guardrail_output', 'unavailable'));
+  END IF;
+END $$;

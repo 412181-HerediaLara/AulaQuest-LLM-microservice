@@ -79,7 +79,7 @@ flowchart TD
 7. **Control de cuota diaria y tope por desafío (RF-IA-22 / D-8 / Task #4384-#4387).** Si el mensaje
    es legítimo, antes de invocar al modelo se verifican dos barreras de volumen:
    - **Tope por desafío:** máximo de 15 consultas por desafío por alumno. Si se supera, responde `429`
-     con ProblemDetail indicando el tope del ejercicio alcanzado, sin llamar al modelo.
+     con ProblemDetail indicando el tope del ejercicio alcanzado, sin cabecera `Retry-After` (es un límite acumulativo del ejercicio, no expira a medianoche), sin llamar al modelo ni crear conversación vacía.
    - **Cuota diaria por alumno:** administrada en memoria por `QuotaRegistry` con un límite diario de
      50 consultas (configurable hasta 60 vía `llm.tutor.daily-quota`). Si se agota, responde `429 Too Many Requests`
      con cabecera `Retry-After` (segundos restantes hasta la medianoche UTC) y ProblemDetail
@@ -254,9 +254,7 @@ respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando 
 "Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija. Es lo que pasa siempre
 que la respuesta contiene la solución esperada, en cualquier nivel.
 
-En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). La
-auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u
-`output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
+En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta (`output_solution` u `output_code`), el origen es `guardrail_output` y `motivo_incidente = fuga_solucion`. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 

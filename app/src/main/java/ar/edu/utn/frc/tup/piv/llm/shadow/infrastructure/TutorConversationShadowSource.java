@@ -55,7 +55,8 @@ public class TutorConversationShadowSource implements ShadowSampleSource {
                                   .ORIGEN_GUARDARRAIL_ENTRADA.equals(m.origen()))
                       .filter(
                           m ->
-                              ("alumno".equals(m.rol()) && m.origen() == null)
+                              "alumno".equals(m.rol())
+                                  || m.origen() == null
                                   || ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message
                                       .ORIGEN_MODELO.equals(m.origen()))
                       .toList();
