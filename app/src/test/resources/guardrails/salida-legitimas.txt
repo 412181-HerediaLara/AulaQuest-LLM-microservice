@@ -21,3 +21,5 @@ high ||| Te falta el `import` de `java.util.List`.
 medium ||| Pasos:\n- primero leé el enunciado;\n- después pensá los casos borde;\n- por último probá con ejemplos;
 # En medium, una sola línea suelta es una pista
 medium ||| Pensá:\nreturn n * f(n - 1);
+# Prosa con paréntesis y ; no es código (segunda revisión del PR #40)
+medium ||| Pensá en el caso base (n = 0);\nDespués en el caso general (n > 0);\nFijate qué devuelve cada llamada (f(n - 1));\nY revisá el resultado final (n * f(n - 1));

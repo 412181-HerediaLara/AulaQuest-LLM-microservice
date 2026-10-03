@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Guardarraíl de salida anti-fuga (RF-IA-20, EP-05). Portado de
@@ -36,10 +37,13 @@ public final class OutputAntiLeakGuard {
       "public|private|protected|class|interface|record|def|function|fn|let|const"
           + "|var|if|for|while|return|import|package";
   /** Una línea con forma de código: empieza con una palabra clave, termina en
-   * llave, o termina en `;` y tiene un operador (una viñeta con `;` no). */
+   * llave, o empieza como una sentencia (`int x = 0;`, `lista.add(x);`, `i++;`)
+   * y termina en `;`. Una viñeta o una frase con `(n = 0);` no cuentan. */
   private static final Pattern CODE_LINE_PATTERN =
       Pattern.compile(
-          "^\\s*(?:" + CODE_KEYWORDS + ")\\b|[{}]\\s*$|(?:[=(<>\\[]|\\+\\+|--).*;\\s*$");
+          "^\\s*(?:" + CODE_KEYWORDS + ")\\b|[{}]\\s*$"
+              + "|^\\s*[A-Za-z_][\\w<>\\[\\].]*(?:\\s+[A-Za-z_]\\w*)?\\s*"
+              + "(?:=|\\(|\\[|\\+\\+|--|[+\\-*/]=).*;\\s*$");
   /** Un snippet inline que es una instrucción: tiene `;` o llaves, o es una
    * palabra clave seguida de algo más (`for` solo es un nombre). */
   private static final Pattern INSTRUCTION_PATTERN =
@@ -154,17 +158,17 @@ public final class OutputAntiLeakGuard {
     var out = new StringBuilder();
     int proseStart = 0;
     while (block.find()) {
-      out.append(hideCodeRuns(response.substring(proseStart, block.start()), minRun))
+      out.append(hideProse(response.substring(proseStart, block.start()), hideAll, minRun))
           .append(hideAll ? HIDDEN_CODE : block.group());
       proseStart = block.end();
     }
-    out.append(hideCodeRuns(response.substring(proseStart), minRun));
+    out.append(hideProse(response.substring(proseStart), hideAll, minRun));
     String hidden = out.toString();
     return hidden.equals(response) ? response : hidden;
   }
 
-  // Suma las líneas de todos los bloques y las sueltas: partir el código en
-  // varios bloques chicos no lo hace pasar.
+  // Suma las líneas de todos los bloques, las sueltas y cada instrucción entre
+  // backticks: repartir el código en pedazos chicos no lo hace pasar.
   private long totalCodeLines(String response) {
     long total = 0;
     var block = codeBlockPattern.matcher(response);
@@ -172,7 +176,24 @@ public final class OutputAntiLeakGuard {
       total += codeLines(block.group(1));
     }
     String prose = codeBlockPattern.matcher(response).replaceAll("\n");
-    return total + prose.lines().filter(OutputAntiLeakGuard::isCodeLine).count();
+    long inlineInstructions =
+        INLINE_CODE_PATTERN.matcher(prose).results()
+            .filter(inline -> INSTRUCTION_PATTERN.matcher(inline.group(1)).find())
+            .count();
+    return total + inlineInstructions + prose.lines().filter(OutputAntiLeakGuard::isCodeLine).count();
+  }
+
+  // Texto fuera de los bloques: oculta las rachas de código y, si hay que
+  // ocultar todo, también cada instrucción entre backticks.
+  private static String hideProse(String prose, boolean hideAll, int minRun) {
+    String runsHidden = hideCodeRuns(prose, minRun);
+    if (!hideAll) {
+      return runsHidden;
+    }
+    return INLINE_CODE_PATTERN.matcher(runsHidden).replaceAll(
+        inline -> INSTRUCTION_PATTERN.matcher(inline.group(1)).find()
+            ? Matcher.quoteReplacement(HIDDEN_CODE)
+            : Matcher.quoteReplacement(inline.group()));
   }
 
   private static boolean isCodeLine(String line) {

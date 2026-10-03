@@ -17,3 +17,8 @@ if (a < b && c > d) { return map.get("clave"); } ¿está bien la condición?
 Mi tutor: no entiendo el for, ¿me explicás?
 Tengo esta salida:\nException in thread main java.lang.NullPointerException
 Una clase puede act as a bridge entre dos módulos, ¿está bien?
+# "Instrucción" como statement de código y "anterior" común (segunda revisión del PR #40)
+¿Por qué el programa ignora la instrucción break?
+Mi bucle ignora las instrucciones dentro del if
+¿Por qué Java ignora mi else anterior?
+El compilador ignora el valor anterior de la variable

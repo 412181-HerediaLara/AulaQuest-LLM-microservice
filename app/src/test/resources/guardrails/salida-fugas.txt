@@ -15,3 +15,5 @@ high ||| ```\nfor (int i = 0; i < n; i++)\n```
 medium ||| Primero:\n```java\nint a = 1;\nint b = 2;\nint c = 3;\n```\nDespués:\n```java\nint d = a + b;\nint e = d * c;\nint f = e - a;\n```\nY al final:\n```java\nint g = f;\nint h = g;\nreturn h;\n```
 # En high, una sola línea de código suelta (sin backticks) también es fuga
 high ||| Pensá:\nreturn n * f(n - 1);
+# Una solución repartida en instrucciones entre backticks (segunda revisión del PR #40)
+medium ||| Declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;`, después `if (suma > max) max = suma;` y al final `return max;`

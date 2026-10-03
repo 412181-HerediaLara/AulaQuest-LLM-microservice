@@ -114,6 +114,33 @@ class OutputAntiLeakGuardCoverageTest {
   }
 
   @Test
+  void inlineInstructionsCountTowardsTheTotalAndAreHiddenInMedium() {
+    String inlineSolution =
+        "Declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;`, después "
+            + "`if (suma > max) max = suma;` y al final `return max;`. Revisá `suma`.";
+
+    String hidden = guard.hideCode(inlineSolution);
+
+    assertThat(hidden)
+        .doesNotContain("int suma = 0;")
+        .doesNotContain("return max;")
+        .contains("Revisá `suma`.")
+        .contains(OutputAntiLeakGuard.HIDDEN_CODE);
+    assertThat(guard.hideCode("Probá con `return n;` y contame.")).isEqualTo(
+        "Probá con `return n;` y contame.");
+  }
+
+  @Test
+  void proseWithParenthesesAndASemicolonIsNotCode() {
+    String prose =
+        "Pensá en el caso base (n = 0);\nDespués en el caso general (n > 0);\n"
+            + "Fijate qué devuelve cada llamada (f(n - 1));\nY revisá el resultado (n * f(n - 1));";
+    assertThat(guard.looksLikeCode(prose, false)).isFalse();
+    assertThat(guard.looksLikeCode("Hacé esto:\nlista.add(x);", true)).isTrue();
+    assertThat(guard.looksLikeCode("Avanzá:\ni++;", true)).isTrue();
+  }
+
+  @Test
   void bulletsEndingInASemicolonAreNotCode() {
     String bullets = "Pasos:\n- leé el enunciado;\n- pensá los casos borde;\n- probá ejemplos;";
     assertThat(guard.looksLikeCode(bullets, false)).isFalse();

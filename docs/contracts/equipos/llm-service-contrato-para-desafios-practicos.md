@@ -316,10 +316,12 @@ como fallo.
   - **solo en `high`:** tiene forma de código: cualquier bloque ` ``` `, cualquier texto entre
     backticks que sea una instrucción (por ejemplo `` `return n * f(n - 1);` ``) o cualquier línea
     con forma de código (que empieza con `if`, `for`, `while`, `return`, `public`, `class`,
-    `import`..., termina en `{` o `}`, o termina en `;` y tiene un operador como `=` o `(`).
+    `import`..., termina en `{` o `}`, o empieza como una sentencia, como `int x = 0;` o
+    `lista.add(x);`, y termina en `;`).
 
   **En `medium` el código se oculta, sin reemplazar toda la respuesta, si la respuesta suma más de 3
-  líneas de código** (contando todos sus bloques ` ``` ` y las líneas sueltas), o si trae 3 o más
+  líneas de código** (contando sus bloques ` ``` `, las líneas sueltas y cada instrucción entre
+  backticks), o si trae 3 o más
   líneas seguidas con forma de código fuera de un bloque. El código se cambia por *"[Código oculto:
   intentá escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se
   reemplaza toda la respuesta. En los dos niveles, un nombre entre backticks es una pista y pasa,
