@@ -145,7 +145,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
         var evals = jdbc.queryForList("SELECT id FROM llm.published_evaluations WHERE attempt_id = ?", attemptId);
         assertThat(evals).hasSize(1);
         
-        var outbox = jdbc.queryForList("SELECT id FROM llm.event_outbox WHERE event_type IN ('SCORE_CALCULATED', 'SCORE_DEFERRED') AND key = ?", attemptId.toString());
+        var outbox = jdbc.queryForList("SELECT event_id FROM llm.event_outbox WHERE event_type IN ('SCORE_CALCULATED', 'SCORE_DEFERRED') AND message_key = ?", attemptId.toString());
         assertThat(outbox).hasSize(1);
     }
 
@@ -157,7 +157,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
         // Second delivery
         triggerEvaluation(attemptId);
         
-        var outboxDeferred = jdbc.queryForList("SELECT id FROM llm.event_outbox WHERE event_type = 'SCORE_DEFERRED' AND key = ?", attemptId.toString());
+        var outboxDeferred = jdbc.queryForList("SELECT event_id FROM llm.event_outbox WHERE event_type = 'SCORE_DEFERRED' AND message_key = ?", attemptId.toString());
         assertThat(outboxDeferred).isEmpty();
     }
 
@@ -168,7 +168,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
         triggerEvaluation(attemptId);
         triggerEvaluation(attemptId);
         
-        var outbox = jdbc.queryForList("SELECT id FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND key = ?", attemptId.toString());
+        var outbox = jdbc.queryForList("SELECT event_id FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?", attemptId.toString());
         assertThat(outbox).hasSize(1);
     }
 }

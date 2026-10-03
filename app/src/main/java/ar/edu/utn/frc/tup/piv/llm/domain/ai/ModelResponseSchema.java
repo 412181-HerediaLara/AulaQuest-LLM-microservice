@@ -6,10 +6,9 @@ import java.util.List;
 
 /** Validador de schema estricto de salida (H10·CA4). {@link
  * ModelFunction#TUTOR} espera texto libre (prosa socrática, dentro de un largo
- * razonable); {@link ModelFunction#EVALUATOR} espera un JSON con las cinco
- * dimensiones de la rúbrica (mismo shape que valida `valid_reference_scores`
- * en Postgres, para que `calibration_case_results.model_scores` nunca reciba
- * algo que la base rechazaría). Las demás funciones no tienen adaptador. */
+ * razonable); {@link ModelFunction#EVALUATOR} espera un JSON con las dimensiones
+ * de la rúbrica aplicable (shape compatible con `valid_reference_scores` para
+ * no rechazar lo que la base aceptaría). Las demás funciones no tienen adaptador. */
 @SuppressWarnings("PMD.GodClass")
 public final class ModelResponseSchema {
   /** Dimensiones de score aplicadas por esta instancia. */

@@ -207,11 +207,7 @@ public class AttemptEvaluationService {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
 
-      if (effectiveRubric.dimensions().isEmpty()) {
-        throw new Deferral(
-            RUBRIC_UNAVAILABLE,
-            "la rúbrica " + rubricVersionId + " no define dimensiones de evaluación");
-      }
+
 
       var rubric = EvaluatorPrompt.renderEffective(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);

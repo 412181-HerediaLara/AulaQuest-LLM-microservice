@@ -78,10 +78,10 @@ public final class EvaluatorPrompt {
               + " cada una de 0 a 100. Respondé únicamente un JSON con las cinco claves en"
               + " minúscula: autonomy, clarity, progression, compliance, efficiency.\n\n");
     } else {
-      prompt.append(
-          "Eres un evaluador que puntúa una transcripción de tutoría según las N dimensiones que"
-              + " define esta rúbrica, cada una de 0 a 100. Respondé únicamente un JSON con exactamente"
-              + " estas claves en minúscula: ")
+      prompt
+          .append("Eres un evaluador que puntúa una transcripción de tutoría según las ")
+          .append(keys.size())
+          .append(" dimensiones que define esta rúbrica, cada una de 0 a 100. Respondé únicamente un JSON con exactamente estas claves en minúscula: ")
           .append(keysList)
           .append(". No agregues ni omitas ninguna.\n\n");
     }
