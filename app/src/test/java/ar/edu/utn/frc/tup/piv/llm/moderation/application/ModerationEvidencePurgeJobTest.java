@@ -36,7 +36,7 @@ import org.slf4j.LoggerFactory;
  * (LLM-S13-H02 / T2). Valida los criterios de aceptación CA1, CA2, CA_negativo_1 y la sanitización
  * estricta de logs (GDPR).
  */
-class ModerationDataPurgeJobTest {
+class ModerationEvidencePurgeJobTest {
 
   private SpringDataModerationIncidentRepository incidentRepository;
   private SpringDataModerationAppealRepository appealRepository;
@@ -46,7 +46,6 @@ class ModerationDataPurgeJobTest {
 
   private ModerationPurgeService purgeService;
   private ModerationEvidencePurgeJob purgeJob;
-  private ModerationDataPurgeJob dataPurgeJob;
 
   private ListAppender<ILoggingEvent> logAppender;
 
@@ -67,7 +66,6 @@ class ModerationDataPurgeJobTest {
             policyRepository);
 
     purgeJob = new ModerationEvidencePurgeJob(purgeService);
-    dataPurgeJob = new ModerationDataPurgeJob(purgeJob, purgeService);
 
     // Configurar appender para verificar sanitización de logs
     Logger serviceLogger = (Logger) LoggerFactory.getLogger(ModerationPurgeService.class);
@@ -258,14 +256,14 @@ class ModerationDataPurgeJobTest {
   }
 
   @Test
-  @DisplayName("El delegado ModerationDataPurgeJob ejecuta correctamente")
-  void moderationDataPurgeJobExecutesViaDelegate() {
+  @DisplayName("El job de purga y la purga manual ejecutan correctamente sin evidencia vencida")
+  void purgeJobAndManualPurgeRunWithNothingExpired() {
     when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), any()))
         .thenReturn(Collections.emptyList());
     when(decisionJdbcRepository.purgeStandaloneBefore(any(), any())).thenReturn(0);
 
-    dataPurgeJob.run();
-    ModerationPurgeService.PurgeExecutionSummary summary = dataPurgeJob.purgeNow();
+    purgeJob.executePurge();
+    ModerationPurgeService.PurgeExecutionSummary summary = purgeService.purgeExpiredEvidence();
 
     assertThat(summary).isNotNull();
   }

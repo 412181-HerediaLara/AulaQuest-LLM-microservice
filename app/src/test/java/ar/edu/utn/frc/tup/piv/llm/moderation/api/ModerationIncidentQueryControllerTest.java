@@ -89,7 +89,7 @@ class ModerationIncidentQueryControllerTest {
     when(appealRepository.findByIncidentId(inc1Id)).thenReturn(Optional.empty());
 
     mvc.perform(
-            get("/moderation/v1/incidents")
+            get("/api/llm/moderation/v1/incidents")
                 .param("course_id", "curso-42")
                 .param("status", "PENDING_REVIEW")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
@@ -137,7 +137,7 @@ class ModerationIncidentQueryControllerTest {
     when(appealRepository.findByIncidentId(inc1Id)).thenReturn(Optional.of(appeal));
 
     mvc.perform(
-            get("/moderation/v1/incidents")
+            get("/api/llm/moderation/v1/incidents")
                 .param("course_id", "curso-42")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
@@ -151,7 +151,7 @@ class ModerationIncidentQueryControllerTest {
   @Test
   void test403ForbiddenWhenTeacherDoesNotBelongToCourse() throws Exception {
     mvc.perform(
-            get("/moderation/v1/incidents")
+            get("/api/llm/moderation/v1/incidents")
                 .param("course_id", "curso-42")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-20")

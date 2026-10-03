@@ -16,8 +16,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Controlador REST para el endpoint de decisión de moderación síncrono
- * (LLM-S11-H01). Responde en POST /moderation/v1/decisions y
- * ${app.api.private-path}/moderation/v1/decisions. */
+ * (LLM-S11-H01). Responde en POST
+ * ${app.api.private-path}/moderation/v1/decisions (EP-08 H01-06: solo bajo
+ * el prefijo del Gateway). */
 @RestController
 public class ModerationDecisionController {
 
@@ -38,10 +39,7 @@ public class ModerationDecisionController {
    * extensión.
    * @param request payload con el mensaje a evaluar
    * @return 200 OK con la decisión de moderación */
-  @PostMapping({
-    "/moderation/v1/decisions",
-    "${app.api.private-path:/api/llm}/moderation/v1/decisions"
-  })
+  @PostMapping("${app.api.private-path:/api/llm}/moderation/v1/decisions")
   public ResponseEntity<ModerationDecisionResponse> decide(
       @Valid @RequestBody ModerationDecisionRequest request) {
     // Valida token técnico/Gateway con scope 'moderation:decide'
@@ -58,10 +56,7 @@ public class ModerationDecisionController {
    * @param messageId id del mensaje cuya decisión se retira
    * @param requestedBy id o rol de quien solicita el retiro
    * @return 204 No Content si el retiro fue autorizado */
-  @DeleteMapping({
-    "/moderation/v1/decisions/{messageId}",
-    "${app.api.private-path:/api/llm}/moderation/v1/decisions/{messageId}"
-  })
+  @DeleteMapping("${app.api.private-path:/api/llm}/moderation/v1/decisions/{messageId}")
   public ResponseEntity<Void> retire(
       @PathVariable String messageId,
       @RequestHeader(value = "X-User-Id", required = false) String requestedBy) {

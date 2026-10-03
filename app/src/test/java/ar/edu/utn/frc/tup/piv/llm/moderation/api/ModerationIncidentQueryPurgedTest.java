@@ -82,7 +82,7 @@ class ModerationIncidentQueryPurgedTest {
     when(queryUseCase.getIncidentById(incidentId)).thenReturn(Optional.of(detail));
 
     mvc.perform(
-            get("/moderation/v1/incidents/" + incidentId)
+            get("/api/llm/moderation/v1/incidents/" + incidentId)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-1")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -114,7 +114,7 @@ class ModerationIncidentQueryPurgedTest {
     when(queryUseCase.getIncidentById(incidentId)).thenReturn(Optional.of(detail));
 
     mvc.perform(
-            get("/moderation/v1/incidents/" + incidentId)
+            get("/api/llm/moderation/v1/incidents/" + incidentId)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-1")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -131,7 +131,7 @@ class ModerationIncidentQueryPurgedTest {
     UUID nonExistentId = UUID.randomUUID();
     when(queryUseCase.getIncidentById(nonExistentId)).thenReturn(Optional.empty());
 
-    mvc.perform(get("/moderation/v1/incidents/" + nonExistentId)).andExpect(status().isNotFound());
+    mvc.perform(get("/api/llm/moderation/v1/incidents/" + nonExistentId)).andExpect(status().isNotFound());
   }
 
   @Test
@@ -152,7 +152,7 @@ class ModerationIncidentQueryPurgedTest {
     when(queryUseCase.getIncidents(eq("curso-42"), any(), anyInt(), anyInt())).thenReturn(paged);
 
     mvc.perform(
-            get("/moderation/v1/incidents")
+            get("/api/llm/moderation/v1/incidents")
                 .param("course_id", "curso-42")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-1")
