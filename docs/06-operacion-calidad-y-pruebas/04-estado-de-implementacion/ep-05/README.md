@@ -20,6 +20,7 @@
 | [cómo funciona el tutor](tutor-como-funciona.md) | — | 🟢 | Vista única y vigente del tutor y sus guardarraíles |
 | [interactions](interactions.md) | `TutorInteractionController`, `TutorInteractionService` | 🟡 | Camino síncrono completo con guardarraíles e histórico; streaming/SSE fuera de esta pasada |
 | [conversations](conversations.md) | `ConversationController`, `ConversationService` | 🟢 | CRUD + histórico multi-turno — revisita una decisión previa, ver el archivo |
+| [medición con modelo real](medicion-modelo-real.md) | — | 🟢 | Latencia y calidad con Groq (#4403): recomienda `gpt-oss-120b`; precio corregido (#4400) y `429` del plan gratis |
 
 ## Pendiente (no se hizo en esta pasada, dejarlo dicho en vez de inventarlo)
 

@@ -309,7 +309,8 @@ delegado). Ninguno valida el estado del desafío.
 | Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
 | Capas 3 y 4 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 hoy es literal |
-| Latencia | No se midió el objetivo de menos de 2 s |
+| Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
+| Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |
 | Idempotencia ante fallas de base | Si la base falla a mitad del pedido, la clave queda reservada. Requiere transacciones |
 
