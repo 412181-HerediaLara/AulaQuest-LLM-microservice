@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.Conver
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.CreateRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
@@ -86,6 +87,7 @@ class ConversationH02BddTest {
             modelInvocationService,
             new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
             new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
+            new TutorMetrics(),
             2000);
 
     actor = new CallerIdentity("practice-service", UUID.randomUUID(), "req-h02", null);

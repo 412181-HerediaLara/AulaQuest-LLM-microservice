@@ -62,7 +62,8 @@ class ModelInvocationTutorPolicyTest {
     when(conversations.save(any())).thenAnswer(call -> call.getArgument(0));
     var tutor = new TutorInteractionService(models,
         new TutorInteractionService.Bookkeeping(idempotency, audit, new ObjectMapper()),
-        new TutorInteractionService.ConversationStore(conversations, messages), 2500);
+        new TutorInteractionService.ConversationStore(conversations, messages),
+        new TutorMetrics(), 2500);
     var actor = new CallerIdentity("practice-service", UUID.randomUUID(), "req-policy", "trace-policy");
     var request = new TutorInteractionService.Request(
         new TutorInteractionService.Request.Identity(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
