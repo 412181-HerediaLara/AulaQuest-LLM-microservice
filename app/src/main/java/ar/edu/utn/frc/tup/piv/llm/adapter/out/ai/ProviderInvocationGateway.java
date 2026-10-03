@@ -50,10 +50,19 @@ public class ProviderInvocationGateway {
       String prompt,
       InferenceSettings settings,
       Duration timeout) {
+    return invoke(credential, new ProviderInvocation(modelId, prompt, settings, timeout));
+  }
+
+  /** @param credential credencial resuelta
+   * @param invocation opciones neutrales de la llamada al provider
+   * @return respuesta del proveedor */
+  public ProviderReply invoke(
+      ProviderCredentialRepository.Credential credential,
+      ProviderInvocation invocation) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     adapter.validate(material);
-    return adapter.invoke(material, new ProviderInvocation(modelId, prompt, settings, timeout));
+    return adapter.invoke(material, invocation);
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)

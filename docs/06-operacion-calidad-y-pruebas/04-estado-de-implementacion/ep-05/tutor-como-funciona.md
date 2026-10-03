@@ -298,7 +298,7 @@ delegado). Ninguno valida el estado del desafío.
 | Comparación por AST (PAR-11) | La Capa 6 hoy es literal |
 | Cuota por alumno | Solo existe el presupuesto global del tutor: 5.000 llamadas o USD 10 por día, en memoria. No hay límite por alumno ni por desafío (diseño en EP-07 H02/H03) |
 | Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
-| Latencia | No se midió el objetivo de menos de 2 s |
+| Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |
 | Idempotencia ante fallas de base | Si la base falla a mitad del pedido, la clave queda reservada. Requiere transacciones |
 
