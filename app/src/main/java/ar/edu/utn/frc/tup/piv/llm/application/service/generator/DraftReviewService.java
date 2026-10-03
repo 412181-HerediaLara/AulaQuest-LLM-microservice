@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ReviewEvent;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
@@ -46,6 +47,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Casos de uso de la revisión de un borrador (EP-11·H03): consulta, edición
@@ -76,20 +78,19 @@ public class DraftReviewService {
   private final Clock clock;
   /** Métrica de decisiones de revisión (aprobadas y descartadas). */
   private final GeneratorReviewMetrics metrics;
+  /** Transacciones cortas de la regeneración: el modelo no corre con el lock. */
+  private final TransactionOperations transactions;
 
-  /** @param draftsParam almacén del borrador
-   * @param readerParam lector del JSON de cada pregunta
-   * @param generationParam generación de preguntas para regenerar
-   * @param materialParam material del curso-cohorte, puede faltar con el simulado
-   * @param clockParam reloj del servicio
-   * @param metricsParam métrica de decisiones de revisión */
-  public DraftReviewService(
+  // Constructor de paquete: lo usan Spring y los tests del paquete.
+  DraftReviewService(
       GenerationDraftStore draftsParam,
       QuestionJsonReader readerParam,
       ObjectProvider<QuestionGenerationService> generationParam,
       ObjectProvider<GeneratorMaterialPort> materialParam,
       Clock clockParam,
-      GeneratorReviewMetrics metricsParam) {
+      GeneratorReviewMetrics metricsParam,
+      TransactionOperations transactionsParam) {
+    this.transactions = transactionsParam;
     this.drafts = draftsParam;
     this.reader = readerParam;
     this.generation = generationParam;
@@ -204,13 +205,14 @@ public class DraftReviewService {
   }
 
   // Una regeneración fallida consume un intento y deja la pregunta como estaba;
-  // un fallo del proveedor o del cupo no consume nada.
+  // un fallo del proveedor o del cupo no consume nada. El modelo se llama sin
+  // transacción ni lock: se valida y se lee la pregunta en una transacción corta,
+  // y se vuelve a bloquear para persistir, verificando que nadie la cambió.
   /** @param courseCohortId curso-cohorte
    * @param generationRequestId pedido de generación
    * @param questionId pregunta a regenerar
    * @param actor docente que regenera
    * @return la pregunta regenerada sobre su mismo fragmento */
-  @Transactional
   public ReviewedQuestion regenerateQuestion(
       UUID courseCohortId,
       UUID generationRequestId,
@@ -219,29 +221,55 @@ public class DraftReviewService {
     return traced(
         actor,
         () -> {
-          ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
-          draft.ensureEditable();
-          ReviewedQuestion current = requireQuestion(draft, questionId);
-          if (!RegenerationLimit.of(current.regenerationsUsed()).canRegenerate()) {
-            throw new RegenerationLimitReachedException(RegenerationLimit.MAX_REGENERATIONS);
-          }
+          ReviewedQuestion current =
+              transactions.execute(
+                  status -> {
+                    ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
+                    draft.ensureEditable();
+                    ReviewedQuestion found = requireQuestion(draft, questionId);
+                    if (!RegenerationLimit.of(found.regenerationsUsed()).canRegenerate()) {
+                      throw new RegenerationLimitReachedException(
+                          RegenerationLimit.MAX_REGENERATIONS);
+                    }
+                    return found;
+                  });
           QuestionDraft result =
               regenerator()
                   .regenerate(assignmentOf(current), regenerationRequest(courseCohortId, current));
-          ReviewDraft updated =
-              result.failed()
-                  ? draft.recordFailedRegeneration(questionId, result.failureReasons())
-                  : draft.regenerateQuestion(questionId, result.question());
-          ReviewedQuestion after = persist(courseCohortId, draft, updated, questionId);
-          recordEvent(
-              draft,
-              questionId,
-              ReviewAction.REGENERATED,
-              questionState(current),
-              questionState(after),
-              actor);
-          return after;
+          return transactions.execute(
+              status ->
+                  persistRegeneration(
+                      courseCohortId, generationRequestId, current, result, actor));
         });
+  }
+
+  private ReviewedQuestion persistRegeneration(
+      UUID courseCohortId,
+      UUID generationRequestId,
+      ReviewedQuestion read,
+      QuestionDraft result,
+      CallerIdentity actor) {
+    ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
+    draft.ensureEditable();
+    ReviewedQuestion current = requireQuestion(draft, read.id());
+    if (!current.equals(read)) {
+      throw new DraftNotEditableException(
+          "La pregunta cambió mientras se regeneraba; volvé a intentarlo");
+    }
+    UUID questionId = read.id();
+    ReviewDraft updated =
+        result.failed()
+            ? draft.recordFailedRegeneration(questionId, result.failureReasons())
+            : draft.regenerateQuestion(questionId, result.question());
+    ReviewedQuestion after = persist(courseCohortId, draft, updated, questionId);
+    recordEvent(
+        draft,
+        questionId,
+        ReviewAction.REGENERATED,
+        questionState(current),
+        questionState(after),
+        actor);
+    return after;
   }
 
   /** @param courseCohortId curso-cohorte
@@ -313,6 +341,8 @@ public class DraftReviewService {
         });
   }
 
+  // Sin GeneratorMaterialPort (productor simulado) se aprueba sin chequear
+  // fuentes retiradas.
   private Optional<Set<UUID>> activeDocuments(UUID courseCohortId, ReviewDraft draft) {
     GeneratorMaterialPort port = material.getIfAvailable();
     if (port == null) {
@@ -417,9 +447,6 @@ public class DraftReviewService {
       String beforeState,
       String afterState,
       CallerIdentity actor) {
-    if (actor == null) {
-      return;
-    }
     drafts.recordReviewEvent(
         new ReviewEvent(
             UUID.randomUUID(),

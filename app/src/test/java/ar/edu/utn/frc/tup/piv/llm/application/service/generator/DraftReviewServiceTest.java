@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequestValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
@@ -54,6 +55,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** Editar, descartar y regenerar una pregunta del borrador sin tocar las demás. */
 class DraftReviewServiceTest {
@@ -91,7 +93,8 @@ class DraftReviewServiceTest {
             provider,
             material,
             clock,
-            metrics);
+            metrics,
+            TransactionOperations.withoutTransaction());
   }
 
   private SourceFragment source() {
@@ -526,5 +529,50 @@ class DraftReviewServiceTest {
             .tag("review_status", status)
             .counter();
     return counter == null ? 0 : counter.count();
+  }
+
+  @Test
+  void regenerateFailsWhenTheQuestionChangedWhileTheModelWasRunning() {
+    var before = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draftBefore = draft(before);
+    var edited =
+        new ReviewedQuestion(
+            before.id(),
+            before.position(),
+            before.type(),
+            before.difficulty(),
+            "¿Un enunciado que el docente editó mientras tanto?",
+            before.answer(),
+            ReviewStatus.PENDING,
+            true,
+            before.regenerationsUsed(),
+            List.of(),
+            before.source());
+    var draftAfter = draft(edited);
+    when(store.lockLatestForUpdate(cohort, requestId))
+        .thenReturn(Optional.of(draftBefore), Optional.of(draftAfter));
+    withModel(prompt -> "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + LONG_STATEMENT
+        + "\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":1}");
+
+    assertThatThrownBy(() -> service.regenerateQuestion(cohort, requestId, before.id(), actor))
+        .isInstanceOf(DraftNotEditableException.class);
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void approveIgnoresRetiredSourcesOfDiscardedQuestions() {
+    var kept = reviewedQuestion(1, ReviewStatus.APPROVED, source());
+    var discarded = reviewedQuestion(2, ReviewStatus.DISCARDED, source());
+    var draft = draft(kept, discarded);
+    lockReturns(draft);
+    var port = mock(GeneratorMaterialPort.class);
+    when(material.getIfAvailable()).thenReturn(port);
+    when(port.activeDocuments(eq(cohort), any()))
+        .thenReturn(List.of(new MaterialDocument(kept.source().documentId(), "a.pdf", 1)));
+    when(store.markApproved(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    var approved = service.approve(cohort, requestId, false, actor);
+
+    assertThat(approved.status()).isEqualTo(DraftStatus.APPROVED);
   }
 }

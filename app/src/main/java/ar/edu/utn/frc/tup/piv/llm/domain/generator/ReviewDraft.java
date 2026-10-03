@@ -235,6 +235,7 @@ public record ReviewDraft(
     if (activeDocs != null) {
       List<UUID> affectedIds =
           questions.stream()
+              .filter(q -> q.reviewStatus() == ReviewStatus.APPROVED)
               .filter(q -> !activeDocs.contains(q.source().documentId()))
               .map(ReviewedQuestion::id)
               .toList();
