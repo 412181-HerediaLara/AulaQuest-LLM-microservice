@@ -12,6 +12,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
@@ -40,15 +43,18 @@ import org.springframework.web.server.ResponseStatusException;
  * Orquesta: validación de fuentes (partición obligatoria por `courseCohortId`,
  * `AGENTS.md` §2) → {@link RagQueryGuardrail} → caché → embedding de la
  * pregunta ({@link EmbeddingInvocationService}) → búsqueda semántica ({@link
- * VectorStorePort}) → prompt con citas de fuente/página. */
+ * VectorStorePort}) → política de respaldo ({@link SupportPolicy}: sin
+ * fragmentos suficientes se abstiene sin llamar al modelo, LLM-EP09-H04) →
+ * prompt con citas de fuente/página. */
 @Service
 public class RagChatService {
   /** Nombre de operación usado para idempotencia y auditoría. */
   private static final String OPERATION = "rag.chat";
   /** Rol mostrado del tutor en la respuesta. */
   private static final String DEFAULT_TUTOR_ROLE = "Profesor Tutor Pedagógico";
-  /** Fragmentos recuperados para armar el contexto del prompt. */
-  private static final int CONTEXT_TOP_K = 8;
+  /** Estado de la respuesta cuando el material recuperado no alcanza
+   * (LLM-EP09-H04). */
+  public static final String ESTADO_SIN_RESPALDO = "ABSTAINED_INSUFFICIENT_SUPPORT";
   /** Fragmentos citados como fuentes (subconjunto del contexto). */
   private static final int CITATION_TOP_K = 4;
   /** Longitud máxima del extracto citado por fuente. */
@@ -67,6 +73,8 @@ public class RagChatService {
   /** Repositorio de documentos RAG, para validar las fuentes autorizadas del
    * curso. */
   private final RagDocumentRepository documents;
+  /** Política de respaldo vigente (editable por ADMIN, #3955). */
+  private final SupportPolicyPort supportPolicies;
   /** Repositorio de conversaciones. */
   private final ConversationRepository conversations;
   /** Repositorio de mensajes de una conversación. */
@@ -90,15 +98,17 @@ public class RagChatService {
    * `prompts/tutor-rag/user-v1.txt`. */
   private final String userPromptTemplate;
 
-  /** Recuperación RAG: embeddings de la pregunta, búsqueda semántica y fuentes
-   * del curso.
+  /** Recuperación RAG: embeddings de la pregunta, búsqueda semántica, fuentes
+   * del curso y política de respaldo.
    * @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
-   * @param documents repositorio de documentos RAG del curso */
+   * @param documents repositorio de documentos RAG del curso
+   * @param supportPolicies política de respaldo vigente */
   public record RagRetrieval(
       EmbeddingInvocationService embeddings,
       VectorStorePort vectorStore,
-      RagDocumentRepository documents) { }
+      RagDocumentRepository documents,
+      SupportPolicyPort supportPolicies) { }
 
   /** Auditoría e idempotencia: siempre se registran juntas al completar la
    * operación.
@@ -131,6 +141,7 @@ public class RagChatService {
     this.embeddings = retrieval.embeddings();
     this.vectorStore = retrieval.vectorStore();
     this.documents = retrieval.documents();
+    this.supportPolicies = retrieval.supportPolicies();
     this.conversations = conversationStore.conversations();
     this.messages = conversationStore.messages();
     this.guardrail = guardrailParam;
@@ -241,9 +252,31 @@ public class RagChatService {
           new Sources(List.of(), request.conversacionId()));
     }
 
-    List<DocumentChunk> contextChunks =
+    SupportPolicy policy = supportPolicies.current();
+    List<DocumentChunk> retrieved =
         vectorStore.searchTopK(
-            request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), CONTEXT_TOP_K);
+            request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
+    return switch (policy.evaluate(retrieved)) {
+      case SupportAssessment.Supported supported ->
+          answerWithEvidence(new Answering(request, actor, authorizedDocIds, docKey),
+              supported.evidence());
+      case SupportAssessment.InsufficientSupport insufficient -> sinRespaldo(request, insufficient);
+    };
+  }
+
+  /** Datos de la consulta ya validada que necesita el camino con respaldo.
+   * @param request pregunta y fuentes pedidas
+   * @param actor identidad del alumno
+   * @param authorizedDocIds fuentes autorizadas de la cohorte
+   * @param docKey clave de caché de la combinación cohorte + fuentes */
+  private record Answering(
+      Request request, CallerIdentity actor, List<UUID> authorizedDocIds, String docKey) { }
+
+  private Response answerWithEvidence(Answering answering, List<DocumentChunk> contextChunks) {
+    Request request = answering.request();
+    CallerIdentity actor = answering.actor();
+    List<UUID> authorizedDocIds = answering.authorizedDocIds();
+    String docKey = answering.docKey();
     List<DocumentChunk> citationChunks =
         contextChunks.subList(0, Math.min(CITATION_TOP_K, contextChunks.size()));
     List<SourceCitation> fuentes =
@@ -323,6 +356,22 @@ public class RagChatService {
                 + " consulta.",
             "BLOCKED_NO_SOURCE",
             "No se ha seleccionado ninguna fuente autorizada para la consulta."),
+        new Usage(0, false, DEFAULT_TUTOR_ROLE),
+        new Sources(List.of(), request.conversacionId()));
+  }
+
+  /** Abstención por respaldo insuficiente (LLM-EP09-H04): mismo patrón que
+   * {@link #sinFuente}, sin llamar al modelo ni tocar la conversación, y sin
+   * cachear (la política puede cambiar sin redeploy). */
+  private Response sinRespaldo(Request request, SupportAssessment.InsufficientSupport insufficient) {
+    return new Response(
+        new Answer(
+            "El material seleccionado no alcanza para responder esta pregunta con respaldo. Probá"
+                + " reformularla o elegí otra fuente del curso.",
+            ESTADO_SIN_RESPALDO,
+            String.format(
+                "Fragmentos con respaldo suficiente: %d de %d requeridos.",
+                insufficient.supportingChunks(), insufficient.requiredChunks())),
         new Usage(0, false, DEFAULT_TUTOR_ROLE),
         new Sources(List.of(), request.conversacionId()));
   }

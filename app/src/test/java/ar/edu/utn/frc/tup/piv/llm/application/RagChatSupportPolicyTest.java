@@ -1,0 +1,161 @@
+package ar.edu.utn.frc.tup.piv.llm.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+/** LLM-EP09-H04 (#3956): la política de respaldo se evalúa después de la búsqueda y antes del
+ * modelo; sin respaldo suficiente el chat se abstiene con 0 tokens. */
+class RagChatSupportPolicyTest {
+  private final ModelInvocationService models = mock(ModelInvocationService.class);
+  private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
+  private final VectorStorePort vectorStore = mock(VectorStorePort.class);
+  private final RagDocumentRepository documents = mock(RagDocumentRepository.class);
+  private final ConversationRepository conversations = mock(ConversationRepository.class);
+  private final MessageRepository messages = mock(MessageRepository.class);
+  private final AuditRepository audit = mock(AuditRepository.class);
+  private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
+  private final AtomicReference<SupportPolicy> policy =
+      new AtomicReference<>(new SupportPolicy(0.75, 5, 2));
+  private final UUID cohort = UUID.randomUUID();
+  private final UUID documentId = UUID.randomUUID();
+  private RagChatService service;
+
+  @BeforeEach
+  void setUp() {
+    when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
+    when(conversations.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    when(messages.findByConversationId(any())).thenReturn(List.of());
+    when(embeddings.embed(anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[4], "fake", "m"));
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult("respuesta del tutor", "fake", "fake-tutor"));
+    when(documents.findActiveByCourse(cohort))
+        .thenReturn(
+            List.of(
+                new RagDocument(
+                    new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+                    new RagDocument.Metadata("apunte.pdf", 10, 1, 1, "p"),
+                    new RagDocument.Lifecycle(true))));
+    service =
+        new RagChatService(
+            models,
+            new RagChatService.RagRetrieval(embeddings, vectorStore, documents, policy::get),
+            new TutorInteractionService.ConversationStore(conversations, messages),
+            new RagQueryGuardrail(),
+            new RagChatService.Bookkeeping(audit, idempotency, new ObjectMapper()),
+            new RagChatService.Timeouts(1000, 1000));
+  }
+
+  private DocumentChunk chunk(String content, double score) {
+    return DocumentChunk.nuevo(cohort, documentId, "apunte.pdf", 3, 0, content).conSimilitud(score);
+  }
+
+  private RagChatService.Response ask(String pregunta) {
+    return service.responder(
+        new RagChatService.Request(cohort, UUID.randomUUID(), List.of(documentId), pregunta, null),
+        UUID.randomUUID(),
+        new CallerIdentity("practice-service", UUID.randomUUID(), "req-1", null));
+  }
+
+  @Test
+  void insufficientSupportAbstainsWithZeroTokensAndNeverCallsTheModel() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk("relevante", 0.90), chunk("poco relevante", 0.40)));
+
+    var response = ask("¿cómo se balancea un árbol AVL?");
+
+    assertThat(response.estado()).isEqualTo(RagChatService.ESTADO_SIN_RESPALDO);
+    assertThat(response.tokensGastados()).isZero();
+    assertThat(response.fuentes()).isEmpty();
+    assertThat(response.respuesta()).contains("no alcanza");
+    assertThat(response.mensajeValidacion()).isEqualTo(
+        "Fragmentos con respaldo suficiente: 1 de 2 requeridos.");
+    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(conversations, never()).save(any());
+    verify(messages, never()).save(any());
+  }
+
+  @Test
+  void anEmptySearchAlsoAbstains() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+
+    assertThat(ask("¿qué es un heap?").estado()).isEqualTo(RagChatService.ESTADO_SIN_RESPALDO);
+    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void theSearchUsesTheTopKOfThePolicy() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+
+    ask("¿qué es un heap?");
+
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(5));
+  }
+
+  @Test
+  void withSupportOnlyTheEvidenceAboveTheThresholdReachesThePromptAndTheCitations() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(
+            List.of(chunk("evidencia uno", 0.90), chunk("evidencia dos", 0.80),
+                chunk("ruido debajo del umbral", 0.10)));
+
+    var response = ask("¿cómo se balancea un árbol AVL?");
+
+    assertThat(response.estado()).isEqualTo("OK");
+    assertThat(response.fuentes())
+        .extracting(RagChatService.SourceCitation::textoExtracto)
+        .containsExactly("evidencia uno", "evidencia dos");
+    ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+    verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), prompt.capture(), any());
+    assertThat(prompt.getValue()).contains("evidencia uno", "evidencia dos")
+        .doesNotContain("ruido debajo del umbral");
+  }
+
+  @Test
+  void anAdminChangeToThePolicyAppliesOnTheNextQuestion() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk("relevante", 0.90)));
+
+    assertThat(ask("primera pregunta sobre AVL").estado())
+        .isEqualTo(RagChatService.ESTADO_SIN_RESPALDO);
+    policy.set(new SupportPolicy(0.75, 5, 1));
+    assertThat(ask("segunda pregunta sobre árboles AVL").estado()).isEqualTo("OK");
+    verify(models, times(1)).invoke(any(), anyString(), anyString(), any());
+  }
+}
