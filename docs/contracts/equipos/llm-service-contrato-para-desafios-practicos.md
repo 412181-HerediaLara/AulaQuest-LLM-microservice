@@ -319,7 +319,7 @@ como fallo.
     `import`..., termina en `{` o `}`, o empieza como una sentencia, como `int x = 0;` o
     `lista.add(x);`, y termina en `;`).
 
-  **En `medium` el código se oculta, sin reemplazar toda la respuesta, si la respuesta suma más de 3
+  **En `medium` el código se oculta, sin reemplazar toda la respuesta, si la respuesta suma más de 2
   líneas de código** (contando sus bloques ` ``` `, las líneas sueltas y cada instrucción entre
   backticks), o si trae 3 o más
   líneas seguidas con forma de código fuera de un bloque. El código se cambia por *"[Código oculto:

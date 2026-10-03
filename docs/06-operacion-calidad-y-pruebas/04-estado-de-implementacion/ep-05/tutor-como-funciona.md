@@ -232,8 +232,8 @@ o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
 | Un nombre entre backticks (`` `Arrays.sort` ``, `` `for` ``) | Pasa | Pasa |
 | Backticks con una instrucción (`` `return n * f(n - 1);` ``, `` `for (int i…)` ``) | Pasa (cuenta en el total) | Se reemplaza |
 | Una sola línea con forma de código, con o sin bloque ` ``` ` | Pasa | Se reemplaza |
-| Hasta 3 líneas de código en **toda** la respuesta (bloques, líneas sueltas e instrucciones entre backticks) | Pasa | Se reemplaza |
-| Más de 3 líneas de código en toda la respuesta, aunque estén repartidas en bloques chicos o en instrucciones entre backticks | Se oculta todo el código | Se reemplaza |
+| Hasta 2 líneas de código en **toda** la respuesta (bloques, líneas sueltas e instrucciones entre backticks) | Pasa | Se reemplaza |
+| 3 o más líneas de código en toda la respuesta, aunque estén repartidas en bloques chicos o en instrucciones entre backticks | Se oculta todo el código | Se reemplaza |
 | 3 o más líneas seguidas con forma de código fuera de un bloque (las líneas en blanco no cortan la racha) | Se oculta ese código | Se reemplaza |
 
 "Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá

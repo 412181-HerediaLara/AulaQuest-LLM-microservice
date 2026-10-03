@@ -49,8 +49,9 @@ public final class OutputAntiLeakGuard {
   private static final Pattern INSTRUCTION_PATTERN =
       Pattern.compile("[{};]|^\\s*(?:" + CODE_KEYWORDS + ")\\b\\s*\\S");
   /** Líneas de código que una respuesta puede tener en medium sin considerarse
-   * fuga, sumando todos sus bloques y líneas sueltas. */
-  private static final int MAX_CODE_LINES = 3;
+   * fuga, sumando bloques, líneas sueltas e instrucciones entre backticks. Con
+   * 3 ya se arma una solución chica; ocultar solo el código lo hace barato. */
+  private static final int MAX_CODE_LINES = 2;
   /** Líneas seguidas con forma de código, fuera de un bloque, a partir de las
    * cuales se considera una fuga. */
   private static final int MIN_CODE_RUN = 3;
@@ -120,7 +121,7 @@ public final class OutputAntiLeakGuard {
   }
 
   /** Forma de código (no se usa en `low`). `medium` deja pasar nombres y hasta
-   * 3 líneas de código en toda la respuesta; `high`, solo nombres.
+   * 2 líneas de código en toda la respuesta; `high`, solo nombres.
    * @param response respuesta del modelo a evaluar
    * @param strict {@code true} para la regla de `high`
    * @return {@code true} si la respuesta tiene forma de código */
@@ -144,7 +145,7 @@ public final class OutputAntiLeakGuard {
   }
 
   /** Regla de `medium`: oculta el código y deja la explicación. Si la
-   * respuesta suma más de 3 líneas de código (bloques y sueltas) oculta todo
+   * respuesta suma más de 2 líneas de código (bloques y sueltas) oculta todo
    * el código; si no, solo una racha de 3 o más líneas fuera de un bloque.
    * @param response respuesta del modelo
    * @return la respuesta con el código oculto, o la misma si no había nada */

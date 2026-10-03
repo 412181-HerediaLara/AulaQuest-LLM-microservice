@@ -23,3 +23,5 @@ medium ||| Pasos:\n- primero leé el enunciado;\n- después pensá los casos bor
 medium ||| Pensá:\nreturn n * f(n - 1);
 # Prosa con paréntesis y ; no es código (segunda revisión del PR #40)
 medium ||| Pensá en el caso base (n = 0);\nDespués en el caso general (n > 0);\nFijate qué devuelve cada llamada (f(n - 1));\nY revisá el resultado final (n * f(n - 1));
+# En medium, hasta 2 líneas de código en total son una pista
+medium ||| Podés arrancar así:\n```java\nint max = lista.get(0);\nint i = 1;\n```\n¿Y después qué comparás?

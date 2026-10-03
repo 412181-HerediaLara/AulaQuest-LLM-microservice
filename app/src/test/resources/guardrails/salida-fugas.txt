@@ -17,3 +17,6 @@ medium ||| Primero:\n```java\nint a = 1;\nint b = 2;\nint c = 3;\n```\nDespués:
 high ||| Pensá:\nreturn n * f(n - 1);
 # Una solución repartida en instrucciones entre backticks (segunda revisión del PR #40)
 medium ||| Declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;`, después `if (suma > max) max = suma;` y al final `return max;`
+# El ejemplo exacto de la revisión: 3 instrucciones ya arman una solución (límite de medium: 2)
+medium ||| declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;` y `return suma;`
+medium ||| Mirá:\n```java\nint a = 1;\nint b = 2;\nreturn a + b;\n```\n¿Qué devuelve?
