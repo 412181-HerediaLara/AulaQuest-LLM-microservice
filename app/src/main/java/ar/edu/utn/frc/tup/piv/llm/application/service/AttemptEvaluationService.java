@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluatedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationVersions;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
@@ -44,6 +45,10 @@ public class AttemptEvaluationService {
   /** Tipo de evento publicado cuando la evaluación se difiere para reintentar
    * más tarde. */
   public static final String SCORE_DEFERRED = "SCORE_DEFERRED";
+  /** Versión de las reglas del evaluador de producción: formato con
+   * justificación por dimensión y confianza (US #4423). Subirla cuando
+   * cambien esas reglas. */
+  public static final String POLICY_VERSION = "evaluator-v2";
   /** Motivo de diferimiento: la rúbrica configurada no define las cinco
    * dimensiones. */
   static final String RUBRIC_UNAVAILABLE = "RUBRIC_UNAVAILABLE";
@@ -93,17 +98,18 @@ public class AttemptEvaluationService {
    * @param learnerId alumno evaluado */
   public record AttemptIdentity(UUID attemptId, UUID courseCohortId, UUID learnerId) { }
 
-  /** Resultado de la evaluación publicada.
-   * @param rubricVersionId versión de rúbrica aplicada
+  /** @param rubricVersionId versión de rúbrica aplicada
    * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
    * @param score puntaje resultante
    * @param dimensions puntajes por dimensión
+   * @param justifications justificación breve por dimensión (US #4423)
    * @param evaluator proveedor y modelo evaluadores */
   public record ScoreDetails(
       UUID rubricVersionId,
       RubricKind rubricKind,
       int score,
       Map<String, Integer> dimensions,
+      Map<String, String> justifications,
       EvaluatorInfo evaluator) { }
 
   /** Evento con el puntaje calculado de un intento.
@@ -145,6 +151,11 @@ public class AttemptEvaluationService {
     /** @return puntajes por dimensión */
     public Map<String, Integer> dimensions() {
       return details.dimensions();
+    }
+
+    /** @return justificación breve por dimensión */
+    public Map<String, String> justifications() {
+      return details.justifications();
     }
 
     /** @return proveedor y modelo evaluadores */
@@ -208,9 +219,9 @@ public class AttemptEvaluationService {
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
-      var rubric = EvaluatorPrompt.renderEffective(effectiveRubric.dimensions());
+      var rubric = ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);
-      publishScore(attempt, result, scoreFrom(result, rubric), effectiveRubric);
+      publishScore(attempt, evaluationFrom(result, rubric), effectiveRubric);
     } catch (Deferral deferral) {
       LOG.warn(
           "Intento {} diferido [reason={}]: {}",
@@ -280,27 +291,31 @@ public class AttemptEvaluationService {
     }
   }
 
-  private AttemptScore scoreFrom(ModelInvocationResult result, EvaluatorPrompt.Rendered rubric) {
+  private ModelEvaluation evaluationFrom(
+      ModelInvocationResult result, EvaluatorPrompt.Rendered rubric) {
     try {
-      return AttemptScore.of(
-          EvaluatorPrompt.scoresFrom(mapper.readTree(result.text()), rubric.keys()),
-          rubric.weights());
+      var explained = ExplainedEvaluatorPrompt.parse(mapper.readTree(result.text()), rubric.keys());
+      return new ModelEvaluation(
+          result,
+          explained,
+          AttemptScore.of(explained.scores(), rubric.weights()),
+          rubric.systemPrompt());
     } catch (Exception invalid) {
       throw new Deferral(
           INVALID_MODEL_RESPONSE,
-          "la respuesta del evaluador no tiene las dimensiones esperadas: " + invalid.getMessage(),
+          "la respuesta del evaluador no trae puntaje, justificación y confianza esperados: "
+              + invalid.getMessage(),
           invalid);
     }
   }
 
   private void publishScore(
-      ClosedAttempt attempt,
-      ModelInvocationResult result,
-      AttemptScore score,
-      EffectiveRubric rubric) {
+      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric) {
+    ModelInvocationResult result = evaluation.result();
+    AttemptScore score = evaluation.score();
     // Se persiste antes de encolar: si la persistencia difiere el intento, el
     // outbox no debe quedar con un SCORE_CALCULATED y un SCORE_DEFERRED a la vez.
-    if (!persistPublishedEvaluation(attempt, result, score, rubric)) {
+    if (!persistPublishedEvaluation(attempt, evaluation, rubric)) {
       // Otro consumidor guardó la evaluación entre el chequeo inicial y el insert.
       LOG.warn("Intento {} ya fue evaluado en paralelo, suprimiendo evento duplicado", attempt.attemptId());
       return;
@@ -320,6 +335,7 @@ public class AttemptEvaluationService {
                 rubric.rubricKind(),
                 score.overall(),
                 dimensions,
+                justificationsInRubricOrder(evaluation, rubric),
                 new EvaluatorInfo(result.provider(), result.model()))));
     LOG.info(
         "Intento {} evaluado [score={}, proveedor={}, rubricKind={}]",
@@ -329,8 +345,19 @@ public class AttemptEvaluationService {
         rubric.rubricKind());
   }
 
+  private static Map<String, String> justificationsInRubricOrder(
+      ModelEvaluation evaluation, EffectiveRubric rubric) {
+    Map<String, String> ordered = new LinkedHashMap<>();
+    for (var dim : rubric.dimensions()) {
+      ordered.put(dim.key(), evaluation.explained().justifications().get(dim.key()));
+    }
+    return ordered;
+  }
+
   private boolean persistPublishedEvaluation(
-      ClosedAttempt attempt, ModelInvocationResult result, AttemptScore score, EffectiveRubric rubric) {
+      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric) {
+    ModelInvocationResult result = evaluation.result();
+    AttemptScore score = evaluation.score();
     Map<String, Integer> scoresByKey = new LinkedHashMap<>();
     for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
       scoresByKey.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
@@ -355,14 +382,30 @@ public class AttemptEvaluationService {
             rubric.rubricKind().name(),
             result.provider(),
             result.model(),
-            "",
-            ""),
+            sha256(evaluation.systemPrompt()),
+            POLICY_VERSION),
         score.overall(),
         Instant.now(),
         dimRows);
+    var explanation =
+        new EvaluationExplanation(
+            evaluation.explained().confidence(),
+            evaluation.systemPrompt(),
+            justificationsInRubricOrder(evaluation, rubric),
+            attempt.transcript() == null ? null : attempt.transcript().toString());
 
-    return published.append(row).isPresent();
+    return published.append(row, explanation).isPresent();
   }
+
+  /** @param result respuesta del modelo
+   * @param explained puntajes, justificaciones y confianza leídos
+   * @param score puntaje agregado con los pesos de la rúbrica
+   * @param systemPrompt prompt de sistema efectivo enviado al modelo */
+  private record ModelEvaluation(
+      ModelInvocationResult result,
+      ExplainedEvaluatorPrompt.ExplainedScores explained,
+      AttemptScore score,
+      String systemPrompt) { }
 
   /** Se hashea la serialización compacta de Jackson, no los bytes originales:
    * el mismo JSON con distinto espaciado da la misma huella.

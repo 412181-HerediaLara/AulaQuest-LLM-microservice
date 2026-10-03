@@ -78,7 +78,7 @@ class AttemptEvaluationServiceTest {
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
-                "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}",
+                withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"),
                 "fake",
                 "fake-evaluator-v1"));
 
@@ -113,7 +113,7 @@ class AttemptEvaluationServiceTest {
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
-                "{\"design\":90,\"tests\":80,\"syntax\":70}",
+                withExplanation("{\"design\":90,\"tests\":80,\"syntax\":70}"),
                 "fake",
                 "fake-evaluator-v1"));
 
@@ -138,7 +138,7 @@ class AttemptEvaluationServiceTest {
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
-                "{\"autonomy\":1,\"clarity\":1,\"progression\":1,\"compliance\":1,\"efficiency\":1}",
+                withExplanation("{\"autonomy\":1,\"clarity\":1,\"progression\":1,\"compliance\":1,\"efficiency\":1}"),
                 "fake",
                 "fake-evaluator-v1"));
 
@@ -175,7 +175,7 @@ class AttemptEvaluationServiceTest {
   void aResponseMissingADimensionIsDeferredAsInvalid() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"autonomy\":80}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80}"), "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
 
@@ -297,12 +297,12 @@ class AttemptEvaluationServiceTest {
   void aSuccessfulEvaluationIsPersistedAsAHeaderRowPlusOneRowPerDimension() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
 
     var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture());
+    verify(published).append(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     assertThat(row.attemptId()).isEqualTo(attempt.attemptId());
@@ -325,12 +325,12 @@ class AttemptEvaluationServiceTest {
                 new DimensionCustomInput("tests", "Testing", "cobertura", null, BigDecimal.valueOf(30)),
                 new DimensionCustomInput("syntax", "Sintaxis", "estilo", null, BigDecimal.valueOf(20))));
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"design\":90,\"tests\":80,\"syntax\":70}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"design\":90,\"tests\":80,\"syntax\":70}"), "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
 
     var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture());
+    verify(published).append(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     assertThat(row.dimensions().get(0).displayOrder()).isEqualTo(1);
@@ -345,12 +345,12 @@ class AttemptEvaluationServiceTest {
   void thePersistedEvaluationCarriesTheSha256OfTheTranscript() throws Exception {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
 
     var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture());
+    verify(published).append(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     String expectedHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(attempt.transcript().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -366,12 +366,12 @@ class AttemptEvaluationServiceTest {
                 new DimensionCustomInput("tests", "Testing", "cobertura", null, new BigDecimal("33.33")),
                 new DimensionCustomInput("syntax", "Sintaxis", "estilo", null, new BigDecimal("33.34"))));
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"design\":90,\"tests\":80,\"syntax\":70}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"design\":90,\"tests\":80,\"syntax\":70}"), "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
 
     var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture());
+    verify(published).append(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     assertThat(row.dimensions().get(0).weight()).isEqualByComparingTo(new BigDecimal("33.33"));
@@ -398,33 +398,33 @@ class AttemptEvaluationServiceTest {
 
     service.evaluate(attempt);
 
-    verify(published, never()).append(any());
+    verify(published, never()).append(any(), any());
   }
 
   @Test
   void theEvaluationIsPersistedBeforeTheScoreIsEnqueued() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
 
     var order = org.mockito.Mockito.inOrder(published, events);
-    order.verify(published).append(any());
+    order.verify(published).append(any(), any());
     order.verify(events).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
   }
 
   @BeforeEach
   void appendInsertsByDefault() {
-    when(published.append(any())).thenReturn(Optional.of(UUID.randomUUID()));
+    when(published.append(any(), any())).thenReturn(Optional.of(UUID.randomUUID()));
   }
 
   @Test
   void aConcurrentConsumerThatAlreadyStoredTheEvaluationPublishesNoSecondScore() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
-    when(published.append(any())).thenReturn(Optional.empty());
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
+    when(published.append(any(), any())).thenReturn(Optional.empty());
 
     service.evaluate(attempt);
 
@@ -441,7 +441,7 @@ class AttemptEvaluationServiceTest {
     var userPrompt = ArgumentCaptor.forClass(String.class);
     var systemPrompt = ArgumentCaptor.forClass(String.class);
     when(models.invoke(eq(ModelFunction.EVALUATOR), systemPrompt.capture(), userPrompt.capture(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"claridad\":80,\"diseño\":60}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"claridad\":80,\"diseño\":60}"), "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
 
@@ -476,6 +476,90 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
-    verify(published, never()).append(any());
+    verify(published, never()).append(any(), any());
+  }
+
+  /** Agrega a una respuesta de puntajes la justificación por dimensión y la confianza (US #4423). */
+  private static String withExplanation(String scoresJson) {
+    try {
+      var node = (com.fasterxml.jackson.databind.node.ObjectNode) new ObjectMapper().readTree(scoresJson);
+      var justification = node.objectNode();
+      node.fieldNames().forEachRemaining(key -> justification.put(key, "Justificación de " + key));
+      node.set("justification", justification);
+      node.put("confidence", 0.8);
+      return node.toString();
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @Test
+  void theScoreEventCarriesOneJustificationPerDimensionButNoConfidence() throws Exception {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    var score = (ScoreCalculated) payload.getValue();
+    assertThat(score.justifications())
+        .containsOnlyKeys("autonomy", "clarity", "progression", "compliance", "efficiency")
+        .containsEntry("clarity", "Justificación de clarity");
+    String json = mapper.writeValueAsString(score);
+    assertThat(json).contains("\"justifications\"").doesNotContain("confidence", "transcript", "Eres un evaluador");
+  }
+
+  @Test
+  void theEvaluationIsStoredWithConfidenceEffectivePromptJustificationsAndVersions() throws Exception {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    var systemPrompt = ArgumentCaptor.forClass(String.class);
+    when(models.invoke(eq(ModelFunction.EVALUATOR), systemPrompt.capture(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var row = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
+    var explanation = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation.class);
+    verify(published).append(row.capture(), explanation.capture());
+    assertThat(explanation.getValue().confidence()).isEqualByComparingTo("0.80");
+    assertThat(explanation.getValue().effectivePrompt()).isEqualTo(systemPrompt.getValue()).contains("\"justification\"");
+    assertThat(explanation.getValue().justifications()).hasSize(5).containsEntry("efficiency", "Justificación de efficiency");
+    assertThat(explanation.getValue().transcriptJson()).isEqualTo(attempt.transcript().toString());
+    assertThat(row.getValue().policyVersion()).isEqualTo(AttemptEvaluationService.POLICY_VERSION);
+    String expectedPromptVersion = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+        .digest(systemPrompt.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    assertThat(row.getValue().promptVersion()).isEqualTo(expectedPromptVersion);
+  }
+
+  @Test
+  void aResponseWithoutTheJustificationOfOneDimensionIsDeferredAndNothingIsStored() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult(
+            "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20,"
+                + "\"justification\":{\"autonomy\":\"a\",\"clarity\":\"b\",\"progression\":\"c\",\"compliance\":\"d\"},"
+                + "\"confidence\":0.8}",
+            "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
+    verify(published, never()).append(any(), any());
+  }
+
+  @Test
+  void theProductionPromptAsksForJustificationAndConfidence() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    var systemPrompt = ArgumentCaptor.forClass(String.class);
+    when(models.invoke(eq(ModelFunction.EVALUATOR), systemPrompt.capture(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    assertThat(systemPrompt.getValue())
+        .startsWith("Eres un evaluador que puntúa una transcripción de tutoría en cinco dimensiones,")
+        .contains("\"justification\"", "\"confidence\"", "280 caracteres");
   }
 }

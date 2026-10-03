@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -37,7 +38,7 @@ class PublishedEvaluationRepositoryTest {
   }
 
   private void headerInsertReturns(int rows) {
-    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(rows);
   }
 
@@ -87,7 +88,9 @@ class PublishedEvaluationRepositoryTest {
         eq("v1"),
         eq("a".repeat(64)),
         eq(88),
-        eq(Timestamp.from(createdAt)));
+        eq(Timestamp.from(createdAt)),
+        isNull(),
+        isNull());
 
     // Verify 2 dimension insertions
     verify(jdbc, times(2)).update(
@@ -140,7 +143,9 @@ class PublishedEvaluationRepositoryTest {
         eq(""),
         eq("b".repeat(64)),
         eq(75),
-        any(Timestamp.class));
+        any(Timestamp.class),
+        isNull(),
+        isNull());
   }
 
   @Test
