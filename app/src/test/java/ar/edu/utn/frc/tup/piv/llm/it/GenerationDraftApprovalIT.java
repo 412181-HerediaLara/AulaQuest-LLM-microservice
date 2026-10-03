@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -66,7 +68,7 @@ class GenerationDraftApprovalIT extends AbstractGenerationIT {
         source);
   }
 
-  private void seedDraft(String requestId, ReviewedQuestion... questions) {
+  private ReviewDraft seedDraft(String requestId, ReviewedQuestion... questions) {
     ReviewDraft draft =
         ReviewDraft.initial(
             UUID.randomUUID(),
@@ -76,7 +78,7 @@ class GenerationDraftApprovalIT extends AbstractGenerationIT {
             ModelUsage.none("v1"),
             List.of(questions),
             Instant.parse("2026-10-03T12:00:00Z"));
-    draftStore.saveInitialDraftIfAbsent(draft);
+    return draftStore.saveInitialDraftIfAbsent(draft);
   }
 
   @Test
@@ -209,6 +211,62 @@ class GenerationDraftApprovalIT extends AbstractGenerationIT {
     foreignBody.remove("instance");
     missingBody.remove("instance");
     assertThat(foreignBody).isEqualTo(missingBody);
+  }
+
+  @Test
+  void everyActionLeavesAnAuditEventWithActorTraceAndState() throws Exception {
+    String requestId = readyRequest();
+    ReviewDraft draft =
+        seedDraft(requestId, question(1, ReviewStatus.PENDING, fragmentOf(SampleCourseMaterial.NOTES)));
+    UUID questionId = draft.questions().get(0).id();
+    String trace = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+    mvc.perform(
+            asTeacher(patch(base(requestId) + "/questions/" + questionId), COHORT)
+                .header("X-Request-Id", "req-edit")
+                .header("traceparent", trace)
+                .content(
+                    "{\"statement\":\"¿Cuál es la función primordial de la clave primaria?\","
+                        + "\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correct_option_index\":0}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            asTeacher(put(base(requestId) + "/questions/" + questionId + "/review"), COHORT)
+                .header("X-Request-Id", "req-approved")
+                .header("traceparent", trace)
+                .content("{\"review_status\":\"APPROVED\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            asTeacher(post(base(requestId) + "/approval"), COHORT)
+                .header("X-Request-Id", "req-set")
+                .header("traceparent", trace)
+                .content("{}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            asTeacher(post(base(requestId) + "/versions"), COHORT)
+                .header("X-Request-Id", "req-version")
+                .header("traceparent", trace))
+        .andExpect(status().isCreated());
+
+    Map<String, Object> edited = eventOf("EDITED");
+    assertThat(edited.get("actor_id")).isEqualTo(TEACHER);
+    assertThat(edited.get("request_id")).isEqualTo("req-edit");
+    assertThat(edited.get("traceparent")).isEqualTo(trace);
+    assertThat((String) edited.get("before_state")).contains("PENDING");
+    assertThat((String) edited.get("after_state"))
+        .doesNotContain("indicaciones")
+        .doesNotContain("<fragmento>");
+    assertThat(eventOf("APPROVED").get("question_id")).isEqualTo(questionId);
+    assertThat(eventOf("SET_APPROVED")).isNotNull();
+    assertThat(eventOf("VERSION_CREATED")).isNotNull();
+  }
+
+  private Map<String, Object> eventOf(String action) {
+    return jdbc.queryForMap(
+        "select actor_id, question_id, request_id, traceparent, action,"
+            + " before_state::text as before_state, after_state::text as after_state"
+            + " from llm.generation_review_events where course_cohort_id = ? and action = ?",
+        COHORT,
+        action);
   }
 
   private String draftStatus(String requestId) {

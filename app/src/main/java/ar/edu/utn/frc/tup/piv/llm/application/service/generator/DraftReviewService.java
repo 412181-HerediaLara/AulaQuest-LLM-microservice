@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ReviewEvent;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
@@ -22,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionEdit;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimit;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
@@ -57,38 +61,41 @@ public class DraftReviewService {
   /** Mensaje único para un borrador inexistente o no visible. */
   public static final String NOT_FOUND_MESSAGE = "El borrador de preguntas no existe";
 
+  /** Serializador de los estados antes/después de los eventos de revisión. */
+  private static final ObjectMapper JSON = new ObjectMapper();
+
   /** Persistencia del borrador. */
   private final GenerationDraftStore drafts;
   /** Lector y validador del JSON de la edición. */
   private final QuestionJsonReader reader;
   /** Generación de preguntas para regenerar; ausente con el productor simulado. */
   private final ObjectProvider<QuestionGenerationService> generation;
-  /** Serializador para armar el JSON de la edición. */
-  private final ObjectMapper mapper;
   /** Material del curso-cohorte, para detectar fuentes retiradas al aprobar. */
   private final ObjectProvider<GeneratorMaterialPort> material;
   /** Reloj del servicio, para la fecha de aprobación y versiones. */
   private final Clock clock;
+  /** Métrica de decisiones de revisión (aprobadas y descartadas). */
+  private final GeneratorReviewMetrics metrics;
 
   /** @param draftsParam almacén del borrador
    * @param readerParam lector del JSON de cada pregunta
    * @param generationParam generación de preguntas para regenerar
-   * @param mapperParam serializador JSON
    * @param materialParam material del curso-cohorte, puede faltar con el simulado
-   * @param clockParam reloj del servicio */
+   * @param clockParam reloj del servicio
+   * @param metricsParam métrica de decisiones de revisión */
   public DraftReviewService(
       GenerationDraftStore draftsParam,
       QuestionJsonReader readerParam,
       ObjectProvider<QuestionGenerationService> generationParam,
-      ObjectMapper mapperParam,
       ObjectProvider<GeneratorMaterialPort> materialParam,
-      Clock clockParam) {
+      Clock clockParam,
+      GeneratorReviewMetrics metricsParam) {
     this.drafts = draftsParam;
     this.reader = readerParam;
     this.generation = generationParam;
-    this.mapper = mapperParam;
     this.material = materialParam;
     this.clock = clockParam;
+    this.metrics = metricsParam;
   }
 
   // Campos editables de una pregunta tal como llegan en snake_case.
@@ -147,7 +154,15 @@ public class DraftReviewService {
           ReviewDraft updated =
               draft.editQuestion(
                   questionId, new QuestionEdit(generated.statement(), generated.answer()));
-          return persist(courseCohortId, draft, updated, questionId);
+          ReviewedQuestion after = persist(courseCohortId, draft, updated, questionId);
+          recordEvent(
+              draft,
+              questionId,
+              ReviewAction.EDITED,
+              questionState(current),
+              questionState(after),
+              actor);
+          return after;
         });
   }
 
@@ -175,7 +190,16 @@ public class DraftReviewService {
                 List.of("No se puede aprobar una pregunta que falló en su generación"));
           }
           ReviewDraft updated = draft.reviewQuestion(questionId, status);
-          return persist(courseCohortId, draft, updated, questionId);
+          ReviewedQuestion after = persist(courseCohortId, draft, updated, questionId);
+          recordEvent(
+              draft,
+              questionId,
+              actionOf(status),
+              questionState(current),
+              questionState(after),
+              actor);
+          metrics.recordDecision(status);
+          return after;
         });
   }
 
@@ -208,7 +232,15 @@ public class DraftReviewService {
               result.failed()
                   ? draft.recordFailedRegeneration(questionId, result.failureReasons())
                   : draft.regenerateQuestion(questionId, result.question());
-          return persist(courseCohortId, draft, updated, questionId);
+          ReviewedQuestion after = persist(courseCohortId, draft, updated, questionId);
+          recordEvent(
+              draft,
+              questionId,
+              ReviewAction.REGENERATED,
+              questionState(current),
+              questionState(after),
+              actor);
+          return after;
         });
   }
 
@@ -241,6 +273,13 @@ public class DraftReviewService {
           if (!drafts.markApproved(courseCohortId, draft.id(), approval)) {
             throw new ResourceNotFoundException(NOT_FOUND_MESSAGE);
           }
+          recordEvent(
+              draft,
+              null,
+              ReviewAction.SET_APPROVED,
+              draftState(draft),
+              approvalState(approved, acknowledgeRetiredSources),
+              actor);
           return approved;
         });
   }
@@ -262,7 +301,15 @@ public class DraftReviewService {
           ReviewDraft next =
               latest.createNextVersion(
                   UUID.randomUUID(), actor.delegatedUserId(), clock.instant());
-          return drafts.createNextVersion(next);
+          ReviewDraft created = drafts.createNextVersion(next);
+          recordEvent(
+              latest,
+              null,
+              ReviewAction.VERSION_CREATED,
+              draftState(latest),
+              draftState(created),
+              actor);
+          return created;
         });
   }
 
@@ -336,7 +383,7 @@ public class DraftReviewService {
       default -> throw new IllegalStateException("Tipo de pregunta desconocido: " + type);
     }
     try {
-      return mapper.writeValueAsString(model);
+      return JSON.writeValueAsString(model);
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("No se pudo armar el JSON de la edición", e);
     }
@@ -358,22 +405,103 @@ public class DraftReviewService {
   private QuestionGenerationService regenerator() {
     QuestionGenerationService service = generation.getIfAvailable();
     if (service == null) {
-      throw new IllegalStateException("El productor real no está habilitado");
+      throw new ProviderUnavailableException("El generador real no está habilitado");
     }
     return service;
   }
 
+  private void recordEvent(
+      ReviewDraft draft,
+      UUID questionId,
+      ReviewAction action,
+      String beforeState,
+      String afterState,
+      CallerIdentity actor) {
+    if (actor == null) {
+      return;
+    }
+    drafts.recordReviewEvent(
+        new ReviewEvent(
+            UUID.randomUUID(),
+            draft.id(),
+            questionId,
+            draft.courseCohortId(),
+            actor.delegatedUserId(),
+            action,
+            beforeState,
+            afterState,
+            actor.requestId(),
+            actor.traceparent(),
+            clock.instant()));
+  }
+
+  private static ReviewAction actionOf(ReviewStatus status) {
+    return switch (status) {
+      case APPROVED -> ReviewAction.APPROVED;
+      case DISCARDED -> ReviewAction.DISCARDED;
+      case PENDING -> ReviewAction.RESTORED;
+      default -> throw new IllegalStateException("Estado de revisión desconocido: " + status);
+    };
+  }
+
+  private String questionState(ReviewedQuestion question) {
+    Map<String, Object> state = new LinkedHashMap<>();
+    state.put("review_status", question.reviewStatus().name());
+    state.put("edited", question.edited());
+    state.put("regenerations_used", question.regenerationsUsed());
+    state.put("statement", question.statement());
+    return stateJson(state);
+  }
+
+  private String draftState(ReviewDraft draft) {
+    Map<String, Object> state = new LinkedHashMap<>();
+    state.put("status", draft.status().name());
+    state.put("version", draft.version());
+    state.put("approved", draft.approvedCount());
+    state.put("discarded", draft.discardedCount());
+    return stateJson(state);
+  }
+
+  private String approvalState(ReviewDraft draft, boolean acknowledgedRetiredSources) {
+    Map<String, Object> state = new LinkedHashMap<>();
+    state.put("status", draft.status().name());
+    state.put("version", draft.version());
+    state.put("approved", draft.approvedCount());
+    state.put("discarded", draft.discardedCount());
+    state.put("retired_sources_acknowledged", acknowledgedRetiredSources);
+    return stateJson(state);
+  }
+
+  private String stateJson(Object value) {
+    try {
+      return JSON.writeValueAsString(value);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("No se pudo serializar el estado del evento", e);
+    }
+  }
+
   private static <T> T traced(CallerIdentity actor, Supplier<T> action) {
+    String previousRequestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+    String previousTraceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     if (actor != null && actor.requestId() != null) {
-      MDC.put("requestId", actor.requestId());
+      MDC.put(TraceContext.REQUEST_ID_MDC_KEY, actor.requestId());
     }
     if (actor != null && actor.traceparent() != null) {
-      MDC.put("traceparent", actor.traceparent());
+      MDC.put(TraceContext.TRACEPARENT_MDC_KEY, actor.traceparent());
     }
     try {
       return action.get();
     } finally {
-      MDC.clear();
+      restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequestId);
+      restore(TraceContext.TRACEPARENT_MDC_KEY, previousTraceparent);
+    }
+  }
+
+  private static void restore(String key, String previousValue) {
+    if (previousValue == null) {
+      MDC.remove(key);
+    } else {
+      MDC.put(key, previousValue);
     }
   }
 }

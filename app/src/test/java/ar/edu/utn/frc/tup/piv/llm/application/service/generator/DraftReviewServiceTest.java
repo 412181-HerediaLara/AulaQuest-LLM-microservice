@@ -19,7 +19,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ReviewEvent;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
@@ -33,11 +35,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -48,6 +52,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 
 /** Editar, descartar y regenerar una pregunta del borrador sin tocar las demás. */
@@ -65,6 +70,8 @@ class DraftReviewServiceTest {
   @SuppressWarnings("unchecked")
   private final ObjectProvider<GeneratorMaterialPort> material = mock(ObjectProvider.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+  private final GeneratorReviewMetrics metrics = new GeneratorReviewMetrics(registry);
 
   private final UUID cohort = UUID.randomUUID();
   private final UUID requestId = UUID.randomUUID();
@@ -82,9 +89,9 @@ class DraftReviewServiceTest {
             store,
             new QuestionJsonReader(new ObjectMapper(), LIMITS),
             provider,
-            new ObjectMapper(),
             material,
-            clock);
+            clock,
+            metrics);
   }
 
   private SourceFragment source() {
@@ -411,5 +418,113 @@ class DraftReviewServiceTest {
     assertThatThrownBy(() -> service.createVersion(cohort, requestId, actor))
         .isInstanceOf(DraftVersionInReviewException.class);
     verify(store, never()).createNextVersion(any());
+  }
+
+  @Test
+  void regenerateWithoutTheRealProducerIsUnavailable() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+
+    assertThatThrownBy(() -> service.regenerateQuestion(cohort, requestId, question.id(), actor))
+        .isInstanceOf(ProviderUnavailableException.class);
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void anEditRecordsAnEventWithActorStateAndTrace() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    service.editQuestion(
+        cohort,
+        requestId,
+        question.id(),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, List.of("a", "b", "c", "d"), 1, null, null),
+        actor);
+
+    var event = recordedEvent();
+    assertThat(event.action()).isEqualTo(ReviewAction.EDITED);
+    assertThat(event.actorId()).isEqualTo(teacher);
+    assertThat(event.requestId()).isEqualTo("req-1");
+    assertThat(event.traceparent()).startsWith("00-");
+    assertThat(event.beforeState()).contains("PENDING");
+    assertThat(event.afterState()).contains("PENDING");
+  }
+
+  @Test
+  void reviewingAQuestionRecordsTheDecisionAndTheMetric() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    service.reviewQuestion(cohort, requestId, question.id(), ReviewStatus.APPROVED, actor);
+
+    assertThat(recordedEvent().action()).isEqualTo(ReviewAction.APPROVED);
+    assertThat(decisionCount("approved")).isEqualTo(1.0);
+  }
+
+  @Test
+  void approvingRecordsTheSetEventWithTheAcknowledgement() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.APPROVED, source()));
+    lockReturns(draft);
+    when(store.markApproved(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    service.approve(cohort, requestId, true, actor);
+
+    var event = recordedEvent();
+    assertThat(event.action()).isEqualTo(ReviewAction.SET_APPROVED);
+    assertThat(event.questionId()).isNull();
+    assertThat(event.afterState()).contains("retired_sources_acknowledged").contains("true");
+  }
+
+  @Test
+  void creatingAVersionRecordsTheEvent() {
+    var approved = approvedDraft(reviewedQuestion(1, ReviewStatus.APPROVED, source()));
+    lockReturns(approved);
+    when(store.createNextVersion(any())).thenAnswer(call -> call.getArgument(0));
+
+    service.createVersion(cohort, requestId, actor);
+
+    var event = recordedEvent();
+    assertThat(event.action()).isEqualTo(ReviewAction.VERSION_CREATED);
+    assertThat(event.questionId()).isNull();
+  }
+
+  @Test
+  void tracedRestoresTheRequestContextInsteadOfClearingIt() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    MDC.put("traceId", "abc");
+    MDC.put("requestId", "previous");
+
+    try {
+      service.reviewQuestion(cohort, requestId, question.id(), ReviewStatus.PENDING, actor);
+
+      assertThat(MDC.get("traceId")).isEqualTo("abc");
+      assertThat(MDC.get("requestId")).isEqualTo("previous");
+    } finally {
+      MDC.clear();
+    }
+  }
+
+  private ReviewEvent recordedEvent() {
+    var captor = ArgumentCaptor.forClass(ReviewEvent.class);
+    verify(store).recordReviewEvent(captor.capture());
+    return captor.getValue();
+  }
+
+  private double decisionCount(String status) {
+    var counter =
+        registry
+            .find(GeneratorReviewMetrics.DECISIONS)
+            .tag("review_status", status)
+            .counter();
+    return counter == null ? 0 : counter.count();
   }
 }
