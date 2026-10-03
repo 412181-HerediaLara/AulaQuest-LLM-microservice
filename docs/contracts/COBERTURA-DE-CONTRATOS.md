@@ -38,6 +38,8 @@ POST   /api/llm/moderation/v1/decisions
 
 Estas rutas están construidas en el código pero su contrato con los equipos consumidores (`chat-service`, frontend) está pendiente de redacción y acuerdo formal. Se documentarán en el sprint que cierre EP-09.
 
+> **2026-10-03 (HU #3953, #3957):** `POST /api/llm/rag/chat` y `GET`/`PUT /api/llm/admin/rag/support-policy` pasaron al contrato (OpenAPI 2.1.0), con los estados de abstención `ABSTAINED_INSUFFICIENT_SUPPORT` y `ABSTAINED_INVALID_CITATION`.
+
 ```
 DELETE /api/llm/rag/documents/{}
 GET    /api/llm/rag/documents
@@ -45,7 +47,6 @@ GET    /api/llm/rag/documents/{}/chunks
 GET    /api/llm/rag/documents/{}/images
 GET    /api/llm/tutor/conversations
 GET    /api/llm/tutor/conversations/{}/messages
-POST   /api/llm/rag/chat
 POST   /api/llm/rag/documents
 POST   /api/llm/rag/documents/sample
 POST   /api/llm/rag/documents/{}/diagrams
