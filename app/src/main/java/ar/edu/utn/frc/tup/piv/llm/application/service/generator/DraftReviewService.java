@@ -1,0 +1,295 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlan;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedQuestion;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionEdit;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimit;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Casos de uso de la revisión de un borrador (EP-11·H03): consulta, edición
+ * manual, dictamen y regeneración de una pregunta. Toda acción bloquea la
+ * versión con {@code FOR UPDATE}, valida el estado y persiste solo la pregunta
+ * afectada: las demás quedan idénticas. La autorización de docente del
+ * curso-cohorte la resuelve el borde antes de entrar acá.
+ */
+@Service
+@GenerationJobsEnabled
+public class DraftReviewService {
+
+  /** Mensaje único para un borrador inexistente o no visible. */
+  public static final String NOT_FOUND_MESSAGE = "El borrador de preguntas no existe";
+
+  /** Persistencia del borrador. */
+  private final GenerationDraftStore drafts;
+  /** Lector y validador del JSON de la edición. */
+  private final QuestionJsonReader reader;
+  /** Generación de preguntas para regenerar; ausente con el productor simulado. */
+  private final ObjectProvider<QuestionGenerationService> generation;
+  /** Serializador para armar el JSON de la edición. */
+  private final ObjectMapper mapper;
+
+  /**
+   * Crea el servicio de revisión.
+   *
+   * @param draftsParam almacén del borrador
+   * @param readerParam lector del JSON de cada pregunta
+   * @param generationParam generación de preguntas para regenerar
+   * @param mapperParam serializador JSON
+   */
+  public DraftReviewService(
+      GenerationDraftStore draftsParam,
+      QuestionJsonReader readerParam,
+      ObjectProvider<QuestionGenerationService> generationParam,
+      ObjectMapper mapperParam) {
+    this.drafts = draftsParam;
+    this.reader = readerParam;
+    this.generation = generationParam;
+    this.mapper = mapperParam;
+  }
+
+  // Campos editables de una pregunta tal como llegan en snake_case.
+  /** @param statement nuevo enunciado
+   * @param options opciones de una pregunta de opción múltiple
+   * @param correctOptionIndex índice de la opción correcta
+   * @param correctAnswer respuesta de verdadero o falso
+   * @param expectedAnswer respuesta de una palabra o guía de desarrollo */
+  public record EditCommand(
+      String statement,
+      List<String> options,
+      Integer correctOptionIndex,
+      Boolean correctAnswer,
+      String expectedAnswer) { }
+
+  /**
+   * Devuelve la última versión del borrador o la pedida.
+   *
+   * @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param version versión pedida, {@code null} para la última
+   * @return el borrador con sus preguntas
+   */
+  @Transactional(readOnly = true)
+  public ReviewDraft getDraft(UUID courseCohortId, UUID generationRequestId, Integer version) {
+    GenerationStatus status =
+        drafts
+            .requestStatus(courseCohortId, generationRequestId)
+            .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND_MESSAGE));
+    if (status != GenerationStatus.READY) {
+      throw new DraftNotReadyException();
+    }
+    return findVersion(courseCohortId, generationRequestId, version);
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param questionId pregunta a editar
+   * @param command nuevo contenido
+   * @param actor docente que edita
+   * @return la pregunta editada; vuelve a PENDING */
+  @Transactional
+  public ReviewedQuestion editQuestion(
+      UUID courseCohortId,
+      UUID generationRequestId,
+      UUID questionId,
+      EditCommand command,
+      CallerIdentity actor) {
+    return traced(
+        actor,
+        () -> {
+          ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
+          draft.ensureEditable();
+          ReviewedQuestion current = requireQuestion(draft, questionId);
+          GeneratedQuestion generated = readEdition(current, command);
+          ReviewDraft updated =
+              draft.editQuestion(
+                  questionId, new QuestionEdit(generated.statement(), generated.answer()));
+          return persist(courseCohortId, draft, updated, questionId);
+        });
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param questionId pregunta a marcar
+   * @param status nuevo estado de revisión
+   * @param actor docente que marca
+   * @return la pregunta actualizada */
+  @Transactional
+  public ReviewedQuestion reviewQuestion(
+      UUID courseCohortId,
+      UUID generationRequestId,
+      UUID questionId,
+      ReviewStatus status,
+      CallerIdentity actor) {
+    return traced(
+        actor,
+        () -> {
+          ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
+          draft.ensureEditable();
+          ReviewedQuestion current = requireQuestion(draft, questionId);
+          if (status == ReviewStatus.APPROVED && current.failed()) {
+            throw new InvalidGenerationRequestException(
+                List.of("No se puede aprobar una pregunta que falló en su generación"));
+          }
+          ReviewDraft updated = draft.reviewQuestion(questionId, status);
+          return persist(courseCohortId, draft, updated, questionId);
+        });
+  }
+
+  // Una regeneración fallida consume un intento y deja la pregunta como estaba;
+  // un fallo del proveedor o del cupo no consume nada.
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param questionId pregunta a regenerar
+   * @param actor docente que regenera
+   * @return la pregunta regenerada sobre su mismo fragmento */
+  @Transactional
+  public ReviewedQuestion regenerateQuestion(
+      UUID courseCohortId,
+      UUID generationRequestId,
+      UUID questionId,
+      CallerIdentity actor) {
+    return traced(
+        actor,
+        () -> {
+          ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
+          draft.ensureEditable();
+          ReviewedQuestion current = requireQuestion(draft, questionId);
+          if (!RegenerationLimit.of(current.regenerationsUsed()).canRegenerate()) {
+            throw new RegenerationLimitReachedException(RegenerationLimit.MAX_REGENERATIONS);
+          }
+          QuestionDraft result =
+              regenerator()
+                  .regenerate(assignmentOf(current), regenerationRequest(courseCohortId, current));
+          ReviewDraft updated =
+              result.failed()
+                  ? draft.recordFailedRegeneration(questionId, result.failureReasons())
+                  : draft.regenerateQuestion(questionId, result.question());
+          return persist(courseCohortId, draft, updated, questionId);
+        });
+  }
+
+  private ReviewDraft findVersion(
+      UUID courseCohortId, UUID generationRequestId, Integer version) {
+    var found =
+        version == null
+            ? drafts.findLatest(courseCohortId, generationRequestId)
+            : drafts.findByVersion(courseCohortId, generationRequestId, version);
+    return found.orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND_MESSAGE));
+  }
+
+  private ReviewDraft lockLatest(UUID courseCohortId, UUID generationRequestId) {
+    return drafts
+        .lockLatestForUpdate(courseCohortId, generationRequestId)
+        .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND_MESSAGE));
+  }
+
+  private static ReviewedQuestion requireQuestion(ReviewDraft draft, UUID questionId) {
+    try {
+      return draft.question(questionId);
+    } catch (NoSuchElementException e) {
+      ResourceNotFoundException notFound = new ResourceNotFoundException(NOT_FOUND_MESSAGE);
+      notFound.initCause(e);
+      throw notFound;
+    }
+  }
+
+  private ReviewedQuestion persist(
+      UUID courseCohortId, ReviewDraft draft, ReviewDraft updated, UUID questionId) {
+    ReviewedQuestion question = updated.question(questionId);
+    if (!drafts.updateQuestion(courseCohortId, draft.id(), question)) {
+      throw new ResourceNotFoundException(NOT_FOUND_MESSAGE);
+    }
+    return question;
+  }
+
+  private GeneratedQuestion readEdition(ReviewedQuestion current, EditCommand command) {
+    String json = editionJson(current.type(), command);
+    return reader.read(
+        json, new PlanSlot(current.type(), current.difficulty()), current.source());
+  }
+
+  private String editionJson(QuestionType type, EditCommand command) {
+    Map<String, Object> model = new LinkedHashMap<>();
+    model.put("type", type.name());
+    model.put("statement", command.statement());
+    switch (type) {
+      case MULTIPLE_CHOICE -> {
+        model.put("options", command.options());
+        model.put("correctOptionIndex", command.correctOptionIndex());
+      }
+      case TRUE_FALSE -> model.put("correctAnswer", command.correctAnswer());
+      case SINGLE_WORD -> model.put("correctAnswer", command.expectedAnswer());
+      case ESSAY -> model.put("expectedAnswer", command.expectedAnswer());
+      default -> throw new IllegalStateException("Tipo de pregunta desconocido: " + type);
+    }
+    try {
+      return mapper.writeValueAsString(model);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("No se pudo armar el JSON de la edición", e);
+    }
+  }
+
+  private static QuestionAssignment assignmentOf(ReviewedQuestion question) {
+    return new QuestionAssignment(
+        new PlanSlot(question.type(), question.difficulty()), question.source());
+  }
+
+  private static DraftRequest regenerationRequest(UUID courseCohortId, ReviewedQuestion question) {
+    PlanSlot slot = new PlanSlot(question.type(), question.difficulty());
+    MaterialScope scope =
+        new MaterialScope(
+            List.of(new DocumentRange(question.source().documentId(), null, null)), null);
+    return new DraftRequest(courseCohortId, scope, new ExamPlan(List.of(slot)), 0L, null);
+  }
+
+  private QuestionGenerationService regenerator() {
+    QuestionGenerationService service = generation.getIfAvailable();
+    if (service == null) {
+      throw new IllegalStateException("El productor real no está habilitado");
+    }
+    return service;
+  }
+
+  private static <T> T traced(CallerIdentity actor, Supplier<T> action) {
+    if (actor != null && actor.requestId() != null) {
+      MDC.put("requestId", actor.requestId());
+    }
+    if (actor != null && actor.traceparent() != null) {
+      MDC.put("traceparent", actor.traceparent());
+    }
+    try {
+      return action.get();
+    } finally {
+      MDC.clear();
+    }
+  }
+}

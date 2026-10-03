@@ -1,0 +1,303 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
+
+import static ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures.failedReviewedQuestion;
+import static ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures.fragment;
+import static ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures.reviewedQuestion;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.InMemoryGeneratorMaterialAdapter;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequestValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
+
+/** Editar, descartar y regenerar una pregunta del borrador sin tocar las demás. */
+class DraftReviewServiceTest {
+
+  private static final GeneratorLimits LIMITS = GeneratorLimits.defaults();
+  private static final GenerationRequestValidator VALIDATOR = new GenerationRequestValidator(LIMITS);
+  private static final String LONG_STATEMENT = "¿Cuál es la función primordial de la clave primaria?";
+  private static final Instant NOW = Instant.parse("2026-10-03T12:00:00Z");
+
+  private final GenerationDraftStore store = mock(GenerationDraftStore.class);
+  @SuppressWarnings("unchecked")
+  private final ObjectProvider<QuestionGenerationService> provider =
+      mock(ObjectProvider.class);
+
+  private final UUID cohort = UUID.randomUUID();
+  private final UUID requestId = UUID.randomUUID();
+  private final UUID teacher = UUID.randomUUID();
+  private final CallerIdentity actor =
+      new CallerIdentity(
+          "admin-service", teacher, "req-1", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+
+  private DraftReviewService service;
+
+  @BeforeEach
+  void setUp() {
+    service =
+        new DraftReviewService(
+            store, new QuestionJsonReader(new ObjectMapper(), LIMITS), provider, new ObjectMapper());
+  }
+
+  private SourceFragment source() {
+    return fragment(UUID.randomUUID(), "a.pdf", 1, 0, "La clave primaria identifica cada tupla.");
+  }
+
+  private ReviewDraft draft(ReviewedQuestion... questions) {
+    return ReviewDraft.initial(
+        UUID.randomUUID(),
+        requestId,
+        cohort,
+        teacher,
+        ModelUsage.none("v1"),
+        List.of(questions),
+        NOW);
+  }
+
+  private ReviewDraft approvedDraft(ReviewedQuestion... questions) {
+    return new ReviewDraft(
+        UUID.randomUUID(),
+        requestId,
+        cohort,
+        1,
+        DraftStatus.APPROVED,
+        null,
+        teacher,
+        ModelUsage.none("v1"),
+        List.of(questions),
+        teacher,
+        NOW,
+        NOW);
+  }
+
+  private void lockReturns(ReviewDraft draft) {
+    when(store.lockLatestForUpdate(cohort, requestId)).thenReturn(Optional.of(draft));
+  }
+
+  private DraftReviewService withModel(Function<String, String> responder) {
+    var generation =
+        new QuestionGenerationService(
+            new FragmentSelectionService(new InMemoryGeneratorMaterialAdapter(), VALIDATOR),
+            (QuestionModelPort)
+                (system, user) ->
+                    new ModelInvocationResult(responder.apply(user), "fake", "fake-gen-v1", 10, 5),
+            new QuestionJsonReader(new ObjectMapper(), LIMITS),
+            VALIDATOR);
+    when(provider.getIfAvailable()).thenReturn(generation);
+    return service;
+  }
+
+  @Test
+  void getDraftReturnsTheLatestVersionWhenTheRequestIsReady() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.PENDING, source()));
+    when(store.requestStatus(cohort, requestId)).thenReturn(Optional.of(GenerationStatus.READY));
+    when(store.findLatest(cohort, requestId)).thenReturn(Optional.of(draft));
+
+    assertThat(service.getDraft(cohort, requestId, null)).isEqualTo(draft);
+    verify(store, never()).findByVersion(any(), any(), anyInt());
+  }
+
+  @Test
+  void getDraftAsksForTheRequestedVersion() {
+    var draft = draft(reviewedQuestion(1, ReviewStatus.PENDING, source()));
+    when(store.requestStatus(cohort, requestId)).thenReturn(Optional.of(GenerationStatus.READY));
+    when(store.findByVersion(cohort, requestId, 2)).thenReturn(Optional.of(draft));
+
+    assertThat(service.getDraft(cohort, requestId, 2)).isEqualTo(draft);
+  }
+
+  @Test
+  void getDraftOfAnUnknownRequestOrCohortIsNotFound() {
+    when(store.requestStatus(cohort, requestId)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.getDraft(cohort, requestId, null))
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void getDraftOfARequestThatIsNotReadyIsAConflict() {
+    when(store.requestStatus(cohort, requestId))
+        .thenReturn(Optional.of(GenerationStatus.GENERATING));
+
+    assertThatThrownBy(() -> service.getDraft(cohort, requestId, null))
+        .isInstanceOf(DraftNotReadyException.class);
+  }
+
+  @Test
+  void aValidEditUpdatesTheQuestionAndReturnsItToPending() {
+    var question = reviewedQuestion(1, ReviewStatus.APPROVED, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    var edited =
+        service.editQuestion(
+            cohort,
+            requestId,
+            question.id(),
+            new DraftReviewService.EditCommand(
+                LONG_STATEMENT, List.of("a", "b", "c", "d"), 2, null, null),
+            actor);
+
+    assertThat(edited.reviewStatus()).isEqualTo(ReviewStatus.PENDING);
+    assertThat(edited.edited()).isTrue();
+    assertThat(edited.statement()).isEqualTo(LONG_STATEMENT);
+    assertThat(edited.regenerationsUsed()).isZero();
+    var captor = ArgumentCaptor.forClass(ReviewedQuestion.class);
+    verify(store).updateQuestion(eq(cohort), eq(draft.id()), captor.capture());
+    assertThat(captor.getValue().reviewStatus()).isEqualTo(ReviewStatus.PENDING);
+  }
+
+  @Test
+  void anInvalidEditIsRejectedAndNothingIsSaved() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT, List.of("a", "a", "c", "d"), 2, null, null),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class);
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void anEditOnAnApprovedVersionIsAConflict() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    lockReturns(approvedDraft(question));
+
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT, List.of("a", "b", "c", "d"), 0, null, null),
+                    actor))
+        .isInstanceOf(DraftNotEditableException.class);
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void approvingAFailedQuestionIsRejectedWithViolations() {
+    var failed = failedReviewedQuestion(1, source());
+    var draft = draft(failed);
+    lockReturns(draft);
+
+    assertThatThrownBy(
+            () -> service.reviewQuestion(cohort, requestId, failed.id(), ReviewStatus.APPROVED, actor))
+        .isInstanceOf(InvalidGenerationRequestException.class);
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void aFailedQuestionCanBeDiscarded() {
+    var failed = failedReviewedQuestion(1, source());
+    var draft = draft(failed);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+
+    var updated =
+        service.reviewQuestion(cohort, requestId, failed.id(), ReviewStatus.DISCARDED, actor);
+
+    assertThat(updated.reviewStatus()).isEqualTo(ReviewStatus.DISCARDED);
+  }
+
+  @Test
+  void regenerateReplacesTheQuestionAndConsumesOneAttempt() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    withModel(prompt -> "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + LONG_STATEMENT
+        + "\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":1}");
+
+    var updated = service.regenerateQuestion(cohort, requestId, question.id(), actor);
+
+    assertThat(updated.regenerationsUsed()).isEqualTo(1);
+    assertThat(updated.reviewStatus()).isEqualTo(ReviewStatus.PENDING);
+    assertThat(updated.statement()).isEqualTo(LONG_STATEMENT);
+  }
+
+  @Test
+  void aFailedRegenerationConsumesOneAttemptAndKeepsTheQuestion() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    withModel(prompt -> "{}");
+
+    var updated = service.regenerateQuestion(cohort, requestId, question.id(), actor);
+
+    assertThat(updated.regenerationsUsed()).isEqualTo(1);
+    assertThat(updated.failureReasons()).isNotEmpty();
+    assertThat(updated.answer()).isEqualTo(question.answer());
+  }
+
+  @Test
+  void regenerateAtTheLimitIsRejectedWithoutTouchingTheQuestion() {
+    var base = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var exhausted =
+        new ReviewedQuestion(
+            base.id(),
+            base.position(),
+            base.type(),
+            base.difficulty(),
+            base.statement(),
+            base.answer(),
+            ReviewStatus.PENDING,
+            false,
+            3,
+            List.of(),
+            base.source());
+    var draft = draft(exhausted);
+    lockReturns(draft);
+
+    assertThatThrownBy(
+            () -> service.regenerateQuestion(cohort, requestId, exhausted.id(), actor))
+        .isInstanceOf(RegenerationLimitReachedException.class);
+    verify(provider, never()).getIfAvailable();
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+}

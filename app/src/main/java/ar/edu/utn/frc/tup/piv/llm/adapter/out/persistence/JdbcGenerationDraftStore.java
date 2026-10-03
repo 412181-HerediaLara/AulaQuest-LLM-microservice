@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ReviewEvent;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
@@ -288,6 +289,20 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
         event.requestId(),
         event.traceparent(),
         Timestamp.from(event.createdAt()));
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public Optional<GenerationStatus> requestStatus(
+      UUID courseCohortId, UUID generationRequestId) {
+    String sql =
+        "select status from llm.generation_requests where course_cohort_id = ? and id = ?";
+    try {
+      String status = jdbc.queryForObject(sql, String.class, courseCohortId, generationRequestId);
+      return status == null ? Optional.empty() : Optional.of(GenerationStatus.valueOf(status));
+    } catch (EmptyResultDataAccessException e) {
+      return Optional.empty();
+    }
   }
 
   private void insertQuestions(

@@ -97,9 +97,8 @@ public class GenerationJobConfiguration {
 
   /** @param mapper lector JSON
    * @param properties límites configurados del generador
-   * @return lector del JSON de las preguntas, solo con el productor real */
+   * @return lector del JSON de las preguntas; también valida la edición manual */
   @Bean
-  @ConditionalOnProperty(prefix = JOBS_PREFIX, name = PRODUCER_PROPERTY, havingValue = PRODUCER_REAL)
   QuestionJsonReader questionJsonReader(ObjectMapper mapper, GeneratorProperties properties) {
     return new QuestionJsonReader(mapper, properties.limits());
   }

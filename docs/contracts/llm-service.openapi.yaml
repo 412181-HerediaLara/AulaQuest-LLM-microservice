@@ -681,6 +681,190 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft:
+    get:
+      tags: [Generation]
+      summary: Consulta el borrador de evaluación generado (EP-11 · H03)
+      description: Devuelve la última versión o la versión indicada en version. Solo docentes del curso-cohorte. Un pedido ajeno o inexistente devuelve 404.
+      operationId: getGenerationDraft
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: version
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: Versión específica a consultar. Por defecto la última.
+      responses:
+        '200':
+          description: Borrador de evaluación con sus preguntas.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationDraft' }
+              example:
+                generation_request_id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                version: 1
+                status: IN_REVIEW
+                counts: { pending: 1, approved: 0, discarded: 0 }
+                created_at: '2026-10-03T10:15:00Z'
+                questions:
+                  - id: 11111111-2222-3333-4444-555555555555
+                    position: 1
+                    type: MULTIPLE_CHOICE
+                    difficulty: MEDIUM
+                    statement: '¿Cuál es la función principal de la clave primaria?'
+                    options: ['Identificar tuplas unívocamente', 'Permitir valores nulos', 'Ordenar el archivo físico']
+                    correct_option_index: 0
+                    review_status: PENDING
+                    edited: false
+                    regenerations_used: 0
+                    regenerations_left: 3
+                    generation_failed: false
+                    source:
+                      document_id: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                      document_name: 'Unidad 1 - BD.pdf'
+                      page_number: 4
+                      text: 'La clave primaria identifica de forma unívoca cada tupla.'
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pedido o borrador no encontrado o no pertenece al docente/curso.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: El pedido no se encuentra en estado READY.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: El pedido de generación aún no está listo, error: request_not_ready, requestId: req-1 }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}:
+    patch:
+      tags: [Generation]
+      summary: Edita manualmente una pregunta del borrador (EP-11 · H03)
+      description: Modifica enunciado y respuesta. Tipo, dificultad y fragmento fuente no se modifican. La pregunta vuelve a PENDING.
+      operationId: editDraftQuestion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: questionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditDraftQuestion' }
+            example:
+              statement: '¿Cuál es la función primordial de la clave primaria?'
+              options: ['Identificar tuplas unívocamente sin admitir nulos', 'Permitir duplicados', 'Ordenar el disco']
+              correct_option_index: 0
+      responses:
+        '200':
+          description: Pregunta editada correctamente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftQuestion' }
+        '400':
+          description: Datos de edición inválidos.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pregunta o borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: La versión del borrador ya está aprobada y es inmutable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: La versión aprobada no puede modificarse, error: draft_not_editable, requestId: req-1 }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}/review:
+    put:
+      tags: [Generation]
+      summary: Marca el veredicto de revisión de una pregunta (EP-11 · H03)
+      description: Asigna review_status a APPROVED, DISCARDED o PENDING. Preguntas fallidas no pueden aprobarse.
+      operationId: reviewDraftQuestion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: questionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewDraftQuestion' }
+            example: { review_status: APPROVED }
+      responses:
+        '200':
+          description: Estado de revisión actualizado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftQuestion' }
+        '400':
+          description: Estado inválido o intento de aprobar una pregunta fallida.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pregunta o borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: La versión del borrador ya está aprobada.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}/regeneration:
+    post:
+      tags: [Generation]
+      summary: Solicita la regeneración con IA de una pregunta puntual (EP-11 · H03)
+      description: Regenera la pregunta usando el mismo fragmento fuente. Hasta un máximo de 3 regeneraciones por pregunta.
+      operationId: regenerateDraftQuestion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: questionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Pregunta regenerada exitosamente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftQuestion' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pregunta o borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: Límite de 3 regeneraciones alcanzado para esta pregunta.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: La pregunta alcanzó el tope de 3 regeneraciones, error: regeneration_limit_reached, limit: 3, requestId: req-1 }
+        '429':
+          description: Cuota del generador agotada.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '503':
+          description: Proveedor del modelo caído.
   /evaluator-skills:
     get:
       summary: List the evaluator skills catalog

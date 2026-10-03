@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import java.time.Instant;
@@ -98,4 +99,13 @@ public interface GenerationDraftStore {
    * @param event evento de revisión a persistir
    */
   void recordReviewEvent(ReviewEvent event);
+
+  /**
+   * Estado del pedido de generación que es dueño del borrador.
+   *
+   * @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @return estado del pedido, o vacío si no existe en ese curso-cohorte
+   */
+  Optional<GenerationStatus> requestStatus(UUID courseCohortId, UUID generationRequestId);
 }
