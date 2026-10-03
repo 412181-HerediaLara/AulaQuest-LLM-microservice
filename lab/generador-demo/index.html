@@ -282,9 +282,11 @@ const problemText = r => {
   const extra = [];
   if (j.violations && j.violations.length) extra.push("violations: " + j.violations.join(" · "));
   if (j.error) extra.push("error: " + j.error);
+  if (j.function) extra.push("function: " + j.function);
   if (j.pending_question_ids) extra.push("pending_question_ids: " + j.pending_question_ids.join(", "));
   if (j.affected_question_ids) extra.push("affected_question_ids: " + j.affected_question_ids.join(", "));
   if (j.limit != null) extra.push("limit: " + j.limit);
+  if (j.retryAfter != null) extra.push("retryAfter: " + j.retryAfter + "s");
   return "HTTP " + r.status + " — " + (j.detail || j.title || "") + (extra.length ? " (" + extra.join("; ") + ")" : "");
 };
 
@@ -455,6 +457,7 @@ async function loadDraft(version) {
   const v = version || (state.version != null ? state.version : null);
   const path = draftPath() + (v ? "?version=" + v : "");
   const r = await call(path, {});
+  if (r.status === 409) { $("#draft-log").textContent = "El borrador todavía no está disponible: el pedido no llegó a READY. " + problemText(r); return; }
   if (r.status !== 200) { $("#draft-log").textContent = "No se pudo cargar el borrador: " + problemText(r); return; }
   state.draft = r.json;
   state.version = r.json.version;
@@ -555,7 +558,14 @@ async function regenerate(id, btn) {
   btn.disabled = true;
   qResult(id, "info", "regenerando (espera al modelo)…");
   const r = await call(draftPath() + "/questions/" + id + "/regeneration", { method: "POST" });
-  if (r.status !== 200) { qResult(id, "fail", problemText(r), r); btn.disabled = false; return; }
+  if (r.status !== 200) {
+    const message = problemText(r);
+    await loadDraft(state.version);
+    qResult(id, "fail", message, r);
+    $("#draft-log").textContent = message;
+    btn.disabled = false;
+    return;
+  }
   qResult(id, "ok", "pregunta regenerada");
   await loadDraft(state.version);
 }
