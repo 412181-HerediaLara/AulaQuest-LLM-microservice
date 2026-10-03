@@ -56,6 +56,16 @@ class GenerationJobPropertiesTest {
   }
 
   @Test
+  void theProducerIsSimulatedByDefaultAndCanBeSwitchedToReal() {
+    var properties = new GenerationJobProperties();
+    assertThat(properties.getProducer()).isEqualTo("simulated");
+
+    properties.setProducer("real");
+
+    assertThat(properties.getProducer()).isEqualTo("real");
+  }
+
+  @Test
   void anIncoherentConfigurationIsRejected() {
     var properties = new GenerationJobProperties();
     properties.setMaxAttempts(0);

@@ -81,6 +81,9 @@ llm:
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
       enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
+      # EP-11·H03-T0a: productor de contenido. `simulated` (por defecto) deja todo igual que la H01;
+      # `real` genera el borrador con el modelo y lo guarda (la demo usa real).
+      producer: ${LLM_GENERATOR_JOBS_PRODUCER:simulated}
       # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
       # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
       daily-quota: ${LLM_GENERATOR_JOBS_DAILY_QUOTA:3}
