@@ -5,6 +5,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import java.time.Duration;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 
 /** Runtime port implementation delegated to the provider Strategy registry. */
@@ -46,14 +50,19 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(
                 () -> new IllegalStateException("La credencial del deployment no está activa"));
-    var reply =
-        gateway.invoke(
-            credential,
-            deployment.modelId(),
-            request.systemPrompt() + "\n\n" + request.userPrompt(),
-            new InferenceSettings(
-                "runtime-v2", null, null, null, null, false, DEFAULT_MAX_OUTPUT_TOKENS),
-            request.timeout());
+    Supplier<Duration> remaining = invocation.operation() == null
+        ? null : invocation.operation()::remaining;
+    Duration timeout = remaining == null ? request.timeout() : remaining.get();
+    if (timeout == null || timeout.compareTo(Duration.ofMillis(1)) < 0) {
+      throw new InvocationDeadlineExceededException();
+    }
+    String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
+    var settings = new InferenceSettings(
+        "runtime-v2", null, null, null, null, false, DEFAULT_MAX_OUTPUT_TOKENS);
+    var reply = remaining == null
+        ? gateway.invoke(credential, deployment.modelId(), prompt, settings, timeout)
+        : gateway.invoke(credential, new ProviderInvocation(deployment.modelId(), prompt,
+            settings, timeout, remaining, request.providerRetriesAllowed()));
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId());
   }
 

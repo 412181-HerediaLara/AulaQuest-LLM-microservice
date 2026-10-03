@@ -69,15 +69,53 @@ No se inspeccionan mensajes para adivinar transporte ni causas específicas de 4
 - `Access` y `Decision.allowsNext` son contratos para #4932. Hoy no hay un selector que los consuma.
   `ACCESS_DENIED` sí produce `INDEPENDENT_ACCESS` en runtime: exige provider distinto y referencias
   de credencial distintas/no nulas. Esta restricción se observa, pero todavía no enruta una llamada.
-- `DEADLINE_EXHAUSTED` prepara la señal de #4940: no implica que exista ya un deadline agregado.
-  El objetivo acordado de TUTOR es 2500 ms totales, sin reservar tiempo para respaldos; el timeout
-  actual de ejecución es 2500 ms. Coordinar intentos/retries SDK dentro de ese plazo sigue pendiente.
+- `DEADLINE_EXHAUSTED` indica que terminó el plazo monotónico de la operación TUTOR.
+  El plazo actual es 2500 ms totales, sin reservar tiempo para respaldos.
 - `GUARDRAIL` expresa que nunca debe evadirse un guardarraíl; su tratamiento actual no cambia y
   no se agregó un productor nuevo de esa señal.
 
-Los retries internos de LangChain4j permanecen intactos (#4941), al igual que la granularidad del
-breaker por provider y su estado local a cada instancia (#4943–#4946). No hay recuperación nueva,
+Las invocaciones TUTOR desactivan los retries internos de LangChain4j con `maxRetries(0)`; el
+Gateway conserva la autoridad sobre los intentos y el backoff dentro del deadline. EVALUATOR y
+los perfiles legacy conservan el default SDK. La granularidad del breaker por provider y su estado
+local a cada instancia siguen pendientes (#4943–#4946). No hay recuperación nueva,
 persistencia de candidatos, auditoría durable ni cambio de contratos en este bloque.
+
+## Política del límite total TUTOR (US #4922 / #4939)
+
+Una operación de invocación `ModelFunction.TUTOR` dispone de un único plazo de **2500 ms** por
+defecto, tomado de `llm.tutor.invocation-timeout-ms`. Comienza al entrar en
+`ModelInvocationService.invoke`, antes de resolver configuración o deployment, y no se reinicia
+al reintentar ni al pasar a otro candidato. No incluye la preparación previa del flujo HTTP de
+Tutor, RAG o menciones. El reloj es monotónico y cada intento recibe como máximo el tiempo
+positivo restante; no se reserva una fracción para respaldos.
+
+La operación admite hasta **3 candidatos examinados** y **3 intentos Gateway** totales, configurables
+solo para TUTOR. Examinar incluye un candidato inelegible o rechazado por breaker; ninguno de ellos
+consume intento de inferencia. Un intento comienza al despachar el callback del provider después de
+los controles de presupuesto y breaker. Una request física del SDK es distinta: puede no ocurrir
+si falla una validación previa. En TUTOR, el SDK no debe repetirla internamente.
+
+No se inicia otro intento cuando se agotan plazo, intentos, candidatos o presupuesto de función,
+o cuando se interrumpe la operación. Basta que el timeout restante sea positivo y representable
+en milisegundos; no hay mínimo arbitrario de 100 ms. Un backoff futuro de `RETRY_SAME` debe caber
+completo en el saldo antes de esperar y volver a comprobar el plazo después. La matriz TUTOR
+actual nunca emite `RETRY_SAME`: no se activan retries Gateway por esta política. EVALUATOR y los
+perfiles legacy mantienen sus límites y retries actuales.
+
+Los tests de #4942 podrán simular A→B→C con un contexto compartido. La verificación final del
+recorrido productivo queda pendiente de #4932; este límite no crea el selector ni persistencia de
+candidatos. Actualmente `ModelInvocationService.invoke` crea un contexto por invocación y resuelve
+un solo deployment: los topes de tres candidatos y tres intentos son límites preparados para el
+recorrido futuro, no una cadena A→B→C alcanzable en producción.
+
+Si el provider responde después de vencer el plazo global, el Gateway devuelve timeout para
+respetar el límite de la operación. Conserva los tokens y el costo observados, y cuenta la
+respuesta como disponibilidad del provider. Un fallo de acceso u otro error estructurado que
+llegue al final del plazo mantiene su clasificación original; solo una señal comprobada de
+deadline o un timeout del intento al agotar el saldo se clasifica como `DEADLINE_EXHAUSTED`.
+Un timeout configurado menor a un milisegundo se rechaza porque el SDK requiere un valor
+positivo representable. Si vence el plazo mientras se resuelve la configuración, se registra
+`TIMEOUT` con cero intentos y sin request física.
 
 ### Frontera de adapters
 
@@ -85,3 +123,13 @@ Los tres adapters reales mantienen su mapping de excepciones LangChain4j dentro 
 La duplicación pequeña de `sdkSignal` es intencional por ahora: moverla al SPI lo acoplaría al SDK;
 compartirla correctamente requeriría evaluar un módulo de soporte separado. El SPI y application
 siguen sin depender de excepciones concretas del SDK. Los tests de normalización cubren cada adapter.
+
+### Cobertura preparatoria de #4942
+
+`TutorDeadlineCandidatesTest` comparte un contexto monotónico entre candidatos A/B/C simulados.
+Comprueba el tiempo restante que recibe B, el corte antes de B al vencer el plazo, el límite de
+tres candidatos y de tres intentos Gateway, rechazos del breaker sin intento de inferencia,
+budget, retry/backoff sintético y cancelación. Los tests de los tres adapters comprueban
+`maxRetries(0)` para TUTOR y el default SDK para las invocaciones legacy. Estos doubles no
+implementan selección productiva: #4942 conserva pendiente la verificación final con #4932,
+incluidas elegibilidad, orden y recorrido real de deployments.
