@@ -57,6 +57,19 @@ management:
         enabled: true
       show-details: never
 llm:
+  # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
+  generator:
+    max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}
+    max-documents: ${LLM_GENERATOR_MAX_DOCUMENTS:5}
+    max-focus-topic-chars: ${LLM_GENERATOR_MAX_FOCUS_TOPIC_CHARS:200}
+    max-instructions-chars: ${LLM_GENERATOR_MAX_INSTRUCTIONS_CHARS:1000}
+    statement-min-chars: ${LLM_GENERATOR_STATEMENT_MIN_CHARS:10}
+    statement-max-chars: ${LLM_GENERATOR_STATEMENT_MAX_CHARS:500}
+    choice-options: ${LLM_GENERATOR_CHOICE_OPTIONS:4}
+    option-max-chars: ${LLM_GENERATOR_OPTION_MAX_CHARS:200}
+    single-word-max-chars: ${LLM_GENERATOR_SINGLE_WORD_MAX_CHARS:40}
+    essay-answer-min-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MIN_CHARS:20}
+    essay-answer-max-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MAX_CHARS:1000}
   gateway:
     trusted-service: admin-service
     required-scope: llm.golden-set.manage
