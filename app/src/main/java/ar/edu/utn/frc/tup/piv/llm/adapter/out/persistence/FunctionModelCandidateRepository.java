@@ -21,7 +21,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   @Override
   public RuntimeChain loadRuntime(ModelFunction function) {
     var rows = jdbc.query(
-        "select c.enabled,0 as priority,d.id,c.provider_key,d.model_id,d.model_version,d.state::text,"
+        "select f.enabled,0 as priority,d.id,c.provider_key,d.model_id,d.model_version,d.state::text,"
             + "d.credential_id from llm.function_model_config f join llm.model_deployments d"
             + " on d.id=f.model_deployment_id join llm.provider_credentials c on c.id=d.credential_id"
             + " where f.function=? union all select f.enabled,b.priority,d.id,c.provider_key,d.model_id,"
