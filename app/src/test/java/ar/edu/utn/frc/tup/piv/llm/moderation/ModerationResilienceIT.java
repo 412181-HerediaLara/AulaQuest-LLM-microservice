@@ -310,5 +310,21 @@ class ModerationResilienceIT {
         ModerationDecision decision, String courseId, String senderRole, String messageText) {
       storage.putIfAbsent(decision.getMessageId(), decision);
     }
+
+        @Override
+        public ModerationDecision insertIfAbsent(ModerationDecision decision, String courseId, String senderRole, String messageText) {
+            return storage.putIfAbsent(decision.getMessageId(), decision) == null ? decision : storage.get(decision.getMessageId());
+        }
+
+        @Override
+        public ModerationDecision insertSuperseding(String messageId, ModerationDecision decision, String courseId, String senderRole, String messageText) {
+            storage.put(decision.getMessageId(), decision);
+            return decision;
+        }
+
+        @Override
+        public Optional<ModerationDecision> findLatestByKey(String idempotencyKey) {
+            return Optional.ofNullable(storage.get(idempotencyKey));
+        }
   }
 }

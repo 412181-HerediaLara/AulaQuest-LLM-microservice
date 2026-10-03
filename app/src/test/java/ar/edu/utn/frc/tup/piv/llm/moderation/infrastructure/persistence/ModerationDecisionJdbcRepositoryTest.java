@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -199,4 +200,76 @@ class ModerationDecisionJdbcRepositoryTest {
     assertThat(result.get().getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
     assertThat(result.get().getIncidentId()).isNull();
   }
+
+    @Test
+    void insertIfAbsentReturnsInsertedDecisionWhenNew() {
+        ModerationDecision decision = ModerationDecision.block("msg-abs-1", new ModerationDecision.ClassifierRun(ModerationReasonCode.SPAM, "omni", 50L), "hash-1", UUID.randomUUID());
+
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(decision));
+
+        var result = repository.insertIfAbsent(decision, "curso-42", "student", "texto spam");
+
+        assertThat(result).isEqualTo(decision);
+    }
+
+    @Test
+    void insertIfAbsentFallsBackToLatestWhenKeyAlreadyDecided() {
+        ModerationDecision decision = ModerationDecision.block("msg-abs-2", new ModerationDecision.ClassifierRun(ModerationReasonCode.SPAM, "omni", 50L), "hash-1", UUID.randomUUID());
+        ModerationDecision existing = ModerationDecision.allow("msg-abs-2", ModerationReasonCode.CLEAN, "omni", 30L, "hash-0");
+
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of());
+        when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq("msg-abs-2")))
+                .thenReturn(existing);
+
+        var result = repository.insertIfAbsent(decision, "curso-42", "student", "texto spam");
+
+        assertThat(result).isEqualTo(existing);
+    }
+
+    @Test
+    void insertSupersedingReturnsInsertedFinalDecision() {
+        ModerationDecision decision = ModerationDecision.block("msg-sup-1", new ModerationDecision.ClassifierRun(ModerationReasonCode.SPAM, "omni", 55L), "hash-2", UUID.randomUUID());
+
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(decision));
+
+        var result = repository.insertSuperseding("msg-sup-1", decision, "curso-42", "student", "texto spam");
+
+        assertThat(result).isEqualTo(decision);
+    }
+
+    @Test
+    void findLatestByKeyReturnsMappedDecisionWhenFound() throws Exception {
+        UUID incidentId = UUID.randomUUID();
+        when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq("msg-latest")))
+                .thenAnswer(inv -> {
+                    RowMapper<ModerationDecision> mapper = inv.getArgument(1);
+                    java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
+                    when(rs.getString("message_id")).thenReturn("msg-latest");
+                    when(rs.getString("decision")).thenReturn("BLOCK");
+                    when(rs.getString("reason_code")).thenReturn("SPAM");
+                    when(rs.getString("classifier_used")).thenReturn("omni");
+                    when(rs.getLong("latency_ms")).thenReturn(55L);
+                    when(rs.getString("incident_id")).thenReturn(incidentId.toString());
+                    when(rs.getString("content_hash")).thenReturn("hash-2");
+                    when(rs.getString("degradation_reason")).thenReturn(null);
+                    return mapper.mapRow(rs, 1);
+                });
+
+        var result = repository.findLatestByKey("msg-latest");
+
+        assertThat(result).isPresent();
+        assertThat(result.get().getMessageId()).isEqualTo("msg-latest");
+        assertThat(result.get().getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+    }
+
+    @Test
+    void findLatestByKeyReturnsEmptyWhenNotFound() {
+        when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq("msg-none")))
+                .thenThrow(new EmptyResultDataAccessException(1));
+
+        assertThat(repository.findLatestByKey("msg-none")).isEmpty();
+    }
 }

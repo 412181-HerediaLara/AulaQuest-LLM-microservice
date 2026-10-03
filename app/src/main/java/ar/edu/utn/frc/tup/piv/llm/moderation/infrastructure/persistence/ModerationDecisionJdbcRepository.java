@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -11,7 +12,9 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 /** Adaptador de persistencia JDBC para auditoría inmutable e idempotencia de
- * decisiones de moderación. */
+ * decisiones de moderación. Desde V44 es append-only: una clave puede tener un
+ * {@code PENDING} y su decisión final, que lo reemplaza con {@code supersedes_id}
+ * (H02-02). */
 @Repository
 public class ModerationDecisionJdbcRepository implements ModerationDecisionRepositoryPort {
 
@@ -37,37 +40,53 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
           // Columna ausente en esquemas antiguos o proyecciones parciales
         }
 
+        String severity = null;
+        try {
+          severity = rs.getString("severity");
+        } catch (Exception ignored) {
+          // Columna ausente en esquemas antiguos o proyecciones parciales
+        }
+
         return new ModerationDecision(
             messageId,
             decision,
             new ModerationDecision.ClassifierRun(reasonCode, classifierUsed, latencyMs),
             incidentId,
             contentHash,
-            degradationReason);
+            degradationReason)
+            .withSeverity(severity);
       };
+
+  /** Vigente = la fila de la clave que ninguna otra reemplaza (append-only,
+   * H-8e). No depende de created_at, que empata dentro de una misma
+   * transacción. */
+  private static final String LATEST_BY_KEY_SQL =
+      """
+      SELECT d.message_id, d.decision, d.reason_code, d.classifier_used, d.latency_ms, d.incident_id,
+             d.content_hash, d.degradation_reason, d.severity
+      FROM llm.moderation_decisions d
+      WHERE d.message_id = ?
+        AND NOT EXISTS (SELECT 1 FROM llm.moderation_decisions s WHERE s.supersedes_id = d.id)
+      LIMIT 1
+      """;
+
+  /** Columnas que devuelven los INSERT ... RETURNING de EP-08. */
+  private static final String RETURNING_COLUMNS =
+      " RETURNING message_id, decision, reason_code, classifier_used, latency_ms, incident_id,"
+          + " content_hash, degradation_reason, severity";
 
   /** @param jdbcTemplateParam acceso JDBC directo a la tabla de decisiones */
   public ModerationDecisionJdbcRepository(JdbcTemplate jdbcTemplateParam) {
     this.jdbcTemplate = jdbcTemplateParam;
   }
 
-  /** No pensado para extensión.
+  /** Desde V44 una clave puede tener un PENDING y su decisión final: devuelve la
+   * vigente. No pensado para extensión.
    * @param messageId identificador del mensaje evaluado
-   * @return la decisión previa, si existe */
+   * @return la decisión vigente, si existe */
   @Override
   public Optional<ModerationDecision> findByMessageId(String messageId) {
-    String sql =
-        """
-    SELECT message_id, decision, reason_code, classifier_used, latency_ms, incident_id, content_hash, degradation_reason
-    FROM llm.moderation_decisions
-    WHERE message_id = ?
-""";
-    try {
-      ModerationDecision decision = jdbcTemplate.queryForObject(sql, rowMapper, messageId);
-      return Optional.ofNullable(decision);
-    } catch (EmptyResultDataAccessException e) {
-      return Optional.empty();
-    }
+    return findLatestByKey(messageId);
   }
 
   /** No pensado para extensión.
@@ -88,7 +107,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
         message_id, course_id, sender_role, decision, reason_code,
         classifier_used, latency_ms, incident_id, content_hash, message_text, degradation_reason
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (message_id) DO NOTHING
+    ON CONFLICT (message_id, supersedes_id) DO NOTHING
 """;
 
     jdbcTemplate.update(
@@ -104,6 +123,109 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
         decision.getContentHash(),
         textToPersist,
         decision.getDegradationReason());
+  }
+
+  /** E-7: nunca guarda texto; ON CONFLICT (V44) evita duplicar la clave.
+   * @param decision decisión a insertar
+   * @param courseId id de curso/cohorte del mensaje evaluado
+   * @param senderRole rol del emisor del mensaje
+   * @param messageText ignorado: nunca se persiste (E-7)
+   * @return la insertada, o la vigente si la clave ya estaba decidida */
+  @Override
+  public ModerationDecision insertIfAbsent(
+      ModerationDecision decision, String courseId, String senderRole, String messageText) {
+    String sql =
+        """
+        INSERT INTO llm.moderation_decisions (
+            message_id, course_id, sender_role, decision, reason_code, classifier_used, latency_ms,
+            incident_id, content_hash, message_text, degradation_reason, severity, supersedes_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
+        ON CONFLICT (message_id, supersedes_id) DO NOTHING
+        """
+            + RETURNING_COLUMNS;
+
+    List<ModerationDecision> inserted =
+        jdbcTemplate.query(
+            sql,
+            rowMapper,
+            decision.getMessageId(),
+            courseId,
+            senderRole,
+            decision.getDecision().name(),
+            decision.getReasonCode(),
+            decision.getClassifierUsed(),
+            decision.getLatencyMs(),
+            decision.getIncidentId(),
+            decision.getContentHash(),
+            decision.getDegradationReason(),
+            decision.getSeverity());
+
+    if (!inserted.isEmpty()) {
+      return inserted.get(0);
+    }
+    // Ya existía: devuelvo la vigente sin crear fila nueva (idempotencia).
+    return findLatestByKey(decision.getMessageId()).orElse(decision);
+  }
+
+  /** @param messageId clave del PENDING que se reemplaza (si ya no lo es, choca
+   *     con la primera fila y se devuelve la vigente)
+   * @param decision decisión final
+   * @param courseId id de curso/cohorte
+   * @param senderRole rol del emisor; messageText se ignora (E-7)
+   * @return la decisión final, o la vigente si ya existía */
+  @Override
+  public ModerationDecision insertSuperseding(
+      String messageId,
+      ModerationDecision decision,
+      String courseId,
+      String senderRole,
+      String messageText) {
+    String sql =
+        """
+        INSERT INTO llm.moderation_decisions (
+            message_id, course_id, sender_role, decision, reason_code, classifier_used, latency_ms,
+            incident_id, content_hash, message_text, degradation_reason, severity, supersedes_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, (SELECT d.id FROM llm.moderation_decisions d
+                 WHERE d.message_id = ? AND d.decision = 'PENDING'
+                   AND NOT EXISTS (SELECT 1 FROM llm.moderation_decisions s WHERE s.supersedes_id = d.id)))
+        ON CONFLICT (message_id, supersedes_id) DO NOTHING
+        """
+            + RETURNING_COLUMNS;
+
+    List<ModerationDecision> inserted =
+        jdbcTemplate.query(
+            sql,
+            rowMapper,
+            decision.getMessageId(),
+            courseId,
+            senderRole,
+            decision.getDecision().name(),
+            decision.getReasonCode(),
+            decision.getClassifierUsed(),
+            decision.getLatencyMs(),
+            decision.getIncidentId(),
+            decision.getContentHash(),
+            decision.getDegradationReason(),
+            decision.getSeverity(),
+            messageId);
+
+    if (!inserted.isEmpty()) {
+      return inserted.get(0);
+    }
+    return findLatestByKey(messageId).orElse(decision);
+  }
+
+  /** No pensado para extensión.
+   * @param idempotencyKey clave de idempotencia
+   * @return la decisión vigente de la clave, si existe */
+  @Override
+  public Optional<ModerationDecision> findLatestByKey(String idempotencyKey) {
+    try {
+      return Optional.ofNullable(
+          jdbcTemplate.queryForObject(LATEST_BY_KEY_SQL, rowMapper, idempotencyKey));
+    } catch (EmptyResultDataAccessException e) {
+      return Optional.empty();
+    }
   }
 
   /** Purga (a {@code NULL}) el texto de las decisiones asociadas a los
@@ -122,7 +244,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
             + " IN ("
             + placeholders
             + ")";
-    java.util.List<Object> params = new java.util.ArrayList<>();
+    List<Object> params = new java.util.ArrayList<>();
     params.add(now);
     params.addAll(incidentIds);
     return jdbcTemplate.update(sql, params.toArray());
