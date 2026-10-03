@@ -3,9 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextualClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ContextualModerationPort;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -149,19 +146,4 @@ public class ContextualModerationClientAdapter implements ContextualModerationPo
   public String getModel() {
     return model;
   }
-
-  public record ModerationApiRequest(
-      @JsonProperty("input") String input, @JsonProperty("model") String model) { }
-
-  @JsonIgnoreProperties(ignoreUnknown = true)
-  public record ModerationApiResponse(
-      @JsonProperty("id") String id,
-      @JsonProperty("model") String model,
-      @JsonProperty("results") List<ModerationResultItem> results) { }
-
-  @JsonIgnoreProperties(ignoreUnknown = true)
-  public record ModerationResultItem(
-      @JsonProperty("flagged") Boolean flagged,
-      @JsonProperty("categories") Map<String, Boolean> categories,
-      @JsonProperty("category_scores") Map<String, Double> categoryScores) { }
 }

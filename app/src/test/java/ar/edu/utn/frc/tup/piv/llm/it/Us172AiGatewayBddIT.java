@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +35,7 @@ class Us172AiGatewayBddIT extends AbstractIntegrationIT {
   @Test
   void bdd1PersistedTutorConfigSelectsValidFakeProviderAndPassesTutorSchema() {
     seedFakeFunctionAssignment("tutor", "fake-tutor-valid");
+    Instant start = Instant.now();
 
     var result = models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofSeconds(1));
 
@@ -41,7 +43,7 @@ class Us172AiGatewayBddIT extends AbstractIntegrationIT {
     assertThat(result.model()).isEqualTo("fake-tutor-valid");
     assertThat(result.text()).contains("¿Qué estructura o patrón");
 
-    CallRecord record = onlyRecordFor("fake-tutor-valid");
+    CallRecord record = onlyRecordFor("fake-tutor-valid", start);
     assertThat(record.provider()).isEqualTo("fake");
     assertThat(record.outcome()).isEqualTo(Outcome.OK);
     assertThat(record.attempts()).isEqualTo(1);
@@ -51,16 +53,17 @@ class Us172AiGatewayBddIT extends AbstractIntegrationIT {
   @Test
   void bdd2PersistedTutorConfigSelectsInvalidFakeProviderAndSchemaRejectsWithoutRetry() {
     seedFakeFunctionAssignment("tutor", "fake-tutor-invalid");
+    Instant start = Instant.now();
 
     assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofSeconds(1)))
         .isInstanceOf(InvalidModelResponseException.class)
         .hasMessageContaining("vacía");
 
-    CallRecord record = onlyRecordFor("fake-tutor-invalid");
+    CallRecord record = onlyRecordFor("fake-tutor-invalid", start);
     assertThat(record.provider()).isEqualTo("fake");
     assertThat(record.outcome()).isEqualTo(Outcome.INVALID_RESPONSE);
     assertThat(record.attempts()).isEqualTo(1);
-    assertThat(recordsFor("fake-tutor-invalid"))
+    assertThat(recordsFor("fake-tutor-invalid", start))
         .extracting(CallRecord::outcome)
         .doesNotContain(Outcome.OK, Outcome.PROVIDER_ERROR, Outcome.TIMEOUT);
   }
@@ -68,32 +71,36 @@ class Us172AiGatewayBddIT extends AbstractIntegrationIT {
   @Test
   void bdd3PersistedTutorConfigSelectsSlowFakeProviderAndGatewayReturnsControlledTimeout() throws Exception {
     seedFakeFunctionAssignment("tutor", "fake-tutor-slow");
+    Instant start = Instant.now();
 
     assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofMillis(50)))
         .isInstanceOf(ModelTimeoutException.class)
         .hasMessageContaining("timeout");
 
-    CallRecord record = onlyRecordFor("fake-tutor-slow");
+    CallRecord record = onlyRecordFor("fake-tutor-slow", start);
     assertThat(record.provider()).isEqualTo("fake");
     assertThat(record.outcome()).isEqualTo(Outcome.TIMEOUT);
     assertThat(record.attempts()).isGreaterThanOrEqualTo(1);
 
     Thread.sleep(350);
-    assertThat(recordsFor("fake-tutor-slow"))
+    assertThat(recordsFor("fake-tutor-slow", start))
         .extracting(CallRecord::outcome)
         .doesNotContain(Outcome.OK);
   }
 
-  private CallRecord onlyRecordFor(String modelId) {
-    List<CallRecord> records = recordsFor(modelId);
+  private CallRecord onlyRecordFor(String modelId, Instant since) {
+    List<CallRecord> records = recordsFor(modelId, since);
     assertThat(records).hasSize(1);
     return records.get(0);
   }
 
-  private List<CallRecord> recordsFor(String modelId) {
+  // GatewayUsageLog is a singleton shared by every IT of the cached context (Us232RealProviderGatewayIT
+  // also calls fake-tutor-valid), so only this test's own calls count: the ones recorded since it started.
+  private List<CallRecord> recordsFor(String modelId, Instant since) {
     return usageLog.recent(500).stream()
         .filter(record -> record.function() == ModelFunction.TUTOR)
         .filter(record -> modelId.equals(record.model()))
+        .filter(record -> !record.at().isBefore(since))
         .toList();
   }
 }

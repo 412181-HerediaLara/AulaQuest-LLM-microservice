@@ -53,7 +53,7 @@ class RagQueryServiceTest {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), docId),
+                    new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), docId),
                     new DocumentChunk.Location("material.pdf", 3, 0),
                     new DocumentChunk.Content("fragmento relevante", 0.91))));
 
@@ -88,7 +88,7 @@ class RagQueryServiceTest {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), docId),
+                    new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), docId),
                     new DocumentChunk.Location("material.pdf", 3, 0),
                     new DocumentChunk.Content("apenas relacionado", 0.10))));
 

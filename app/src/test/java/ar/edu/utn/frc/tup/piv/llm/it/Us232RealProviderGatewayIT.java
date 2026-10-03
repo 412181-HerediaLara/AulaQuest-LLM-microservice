@@ -177,6 +177,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             new TutorInteractionService.Bookkeeping(
                 idempotency, org.mockito.Mockito.mock(AuditRepository.class), mapper),
             new TutorInteractionService.ConversationStore(conversations, messages),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics(),
             2000);
 
     var response =
@@ -216,7 +217,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
         .thenReturn(
             List.of(
                 DocumentChunk.of(
-                    new DocumentChunk.Identity(UUID.randomUUID(), documentId),
+                    new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), documentId),
                     new DocumentChunk.Location("material.pdf", 1, 0),
                     new DocumentChunk.Content(
                         "Material sintético sobre pruebas de borde.", 0.95))));

@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -10,10 +10,11 @@ import org.springframework.stereotype.Component;
  * (LLM-S13-H02 / T2). Corre típicamente en horario nocturno (ej. diario a las
  * 03:00 AM) configurable por propiedad cron. */
 @Component
-@ConditionalOnProperty(
-    name = "moderation.retention.enabled",
-    havingValue = "true",
-    matchIfMissing = true)
+// Misma precedencia que cron y días: primero moderation.retention.*,
+// si falta la del application.yml (llm.moderation.retention.*).
+// Activa por defecto.
+@ConditionalOnExpression(
+    "${moderation.retention.enabled:${llm.moderation.retention.enabled:true}}")
 public class ModerationEvidencePurgeJob {
 
   /** Logger de la clase. */

@@ -105,7 +105,7 @@ class ModerationAppealControllerTest {
             incidentId, reason);
 
     mvc.perform(
-            post("/moderation/v1/appeals")
+            post("/api/llm/moderation/v1/appeals")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -153,7 +153,7 @@ class ModerationAppealControllerTest {
             incidentId, reason);
 
     mvc.perform(
-            post("/moderation/v1/appeals")
+            post("/api/llm/moderation/v1/appeals")
                 .header("Authorization", "Bearer " + jwt)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
@@ -187,7 +187,7 @@ class ModerationAppealControllerTest {
             incidentId, reason);
 
     mvc.perform(
-            post("/moderation/v1/appeals")
+            post("/api/llm/moderation/v1/appeals")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, authenticatedUserId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -218,7 +218,7 @@ class ModerationAppealControllerTest {
             incidentId, reason);
 
     mvc.perform(
-            post("/moderation/v1/appeals")
+            post("/api/llm/moderation/v1/appeals")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -245,7 +245,7 @@ class ModerationAppealControllerTest {
             incidentId, shortReason);
 
     mvc.perform(
-            post("/moderation/v1/appeals")
+            post("/api/llm/moderation/v1/appeals")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -269,7 +269,7 @@ class ModerationAppealControllerTest {
             incidentId);
 
     mvc.perform(
-            post("/moderation/v1/appeals")
+            post("/api/llm/moderation/v1/appeals")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -291,7 +291,7 @@ class ModerationAppealControllerTest {
             incidentId);
 
     mvc.perform(
-            post("/moderation/v1/appeals")
+            post("/api/llm/moderation/v1/appeals")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestJson))
         .andExpect(status().isUnauthorized());
@@ -318,7 +318,7 @@ class ModerationAppealControllerTest {
     when(useCase.getAppeal(appealId, userId)).thenReturn(appeal);
 
     mvc.perform(
-            get("/moderation/v1/appeals/" + appealId)
+            get("/api/llm/moderation/v1/appeals/" + appealId)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId))
         .andExpect(status().isOk())
@@ -339,7 +339,7 @@ class ModerationAppealControllerTest {
                 HttpStatus.FORBIDDEN, "La apelación no pertenece al usuario autenticado"));
 
     mvc.perform(
-            get("/moderation/v1/appeals/" + appealId)
+            get("/api/llm/moderation/v1/appeals/" + appealId)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId))
         .andExpect(status().isForbidden());
@@ -354,7 +354,7 @@ class ModerationAppealControllerTest {
         .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Apelación no encontrada"));
 
     mvc.perform(
-            get("/moderation/v1/appeals/" + appealId)
+            get("/api/llm/moderation/v1/appeals/" + appealId)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId))
         .andExpect(status().isNotFound());

@@ -190,7 +190,7 @@ public class AgentMentionService {
     for (DocumentChunk chunk : chunks) {
       String docName =
           chunk.documentName() != null ? chunk.documentName() : "Documento de la cátedra";
-      citations.add(new Citation(docName, chunk.pageNumber(), chunk.content()));
+      citations.add(new Citation(docName, chunk.pageNumber(), chunk.contentText()));
     }
 
     // 6. Generación con LLM fundamentada en las fuentes
