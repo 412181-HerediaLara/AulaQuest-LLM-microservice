@@ -57,6 +57,8 @@ class RagChatSupportPolicyTest {
   private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
   private final AtomicReference<SupportPolicy> policy =
       new AtomicReference<>(new SupportPolicy(0.75, 5, 2));
+  private final java.util.concurrent.atomic.AtomicBoolean excludeSuspect =
+      new java.util.concurrent.atomic.AtomicBoolean(false);
   private static final String TRACEPARENT =
       "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
   private final UUID cohort = UUID.randomUUID();
@@ -82,7 +84,21 @@ class RagChatSupportPolicyTest {
     service =
         new RagChatService(
             models,
-            new RagChatService.RagRetrieval(embeddings, vectorStore, documents, policy::get),
+            new RagChatService.RagRetrieval(
+                embeddings,
+                vectorStore,
+                documents,
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort() {
+                  @Override
+                  public SupportPolicy current() {
+                    return policy.get();
+                  }
+
+                  @Override
+                  public boolean excludeSuspectChunks() {
+                    return excludeSuspect.get();
+                  }
+                }),
             new TutorInteractionService.ConversationStore(conversations, messages),
             new RagQueryGuardrail(),
             new RagChatService.Bookkeeping(audit, idempotency, new ObjectMapper()),
@@ -205,5 +221,17 @@ class RagChatSupportPolicyTest {
     assertThat(output.getOut())
         .contains("cita inválida", TRACEPARENT, "requestId=req-1", "pageNumber=99")
         .doesNotContain("la rotación es doble");
+  }
+
+  /** #3960: con el parámetro activo, la búsqueda deja afuera los fragmentos marcados. */
+  @Test
+  void withTheExclusionOnTheSearchSkipsSuspectChunks() {
+    excludeSuspect.set(true);
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt(), eq(true))).thenReturn(List.of());
+
+    assertThat(ask("¿qué es un heap?").estado()).isEqualTo(RagChatService.ESTADO_SIN_RESPALDO);
+
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(5), eq(true));
+    verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
   }
 }

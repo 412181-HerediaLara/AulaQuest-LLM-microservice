@@ -12,12 +12,17 @@ public interface RagSupportSettingsPort {
   RagSupportSettings settings();
 
   /** @param policy política ya validada por el dominio
+   * @param excludeSuspectChunks si se excluyen del contexto los fragmentos
+   *     marcados con patrones de instrucción (#3960)
    * @param actor identidad del ADMIN que la cambia */
-  void update(SupportPolicy policy, CallerIdentity actor);
+  void update(SupportPolicy policy, boolean excludeSuspectChunks, CallerIdentity actor);
 
   /** @param policy parámetros vigentes
+   * @param excludeSuspectChunks si se excluyen del contexto los fragmentos marcados
    * @param updatedAt último cambio
    * @param updatedBy ADMIN que hizo el último cambio, o {@code null} si son los
    *     valores iniciales */
-  record RagSupportSettings(SupportPolicy policy, OffsetDateTime updatedAt, UUID updatedBy) { }
+  record RagSupportSettings(
+      SupportPolicy policy, boolean excludeSuspectChunks, OffsetDateTime updatedAt,
+      UUID updatedBy) { }
 }

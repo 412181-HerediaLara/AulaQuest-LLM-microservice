@@ -283,8 +283,12 @@ public class RagChatService {
 
     SupportPolicy policy = supportPolicies.current();
     List<DocumentChunk> retrieved =
-        vectorStore.searchTopK(
-            request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
+        supportPolicies.excludeSuspectChunks()
+            ? vectorStore.searchTopK(
+                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK(),
+                true)
+            : vectorStore.searchTopK(
+                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
     return switch (policy.evaluate(retrieved)) {
       case SupportAssessment.Supported supported ->
           answerWithEvidence(new Answering(request, actor, authorizedDocIds, docKey),

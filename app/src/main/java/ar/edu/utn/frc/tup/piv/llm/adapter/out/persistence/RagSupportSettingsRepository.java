@@ -15,7 +15,8 @@ import org.springframework.stereotype.Repository;
 public class RagSupportSettingsRepository implements SupportPolicyPort, RagSupportSettingsPort {
   /** Columnas leídas por {@link #settings()}. */
   private static final String SELECT =
-      "select min_score, top_k, min_chunks, updated_at, updated_by_user_id"
+      "select min_score, top_k, min_chunks, exclude_suspect_chunks, updated_at,"
+          + " updated_by_user_id"
           + " from llm.rag_support_settings where id = 1";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -41,6 +42,7 @@ public class RagSupportSettingsRepository implements SupportPolicyPort, RagSuppo
             new RagSupportSettings(
                 new SupportPolicy(
                     rs.getDouble("min_score"), rs.getInt("top_k"), rs.getInt("min_chunks")),
+                rs.getBoolean("exclude_suspect_chunks"),
                 rs.getObject("updated_at", OffsetDateTime.class),
                 rs.getObject("updated_by_user_id", UUID.class)))
         .stream()
@@ -49,17 +51,25 @@ public class RagSupportSettingsRepository implements SupportPolicyPort, RagSuppo
             () -> new IllegalStateException("Falta la configuración de respaldo del RAG (V51)"));
   }
 
+  /** @return si los fragmentos marcados quedan fuera del contexto (#3960) */
+  @Override
+  public boolean excludeSuspectChunks() {
+    return settings().excludeSuspectChunks();
+  }
+
   /** Reemplaza los parámetros, dejando registrado quién los cambió.
    * @param policy política ya validada por el dominio
+   * @param excludeSuspectChunks si se excluyen del contexto los fragmentos marcados
    * @param actor identidad del ADMIN que la cambia */
   @Override
-  public void update(SupportPolicy policy, CallerIdentity actor) {
+  public void update(SupportPolicy policy, boolean excludeSuspectChunks, CallerIdentity actor) {
     jdbc.update(
         "update llm.rag_support_settings set min_score = ?, top_k = ?, min_chunks = ?,"
-            + " updated_at = now(), updated_by_user_id = ? where id = 1",
+            + " exclude_suspect_chunks = ?, updated_at = now(), updated_by_user_id = ? where id = 1",
         policy.minScore(),
         policy.topK(),
         policy.minChunks(),
+        excludeSuspectChunks,
         actor.delegatedUserId());
   }
 

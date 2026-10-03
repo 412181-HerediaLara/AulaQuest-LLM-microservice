@@ -50,27 +50,41 @@ public class RagSupportPolicyController {
   public SupportPolicyView put(@Valid @RequestBody SupportPolicyInput body) {
     var actor = authorization.requireAdmin();
     return SupportPolicyView.of(
-        policies.replace(body.minScore(), body.topK(), body.minChunks(), actor));
+        policies.replace(
+            new SupportPolicy(body.minScore(), body.topK(), body.minChunks()),
+            body.excludeSuspectChunks(),
+            actor));
   }
 
   /** @param minScore similitud coseno mínima, entre -1 y 1
    * @param topK fragmentos mejor puntuados que se consideran (>= 1)
-   * @param minChunks fragmentos sobre el umbral que hacen falta (1..topK) */
+   * @param minChunks fragmentos sobre el umbral que hacen falta (1..topK)
+   * @param excludeSuspectChunks si se excluyen del contexto los fragmentos
+   *     marcados con patrones de instrucción (#3960); si falta se conserva */
   public record SupportPolicyInput(
-      @NotNull Double minScore, @NotNull Integer topK, @NotNull Integer minChunks) { }
+      @NotNull Double minScore,
+      @NotNull Integer topK,
+      @NotNull Integer minChunks,
+      Boolean excludeSuspectChunks) { }
 
   /** @param minScore similitud coseno mínima
    * @param topK fragmentos considerados
    * @param minChunks fragmentos sobre el umbral requeridos
+   * @param excludeSuspectChunks si se excluyen del contexto los fragmentos marcados
    * @param updatedAt último cambio
    * @param updatedBy ADMIN del último cambio, o {@code null} si son los defaults */
   public record SupportPolicyView(
-      double minScore, int topK, int minChunks, OffsetDateTime updatedAt, UUID updatedBy) {
+      double minScore,
+      int topK,
+      int minChunks,
+      boolean excludeSuspectChunks,
+      OffsetDateTime updatedAt,
+      UUID updatedBy) {
     static SupportPolicyView of(RagSupportSettings settings) {
       SupportPolicy policy = settings.policy();
       return new SupportPolicyView(
-          policy.minScore(), policy.topK(), policy.minChunks(), settings.updatedAt(),
-          settings.updatedBy());
+          policy.minScore(), policy.topK(), policy.minChunks(), settings.excludeSuspectChunks(),
+          settings.updatedAt(), settings.updatedBy());
     }
   }
 }

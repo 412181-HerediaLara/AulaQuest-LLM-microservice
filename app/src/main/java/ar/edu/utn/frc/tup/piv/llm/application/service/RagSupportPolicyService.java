@@ -23,15 +23,18 @@ public class RagSupportPolicyService {
     return settings.settings();
   }
 
-  /** @param minScore similitud coseno mínima
-   * @param topK fragmentos considerados
-   * @param minChunks fragmentos sobre el umbral requeridos
+  /** @param policy nueva política (sus invariantes ya las validó el dominio)
+   * @param excludeSuspectChunks si se excluyen del contexto los fragmentos
+   *     marcados (#3960); {@code null} conserva el valor vigente
    * @param actor ADMIN que la cambia
-   * @return la política aplicada
-   * @throws IllegalArgumentException si los valores violan las invariantes */
+   * @return la política aplicada */
   public RagSupportSettings replace(
-      double minScore, int topK, int minChunks, CallerIdentity actor) {
-    settings.update(new SupportPolicy(minScore, topK, minChunks), actor);
+      SupportPolicy policy, Boolean excludeSuspectChunks, CallerIdentity actor) {
+    boolean exclude =
+        excludeSuspectChunks != null
+            ? excludeSuspectChunks
+            : settings.settings().excludeSuspectChunks();
+    settings.update(policy, exclude, actor);
     return settings.settings();
   }
 }

@@ -5,4 +5,10 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 public interface SupportPolicyPort {
   /** @return la política de respaldo vigente */
   SupportPolicy current();
+
+  /** @return si los fragmentos marcados con patrones de instrucción quedan
+   *     fuera del contexto (#3960); apagado por defecto */
+  default boolean excludeSuspectChunks() {
+    return false;
+  }
 }

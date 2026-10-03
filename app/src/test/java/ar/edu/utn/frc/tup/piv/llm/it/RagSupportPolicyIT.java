@@ -25,7 +25,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   void restoreLabDefaults() {
     jdbc.update(
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
-            + " updated_by_user_id = null where id = 1");
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
   }
 
   private static MockHttpServletRequestBuilder asRagAdmin(MockHttpServletRequestBuilder request) {
@@ -107,5 +107,25 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
             .header("X-Delegated-User", TEACHER.toString())
             .header("X-User-Roles", "ADMIN"))
         .andExpect(status().isUnauthorized());
+  }
+
+  /** #3960: la exclusión de fragmentos marcados arranca apagada y se edita por el mismo endpoint;
+   * si el PUT no la menciona, se conserva. */
+  @Test
+  void theSuspectChunkExclusionStartsOffAndIsKeptWhenOmitted() throws Exception {
+    assertThat(body(mvc.perform(asRagAdmin(get(URL)))).get("excludeSuspectChunks").asBoolean())
+        .isFalse();
+
+    mvc.perform(
+            asRagAdmin(put(URL))
+                .content(
+                    "{\"minScore\":0.5,\"topK\":4,\"minChunks\":1,"
+                        + "\"excludeSuspectChunks\":true}"))
+        .andExpect(status().isOk());
+    mvc.perform(asRagAdmin(put(URL)).content("{\"minScore\":0.6,\"topK\":4,\"minChunks\":1}"))
+        .andExpect(status().isOk());
+
+    assertThat(settings.excludeSuspectChunks()).isTrue();
+    assertThat(settings.current().minScore()).isEqualTo(0.6);
   }
 }
