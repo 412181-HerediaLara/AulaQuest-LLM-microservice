@@ -230,6 +230,17 @@ de 3 en `409 regeneration_limit_reached`), aprobar el conjunto, abrir una versi�
 versión anterior. El material del curso se carga en memoria desde `lab/generador-demo/material.json`
 y el modelo de la demo es `fake-generator`: recorre el AI Gateway real sin gastar tokens.
 
+### Evidencia ejecutada
+
+El coordinador levantó el stack con `scripts/up.sh local generador-demo -- -d` y recorrió el flujo
+completo **por HTTP** a través del nginx de la demo (`127.0.0.1:8092`), con las mismas llamadas que
+hace la página, y después lo bajó con `scripts/down.sh local generador-demo`. El resultado paso a paso
+(estado, borrador, edición, descarte, las tres regeneraciones y el `409` de la cuarta, aprobación,
+`409 draft_not_editable` sobre lo aprobado y versión nueva) está en el registro
+[`2026-10-03-generador-revision-y-aprobacion.md`](../registro/2026-10-03-generador-revision-y-aprobacion.md).
+El recorrido **visual en el navegador** todavía no se ejecutó (la extensión de Chrome no estaba
+conectada); lo verificado es el flujo HTTP.
+
 ---
 
 ## Seguridad y privacidad

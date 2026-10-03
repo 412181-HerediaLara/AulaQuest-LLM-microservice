@@ -124,24 +124,77 @@ scripts/down.sh local generador-demo
    `Location`, y el selector de versión permite releer la anterior.
 5. **Bajar** con `scripts/down.sh local generador-demo`.
 
-## Pendiente de completar
+## Evidencia de la demo (HTTP, ejecutada)
 
-Este registro se escribió en paralelo con la implementación, así que lo siguiente **todavía no está
-hecho** y queda a cargo del coordinador antes del cierre del PR:
+El coordinador levantó el stack con `scripts/up.sh local generador-demo -- -d`, recorrió el flujo
+completo **por HTTP** a través del nginx de la demo (`127.0.0.1:8092`), con las mismas llamadas que
+hace la página, y después bajó el stack con `scripts/down.sh local generador-demo`. Resultado paso a
+paso:
 
-- **Evidencia de la demo en vivo** (captura o transcripción del recorrido completo en
-  `http://localhost:8092`, el pedido inválido y el tope de 3). El recorrido de arriba describe lo
-  esperado según el diseño; no es evidencia ejecutada.
-- **Números del gate final** (`./mvnw verify` y `./mvnw jacoco:report` sobre la rama integrada).
-- **Cobertura final** del módulo `app`. A la fecha de este registro no se corrió el `verify` completo
-  sobre la rama integrada.
+| Paso | Código | Resultado |
+|---|---|---|
+| registrar despliegue `fake-generator` | `200` | slot 1 |
+| asignar `generator → fake-generator` | `200` | — |
+| verificar asignación | `200` | coincide |
+| pedido inválido | `400` | `{"type": "about:blank", "title": "Bad Request", "status": 400, "detail": "El pedido de generación no es válido", "instance": "/api/llm/v1/courses/22222222-2222-2222-2222-222222222222/generation-requests", "requestId": "demo-4407d90b", "error": "validation_error", "violations": ["La cantidad de pregu…` |
+| pedir evaluación teórica | `202` | `{"id": "3685dd4d-8071-4cd0-9860-4be689df1f53", "kind": "THEORY", "status": "PENDING", "total_questions": 15, "created_at": "2026-10-03T13:17:16.254378Z", "attempts": 0}` |
+| estado del pedido | `200` | `{"status": "READY", "attempts": 1, "failure_code": null, "failure_detail": null}` |
+| ver borrador | `200` | versión 1 `IN_REVIEW`, 15 preguntas, `counts {'pending': 15, 'approved': 0, 'discarded': 0}` |
+| tipos generados | — | `{"MULTIPLE_CHOICE": 6, "TRUE_FALSE": 3, "SINGLE_WORD": 3, "ESSAY": 3}` |
+| pregunta 1 con respuesta, fragmento y página | — | `{"type": "MULTIPLE_CHOICE", "statement": "¿Una prueba automática ejecuta una parte del código y compara el resultado con lo esperado?", "options": ["Una", "prueba", "automática", "ejecuta"], "correct_option_index": 0, …` · fuente: `{"document_name": "Programación III - Unidad 3 - Excepciones, archivos y pruebas.pdf", "page_number": 2}` · texto: `Una prueba automática ejecuta una parte del código y compara el resultado con lo…` |
+| preguntas con `generation_failed` | — | 0 |
+| editar pregunta | `200` | `{"statement": "¿Cuál de estas opciones fue editada a mano por el docente en la demo?", "correct_option_index": 1, "edited": true, "review_status": "PENDING"}` |
+| edición inválida | `400` | `{"type": "about:blank", "title": "Bad Request", "status": 400, "detail": "La pregunta no cumple el esquema", …` |
+| las demás quedaron idénticas tras editar | — | `true` |
+| descartar pregunta | `200` | `{"review_status": "DISCARDED"}` |
+| las demás quedaron idénticas tras descartar | — | `true` |
+| regenerar #1 | `200` | `{"regenerations_used": 1, "regenerations_left": 2, "cambio_el_enunciado": true}` |
+| regenerar #2 | `200` | `{"regenerations_used": 2, "regenerations_left": 1, "cambio_el_enunciado": true}` |
+| regenerar #3 | `200` | `{"regenerations_used": 3, "regenerations_left": 0, "cambio_el_enunciado": true}` |
+| regenerar #4 | `409` | `{"type": "about:blank", "title": "Conflict", "status": 409, "detail": "Se alcanzó el límite de 3 regeneraciones permitidas", …` |
+| las demás quedaron idénticas tras regenerar | — | `true` |
+| la pregunta no cambió con el 4.º intento | — | `true` |
+| aprobar el conjunto con pendientes | `409` | `{"error": "pending_questions", "detail": "No se puede aprobar el borrador con preguntas pendientes"}` · `pending_question_ids`: 14 |
+| aprobar todas las pendientes | — | `{"200": 14}` |
+| aprobar el conjunto | `200` | `{"status": "APPROVED", "counts": {"pending": 0, "approved": 14, "discarded": 1}, "approved_by": "11111111-1111-1111-1111-111111111111", "approved_at": "2026-10-03T13:17:18.980648780Z"}` |
+| editar la versión aprobada | `409` | `{"error": "draft_not_editable", "detail": "La versión 1 del borrador ya fue aprobada y es inmutable"}` |
+| abrir versión nueva | `201` | `Location: /api/llm/v1/courses/22222222-2222-2222-2222-222222222222/generation-requests/3685dd4d-8071-4cd0-9860-4be689df1f53/draft?version=2` |
+| releer la versión 1 aprobada | `200` | `status APPROVED`, idéntica en preguntas: `true` |
+| última versión | `200` | versión 2 `IN_REVIEW`, `counts {'pending': 0, 'approved': 14, 'discarded': 1}` |
 
-Lo que sí estaba commiteado y verificado al escribir este registro se detalla en los reportes de los
-workers (carpeta `scratchpad/out/` del coordinador): contrato y migración (T1/T2), dominio y store
-(A1/A2), modelo `fake-generator` (T0b), material en memoria y demo local (T0c/T8) y el productor real
-(T0a). Quedaban en curso, sin cierre: editar/descartar/regenerar (T3), aprobar y versiones (T4),
-registro y conteos (T5), las pruebas E2E (T7) y el recorrido de la demo. Este documento **no**
-declara hecho nada de esa lista.
+### Pendiente
+
+- **Recorrido visual en el navegador: no ejecutado.** Al momento de esta evidencia la extensión de
+  Chrome no estaba conectada, así que la página **no** se probó en pantalla. Lo ejecutado y probado
+  es el flujo HTTP de la tabla anterior, con las mismas llamadas que hace la página.
+
+## Gate de calidad
+
+Tres `./mvnw verify` completos corridos por el coordinador dieron **BUILD SUCCESS**:
+
+| Commit | Pruebas unitarias | Pruebas de integración | Cobertura de líneas (módulo `app`) |
+|---|---|---|---|
+| `644073c3` | 1902 | 199 | 96,48 % |
+| `31af8e18` | 1965 | 206 | 96,38 % |
+| `d35245ce` | 1965 | 220 | gate cumplido |
+
+En los tres: Checkstyle y PMD con 0 violaciones y `All coverage checks have been met`. El gate final
+del PR se informa en la descripción del PR.
+
+## Decisiones tomadas durante la ejecución
+
+- Las rutas de revisión entran al OpenAPI en el mismo commit que su controller (`OpenApiContractTest`
+  exige que toda operación publicada tenga un controller detrás).
+- La migración V51 conserva `DEFAULT` y `CHECK` al estilo de la V50.
+- `PgVectorRequiredIT` pasa a esperar la versión 51 como la última migración.
+- La prueba del `404` único se hace contra un **borrador real**, en las seis rutas, no solo con
+  identificadores inexistentes.
+
+## Observación para la demo
+
+El modelo `fake-generator` arma las opciones de una pregunta de opción múltiple con palabras sueltas
+del fragmento. Es válido para el esquema y sirve únicamente para la demo; no produce distractores
+plausibles.
 
 ## Documentos actualizados
 
