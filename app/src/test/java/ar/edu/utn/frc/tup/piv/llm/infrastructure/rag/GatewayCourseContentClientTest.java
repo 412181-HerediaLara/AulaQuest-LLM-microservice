@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.client.RestClient;
 
 class GatewayCourseContentClientTest {
@@ -75,6 +78,36 @@ class GatewayCourseContentClientTest {
     assertThatThrownBy(() -> client.downloadDocument("/missing", null, "req-3"))
         .isInstanceOfSatisfying(
             CourseContentException.class, failure -> assertThat(failure.httpStatus()).isEqualTo(404));
+  }
+
+  @Test
+  void anAbsoluteUrlWouldLeakTheServiceTokenAndIsRejectedBeforeAnyRequest() {
+    assertThatThrownBy(
+            () ->
+                client.downloadDocument(
+                    "http://169.254.169.254/latest/meta-data/", "tp", "req-5"))
+        .isInstanceOfSatisfying(
+            CourseContentException.class,
+            failure -> assertThat(failure.httpStatus()).isEqualTo(400));
+
+    assertThatThrownBy(
+            () ->
+                client.downloadTranscript("http://otro-host/api/x", null, "req-6"))
+        .isInstanceOfSatisfying(
+            CourseContentException.class,
+            failure -> assertThat(failure.httpStatus()).isEqualTo(400));
+
+    // Nada salió hacia un host ajeno: el prefijo interno es lo unico observado.
+    wireMock.verify(0, getRequestedFor(urlMatching(".*")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"//otro-host/api/x", "/api/../../etc/passwd", "/api/x\\..\\..\\y"})
+  void rejectsPathsThatAreNotStrictlyRelative(String path) {
+    assertThatThrownBy(() -> client.downloadDocument(path, null, "req-7"))
+        .isInstanceOfSatisfying(
+            CourseContentException.class,
+            failure -> assertThat(failure.httpStatus()).isEqualTo(400));
   }
 
   @Test

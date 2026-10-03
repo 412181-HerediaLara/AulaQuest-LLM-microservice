@@ -22,6 +22,9 @@ public class RagIngestionJobRepository {
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id";
 
+  /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
+  private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -75,13 +78,45 @@ public class RagIngestionJobRepository {
     return Optional.of(withState(claimed, RagJobState.RUNNING));
   }
 
+  /** Recupera los trabajos que quedaron {@code RUNNING} sin que nadie los
+   * cerrara, típicamente porque el servicio se cayó a mitad del procesamiento
+   * (despliegue, OOM, nodo perdido). Sin esto el material nunca se indexa ni
+   * llega a DLQ: {@code claimNextQueued} solo mira {@code QUEUED}.
+   *
+   * <p>Los que agotaron su presupuesto de intentos van a DLQ y los demás vuelven
+   * a la cola con el intento contado, de modo que ningún huérfano se pierde ni
+   * queda en bucle.
+   *
+   * @param staleBefore instante anterior al cual un {@code RUNNING} se considera huérfano
+   * @param maxAttempts intentos máximos antes de descartar
+   * @return cantidad de trabajos recuperados */
+  @Transactional
+  public int recoverStaleRunning(OffsetDateTime staleBefore, int maxAttempts) {
+    int discarded =
+        jdbc.update(
+            "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+                + " updated_at = now() where state = 'RUNNING' and updated_at < ? and attempts >= ?",
+            WORKER_INTERRUPTED,
+            staleBefore,
+            maxAttempts);
+    int requeued =
+        jdbc.update(
+            "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = attempts + 1,"
+                + " last_error = ?, next_attempt_at = now(), updated_at = now()"
+                + " where state = 'RUNNING' and updated_at < ? and attempts < ?",
+            WORKER_INTERRUPTED,
+            staleBefore,
+            maxAttempts);
+    return discarded + requeued;
+  }
+
   /** Marca un trabajo como indexado exitosamente.
    * @param id trabajo a cerrar.
    * @param documentId documento indexado. */
   public void markSucceeded(UUID id, UUID documentId) {
     jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, updated_at ="
-            + " now() where id = ?",
+            + " now() where id = ? and state = 'RUNNING'",
         documentId,
         id);
   }
@@ -93,7 +128,7 @@ public class RagIngestionJobRepository {
   public void markDeadLetter(UUID id, int attempts, String reason) {
     jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', attempts = ?, last_error = ?,"
-            + " updated_at = now() where id = ?",
+            + " updated_at = now() where id = ? and state = 'RUNNING'",
         attempts,
         reason,
         id);
@@ -107,7 +142,7 @@ public class RagIngestionJobRepository {
   public void requeue(UUID id, int attempts, OffsetDateTime nextAttemptAt, String reason) {
     jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = ?, next_attempt_at = ?,"
-            + " last_error = ?, updated_at = now() where id = ?",
+            + " last_error = ?, updated_at = now() where id = ? and state = 'RUNNING'",
         attempts,
         nextAttemptAt,
         reason,

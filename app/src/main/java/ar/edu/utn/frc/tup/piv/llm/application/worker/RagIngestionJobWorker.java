@@ -3,14 +3,18 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
@@ -18,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -43,8 +48,37 @@ public class RagIngestionJobWorker {
   /** Razón estable informada al emisor del evento. */
   static final String PERMANENT_ERROR = "PERMANENT_ERROR";
 
+  /** details del evento cuando el material no es una fuente indexable. */
+  static final String INVALID_SOURCE = "INVALID_SOURCE";
+
+  /** details del evento cuando el video no expone subtítulos. */
+  static final String TRANSCRIPT_UNAVAILABLE = "TRANSCRIPT_UNAVAILABLE";
+
+  /** details del evento cuando el origen falló o no respondió. */
+  static final String SOURCE_UNREACHABLE = "SOURCE_UNREACHABLE";
+
+  /** details del evento cuando el origen rechazó la petición (4xx). */
+  static final String SOURCE_REJECTED = "SOURCE_REJECTED";
+
+  /** details del evento cuando el Gateway falló o no respondió. */
+  static final String GATEWAY_UNREACHABLE = "GATEWAY_UNREACHABLE";
+
+  /** details del evento cuando el Gateway rechazó la petición (4xx). */
+  static final String GATEWAY_REJECTED = "GATEWAY_REJECTED";
+
+  /** details del evento cuando la extracción de video está deshabilitada. */
+  static final String VIDEO_DISABLED = "VIDEO_DISABLED";
+
+  /** details del evento para un fallo no reconocido. */
+  static final String PROCESSING_ERROR = "PROCESSING_ERROR";
+
   /** Intentos máximos antes de descartar un trabajo transitorio en DLQ. */
   private static final int MAX_ATTEMPTS = 3;
+
+  /** Antigüedad a partir de la cual un {@code RUNNING} se considera huérfano.
+   * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
+   * así que el umbral es holgado para no robarle el job a un worker lento. */
+  private static final Duration STALE_JOB_AFTER = Duration.ofMinutes(15);
 
   /** Espera base del backoff exponencial, en segundos. */
   private static final long BASE_BACKOFF_SECONDS = 30;
@@ -121,10 +155,21 @@ public class RagIngestionJobWorker {
   /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
   @Scheduled(fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
   public void processNext() {
+    recoverOrphanedJobs();
     Optional<RagIngestionJob> next = jobs.claimNextQueued();
     while (next.isPresent()) {
       process(next.get());
       next = jobs.claimNextQueued();
+    }
+  }
+
+  /** Devuelve a la cola los trabajos que quedaron {@code RUNNING} sin cerrar, y
+   * manda a DLQ los que además agotaron sus intentos. Se corre en cada tick para
+   * que la recuperación no dependa de un reinicio del servicio. */
+  private void recoverOrphanedJobs() {
+    int recovered = jobs.recoverStaleRunning(OffsetDateTime.now().minus(STALE_JOB_AFTER), MAX_ATTEMPTS);
+    if (recovered > 0) {
+      LOG.warn("Ingesta RAG: {} trabajos RUNNING huérfanos recuperados", recovered);
     }
   }
 
@@ -146,7 +191,7 @@ public class RagIngestionJobWorker {
     }
     try {
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
-        discardPermanently(job, "VIDEO_DISABLED", "La extracción de video está deshabilitada");
+        discardPermanently(job, "La extracción de video está deshabilitada", VIDEO_DISABLED);
         return;
       }
       List<ExtractedPage> pages = extract(job);
@@ -206,14 +251,45 @@ public class RagIngestionJobWorker {
       LOG.warn("Ingesta transitoria, se reintenta [jobId={}, attempts={}]", job.id(), attempts);
       jobs.requeue(job.id(), attempts, OffsetDateTime.now().plusSeconds(delaySeconds), reason);
     } else {
-      discardPermanently(job, reason, reason);
+      discardPermanently(job, reason, stableDetails(failure));
     }
+  }
+
+  /** @param failure fallo que ya se decidió permanente
+   * @return código estable para el campo {@code details} del evento. No incluye
+   *     el mensaje de la excepción ni la URL, porque viaja a un topic consumido
+   *     por Tema 02; el detalle crudo queda solo en {@code last_error}. */
+  static String stableDetails(RuntimeException failure) {
+    Throwable cause = failure;
+    while (cause != null) {
+      String code = codeFor(cause);
+      if (code != null) {
+        return code;
+      }
+      cause = cause.getCause();
+    }
+    return PROCESSING_ERROR;
+  }
+
+  private static String codeFor(Throwable failure) {
+    return switch (failure) {
+      case InvalidDocumentSourceException invalid -> INVALID_SOURCE;
+      case TranscriptNotFoundException missing -> TRANSCRIPT_UNAVAILABLE;
+      case HtmlExtractionException html -> isClientError(html.httpStatus()) ? SOURCE_REJECTED : SOURCE_UNREACHABLE;
+      case CourseContentException content ->
+          isClientError(content.httpStatus()) ? GATEWAY_REJECTED : GATEWAY_UNREACHABLE;
+      default -> null;
+    };
+  }
+
+  private static boolean isClientError(int httpStatus) {
+    return httpStatus >= 400 && httpStatus < 500;
   }
 
   /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.
    * @param job trabajo a descartar
-   * @param reason causa legible
-   * @param details detalle para Tema 02 */
+   * @param reason causa legible, conservada solo en {@code last_error}
+   * @param details código estable para el evento, sin URL ni excepción */
   private void discardPermanently(RagIngestionJob job, String reason, String details) {
     LOG.warn("Ingesta a Dead-Letter [jobId={}, reason={}]", job.id(), reason);
     jobs.markDeadLetter(job.id(), job.attempts() + 1, reason);
@@ -229,7 +305,7 @@ public class RagIngestionJobWorker {
    * @param courseCohortId cohorte propietaria
    * @param contentId identidad del material
    * @param reason código estable del fallo
-   * @param details detalle legible */
+   * @param details código estable del tipo de fallo, sin URL ni excepción */
   public record MaterialIngestionFailedPayload(
       UUID courseCohortId, String contentId, String reason, String details) { }
 }

@@ -25,6 +25,11 @@ public final class RagErrorClassifier {
       if (cause instanceof TranscriptNotFoundException) {
         return false;
       }
+      if (cause instanceof InvalidDocumentSourceException) {
+        // Documento cifrado, tipo no permitido o firma invalida: reintentar con
+        // Tika devuelve exactamente el mismo resultado, asi que va directo a DLQ.
+        return false;
+      }
       if (cause instanceof HtmlExtractionException htmlFailure) {
         return isTransientHttpStatus(htmlFailure.httpStatus());
       }

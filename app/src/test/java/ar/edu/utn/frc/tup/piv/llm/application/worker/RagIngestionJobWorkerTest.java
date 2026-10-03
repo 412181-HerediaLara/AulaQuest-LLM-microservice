@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,10 +14,14 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker.MaterialIngestionFailedPayload;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -33,6 +39,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 class RagIngestionJobWorkerTest {
   private final UUID cohort = UUID.randomUUID();
@@ -164,7 +172,127 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(videoTranscript, never()).extractTranscript(any());
-    verify(jobs).markDeadLetter(eq(job.id()), anyInt(), eq("VIDEO_DISABLED"));
+    verify(jobs).markDeadLetter(eq(job.id()), anyInt(), eq("La extracción de video está deshabilitada"));
     assertThat(job.sourceType()).isEqualTo(SourceType.VIDEO);
+  }
+
+  @Test
+  void recoversOrphanedRunningJobsOnEveryTick() {
+    when(jobs.claimNextQueued()).thenReturn(Optional.empty());
+
+    worker.processNext();
+
+    verify(jobs).recoverStaleRunning(any(OffsetDateTime.class), eq(3));
+  }
+
+  @Test
+  void recoversBeforeClaimingSoAStaleJobIsProcessedInTheSameTick() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList())).thenReturn(document());
+
+    worker.processNext();
+
+    InOrder order = inOrder(jobs);
+    order.verify(jobs).recoverStaleRunning(any(OffsetDateTime.class), eq(3));
+    order.verify(jobs).claimNextQueued();
+  }
+
+  @Test
+  void theFailureEventCarriesAStableCodeAndNotTheUrlOrTheStackTrace() {
+    RagIngestionJob job = job(SourceType.LINK, "http://169.254.169.254/latest/", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("http://169.254.169.254/latest/"))
+        .thenThrow(new HtmlExtractionException("http://169.254.169.254/latest/", 400));
+
+    worker.processNext();
+
+    MaterialIngestionFailedPayload payload = capturedPayload();
+    assertThat(payload.reason()).isEqualTo(RagIngestionJobWorker.PERMANENT_ERROR);
+    assertThat(payload.details()).isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
+    assertThat(payload.details()).doesNotContain("169.254.169.254").doesNotContain("Exception");
+  }
+
+  @Test
+  void theRawFailureMessageStaysInternalInLastError() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new HtmlExtractionException("https://x", 400, new SocketTimeoutException("timeout")));
+
+    worker.processNext();
+
+    verify(jobs).markDeadLetter(eq(job.id()), eq(1), argThat(message -> message.contains("https://x")));
+    assertThat(capturedPayload().details()).isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
+  }
+
+  @Test
+  void aServerErrorIsRetriedAndEmitsNoFailureEvent() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new HtmlExtractionException("https://x", 500));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
+  void stableDetailsMapsEveryPermanentFailureToItsCode() {
+    assertThat(RagIngestionJobWorker.stableDetails(new InvalidDocumentSourceException("cifrado")))
+        .isEqualTo(RagIngestionJobWorker.INVALID_SOURCE);
+    assertThat(RagIngestionJobWorker.stableDetails(new TranscriptNotFoundException("u")))
+        .isEqualTo(RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE);
+    assertThat(RagIngestionJobWorker.stableDetails(new HtmlExtractionException("u", 403)))
+        .isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
+    assertThat(RagIngestionJobWorker.stableDetails(new HtmlExtractionException("u", 502)))
+        .isEqualTo(RagIngestionJobWorker.SOURCE_UNREACHABLE);
+    assertThat(RagIngestionJobWorker.stableDetails(new CourseContentException("/d", 404, "no")))
+        .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
+    assertThat(RagIngestionJobWorker.stableDetails(new CourseContentException("/d", 503, "caido")))
+        .isEqualTo(RagIngestionJobWorker.GATEWAY_UNREACHABLE);
+    assertThat(RagIngestionJobWorker.stableDetails(new IllegalStateException("raro")))
+        .isEqualTo(RagIngestionJobWorker.PROCESSING_ERROR);
+  }
+
+  @Test
+  void stableDetailsWalksTheCauseChain() {
+    RuntimeException wrapped =
+        new RuntimeException("outer", new CourseContentException("/d", 404, "no existe"));
+
+    assertThat(RagIngestionJobWorker.stableDetails(wrapped))
+        .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
+  }
+
+  @Test
+  void anInvalidSourceDocumentIsDiscardedWithoutRetrying() throws Exception {
+    RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7".getBytes();
+    when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenThrow(new InvalidDocumentSourceException("documento cifrado"));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(jobs).markDeadLetter(eq(job.id()), eq(1), any());
+    assertThat(capturedPayload().details()).isEqualTo(RagIngestionJobWorker.INVALID_SOURCE);
+  }
+
+  @SuppressWarnings("unchecked")
+  private MaterialIngestionFailedPayload capturedPayload() {
+    ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq("c1"),
+            eq("COURSE_MATERIAL_INGESTION_FAILED"),
+            captor.capture());
+    return (MaterialIngestionFailedPayload) captor.getValue();
   }
 }

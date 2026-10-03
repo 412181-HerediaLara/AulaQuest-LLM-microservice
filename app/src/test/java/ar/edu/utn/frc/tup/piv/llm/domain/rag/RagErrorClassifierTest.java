@@ -34,6 +34,11 @@ class RagErrorClassifierTest {
   }
 
   @Test
+  void invalidDocumentSourceIsPermanent() {
+    assertThat(classifier.isTransient(new InvalidDocumentSourceException("cifrado"))).isFalse();
+  }
+
+  @Test
   void socketTimeoutIsTransient() {
     assertThat(classifier.isTransient(new SocketTimeoutException("timeout"))).isTrue();
   }

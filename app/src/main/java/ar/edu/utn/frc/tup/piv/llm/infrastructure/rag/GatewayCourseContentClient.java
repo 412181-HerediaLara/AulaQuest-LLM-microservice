@@ -2,10 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -18,6 +22,9 @@ import org.springframework.web.client.RestClientResponseException;
 public class GatewayCourseContentClient implements CourseContentPort {
   /** Status usado para señalar que el cuerpo superó el tope permitido. */
   private static final int PAYLOAD_TOO_LARGE = 413;
+
+  /** Status de un destino rechazado antes de emitir la petición. */
+  private static final int HTTP_BAD_REQUEST = 400;
 
   /** Cliente HTTP hacia Cursos, vía el API Gateway. */
   private final RestClient client;
@@ -37,7 +44,7 @@ public class GatewayCourseContentClient implements CourseContentPort {
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       @Value("${llm.courses.service-token}") String serviceTokenParam,
       @Value("${llm.rag.max-upload-bytes:26214400}") long maxBytesParam) {
-    this.client = builder.baseUrl(gatewayBaseUrl).build();
+    this.client = builder.baseUrl(gatewayBaseUrl).requestFactory(withoutRedirects()).build();
     this.serviceToken = serviceTokenParam;
     this.maxBytes = maxBytesParam;
   }
@@ -49,6 +56,7 @@ public class GatewayCourseContentClient implements CourseContentPort {
    * @throws CourseContentException si la descarga falla o supera el tope */
   @Override
   public byte[] downloadDocument(String path, String traceparent, String requestId) {
+    requireInternalPath(path);
     byte[] body;
     try {
       // ponytail: bufferiza antes de medir; pasar a lectura acotada por stream si Cursos
@@ -83,6 +91,7 @@ public class GatewayCourseContentClient implements CourseContentPort {
    * @throws CourseContentException si la descarga falla o supera el tope */
   @Override
   public String downloadTranscript(String path, String traceparent, String requestId) {
+    requireInternalPath(path);
     byte[] body;
     try {
       body =
@@ -106,6 +115,26 @@ public class GatewayCourseContentClient implements CourseContentPort {
           path, PAYLOAD_TOO_LARGE, "La transcripción supera el tamaño máximo permitido");
     }
     return new String(body, StandardCharsets.UTF_8);
+  }
+
+  /** @param path ruta recibida en el evento de Kafka
+   * @throws CourseContentException con status 400 si la ruta no es relativa
+   *     estricta, lo que la marca como permanente ante el clasificador */
+  private void requireInternalPath(String path) {
+    try {
+      OutboundUrlGuard.requireGatewayRelativePath(path);
+    } catch (IllegalArgumentException rejectedPath) {
+      throw new CourseContentException(path, HTTP_BAD_REQUEST, rejectedPath);
+    }
+  }
+
+  /** @return request factory que no sigue redirects: una ruta interna del
+   *     Gateway no redirige legitimamente, y seguirlo mandaría el Bearer de
+   *     este cliente a otro host */
+  private static ClientHttpRequestFactory withoutRedirects() {
+    HttpClient noRedirects =
+        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+    return new JdkClientHttpRequestFactory(noRedirects);
   }
 
   private void propagate(MultiValueMap<String, String> headers, String traceparent, String requestId) {

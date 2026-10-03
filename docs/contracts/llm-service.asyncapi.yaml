@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 5.1.0
+  version: 6.0.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -309,12 +309,17 @@ components:
                 resolvedBy: { type: string }
                 resolution: { type: string, const: REVERSED }
                 resolutionReason: { type: string }
-    CourseMaterialEvent:
+CourseMaterialEvent:
       description: >
         PROVISORIO — contrato de entrada propuesto por Tema 02 (courses.events). Un tipo
         de material nuevo (FILE, LINK o VIDEO) o su nueva versión. `type=FILE` trae
         `downloadUrl`; `type=LINK`/`VIDEO` traen `url`; un VIDEO puede traer `transcriptUrl`.
         El `type` mapea a SourceType; `version` mayor reemplaza el índice anterior.
+        `downloadUrl` y `transcriptUrl` son rutas RELATIVAS al API Gateway
+        (empiezan con `/api/`): se consumen con el token de servicio M2M, así que
+        llm-service rechaza de forma permanente cualquier valor absoluto
+        (`https://otro-host/x`), protocolo-relativo (`//otro-host/x`) o con `..`.
+        `url` de LINK/VIDEO sí es absoluta, pero debe ser http/https pública.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -331,9 +336,21 @@ components:
                 filename: { type: string }
                 contentType: { type: string }
                 size: { type: integer }
-                downloadUrl: { type: string, description: "Ruta de descarga del binario (FILE)." }
-                url: { type: string, description: "URL externa (LINK) o del video (VIDEO)." }
-                transcriptUrl: { type: string, description: "Transcripción de Cursos (VIDEO)." }
+                downloadUrl:
+                  type: string
+                  pattern: '^/[^/].*'
+                  description: >
+                    Ruta RELATIVA al Gateway (FILE). Sin esquema, sin host y sin `..`.
+                url:
+                  type: string
+                  description: >
+                    URL externa (LINK) o del video (VIDEO). Debe ser http/https que
+                    resuelva a una dirección pública: loopback, redes privadas,
+                    link-local y 100.64.0.0/10 se rechazan como error permanente.
+                transcriptUrl:
+                  type: string
+                  pattern: '^/[^/].*'
+                  description: Ruta RELATIVA al Gateway (VIDEO), con las mismas reglas que `downloadUrl`.
                 version: { type: integer, minimum: 1 }
     CourseMaterialRemovedEvent:
       description: "PROVISORIO — baja lógica de un material (courses.events). Deja de participar de la búsqueda."
@@ -353,6 +370,8 @@ components:
         Emitido por llm-service cuando la ingesta de un material falla de forma permanente
         (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Tema 02 lo consume
         para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente.
+        `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
+        excepción, que se quedan solo en la columna interna `last_error` de la cola.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -360,14 +379,37 @@ components:
             eventType: { const: COURSE_MATERIAL_INGESTION_FAILED }
             payload:
               type: object
-              required: [courseCohortId, contentId, reason]
+              required: [courseCohortId, contentId, reason, details]
               properties:
                 courseCohortId: { type: string, format: uuid }
                 contentId: { type: string }
                 reason: { type: string, const: PERMANENT_ERROR }
-                details: { type: string }
+                details:
+                  type: string
+                  enum:
+                    - INVALID_SOURCE
+                    - TRANSCRIPT_UNAVAILABLE
+                    - SOURCE_UNREACHABLE
+                    - SOURCE_REJECTED
+                    - GATEWAY_UNREACHABLE
+                    - GATEWAY_REJECTED
+                    - VIDEO_DISABLED
+                    - PROCESSING_ERROR
 
 # # Historial de versiones
+#
+# - **v6.0.0 (2026-10-03):** HU 4477 (endurecimiento de seguridad y confiabilidad). Breaking change
+#   en `COURSE_MATERIAL_INGESTION_FAILED.payload.details`: deja de ser texto libre con el mensaje de la
+#   excepción y pasa a ser un enum cerrado (`INVALID_SOURCE`, `TRANSCRIPT_UNAVAILABLE`,
+#   `SOURCE_UNREACHABLE`, `SOURCE_REJECTED`, `GATEWAY_UNREACHABLE`, `GATEWAY_REJECTED`,
+#   `VIDEO_DISABLED`, `PROCESSING_ERROR`). Motivo: el mensaje crudo filtraba URLs internas y textos de
+#   driver a un evento consumido por el docente. El detalle humano queda en la columna interna
+#   `llm.rag_ingestion_jobs.last_error`. Sin cambios en `eventType`, `reason`, keys ni topics.
+#   En `CourseMaterialEvent` se precisa que `downloadUrl` y `transcriptUrl` son rutas RELATIVAS al
+#   Gateway (patrón `^/[^/].*`); los valores absolutos, protocolo-relativos o con `..` se rechazan
+#   como error permanente, porque se consumen adjuntando el token de servicio M2M. `url` de
+#   LINK/VIDEO sigue siendo absoluta pero debe resolver a una dirección pública. **Coordinar con
+#   Tema 02: no publicar aún mensajes con `details` libre; este es el contrato vigente.**
 #
 # - **v5.1.0 (2026-10-03):** HU 4477. Se registra el consumo implementado de `courses.events`
 #   (`COURSE_MATERIAL_UPLOADED`/`_UPDATED`/`_REMOVED`, Key `courseCohortId`) y la publicación
