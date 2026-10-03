@@ -1,10 +1,20 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidateRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.List;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -18,17 +28,23 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/model-assignments")
 public class ModelAssignmentController {
   /** Modelo asignado a cada función del gateway (tutor, evaluador, etc.). */
-  private final FunctionModelConfigRepository configs;
+  private final FunctionModelCandidateRepository candidates;
 
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
-  private final GoldenSetAuthorization authorization;
+  private final ModelAssignmentService assignments;
+  private final String trustedService;
+  private final String requiredScope;
 
   /** @param configsParam repositorio de asignaciones de modelo por función.
    * @param authorizationParam resolución de identidad del llamador. */
-  public ModelAssignmentController(
-      FunctionModelConfigRepository configsParam, GoldenSetAuthorization authorizationParam) {
-    this.configs = configsParam;
-    this.authorization = authorizationParam;
+  public ModelAssignmentController(FunctionModelCandidateRepository candidatesParam,
+      ModelAssignmentService assignmentsParam,
+      @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
+      @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam) {
+    this.candidates = candidatesParam;
+    this.assignments = assignmentsParam;
+    this.trustedService = trustedServiceParam;
+    this.requiredScope = requiredScopeParam;
   }
 
   /** Obtiene el modelo asignado a una función del gateway.
@@ -38,12 +54,9 @@ public class ModelAssignmentController {
    * @throws IllegalArgumentException si {@code function} no es una función */
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
-    authorization.require();
-    var config =
-        configs
-            .find(parse(function))
-            .orElseThrow(() -> new IllegalStateException("La función no tiene modelo asignado"));
-    return new Assignment(config.modelDeploymentId());
+    authorize();
+    var chain = candidates.loadRuntime(parse(function));
+    return new Assignment(chain.candidates().getFirst().deployment().id());
   }
 
   /** @param function nombre de la función a asignar.
@@ -56,12 +69,54 @@ public class ModelAssignmentController {
       @PathVariable String function,
       @RequestBody Assignment body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    var actor = authorization.require();
+    var actor = authorize();
     if (body.modelDeploymentId() == null) {
       throw new IllegalArgumentException("modelDeploymentId es obligatorio");
     }
-    configs.upsert(parse(function), body.modelDeploymentId(), actor);
+    assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
     return body;
+  }
+
+  @GetMapping("/{function}/candidates")
+  public CandidateResponse candidates(@PathVariable String function) {
+    authorize();
+    ModelFunction parsed = tutorOnly(parse(function));
+    var chain = candidates.loadRuntime(parsed);
+    var principal = chain.candidates().getFirst();
+    return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
+        chain.candidates().stream().skip(1).map(candidate -> new BackupEntry(candidate.deployment().id(),
+            candidate.priority())).toList());
+  }
+
+  @PutMapping("/{function}/candidates")
+  public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorize();
+    ModelFunction parsed = tutorOnly(parse(function));
+    var result = assignments.replaceCandidates(parsed, body.principalModelDeploymentId(),
+        body.backups().stream().map(value -> new ModelAssignmentService.Backup(value.modelDeploymentId(),
+            value.priority())).toList(), actor);
+    return new CandidateResponse(result.function().name(), result.enabled(), result.principalModelDeploymentId(),
+        result.backups().stream().map(value -> new BackupEntry(value.modelDeploymentId(), value.priority())).toList());
+  }
+
+  @ExceptionHandler(DataAccessException.class)
+  ProblemDetail dataAccess(DataAccessException exception, HttpServletRequest request) {
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+        "No se pudo administrar la configuración de modelos");
+    problem.setProperty("requestId", request.getHeader("X-Request-Id"));
+    return problem;
+  }
+
+  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
+    return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
+  }
+
+  private static ModelFunction tutorOnly(ModelFunction function) {
+    if (function != ModelFunction.TUTOR) {
+      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+    }
+    return function;
   }
 
   private ModelFunction parse(String raw) {
@@ -73,4 +128,12 @@ public class ModelAssignmentController {
   }
 
   public record Assignment(UUID modelDeploymentId) { }
+
+  public record BackupEntry(@NotNull UUID modelDeploymentId, @NotNull Integer priority) { }
+
+  public record CandidatePutRequest(@NotNull UUID principalModelDeploymentId,
+      @NotNull List<@Valid BackupEntry> backups) { }
+
+  public record CandidateResponse(String function, boolean enabled, UUID principalModelDeploymentId,
+                                  List<BackupEntry> backups) { }
 }

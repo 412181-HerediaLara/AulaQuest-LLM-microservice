@@ -216,6 +216,12 @@ public class ProviderCredentialRepository {
     return deployment(id);
   }
 
+  /** Runtime TUTOR lookup. Calibration archival never makes a TUTOR deployment disappear. */
+  public Optional<Deployment> runtimeDeployment(UUID id) {
+    return jdbc.query(deploymentSql() + " where d.id=?", (rs, row) -> deploymentRow(rs), id)
+        .stream().findFirst();
+  }
+
   /** Selecciona un modelo candidato como el único objetivo de calibración.
    * @param id modelo candidato a seleccionar.
    * @throws IllegalStateException si el candidato no existe o está */

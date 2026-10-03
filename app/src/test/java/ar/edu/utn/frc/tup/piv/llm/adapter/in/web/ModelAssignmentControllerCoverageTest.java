@@ -3,84 +3,90 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidateRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import java.util.Optional;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 class ModelAssignmentControllerCoverageTest {
-
-  @Test
-  void getThrowsWhenTheFunctionHasNoAssignedModel() {
-    var configs = mock(FunctionModelConfigRepository.class);
-    var authorization = mock(GoldenSetAuthorization.class);
-    var headers = new HttpHeaders();
-    when(authorization.require())
-        .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
-    when(configs.find(ModelFunction.EVALUATOR)).thenReturn(Optional.empty());
-    var controller = new ModelAssignmentController(configs, authorization);
-
-    assertThatThrownBy(() -> controller.get("evaluator"))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("no tiene modelo asignado");
+  @AfterEach
+  void clearAuthentication() {
+    SecurityContextHolder.clearContext();
   }
 
   @Test
-  void getIsCaseInsensitiveOnTheFunctionName() {
-    var configs = mock(FunctionModelConfigRepository.class);
-    var authorization = mock(GoldenSetAuthorization.class);
-    var headers = new HttpHeaders();
+  void legacyGetKeepsItsJsonModelAssignmentShape() {
+    var candidates = mock(FunctionModelCandidateRepository.class);
+    var assignments = mock(ModelAssignmentService.class);
     UUID deploymentId = UUID.randomUUID();
-    when(authorization.require())
-        .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
-    when(configs.find(ModelFunction.TUTOR))
-        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(deploymentId, true)));
-    var controller = new ModelAssignmentController(configs, authorization);
+    when(candidates.loadRuntime(ModelFunction.TUTOR)).thenReturn(chain(deploymentId));
+    authenticate();
 
-    assertThat(controller.get("TUTOR").modelDeploymentId()).isEqualTo(deploymentId);
+    assertThat(controller(candidates, assignments).get("TUTOR").modelDeploymentId()).isEqualTo(deploymentId);
   }
 
   @Test
-  void putRejectsAMissingModelDeploymentId() {
-    var configs = mock(FunctionModelConfigRepository.class);
-    var authorization = mock(GoldenSetAuthorization.class);
-    var headers = new HttpHeaders();
-    when(authorization.require())
-        .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
-    var controller = new ModelAssignmentController(configs, authorization);
-
-    assertThatThrownBy(
-            () ->
-                controller.put(
-                    "tutor",
-                    new ModelAssignmentController.Assignment(null),
-                    UUID.randomUUID()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("modelDeploymentId es obligatorio");
+  void candidatesRejectsKnownNonTutorBeforeReadingDatabase() {
+    authenticate();
+    assertThatThrownBy(() -> controller(mock(FunctionModelCandidateRepository.class),
+        mock(ModelAssignmentService.class)).candidates("evaluator"))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("solo está disponible para TUTOR");
   }
 
   @Test
-  void putRejectsAnUnknownFunction() {
-    var configs = mock(FunctionModelConfigRepository.class);
-    var authorization = mock(GoldenSetAuthorization.class);
-    var headers = new HttpHeaders();
-    when(authorization.require())
-        .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
-    var controller = new ModelAssignmentController(configs, authorization);
+  void candidatePutPreservesOrderedBackupsInResponse() {
+    var candidates = mock(FunctionModelCandidateRepository.class);
+    var assignments = mock(ModelAssignmentService.class);
+    UUID principal = UUID.randomUUID();
+    UUID backup = UUID.randomUUID();
+    when(assignments.replaceCandidates(org.mockito.ArgumentMatchers.eq(ModelFunction.TUTOR),
+        org.mockito.ArgumentMatchers.eq(principal), org.mockito.ArgumentMatchers.anyList(),
+        org.mockito.ArgumentMatchers.any(CallerIdentity.class))).thenReturn(
+            new ModelAssignmentService.CandidateConfiguration(ModelFunction.TUTOR, false, principal,
+                List.of(new ModelAssignmentService.Backup(backup, 1))));
+    authenticate();
 
-    assertThatThrownBy(
-            () ->
-                controller.put(
-                    "unknown",
-                    new ModelAssignmentController.Assignment(UUID.randomUUID()),
-                    UUID.randomUUID()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Función desconocida");
+    var response = controller(candidates, assignments).putCandidates("tutor",
+        new ModelAssignmentController.CandidatePutRequest(principal,
+            List.of(new ModelAssignmentController.BackupEntry(backup, 1))), UUID.randomUUID());
+
+    assertThat(response.enabled()).isFalse();
+    assertThat(response.backups()).containsExactly(new ModelAssignmentController.BackupEntry(backup, 1));
+    verify(assignments).replaceCandidates(org.mockito.ArgumentMatchers.eq(ModelFunction.TUTOR),
+        org.mockito.ArgumentMatchers.eq(principal), org.mockito.ArgumentMatchers.anyList(),
+        org.mockito.ArgumentMatchers.any(CallerIdentity.class));
+  }
+
+  private static ModelAssignmentController controller(FunctionModelCandidateRepository candidates,
+      ModelAssignmentService assignments) {
+    return new ModelAssignmentController(candidates, assignments, "admin-service", "llm.model-assignment.manage");
+  }
+
+  private static ModelCandidateChainPort.RuntimeChain chain(UUID deploymentId) {
+    return new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true,
+        List.of(new ModelCandidateChainPort.ModelCandidate(0,
+            new ModelDeploymentSummary(deploymentId, "fake", "model", "1", "ENABLED"), UUID.randomUUID())));
+  }
+
+  private static void authenticate() {
+    UUID actor = UUID.randomUUID();
+    var auth = new UsernamePasswordAuthenticationToken("admin-service", "n/a",
+        List.of(new SimpleGrantedAuthority("llm.model-assignment.manage")));
+    auth.setDetails(new GatewayCallerDetails(actor.toString(), "request", "trace", Set.of(), Set.of("ADMIN")));
+    SecurityContextHolder.getContext().setAuthentication(auth);
   }
 }

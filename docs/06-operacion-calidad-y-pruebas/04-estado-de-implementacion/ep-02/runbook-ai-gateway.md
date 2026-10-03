@@ -66,6 +66,7 @@ No se inspeccionan mensajes para adivinar transporte ni causas específicas de 4
 ### Contratos preparados, todavía sin recorrido ni límite global
 
 - `RETRY_SAME` está reservado para perfiles futuros; TUTOR nunca lo produce y sigue con `retry=false`.
+- La administración puede persistir para TUTOR un principal y hasta dos respaldos, ordenados y de providers distintos. La existencia de la cadena no habilita el recorrido A→B→C: ese comportamiento sigue pendiente de #4932.
 - `Access` y `Decision.allowsNext` son contratos para #4932. Hoy no hay un selector que los consuma.
   `ACCESS_DENIED` sí produce `INDEPENDENT_ACCESS` en runtime: exige provider distinto y referencias
   de credencial distintas/no nulas. Esta restricción se observa, pero todavía no enruta una llamada.

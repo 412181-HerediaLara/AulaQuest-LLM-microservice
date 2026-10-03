@@ -1,0 +1,109 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidateRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Service;
+
+/** Atomic administrative replacement of one function's candidate chain. */
+@Service
+public class ModelAssignmentService {
+  private final FunctionModelConfigRepository configs;
+  private final FunctionModelCandidateRepository candidates;
+  private final ProviderRegistry providers;
+
+  public ModelAssignmentService(FunctionModelConfigRepository configsParam,
+      FunctionModelCandidateRepository candidatesParam, ProviderRegistry providersParam) {
+    this.configs = configsParam;
+    this.candidates = candidatesParam;
+    this.providers = providersParam;
+  }
+
+  @Transactional
+  public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
+    validateIds(principalId, List.of());
+    candidates.lock(function);
+    validateDeployments(List.of(principalId));
+    configs.upsert(function, principalId, actor);
+    candidates.deleteBackups(function);
+  }
+
+  @Transactional
+  public CandidateConfiguration replaceCandidates(
+      ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {
+    validateTutor(function);
+    validateIds(principalId, backups);
+    candidates.lock(function);
+    var ids = new ArrayList<UUID>();
+    ids.add(principalId);
+    backups.stream().sorted(Comparator.comparingInt(Backup::priority)).map(Backup::modelDeploymentId).forEach(ids::add);
+    validateDeployments(ids);
+    configs.upsertPreservingEnabled(function, principalId, actor);
+    candidates.deleteBackups(function);
+    backups.stream().sorted(Comparator.comparingInt(Backup::priority))
+        .forEach(backup -> candidates.insertBackup(function, backup.priority(), backup.modelDeploymentId()));
+    boolean enabled = configs.find(function).orElseThrow().enabled();
+    return new CandidateConfiguration(function, enabled, principalId,
+        backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList());
+  }
+
+  private void validateTutor(ModelFunction function) {
+    if (function != ModelFunction.TUTOR) {
+      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+    }
+  }
+
+  private static void validateIds(UUID principalId, List<Backup> backups) {
+    if (principalId == null || backups == null || backups.size() > 2) {
+      throw new IllegalArgumentException("La cadena debe tener entre uno y tres candidatos");
+    }
+    var ids = new HashSet<UUID>();
+    if (!ids.add(principalId)) {
+      throw new IllegalArgumentException("El deployment no puede repetirse");
+    }
+    for (int index = 0; index < backups.size(); index++) {
+      Backup backup = backups.get(index);
+      if (backup == null || backup.modelDeploymentId() == null || backup.priority() != index + 1
+          || !ids.add(backup.modelDeploymentId())) {
+        throw new IllegalArgumentException("Los backups deben usar prioridades contiguas y deployments únicos");
+      }
+    }
+  }
+
+  private void validateDeployments(List<UUID> ids) {
+    var sorted = ids.stream().sorted().toList();
+    var deployments = candidates.lockDeployments(sorted);
+    if (deployments.size() != sorted.size()) {
+      throw new IllegalArgumentException("El deployment no existe");
+    }
+    var providerKeys = new HashSet<String>();
+    for (var deployment : deployments) {
+      if (!"ENABLED".equals(deployment.deploymentState()) || !"ACTIVE".equals(deployment.credentialState())
+          || !same(deployment.providerKey(), deployment.credentialProviderKey())) {
+        throw new IllegalArgumentException("El deployment no es elegible");
+      }
+      providers.required(deployment.providerKey());
+      if (!providerKeys.add(deployment.providerKey().toLowerCase(Locale.ROOT))) {
+        throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
+      }
+    }
+  }
+
+  private static boolean same(String left, String right) {
+    return left != null && right != null && left.equalsIgnoreCase(right);
+  }
+
+  public record Backup(UUID modelDeploymentId, int priority) { }
+
+  public record CandidateConfiguration(ModelFunction function, boolean enabled, UUID principalModelDeploymentId,
+                                       List<Backup> backups) { }
+}

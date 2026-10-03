@@ -90,6 +90,7 @@ llm:
     required-scope: llm.golden-set.manage
     template-required-scope: llm.rubric-template.manage
     institutional-required-scope: llm.institutional-calibration.manage
+    model-assignment-required-scope: llm.model-assignment.manage
     # EP-02·H03: política del AI Gateway (reintentos + circuit breaker por proveedor) y precios
     # por 1k tokens (input + output) usados para estimar el costo. Sin estas claves rigen los defaults.
     resilience:

@@ -56,6 +56,16 @@ public class FunctionModelConfigRepository {
         actor.delegatedUserId());
   }
 
+  /** Replaces the principal while retaining the enabled flag of an existing configuration. */
+  public void upsertPreservingEnabled(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
+    jdbc.update(
+        "insert into llm.function_model_config(function,model_deployment_id,enabled,updated_at,updated_by_user_id)"
+            + " values(?,?,true,now(),?) on conflict(function) do update set"
+            + " model_deployment_id=excluded.model_deployment_id,updated_at=now(),"
+            + "updated_by_user_id=excluded.updated_by_user_id",
+        key(function), deploymentId, actor.delegatedUserId());
+  }
+
   private String key(ModelFunction function) {
     return function.name().toLowerCase(Locale.ROOT);
   }
