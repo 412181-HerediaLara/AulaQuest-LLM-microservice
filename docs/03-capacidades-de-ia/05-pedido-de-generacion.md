@@ -4,7 +4,7 @@
 > frontend compartido lo confirman después de la demo, no frena la demo). Tarea ref 4608, historia ref 4607.
 > Código: `GenerationRequestController`, `GenerationRequestService`, `GenerationJobRunner` y
 > `JdbcGenerationRequestStore`; tabla `generation_requests` (migración V50).
-> Todavía no está en `docs/contracts/llm-service.openapi.yaml`: se publica en la tarea ref 4614.
+> Publicado en `docs/contracts/llm-service.openapi.yaml` (tarea ref 4614), con un ejemplo de cada respuesta.
 
 ## Qué es real y qué es simulado (primera entrega)
 
@@ -156,5 +156,5 @@ del AI Gateway.
 
 ## Fuera de esta entrega
 
-El contrato publicado en OpenAPI (tarea ref 4614), el contenido de las preguntas (H03), el cupo según el
-plan del docente y la pantalla (frontend compartido).
+El contenido de las preguntas (H03), el cupo según el plan del docente, la actualización de la entrada
+`llm-service-http-contract` de skillhub (después del merge) y la pantalla (frontend compartido).

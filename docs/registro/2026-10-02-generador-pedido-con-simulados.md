@@ -38,4 +38,4 @@ sobre el curso-cohorte. Todo probado contra PostgreSQL real.
 2. Productor real y migración de borradores (H03, tarea ref 4631, con aprobación).
 3. Scope `llm.generator.manage` en el Gateway.
 4. Cupo según el plan del docente.
-5. Contrato publicado en OpenAPI (tarea ref 4614).
+5. Actualizar la entrada `llm-service-http-contract` de skillhub con `propose_revision`, después del merge.
