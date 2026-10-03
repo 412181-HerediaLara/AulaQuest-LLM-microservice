@@ -43,15 +43,24 @@ public class QuotaRegistry {
     this(Clock.systemUTC());
   }
 
-  /** Registra las funciones conocidas (agente y tutor) con sus límites diarios
-   * por defecto.
+  /** Constructor con reloj para pruebas.
    * @param clockParam reloj del que se deriva el día UTC y el Retry-After */
-  @Autowired
   public QuotaRegistry(Clock clockParam) {
+    this(clockParam, DEFAULT_TUTOR_DAILY_LIMIT);
+  }
+
+  /** Registra funciones conocidas con cuota diaria configurable.
+   * @param clockParam reloj para día UTC y Retry-After
+   * @param tutorDailyQuota cuota diaria configurable del tutor */
+  @Autowired
+  public QuotaRegistry(
+      Clock clockParam,
+      @org.springframework.beans.factory.annotation.Value(
+          "${llm.tutor.daily-quota:50}") int tutorDailyQuota) {
     this.clock = clockParam;
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
-    registerFunction(FUNCTION_TUTOR, DEFAULT_TUTOR_DAILY_LIMIT);
+    registerFunction(FUNCTION_TUTOR, tutorDailyQuota);
   }
 
   /** @param function clave de la función a registrar

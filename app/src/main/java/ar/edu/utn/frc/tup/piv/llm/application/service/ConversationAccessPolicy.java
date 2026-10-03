@@ -1,13 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 /** Valida los permisos de acceso y consulta sobre una conversación. */
@@ -40,31 +37,6 @@ public class ConversationAccessPolicy {
         && teacherCourseIds.contains(conversation.courseCohortId().toString())) {
       return;
     }
-    if (isAuthorizedTeacher(conversation)) {
-      return;
-    }
     throw new ConversationOwnershipException(conversationId);
-  }
-
-  private boolean isAuthorizedTeacher(Conversation conversation) {
-    if (conversation == null || conversation.courseCohortId() == null) {
-      return false;
-    }
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (auth == null) {
-      return false;
-    }
-    var details = GatewayIdentitySupport.detailsOf(auth);
-    boolean hasTeacherRole =
-        auth.getAuthorities().stream()
-                .anyMatch(a -> GatewayIdentitySupport.isTeacherRole(a.getAuthority()))
-            || (details.userRoles() != null
-                && details.userRoles().stream()
-                    .anyMatch(GatewayIdentitySupport::isTeacherRole));
-    if (!hasTeacherRole) {
-      return false;
-    }
-    String courseIdStr = conversation.courseCohortId().toString();
-    return details.teacherCourseIds() != null && details.teacherCourseIds().contains(courseIdStr);
   }
 }

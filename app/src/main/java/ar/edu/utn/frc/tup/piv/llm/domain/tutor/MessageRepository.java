@@ -49,4 +49,39 @@ public interface MessageRepository {
   default List<Message> findByAttemptId(UUID attemptId) {
     return List.of();
   }
+
+  /** Cuenta mensajes válidos del alumno en un desafío.
+   * @param learnerId alumno
+   * @param courseCohortId cohorte del curso
+   * @param challengeId desafío
+   * @param conversations repositorio de conversaciones para fallback
+   * @return cantidad de mensajes válidos */
+  default long countValidStudentMessagesForChallenge(
+      UUID learnerId,
+      UUID courseCohortId,
+      UUID challengeId,
+      ConversationRepository conversations) {
+    if (learnerId == null || challengeId == null || conversations == null) {
+      return 0L;
+    }
+    List<Conversation> convs = conversations.find(learnerId, courseCohortId, challengeId);
+    return convs.stream()
+        .mapToLong(
+            c -> {
+              List<Message> all = findByConversationId(c.id());
+              java.util.Set<UUID> blocked =
+                  all.stream()
+                      .filter(
+                          m ->
+                              Message.ORIGEN_GUARDARRAIL_ENTRADA.equals(m.origen())
+                                  && m.attemptId() != null)
+                      .map(Message::attemptId)
+                      .collect(java.util.stream.Collectors.toSet());
+              return all.stream()
+                  .filter(m -> Message.ROL_ALUMNO.equals(m.rol()))
+                  .filter(m -> m.attemptId() == null || !blocked.contains(m.attemptId()))
+                  .count();
+            })
+        .sum();
+  }
 }

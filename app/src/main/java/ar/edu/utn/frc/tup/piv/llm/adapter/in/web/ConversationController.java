@@ -7,9 +7,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.Conver
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -98,24 +101,31 @@ public class ConversationController {
   public List<Message> messages(
       @PathVariable UUID id,
       @RequestParam(required = false) UUID learnerId) {
-    org.springframework.security.core.Authentication auth =
-        org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    var details = GatewayIdentitySupport.detailsOf(auth);
     boolean isTeacher =
         auth != null
             && (auth.getAuthorities().stream()
                     .anyMatch(a -> GatewayIdentitySupport.isTeacherRole(a.getAuthority()))
-                || (GatewayIdentitySupport.detailsOf(auth).userRoles() != null
-                    && GatewayIdentitySupport.detailsOf(auth).userRoles().stream()
+                || (details.userRoles() != null
+                    && details.userRoles().stream()
                         .anyMatch(GatewayIdentitySupport::isTeacherRole)));
+    Set<String> teacherCourseIds =
+        details != null && details.teacherCourseIds() != null
+            ? details.teacherCourseIds()
+            : Set.of();
     if (isTeacher && learnerId == null) {
       authorization.require();
-      return service.messages(id, null);
+      return service.messages(id, null, teacherCourseIds, true);
     }
     var actor = authorization.requireLearner(learnerId);
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
     if (effectiveLearnerId == null) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+    }
+    if (isTeacher) {
+      return service.messages(id, effectiveLearnerId, teacherCourseIds, true);
     }
     return service.messages(id, effectiveLearnerId);
   }

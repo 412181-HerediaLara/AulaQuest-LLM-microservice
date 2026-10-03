@@ -2,11 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -51,16 +48,15 @@ public class TutorQuotaPolicy {
       TutorMetrics metrics) {
     if (challengeLimit > 0 && challengeId != null && learnerId != null) {
       long challengeStudentMessages =
-          countStudentMessagesForChallenge(
-              learnerId, courseCohortId, challengeId, conversations, messages);
+          messages.countValidStudentMessagesForChallenge(
+              learnerId, courseCohortId, challengeId, conversations);
       if (challengeStudentMessages >= challengeLimit) {
         if (metrics != null) {
           metrics.recordOutcome(TutorMetrics.Outcome.RATE_LIMITED);
         }
-        long retryAfter = registry.calculateSecondsUntilMidnightUtc();
         throw new QuotaExceededException(
             QuotaRegistry.FUNCTION_TUTOR,
-            retryAfter,
+            0,
             "Alcanzaste el tope de "
                 + challengeLimit
                 + " consultas al tutor para este desafío.");
@@ -77,26 +73,6 @@ public class TutorQuotaPolicy {
         throw exception;
       }
     }
-  }
-
-  // Cuenta los mensajes enviados por el alumno para este desafío.
-  private long countStudentMessagesForChallenge(
-      UUID learnerId,
-      UUID courseCohortId,
-      UUID challengeId,
-      ConversationRepository conversations,
-      MessageRepository messages) {
-    if (learnerId == null || challengeId == null) {
-      return 0;
-    }
-    List<Conversation> convs = conversations.find(learnerId, courseCohortId, challengeId);
-    return convs.stream()
-        .mapToLong(
-            c ->
-                messages.findByConversationId(c.id()).stream()
-                    .filter(m -> Message.ROL_ALUMNO.equals(m.rol()))
-                    .count())
-        .sum();
   }
 
   /** @return registro de cuotas diarias por alumno */

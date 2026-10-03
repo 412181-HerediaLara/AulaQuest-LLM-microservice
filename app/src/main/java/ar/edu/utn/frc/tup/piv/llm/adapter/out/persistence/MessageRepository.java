@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -128,5 +129,39 @@ public class MessageRepository
             + "where attempt_id = ? order by created_at asc",
         ROW_MAPPER,
         attemptId);
+  }
+
+  /** Cuenta mensajes válidos del alumno en un desafío sin N+1.
+   * @param learnerId alumno
+   * @param courseCohortId cohorte del curso
+   * @param challengeId desafío
+   * @param conversations repositorio de fallback
+   * @return cantidad de mensajes válidos */
+  @Override
+  public long countValidStudentMessagesForChallenge(
+      UUID learnerId,
+      UUID courseCohortId,
+      UUID challengeId,
+      ConversationRepository conversations) {
+    if (courseCohortId == null) {
+      String sql =
+          "select count(m.id) from llm.messages m "
+              + "join llm.conversations c on m.conversation_id = c.id "
+              + "where c.learner_id = ? and c.challenge_id = ? and m.rol = 'alumno' "
+              + "and not exists ("
+              + "select 1 from llm.messages m2 where m2.conversation_id = m.conversation_id "
+              + "and m2.attempt_id = m.attempt_id and m2.origen = 'guardrail_input')";
+      Long count = jdbc.queryForObject(sql, Long.class, learnerId, challengeId);
+      return count != null ? count : 0L;
+    }
+    String sql =
+        "select count(m.id) from llm.messages m "
+            + "join llm.conversations c on m.conversation_id = c.id "
+            + "where c.learner_id = ? and c.challenge_id = ? and c.course_cohort_id = ? "
+            + "and m.rol = 'alumno' and not exists ("
+            + "select 1 from llm.messages m2 where m2.conversation_id = m.conversation_id "
+            + "and m2.attempt_id = m.attempt_id and m2.origen = 'guardrail_input')";
+    Long count = jdbc.queryForObject(sql, Long.class, learnerId, challengeId, courseCohortId);
+    return count != null ? count : 0L;
   }
 }
