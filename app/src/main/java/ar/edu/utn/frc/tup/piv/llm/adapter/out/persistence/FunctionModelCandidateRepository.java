@@ -12,14 +12,22 @@ import org.springframework.stereotype.Repository;
 /** JDBC adapter for ordered candidates. It never exposes credential material. */
 @Repository
 public class FunctionModelCandidateRepository implements ModelCandidateChainPort {
-  /** Result-set column one. */ private static final int ONE = 1;
-  /** Result-set column two. */ private static final int TWO = 2;
-  /** Result-set column three. */ private static final int THREE = 3;
-  /** Result-set column four. */ private static final int FOUR = 4;
-  /** Result-set column five. */ private static final int FIVE = 5;
-  /** Result-set column six. */ private static final int SIX = 6;
-  /** Result-set column seven. */ private static final int SEVEN = 7;
-  /** Result-set column eight. */ private static final int EIGHT = 8;
+  /** Result-set column one. */
+  private static final int ONE = 1;
+  /** Result-set column two. */
+  private static final int TWO = 2;
+  /** Result-set column three. */
+  private static final int THREE = 3;
+  /** Result-set column four. */
+  private static final int FOUR = 4;
+  /** Result-set column five. */
+  private static final int FIVE = 5;
+  /** Result-set column six. */
+  private static final int SIX = 6;
+  /** Result-set column seven. */
+  private static final int SEVEN = 7;
+  /** Result-set column eight. */
+  private static final int EIGHT = 8;
   /** JDBC client. */
   private final JdbcTemplate jdbc;
 

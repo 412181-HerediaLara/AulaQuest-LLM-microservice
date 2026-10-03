@@ -52,7 +52,8 @@ public class ModelAssignmentService {
    * @param function target function.
    * @param principalId principal id.
    * @param backups ordered backups.
-   * @param actor caller. @return persisted configuration. */
+   * @param actor caller.
+   * @return persisted configuration. */
   @Transactional
   public CandidateConfiguration replaceCandidates(
       ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {

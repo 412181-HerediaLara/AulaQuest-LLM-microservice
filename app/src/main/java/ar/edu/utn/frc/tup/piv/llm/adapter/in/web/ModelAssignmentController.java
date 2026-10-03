@@ -32,9 +32,9 @@ public final class ModelAssignmentController {
 
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
-  /** Required authorization scope. */
   /** Trusted administrative service identifier. */
   private final String trustedService;
+  /** Required authorization scope. */
   private final String requiredScope;
 
   /** @param candidatesParam candidate repository.
