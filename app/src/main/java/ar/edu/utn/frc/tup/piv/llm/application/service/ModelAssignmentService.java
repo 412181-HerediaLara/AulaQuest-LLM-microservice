@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidate
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -91,7 +92,11 @@ public class ModelAssignmentService {
           || !same(deployment.providerKey(), deployment.credentialProviderKey())) {
         throw new IllegalArgumentException("El deployment no es elegible");
       }
-      providers.required(deployment.providerKey());
+      try {
+        providers.required(deployment.providerKey());
+      } catch (ProviderException exception) {
+        throw new IllegalArgumentException("El provider del deployment no está instalado", exception);
+      }
       if (!providerKeys.add(deployment.providerKey().toLowerCase(Locale.ROOT))) {
         throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
       }
