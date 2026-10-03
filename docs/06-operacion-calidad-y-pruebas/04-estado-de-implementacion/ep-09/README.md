@@ -20,8 +20,8 @@
 Mapeo completo en el plan de implementación (`plan.md` de la sesión que hizo este trabajo, no
 versionado en el repo) — resumen:
 
-- **Se portó** (reescrito detrás de puertos, no copiado literal): extracción de texto PDF
-  (PDFBox), chunking con solapamiento, detección/decodificación determinística de diagramas
+- **Se portó** (reescrito detrás de puertos, no copiado literal): extracción de texto de PDF y
+  ofimáticos (Apache Tika sobre PDFBox/POI), chunking con solapamiento, detección/decodificación determinística de diagramas
   (heurística de bounding boxes, **no** el pipeline de visión OpenCV/Tess4J del spike doc 31),
   búsqueda vectorial pgvector, orquestación de prompt con citas de fuente/página, y el
   `GuardrailService` (cooldown, caché, profanidad, spam) — sin duplicar la detección de
@@ -68,7 +68,7 @@ versionado en el repo) — resumen:
 
 `TextChunkerTest`, `FakeEmbeddingAdapterTest`, `EmbeddingInvocationServiceTest` (incluye timeout),
 `RagQueryGuardrailTest`, `RagIngestionServiceTest`, `RagChatServiceTest` (aislamiento por cohorte,
-`BLOCKED_NO_SOURCE`, idempotencia, caché con dos alumnos distintos), `PdfTextExtractionAdapterTest`
+`BLOCKED_NO_SOURCE`, idempotencia, caché con dos alumnos distintos), `TikaDocumentExtractionAdapterTest`
 y `PdfDiagramDetectionAdapterTest` (PDFs construidos en memoria con PDFBox, sin fixtures externos),
 `RagGatewayAuthorizationTest`, `RagControllerTest`. **179 tests corriendo, 0 fallos.**
 

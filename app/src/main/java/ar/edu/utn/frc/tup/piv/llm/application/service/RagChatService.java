@@ -256,7 +256,7 @@ public class RagChatService {
                         chunk.pageNumber(),
                         chunk.chunkIndex(),
                         chunk.similarityScore(),
-                        truncate(chunk.content(), CITATION_SNIPPET_LENGTH)))
+                        truncate(chunk.contentText(), CITATION_SNIPPET_LENGTH)))
             .collect(Collectors.toList());
 
     Conversation conversation = resolveConversation(request, authorizedDocIds);
@@ -368,7 +368,7 @@ public class RagChatService {
       contexto.append(
           String.format(
               "[Fuente: \"%s\" | Página %d]: %s%n%n",
-              docLabel, chunk.pageNumber(), chunk.content()));
+              docLabel, chunk.pageNumber(), chunk.contentText()));
     }
     StringBuilder hist = new StringBuilder();
     for (Message m : historico) {
