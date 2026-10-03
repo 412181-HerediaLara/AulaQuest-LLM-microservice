@@ -183,7 +183,7 @@ class CalibrationEvaluationRunnerTest {
 
     var models = mock(ModelInvocationService.class);
     var workflow = mock(CalibrationWorkflowService.class);
-    
+
     var runner = new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
                 runs,

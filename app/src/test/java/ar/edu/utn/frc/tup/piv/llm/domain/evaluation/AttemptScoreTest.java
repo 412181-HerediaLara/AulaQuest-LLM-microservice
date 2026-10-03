@@ -111,10 +111,10 @@ class AttemptScoreTest {
         "dim4", 60,
         "dim5", 100
     );
-    
+
     AttemptScore attemptScore = AttemptScore.of(scores, weights);
-    
-    // (90 * 12.5) + (70 * 12.5) + (80 * 12.5) + (60 * 12.5) + (100 * 50) 
+
+    // (90 * 12.5) + (70 * 12.5) + (80 * 12.5) + (60 * 12.5) + (100 * 50)
     // = 1125 + 875 + 1000 + 750 + 5000 = 8750. 8750 / 100 = 87.5 => 88 (HALF_UP)
     assertThat(attemptScore.overall()).isEqualTo(88);
     assertThat(attemptScore.dimensions().keySet()).containsExactlyInAnyOrder("dim1", "dim2", "dim3", "dim4", "dim5");
@@ -136,7 +136,7 @@ class AttemptScoreTest {
         "dim4", 60,
         "dim5", 100
     );
-    
+
     assertThatThrownBy(() -> AttemptScore.of(scores, weights))
         .isInstanceOf(IllegalArgumentException.class);
   }

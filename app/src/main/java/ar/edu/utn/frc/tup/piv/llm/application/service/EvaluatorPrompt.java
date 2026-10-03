@@ -19,9 +19,9 @@ public final class EvaluatorPrompt {
 
   private EvaluatorPrompt() { }
 
-  /** El prompt de sistema y los pesos por dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n.
+  /** El prompt de sistema y los pesos por dimensión.
    * @param systemPrompt prompt de sistema
-   * @param weights peso por dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n */
+   * @param weights peso por dimensión */
   public record Rendered(String systemPrompt, Map<String, BigDecimal> weights) {
     /** Constructor de Rendered. */
     public Rendered {
@@ -47,7 +47,7 @@ public final class EvaluatorPrompt {
   }
 
   /** @param dimensions dimensiones y pesos de la rubrica a renderizar
-   * @return prompt de sistema y pesos por dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n */
+   * @return prompt de sistema y pesos por dimensión */
   public static Rendered render(List<RubricDraftService.DimensionInput> dimensions) {
     List<EffectiveRubricResolver.EffectiveDimension> effective = dimensions.stream()
         .map(d -> new EffectiveRubricResolver.EffectiveDimension(
@@ -63,7 +63,7 @@ public final class EvaluatorPrompt {
 
   /** Renderiza el prompt del evaluador desde una lista de dimensiones efectivas.
    * @param dimensions dimensiones y pesos de la rubrica a renderizar
-   * @return prompt de sistema y pesos por dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n */
+   * @return prompt de sistema y pesos por dimensión */
   public static Rendered renderEffective(List<EffectiveRubricResolver.EffectiveDimension> dimensions) {
     Map<String, BigDecimal> weights = new LinkedHashMap<>();
     List<String> keys = dimensions.stream().map(EffectiveRubricResolver.EffectiveDimension::key).toList();
@@ -106,17 +106,17 @@ public final class EvaluatorPrompt {
   }
 
   /**
-   * @param challengeContext contexto del desafÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â­o
+   * @param challengeContext contexto del desafío
    * @param transcript transcripcion
    * @return prompt de usuario con contexto y transcripcion */
   public static String userPrompt(JsonNode challengeContext, JsonNode transcript) {
-    return "CONTEXTO DEL DESAFÃƒÆ’Ã†â€™Ãƒâ€šÃ‚ÂO:\n" + challengeContext + "\n\ntranscripcion" + transcript;
+    return "CONTEXTO DEL DESAFÍO:\n" + challengeContext + "\n\nTRANSCRIPCIÓN:\n" + transcript;
   }
 
   /** Extrae las dimensiones de un JSON de puntajes validando contra claves.
    * @param node JSON con las dimensiones como claves
    * @param expectedKeys claves de dimensiones esperadas
-   * @return puntaje entero por dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n */
+   * @return puntaje entero por dimensión */
   public static Map<String, Integer> scoresFrom(JsonNode node, Set<String> expectedKeys) {
     if (node == null || !node.isObject()) {
       throw new IllegalStateException("El JSON de puntajes no es un objeto");
@@ -141,7 +141,7 @@ public final class EvaluatorPrompt {
         value = node.get(key);
       }
       if (value == null || !value.isIntegralNumber()) {
-        throw new IllegalStateException("Falta la dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n " + key + " en los puntajes");
+        throw new IllegalStateException("Falta la dimensión " + key + " en los puntajes");
       }
       scores.put(key, value.intValue());
     }
@@ -150,9 +150,9 @@ public final class EvaluatorPrompt {
 
   /** Las cinco dimensiones enteras de un JSON de puntajes; falla si falta
    * alguna. Acepta las claves en minuscula (respuesta del evaluador) y en
-   * mayÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Âºscula (notas humanas guardadas en el golden set).
+   * mayúscula (notas humanas guardadas en el golden set).
    * @param node JSON con las cinco dimensiones como claves
-   * @return puntaje entero por dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n */
+   * @return puntaje entero por dimensión */
   public static Map<Dimension, Integer> scoresFrom(JsonNode node) {
     Map<Dimension, Integer> scores = new EnumMap<>(Dimension.class);
     for (Dimension dimension : Dimension.values()) {
@@ -161,13 +161,10 @@ public final class EvaluatorPrompt {
         value = node.get(dimension.name());
       }
       if (value == null || !value.isIntegralNumber()) {
-        throw new IllegalStateException("Falta la dimensiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³n " + dimension + " en los puntajes");
+        throw new IllegalStateException("Falta la dimensión " + dimension + " en los puntajes");
       }
       scores.put(dimension, value.intValue());
     }
     return scores;
   }
 }
-
-
-

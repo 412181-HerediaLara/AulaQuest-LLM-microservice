@@ -62,7 +62,7 @@ class EvaluatorPromptTest {
   @Test
   void rendersTheNDimensionHeaderListingTheRealKeys() {
     var dimensions = List.of(
-            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "DiseÃƒÂ±o", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "Diseño", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("tests", "Testing", "cobertura", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("syntax", "Sintaxis", "estilo", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
@@ -106,7 +106,7 @@ class EvaluatorPromptTest {
   @Test
   void exposesTheKeysOfTheRubricInOrder() {
     var dimensions = List.of(
-            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "DiseÃƒÂ±o", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("design", "Diseño", "arquitectura", null, new BigDecimal("40.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("tests", "Testing", "cobertura", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("syntax", "Sintaxis", "estilo", null, new BigDecimal("30.00"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
@@ -117,7 +117,7 @@ class EvaluatorPromptTest {
   @Test
   void rendersTheWeightAsItIsWithoutTruncatingIt() {
     var dimensions = List.of(
-            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim1", "DiseÃƒÂ±o", "arquitectura", null, new BigDecimal("33.33"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim1", "Diseño", "arquitectura", null, new BigDecimal("33.33"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim2", "Testing", "cobertura", null, new BigDecimal("33.33"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL),
             new ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension("dim3", "Sintaxis", "estilo", null, new BigDecimal("33.34"), ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL)
         );
@@ -126,4 +126,13 @@ class EvaluatorPromptTest {
     assertThat(rendered.systemPrompt()).contains("- dim3 (peso 33.34): estilo");
   }
 
+  @Test
+  void theUserPromptSeparatesTheChallengeContextFromTheTranscript() {
+    var mapper = new ObjectMapper();
+    var context = mapper.createObjectNode().put("titulo", "Listas");
+    var transcript = mapper.createArrayNode().add(mapper.createObjectNode().put("role", "user"));
+
+    assertThat(EvaluatorPrompt.userPrompt(context, transcript))
+        .isEqualTo("CONTEXTO DEL DESAFÍO:\n" + context + "\n\nTRANSCRIPCIÓN:\n" + transcript);
+  }
 }

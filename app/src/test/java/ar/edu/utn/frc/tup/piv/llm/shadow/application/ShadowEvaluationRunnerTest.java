@@ -242,7 +242,7 @@ class ShadowEvaluationRunnerTest {
   void aModularBaselineIsRejectedBeforeAnySampleIsSent() {
     var sut = runner();
     when(rubrics.rubricKindOf(baselineId)).thenReturn("MODULAR_CUSTOM");
-    
+
     sut.execute(run.id());
 
     verify(store).fail(eq(run.id()), org.mockito.ArgumentMatchers.contains("UNSUPPORTED_MODULAR_RUBRIC"));

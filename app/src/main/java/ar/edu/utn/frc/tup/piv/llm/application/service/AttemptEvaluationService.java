@@ -206,9 +206,6 @@ public class AttemptEvaluationService {
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
-
-
-
       var rubric = EvaluatorPrompt.renderEffective(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);
       publishScore(attempt, result, scoreFrom(result, rubric), effectiveRubric);
@@ -299,6 +296,9 @@ public class AttemptEvaluationService {
       ModelInvocationResult result,
       AttemptScore score,
       EffectiveRubric rubric) {
+    // Se persiste antes de encolar: si la persistencia difiere el intento, el
+    // outbox no debe quedar con un SCORE_CALCULATED y un SCORE_DEFERRED a la vez.
+    persistPublishedEvaluation(attempt, result, score, rubric);
     Map<String, Integer> dimensions = new LinkedHashMap<>();
     for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
       dimensions.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
@@ -321,8 +321,6 @@ public class AttemptEvaluationService {
         score.overall(),
         result.provider(),
         rubric.rubricKind());
-
-    persistPublishedEvaluation(attempt, result, score, rubric);
   }
 
   private void persistPublishedEvaluation(

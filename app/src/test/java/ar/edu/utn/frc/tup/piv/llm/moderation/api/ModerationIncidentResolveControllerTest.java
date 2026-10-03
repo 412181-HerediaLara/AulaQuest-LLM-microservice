@@ -98,7 +98,7 @@ class ModerationIncidentResolveControllerTest {
             reason);
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -147,7 +147,7 @@ class ModerationIncidentResolveControllerTest {
             reason);
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -184,7 +184,7 @@ class ModerationIncidentResolveControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -217,7 +217,7 @@ class ModerationIncidentResolveControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -250,7 +250,7 @@ class ModerationIncidentResolveControllerTest {
         """;
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-20")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -286,7 +286,7 @@ class ModerationIncidentResolveControllerTest {
 """;
 
     mvc.perform(
-            post("/moderation/v1/incidents/" + incidentId + "/resolve")
+            post("/api/llm/moderation/v1/incidents/" + incidentId + "/resolve")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-10")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")

@@ -1,202 +1,120 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Fragmento indexado de un documento RAG. */
-@JsonIgnoreProperties(ignoreUnknown = true)
-public final class DocumentChunk {
+/** Fragmento indexado de un documento RAG.
+ * @param identity identidad y pertenencia del fragmento
+ * @param location ubicación textual del fragmento
+ * @param content contenido vectorizable y puntaje de similitud */
+public record DocumentChunk(
+    @JsonUnwrapped Identity identity,
+    @JsonUnwrapped Location location,
+    @JsonUnwrapped Content content) {
 
-  /** Identificador único del fragmento. */
-  private final UUID idValue;
-  /** Identificador del documento fuente. */
-  private final UUID documentIdValue;
-  /** Nombre del documento fuente. */
-  private final String documentNameValue;
-  /** Página de origen del fragmento. */
-  private final int pageNumberValue;
-  /** Índice secuencial dentro del documento. */
-  private final int chunkIndexValue;
-  /** Texto indexado del fragmento. */
-  private final String contentValue;
-  /** Similitud calculada contra la consulta. */
-  private final double similarityScoreValue;
-
-  @JsonCreator
-  DocumentChunk(
-      @JsonProperty("id") UUID idParam,
-      @JsonProperty("documentId") UUID documentIdParam,
-      @JsonProperty("documentName") String documentNameParam,
-      @JsonProperty("pageNumber") int pageNumberParam,
-      @JsonProperty("chunkIndex") int chunkIndexParam,
-      @JsonProperty("content") String contentParam,
-      @JsonProperty("similarityScore") double similarityScoreParam) {
-    this.idValue = idParam;
-    this.documentIdValue = documentIdParam;
-    this.documentNameValue = documentNameParam;
-    this.pageNumberValue = pageNumberParam;
-    this.chunkIndexValue = chunkIndexParam;
-    this.contentValue = contentParam;
-    this.similarityScoreValue = similarityScoreParam;
+  /** Constructor defensivo: los tres grupos semánticos son obligatorios. */
+  public DocumentChunk {
+    Objects.requireNonNull(identity, "identity es obligatorio");
+    Objects.requireNonNull(location, "location es obligatorio");
+    Objects.requireNonNull(content, "content es obligatorio");
   }
 
-  /**
-   * Identidad estable de un fragmento y su documento.
-   *
+  /** Identidad y pertenencia del fragmento.
    * @param id identificador del fragmento
-   * @param documentId identificador del documento fuente
-   */
-  public record Identity(UUID id, UUID documentId) { }
+   * @param courseCohortId cohorte propietaria
+   * @param documentId identificador del documento fuente */
+  public record Identity(UUID id, UUID courseCohortId, UUID documentId) {
+    /** Constructor defensivo: la identidad completa es obligatoria, porque
+     * {@code courseCohortId} es la clave de partición obligatoria de la plataforma. */
+    public Identity {
+      Objects.requireNonNull(id, "id es obligatorio");
+      Objects.requireNonNull(courseCohortId, "courseCohortId es obligatorio");
+      Objects.requireNonNull(documentId, "documentId es obligatorio");
+    }
+  }
 
-  /**
-   * Ubicación textual de un fragmento dentro de un documento.
-   *
-   * @param documentName nombre del documento fuente
+  /** Ubicación textual del fragmento dentro de un documento. El nombre del
+   * documento puede ser nulo: al recuperar chunks del vector store no siempre
+   * está disponible (#669), y el código que los cita lo tolera.
+   * @param documentName nombre del documento fuente, o {@code null}
    * @param pageNumber página de origen
-   * @param chunkIndex índice secuencial del fragmento
-   */
+   * @param chunkIndex índice secuencial del fragmento */
   public record Location(String documentName, int pageNumber, int chunkIndex) { }
 
-  /**
-   * Contenido vectorizable y puntaje de similitud.
-   *
-   * @param text texto indexado del fragmento
-   * @param similarityScore similitud calculada contra una consulta
-   */
-  public record Content(String text, double similarityScore) { }
+  /** Contenido vectorizable y puntaje de similitud. El texto puede ser nulo:
+   * un chunk recuperado sin contenido se cita como extracto vacío.
+   * @param text texto indexado del fragmento, o {@code null}
+   * @param similarityScore similitud calculada contra una consulta */
+  public record Content(@com.fasterxml.jackson.annotation.JsonProperty("content") String text, double similarityScore) { }
 
-  /**
-   * Crea un fragmento a partir de sus grupos semánticos.
-   *
+  /** Crea un fragmento a partir de sus grupos semánticos.
    * @param identity identidad del fragmento y documento
    * @param location ubicación textual del fragmento
    * @param content contenido y similitud calculada
-   * @return el fragmento inmutable creado
-   */
+   * @return el fragmento inmutable creado */
   public static DocumentChunk of(Identity identity, Location location, Content content) {
-    return new DocumentChunk(
-        identity.id(),
-        identity.documentId(),
-        location.documentName(),
-        location.pageNumber(),
-        location.chunkIndex(),
-        content.text(),
-        content.similarityScore());
+    return new DocumentChunk(identity, location, content);
   }
 
-  /** @param documentId identificador del documento fuente
+  /** @param courseCohortId cohorte propietaria
+   * @param documentId identificador del documento fuente
    * @param documentName nombre del documento fuente
-   * @param pageNumber página del documento donde se originó el fragmento
-   * @param chunkIndex índice secuencial del fragmento dentro del documento
-   * @param content texto del fragmento
-   * @return un fragmento nuevo, con id generado y similitud en 0 */
+   * @param pageNumber página donde se originó el fragmento
+   * @param chunkIndex índice secuencial dentro del documento
+   * @param content texto del fragmento */
   public static DocumentChunk nuevo(
-      UUID documentId, String documentName, int pageNumber, int chunkIndex, String content) {
-    return of(
-        new Identity(UUID.randomUUID(), documentId),
-        new Location(documentName, pageNumber, chunkIndex),
-        new Content(content, 0.0));
+      UUID courseCohortId, UUID documentId, String documentName, int pageNumber, int chunkIndex, String content) {
+    return of(new Identity(UUID.randomUUID(), courseCohortId, documentId),
+        new Location(documentName, pageNumber, chunkIndex), new Content(content, 0.0));
   }
 
   /** @param score similitud calculada contra una consulta
    * @return una copia de este fragmento con la similitud actualizada */
   public DocumentChunk conSimilitud(double score) {
-    return of(
-        new Identity(idValue, documentIdValue),
-        new Location(documentNameValue, pageNumberValue, chunkIndexValue),
-        new Content(contentValue, score));
+    return new DocumentChunk(
+        identity,
+        location,
+        new Content(content.text(), score));
   }
 
-  /** @return identificador único del fragmento */
-  @JsonProperty("id")
+  /** @return el identificador del fragmento */
   public UUID id() {
-    return idValue;
+    return identity.id();
   }
 
-  /** @return identificador del documento fuente */
-  @JsonProperty("documentId")
+  /** @return la cohorte propietaria del fragmento */
+  public UUID courseCohortId() {
+    return identity.courseCohortId();
+  }
+
+  /** @return el identificador del documento fuente */
   public UUID documentId() {
-    return documentIdValue;
+    return identity.documentId();
   }
 
-  /** @return nombre del documento fuente */
-  @JsonProperty("documentName")
+  /** @return el nombre del documento fuente, o {@code null} si no se conoce */
   public String documentName() {
-    return documentNameValue;
+    return location.documentName();
   }
 
-  /** @return página de origen del fragmento */
-  @JsonProperty("pageNumber")
+  /** @return la página del documento donde se originó el fragmento */
   public int pageNumber() {
-    return pageNumberValue;
+    return location.pageNumber();
   }
 
-  /** @return índice secuencial dentro del documento */
-  @JsonProperty("chunkIndex")
+  /** @return el índice secuencial del fragmento dentro del documento */
   public int chunkIndex() {
-    return chunkIndexValue;
+    return location.chunkIndex();
   }
 
-  /** @return texto indexado del fragmento */
-  @JsonProperty("content")
-  public String content() {
-    return contentValue;
+  /** @return el texto indexado del fragmento, o {@code null} si no se conservó */
+  public String contentText() {
+    return content.text();
   }
 
-  /** @return similitud calculada contra la consulta */
-  @JsonProperty("similarityScore")
+  /** @return la similitud calculada del fragmento contra una consulta */
   public double similarityScore() {
-    return similarityScoreValue;
-  }
-
-  @Override
-  public boolean equals(Object other) {
-    if (this == other) {
-      return true;
-    }
-    if (!(other instanceof DocumentChunk chunk)) {
-      return false;
-    }
-    return pageNumberValue == chunk.pageNumberValue
-        && chunkIndexValue == chunk.chunkIndexValue
-        && Double.compare(similarityScoreValue, chunk.similarityScoreValue) == 0
-        && Objects.equals(idValue, chunk.idValue)
-        && Objects.equals(documentIdValue, chunk.documentIdValue)
-        && Objects.equals(documentNameValue, chunk.documentNameValue)
-        && Objects.equals(contentValue, chunk.contentValue);
-  }
-
-  @Override
-  public int hashCode() {
-    return Objects.hash(
-        idValue,
-        documentIdValue,
-        documentNameValue,
-        pageNumberValue,
-        chunkIndexValue,
-        contentValue,
-        similarityScoreValue);
-  }
-
-  @Override
-  public String toString() {
-    return "DocumentChunk[id="
-        + idValue
-        + ", documentId="
-        + documentIdValue
-        + ", documentName="
-        + documentNameValue
-        + ", pageNumber="
-        + pageNumberValue
-        + ", chunkIndex="
-        + chunkIndexValue
-        + ", content="
-        + contentValue
-        + ", similarityScore="
-        + similarityScoreValue
-        + ']';
+    return content.similarityScore();
   }
 }

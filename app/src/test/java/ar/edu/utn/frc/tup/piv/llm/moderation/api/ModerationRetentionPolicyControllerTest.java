@@ -62,7 +62,7 @@ class ModerationRetentionPolicyControllerTest {
         """;
 
     mvc.perform(
-            put("/api/v1/operations/retention-policy/moderation")
+            put("/api/llm/operations/retention-policy/moderation")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "admin-user")
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
@@ -80,7 +80,7 @@ class ModerationRetentionPolicyControllerTest {
     String jsonPayload = "{\"BLOCK_CONFIRMED\": 15}";
 
     mvc.perform(
-            put("/api/v1/operations/retention-policy/moderation")
+            put("/api/llm/operations/retention-policy/moderation")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "teacher-user")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -95,7 +95,7 @@ class ModerationRetentionPolicyControllerTest {
     when(policyService.getPolicies())
         .thenReturn(Map.of("BLOCK_CONFIRMED", 30, "BLOCK_REVERSED", 90));
 
-    mvc.perform(get("/api/v1/operations/retention-policy/moderation"))
+    mvc.perform(get("/api/llm/operations/retention-policy/moderation"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.BLOCK_CONFIRMED", is(30)))
         .andExpect(jsonPath("$.BLOCK_REVERSED", is(90)));

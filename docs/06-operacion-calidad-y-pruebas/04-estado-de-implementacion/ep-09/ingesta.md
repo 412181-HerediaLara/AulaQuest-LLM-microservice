@@ -5,7 +5,7 @@
   (`RagDocument`, `DocumentChunk`, `ImageDetection`, `DiagramDecodeResult`)
 - **Historia:** [`docs/historias/ep-09/h01.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-09/h01.md)
 - **Código:** `api/RagController`, `application/RagIngestionService`, `domain/rag/*`,
-  `infrastructure/rag/{PdfTextExtractionAdapter,PdfDiagramDetectionAdapter}`,
+  `infrastructure/rag/{TikaDocumentExtractionAdapter,PdfDiagramDetectionAdapter}`,
   `infrastructure/persistence/{RagDocumentRepository,PgVectorStoreAdapter}`
 
 ## Qué hace
@@ -13,9 +13,10 @@
 Portado de `demoLLMSpringAi/BE/.../controller/RagController.java` (parte de `processAndIndexPdf`)
 y sus services de `rag/service/`:
 
-1. **Validación de subida** — solo `.pdf`, no vacío, hasta 25MB (`llm.rag.max-upload-bytes`).
-2. **Extracción de texto por página** (`PdfTextExtractionAdapter`, Apache PDFBox) — portado tal
-   cual de `PdfTextExtractorService`.
+1. **Validación de subida** — PDF y ofimáticos (DOCX/PPTX) por firma binaria, no vacío, hasta
+   25MB (`llm.rag.max-upload-bytes`).
+2. **Extracción de texto por página** (`TikaDocumentExtractionAdapter`, Apache Tika sobre
+   PDFBox/POI) — detecta el formato real y rechaza lo que no esté en la whitelist.
 3. **Chunking** (`domain/rag/TextChunker`, puro, sin Spring) — fragmentos de ~1000 caracteres con
    200 de solapamiento, respetando fronteras de oración cuando es posible.
 4. **Detección y auto-decodificación de diagramas** (`PdfDiagramDetectionAdapter`) — heurística

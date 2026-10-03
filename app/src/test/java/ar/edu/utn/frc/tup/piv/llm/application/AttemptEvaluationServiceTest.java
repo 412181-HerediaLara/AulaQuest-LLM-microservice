@@ -400,4 +400,16 @@ class AttemptEvaluationServiceTest {
     verify(published, never()).append(any());
   }
 
+  @Test
+  void theEvaluationIsPersistedBeforeTheScoreIsEnqueued() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var order = org.mockito.Mockito.inOrder(published, events);
+    order.verify(published).append(any());
+    order.verify(events).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+  }
 }

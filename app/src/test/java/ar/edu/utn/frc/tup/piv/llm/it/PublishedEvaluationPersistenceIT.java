@@ -239,7 +239,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
   void decimalWeightsSurviveTheRoundTrip() {
     UUID attemptId = UUID.randomUUID();
     UUID rubricId = UUID.fromString(SEEDED_RUBRIC);
-    
+
     EvaluationRow row = new EvaluationRow(
         null,
         attemptId,

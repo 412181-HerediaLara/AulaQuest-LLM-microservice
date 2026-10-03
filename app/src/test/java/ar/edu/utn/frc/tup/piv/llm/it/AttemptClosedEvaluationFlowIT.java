@@ -25,7 +25,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     @Autowired
     private JdbcTemplate jdbc;
-    
+
 
     @Autowired
     private AttemptEvaluationService attemptEvaluationService;
@@ -74,7 +74,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             Integer calculatedCount = jdbc.queryForObject("SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?", Integer.class, attemptId.toString());
             assertThat(calculatedCount).isEqualTo(1);
-            
+
             Integer dimCount = jdbc.queryForObject("SELECT count(*) FROM llm.published_evaluation_dimensions d JOIN llm.published_evaluations e ON d.evaluation_id = e.id WHERE e.attempt_id = ?", Integer.class, attemptId);
             assertThat(dimCount).isEqualTo(5);
         });
@@ -128,7 +128,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             Integer calculatedCount = jdbc.queryForObject("SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?", Integer.class, attemptId.toString());
             assertThat(calculatedCount).isEqualTo(1);
-            
+
             Integer dimCount = jdbc.queryForObject("SELECT count(*) FROM llm.published_evaluation_dimensions d JOIN llm.published_evaluations e ON d.evaluation_id = e.id WHERE e.attempt_id = ?", Integer.class, attemptId);
             assertThat(dimCount).isEqualTo(7);
         });
@@ -138,13 +138,13 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     void theSameAttemptEvaluatedTwiceIsIgnoredByTheAttemptIdPreCheck() {
         UUID attemptId = UUID.randomUUID();
         triggerEvaluation(attemptId);
-        
+
         // Second delivery
         triggerEvaluation(attemptId);
-        
+
         var evals = jdbc.queryForList("SELECT id FROM llm.published_evaluations WHERE attempt_id = ?", attemptId);
         assertThat(evals).hasSize(1);
-        
+
         var outbox = jdbc.queryForList("SELECT event_id FROM llm.event_outbox WHERE event_type IN ('SCORE_CALCULATED', 'SCORE_DEFERRED') AND message_key = ?", attemptId.toString());
         assertThat(outbox).hasSize(1);
     }
@@ -153,10 +153,10 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     void aDuplicateAttemptDoesNotEmitAScoreDeferred() {
         UUID attemptId = UUID.randomUUID();
         triggerEvaluation(attemptId);
-        
+
         // Second delivery
         triggerEvaluation(attemptId);
-        
+
         var outboxDeferred = jdbc.queryForList("SELECT event_id FROM llm.event_outbox WHERE event_type = 'SCORE_DEFERRED' AND message_key = ?", attemptId.toString());
         assertThat(outboxDeferred).isEmpty();
     }
@@ -167,7 +167,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
         UUID attemptId = UUID.randomUUID();
         triggerEvaluation(attemptId);
         triggerEvaluation(attemptId);
-        
+
         var outbox = jdbc.queryForList("SELECT event_id FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?", attemptId.toString());
         assertThat(outbox).hasSize(1);
     }
