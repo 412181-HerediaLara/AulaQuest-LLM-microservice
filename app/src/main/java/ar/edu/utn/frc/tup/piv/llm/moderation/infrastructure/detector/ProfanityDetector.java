@@ -26,6 +26,8 @@ import org.springframework.stereotype.Component;
  * previamente con TextNormalizerPort para desbaratar evasiones (leet, tildes,
  * etc.). - Evalúa umbrales configurables por curso o por defecto. - Evita. */
 @Component
+// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
+@Deprecated(since = "EP-08")
 public class ProfanityDetector implements ModerationDetectorPort {
 
   /** Logger de la clase. */

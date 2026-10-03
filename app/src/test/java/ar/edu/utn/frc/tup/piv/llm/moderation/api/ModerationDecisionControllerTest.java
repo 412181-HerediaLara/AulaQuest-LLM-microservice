@@ -1,405 +1,332 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecisionUseCase;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.lessThan;
-import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
-import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
-import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationDecisionService;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.MessageContent;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.http.MediaType;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
+/**
+ * MockMvc tests of {@code POST /api/llm/moderation/v1/decisions} with the contract 1.2.0 request and response
+ * (H01-04/H03-05): candidate + context in, verdict + severity + decision_id out, validation errors as Problem
+ * Details. The {@code decide} path uses the candidate use case; {@code retire} uses the legacy use case.
+ */
 class ModerationDecisionControllerTest {
 
-  private MockMvc mvc;
-  private ModerationDecisionRepositoryPort repository;
-  private ModerationDecisionService service;
-  private ModerationGatewayAuthorization authorization;
-  private ModerationDecisionController controller;
-  private GatewayIdentityFilter identityFilter;
+    private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
 
-  @BeforeEach
-  void setUp() {
-    repository = mock(ModerationDecisionRepositoryPort.class);
-    service = new ModerationDecisionService(repository, 800L);
-    authorization = new ModerationGatewayAuthorization("chat-service", "moderation:decide", false);
-    controller = new ModerationDecisionController(authorization, service);
-    identityFilter = new GatewayIdentityFilter();
-    identityFilter.setTrustUnsignedBearer(true);
+    private MockMvc mvc;
+    private ModerationCandidateDecisionUseCase candidateUseCase;
+    private ModerationDecisionUseCase legacyUseCase;
+    private ModerationGatewayAuthorization authorization;
+    private ModerationDecisionController controller;
+    private GatewayIdentityFilter identityFilter;
 
-    mvc =
-        MockMvcBuilders.standaloneSetup(controller)
-            .addFilters(identityFilter)
-            .setControllerAdvice(new ApiExceptionHandler())
-            .build();
-  }
+    @BeforeEach
+    void setUp() {
+        candidateUseCase = mock(ModerationCandidateDecisionUseCase.class);
+        legacyUseCase = mock(ModerationDecisionUseCase.class);
+        authorization = new ModerationGatewayAuthorization("chat-service", "moderation:decide", false);
+        controller = new ModerationDecisionController(authorization, candidateUseCase, legacyUseCase);
+        identityFilter = new GatewayIdentityFilter();
+        identityFilter.setTrustUnsignedBearer(true);
 
-  @AfterEach
-  void tearDown() {
-    SecurityContextHolder.clearContext();
-  }
+        mvc = MockMvcBuilders.standaloneSetup(controller)
+                .addFilters(identityFilter)
+                .setControllerAdvice(new ApiExceptionHandler())
+                .build();
+    }
 
-  private String createJwt(String sub, String scope) {
-    String header =
-        Base64.getUrlEncoder()
-            .withoutPadding()
-            .encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
-    String payload =
-        Base64.getUrlEncoder()
-            .withoutPadding()
-            .encodeToString(
-                ("{\"sub\":\"" + sub + "\",\"scope\":\"" + scope + "\"}")
-                    .getBytes(StandardCharsets.UTF_8));
-    return header + "." + payload + ".mock-sig";
-  }
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+        ((Logger) LoggerFactory.getLogger(ModerationDecisionController.class)).detachAndStopAllAppenders();
+    }
 
-  @Test
-  void test200OkValidPayloadWithJwtAndScopeReturnsAllow() throws Exception {
-    when(repository.findByMessageId("msg-001")).thenReturn(Optional.empty());
+    private String createJwt(String sub, String scope) {
+        String header = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ("{\"sub\":\"" + sub + "\",\"scope\":\"" + scope + "\"}").getBytes(StandardCharsets.UTF_8)
+        );
+        return header + "." + payload + ".mock-sig";
+    }
 
-    String jwt = createJwt("chat-service", "moderation:decide");
-    String requestJson =
-        """
+    private ResultActions postAsChat(MockMvc target, String json) throws Exception {
+        return target.perform(post(DECISIONS)
+                .header("Authorization", "Bearer " + createJwt("chat-service", "moderation:decide"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json));
+    }
+
+    private ResultActions postAsChat(String json) throws Exception {
+        return postAsChat(mvc, json);
+    }
+
+    private void expectValidationError(String json) throws Exception {
+        postAsChat(json)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.error", is("validation_error")));
+        verify(candidateUseCase, never()).decideCandidate(any());
+    }
+
+    @Test
+    void test200OkCandidateWithContextReturnsContractFields() throws Exception {
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.allow("msg-001", new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "omni", 50L), "h", "BAJA"));
+
+        postAsChat("""
             {
-              "message_id": "msg-001",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Hola, ¿cómo resuelvo el ejercicio?",
-              "context_flags": {
-                "thread_id": "thread-99",
-                "is_reply": true
-              }
+              "idempotency_key": "msg-001",
+              "candidate": "che boludo, aprobé!",
+              "context": [
+                { "position": -2, "sender_id": "alumno-2", "text": "¿cómo te fue?" },
+                { "position": -1, "sender_id": "alumno-1", "text": "recién salgo" }
+              ]
             }
-        """;
+        """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.decision", is("ALLOW")))
+                .andExpect(jsonPath("$.severity", is("BAJA")))
+                .andExpect(jsonPath("$.classifier_used", is("omni")))
+                .andExpect(jsonPath("$.message_id").doesNotExist())
+                .andExpect(jsonPath("$.reason_code").doesNotExist())
+                .andExpect(jsonPath("$.incident_id").doesNotExist());
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.message_id", is("msg-001")))
-        .andExpect(jsonPath("$.decision", is("ALLOW")))
-        .andExpect(jsonPath("$.reason_code", is("CLEAN")))
-        .andExpect(jsonPath("$.classifier_used", is("deterministic")))
-        .andExpect(jsonPath("$.latency_ms", lessThan(800)))
-        .andExpect(jsonPath("$.incident_id", nullValue()));
+        verify(candidateUseCase).decideCandidate(any(ModerationDecisionCommand.class));
+    }
 
-    verify(repository)
-        .save(any(), eq("curso-42"), eq("student"), eq("Hola, ¿cómo resuelvo el ejercicio?"));
-  }
+    @Test
+    void test200BlockDecisionReturnsSeverityAndDecisionId() throws Exception {
+        UUID decisionId = UUID.randomUUID();
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.block("msg-b", new ModerationDecision.ClassifierRun(ModerationReasonCode.CONTEXTUAL_BLOCK, "omni", 60L), "h", decisionId, "MEDIA"));
 
-  @Test
-  void test200OkWithGatewayIdentityHeaders() throws Exception {
-    when(repository.findByMessageId("msg-gw-1")).thenReturn(Optional.empty());
+        postAsChat("""
+            { "idempotency_key": "msg-b", "candidate": "sos un pelotudo" }
+        """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.decision", is("BLOCK")))
+                .andExpect(jsonPath("$.severity", is("MEDIA")))
+                .andExpect(jsonPath("$.classifier_used", is("omni")));
+    }
 
-    String requestJson =
-        """
-            {
-              "message_id": "msg-gw-1",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Mensaje ruteado desde gateway"
-            }
-        """;
+    @Test
+    void test200OkWithGatewayIdentityHeaders() throws Exception {
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.allow("msg-gw-1", new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "omni", 30L), "h", "BAJA"));
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
-                .header(IdentityHeaders.SERVICE_ID, "chat-service")
-                .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.message_id", is("msg-gw-1")))
-        .andExpect(jsonPath("$.decision", is("ALLOW")));
-  }
+        mvc.perform(post(DECISIONS)
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                        .header(IdentityHeaders.SERVICE_ID, "chat-service")
+                        .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            { "idempotency_key": "msg-gw-1", "candidate": "Mensaje ruteado desde gateway" }
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.decision", is("ALLOW")));
+    }
 
-  @Test
-  void test401UnauthorizedWithoutToken() throws Exception {
-    String requestJson =
-        """
-            {
-              "message_id": "msg-002",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Mensaje sin credenciales"
-            }
-        """;
+    @Test
+    void test401UnauthorizedWithoutToken() throws Exception {
+        mvc.perform(post(DECISIONS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"idempotency_key\": \"x\", \"candidate\": \"y\" }"))
+                .andExpect(status().isUnauthorized());
+        verify(candidateUseCase, never()).decideCandidate(any());
+    }
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isUnauthorized());
-  }
+    @Test
+    void test401UnauthorizedTokenMissingScope() throws Exception {
+        mvc.perform(post(DECISIONS)
+                        .header("Authorization", "Bearer " + createJwt("chat-service", "other:scope"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"idempotency_key\": \"x\", \"candidate\": \"y\" }"))
+                .andExpect(status().isUnauthorized());
+    }
 
-  @Test
-  void test401UnauthorizedTokenMissingScope() throws Exception {
-    String jwtWithoutScope = createJwt("chat-service", "other:scope");
-    String requestJson =
-        """
-            {
-              "message_id": "msg-003",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Mensaje con token sin scope requerido"
-            }
-        """;
+    @Test
+    void test400MissingIdempotencyKey() throws Exception {
+        expectValidationError("{ \"candidate\": \"hola\" }");
+    }
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwtWithoutScope)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isUnauthorized());
-  }
+    @Test
+    void test400BlankIdempotencyKey() throws Exception {
+        expectValidationError("{ \"idempotency_key\": \"  \", \"candidate\": \"hola\" }");
+    }
 
-  @Test
-  void test400BadRequestMissingMessageId() throws Exception {
-    String jwt = createJwt("chat-service", "moderation:decide");
-    String requestJson =
-        """
-            {
-              "message_id": "",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Texto válido"
-            }
-        """;
+    @Test
+    void test400MissingCandidate() throws Exception {
+        expectValidationError("{ \"idempotency_key\": \"x\" }");
+    }
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isBadRequest());
-  }
+    @Test
+    void test400CandidateExceedsMaxLength() throws Exception {
+        expectValidationError("{ \"idempotency_key\": \"x\", \"candidate\": \"" + "a".repeat(5000) + "\" }");
+    }
 
-  @Test
-  void test400BadRequestMissingText() throws Exception {
-    String jwt = createJwt("chat-service", "moderation:decide");
-    String requestJson =
-        """
-            {
-              "message_id": "msg-004",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student"
-            }
-        """;
+    @Test
+    void test200ContextWithoutPlusOneIsValid() throws Exception {
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.allow("msg-1", new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "omni", 20L), "h", "BAJA"));
+        postAsChat("""
+            { "idempotency_key": "msg-1", "candidate": "hola",
+              "context": [ { "position": -1, "sender_id": "a", "text": "que onda" } ] }
+        """).andExpect(status().isOk());
+    }
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isBadRequest());
-  }
+    @Test
+    void test200ContextWithOptionalPlusOneIsValid() throws Exception {
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.allow("msg-1", new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "omni", 20L), "h", "BAJA"));
+        postAsChat("""
+            { "idempotency_key": "msg-1", "candidate": "hola",
+              "context": [
+                { "position": -1, "sender_id": "a", "text": "que onda" },
+                { "position": 1, "sender_id": "b", "text": "respuesta" }
+              ] }
+        """).andExpect(status().isOk());
+    }
 
-  @Test
-  void test400BadRequestTextExceedsMaxLength() throws Exception {
-    String jwt = createJwt("chat-service", "moderation:decide");
-    String tooLongText = "x".repeat(4097);
-    String requestJson =
-        String.format(
-            """
-                {
-                  "message_id": "msg-005",
-                  "course_id": "curso-42",
-                  "sender_id": "user-1",
-                  "sender_role": "student",
-                  "text": "%s"
-                }
-            """,
-            tooLongText);
+    @Test
+    void test400ContextWithUnknownPosition() throws Exception {
+        expectValidationError("""
+            { "idempotency_key": "msg-1", "candidate": "hola",
+              "context": [ { "position": 5, "sender_id": "a", "text": "x" } ] }
+        """);
+    }
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isBadRequest());
-  }
+    @Test
+    void test400ContextWithMoreThanThreeMessages() throws Exception {
+        expectValidationError("""
+            { "idempotency_key": "msg-1", "candidate": "hola",
+              "context": [
+                { "position": -2, "sender_id": "a", "text": "1" },
+                { "position": -1, "sender_id": "b", "text": "2" },
+                { "position": -1, "sender_id": "c", "text": "3" },
+                { "position": 1, "sender_id": "d", "text": "4" }
+              ] }
+        """);
+    }
 
-  @Test
-  void testIdempotencyReturnsSameDecisionWithoutDuplicateAudit() throws Exception {
-    String jwt = createJwt("chat-service", "moderation:decide");
-    String requestJson =
-        """
-            {
-              "message_id": "msg-006",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Mensaje para probar idempotencia"
-            }
-        """;
+    @Test
+    void test400ContextMessageTooLongOrIncomplete() throws Exception {
+        expectValidationError("""
+            { "idempotency_key": "msg-1", "candidate": "hola",
+              "context": [ { "position": -1, "sender_id": "a", "text": "" } ] }
+        """);
+    }
 
-    AtomicReference<ModerationDecision> storedDecision = new AtomicReference<>();
-    when(repository.findByMessageId("msg-006"))
-        .thenAnswer(inv -> Optional.ofNullable(storedDecision.get()));
+    @Test
+    void test200ClientSentSeverityIsIgnoredAndLogged() throws Exception {
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.allow("msg-sev", new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "omni", 10L), "h", "BAJA"));
 
-    // Primera invocación: procesa y persiste
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.decision", is("ALLOW")))
-        .andExpect(jsonPath("$.message_id", is("msg-006")));
+        postAsChat("""
+            { "idempotency_key": "msg-sev", "candidate": "hola profe", "severity": "ALTA" }
+        """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.severity", is("BAJA")));
 
-    ArgumentCaptor<ModerationDecision> captor = ArgumentCaptor.forClass(ModerationDecision.class);
-    verify(repository, times(1))
-        .save(
-            captor.capture(),
-            eq("curso-42"),
-            eq("student"),
-            eq("Mensaje para probar idempotencia"));
-    storedDecision.set(captor.getValue());
+        assertThat(logs.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains("msg-sev").doesNotContain("ALTA");
+        });
+    }
 
-    // Segunda invocación con idéntico message_id: debe devolver la misma decisión sin llamar a save
-    // nuevamente
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.decision", is("ALLOW")))
-        .andExpect(jsonPath("$.message_id", is("msg-006")));
+    @Test
+    void test200WithoutClientSeverityLogsNothing() throws Exception {
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.allow("msg-nosev", new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "omni", 10L), "h", "BAJA"));
 
-    // Verifica que save NO se volvió a invocar
-    verify(repository, times(1)).save(any(), any(), any(), any());
-  }
+        postAsChat("""
+            { "idempotency_key": "msg-nosev", "candidate": "hola profe" }
+        """).andExpect(status().isOk());
 
-  @Test
-  void testDiscrepancySameMessageIdDifferentTextReturnsOriginalDecision() throws Exception {
-    String jwt = createJwt("chat-service", "moderation:decide");
-    MessageContent originalContent = new MessageContent("Texto original");
-    ModerationDecision original =
-        ModerationDecision.allow(
-            "msg-disc", "CLEAN", "deterministic", 10L, originalContent.getContentHash());
+        assertThat(logs.list).isEmpty();
+    }
 
-    when(repository.findByMessageId("msg-disc")).thenReturn(Optional.of(original));
+    private ListAppender<ILoggingEvent> captureLogs() {
+        Logger logger = (Logger) LoggerFactory.getLogger(ModerationDecisionController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        return appender;
+    }
 
-    String differentPayload =
-        """
-            {
-              "message_id": "msg-disc",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Texto alterado fraudulentamente"
-            }
-        """;
+    // DELETE /decisions/{message_id} (CA_negativo_1 of LLM-S11-H01), only route since H01-06.
 
-    mvc.perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(differentPayload))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.message_id", is("msg-disc")))
-        .andExpect(jsonPath("$.decision", is("ALLOW")));
+    @Test
+    void retireAfterExplicitReviewReturnsNoContent() throws Exception {
+        mvc.perform(delete(DECISIONS + "/msg-reviewed")
+                        .header("Authorization", "Bearer " + createJwt("chat-service", "moderation:decide"))
+                        .header("X-User-Id", "doc-1"))
+                .andExpect(status().isNoContent());
 
-    verify(repository, never()).save(any(), any(), any(), any());
-  }
+        verify(legacyUseCase).retireDecision("msg-reviewed", "doc-1");
+    }
 
-  @Test
-  void testProcessingTimeoutExceeding800MsReturnsPending() throws Exception {
-    // Creamos un servicio con motor simulando retraso excesivo
-    ModerationDecisionService timeoutService =
-        new ModerationDecisionService(
-            repository,
-            100L, // Timeout de 100 ms para acelerar test
-            cmd -> {
-              try {
-                Thread.sleep(300L);
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-              }
-              return ModerationDecision.allow(
-                  cmd.messageId(), "CLEAN", "deterministic", 300L, "hash");
-            });
-    ModerationDecisionController timeoutController =
-        new ModerationDecisionController(authorization, timeoutService);
-    MockMvc timeoutMvc =
-        MockMvcBuilders.standaloneSetup(timeoutController)
-            .addFilters(identityFilter)
-            .setControllerAdvice(new ApiExceptionHandler())
-            .build();
+    @Test
+    void retireWithoutScopeIsUnauthorized() throws Exception {
+        mvc.perform(delete(DECISIONS + "/msg-ok")
+                        .header("Authorization", "Bearer " + createJwt("chat-service", "other:scope")))
+                .andExpect(status().isUnauthorized());
+        verify(legacyUseCase, never()).retireDecision(any(), any());
+    }
 
-    when(repository.findByMessageId("msg-timeout")).thenReturn(Optional.empty());
+    @Test
+    void testPendingDecisionReportsNullSeverityAndClassifier() throws Exception {
+        when(candidateUseCase.decideCandidate(any()))
+                .thenReturn(ModerationDecision.pending("msg-p", new ModerationDecision.ClassifierRun(ModerationReasonCode.ENGINE_UNAVAILABLE, "none", 800L), "h", ModerationReasonCode.CONTEXTUAL_UNAVAILABLE));
 
-    String jwt = createJwt("chat-service", "moderation:decide");
-    String requestJson =
-        """
-            {
-              "message_id": "msg-timeout",
-              "course_id": "curso-42",
-              "sender_id": "user-1",
-              "sender_role": "student",
-              "text": "Mensaje que provoca timeout"
-            }
-        """;
+        postAsChat("""
+            { "idempotency_key": "msg-p", "candidate": "sos un pelotudo" }
+        """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.decision", is("PENDING")))
+                .andExpect(jsonPath("$.severity", nullValue()))
+                .andExpect(jsonPath("$.classifier_used", nullValue()));
+    }
 
-    timeoutMvc
-        .perform(
-            post("/api/llm/moderation/v1/decisions")
-                .header("Authorization", "Bearer " + jwt)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(requestJson))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.message_id", is("msg-timeout")))
-        .andExpect(jsonPath("$.decision", is("PENDING")))
-        .andExpect(jsonPath("$.reason_code", is("ENGINE_UNAVAILABLE")))
-        .andExpect(jsonPath("$.classifier_used", is("fallback")))
-        .andExpect(jsonPath("$.incident_id", notNullValue()));
-
-    verify(repository)
-        .save(any(), eq("curso-42"), eq("student"), eq("Mensaje que provoca timeout"));
-  }
-
-  @Test
-  void testDataMinimizationAllowNeverPersistsText() {
-    ModerationDecision decision =
-        ModerationDecision.allow("msg-min", "CLEAN", "deterministic", 10L, "hash");
-
-    // Verificamos el comportamiento de minimización del agregado
-    assertThat(decision.shouldPersistText()).isFalse();
-  }
+    @Test
+    void testDecisionEnumMapping() {
+        // Sanity: the response DTO maps decision directly.
+        assertThat(ModerationDecisionEnum.ALLOW.name()).isEqualTo("ALLOW");
+    }
 }

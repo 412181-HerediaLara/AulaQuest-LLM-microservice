@@ -21,6 +21,8 @@ import org.springframework.stereotype.Component;
  * (token flooding) e inundación de caracteres repetidos (>= 15). - Rendimiento
  * objetivo: latencia &lt; 3 ms en memoria. */
 @Component
+// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
+@Deprecated(since = "EP-08")
 public class SpamDetector implements ModerationDetectorPort {
 
   /** Logger de la clase. */

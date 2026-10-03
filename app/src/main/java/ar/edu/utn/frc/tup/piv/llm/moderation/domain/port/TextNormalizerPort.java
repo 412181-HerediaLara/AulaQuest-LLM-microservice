@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain.port;
 
 /** Puerto de dominio para normalización de texto y neutralización de técnicas de
  * evasión. */
+// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
+@Deprecated(since = "EP-08")
 public interface TextNormalizerPort {
 
   /** Aplica la cadena de transformaciones canónicas: minúsculas, descomposición

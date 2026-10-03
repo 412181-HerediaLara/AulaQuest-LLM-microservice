@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
  * seguridad anti-filtrado de reglas. */
 @Component
 @Primary
+// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
+@Deprecated(since = "EP-08")
 public class DeterministicModerationEngine implements DeterministicModerationPort {
 
   /** Detector composite que ejecuta la cadena de detectores con corte. */

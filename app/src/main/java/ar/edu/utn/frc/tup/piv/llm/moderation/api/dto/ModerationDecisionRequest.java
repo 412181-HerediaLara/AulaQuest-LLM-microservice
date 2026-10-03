@@ -1,32 +1,44 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.util.Map;
+import java.util.List;
 
-/** @param messageId id del mensaje a evaluar
- * @param courseId id de curso/cohorte al que pertenece el mensaje
- * @param senderId id del emisor del mensaje
- * @param senderRole rol del emisor del mensaje (alumno, docente, etc.)
- * @param text texto del mensaje a evaluar
- * @param contextFlags flags de contexto adicionales para la evaluación */
+/** Request de POST /moderation/v1/decisions (contrato 1.2.0): candidato que
+ * marcó el chat, más su contexto. Campos desconocidos se ignoran.
+ * @param idempotencyKey clave de idempotencia del mensaje
+ * @param candidate mensaje sospechoso que se juzga
+ * @param context hasta 3 mensajes de contexto (-2, -1, +1)
+ * @param clientSeverity fuera del contrato: se descarta y se loguea (H03-05) */
 public record ModerationDecisionRequest(
-    @NotBlank(message = "message_id es obligatorio") @JsonProperty("message_id") String messageId,
-    @NotBlank(message = "course_id es obligatorio") @JsonProperty("course_id") String courseId,
-    @NotBlank(message = "sender_id es obligatorio")
-        @Size(max = ModerationDecisionRequest.MAX_SENDER_ID_LENGTH, message = "sender_id no puede superar los 255 caracteres")
-        @JsonProperty("sender_id")
-        String senderId,
-    @NotBlank(message = "sender_role es obligatorio") @JsonProperty("sender_role")
-        String senderRole,
-    @NotBlank(message = "text es obligatorio")
-        @Size(max = ModerationDecisionRequest.MAX_TEXT_LENGTH, message = "text no puede superar los 4096 caracteres")
-        @JsonProperty("text")
-        String text,
-    @JsonProperty("context_flags") Map<String, Object> contextFlags) {
-  /** Longitud máxima permitida para el id del emisor. */
-  static final int MAX_SENDER_ID_LENGTH = 255;
-  /** Longitud máxima permitida para el texto del mensaje. */
-  static final int MAX_TEXT_LENGTH = 4096;
+    @NotBlank(message = "idempotency_key is required")
+        @Size(max = ModerationDecisionRequest.MAX_KEY_LENGTH, message = "idempotency_key must be at most 255 characters")
+        @JsonProperty("idempotency_key")
+        String idempotencyKey,
+    @NotBlank(message = "candidate is required")
+        @Size(max = ModerationDecisionRequest.MAX_CANDIDATE_LENGTH, message = "candidate must be at most 4096 characters")
+        @JsonProperty("candidate")
+        String candidate,
+    @Size(max = ModerationDecisionRequest.MAX_CONTEXT_MESSAGES, message = "context has at most 3 messages")
+        @JsonProperty("context")
+        List<@Valid ContextMessageRequest> context,
+    @JsonProperty(value = "severity", access = JsonProperty.Access.WRITE_ONLY)
+        Object clientSeverity) {
+
+  /** Longitud máxima de la clave de idempotencia. */
+  static final int MAX_KEY_LENGTH = 255;
+  /** Longitud máxima del candidato. */
+  static final int MAX_CANDIDATE_LENGTH = 4096;
+  /** Cantidad máxima de mensajes de contexto. */
+  static final int MAX_CONTEXT_MESSAGES = 3;
+
+  /** Normaliza el contexto ausente a una lista vacía inmutable. */
+  public ModerationDecisionRequest {
+    if (context == null) {
+      context = List.of();
+    }
+    context = List.copyOf(context);
+  }
 }

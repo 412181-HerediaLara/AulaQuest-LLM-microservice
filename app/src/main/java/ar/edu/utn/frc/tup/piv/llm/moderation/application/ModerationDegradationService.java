@@ -29,6 +29,8 @@ import org.springframework.stereotype.Service;
  * protegido por Resilience4j Circuit Breaker. - Ante fallo o circuito abierto,
  * aplica Fallback Fail-Safe: - Registra métrica Micrometer. */
 @Service
+// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
+@Deprecated(since = "EP-08")
 public class ModerationDegradationService
     implements Function<ModerationDecisionCommand, ModerationDecision> {
 

@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain.port;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 
 /** Puerto de dominio para el motor de moderación determinista orquestado. */
+// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
+@Deprecated(since = "EP-08")
 public interface DeterministicModerationPort {
 
   /** Evalúa el contenido mediante detectores deterministas con corte temprano
