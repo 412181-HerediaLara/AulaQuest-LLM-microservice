@@ -11,15 +11,15 @@ import org.springframework.stereotype.Repository;
 
 /** JDBC adapter for ordered candidates. It never exposes credential material. */
 @Repository
-public final class FunctionModelCandidateRepository implements ModelCandidateChainPort {
-  private static final int ONE = 1;
-  private static final int TWO = 2;
-  private static final int THREE = 3;
-  private static final int FOUR = 4;
-  private static final int FIVE = 5;
-  private static final int SIX = 6;
-  private static final int SEVEN = 7;
-  private static final int EIGHT = 8;
+public class FunctionModelCandidateRepository implements ModelCandidateChainPort {
+  /** Result-set column one. */ private static final int ONE = 1;
+  /** Result-set column two. */ private static final int TWO = 2;
+  /** Result-set column three. */ private static final int THREE = 3;
+  /** Result-set column four. */ private static final int FOUR = 4;
+  /** Result-set column five. */ private static final int FIVE = 5;
+  /** Result-set column six. */ private static final int SIX = 6;
+  /** Result-set column seven. */ private static final int SEVEN = 7;
+  /** Result-set column eight. */ private static final int EIGHT = 8;
   /** JDBC client. */
   private final JdbcTemplate jdbc;
 
@@ -67,7 +67,8 @@ public final class FunctionModelCandidateRepository implements ModelCandidateCha
         "llm:model-assignment:" + function.name());
   }
 
-  /** @param ids deployment ids. @return locked state in UUID order. */
+  /** @param ids deployment ids.
+   * @return locked state in UUID order. */
   public List<AdminDeployment> lockDeployments(List<UUID> ids) {
     if (ids.isEmpty()) {
       return List.of();
@@ -85,7 +86,9 @@ public final class FunctionModelCandidateRepository implements ModelCandidateCha
     jdbc.update("delete from llm.function_model_backups where function=?", key(function));
   }
 
-  /** @param function target function. @param priority backup priority. @param deploymentId deployment identifier. */
+  /** @param function target function.
+   * @param priority backup priority.
+   * @param deploymentId deployment identifier. */
   public void insertBackup(ModelFunction function, int priority, UUID deploymentId) {
     jdbc.update("insert into llm.function_model_backups(function,priority,model_deployment_id) values(?,?,?)",
         key(function), priority, deploymentId);

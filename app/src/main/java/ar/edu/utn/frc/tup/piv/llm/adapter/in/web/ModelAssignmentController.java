@@ -32,6 +32,7 @@ public final class ModelAssignmentController {
 
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
+  /** Required authorization scope. */
   /** Trusted administrative service identifier. */
   private final String trustedService;
   private final String requiredScope;
@@ -80,7 +81,8 @@ public final class ModelAssignmentController {
     return body;
   }
 
-  /** @param function function path value. @return TUTOR candidate configuration. */
+  /** @param function function path value.
+   * @return TUTOR candidate configuration. */
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
@@ -92,7 +94,9 @@ public final class ModelAssignmentController {
             candidate.priority())).toList());
   }
 
-  /** @param function function path value. @param body candidate chain. @param idempotencyKey request key.
+  /** @param function function path value.
+   * @param body candidate chain.
+   * @param idempotencyKey request key.
    * @return persisted TUTOR candidate configuration. */
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
@@ -106,7 +110,9 @@ public final class ModelAssignmentController {
         result.backups().stream().map(value -> new BackupEntry(value.modelDeploymentId(), value.priority())).toList());
   }
 
-  /** Maps this controller's persistence errors to a safe administrative response. */
+  /** @param exception persistence error.
+   * @param request current HTTP request.
+   * @return safe administrative failure response. */
   @ExceptionHandler(DataAccessException.class)
   ProblemDetail dataAccess(DataAccessException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,

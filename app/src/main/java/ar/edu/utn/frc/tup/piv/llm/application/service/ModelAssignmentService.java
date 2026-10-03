@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 
 /** Atomic administrative replacement of one function's candidate chain. */
 @Service
-public final class ModelAssignmentService {
+public class ModelAssignmentService {
   /** Principal assignment repository. */
   private final FunctionModelConfigRepository configs;
   /** Candidate repository and lock owner. */
@@ -25,7 +25,8 @@ public final class ModelAssignmentService {
   /** Installed provider registry. */
   private final ProviderRegistry providers;
 
-  /** @param configsParam assignment repository. @param candidatesParam candidate repository.
+  /** @param configsParam assignment repository.
+   * @param candidatesParam candidate repository.
    * @param providersParam provider registry. */
   public ModelAssignmentService(FunctionModelConfigRepository configsParam,
       FunctionModelCandidateRepository candidatesParam, ProviderRegistry providersParam) {
@@ -35,7 +36,9 @@ public final class ModelAssignmentService {
   }
 
   /** Replaces the legacy principal and removes optional backups.
-   * @param function target function. @param principalId deployment id. @param actor caller. */
+   * @param function target function.
+   * @param principalId deployment id.
+   * @param actor caller. */
   @Transactional
   public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
     validateIds(principalId, List.of());
@@ -46,7 +49,9 @@ public final class ModelAssignmentService {
   }
 
   /** Replaces the TUTOR chain atomically.
-   * @param function target function. @param principalId principal id. @param backups ordered backups.
+   * @param function target function.
+   * @param principalId principal id.
+   * @param backups ordered backups.
    * @param actor caller. @return persisted configuration. */
   @Transactional
   public CandidateConfiguration replaceCandidates(
