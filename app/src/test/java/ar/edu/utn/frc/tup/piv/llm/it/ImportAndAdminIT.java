@@ -39,7 +39,6 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
 
   @Test
   void validBatchIsValidatedAndCommittedIntoTheDraft() throws Exception {
-    UUID c = UUID.randomUUID();
     String gid = draft(c);
     String bid = batch(c, gid, ROW + "," + ROW);
     String base = "/api/llm/courses/" + c + "/golden-set-imports/" + bid;
@@ -89,26 +88,26 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     // tutor/evaluator/embedding.
     var current =
         body(
-            mvc.perform(asTeacher(get("/api/llm/model-assignments/TUTOR"), c))
+            mvc.perform(asAdmin(get("/api/llm/model-assignments/TUTOR")))
                 .andExpect(status().isOk()));
     assertThat(current.path("modelDeploymentId").asText()).isNotBlank();
 
     String target = fakeDeployment("evaluator").toString();
     mvc.perform(
-            asTeacher(put("/api/llm/model-assignments/TUTOR"), c)
+            asAdmin(put("/api/llm/model-assignments/TUTOR"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .content("{\"modelDeploymentId\":\"" + target + "\"}"))
         .andExpect(status().isOk());
     assertThat(
-            body(mvc.perform(asTeacher(get("/api/llm/model-assignments/tutor"), c))
+            body(mvc.perform(asAdmin(get("/api/llm/model-assignments/tutor")))
                     .andExpect(status().isOk()))
                 .path("modelDeploymentId")
                 .asText())
         .isEqualTo(target);
-    mvc.perform(asTeacher(get("/api/llm/model-assignments/NOPE"), c))
+    mvc.perform(asAdmin(get("/api/llm/model-assignments/NOPE")))
         .andExpect(status().isUnprocessableEntity());
     mvc.perform(
-            asTeacher(put("/api/llm/model-assignments/TUTOR"), c)
+            asAdmin(put("/api/llm/model-assignments/TUTOR"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .content("{}"))
         .andExpect(status().isUnprocessableEntity());
