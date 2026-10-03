@@ -258,12 +258,15 @@ public class GatewayExecutor {
   final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
       TutorOperation operation) {
     T result = effectiveTimeout == null ? callOnce(spec) : TutorTimedCall.call(spec, effectiveTimeout);
-    if (operation != null && operation.remaining().isZero()) {
-      throw new Timeout(new java.util.concurrent.TimeoutException());
-    }
     int[] tokens = spec.usage() != null ? spec.usage().apply(result) : null;
     int in = tokens != null ? tokens[0] : spec.inputTokens();
     int out = tokens != null ? tokens[1] : 0;
+    if (operation != null && operation.remaining().isZero()) {
+      onCallFinished(ctx);
+      recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.TIMEOUT, in, out, attempt);
+      budget.record(ctx.function(), usageLog.costOf(ctx.provider(), in, out));
+      throw new Timeout(new java.util.concurrent.TimeoutException());
+    }
     try {
       spec.validator().accept(result);
     } catch (RuntimeException invalid) {
@@ -318,6 +321,15 @@ public class GatewayExecutor {
             new GatewayUsageLog.CallMetrics(latencyMs, outcome, in, out, attempt)));
   }
 
+  /** Registra el vencimiento de TUTOR antes de adquirir permiso o iniciar inferencia.
+   * @param provider proveedor del candidato resuelto
+   * @param model modelo del candidato resuelto */
+  public void recordTutorDeadlineBeforeCandidate(String provider, String model) {
+    usageLog.record(new GatewayUsageLog.CallOutcome(
+        new GatewayUsageLog.CallIdentity(ModelFunction.TUTOR, provider, model),
+        new GatewayUsageLog.CallMetrics(0, Outcome.TIMEOUT, 0, 0, 0)));
+  }
+
   private <T> T callOnce(Spec<T> spec) {
     ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     try {
@@ -330,7 +342,7 @@ public class GatewayExecutor {
       throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception);
     } catch (ExecutionException exception) {
       Throwable cause = exception.getCause();
-      if (TutorTimedCall.isNonTransient(cause)) {
+      if (GatewayCallFailure.isNonTransient(cause)) {
         throw new NonTransient((RuntimeException) cause, exception);
       }
       throw new Transient(exception);

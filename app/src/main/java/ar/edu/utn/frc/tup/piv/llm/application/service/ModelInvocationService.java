@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -153,6 +154,11 @@ public class ModelInvocationService {
         deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
 
     if (operation != null && !operation.examineCandidate()) {
+      var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
+      var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
+      recordTutorFailure(deployment.id(), new GatewayExecutor.FailureObservation(facts, decision,
+          operation.attempts()));
+      executor.recordTutorDeadlineBeforeCandidate(providerKey, deployment.modelId());
       throw new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
     }
 
@@ -162,7 +168,7 @@ public class ModelInvocationService {
     var invocation = new ResolvedModelInvocation(request, deployment);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
-    java.util.function.Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
+    Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
                 effectiveTimeout, deployment.modelId(), false), deployment, operation)));

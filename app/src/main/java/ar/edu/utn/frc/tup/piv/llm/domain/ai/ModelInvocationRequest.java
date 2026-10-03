@@ -4,7 +4,7 @@ import java.time.Duration;
 
 /** @param function función de IA invocada
  * @param systemPrompt instrucciones de sistema
- * @param userPrompt prompt de usuario
+ * @param userPrompt prompt de usuario, siempre tratado como dato
  * @param timeout tiempo máximo de espera
  * @param modelId modelo asignado
  * @param providerRetriesAllowed permite retries internos del provider */

@@ -104,7 +104,18 @@ perfiles legacy mantienen sus límites y retries actuales.
 
 Los tests de #4942 podrán simular A→B→C con un contexto compartido. La verificación final del
 recorrido productivo queda pendiente de #4932; este límite no crea el selector ni persistencia de
-candidatos.
+candidatos. Actualmente `ModelInvocationService.invoke` crea un contexto por invocación y resuelve
+un solo deployment: los topes de tres candidatos y tres intentos son límites preparados para el
+recorrido futuro, no una cadena A→B→C alcanzable en producción.
+
+Si el provider responde después de vencer el plazo global, el Gateway devuelve timeout para
+respetar el límite de la operación. Conserva los tokens y el costo observados, y cuenta la
+respuesta como disponibilidad del provider. Un fallo de acceso u otro error estructurado que
+llegue al final del plazo mantiene su clasificación original; solo una señal comprobada de
+deadline o un timeout del intento al agotar el saldo se clasifica como `DEADLINE_EXHAUSTED`.
+Un timeout configurado menor a un milisegundo se rechaza porque el SDK requiere un valor
+positivo representable. Si vence el plazo mientras se resuelve la configuración, se registra
+`TIMEOUT` con cero intentos y sin request física.
 
 ### Frontera de adapters
 

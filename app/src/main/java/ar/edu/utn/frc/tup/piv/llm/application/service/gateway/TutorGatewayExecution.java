@@ -167,11 +167,12 @@ final class TutorGatewayExecution {
       TutorOperation operation) {
     int attempt = operation == null ? 1 : operation.attempts();
     var original = observe(failure, attempt);
-    boolean deadlineExhausted = operation != null && operation.remaining().isZero()
-        && original.facts().signal() != Signal.CANCELLED;
+    boolean deadlineExhausted = original.facts().signal() == Signal.DEADLINE_EXHAUSTED
+        || operation != null && operation.remaining().isZero() && failure instanceof Timeout;
     var observation = deadlineExhausted
         ? new FailureObservation(GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED),
-            new Decision(Action.STOP, NextConstraint.ELIGIBLE, Availability.FAILURE), attempt)
+            new Decision(Action.STOP, NextConstraint.ELIGIBLE,
+                ctx.finished().get() ? Availability.RESPONDED : Availability.FAILURE), attempt)
         : original;
     if (!ctx.finished().get()) {
       finish(ctx, observation.decision().availability(), failure);

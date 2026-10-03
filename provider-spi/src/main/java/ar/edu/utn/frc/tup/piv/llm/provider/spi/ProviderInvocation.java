@@ -23,7 +23,7 @@ public record ProviderInvocation(
   public Duration effectiveTimeout() {
     Duration remaining = remainingTime == null ? timeout : remainingTime.get();
     if (remaining == null || remaining.toMillis() < 1) {
-      throw new IllegalStateException("Se agotó el plazo de inferencia");
+      throw new InvocationDeadlineExceededException();
     }
     return remaining.compareTo(timeout) < 0 ? remaining : timeout;
   }

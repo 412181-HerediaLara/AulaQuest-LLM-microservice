@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -65,7 +67,12 @@ class TutorDeadlineCandidatesTest {
   @Test
   void completeDeadlineStopsBeforeCandidateBAndRejectsLateSuccess() {
     var operation = operation();
-    var executor = executor(NO_BREAKER);
+    var breakers = mock(ProviderBreakers.class);
+    var breaker = mock(CircuitBreaker.class);
+    when(breakers.of("a")).thenReturn(breaker);
+    when(breaker.tryAcquirePermission()).thenReturn(true);
+    var policy = new GatewayPolicy(3, Duration.ofMillis(200), 2, 50f, Duration.ofSeconds(1));
+    var executor = new GatewayExecutor(policy, budget, usage, breakers);
     assertThat(operation.examineCandidate()).isTrue();
     assertThatThrownBy(() -> executor.runTutor(spec("A", ignored -> {
       advance(2500);
@@ -73,9 +80,16 @@ class TutorDeadlineCandidatesTest {
     }), operation, observations::add)).isInstanceOf(ModelTimeoutException.class);
     assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.DEADLINE_EXHAUSTED);
     assertThat(observations.getFirst().decision().action()).isEqualTo(Action.STOP);
+    assertThat(observations.getFirst().decision().availability()).isEqualTo(Availability.RESPONDED);
     assertThat(operation.examineCandidate()).isFalse();
     assertThat(operation.attempts()).isEqualTo(1);
-    assertThat(usage.recent(1).getFirst().outcome()).isEqualTo(GatewayUsageLog.Outcome.TIMEOUT);
+    var record = usage.recent(1).getFirst();
+    assertThat(record.outcome()).isEqualTo(GatewayUsageLog.Outcome.TIMEOUT);
+    assertThat(record.inputTokens()).isEqualTo(1);
+    assertThat(record.outputTokens()).isEqualTo(1);
+    assertThat(budget.snapshot(ModelFunction.TUTOR).calls()).isEqualTo(1);
+    verify(breaker).onSuccess(anyLong(), eq(TimeUnit.MILLISECONDS));
+    verify(breaker, never()).onError(anyLong(), eq(TimeUnit.MILLISECONDS), any());
   }
 
   @Test
@@ -85,11 +99,25 @@ class TutorDeadlineCandidatesTest {
     assertThat(operation.examineCandidate()).isTrue();
     assertThatThrownBy(() -> executor.runTutor(spec("A", ignored -> {
       advance(2500);
-      throw new IllegalStateException("adapter deadline");
+      throw new InvocationDeadlineExceededException();
     }), operation, observations::add)).isInstanceOf(ModelTimeoutException.class);
     assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.DEADLINE_EXHAUSTED);
     assertThat(observations.getFirst().decision().availability()).isEqualTo(Availability.FAILURE);
     assertThat(usage.recent(1).getFirst().outcome()).isEqualTo(GatewayUsageLog.Outcome.TIMEOUT);
+  }
+
+  @Test
+  void accessDeniedAtDeadlineRetainsProviderFailure() {
+    var operation = operation();
+    assertThat(operation.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor(NO_BREAKER).runTutor(spec("A", ignored -> {
+      advance(2500);
+      throw new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "safe", null,
+          ProviderFailure.http(401));
+    }), operation, observations::add)).isInstanceOf(ProviderException.class);
+    assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.PROVIDER);
+    assertThat(observations.getFirst().facts().failure()).isEqualTo(ProviderFailure.http(401));
+    assertThat(usage.recent(1).getFirst().outcome()).isEqualTo(GatewayUsageLog.Outcome.PROVIDER_ERROR);
   }
 
   @Test
