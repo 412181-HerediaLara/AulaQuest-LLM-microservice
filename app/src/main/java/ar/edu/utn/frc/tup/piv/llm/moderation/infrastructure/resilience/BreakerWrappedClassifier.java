@@ -41,4 +41,11 @@ public class BreakerWrappedClassifier implements ModerationClassifierPort {
     }
     return result;
   }
+
+  /** No pensado para extensión.
+   * @return id del proveedor envuelto */
+  @Override
+  public String providerId() {
+    return provider;
+  }
 }

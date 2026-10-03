@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.web.client.RestClientException;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -132,5 +133,35 @@ class GroqLlamaGuardAdapterTest {
     server.stubFor(post(urlEqualTo("/v1/chat/completions")).willReturn(aResponse().withStatus(429)));
 
     assertThatThrownBy(() -> adapter.classify(THREAT)).isInstanceOf(RestClientException.class);
+  }
+
+  @Test
+  void reportsItsProviderId() {
+    assertThat(adapter.providerId()).isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+  }
+
+  @Test
+  void blankModelFailsAtStartupInsteadOfCallingADecommissionedOne() {
+    assertThatThrownBy(() -> new GroqLlamaGuardAdapter("http://127.0.0.1:1", "k", " ", 300))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("llama-guard.model");
+    assertThatThrownBy(() -> GroqLlamaGuardAdapter.requireModel(null))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void notRegisteredUnlessExplicitlyEnabled() {
+    ApplicationContextRunner runner =
+        new ApplicationContextRunner().withUserConfiguration(GroqLlamaGuardAdapter.class);
+
+    runner.run(ctx -> assertThat(ctx).doesNotHaveBean(GroqLlamaGuardAdapter.class));
+    runner
+        .withPropertyValues(
+            "llm.moderation.classifiers.llama-guard.enabled=true",
+            "llm.moderation.classifiers.llama-guard.model=some-guard-model")
+        .run(ctx -> assertThat(ctx).hasSingleBean(GroqLlamaGuardAdapter.class));
+    runner
+        .withPropertyValues("llm.moderation.classifiers.llama-guard.enabled=true")
+        .run(ctx -> assertThat(ctx).hasFailed());
   }
 }

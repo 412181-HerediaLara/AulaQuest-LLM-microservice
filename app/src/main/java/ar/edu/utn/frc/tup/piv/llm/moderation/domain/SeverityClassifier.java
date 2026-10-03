@@ -5,9 +5,10 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /** Convierte un resultado de clasificación en severidad (EP-08, H03-02/H03-03).
- * Umbrales por proveedor, porque cada modelo escala distinto (H-6); sin
- * marcar es BAJA. Un proveedor que responde categoría (Llama Guard, S1..S14)
- * usa su mapa; una categoría fuera del mapa es MEDIA. Dominio puro. */
+ * Umbrales por proveedor (H-6); sin marcar es BAJA. Llama Guard usa su mapa
+ * de categorías; una fuera del mapa es MEDIA. Marcado con score bajo nuestra
+ * media es BAJA a propósito hasta calibrar (MOD-H05); qué hace la decisión con
+ * eso se define al conectar el Round Robin (PR 3). Dominio puro. */
 public class SeverityClassifier {
 
   /** Clave de los umbrales para un proveedor sin entrada propia. */

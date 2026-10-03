@@ -56,7 +56,9 @@ services:
       # EP-08: keys de los clasificadores del moderador (ver .env.example). Sin pasarlas acá no llegan
       # al contenedor y todo candidato queda PENDING. La de omni cae a la key contextual si falta.
       LLM_MODERATION_OMNI_API_KEY: ${LLM_MODERATION_OMNI_API_KEY:-${LLM_MODERATION_CONTEXTUAL_API_KEY:-}}
+      LLM_MODERATION_LLAMA_GUARD_ENABLED: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:-false}
       LLM_MODERATION_LLAMA_GUARD_API_KEY: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:-}
+      LLM_MODERATION_LLAMA_GUARD_MODEL: ${LLM_MODERATION_LLAMA_GUARD_MODEL:-}
     depends_on:
       postgres:
         condition: service_healthy

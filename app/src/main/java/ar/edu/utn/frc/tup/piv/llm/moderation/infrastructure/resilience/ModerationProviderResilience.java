@@ -7,6 +7,7 @@ import io.github.resilience4j.timelimiter.TimeLimiter;
 import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
+import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -121,6 +122,14 @@ public class ModerationProviderResilience implements ModerationAvailabilityPort 
    * @return estado actual del breaker */
   public CircuitBreaker.State stateOf(String provider) {
     return breaker(provider).getState();
+  }
+
+  /** Corta las llamadas en curso al bajar el contexto: no espera a que
+   * terminen, porque ninguna se usa después del cierre. No pensado para
+   * extensión. */
+  @PreDestroy
+  public void shutdown() {
+    calls.shutdownNow();
   }
 
   /** @param provider id del proveedor

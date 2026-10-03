@@ -206,4 +206,20 @@ class ModerationProviderResilienceTest {
     ClassificationRequest req = org.mockito.Mockito.mock(ClassificationRequest.class);
     assertThat(wrapped.classify(req)).isNotNull();
   }
+
+  /** Must fail if shutdown does not close the executor: the call would still run and return 42. */
+  @Test
+  void afterShutdownNoCallRunsAndTheProviderDegrades() {
+    ModerationProviderResilience r = resilience(300, 5, 50, 30000);
+    AtomicInteger runs = new AtomicInteger();
+
+    r.shutdown();
+    Integer result = r.execute("omni", () -> {
+      runs.incrementAndGet();
+      return 42;
+    });
+
+    assertThat(result).isNull();
+    assertThat(runs).hasValue(0);
+  }
 }

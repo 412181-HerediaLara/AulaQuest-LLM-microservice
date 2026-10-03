@@ -165,4 +165,31 @@ class OpenAiModerationAdapterTest {
 
     assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(IllegalStateException.class);
   }
+
+  @Test
+  void flaggedWithoutScoresTakesTheMarkedCategoryNeverClean() {
+    respond("""
+      { "results": [ { "flagged": true, "categories": { "violence": false, "self-harm": true, "hate": true } } ] }
+    """);
+
+    ClassificationResult result = adapter.classify(INSULT);
+
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.category()).isEqualTo("HATE");
+    assertThat(result.score()).isZero();
+  }
+
+  @Test
+  void flaggedWithoutAnyCategoryIsAFailureNotAClean() {
+    respond("""
+      { "results": [ { "flagged": true } ] }
+    """);
+
+    assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void reportsItsProviderId() {
+    assertThat(adapter.providerId()).isEqualTo(OpenAiModerationAdapter.PROVIDER);
+  }
 }

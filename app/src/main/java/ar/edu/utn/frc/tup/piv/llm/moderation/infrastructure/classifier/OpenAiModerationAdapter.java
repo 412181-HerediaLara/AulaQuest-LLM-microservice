@@ -4,9 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ContextualModerationClientAdapter.ModerationApiRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ContextualModerationClientAdapter.ModerationApiResponse;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ContextualModerationClientAdapter.ModerationResultItem;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiRequest;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiResponse;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationResultItem;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -16,9 +16,11 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-/** EP-08 / H04-02: omni-moderation (OpenAI). El score es el mayor de acoso,
- * odio y violencia aunque no esté marcado: sobre él se calibran los umbrales
- * (H05-05). Un fallo se relanza para que el Round Robin pruebe el siguiente. */
+/** EP-08 / H04-02: omni-moderation (OpenAI). Score: el mayor de acoso, odio y
+ * violencia aunque no esté marcado; sobre él se calibra (H05-05). Un fallo se
+ * relanza para que el Round Robin pruebe el siguiente. Marcado por omni con
+ * score bajo nuestra media queda BAJA a propósito (ver SeverityClassifier).
+ * TODO(MOD-H08): llama directo a OpenAI, excepción a AGENTS §3.3 hasta M1. */
 @Component
 @Profile("!demo")
 public class OpenAiModerationAdapter implements ModerationClassifierPort {
@@ -83,16 +85,32 @@ public class OpenAiModerationAdapter implements ModerationClassifierPort {
       // Una categoría marcada fuera de las calibradas (self-harm,
       // sexual/minors...) manda: con el score bajo de acoso la
       // severidad la publicaría como BAJA.
-      Top marked = highest(scores, markedCategories(item));
-      if (marked.score() > top.score()) {
-        top = marked;
+      List<String> marked = markedCategories(item);
+      Top topMarked = highest(scores, marked);
+      if (topMarked.score() > top.score()) {
+        top = topMarked;
+      }
+      if (top.category() == null) {
+        // Marcado sin scores: la categoría sale de lo que omni marcó, nunca
+        // CLEAN. Marcado sin ninguna categoría es una respuesta rota.
+        if (marked.isEmpty()) {
+          throw new IllegalStateException(PROVIDER + " flagged without a category");
+        }
+        top = new Top(marked.get(0), 0.0);
       }
     }
     String category =
-        flagged && top.category() != null
+        flagged
             ? top.category().toUpperCase(Locale.ROOT).replace('/', '_')
             : ModerationReasonCode.CLEAN;
     return new ClassificationResult(top.score(), flagged, category, PROVIDER);
+  }
+
+  /** No pensado para extensión.
+   * @return {@link #PROVIDER} */
+  @Override
+  public String providerId() {
+    return PROVIDER;
   }
 
   /** @param scores score por categoría
@@ -112,12 +130,14 @@ public class OpenAiModerationAdapter implements ModerationClassifierPort {
   }
 
   /** @param item resultado de omni
-   * @return las categorías que omni marcó como verdaderas */
+   * @return las categorías que omni marcó como verdaderas, en orden alfabético
+   *     para que el resultado no dependa del orden del JSON */
   private static List<String> markedCategories(ModerationResultItem item) {
     Map<String, Boolean> categories = item.categories() != null ? item.categories() : Map.of();
     return categories.entrySet().stream()
         .filter(e -> Boolean.TRUE.equals(e.getValue()))
         .map(Map.Entry::getKey)
+        .sorted()
         .toList();
   }
 

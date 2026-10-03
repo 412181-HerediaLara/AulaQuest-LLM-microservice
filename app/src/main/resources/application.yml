@@ -137,10 +137,12 @@ llm:
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
         timeout-ms: 300
       llama-guard:
+        # Off until H04-07: Groq decommissioned meta-llama/llama-guard-4-12b, so the adapter is not
+        # registered in the Round Robin. Turning it on requires an explicit model (no default).
+        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:false}
         base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
-        # Confirm the current model id in the Groq console before the first real run (H05-04).
-        model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:meta-llama/llama-guard-4-12b}
+        model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:}
         timeout-ms: 300
     offensive:
       default-threshold: 0.70

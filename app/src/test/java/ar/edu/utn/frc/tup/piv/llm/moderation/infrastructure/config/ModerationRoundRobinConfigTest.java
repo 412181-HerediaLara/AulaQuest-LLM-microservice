@@ -5,13 +5,13 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqLlamaGuardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.BreakerWrappedClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
 /**
  * H05-05: el {@link ModerationRoundRobinConfig} asigna a cada clasificador el provider que reporta
@@ -21,17 +21,21 @@ import static org.mockito.Mockito.mock;
 class ModerationRoundRobinConfigTest {
 
   @Test
-  void providerOfUsesAdapterReportedProvider() {
-    assertThat(ModerationRoundRobinConfig.providerOf(mock(OpenAiModerationAdapter.class)))
-        .isEqualTo(OpenAiModerationAdapter.PROVIDER);
-    assertThat(ModerationRoundRobinConfig.providerOf(mock(GroqLlamaGuardAdapter.class)))
-        .isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+  void adaptersReportTheProviderIdUsedAsSeverityKey() {
+    assertThat(new OpenAiModerationAdapter("http://127.0.0.1:1", "", "m", 300).providerId())
+        .isEqualTo("omni-moderation");
+    assertThat(new GroqLlamaGuardAdapter("http://127.0.0.1:1", "", "m", 300).providerId())
+        .isEqualTo("llama-guard");
   }
 
   @Test
-  void providerOfFallsBackToSimpleNameForUnknownClassifier() {
-    assertThat(ModerationRoundRobinConfig.providerOf(new CustomClassifier()))
-        .isEqualTo("customclassifier");
+  void unknownClassifierFallsBackToSimpleNameAndTheWrapperKeepsTheId() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 2, 50, 30000, new SimpleMeterRegistry());
+
+    assertThat(new CustomClassifier().providerId()).isEqualTo("customclassifier");
+    assertThat(new BreakerWrappedClassifier("x", new CustomClassifier(), resilience).providerId())
+        .isEqualTo("x");
   }
 
   @Test
