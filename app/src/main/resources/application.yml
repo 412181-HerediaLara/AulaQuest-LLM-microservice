@@ -70,6 +70,21 @@ llm:
     single-word-max-chars: ${LLM_GENERATOR_SINGLE_WORD_MAX_CHARS:40}
     essay-answer-min-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MIN_CHARS:20}
     essay-answer-max-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MAX_CHARS:1000}
+    # EP-11·H01: identidad que el Gateway debe enviar para pedir y consultar generaciones.
+    trusted-service: ${LLM_GENERATOR_TRUSTED_SERVICE:admin-service}
+    required-scope: ${LLM_GENERATOR_REQUIRED_SCOPE:llm.generator.manage}
+    # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
+    # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
+    jobs:
+      enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
+      # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
+      # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
+      daily-quota: ${LLM_GENERATOR_JOBS_DAILY_QUOTA:3}
+      max-attempts: ${LLM_GENERATOR_JOBS_MAX_ATTEMPTS:3}
+      retry-delay: ${LLM_GENERATOR_JOBS_RETRY_DELAY:30s}
+      max-running: ${LLM_GENERATOR_JOBS_MAX_RUNNING:10m}
+      poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
+      simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
   gateway:
     trusted-service: admin-service
     required-scope: llm.golden-set.manage

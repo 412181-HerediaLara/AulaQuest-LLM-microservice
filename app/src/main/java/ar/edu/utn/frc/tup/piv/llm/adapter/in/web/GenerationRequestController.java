@@ -1,0 +1,188 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
+import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationRequestService;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * EP-11·H01: el docente pide la generación de una evaluación y consulta su
+ * estado. Solo docentes del curso-cohorte, que pide y consulta sus propios
+ * pedidos. El pedido solo se encola: la generación la hace el trabajo.
+ */
+@RestController
+@GenerationJobsEnabled
+@RequestMapping("${app.api.private-path}/v1/courses/{courseCohortId}/generation-requests")
+public class GenerationRequestController {
+  /** Casos de uso del pedido de generación. */
+  private final GenerationRequestService service;
+  /** Resuelve la identidad autenticada a partir de los headers del Gateway. */
+  private final GeneratorGatewayAuthorization authorization;
+  /** Verifica que el actor sea docente del curso-cohorte. */
+  private final CourseAuthorization courses;
+  /** Prefijo de las rutas privadas, para armar el {@code Location}. */
+  private final String privatePath;
+
+  /**
+   * Crea el controller.
+   *
+   * @param serviceParam casos de uso del pedido de generación
+   * @param authorizationParam resolución de identidad desde los headers
+   * @param coursesParam verificación de rol docente sobre el curso-cohorte
+   * @param privatePathParam prefijo de las rutas privadas
+   */
+  public GenerationRequestController(
+      GenerationRequestService serviceParam,
+      GeneratorGatewayAuthorization authorizationParam,
+      CourseAuthorization coursesParam,
+      @Value("${app.api.private-path}") String privatePathParam) {
+    this.service = serviceParam;
+    this.authorization = authorizationParam;
+    this.courses = coursesParam;
+    this.privatePath = privatePathParam;
+  }
+
+  /**
+   * Pide una generación.
+   *
+   * @param courseCohortId curso-cohorte del pedido
+   * @param body datos del pedido
+   * @param key clave de idempotencia del pedido
+   * @return 202 con el pedido, o 200 si es un pedido repetido
+   */
+  @PostMapping
+  public ResponseEntity<Status> create(
+      @PathVariable UUID courseCohortId,
+      @RequestBody Body body,
+      @RequestHeader("Idempotency-Key") UUID key) {
+    CallerIdentity actor = authorize(courseCohortId);
+    var accepted = service.request(courseCohortId, body.toCommand(), key, actor);
+    Status status = Status.of(accepted.request());
+    if (!accepted.created()) {
+      return ResponseEntity.ok(status);
+    }
+    URI location = URI.create(privatePath + "/v1/courses/" + courseCohortId + "/generation-requests/" + status.id());
+    return ResponseEntity.status(HttpStatus.ACCEPTED).location(location).body(status);
+  }
+
+  /**
+   * Estado de un pedido del docente.
+   *
+   * @param courseCohortId curso-cohorte del pedido
+   * @param id pedido
+   * @return el estado del pedido
+   */
+  @GetMapping("/{id}")
+  public Status get(@PathVariable UUID courseCohortId, @PathVariable UUID id) {
+    CallerIdentity actor = authorize(courseCohortId);
+    return Status.of(service.get(courseCohortId, id, actor));
+  }
+
+  /**
+   * Pedidos del docente en el curso-cohorte.
+   *
+   * @param courseCohortId curso-cohorte
+   * @return sus pedidos, el más nuevo primero
+   */
+  @GetMapping
+  public Page list(@PathVariable UUID courseCohortId) {
+    CallerIdentity actor = authorize(courseCohortId);
+    return new Page(service.list(courseCohortId, actor).stream().map(Status::of).toList());
+  }
+
+  private CallerIdentity authorize(UUID courseCohortId) {
+    CallerIdentity actor = authorization.require();
+    courses.requireTeacher(courseCohortId, actor);
+    return actor;
+  }
+
+  // Cuerpo del pedido en snake_case (ver 05-pedido-de-generacion.md).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record Body(
+      GenerationKind kind,
+      Integer totalQuestions,
+      Map<QuestionType, Integer> typePercent,
+      Map<Difficulty, Integer> difficultyPercent,
+      List<DocumentItem> documents,
+      String focusTopic,
+      String instructions) {
+
+    GenerationRequestService.Command toCommand() {
+      List<DocumentRange> ranges =
+          documents == null ? null : documents.stream().map(DocumentItem::toRange).toList();
+      return new GenerationRequestService.Command(
+          kind, totalQuestions, typePercent, difficultyPercent, ranges, focusTopic, instructions);
+    }
+  }
+
+  // Documento del pedido, con claves snake_case.
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record DocumentItem(UUID documentId, Integer pageFrom, Integer pageTo) {
+
+    // Un elemento nulo pasa como nulo para que lo rechace el validador.
+    static DocumentRange toRange(DocumentItem item) {
+      return item == null ? null : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
+    }
+  }
+
+  // Estado del pedido en snake_case, sin indicaciones libres.
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record Status(
+      UUID id,
+      GenerationKind kind,
+      String status,
+      int totalQuestions,
+      Instant createdAt,
+      Instant startedAt,
+      Instant finishedAt,
+      int attempts,
+      String failureCode,
+      String failureDetail) {
+
+    static Status of(GenerationRequest request) {
+      var state = request.state();
+      var failure = state.failure();
+      return new Status(
+          request.id(),
+          request.spec().kind(),
+          state.status().name(),
+          request.spec().plan().total(),
+          state.createdAt(),
+          state.startedAt(),
+          state.finishedAt(),
+          state.attempts(),
+          failure == null ? null : failure.code(),
+          failure == null ? null : failure.detail());
+    }
+  }
+
+  /**
+   * Lista de pedidos.
+   *
+   * @param items pedidos, el más nuevo primero
+   */
+  public record Page(List<Status> items) { }
+}
