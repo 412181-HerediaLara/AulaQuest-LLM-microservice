@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 5.1.0
+  version: 5.3.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -229,6 +229,12 @@ components:
                     type: integer
                     minimum: 0
                     maximum: 100
+                justifications:
+                  type: object
+                  description: >
+                    Desde v5.3.0 (US #4423): justificación breve (máx. 280 caracteres) para cada clave de
+                    `dimensions`. No lleva la confianza del evaluador, la transcripción ni el prompt (CA6).
+                  additionalProperties: { type: string, minLength: 1, maxLength: 280 }
                 evaluator:
                   type: object
                   required: [provider, model]
@@ -287,6 +293,9 @@ components:
 
 # # Historial de versiones
 #
+# - **v5.3.0 (2026-10-03):** US #4423 — `SCORE_CALCULATED` agrega `justifications` (opcional en el schema,
+#   aditivo): una justificación breve por dimensión. No incluye la confianza del evaluador, que queda solo en
+#   llm-service. (v5.2.0 es la US #369, que agrega los eventos de evaluador caído.)
 # - **v5.1.0 (2026-10-02):** US #368 — Soporte de rúbricas modulares de N dimensiones en `SCORE_CALCULATED`.
 #   El campo `dimensions` pasa de un objeto con 5 propiedades fijas a un mapa dinámico con `minProperties: 1`
 #   y `additionalProperties: { type: integer, minimum: 0, maximum: 100 }`. Se añade el campo obligatorio `rubricKind`
