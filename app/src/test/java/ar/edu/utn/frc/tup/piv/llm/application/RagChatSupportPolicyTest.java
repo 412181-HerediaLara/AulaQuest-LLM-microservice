@@ -37,10 +37,15 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.ArgumentCaptor;
 
-/** LLM-EP09-H04 (#3956): la política de respaldo se evalúa después de la búsqueda y antes del
- * modelo; sin respaldo suficiente el chat se abstiene con 0 tokens. */
+/** LLM-EP09-H04: la política de respaldo se evalúa después de la búsqueda y antes del modelo; sin
+ * respaldo suficiente el chat se abstiene con 0 tokens (#3956). Una cita del modelo que no está
+ * entre los fragmentos recuperados convierte la respuesta en abstención (#3958). */
+@ExtendWith(OutputCaptureExtension.class)
 class RagChatSupportPolicyTest {
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
@@ -52,6 +57,8 @@ class RagChatSupportPolicyTest {
   private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
   private final AtomicReference<SupportPolicy> policy =
       new AtomicReference<>(new SupportPolicy(0.75, 5, 2));
+  private static final String TRACEPARENT =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
   private final UUID cohort = UUID.randomUUID();
   private final UUID documentId = UUID.randomUUID();
   private RagChatService service;
@@ -90,7 +97,7 @@ class RagChatSupportPolicyTest {
     return service.responder(
         new RagChatService.Request(cohort, UUID.randomUUID(), List.of(documentId), pregunta, null),
         UUID.randomUUID(),
-        new CallerIdentity("practice-service", UUID.randomUUID(), "req-1", null));
+        new CallerIdentity("practice-service", UUID.randomUUID(), "req-1", TRACEPARENT));
   }
 
   @Test
@@ -157,5 +164,46 @@ class RagChatSupportPolicyTest {
     policy.set(new SupportPolicy(0.75, 5, 1));
     assertThat(ask("segunda pregunta sobre árboles AVL").estado()).isEqualTo("OK");
     verify(models, times(1)).invoke(any(), anyString(), anyString(), any());
+  }
+
+  /** #3958: la lista de fuentes sale de la búsqueda; lo que el modelo escriba no la altera. */
+  @Test
+  void theSourcesListAlwaysComesFromTheSearchNotFromTheModel() {
+    policy.set(new SupportPolicy(0.75, 5, 1));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk("evidencia", 0.90)));
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenReturn(
+            new ModelInvocationResult(
+                "Según [Fuente: \"apunte.pdf\" | Página 3], el árbol se rota.", "fake", "m"));
+
+    var response = ask("¿cómo se rota un AVL?");
+
+    assertThat(response.estado()).isEqualTo("OK");
+    assertThat(response.fuentes()).singleElement().satisfies(source -> {
+      assertThat(source.documentName()).isEqualTo("apunte.pdf");
+      assertThat(source.pageNumber()).isEqualTo(3);
+    });
+  }
+
+  @Test
+  void anInventedCitationTurnsTheAnswerIntoAnAbstentionAndIsLoggedWithTrace(
+      CapturedOutput output) {
+    policy.set(new SupportPolicy(0.75, 5, 1));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk("evidencia", 0.90)));
+    String modelText = "Como explica [Fuente: \"apunte.pdf\" | Página 99], la rotación es doble.";
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult(modelText, "fake", "m"));
+
+    var response = ask("¿cuándo se hace una rotación doble?");
+
+    assertThat(response.estado()).isEqualTo(RagChatService.ESTADO_CITA_INVALIDA);
+    assertThat(response.respuesta()).doesNotContain("Página 99").contains("respaldada");
+    assertThat(response.fuentes()).isEmpty();
+    assertThat(response.mensajeValidacion()).contains("no estaban entre los fragmentos");
+    assertThat(output.getOut())
+        .contains("cita inválida", TRACEPARENT, "requestId=req-1", "pageNumber=99")
+        .doesNotContain("la rotación es doble");
   }
 }

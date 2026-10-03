@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CitationCheck;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
@@ -34,6 +35,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -48,6 +51,8 @@ import org.springframework.web.server.ResponseStatusException;
  * prompt con citas de fuente/página. */
 @Service
 public class RagChatService {
+  /** Logger de abstenciones (sin texto del modelo ni prompts). */
+  private static final Logger LOG = LoggerFactory.getLogger(RagChatService.class);
   /** Nombre de operación usado para idempotencia y auditoría. */
   private static final String OPERATION = "rag.chat";
   /** Rol mostrado del tutor en la respuesta. */
@@ -55,6 +60,13 @@ public class RagChatService {
   /** Estado de la respuesta cuando el material recuperado no alcanza
    * (LLM-EP09-H04). */
   public static final String ESTADO_SIN_RESPALDO = "ABSTAINED_INSUFFICIENT_SUPPORT";
+  /** Estado de la respuesta cuando el modelo citó una fuente/página que no
+   * estaba entre los fragmentos recuperados (LLM-EP09-H04, #3958). */
+  public static final String ESTADO_CITA_INVALIDA = "ABSTAINED_INVALID_CITATION";
+  /** Texto al alumno cuando la respuesta se descarta por una cita inválida. */
+  static final String MENSAJE_CITA_INVALIDA =
+      "No puedo darte una respuesta respaldada por el material seleccionado para esta pregunta."
+          + " Probá reformularla o elegí otra fuente del curso.";
   /** Fragmentos citados como fuentes (subconjunto del contexto). */
   private static final int CITATION_TOP_K = 4;
   /** Longitud máxima del extracto citado por fuente. */
@@ -304,8 +316,21 @@ public class RagChatService {
     String estado;
     try {
       var result = models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout);
-      respuestaTexto = result.text();
-      estado = "OK";
+      var invalid = CitationCheck.invalidCitations(result.text(), contextChunks);
+      if (invalid.isEmpty()) {
+        respuestaTexto = result.text();
+        estado = "OK";
+      } else {
+        LOG.warn(
+            "Respuesta RAG descartada por cita inválida [courseCohortId={}, citas={},"
+                + " traceparent={}, requestId={}]",
+            request.courseCohortId(),
+            invalid,
+            actor.traceparent(),
+            actor.requestId());
+        respuestaTexto = MENSAJE_CITA_INVALIDA;
+        estado = ESTADO_CITA_INVALIDA;
+      }
     } catch (ModelTimeoutException | InvalidModelResponseException exception) {
       respuestaTexto =
           "El tutor no está disponible en este momento. Podés reintentar tu consulta en unos"
@@ -323,13 +348,10 @@ public class RagChatService {
             new Answer(
                 respuestaTexto,
                 estado,
-                "OK".equals(estado)
-                    ? String.format(
-                        "Respuesta generada a partir de %d fuente(s) seleccionada(s).",
-                        authorizedDocIds.size())
-                    : null),
+                validationMessage(estado, authorizedDocIds.size())),
             new Usage(tokensEstimados, false, DEFAULT_TUTOR_ROLE),
-            new Sources(fuentes, conversation.id()));
+            new Sources(ESTADO_CITA_INVALIDA.equals(estado) ? List.of() : fuentes,
+                conversation.id()));
 
     audit.record(
         OPERATION,
@@ -345,7 +367,9 @@ public class RagChatService {
             + "\",\"estado\":\""
             + estado
             + "\"}");
-    guardrail.cacheResponse(docKey, request.pregunta(), response);
+    if (!ESTADO_CITA_INVALIDA.equals(estado)) {
+      guardrail.cacheResponse(docKey, request.pregunta(), response);
+    }
     return response;
   }
 
@@ -358,6 +382,15 @@ public class RagChatService {
             "No se ha seleccionado ninguna fuente autorizada para la consulta."),
         new Usage(0, false, DEFAULT_TUTOR_ROLE),
         new Sources(List.of(), request.conversacionId()));
+  }
+
+  private static String validationMessage(String estado, int fuentes) {
+    if ("OK".equals(estado)) {
+      return String.format("Respuesta generada a partir de %d fuente(s) seleccionada(s).", fuentes);
+    }
+    return ESTADO_CITA_INVALIDA.equals(estado)
+        ? "La respuesta citaba fuentes o páginas que no estaban entre los fragmentos recuperados."
+        : null;
   }
 
   /** Abstención por respaldo insuficiente (LLM-EP09-H04): mismo patrón que
