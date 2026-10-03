@@ -7,15 +7,16 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
-/** Mismo espíritu que {@code FakeModelAdapter} para el puerto de embeddings
- * (EP-09): nunca llama a un proveedor real. Determinístico (hash SHA-256 del
- * texto, repetido hasta llenar 768 dimensiones y normalizado) para que dos
- * textos iguales den siempre el mismo vector — útil para probar la búsqueda por
- * similitud sin depender de una API externa. El adaptador real (Google
- * `text-embedding-004` u otro, vía langchain4j) es trabajo futuro, igual. */
+/** Embeddings determinísticos sin API externa (EP-09): SHA-256 repetido y
+ * normalizado en 768 dimensiones para probar similitud. Solo existe en
+ * dev/test; EmbeddingPortProductionGuard impide usarlo fuera del laboratorio.
+ * En runtime, {@link DeploymentEmbeddingAdapter} elige el proveedor asignado,
+ * incluido provider-onnx-local (ADR-023). */
 @Component
+@Profile({"dev", "test"})
 public class FakeEmbeddingAdapter implements EmbeddingPort {
   /** Dimensiones generadas por esta instancia. */
   private final int dimensions;

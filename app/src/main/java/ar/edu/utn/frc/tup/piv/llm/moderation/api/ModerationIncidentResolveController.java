@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationIncident;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationIncidentRepositoryPort;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
@@ -21,9 +22,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Controlador REST para la resolución de incidentes de moderación por parte del
  * docente (LLM-S12-H02 / T2 / CA3 / CA4). Expone POST
- * /moderation/v1/incidents/{incidentId}/resolve y
  * ${app.api.private-path}/moderation/v1/incidents/{incidentId}/resolve. */
 @RestController
+// EP-08 E-7: circuito humano de chat; solo con human-loop.enabled (INT-06).
+@ConditionalOnProperty(name = "llm.moderation.human-loop.enabled", havingValue = "true")
 public class ModerationIncidentResolveController {
 
   /** Longitud mínima permitida para el motivo de resolución. */
@@ -56,10 +58,7 @@ public class ModerationIncidentResolveController {
    * @param request payload con el tipo de resolución y motivo
    * @param headers headers HTTP, de donde se resuelve el docente autenticado
    * @return 200 OK con el resultado de la resolución */
-  @PostMapping({
-    "/moderation/v1/incidents/{incidentId}/resolve",
-    "${app.api.private-path:/api/llm}/moderation/v1/incidents/{incidentId}/resolve"
-  })
+  @PostMapping("${app.api.private-path:/api/llm}/moderation/v1/incidents/{incidentId}/resolve")
   public ResponseEntity<ModerationResolutionResponse> resolveIncident(
       @PathVariable UUID incidentId,
       @Valid @RequestBody ResolveModerationIncidentRequest request,

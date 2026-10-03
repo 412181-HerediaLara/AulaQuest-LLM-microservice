@@ -73,7 +73,7 @@ public class EmbeddingInvocationService {
         config,
         GatewayUsageLog.estimateTokens(text),
         timeout,
-        () -> adapter.embed(text),
+        () -> adapter.embedQuery(config, text),
         this::validate);
   }
 
@@ -89,7 +89,8 @@ public class EmbeddingInvocationService {
     }
     var config = requireEnabled();
     int tokens = texts.stream().mapToInt(GatewayUsageLog::estimateTokens).sum();
-    return run(config, tokens, timeout, () -> adapter.embedBatch(texts), batch -> { });
+    return run(
+        config, tokens, timeout, () -> adapter.embedDocuments(config, texts), this::validateBatch);
   }
 
   /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
@@ -126,6 +127,25 @@ public class EmbeddingInvocationService {
                 "Fallo al invocar el adaptador de embeddings",
                 EmbeddingTimeoutException::new,
                 true)));
+  }
+
+  /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo
+   * vectorizar (se tolera, ver {@link #embedBatch}); uno de otra dimensión es
+   * un modelo mal configurado y corta todo el lote antes de persistirlo.
+   * @param batch resultados de vectorización que se validan antes de persistir */
+  private void validateBatch(List<EmbeddingResult> batch) {
+    for (EmbeddingResult result : batch) {
+      if (result != null
+          && result.vector() != null
+          && result.vector().length > 0
+          && result.vector().length != EXPECTED_DIMENSIONS) {
+        throw new InvalidEmbeddingException(
+            "Un vector del lote tiene "
+                + result.vector().length
+                + " dimensiones, se esperaban "
+                + EXPECTED_DIMENSIONS);
+      }
+    }
   }
 
   private void validate(EmbeddingResult result) {

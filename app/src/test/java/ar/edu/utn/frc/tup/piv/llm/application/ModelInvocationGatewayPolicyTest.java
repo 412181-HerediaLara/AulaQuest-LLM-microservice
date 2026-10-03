@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -200,7 +201,7 @@ class ModelInvocationGatewayPolicyTest {
             new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofMinutes(1)),
             req -> {
               calls.incrementAndGet();
-              throw new IllegalStateException("caído");
+              throw new ProviderException("PROVIDER_INVOCATION_FAILED", "caído", null, ProviderFailure.http(503));
             });
 
     for (int i = 0; i < 2; i++) {

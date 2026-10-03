@@ -19,7 +19,6 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.ModerationCourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.ModerationIncidentQueryController;
-import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationDataPurgeJob;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationEvidencePurgeJob;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationIncidentQueryService;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationMetricsService;
@@ -71,7 +70,7 @@ class ModerationDataPurgeIT {
   private InMemoryDecisionStore decisionStore;
 
   private ModerationPurgeService purgeService;
-  private ModerationDataPurgeJob dataPurgeJob;
+  private ModerationEvidencePurgeJob purgeJob;
   private ModerationMetricsService metricsService;
   private ModerationIncidentQueryService queryService;
 
@@ -120,8 +119,7 @@ class ModerationDataPurgeIT {
             decisionStore.decisionJdbcRepository(),
             policyRepository);
 
-    ModerationEvidencePurgeJob purgeJob = new ModerationEvidencePurgeJob(purgeService);
-    dataPurgeJob = new ModerationDataPurgeJob(purgeJob, purgeService);
+    purgeJob = new ModerationEvidencePurgeJob(purgeService);
 
     JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
     wireMetricsMock(jdbcTemplate);
@@ -215,7 +213,7 @@ class ModerationDataPurgeIT {
     assertThat(metricsBefore.totalIncidents()).isEqualTo(2L);
 
     // 4. Ejecutar el job de purga
-    dataPurgeJob.run();
+    purgeJob.executePurge();
 
     // 5. Verificar estado POST-PURGA:
     // Registro viejo destruido de forma irreversible
@@ -237,7 +235,7 @@ class ModerationDataPurgeIT {
 
     // 6. Verificar consulta de API: el incidente viejo devuelve explícitamente content='PURGED'
     mvc.perform(
-            get("/moderation/v1/incidents/" + oldIncidentId)
+            get("/api/llm/moderation/v1/incidents/" + oldIncidentId)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-1")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")
@@ -251,7 +249,7 @@ class ModerationDataPurgeIT {
 
     // El incidente reciente devuelve el texto intacto
     mvc.perform(
-            get("/moderation/v1/incidents/" + recentIncidentId)
+            get("/api/llm/moderation/v1/incidents/" + recentIncidentId)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, "prof-1")
                 .header(IdentityHeaders.USER_ROLES, "TEACHER")

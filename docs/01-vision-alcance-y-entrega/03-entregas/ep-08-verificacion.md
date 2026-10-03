@@ -35,7 +35,7 @@ JaCoCo 0.8.12 sobre `mvn test` (612 tests, 0 fallas). Paquete `moderation`: 92,5
 
 ## Pendiente / no verificado
 - Con el clasificador contextual, sin API key de OpenAI, solo se ejercitó el camino degradado; el camino `contextual` exitoso no se probó en vivo.
-- `CA_negativo_1` de LLM-S11-H01: implementado el 2026-09-19 (`DELETE /moderation/v1/decisions/{message_id}` → `409 PROTOCOL_VIOLATION`); verificado con tests unitarios, no en vivo.
+- `CA_negativo_1` de LLM-S11-H01: implementado el 2026-09-19 (`DELETE /api/llm/moderation/v1/decisions/{message_id}` → `409 PROTOCOL_VIOLATION`); verificado con tests unitarios, no en vivo.
 - Notificación al alumno (H04/CA5): cliente HTTP + Kafka reales, con mock por `NOTIFICATIONS_ENABLED=false`; contrato pendiente con `notifications-service`. Ver [`contracts/moderacion-pendientes-chat-service.md`](../../contracts/moderacion-pendientes-chat-service.md).
 - Retención/purga (H06) y `PUT` de política: cubiertas por tests, no ejercitadas en vivo.
 - `chat-service` debe empezar a enviar `sender_id` (breaking): coordinarlo antes de integrar.

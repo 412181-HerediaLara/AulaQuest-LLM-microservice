@@ -8,6 +8,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSignal;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Action;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -17,6 +21,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** El caso de uso de `LLM-S01-H10` y `LLM-EP02-H02`: resuelve la función contra
@@ -29,6 +36,8 @@ import org.springframework.stereotype.Service;
 public class ModelInvocationService {
   /** Cantidad de puertos runtime esperada en producción. */
   private static final int EXPECTED_RUNTIME_ADAPTERS = 1;
+  /** Diagnóstico técnico sin causas, prompts, respuestas ni credenciales. */
+  private static final Logger LOG = LoggerFactory.getLogger(ModelInvocationService.class);
 
   /** Configuración de qué modelo atiende cada función de IA. */
   private final FunctionModelConfigRepository configs;
@@ -125,10 +134,9 @@ public class ModelInvocationService {
             .find(function)
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
-                        "La función " + name(function) + " no tiene modelo asignado"));
+                    configurationFailure(function, "La función " + name(function) + " no tiene modelo asignado"));
     if (!config.enabled()) {
-      throw new IllegalStateException("La función " + name(function) + " está deshabilitada");
+      throw configurationFailure(function, "La función " + name(function) + " está deshabilitada");
     }
 
     // Desde la V26, proveedor y modelo salen del despliegue asignado.
@@ -137,8 +145,7 @@ public class ModelInvocationService {
             .byId(config.modelDeploymentId())
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
-                        "El despliegue asignado a " + name(function) + " ya no existe"));
+                    configurationFailure(function, "El despliegue asignado a " + name(function) + " ya no existe"));
     String providerKey =
         deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
 
@@ -148,8 +155,7 @@ public class ModelInvocationService {
     var invocation = new ResolvedModelInvocation(request, deployment);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
-    return executor.run(
-        new GatewayExecutor.Spec<>(
+    var spec = new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
             new GatewayExecutor.Execution<>(
                 estimatedIn,
@@ -172,7 +178,29 @@ public class ModelInvocationService {
                     + "ms",
                 "Fallo al invocar el modelo de " + name(function),
                 ModelTimeoutException::new,
-                retries(function))));
+                retries(function)));
+    return function == ModelFunction.TUTOR
+        ? executor.runTutor(spec, observation -> recordTutorFailure(deployment.id(), observation))
+        : executor.run(spec);
+  }
+
+  private IllegalStateException configurationFailure(ModelFunction function, String message) {
+    if (function == ModelFunction.TUTOR) {
+      var facts = GatewayFailureSignal.gateway(Signal.FUNCTION_UNAVAILABLE);
+      var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
+      recordTutorFailure(null, new GatewayExecutor.FailureObservation(facts, decision, 0));
+    }
+    return new IllegalStateException(message);
+  }
+
+  private void recordTutorFailure(UUID deploymentId, GatewayExecutor.FailureObservation observation) {
+    // NEXT es intención: hoy hay un solo deployment. No buscar respaldos implícitos.
+    String terminal = observation.decision().action() == Action.NEXT_CANDIDATE ? "CANDIDATES_EXHAUSTED" : "STOP";
+    LOG.warn("AI Gateway function=TUTOR deployment={} signal={} category={} httpStatus={} action={} constraint={}"
+            + " terminal={} attempts={}",
+        deploymentId, observation.facts().signal(), observation.facts().failure().category(),
+        observation.facts().failure().httpStatus(), observation.decision().action(),
+        observation.decision().nextConstraint(), terminal, observation.attempts());
   }
 
   /** El tutor no reintenta: el API Gateway corta a los 3 s, así que un segundo

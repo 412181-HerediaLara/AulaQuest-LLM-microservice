@@ -10,6 +10,7 @@
 #   debug       + compose.debug.yaml (publica 5432/8086/8087 al host)
 #   groq        + compose.groq.yaml (reenvía GROQ_API_KEY: usa el proveedor real, no el fake)
 #   tutor-demo  + compose.tutor-demo.yaml (demo del tutor en http://localhost:8090)
+#   evaluador-demo  + compose.evaluador-demo.yaml (demo del evaluador en http://localhost:8091)
 #
 # Perfiles de despliegue en la mesh Tailscale (excluyentes entre sí, cada uno su propio stack):
 #   mesh        compose.mesh.yaml (build local, se une a la mesh)
@@ -21,12 +22,13 @@
 #   scripts/up.sh workbench debug
 #   scripts/up.sh workbench debug groq -- -d
 #   scripts/up.sh local tutor-demo
+#   scripts/up.sh local evaluador-demo
 #   scripts/up.sh mesh
 #   scripts/up.sh shadow -- -d
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
 
 if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then
   usage
@@ -74,6 +76,10 @@ for p in "${profiles[@]}"; do
       has_local=true
       local_files+=("compose.tutor-demo.yaml")
       ;;
+    evaluador-demo)
+      has_local=true
+      local_files+=("compose.evaluador-demo.yaml")
+      ;;
     mesh|server|shadow)
       if [[ -n "$mesh_profile" ]]; then
         echo "Error: '$p' no se puede combinar con '$mesh_profile' (son stacks completos separados, no overlays)." >&2
@@ -90,7 +96,7 @@ for p in "${profiles[@]}"; do
 done
 
 if $has_local && [[ -n "$mesh_profile" ]]; then
-  echo "Error: los perfiles locales (local/workbench/debug/groq/tutor-demo) no se combinan con '$mesh_profile'." >&2
+  echo "Error: los perfiles locales (local/workbench/debug/groq/tutor-demo/evaluador-demo) no se combinan con '$mesh_profile'." >&2
   exit 1
 fi
 

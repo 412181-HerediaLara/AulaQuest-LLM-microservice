@@ -2,7 +2,7 @@
 
 > **Historia:** [LLM-S11-H01](../../historias/ep-08/h01.md) · **Épica:** EP-08 · Moderación integrada
 > **Servicios involucrados:** `chat-service` (consumidor) ↔ `llm-service` (proveedor)
-> **Endpoint:** `POST /moderation/v1/decisions` (también disponible en `/api/llm/moderation/v1/decisions`)
+> **Endpoint:** `POST /api/llm/moderation/v1/decisions` (desde EP-08 / H01-06 la moderación responde solo bajo el prefijo del Gateway `/api/llm`)
 
 Este documento provee la guía de verificación interactiva y los comandos `curl` para que el equipo de `chat-service` pueda probar y validar la integración del canal de moderación síncrona.
 
@@ -35,7 +35,7 @@ MOCK_JWT="${HEADER}.${PAYLOAD}.mock-signature"
 
 ### Caso 1: Decisión Exitosa (ALLOW determinista) — 200 OK
 ```bash
-curl -X POST "http://localhost:8086/moderation/v1/decisions" \
+curl -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
   -H "Authorization: Bearer ${MOCK_JWT}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -68,7 +68,7 @@ curl -X POST "http://localhost:8086/moderation/v1/decisions" \
 ### Caso 2: Idempotencia (Mismo `message_id`) — 200 OK
 Reenviar exactamente la misma petición anterior con `message_id: "msg-demo-001"`:
 ```bash
-curl -X POST "http://localhost:8086/moderation/v1/decisions" \
+curl -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
   -H "Authorization: Bearer ${MOCK_JWT}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -87,7 +87,7 @@ Devuelve exactamente la misma respuesta original sin ejecutar una nueva evaluaci
 ### Caso 3: Rechazo por Falta de Token o Scope — 401 Unauthorized
 Petición sin cabecera de autorización:
 ```bash
-curl -i -X POST "http://localhost:8086/moderation/v1/decisions" \
+curl -i -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
   -H "Content-Type: application/json" \
   -d '{
     "message_id": "msg-demo-002",
@@ -112,7 +112,7 @@ curl -i -X POST "http://localhost:8086/moderation/v1/decisions" \
 ### Caso 4: Rechazo por Payload Inválido — 400 Bad Request
 Petición con campo obligatorio `text` vacío:
 ```bash
-curl -i -X POST "http://localhost:8086/moderation/v1/decisions" \
+curl -i -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
   -H "Authorization: Bearer ${MOCK_JWT}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -147,21 +147,21 @@ PAYLOAD="eyJzdWIiOiJjaGF0LXNlcnZpY2UiLCJzY29wZSI6Im1vZGVyYXRpb246ZGVjaWRlIn0"
 JWT="${HEADER}.${PAYLOAD}.sig"
 
 echo "=== 1. Probando 200 OK ALLOW ==="
-curl -s -f -X POST "${BASE_URL}/moderation/v1/decisions" \
+curl -s -f -X POST "${BASE_URL}/api/llm/moderation/v1/decisions" \
   -H "Authorization: Bearer ${JWT}" \
   -H "Content-Type: application/json" \
   -d '{"message_id":"test-sh-1","course_id":"c1","sender_id":"alumno-1","sender_role":"student","text":"Hola"}' | grep '"decision":"ALLOW"'
 echo " [OK]"
 
 echo "=== 2. Probando Idempotencia ==="
-curl -s -f -X POST "${BASE_URL}/moderation/v1/decisions" \
+curl -s -f -X POST "${BASE_URL}/api/llm/moderation/v1/decisions" \
   -H "Authorization: Bearer ${JWT}" \
   -H "Content-Type: application/json" \
   -d '{"message_id":"test-sh-1","course_id":"c1","sender_id":"alumno-1","sender_role":"student","text":"Hola"}' | grep '"decision":"ALLOW"'
 echo " [OK]"
 
 echo "=== 3. Probando 401 sin token ==="
-STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${BASE_URL}/moderation/v1/decisions" \
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${BASE_URL}/api/llm/moderation/v1/decisions" \
   -H "Content-Type: application/json" \
   -d '{"message_id":"test-sh-2","course_id":"c1","sender_id":"alumno-1","sender_role":"student","text":"Hola"}')
 [ "$STATUS" -eq 401 ]
@@ -174,8 +174,12 @@ echo "=== Todas las verificaciones pasaron con éxito ==="
 
 ## 4. Flujo completo verificado en vivo (2026-09-18): bloqueo → apelación → docente
 
+> **Desde EP-08 / TEC-01** la apelación, los incidentes y la resolución docente pasaron a chat y están
+> apagados por defecto: los pasos 2 a 4 responden `404` salvo que el servicio arranque con
+> `MODERATION_HUMAN_LOOP_ENABLED=true` (plan B).
+
 ```bash
-B=http://localhost:8086/moderation/v1
+B=http://localhost:8086/api/llm/moderation/v1
 SVC=(-H 'X-Principal-Type: service' -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' -H 'Content-Type: application/json')
 ALU=(-H 'X-Principal-Type: user' -H 'X-User-Id: alumno-1' -H 'X-User-Roles: STUDENT' -H 'Content-Type: application/json')
 DOC=(-H 'X-Principal-Type: user' -H 'X-User-Id: doc-1' -H 'X-User-Roles: TEACHER' -H 'X-Teacher-Course-Ids: c1' -H 'Content-Type: application/json')

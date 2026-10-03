@@ -74,11 +74,19 @@ llm:
       usd-per-1k-tokens:
         groq: 0.0002
         fake: 0.0
+        onnx-local: 0.0
   provider:
     groq:
       api-key: ${GROQ_API_KEY:}
       base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
       model: ${GROQ_MODEL:openai/gpt-oss-20b}
+    onnx-local:
+      # ADR-023: embeddings en proceso (el material del docente no sale del servicio). Apagado por
+      # defecto: al habilitarlo carga el modelo .onnx al arrancar y falla si los archivos no existen.
+      enabled: ${LLM_ONNX_LOCAL_ENABLED:false}
+      model-id: ${LLM_ONNX_LOCAL_MODEL_ID:multilingual-e5-base}
+      model-path: ${LLM_ONNX_LOCAL_MODEL_PATH:}
+      tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
     # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
@@ -116,6 +124,10 @@ llm:
       max-distinct-urls-short-text: 3
       short-text-max-chars: 200
       max-token-repetition: 5
+    # EP-08 (E-7): appeal, teacher resolution and retention belong to chat. Off = those endpoints are
+    # not registered. true = plan B, decided in INT-06. The evidence purge is not behind this switch.
+    human-loop:
+      enabled: ${MODERATION_HUMAN_LOOP_ENABLED:false}
     retention:
       enabled: ${MODERATION_RETENTION_ENABLED:true}
       days: ${MODERATION_RETENTION_DAYS:30}

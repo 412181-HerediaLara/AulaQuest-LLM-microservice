@@ -42,6 +42,12 @@ versionado en el repo) — resumen:
 2. **Sin proveedor real de embeddings ni de LLM conectado.** `FakeEmbeddingAdapter` y
    `FakeModelAdapter` son las únicas implementaciones — el chat RAG funciona end-to-end pero con
    datos simulados, no con calidad real de recuperación semántica.
+   Proveedor real de embeddings: ver [ADR-023](../../../00-gobierno-y-evolucion/adr/ADR-023-proveedor-de-embeddings-rag.md).
+   **2026-10-01 (LLM-EP09-H03):** ya existe `provider-onnx-local` (multilingual-e5-base, 768 dims, en
+   proceso) y `DeploymentEmbeddingAdapter` despacha según el despliegue asignado a `embedding`. Se
+   probó de punta a punta con el modelo int8 (ingesta + chat con la fuente correcta primera); sigue
+   **apagado por defecto** (`LLM_ONNX_LOCAL_ENABLED=false`), sin modelo distribuido en ningún entorno,
+   y los chunks ya indexados con el fake no se reindexaron (plan en el ADR). El LLM sigue siendo el fake.
 3. **PDF almacenado como `BYTEA`, no como referencia externa.** El catálogo de S15 en `35`
    explícitamente pide "sin binarios en Postgres; hashes y referencias autorizadas" para la
    ingesta visual — esta pasada (alcance de S14, ingesta textual) sí guarda el PDF completo en la
@@ -89,3 +95,16 @@ contra una base real en esta sesión. Correr antes de dar esto por cerrado:
 mvn test -Dintegration=true -Dtest=FlywaySchemaTest
 ```
 y, ya con eso funcionando, agregar tests de integración para los cuatro repositorios.
+
+> **2026-10-01 (Taiga #3950) — la tabla de arriba quedó desactualizada.** `FlywaySchemaTest`
+> corre (`-Dintegration=true`, 2/2) y desde el 2026-09-26 existen `PgVectorStoreAdapterIT`,
+> `RagDocumentRepositoryIT`, `ConversationRepositoryIT` y `MessageRepositoryIT` contra
+> Postgres + pgvector reales (Testcontainers, `pgvector/pgvector:pg16`). Se sumaron los casos que
+> faltaban: búsqueda con chunks sin vector mezclados, `indexChunks` sin embeddings o con menos
+> embeddings que chunks, `documentIds` nulo, `deactivate()` conserva los chunks y filtro por
+> `challengeId`. Cobertura medida con jacoco tras `./mvnw verify`: ver el PR de la HU #3942.
+> **Bug latente corregido:** `PgVectorStoreAdapter` fallaba con
+> `vector must have at least 1 dimension` si recibía un vector vacío, aunque
+> `EmbeddingInvocationService.embedBatch` documenta que los tolera (no era alcanzable porque
+> `TextChunker` descarta chunks vacíos). Ahora lo guarda como chunk sin vector, igual que `null`
+> (`PgVectorStoreAdapterIT.anEmptyVectorIsStoredAsAChunkWithoutVectorInsteadOfFailingTheBatch`).

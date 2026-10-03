@@ -40,6 +40,7 @@
 | **EP-05** · Tutor seguro y guardarraíles | [`ep-05/`](ep-05/README.md) | LLM-EP05-H01 · H02 · H03 | **HU** de valor (rol: alumno) — H01/H02 🟢 construidas; H03 ⚪ borrador |
 | **EP-06** · Evaluación, score y auditoría académica | [`ep-06/`](ep-06/README.md) | LLM-EP06-H01 · H02 · H03 · H04 · H05 · H06 | H01/H06 tareas (habilitadores); H02–H05 **HU** de valor |
 | **EP-09** · RAG y consulta de material (F3) | [`ep-09/`](ep-09/README.md) | LLM-EP09-H01 · H02 | **HU** de valor (roles: docente, alumno) — adelantadas |
+| **EP-11** · Generador de evaluaciones (F3) | [`ep-11/`](ep-11/README.md) | LLM-EP11-H01 a H08 | **HU** de valor (rol: docente) y un spike (H05) — ⚪ borradores, cargadas en Taiga |
 
 > **EP-03 H01–H03** se cargan en Taiga como **HU** (rol real, puntos Fibonacci contra la
 > canónica `LLM-EP03-H02`, INVEST verificado). **EP-01 H01–H06** y **EP-02 H01** como **tareas**

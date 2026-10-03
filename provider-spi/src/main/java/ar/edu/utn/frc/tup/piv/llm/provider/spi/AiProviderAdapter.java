@@ -36,4 +36,15 @@ public interface AiProviderAdapter {
     onDelta.accept(reply.text());
     return reply;
   }
+
+  /** Por defecto no genera embeddings; sobrescribir si los soporta.
+   * @param credential credencial a usar
+   * @param request modelo, textos y rol de los textos
+   * @return un vector por texto, en el mismo orden
+   * @throws ProviderException con código {@code UNSUPPORTED_OPERATION} */
+  default ProviderEmbeddings embed(
+      ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
+    throw new ProviderException(
+        "UNSUPPORTED_OPERATION", "El proveedor " + descriptor().key() + " no genera embeddings");
+  }
 }

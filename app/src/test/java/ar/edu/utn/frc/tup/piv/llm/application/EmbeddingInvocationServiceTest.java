@@ -3,8 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
@@ -21,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.Answers;
 
 class EmbeddingInvocationServiceTest {
 
@@ -30,7 +34,7 @@ class EmbeddingInvocationServiceTest {
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg1 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
     when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg1));
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     when(adapter.embed("hola"))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
@@ -45,7 +49,7 @@ class EmbeddingInvocationServiceTest {
     var configs = mock(FunctionModelConfigRepository.class);
     var deployments = mock(ModelDeploymentRepository.class);
     when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.empty());
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
 
     assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1)))
@@ -58,7 +62,7 @@ class EmbeddingInvocationServiceTest {
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg2 = asignado(deployments, "fake", "fake-embedding-768", "1", false);
     when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg2));
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
 
     assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1)))
@@ -71,7 +75,7 @@ class EmbeddingInvocationServiceTest {
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg3 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
     when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg3));
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     when(adapter.embed(any())).thenReturn(new EmbeddingResult(null, "fake", "fake-embedding-768"));
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
 
@@ -85,7 +89,7 @@ class EmbeddingInvocationServiceTest {
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg4 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
     when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg4));
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     when(adapter.embed(any()))
         .thenReturn(new EmbeddingResult(new float[10], "fake", "fake-embedding-768"));
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
@@ -100,7 +104,7 @@ class EmbeddingInvocationServiceTest {
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg5 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
     when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg5));
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     when(adapter.embedBatch(any()))
         .thenReturn(
             List.of(
@@ -120,7 +124,7 @@ class EmbeddingInvocationServiceTest {
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg6 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
     when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg6));
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     when(adapter.embed(any()))
         .thenAnswer(
             invocation -> {
@@ -137,10 +141,79 @@ class EmbeddingInvocationServiceTest {
   void embedBatchOfAnEmptyListReturnsEmptyWithoutCallingTheAdapter() {
     var configs = mock(FunctionModelConfigRepository.class);
     var deployments = mock(ModelDeploymentRepository.class);
-    var adapter = mock(EmbeddingPort.class);
+    var adapter = port();
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
 
     assertThat(service.embedBatch(List.of(), Duration.ofSeconds(1))).isEmpty();
+  }
+
+  @Test
+  void passesTheResolvedDeploymentToThePort() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "onnx-local", "multilingual-e5-base", "1", true);
+    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embedQuery(any(), eq("hola")))
+        .thenReturn(new EmbeddingResult(new float[768], "onnx-local", "multilingual-e5-base"));
+    when(adapter.embedDocuments(any(), eq(List.of("chunk"))))
+        .thenReturn(
+            List.of(new EmbeddingResult(new float[768], "onnx-local", "multilingual-e5-base")));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    service.embed("hola", Duration.ofSeconds(1));
+    service.embedBatch(List.of("chunk"), Duration.ofSeconds(1));
+
+    verify(adapter)
+        .embedQuery(argThat(deployment -> deployment != null && "onnx-local".equals(deployment.provider())), eq("hola"));
+    verify(adapter)
+        .embedDocuments(
+            argThat(
+                deployment -> deployment != null && "multilingual-e5-base".equals(deployment.modelId())),
+            eq(List.of("chunk")));
+  }
+
+  @Test
+  void embedBatchRejectsAVectorWithTheWrongDimension() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "onnx-local", "otro-modelo", "1", true);
+    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embedBatch(any()))
+        .thenReturn(
+            List.of(
+                new EmbeddingResult(new float[768], "onnx-local", "otro-modelo"),
+                new EmbeddingResult(new float[384], "onnx-local", "otro-modelo")));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(() -> service.embedBatch(List.of("a", "b"), Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class)
+        .hasMessageContaining("384");
+  }
+
+  @Test
+  void embedBatchToleratesEmptyVectorsForChunksThatCouldNotBeVectorized() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    java.util.ArrayList<EmbeddingResult> batch = new java.util.ArrayList<>();
+    batch.add(new EmbeddingResult(new float[0], "fake", "fake-embedding-768"));
+    batch.add(null);
+    batch.add(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    when(adapter.embedBatch(any())).thenReturn(batch);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThat(service.embedBatch(List.of("", "x", "y"), Duration.ofSeconds(1))).hasSize(3);
+  }
+
+  /** Mock que conserva los métodos {@code default} del puerto: el servicio llama
+   * a {@code embedQuery}/{@code embedDocuments}, que por defecto delegan en
+   * {@code embed}/{@code embedBatch}, que son los que stubbean estos tests. */
+  private static EmbeddingPort port() {
+    return mock(EmbeddingPort.class, Answers.CALLS_REAL_METHODS);
   }
 
   /**

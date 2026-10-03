@@ -12,14 +12,21 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSecrets;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -88,6 +95,67 @@ class ProviderInvocationGatewayTest {
     assertThat(reply.text()).isEqualTo("hola");
     verify(adapter).stream(
         any(ProviderCredentialMaterial.class), any(ProviderInvocation.class), any(Consumer.class));
+  }
+
+  @Test
+  void embedDecryptsValidatesAndDelegatesToTheAdapter() {
+    var registry = mock(ProviderRegistry.class);
+    var secrets = mock(EncryptedSecretService.class);
+    var adapter = mock(AiProviderAdapter.class);
+    Credential credential = credential();
+    when(registry.required("openai")).thenReturn(adapter);
+    when(secrets.decrypt(credential.encryptedSecrets(), credential.nonce())).thenReturn("{}");
+    var request = new ProviderEmbeddingRequest("emb", List.of("hola"), EmbeddingInputType.QUERY);
+    when(adapter.embed(any(), org.mockito.ArgumentMatchers.eq(request)))
+        .thenReturn(new ProviderEmbeddings(List.of(new float[768]), 2));
+    var gateway = new ProviderInvocationGateway(registry, secrets, new ObjectMapper());
+
+    var reply = gateway.embed(credential, request);
+
+    assertThat(reply.vectors()).singleElement().satisfies(v -> assertThat(v).hasSize(768));
+    verify(adapter).validate(any(ProviderCredentialMaterial.class));
+  }
+
+  @Test
+  void providersWithoutEmbeddingsRejectTheOperationByDefault() {
+    var registry = mock(ProviderRegistry.class);
+    var secrets = mock(EncryptedSecretService.class);
+    Credential credential = credential();
+    when(registry.required("openai")).thenReturn(new TextOnlyAdapter());
+    when(secrets.decrypt(credential.encryptedSecrets(), credential.nonce())).thenReturn("{}");
+    var gateway = new ProviderInvocationGateway(registry, secrets, new ObjectMapper());
+    var request = new ProviderEmbeddingRequest("gpt", List.of("hola"), EmbeddingInputType.QUERY);
+
+    assertThatThrownBy(() -> gateway.embed(credential, request))
+        .isInstanceOf(ProviderException.class)
+        .hasMessageContaining("text-only no genera embeddings")
+        .extracting(error -> ((ProviderException) error).code())
+        .isEqualTo("UNSUPPORTED_OPERATION");
+  }
+
+  /** Proveedor que solo genera texto: no sobrescribe {@code embed}. */
+  private static final class TextOnlyAdapter implements AiProviderAdapter {
+    @Override
+    public ProviderDescriptor descriptor() {
+      return new ProviderDescriptor(
+          "text-only", "Solo texto", "1", List.of(),
+          new ProviderCapabilities(false, false, false, false, false, false, false, false));
+    }
+
+    @Override
+    public void validate(ProviderCredentialMaterial credential) {
+      // acepta cualquier credencial
+    }
+
+    @Override
+    public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
+      return List.of();
+    }
+
+    @Override
+    public ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+      return new ProviderReply("", 0, 0, null);
+    }
   }
 
   @Test
