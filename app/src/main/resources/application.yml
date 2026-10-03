@@ -121,6 +121,12 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
+    deferred-retry:
+      delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}
+      initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
+      batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
+      max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
