@@ -116,6 +116,8 @@ public class RagChatService {
   private final IdempotencyRepository idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
+  /** Abstenciones por motivo (#3962). */
+  private final RagMetrics metrics;
   /** Timeout aplicado a la invocación del modelo tutor. */
   private final Duration modelTimeout;
   /** Timeout aplicado a la generación del embedding de la pregunta. */
@@ -166,6 +168,26 @@ public class RagChatService {
       RagQueryGuardrail guardrailParam,
       Bookkeeping bookkeeping,
       Timeouts timeouts) {
+    this(modelsParam, retrieval, conversationStore, guardrailParam, bookkeeping, timeouts,
+        new RagMetrics());
+  }
+
+  /** @param modelsParam invocación al modelo tutor
+   * @param retrieval embeddings, vector store y documentos para RAG
+   * @param conversationStore repositorios de conversaciones y mensajes
+   * @param guardrailParam guardarraíles y caché de respuestas
+   * @param bookkeeping auditoría, idempotencia y su mapper Jackson
+   * @param timeouts timeouts de modelo y de embedding
+   * @param metricsParam abstenciones por motivo */
+  @org.springframework.beans.factory.annotation.Autowired
+  public RagChatService(
+      ModelInvocationService modelsParam,
+      RagRetrieval retrieval,
+      TutorInteractionService.ConversationStore conversationStore,
+      RagQueryGuardrail guardrailParam,
+      Bookkeeping bookkeeping,
+      Timeouts timeouts,
+      RagMetrics metricsParam) {
     this.models = modelsParam;
     this.embeddings = retrieval.embeddings();
     this.vectorStore = retrieval.vectorStore();
@@ -177,6 +199,7 @@ public class RagChatService {
     this.audit = bookkeeping.audit();
     this.idempotency = bookkeeping.idempotency();
     this.mapper = bookkeeping.mapper();
+    this.metrics = metricsParam;
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
     this.systemPromptTemplate = readPrompt("system-v2.txt");
@@ -218,7 +241,7 @@ public class RagChatService {
   private Response doRespond(Request request, CallerIdentity actor) {
     List<UUID> requested = request.documentIds() == null ? List.of() : request.documentIds();
     if (requested.isEmpty()) {
-      return sinFuente(request);
+      return sinFuente(request, actor);
     }
 
     Set<UUID> activeIds =
@@ -228,7 +251,7 @@ public class RagChatService {
     List<UUID> authorizedDocIds =
         requested.stream().distinct().filter(activeIds::contains).toList();
     if (authorizedDocIds.isEmpty()) {
-      return sinFuente(request);
+      return sinFuente(request, actor);
     }
 
     // Clave de caché (#679): cohorte + fuentes AUTORIZADAS, ordenadas y
@@ -293,7 +316,8 @@ public class RagChatService {
       case SupportAssessment.Supported supported ->
           answerWithEvidence(new Answering(request, actor, authorizedDocIds, docKey),
               supported.evidence());
-      case SupportAssessment.InsufficientSupport insufficient -> sinRespaldo(request, insufficient);
+      case SupportAssessment.InsufficientSupport insufficient ->
+          sinRespaldo(request, actor, insufficient);
     };
   }
 
@@ -360,6 +384,7 @@ public class RagChatService {
             actor.requestId());
         respuestaTexto = MENSAJE_CITA_INVALIDA;
         estado = ESTADO_CITA_INVALIDA;
+        metrics.recordAbstention(RagMetrics.AbstentionReason.INVALID_CITATION);
       }
     } catch (ModelTimeoutException | InvalidModelResponseException exception) {
       respuestaTexto =
@@ -403,7 +428,8 @@ public class RagChatService {
     return response;
   }
 
-  private Response sinFuente(Request request) {
+  private Response sinFuente(Request request, CallerIdentity actor) {
+    abstained(RagMetrics.AbstentionReason.NO_SOURCE, request, actor);
     return new Response(
         new Answer(
             "Debes seleccionar al menos una fuente o documento en el panel lateral para formular tu"
@@ -426,7 +452,9 @@ public class RagChatService {
   /** Abstención por respaldo insuficiente (LLM-EP09-H04): mismo patrón que
    * {@link #sinFuente}, sin llamar al modelo ni tocar la conversación, y sin
    * cachear (la política puede cambiar sin redeploy). */
-  private Response sinRespaldo(Request request, SupportAssessment.InsufficientSupport insufficient) {
+  private Response sinRespaldo(
+      Request request, CallerIdentity actor, SupportAssessment.InsufficientSupport insufficient) {
+    abstained(RagMetrics.AbstentionReason.INSUFFICIENT_SUPPORT, request, actor);
     return new Response(
         new Answer(
             "El material seleccionado no alcanza para responder esta pregunta con respaldo. Probá"
@@ -437,6 +465,19 @@ public class RagChatService {
                 insufficient.supportingChunks(), insufficient.requiredChunks())),
         new Usage(0, false, DEFAULT_TUTOR_ROLE),
         new Sources(List.of(), request.conversacionId()));
+  }
+
+  /** Cuenta la abstención y la deja en el log con la cohorte (que no va como
+   * etiqueta de la métrica) y la correlación de la consulta. */
+  private void abstained(
+      RagMetrics.AbstentionReason reason, Request request, CallerIdentity actor) {
+    metrics.recordAbstention(reason);
+    LOG.info(
+        "Abstención del chat RAG [motivo={}, courseCohortId={}, traceparent={}, requestId={}]",
+        reason,
+        request.courseCohortId(),
+        actor.traceparent(),
+        actor.requestId());
   }
 
   private Conversation resolveConversation(Request request, List<UUID> docIds) {
