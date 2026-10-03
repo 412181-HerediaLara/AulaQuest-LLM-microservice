@@ -248,9 +248,9 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidPdfSourceException.class)
-  ProblemDetail invalidPdfSource(
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidPdfSourceException exception,
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException.class)
+  ProblemDetail invalidDocumentSource(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException exception,
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "invalid_source_file");

@@ -92,20 +92,20 @@ class RagDomainRecordsTest {
   }
 
   @Test
-  void extractedPdfAndChunkHoldValues() {
+  void ExtractedDocumentAndChunkHoldValues() {
     var page = new ExtractedPage(1, "Texto extraído");
-    var pdf = new ExtractedPdf(1, List.of(page), "Texto extraído");
+    var pdf = new ExtractedDocument(1, List.of(page), "Texto extraído");
     assertThat(pdf.totalPages()).isEqualTo(1);
     assertThat(pdf.pages()).hasSize(1);
     assertThat(pdf.fullText()).isEqualTo("Texto extraído");
 
     UUID chunkDocId = UUID.randomUUID();
-    var chunk = DocumentChunk.nuevo(chunkDocId, "doc.pdf", 1, 0, "Contenido chunk");
+    var chunk = DocumentChunk.nuevo(UUID.randomUUID(), chunkDocId, "doc.pdf", 1, 0, "Contenido chunk");
     assertThat(chunk.documentId()).isEqualTo(chunkDocId);
     assertThat(chunk.documentName()).isEqualTo("doc.pdf");
     assertThat(chunk.chunkIndex()).isZero();
     assertThat(chunk.pageNumber()).isEqualTo(1);
-    assertThat(chunk.content()).isEqualTo("Contenido chunk");
+    assertThat(chunk.contentText()).isEqualTo("Contenido chunk");
     assertThat(chunk.similarityScore()).isZero();
 
     var scoredChunk = chunk.conSimilitud(0.92);
@@ -124,7 +124,7 @@ class RagDomainRecordsTest {
   void allRagValueObjectsExposeTheirGroupedFields() {
     UUID id = UUID.randomUUID();
     UUID documentId = UUID.randomUUID();
-    var identity = new DocumentChunk.Identity(id, documentId);
+    var identity = new DocumentChunk.Identity(id, UUID.randomUUID(), documentId);
     var location = new DocumentChunk.Location("doc.pdf", 4, 2);
     var content = new DocumentChunk.Content("texto", 0.75);
     assertThat(identity.id()).isEqualTo(id);
@@ -139,12 +139,12 @@ class RagDomainRecordsTest {
     assertThat(chunk.toString()).contains("doc.pdf");
     assertThat(chunk).isEqualTo(chunk);
     assertThat(chunk.hashCode()).isEqualTo(chunk.hashCode());
-    assertThat(chunk).isNotEqualTo(DocumentChunk.nuevo(documentId, "other.pdf", 4, 2, "texto"));
+    assertThat(chunk).isNotEqualTo(DocumentChunk.nuevo(UUID.randomUUID(), documentId, "other.pdf", 4, 2, "texto"));
 
     var page = new ExtractedPage(4, "página");
     assertThat(page.pageNumber()).isEqualTo(4);
     assertThat(page.text()).isEqualTo("página");
-    var pdf = new ExtractedPdf(4, List.of(page), "página");
+    var pdf = new ExtractedDocument(4, List.of(page), "página");
     assertThat(pdf.totalPages()).isEqualTo(4);
     assertThat(pdf.pages()).containsExactly(page);
     assertThat(pdf.fullText()).isEqualTo("página");

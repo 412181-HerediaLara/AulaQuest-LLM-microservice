@@ -83,7 +83,7 @@ class AgentQuotaRetryAfterTest {
     when(guardrail.validate(anyString(), anyString()))
         .thenReturn(RagQueryGuardrail.ValidationResult.ok());
     DocumentChunk chunk =
-        DocumentChunk.nuevo(UUID.randomUUID(), "Apunte", 1, 1, "Un puntero guarda una dirección.")
+        DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Apunte", 1, 1, "Un puntero guarda una dirección.")
             .conSimilitud(0.9);
     when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
         .thenReturn(List.of(chunk));

@@ -281,7 +281,7 @@ class RagControllerTest {
     var expected =
         List.of(
             DocumentChunk.of(
-                new DocumentChunk.Identity(UUID.randomUUID(), id),
+                new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), id),
                 new DocumentChunk.Location("doc.pdf", 1, 0),
                 new DocumentChunk.Content("contenido", 0.0)));
     when(ingestion.getChunks(id)).thenReturn(expected);

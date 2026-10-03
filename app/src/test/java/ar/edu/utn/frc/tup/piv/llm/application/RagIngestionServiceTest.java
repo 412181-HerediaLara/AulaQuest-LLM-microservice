@@ -20,10 +20,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPdf;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidPdfSourceException;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.PdfTextExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -45,7 +45,7 @@ class RagIngestionServiceTest {
   void rejectsAFileWithoutCourseCohortId() {
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             mock(RagDocumentRepository.class),
@@ -61,9 +61,9 @@ class RagIngestionServiceTest {
     String pageText =
         "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "
             + "que TextChunker no descarte el fragmento por ser demasiado corto.";
-    var extractor = mock(PdfTextExtractionPort.class);
+    var extractor = mock(DocumentExtractionPort.class);
     when(extractor.extractTextWithPages(any()))
-        .thenReturn(new ExtractedPdf(1, List.of(new ExtractedPage(1, pageText)), pageText));
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
     var diagrams = mock(DiagramDetectionPort.class);
     when(diagrams.detectImages(any())).thenReturn(List.of());
     var vectorStore = mock(VectorStorePort.class);
@@ -98,9 +98,9 @@ class RagIngestionServiceTest {
     String pageText =
         "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "
             + "que TextChunker no descarte el fragmento por ser demasiado corto.";
-    PdfTextExtractionPort extractor = mock(PdfTextExtractionPort.class);
+    DocumentExtractionPort extractor = mock(DocumentExtractionPort.class);
     when(extractor.extractTextWithPages(any()))
-        .thenReturn(new ExtractedPdf(1, List.of(new ExtractedPage(1, pageText)), pageText));
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
     DiagramDetectionPort diagrams = mock(DiagramDetectionPort.class);
     when(diagrams.detectImages(any())).thenReturn(List.of());
     VectorStorePort vectorStore = mock(VectorStorePort.class);
@@ -129,10 +129,10 @@ class RagIngestionServiceTest {
     String pageText =
         "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "
             + "que TextChunker no descarte el fragmento por ser demasiado corto.";
-    PdfTextExtractionPort extractor = mock(PdfTextExtractionPort.class);
+    DocumentExtractionPort extractor = mock(DocumentExtractionPort.class);
     when(extractor.extractTextWithPages(any()))
         .thenReturn(
-            new ExtractedPdf(
+            new ExtractedDocument(
                 2,
                 List.of(new ExtractedPage(1, pageText), new ExtractedPage(2, pageText)),
                 pageText));
@@ -173,11 +173,13 @@ class RagIngestionServiceTest {
         .thenReturn(Optional.of(mapper.valueToTree(stored)));
     RagIngestionService service =
         new RagIngestionService(
-            new RagIngestionService.PdfProcessing(
-                mock(PdfTextExtractionPort.class), mock(DiagramDetectionPort.class)),
-            mock(VectorStorePort.class),
-            mock(RagDocumentRepository.class),
-            mock(EmbeddingInvocationService.class),
+            new RagIngestionService.DocumentProcessing(
+                mock(DocumentExtractionPort.class), mock(DiagramDetectionPort.class)),
+            new RagIngestionService.Indexing(
+                mock(VectorStorePort.class),
+                mock(RagDocumentRepository.class),
+                mock(EmbeddingInvocationService.class),
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
             new RagIngestionService.IdempotentUpload(idempotency, mapper),
             new RagIngestionService.Limits(26_214_400L, 8000L));
 
@@ -197,9 +199,9 @@ class RagIngestionServiceTest {
     String pageText =
         "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "
             + "que TextChunker no descarte el fragmento por ser demasiado corto.";
-    PdfTextExtractionPort extractor = mock(PdfTextExtractionPort.class);
+    DocumentExtractionPort extractor = mock(DocumentExtractionPort.class);
     when(extractor.extractTextWithPages(any()))
-        .thenReturn(new ExtractedPdf(1, List.of(new ExtractedPage(1, pageText)), pageText));
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
     DiagramDetectionPort diagrams = mock(DiagramDetectionPort.class);
     when(diagrams.detectImages(any())).thenReturn(List.of());
     VectorStorePort vectorStore = mock(VectorStorePort.class);
@@ -212,10 +214,12 @@ class RagIngestionServiceTest {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     RagIngestionService service =
         new RagIngestionService(
-            new RagIngestionService.PdfProcessing(extractor, diagrams),
-            vectorStore,
-            documents,
-            embeddings,
+            new RagIngestionService.DocumentProcessing(extractor, diagrams),
+            new RagIngestionService.Indexing(
+                vectorStore,
+                documents,
+                embeddings,
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
             new RagIngestionService.Limits(26_214_400L, 8000L));
@@ -235,8 +239,8 @@ class RagIngestionServiceTest {
 
   @Test
   void diagramsMarkedAsUnknownAreNotIndexedAsChunks() throws Exception {
-    var extractor = mock(PdfTextExtractionPort.class);
-    when(extractor.extractTextWithPages(any())).thenReturn(new ExtractedPdf(1, List.of(), ""));
+    var extractor = mock(DocumentExtractionPort.class);
+    when(extractor.extractTextWithPages(any())).thenReturn(new ExtractedDocument(1, List.of(), ""));
     var diagrams = mock(DiagramDetectionPort.class);
     when(diagrams.detectImages(any()))
         .thenReturn(List.of(new ImageDetection(0, 1, new ImageDetection.Size(200, 200), "png", "data:...", "Figura 1")));
@@ -262,7 +266,7 @@ class RagIngestionServiceTest {
     when(documents.findById(any())).thenReturn(Optional.empty());
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -280,7 +284,7 @@ class RagIngestionServiceTest {
     when(documents.getPdfBytes(id)).thenReturn(bytes);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -298,7 +302,7 @@ class RagIngestionServiceTest {
     when(documents.getPdfBytes(id)).thenReturn(null);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -309,7 +313,7 @@ class RagIngestionServiceTest {
 
   @Test
   void uploadRejectsANonPdfFileWithUnprocessableEntity() throws Exception {
-    var extractor = mock(PdfTextExtractionPort.class);
+    var extractor = mock(DocumentExtractionPort.class);
     when(extractor.extractTextWithPages(any())).thenThrow(new IOException("Not a PDF"));
     var service =
         buildService(
@@ -319,8 +323,8 @@ class RagIngestionServiceTest {
             mock(RagDocumentRepository.class),
             mock(EmbeddingInvocationService.class));
 
-    // Un archivo sin la firma %PDF- lo rechaza PdfUploadValidator antes de llegar al extractor
-    // (#669); InvalidPdfSourceException tambien se mapea a 422 en ApiExceptionHandler.
+    // Un archivo sin firmas PDF ni ZIP lo rechaza DocumentUploadValidator antes de llegar al
+    // extractor (#669); InvalidDocumentSourceException tambien se mapea a 422 en ApiExceptionHandler.
     assertThatThrownBy(
             () ->
                 service.upload(
@@ -329,8 +333,8 @@ class RagIngestionServiceTest {
                     "no soy un pdf".getBytes(),
                     UUID.randomUUID(),
                     actor))
-        .isInstanceOf(InvalidPdfSourceException.class)
-        .hasMessageContaining("no es un PDF");
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("no es un documento válido");
 
     // Un archivo que SI tiene la firma pero que PDFBox no puede leer sigue cortando en 422.
     assertThatThrownBy(
@@ -355,7 +359,7 @@ class RagIngestionServiceTest {
     when(documents.findActiveByCourse(courseCohortId)).thenReturn(expected);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -372,7 +376,7 @@ class RagIngestionServiceTest {
     when(documents.findById(id)).thenReturn(Optional.of(expected));
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -389,7 +393,7 @@ class RagIngestionServiceTest {
     when(diagrams.detectImages(bytes)).thenReturn(expected);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             diagrams,
             mock(VectorStorePort.class),
             mock(RagDocumentRepository.class),
@@ -406,7 +410,7 @@ class RagIngestionServiceTest {
     when(diagrams.decodeDiagram(bytes, 0)).thenReturn(expected);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             diagrams,
             mock(VectorStorePort.class),
             mock(RagDocumentRepository.class),
@@ -421,7 +425,7 @@ class RagIngestionServiceTest {
     when(documents.findById(any())).thenReturn(Optional.empty());
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -442,7 +446,7 @@ class RagIngestionServiceTest {
     when(embeddings.embed(any(), any())).thenReturn(embedding);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             vectorStore,
             documents,
@@ -471,7 +475,7 @@ class RagIngestionServiceTest {
     when(embeddings.embed(any(), any())).thenThrow(new RuntimeException("adaptador caído"));
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             vectorStore,
             documents,
@@ -494,9 +498,9 @@ class RagIngestionServiceTest {
   void uploadSampleLoadsTheSampleDocument() throws Exception {
     String pageText =
         "Contenido de la página uno con longitud suficiente para que TextChunker genere un chunk.";
-    var extractor = mock(PdfTextExtractionPort.class);
+    var extractor = mock(DocumentExtractionPort.class);
     when(extractor.extractTextWithPages(any()))
-        .thenReturn(new ExtractedPdf(1, List.of(new ExtractedPage(1, pageText)), pageText));
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
     var detector = mock(DiagramDetectionPort.class);
     when(detector.detectImages(any())).thenReturn(List.of());
     var vectorStore = mock(VectorStorePort.class);
@@ -524,7 +528,7 @@ class RagIngestionServiceTest {
     when(documents.findById(any())).thenReturn(Optional.empty());
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -544,7 +548,7 @@ class RagIngestionServiceTest {
     when(documents.findById(id)).thenReturn(Optional.of(sampleDocument(id)));
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -564,7 +568,7 @@ class RagIngestionServiceTest {
     when(documents.findById(id)).thenReturn(Optional.of(alreadyRetired));
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -585,7 +589,7 @@ class RagIngestionServiceTest {
     when(documents.findById(id)).thenReturn(Optional.of(document));
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             vectorStore,
             documents,
@@ -607,24 +611,26 @@ class RagIngestionServiceTest {
   void aRejectedUploadPersistsNothing() {
     var documents = mock(RagDocumentRepository.class);
     var vectorStore = mock(VectorStorePort.class);
-    var extractor = mock(PdfTextExtractionPort.class);
+    var extractor = mock(DocumentExtractionPort.class);
     var idempotency = mock(IdempotencyRepository.class);
     var service =
         new RagIngestionService(
-            new RagIngestionService.PdfProcessing(extractor, mock(DiagramDetectionPort.class)),
-            vectorStore,
-            documents,
-            mock(EmbeddingInvocationService.class),
+            new RagIngestionService.DocumentProcessing(extractor, mock(DiagramDetectionPort.class)),
+            new RagIngestionService.Indexing(
+                vectorStore,
+                documents,
+                mock(EmbeddingInvocationService.class),
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
             new RagIngestionService.Limits(26_214_400L, 8000L));
-    // Un .docx renombrado: firma ZIP "PK\003\004", no "%PDF-".
-    byte[] docx = new byte[] {0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00};
+    // Un ejecutable renombrado a .pdf: firma "MZ", ni PDF ni ofimático (ZIP).
+    byte[] exe = new byte[] {0x4D, 0x5A, (byte) 0x90, 0x00, 0x03, 0x00, 0x00, 0x00};
 
     assertThatThrownBy(
-            () -> service.upload(UUID.randomUUID(), "trabajo.pdf", docx, UUID.randomUUID(), actor))
-        .isInstanceOf(InvalidPdfSourceException.class)
-        .hasMessageContaining("no es un PDF");
+            () -> service.upload(UUID.randomUUID(), "trabajo.pdf", exe, UUID.randomUUID(), actor))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("no es un documento válido");
 
     verify(documents, never()).save(any(), any());
     verify(vectorStore, never()).indexChunks(any(), anyList(), anyList());
@@ -639,14 +645,14 @@ class RagIngestionServiceTest {
     var documents = mock(RagDocumentRepository.class);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
             mock(EmbeddingInvocationService.class));
 
     assertThatThrownBy(() -> service.validateDeclaredUploadSize(26_214_401L, "enorme.pdf"))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("supera el máximo permitido");
     verify(documents, never()).save(any(), any());
   }
@@ -656,7 +662,7 @@ class RagIngestionServiceTest {
     var documents = mock(RagDocumentRepository.class);
     var service =
         buildService(
-            mock(PdfTextExtractionPort.class),
+            mock(DocumentExtractionPort.class),
             mock(DiagramDetectionPort.class),
             mock(VectorStorePort.class),
             documents,
@@ -666,7 +672,7 @@ class RagIngestionServiceTest {
             () ->
                 service.upload(
                     UUID.randomUUID(), "vacio.pdf", new byte[0], UUID.randomUUID(), actor))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("vacío");
     verify(documents, never()).save(any(), any());
   }
@@ -679,7 +685,7 @@ class RagIngestionServiceTest {
   }
 
   private RagIngestionService buildService(
-      PdfTextExtractionPort extractor,
+      DocumentExtractionPort extractor,
       DiagramDetectionPort diagrams,
       VectorStorePort vectorStore,
       RagDocumentRepository documents,
@@ -687,10 +693,12 @@ class RagIngestionServiceTest {
     IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     return new RagIngestionService(
-        new RagIngestionService.PdfProcessing(extractor, diagrams),
-        vectorStore,
-        documents,
-        embeddings,
+        new RagIngestionService.DocumentProcessing(extractor, diagrams),
+        new RagIngestionService.Indexing(
+            vectorStore,
+            documents,
+            embeddings,
+            new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
         new RagIngestionService.IdempotentUpload(
             idempotency, new ObjectMapper().findAndRegisterModules()),
         new RagIngestionService.Limits(26_214_400L, 8000L));
