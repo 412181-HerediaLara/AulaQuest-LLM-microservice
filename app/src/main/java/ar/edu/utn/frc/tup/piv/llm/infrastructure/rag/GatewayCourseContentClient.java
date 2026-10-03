@@ -1,0 +1,120 @@
+package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+/** Descarga el contenido de un material desde Cursos a través del API Gateway,
+ * autenticándose con el token M2M de servicio (HU 4477). El binario nunca se
+ * lee de MinIO ni de puertos internos: siempre por el Gateway. */
+@Component
+public class GatewayCourseContentClient implements CourseContentPort {
+  /** Status usado para señalar que el cuerpo superó el tope permitido. */
+  private static final int PAYLOAD_TOO_LARGE = 413;
+
+  /** Cliente HTTP hacia Cursos, vía el API Gateway. */
+  private final RestClient client;
+
+  /** Token de servicio M2M usado para autenticarse ante el Gateway. */
+  private final String serviceToken;
+
+  /** Tope de bytes aceptado para el binario descargado. */
+  private final long maxBytes;
+
+  /** @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway para llamadas a Cursos
+   * @param serviceTokenParam token de servicio M2M
+   * @param maxBytesParam tope de bytes del binario, en bytes */
+  public GatewayCourseContentClient(
+      RestClient.Builder builder,
+      @Value("${llm.courses.base-url}") String gatewayBaseUrl,
+      @Value("${llm.courses.service-token}") String serviceTokenParam,
+      @Value("${llm.rag.max-upload-bytes:26214400}") long maxBytesParam) {
+    this.client = builder.baseUrl(gatewayBaseUrl).build();
+    this.serviceToken = serviceTokenParam;
+    this.maxBytes = maxBytesParam;
+  }
+
+  /** @param path ruta de descarga del binario
+   * @param traceparent contexto de traza a propagar, o {@code null}
+   * @param requestId identificador de correlación a propagar
+   * @return los bytes del documento
+   * @throws CourseContentException si la descarga falla o supera el tope */
+  @Override
+  public byte[] downloadDocument(String path, String traceparent, String requestId) {
+    byte[] body;
+    try {
+      // ponytail: bufferiza antes de medir; pasar a lectura acotada por stream si Cursos
+      // llegara a responder cuerpos de tamaño no confiable.
+      body =
+          client
+              .get()
+              .uri(path)
+              .headers(headers -> propagate(headers, traceparent, requestId))
+              .accept(MediaType.APPLICATION_OCTET_STREAM, MediaType.ALL)
+              .retrieve()
+              .body(byte[].class);
+    } catch (RestClientResponseException responseFailure) {
+      throw new CourseContentException(path, responseFailure.getStatusCode().value(), responseFailure);
+    } catch (RuntimeException networkFailure) {
+      throw new CourseContentException(path, 0, networkFailure);
+    }
+    if (body == null || body.length == 0) {
+      throw new CourseContentException(path, 0, "El documento descargado está vacío");
+    }
+    if (body.length > maxBytes) {
+      throw new CourseContentException(
+          path, PAYLOAD_TOO_LARGE, "El documento supera el tamaño máximo permitido");
+    }
+    return body;
+  }
+
+  /** @param path ruta de transcripción del video
+   * @param traceparent contexto de traza a propagar, o {@code null}
+   * @param requestId identificador de correlación a propagar
+   * @return el texto de la transcripción
+   * @throws CourseContentException si la descarga falla o supera el tope */
+  @Override
+  public String downloadTranscript(String path, String traceparent, String requestId) {
+    byte[] body;
+    try {
+      body =
+          client
+              .get()
+              .uri(path)
+              .headers(headers -> propagate(headers, traceparent, requestId))
+              .accept(MediaType.TEXT_PLAIN, MediaType.APPLICATION_JSON, MediaType.ALL)
+              .retrieve()
+              .body(byte[].class);
+    } catch (RestClientResponseException responseFailure) {
+      throw new CourseContentException(path, responseFailure.getStatusCode().value(), responseFailure);
+    } catch (RuntimeException networkFailure) {
+      throw new CourseContentException(path, 0, networkFailure);
+    }
+    if (body == null || body.length == 0) {
+      throw new CourseContentException(path, 0, "La transcripción descargada está vacía");
+    }
+    if (body.length > maxBytes) {
+      throw new CourseContentException(
+          path, PAYLOAD_TOO_LARGE, "La transcripción supera el tamaño máximo permitido");
+    }
+    return new String(body, StandardCharsets.UTF_8);
+  }
+
+  private void propagate(MultiValueMap<String, String> headers, String traceparent, String requestId) {
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken);
+    if (requestId != null && !requestId.isBlank()) {
+      headers.set("X-Request-Id", requestId);
+    }
+    if (traceparent != null && !traceparent.isBlank()) {
+      headers.set("traceparent", traceparent);
+    }
+  }
+}

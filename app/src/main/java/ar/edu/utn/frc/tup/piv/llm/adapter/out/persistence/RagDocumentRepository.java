@@ -1,12 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Persistencia JDBC directa de {@link RagDocument} (metadata de la fuente +
  * bytes del PDF), sin puerto — mismo estilo que {@link ConversationRepository}.
@@ -94,6 +96,77 @@ public class RagDocumentRepository {
    * @param id documento a retirar. */
   public void deactivate(UUID id) {
     jdbc.update("update llm.rag_documents set active = false where id = ?", id);
+  }
+
+  /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477).
+   * @param document metadata del documento
+   * @param source material con su tipo, URL, identidad y versión
+   * @return el mismo documento recibido */
+  public RagDocument saveMaterial(RagDocument document, RagIngestionJob.Source source) {
+    jdbc.update(
+        "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
+            + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
+            + " source_url, content_id, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        document.id(),
+        document.courseCohortId(),
+        document.fileName(),
+        document.fileSizeBytes(),
+        document.pageCount(),
+        document.chunkCount(),
+        document.uploadedAt(),
+        document.previewText(),
+        document.active(),
+        source.sourceType().name(),
+        source.url(),
+        source.contentId(),
+        source.version());
+    return document;
+  }
+
+  /** @param courseCohortId cohorte propietaria.
+   * @param contentId identidad del material en Tema 02.
+   * @return la versión del documento activo de ese material, si lo hay. */
+  public Optional<Integer> activeVersion(UUID courseCohortId, String contentId) {
+    return jdbc
+        .query(
+            "select version from llm.rag_documents where course_cohort_id = ? and content_id = ?"
+                + " and active = true order by version desc limit 1",
+            (rs, rowNum) -> rs.getInt("version"),
+            courseCohortId,
+            contentId)
+        .stream()
+        .findFirst();
+  }
+
+  /** Busca los documentos activos de una cohorte con un `content_id` dado, para
+   * decidir si el nuevo material reemplaza a uno existente (CA3).
+   * @param courseCohortId cohorte propietaria.
+   * @param contentId identidad del material en Tema 02.
+   * @return los documentos activos con ese content_id. */
+  public List<RagDocument> findActiveByContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        "select "
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and content_id = ? and active ="
+            + " true",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId);
+  }
+
+  /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en
+   * una sola transacción; el nuevo ya tiene sus chunks insertados.
+   * @param courseCohortId cohorte propietaria.
+   * @param contentId identidad del material que se reemplaza.
+   * @param newDocumentId documento nuevo que pasa a estar activo. */
+  @Transactional
+  public void replaceActiveMaterial(UUID courseCohortId, String contentId, UUID newDocumentId) {
+    jdbc.update(
+        "update llm.rag_documents set active = false where course_cohort_id = ? and content_id = ?"
+            + " and active = true",
+        courseCohortId,
+        contentId);
+    jdbc.update("update llm.rag_documents set active = true where id = ?", newDocumentId);
   }
 
   private static RagDocument mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {

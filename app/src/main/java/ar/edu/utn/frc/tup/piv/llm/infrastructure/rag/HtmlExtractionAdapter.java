@@ -1,0 +1,159 @@
+package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
+import java.io.IOException;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.jsoup.Connection;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** Adaptador Jsoup de {@link UrlExtractionPort} (HU 4477, T4481): descarga el
+ * DOM de una URL con timeout estricto y extrae solo el contenido principal,
+ * descartando menús, publicidad y pie de página. Profundidad 0: nunca sigue
+ * enlaces hacia otras páginas (CA1). */
+@Component
+public class HtmlExtractionAdapter implements UrlExtractionPort {
+
+  /** Único status aceptado como éxito para una página enlazada. */
+  private static final int HTTP_OK = 200;
+
+  /** Status usado para señalar una URL con esquema no soportado (error permanente). */
+  private static final int HTTP_BAD_REQUEST = 400;
+
+  /** Selectores de ruido que se eliminan antes de extraer texto (CA1). */
+  private static final String NOISE_SELECTOR =
+      "nav, footer, aside, header, script, style, noscript, form, .ads, .advertisement, .menu";
+
+  /** Etiquetas semánticas de las que se toma el texto principal. */
+  private static final String CONTENT_SELECTOR = "h1, h2, h3, p, li";
+
+  /** User-Agent usado en la petición externa. */
+  private static final String USER_AGENT = "llm-service-rag/1.0";
+
+  /** Timeout aplicado a la descarga de la URL. */
+  private final int timeoutMs;
+
+  /** Tope de bytes aceptado para el cuerpo descargado (evita OOM). */
+  private final int maxBodyBytes;
+
+  /** @param timeoutMsParam timeout de red en milisegundos
+   * @param maxBodyBytesParam tope de bytes del cuerpo descargado */
+  public HtmlExtractionAdapter(
+      @Value("${llm.rag.extraction-timeout-ms:10000}") int timeoutMsParam,
+      @Value("${llm.rag.max-upload-bytes:26214400}") int maxBodyBytesParam) {
+    this.timeoutMs = timeoutMsParam;
+    this.maxBodyBytes = maxBodyBytesParam;
+  }
+
+  /** @param url URL pública a extraer
+   * @return el texto principal limpio de la página
+   * @throws HtmlExtractionException si la descarga falla, el status no es 200
+   *     o no hay texto indexable */
+  @Override
+  public String extractMainText(String url) {
+    Document document = fetch(url);
+    document.select(NOISE_SELECTOR).remove();
+
+    Element container = selectContainer(document);
+    String text = extractText(container);
+    if (text.isBlank()) {
+      throw new HtmlExtractionException(url, HTTP_OK, new IllegalStateException("Sin texto"));
+    }
+    return text;
+  }
+
+  /** Descarga el documento verificando el status HTTP; un 404/403 o un 5xx se
+   * traduce a {@link HtmlExtractionException} con su status para que el
+   * clasificador de errores decida si reintentar.
+   * @param url URL a descargar
+   * @return el DOM de la página */
+  private Document fetch(String url) {
+    requireHttpScheme(url);
+    Connection.Response response;
+    try {
+      response =
+          Jsoup.connect(url)
+              .userAgent(USER_AGENT)
+              .timeout(timeoutMs)
+              .maxBodySize(maxBodyBytes)
+              .ignoreHttpErrors(true)
+              .followRedirects(true)
+              .execute();
+    } catch (IOException networkFailure) {
+      // Timeout, DNS o conexión rechazada: status 0 para que el clasificador lo
+      // trate como transitorio.
+      throw new HtmlExtractionException(url, 0, networkFailure);
+    }
+    if (response.statusCode() != HTTP_OK) {
+      throw new HtmlExtractionException(url, response.statusCode());
+    }
+    try {
+      return response.parse();
+    } catch (IOException parseFailure) {
+      throw new HtmlExtractionException(url, HTTP_OK, parseFailure);
+    }
+  }
+
+  /** Exige esquema http/https: evita `file:`, `ftp:` y otros vectores. Un
+   * esquema inválido es error permanente (400), no se reintenta.
+   * @param url URL a validar */
+  private void requireHttpScheme(String url) {
+    String lower = url == null ? "" : url.toLowerCase(java.util.Locale.ROOT);
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+      throw new HtmlExtractionException(
+          url, HTTP_BAD_REQUEST, new IllegalArgumentException("Solo se admiten URLs http/https"));
+    }
+  }
+
+  /** Prefiere el contenedor semántico más específico disponible (CA1).
+   * @param document DOM ya limpio de ruido
+   * @return el contenedor del que extraer texto */
+  private Element selectContainer(Document document) {
+    Element article = document.selectFirst("article");
+    if (article != null) {
+      return article;
+    }
+    Element main = document.selectFirst("main");
+    if (main != null) {
+      return main;
+    }
+    return document.body();
+  }
+
+  /** Extrae el texto de las etiquetas semánticas del contenedor, o el texto
+   * completo si no hay ninguna.
+   * @param container contenedor del que extraer
+   * @return texto limpio, una línea por etiqueta */
+  private String extractText(Element container) {
+    if (container == null) {
+      return "";
+    }
+    List<Element> blocks = container.select(CONTENT_SELECTOR);
+    String raw =
+        blocks.isEmpty()
+            ? container.text()
+            : blocks.stream().map(Element::text).collect(Collectors.joining("\n\n"));
+    return cleanText(raw);
+  }
+
+  /** Normaliza el texto extraído para el chunker.
+   * @param text texto crudo
+   * @return texto sin espacios repetidos ni líneas vacías de más */
+  private String cleanText(String text) {
+    if (text == null) {
+      return "";
+    }
+    return text.replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replaceAll("[\\t\\x0B\\f]+", " ")
+        .replaceAll(" +", " ")
+        .replaceAll("\n{3,}", "\n\n")
+        .replaceAll(" *\\n *", "\n")
+        .trim();
+  }
+}
