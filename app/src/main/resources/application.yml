@@ -73,6 +73,10 @@ llm:
     # EP-11·H01: identidad que el Gateway debe enviar para pedir y consultar generaciones.
     trusted-service: ${LLM_GENERATOR_TRUSTED_SERVICE:admin-service}
     required-scope: ${LLM_GENERATOR_REQUIRED_SCOPE:llm.generator.manage}
+    # EP-11·H03-T0c: material en memoria para la demo local del generador. Vacío por defecto: sin la
+    # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
+    demo-material:
+      path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
