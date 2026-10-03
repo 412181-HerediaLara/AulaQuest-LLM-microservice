@@ -81,6 +81,20 @@ class TutorConversationAuditBddTest {
     actor = new CallerIdentity("practice-service", UUID.randomUUID(), "req-trace-123", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
   }
 
+  private static TutorInteractionService.Request tutorRequest(
+      UUID attemptId,
+      UUID challengeId,
+      UUID courseCohortId,
+      UUID learnerId,
+      String message,
+      String riskLevel,
+      UUID conversacionId) {
+    return new TutorInteractionService.Request(
+        new TutorInteractionService.Request.Identity(attemptId, challengeId, courseCohortId, learnerId),
+        new TutorInteractionService.Request.Content(message, conversacionId),
+        new TutorInteractionService.Request.Safety(riskLevel, null));
+  }
+
   @Test
   @DisplayName("Escenario 1 — Respuesta normal del modelo registra origen 'modelo', promptVersion y latencia (CA1, CA2)")
   void escenario1_respuestaNormalModeloConMetadatos() {
@@ -93,7 +107,7 @@ class TutorConversationAuditBddTest {
         .thenReturn(new ModelInvocationResult("¿Qué estructura de datos pensás que conviene usar?", "openai", "gpt-4o-mini"));
 
     var request =
-        new TutorInteractionService.Request(
+        tutorRequest(
             attemptId,
             challengeId,
             courseCohortId,
@@ -176,7 +190,7 @@ class TutorConversationAuditBddTest {
         .thenThrow(new ProviderUnavailableException("HTTP 503 Service Unavailable"));
 
     var req1 =
-        new TutorInteractionService.Request(
+        tutorRequest(
             attemptId, challengeId, courseCohortId, learnerId, "Primera pregunta", "low", null);
 
     var res1 = tutorService.respond(req1, UUID.randomUUID(), actor);
@@ -197,7 +211,7 @@ class TutorConversationAuditBddTest {
         }).when(models).invoke(any(), any(), any(), any());
 
     var req2 =
-        new TutorInteractionService.Request(
+        tutorRequest(
             UUID.randomUUID(), challengeId, courseCohortId, learnerId, "Segunda pregunta", "low", res1.conversacionId());
 
     var res2 = tutorService.respond(req2, UUID.randomUUID(), actor);
@@ -213,7 +227,7 @@ class TutorConversationAuditBddTest {
     UUID learnerId = actor.delegatedUserId();
 
     var request =
-        new TutorInteractionService.Request(
+        tutorRequest(
             attemptId,
             challengeId,
             courseCohortId,
@@ -250,13 +264,14 @@ class TutorConversationAuditBddTest {
         Message.deTutor(
             conv.id(),
             "¿Qué datos de entrada tenés?",
-            UUID.randomUUID(),
-            "trace-1",
             Message.ORIGEN_MODELO,
-            "gpt-4o-mini",
-            "v1",
-            120L,
-            null));
+            new Message.AuditMetadata(
+                UUID.randomUUID(),
+                "trace-1",
+                "gpt-4o-mini",
+                "v1",
+                120L,
+                null)));
 
     UUID docenteId = UUID.randomUUID();
     Set<String> docenteCursos = Set.of(courseCohortId.toString());

@@ -110,8 +110,10 @@ public class TutorInteractionService {
   public record Bookkeeping(
       IdempotencyRepository idempotency, AuditRepository audit, ObjectMapper mapper) { }
 
-  /** @param modelsParam modelo @param bookkeeping idempotencia y auditoría
-   * @param store repositorios @param metricsParam métricas
+  /** @param modelsParam modelo
+   * @param bookkeeping idempotencia y auditoría
+   * @param store repositorios
+   * @param metricsParam métricas
    * @param timeoutMs timeout en ms
    * @param quotaPolicyParam política de cuotas y tope por desafío */
   @Autowired
@@ -156,28 +158,6 @@ public class TutorInteractionService {
         metricsParam,
         timeoutMs,
         new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true));
-  }
-
-  /** Constructor de compatibilidad para pruebas con cuota explícita.
-   * @param modelsParam modelo @param bookkeeping idempotencia y auditoría
-   * @param store almacenamiento @param timeoutMs timeout
-   * @param quotaRegistryParam cuota @param quotaEnabledParam cuota activa
-   * @param maxMessagesPerChallengeParam tope por desafío */
-  public TutorInteractionService(
-      ModelInvocationService modelsParam,
-      Bookkeeping bookkeeping,
-      ConversationStore store,
-      long timeoutMs,
-      QuotaRegistry quotaRegistryParam,
-      int maxMessagesPerChallengeParam,
-      boolean quotaEnabledParam) {
-    this(
-        modelsParam,
-        bookkeeping,
-        store,
-        new TutorMetrics(),
-        timeoutMs,
-        new TutorQuotaPolicy(quotaRegistryParam, maxMessagesPerChallengeParam, quotaEnabledParam));
   }
 
   /** Constructor de compatibilidad básico para pruebas.
@@ -229,7 +209,7 @@ public class TutorInteractionService {
                 : actor.requestId())
             : null;
 
-    Guardrail guard = null;
+    Guardrail guard;
     Response response;
 
     if (inputGuard.isSuspicious(request.message())) {
@@ -574,25 +554,6 @@ public class TutorInteractionService {
     /** @return solución esperada, si fue provista */
     public String expectedSolution() {
       return safety.expectedSolution();
-    }
-
-    /** Constructor de compatibilidad para pruebas.
-     * @param attemptIdParam intento @param challengeIdParam desafío
-     * @param courseCohortIdParam cohorte @param learnerIdParam alumno
-     * @param messageParam mensaje @param riskLevelParam nivel de riesgo
-     * @param conversacionIdParam conversación opcional */
-    public Request(
-        UUID attemptIdParam,
-        UUID challengeIdParam,
-        UUID courseCohortIdParam,
-        UUID learnerIdParam,
-        String messageParam,
-        String riskLevelParam,
-        UUID conversacionIdParam) {
-      this(
-          new Identity(attemptIdParam, challengeIdParam, courseCohortIdParam, learnerIdParam),
-          new Content(messageParam, conversacionIdParam),
-          new Safety(riskLevelParam, null));
     }
 
     @Override

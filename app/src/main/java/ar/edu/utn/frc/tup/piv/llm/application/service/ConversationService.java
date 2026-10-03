@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
@@ -42,6 +41,8 @@ public class ConversationService {
   private final AuditRepository audit;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
+  /** Validador de permisos de acceso sobre conversaciones. */
+  private final ConversationAccessPolicy accessPolicy;
 
   /** @param courseCohortId cohorte propietaria
    * @param learnerId alumno solicitante
@@ -60,18 +61,43 @@ public class ConversationService {
    * @param messagesParam repositorio de mensajes
    * @param idempotencyParam repositorio de idempotencia
    * @param auditParam registro de auditoría
-   * @param mapperParam mapper Jackson para el payload idempotente */
+   * @param mapperParam mapper Jackson para el payload idempotente
+   * @param accessPolicyParam política de acceso a conversaciones */
+  public ConversationService(
+      ConversationRepository conversationsParam,
+      MessageRepository messagesParam,
+      IdempotencyRepository idempotencyParam,
+      AuditRepository auditParam,
+      ObjectMapper mapperParam,
+      ConversationAccessPolicy accessPolicyParam) {
+    this.conversations = conversationsParam;
+    this.messageRepository = messagesParam;
+    this.idempotency = idempotencyParam;
+    this.audit = auditParam;
+    this.mapper = mapperParam;
+    this.accessPolicy =
+        accessPolicyParam != null ? accessPolicyParam : new ConversationAccessPolicy();
+  }
+
+  /** Constructor de compatibilidad para pruebas.
+   * @param conversationsParam repositorio de conversaciones
+   * @param messagesParam repositorio de mensajes
+   * @param idempotencyParam repositorio de idempotencia
+   * @param auditParam registro de auditoría
+   * @param mapperParam mapper Jackson */
   public ConversationService(
       ConversationRepository conversationsParam,
       MessageRepository messagesParam,
       IdempotencyRepository idempotencyParam,
       AuditRepository auditParam,
       ObjectMapper mapperParam) {
-    this.conversations = conversationsParam;
-    this.messageRepository = messagesParam;
-    this.idempotency = idempotencyParam;
-    this.audit = auditParam;
-    this.mapper = mapperParam;
+    this(
+        conversationsParam,
+        messagesParam,
+        idempotencyParam,
+        auditParam,
+        mapperParam,
+        new ConversationAccessPolicy());
   }
 
   /** @param request datos de la conversación y del solicitante
@@ -180,22 +206,20 @@ public class ConversationService {
     return appendMessage(conversationId, requestingLearnerId, contenido, null, null);
   }
 
-  /** @param conversationId id de la conversación
-   * @param requestingLearnerId alumno que consulta, para validar propiedad
-   * @return mensajes de la conversación
-   * @throws ResourceNotFoundException si la conversación no existe
-   * @throws ConversationOwnershipException si el usuario no es dueño ni docente del curso */
+  /** Obtiene mensajes para un alumno solicitante.
+   * @param conversationId id de la conversación
+   * @param requestingLearnerId alumno solicitante
+   * @return mensajes de la conversación */
   public List<Message> messages(UUID conversationId, UUID requestingLearnerId) {
     return messages(conversationId, requestingLearnerId, java.util.Set.of(), false);
   }
 
-  /** @param conversationId id de la conversación
+  /** Obtiene mensajes validando permisos de alumno o docente.
+   * @param conversationId id de la conversación
    * @param requesterId usuario que consulta
    * @param teacherCourseIds cursos asignados al docente
    * @param isTeacher bandera si el usuario tiene rol docente
-   * @return mensajes de la conversación
-   * @throws ResourceNotFoundException si la conversación no existe
-   * @throws ConversationOwnershipException si el usuario no es dueño ni docente del curso */
+   * @return mensajes de la conversación */
   public List<Message> messages(
       UUID conversationId,
       UUID requesterId,
@@ -207,44 +231,9 @@ public class ConversationService {
             .orElseThrow(
                 () ->
                     new ResourceNotFoundException("Conversación no encontrada: " + conversationId));
-    if (requesterId != null
-        && conversation.learnerId() != null
-        && conversation.learnerId().equals(requesterId)) {
-      return messageRepository.findByConversationId(conversationId);
-    }
-    if (isTeacher
-        && conversation.courseCohortId() != null
-        && teacherCourseIds != null
-        && teacherCourseIds.contains(conversation.courseCohortId().toString())) {
-      return messageRepository.findByConversationId(conversationId);
-    }
-    if (isAuthorizedTeacher(conversation)) {
-      return messageRepository.findByConversationId(conversationId);
-    }
-    throw new ConversationOwnershipException(conversationId);
-  }
-
-  private boolean isAuthorizedTeacher(Conversation conversation) {
-    if (conversation == null || conversation.courseCohortId() == null) {
-      return false;
-    }
-    org.springframework.security.core.Authentication auth =
-        org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-    if (auth == null) {
-      return false;
-    }
-    var details = GatewayIdentitySupport.detailsOf(auth);
-    boolean hasTeacherRole =
-        auth.getAuthorities().stream()
-                .anyMatch(a -> GatewayIdentitySupport.isTeacherRole(a.getAuthority()))
-            || (details.userRoles() != null
-                && details.userRoles().stream()
-                    .anyMatch(GatewayIdentitySupport::isTeacherRole));
-    if (!hasTeacherRole) {
-      return false;
-    }
-    String courseIdStr = conversation.courseCohortId().toString();
-    return details.teacherCourseIds() != null && details.teacherCourseIds().contains(courseIdStr);
+    accessPolicy.assertCanAccess(
+        conversation, conversationId, requesterId, teacherCourseIds, isTeacher);
+    return messageRepository.findByConversationId(conversationId);
   }
 
   /** @param conversationId id de la conversación

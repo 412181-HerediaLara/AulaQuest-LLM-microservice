@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,31 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class MessageRepository
     implements ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository {
+
+  /** Mapeador JDBC de filas de messages a Message. */
+  private static final RowMapper<Message> ROW_MAPPER =
+      new RowMapper<>() {
+        @Override
+        public Message mapRow(ResultSet rs, int rowNum) throws SQLException {
+          return new Message(
+              new Message.Core(
+                  rs.getObject("id", UUID.class),
+                  rs.getObject("conversation_id", UUID.class),
+                  rs.getString("rol"),
+                  rs.getString("contenido"),
+                  rs.getObject("created_at", OffsetDateTime.class)),
+              new Message.Audit(
+                  rs.getObject("attempt_id", UUID.class),
+                  rs.getString("trace_id"),
+                  rs.getString("origen")),
+              new Message.Execution(
+                  rs.getString("modelo"),
+                  rs.getString("prompt_version"),
+                  rs.getObject("latencia_ms", Long.class),
+                  rs.getString("motivo_incidente")));
+        }
+      };
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -24,7 +50,7 @@ public class MessageRepository
     this.jdbc = jdbcParam;
   }
 
-  /** Persiste un mensaje de conversación del tutor con metadatos de auditoría.
+  /** Persiste un mensaje con metadatos de auditoría.
    * @param message mensaje a persistir.
    * @return el mismo mensaje recibido. */
   @Override
@@ -71,11 +97,11 @@ public class MessageRepository
         "select id, conversation_id, rol, contenido, created_at, attempt_id, trace_id, "
             + "origen, modelo, prompt_version, latencia_ms, motivo_incidente from llm.messages "
             + "where conversation_id = ? order by created_at asc",
-        this::mapRow,
+        ROW_MAPPER,
         conversationId);
   }
 
-  /** Lista únicamente los últimos mensajes de una conversación, en orden cronológico.
+  /** Lista únicamente los últimos mensajes de una conversación.
    * @param conversationId conversación a consultar.
    * @param limit cantidad máxima de mensajes recientes a recuperar.
    * @return los últimos mensajes en orden cronológico. */
@@ -86,12 +112,12 @@ public class MessageRepository
             + "origen, modelo, prompt_version, latencia_ms, motivo_incidente from "
             + "(select * from llm.messages where conversation_id = ? order by created_at desc limit ?) sub "
             + "order by created_at asc",
-        this::mapRow,
+        ROW_MAPPER,
         conversationId,
         limit);
   }
 
-  /** Lista los mensajes asociados a un intento específico, en orden cronológico.
+  /** Lista los mensajes asociados a un intento específico.
    * @param attemptId intento a consultar.
    * @return los mensajes del intento. */
   @Override
@@ -100,23 +126,7 @@ public class MessageRepository
         "select id, conversation_id, rol, contenido, created_at, attempt_id, trace_id, "
             + "origen, modelo, prompt_version, latencia_ms, motivo_incidente from llm.messages "
             + "where attempt_id = ? order by created_at asc",
-        this::mapRow,
+        ROW_MAPPER,
         attemptId);
-  }
-
-  private Message mapRow(ResultSet rs, int rowNum) throws SQLException {
-    return new Message(
-        rs.getObject("id", UUID.class),
-        rs.getObject("conversation_id", UUID.class),
-        rs.getString("rol"),
-        rs.getString("contenido"),
-        rs.getObject("created_at", OffsetDateTime.class),
-        rs.getObject("attempt_id", UUID.class),
-        rs.getString("trace_id"),
-        rs.getString("origen"),
-        rs.getString("modelo"),
-        rs.getString("prompt_version"),
-        rs.getObject("latencia_ms", Long.class),
-        rs.getString("motivo_incidente"));
   }
 }

@@ -15,6 +15,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorQuotaPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -83,10 +85,9 @@ class TutorQuotaBddTest {
             modelInvocationService,
             new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
             new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
+            new TutorMetrics(),
             2000,
-            quotaRegistry,
-            15,
-            true);
+            new TutorQuotaPolicy(quotaRegistry, 15, true));
 
     actor = new CallerIdentity("practice-service", UUID.randomUUID(), "req-quota", null);
   }
