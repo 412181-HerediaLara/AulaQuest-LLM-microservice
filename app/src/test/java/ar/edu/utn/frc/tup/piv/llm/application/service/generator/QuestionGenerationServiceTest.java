@@ -157,6 +157,7 @@ class QuestionGenerationServiceTest {
             .generate(request(plan(4, 100, 0, 0, 0), null, docA));
 
     assertThat(draft.usage().promptVersion()).isEqualTo(QuestionPrompt.VERSION);
+    assertThat(draft.usage().provider()).isEqualTo("fake");
     assertThat(draft.usage().model()).isEqualTo("fake-gen-v1");
     assertThat(draft.usage().calls()).isEqualTo(4);
     assertThat(draft.usage().inputTokens()).isEqualTo(400);

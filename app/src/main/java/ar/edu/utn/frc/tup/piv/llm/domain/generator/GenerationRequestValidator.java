@@ -51,7 +51,9 @@ public final class GenerationRequestValidator {
     }
     Set<UUID> seen = new HashSet<>();
     for (DocumentRange range : documents) {
-      if (range.documentId() == null || !seen.add(range.documentId())) {
+      if (range.documentId() == null) {
+        violations.add("El identificador del documento es obligatorio");
+      } else if (!seen.add(range.documentId())) {
         violations.add("Cada documento debe indicarse una sola vez");
       }
       checkPages(range, violations);

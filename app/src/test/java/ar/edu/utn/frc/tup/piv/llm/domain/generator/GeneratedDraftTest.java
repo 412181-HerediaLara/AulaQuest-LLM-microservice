@@ -63,10 +63,11 @@ class GeneratedDraftTest {
 
   @Test
   void usageStartsEmptyAndAddsEveryCall() {
-    var usage = ModelUsage.none("v1").plus("m1", 10, 5).plus("m2", null, null);
+    var usage = ModelUsage.none("v1").plus("p1", "m1", 10, 5).plus("p2", "m2", null, null);
 
     assertThat(ModelUsage.none("v1").calls()).isZero();
     assertThat(usage.promptVersion()).isEqualTo("v1");
+    assertThat(usage.provider()).isEqualTo("p2");
     assertThat(usage.model()).isEqualTo("m2");
     assertThat(usage.inputTokens()).isEqualTo(10);
     assertThat(usage.outputTokens()).isEqualTo(5);

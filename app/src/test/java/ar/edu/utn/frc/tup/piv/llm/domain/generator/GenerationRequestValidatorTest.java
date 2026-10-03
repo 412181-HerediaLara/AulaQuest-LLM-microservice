@@ -46,7 +46,7 @@ class GenerationRequestValidatorTest {
     var missing = new MaterialScope(List.of(new DocumentRange(null, null, null)), null);
 
     assertInvalid(() -> validator.validateScope(repeated), "una sola vez");
-    assertInvalid(() -> validator.validateScope(missing), "una sola vez");
+    assertInvalid(() -> validator.validateScope(missing), "obligatorio");
   }
 
   @Test

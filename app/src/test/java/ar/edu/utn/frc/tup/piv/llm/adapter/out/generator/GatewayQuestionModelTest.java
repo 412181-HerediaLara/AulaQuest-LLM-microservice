@@ -193,4 +193,19 @@ class GatewayQuestionModelTest {
   void theDefaultTimeoutIsOneMinute() {
     assertThat(GatewayQuestionModel.DEFAULT_TIMEOUT).isEqualTo(Duration.ofSeconds(60));
   }
+
+  @Test
+  void convenienceConstructorUsesDefaultTimeout() {
+    var model =
+        new GatewayQuestionModel(
+            configs(enabled()),
+            deployments(Optional.of(DEPLOYMENT)),
+            port(invocation -> new ModelInvocationResult("{}", "fake", "fake-gen-v1", 12, 3)),
+            GatewayExecutor.disabled());
+
+    var result = model.ask("sistema", "usuario");
+
+    assertThat(result.text()).isEqualTo("{}");
+    assertThat(received.get(0).request().timeout()).isEqualTo(GatewayQuestionModel.DEFAULT_TIMEOUT);
+  }
 }

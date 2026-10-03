@@ -38,6 +38,21 @@ public final class GatewayQuestionModel implements QuestionModelPort {
   private final Duration timeout;
 
   /**
+   * Crea el adaptador con la espera máxima por defecto.
+   * @param configsParam modelo asignado por función
+   * @param deploymentsParam despliegues de modelo
+   * @param adapterParam puerto runtime del proveedor
+   * @param executorParam decorador del AI Gateway
+   */
+  public GatewayQuestionModel(
+      FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam,
+      ModelInvocationPort adapterParam,
+      GatewayExecutor executorParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, DEFAULT_TIMEOUT);
+  }
+
+  /**
    * Crea el adaptador.
    * @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo

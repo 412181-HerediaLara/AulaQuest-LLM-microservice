@@ -102,6 +102,7 @@ public final class QuestionPrompt {
     return current.trim();
   }
 
+  // Formato pedido para generator-theory-v1 (4 opciones por defecto).
   private static String shape(QuestionType type) {
     return switch (type) {
       case MULTIPLE_CHOICE ->

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
@@ -76,6 +77,7 @@ public final class QuestionJsonReader {
     if (fenced.matches()) {
       body = fenced.group(1);
     }
+    body = JsonObjectExtractor.extract(body);
     try {
       JsonNode root = mapper.readTree(body);
       if (root == null || !root.isObject()) {

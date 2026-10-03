@@ -84,6 +84,15 @@ class QuestionJsonReaderTest {
   }
 
   @Test
+  void toleratesConversationalTextAroundJson() {
+    var conversational = "Aquí está la pregunta generada:\n" + GOOD_CHOICE + "\nEspero que sea de utilidad.";
+
+    var question = reader.read(conversational, slot(QuestionType.MULTIPLE_CHOICE), source);
+
+    assertThat(question.type()).isEqualTo(QuestionType.MULTIPLE_CHOICE);
+  }
+
+  @Test
   void rejectsAnythingThatIsNotAJsonObject() {
     assertThat(errorsOf("no es json", QuestionType.ESSAY)).containsExactly("la respuesta no es JSON válido");
     assertThat(errorsOf("[1,2]", QuestionType.ESSAY)).containsExactly("la respuesta debe ser un objeto JSON");

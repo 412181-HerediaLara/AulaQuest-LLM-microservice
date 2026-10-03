@@ -86,7 +86,7 @@ public final class QuestionGenerationService {
                   request.scope().focusTopic(),
                   request.instructions(),
                   verdict.errors()));
-      usage = usage.plus(reply.model(), reply.inputTokens(), reply.outputTokens());
+      usage = usage.plus(reply.provider(), reply.model(), reply.inputTokens(), reply.outputTokens());
       verdict = judge(reply.text(), assignment);
       if (verdict.errors().isEmpty()) {
         return new Slot(QuestionDraft.generated(assignment, verdict.question(), attempt), usage);
