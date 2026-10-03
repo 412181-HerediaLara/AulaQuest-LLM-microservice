@@ -26,17 +26,20 @@ import org.springframework.web.bind.annotation.RestController;
 /** Consulta y edición de qué modelo atiende a cada función de IA. */
 @RestController
 @RequestMapping("${app.api.private-path}/model-assignments")
-public class ModelAssignmentController {
+public final class ModelAssignmentController {
   /** Modelo asignado a cada función del gateway (tutor, evaluador, etc.). */
   private final FunctionModelCandidateRepository candidates;
 
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
+  /** Trusted administrative service identifier. */
   private final String trustedService;
   private final String requiredScope;
 
-  /** @param configsParam repositorio de asignaciones de modelo por función.
-   * @param authorizationParam resolución de identidad del llamador. */
+  /** @param candidatesParam candidate repository.
+   * @param assignmentsParam assignment service.
+   * @param trustedServiceParam trusted service id.
+   * @param requiredScopeParam required scope. */
   public ModelAssignmentController(FunctionModelCandidateRepository candidatesParam,
       ModelAssignmentService assignmentsParam,
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
@@ -77,6 +80,7 @@ public class ModelAssignmentController {
     return body;
   }
 
+  /** @param function function path value. @return TUTOR candidate configuration. */
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
@@ -88,6 +92,8 @@ public class ModelAssignmentController {
             candidate.priority())).toList());
   }
 
+  /** @param function function path value. @param body candidate chain. @param idempotencyKey request key.
+   * @return persisted TUTOR candidate configuration. */
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
@@ -100,6 +106,7 @@ public class ModelAssignmentController {
         result.backups().stream().map(value -> new BackupEntry(value.modelDeploymentId(), value.priority())).toList());
   }
 
+  /** Maps this controller's persistence errors to a safe administrative response. */
   @ExceptionHandler(DataAccessException.class)
   ProblemDetail dataAccess(DataAccessException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,

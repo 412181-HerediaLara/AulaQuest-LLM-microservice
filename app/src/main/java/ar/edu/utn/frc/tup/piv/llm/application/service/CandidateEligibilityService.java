@@ -8,15 +8,19 @@ import org.springframework.stereotype.Service;
 
 /** Revalidates one snapshot candidate immediately before a future TUTOR attempt. */
 @Service
-public class CandidateEligibilityService {
+public final class CandidateEligibilityService {
+  /** Candidate state port. */
   private final ModelCandidateChainPort chains;
+  /** Installed providers. */
   private final ProviderRegistry providers;
 
+  /** @param chainsParam candidate state port. @param providersParam installed providers. */
   public CandidateEligibilityService(ModelCandidateChainPort chainsParam, ProviderRegistry providersParam) {
     this.chains = chainsParam;
     this.providers = providersParam;
   }
 
+  /** @param candidate snapshot candidate. @return true when live state remains invokable. */
   public boolean isEligible(ModelCandidateChainPort.ModelCandidate candidate) {
     var live = chains.readLive(candidate.deployment().id());
     if (!live.deploymentExists() || !"ENABLED".equals(live.deploymentState())

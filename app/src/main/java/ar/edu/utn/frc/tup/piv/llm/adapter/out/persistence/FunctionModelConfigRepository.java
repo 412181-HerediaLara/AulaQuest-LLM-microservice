@@ -56,7 +56,8 @@ public class FunctionModelConfigRepository {
         actor.delegatedUserId());
   }
 
-  /** Replaces the principal while retaining the enabled flag of an existing configuration. */
+  /** Replaces the principal while retaining the enabled flag of an existing configuration.
+   * @param function target function. @param deploymentId new principal. @param actor caller. */
   public void upsertPreservingEnabled(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
     jdbc.update(
         "insert into llm.function_model_config(function,model_deployment_id,enabled,updated_at,updated_by_user_id)"

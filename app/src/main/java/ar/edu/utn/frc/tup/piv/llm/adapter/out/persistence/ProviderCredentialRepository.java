@@ -216,7 +216,8 @@ public class ProviderCredentialRepository {
     return deployment(id);
   }
 
-  /** Runtime TUTOR lookup. Calibration archival never makes a TUTOR deployment disappear. */
+  /** @param id deployment identifier.
+   * @return deployment regardless of calibration archival for TUTOR runtime. */
   public Optional<Deployment> runtimeDeployment(UUID id) {
     return jdbc.query(deploymentSql() + " where d.id=?", (rs, row) -> deploymentRow(rs), id)
         .stream().findFirst();
