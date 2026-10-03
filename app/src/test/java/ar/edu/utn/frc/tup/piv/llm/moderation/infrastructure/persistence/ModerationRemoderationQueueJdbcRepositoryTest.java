@@ -105,4 +105,15 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
                 .thenReturn(3L);
         assertThat(repository.pendingCount()).isEqualTo(3L);
     }
+
+    @Test
+    void expireOlderThanFailsOldPendingJobsAndForgetsTheirText() {
+        when(jdbc.update(anyString(), org.mockito.ArgumentMatchers.eq(86400.0))).thenReturn(3);
+
+        assertThat(repository.expireOlderThan(java.time.Duration.ofHours(24))).isEqualTo(3);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), org.mockito.ArgumentMatchers.eq(86400.0));
+        assertThat(sql.getValue()).contains("status = 'FAILED'", "candidate = ''", "context_json = NULL", "status = 'PENDING'");
+    }
 }

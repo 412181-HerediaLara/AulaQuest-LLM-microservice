@@ -28,8 +28,9 @@ public final class ModerationApiMapper {
             : request.context().stream().map(ModerationApiMapper::toDomain).toList();
     return new ModerationDecisionCommand(
         request.idempotencyKey(),
-        null,
-        new ModerationDecisionCommand.Sender(null, null),
+        request.origin().courseId(),
+        new ModerationDecisionCommand.Sender(
+            request.origin().senderRole(), request.origin().senderId()),
         request.candidate(),
         Map.of(),
         context);

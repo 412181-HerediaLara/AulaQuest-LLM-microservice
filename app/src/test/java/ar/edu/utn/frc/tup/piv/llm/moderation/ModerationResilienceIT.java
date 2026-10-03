@@ -323,6 +323,12 @@ class ModerationResilienceIT {
         }
 
         @Override
+        public ModerationDecision replaceLatest(ModerationDecision decision, String courseId, String senderRole, String messageText) {
+            storage.put(decision.getMessageId(), decision);
+            return decision;
+        }
+
+        @Override
         public Optional<ModerationDecision> findLatestByKey(String idempotencyKey) {
             return Optional.ofNullable(storage.get(idempotencyKey));
         }

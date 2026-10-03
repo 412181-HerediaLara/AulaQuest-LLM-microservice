@@ -220,4 +220,138 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(workCaptor.getValue().messageId()).isEqualTo("msg-1");
         assertThat(workCaptor.getValue().candidate()).isEqualTo("sos un pelotudo");
     }
+
+    /** Otro hilo ya dejó un veredicto para la clave: el PENDING propio no se encola. */
+    @Test
+    void doesNotEnqueueWhenAnotherThreadAlreadyLeftAVerdict() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenReturn(Optional.empty());
+        ModerationDecision verdictFromOtherThread = ModerationDecision.verdict(
+                "msg-1", "fake", 10, "h", ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA);
+        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(verdictFromOtherThread);
+
+        var decision = service.decideCandidate(command("hola"));
+
+        assertThat(decision).isSameAs(verdictFromOtherThread);
+        verify(queue, never()).enqueue(any());
+    }
+
+    /** Un fallo del router (no un timeout) también degrada a PENDING, nunca ALLOW. */
+    @Test
+    void routerFailureProducesPendingNeverAllow() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenThrow(new IllegalStateException("boom"));
+
+        var decision = service.decideCandidate(command("hola"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        verify(queue).enqueue(any());
+    }
+
+    /** Al vencer el límite se interrumpe la clasificación para no seguir gastando cuota. */
+    @Test
+    void timeoutInterruptsTheRunningClassification() throws Exception {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        java.util.concurrent.CountDownLatch interrupted = new java.util.concurrent.CountDownLatch(1);
+        when(router.classify(any())).thenAnswer(inv -> {
+            try {
+                Thread.sleep(5_000);
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+            }
+            return Optional.empty();
+        });
+
+        new ModerationCandidateDecisionService(repository, queue, router, severity, 50)
+                .decideCandidate(command("hola"));
+
+        assertThat(interrupted.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    }
+
+    /** content_hash es SHA-256 hexadecimal (64 caracteres), nunca el texto. */
+    @Test
+    void contentHashIsSha256Hex() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.allow("fake")));
+
+        var decision = service.decideCandidate(command("hola profe"));
+
+        assertThat(decision.getContentHash()).matches("[0-9a-f]{64}");
+    }
+
+    private static ModerationDecision stored(String candidate) {
+        // Una decisión 1.2.x guarda el SHA-256 del candidato.
+        return ModerationDecision.verdict("msg-1", "fake", 5, sha256(candidate),
+                ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.BAJA);
+    }
+
+    private static String sha256(String text) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Misma clave con otro candidato: 422, sin llamar al proveedor ni heredar el veredicto. */
+    @Test
+    void sameKeyWithADifferentCandidateIsRejected() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(stored("texto original")));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.decideCandidate(command("texto editado")))
+                .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException.class);
+        verify(router, never()).classify(any());
+    }
+
+    @Test
+    void sameKeyWithTheSameCandidateReturnsTheStoredDecision() {
+        ModerationDecision previous = stored("texto original");
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(previous));
+
+        assertThat(service.decideCandidate(command("texto original"))).isSameAs(previous);
+        verify(router, never()).classify(any());
+    }
+
+    /** Un PENDING v1.1 guarda un hash de 32 bits: no hay con qué comparar y se devuelve tal cual. */
+    @Test
+    void aV11PendingWithAShortHashIsReturnedAsIs() {
+        ModerationDecision legacyPending = ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 1, "1a2b3c4d");
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacyPending));
+
+        assertThat(service.decideCandidate(command("cualquier texto"))).isSameAs(legacyPending);
+        verify(router, never()).classify(any());
+    }
+
+    /** Un veredicto v1.1 (sin severidad) no cumple el contrato 1.2.x: se reclasifica y se reemplaza. */
+    @Test
+    void aV11VerdictWithoutSeverityIsReclassifiedAndReplaced() {
+        ModerationDecision legacy = new ModerationDecision("msg-1", ModerationDecisionEnum.ALLOW,
+                new ModerationDecision.ClassifierRun("CLEAN", "det", 3), null, "1a2b3c4d");
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacy));
+        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "fake")));
+        when(repository.replaceLatest(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var decision = service.decideCandidate(command("sos un pelotudo"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+        assertThat(decision.getSeverity()).isEqualTo("ALTA");
+        verify(repository).replaceLatest(any(), any(), any(), any());
+        verify(repository, never()).insertIfAbsent(any(), any(), any(), any());
+    }
+
+    @Test
+    void aV11VerdictReclassifiedWithoutProviderStaysPendingAndIsReplaced() {
+        ModerationDecision legacy = new ModerationDecision("msg-1", ModerationDecisionEnum.ALLOW,
+                new ModerationDecision.ClassifierRun("CLEAN", "det", 3), null, "1a2b3c4d");
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacy));
+        when(router.classify(any())).thenReturn(Optional.empty());
+        when(repository.replaceLatest(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var decision = service.decideCandidate(command("hola"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        verify(repository).replaceLatest(any(), any(), any(), any());
+        verify(queue).enqueue(any());
+    }
 }

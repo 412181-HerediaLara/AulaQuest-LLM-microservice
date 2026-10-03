@@ -148,11 +148,10 @@ class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
         repository.insertSuperseding(key, decision(key, ModerationDecisionEnum.BLOCK, "ALTA"), "curso-42", "student", CANDIDATE);
 
         List<Map<String, Object>> stored = jdbc.queryForList(
-                "SELECT message_text, candidate_text FROM llm.moderation_decisions WHERE message_id = ?", key);
+                "SELECT message_text FROM llm.moderation_decisions WHERE message_id = ?", key);
 
         assertThat(stored).hasSize(2).allSatisfy(row -> {
             assertThat(row.get("message_text")).as("message_text").isNull();
-            assertThat(row.get("candidate_text")).as("candidate_text").isNull();
         });
     }
 
@@ -164,5 +163,19 @@ class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
         assertThatCode(() -> repository.save(decision(key, ModerationDecisionEnum.ALLOW, null), "curso-42", "student", "hola"))
                 .doesNotThrowAnyException();
         assertThat(rows(key)).isEqualTo(1);
+    }
+
+    /** Un veredicto v1.1 (sin severidad) se reemplaza por una fila nueva; la vigente es la nueva. */
+    @Test
+    void replaceLatestSupersedesALegacyVerdict() {
+        String key = "it-replace-" + UUID.randomUUID();
+        repository.save(new ModerationDecision(key, ModerationDecisionEnum.ALLOW,
+                new ModerationDecision.ClassifierRun("CLEAN", "det", 3), null, "1a2b3c4d"), "curso-42", "student", null);
+
+        ModerationDecision replaced = repository.replaceLatest(decision(key, ModerationDecisionEnum.BLOCK, "ALTA"), "curso-42", "student", null);
+
+        assertThat(replaced.getSeverity()).isEqualTo("ALTA");
+        assertThat(rows(key)).isEqualTo(2);
+        assertThat(repository.findLatestByKey(key).orElseThrow().getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
     }
 }

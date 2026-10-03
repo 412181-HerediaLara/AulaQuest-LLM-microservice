@@ -85,4 +85,69 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(latest).isPresent();
     assertThat(latest.get().getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
   }
+
+  /** V52: a lo sumo un trabajo PENDING por mensaje, aunque dos requests encolen la misma clave. */
+  @Test
+  void enqueueTwiceKeepsASinglePendingRow() {
+    String key = "it-dup-" + System.nanoTime();
+    var item = new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0);
+
+    repository.enqueue(item);
+    repository.enqueue(item);
+
+    assertThat(countFor(key)).isEqualTo(1);
+  }
+
+  /** El índice único es parcial: terminado un trabajo, el mensaje puede volver a encolarse. */
+  @Test
+  void aFinishedJobDoesNotBlockANewOne() {
+    String key = "it-requeue-" + System.nanoTime();
+    var item = new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0);
+    repository.enqueue(item);
+    long firstId = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
+    repository.markDone(firstId);
+
+    repository.enqueue(item);
+
+    assertThat(countFor(key)).isEqualTo(2);
+  }
+
+  /** Superados los reintentos el trabajo pasa a FAILED y olvida el texto (E-7). */
+  @Test
+  void retriesAreCappedAndTheJobEndsFailedWithoutText() {
+    String key = "it-cap-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "cuidate", List.of(), 0));
+    long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
+
+    for (int i = 0; i < 5; i++) {
+      repository.scheduleRetry(id, 0);
+    }
+
+    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
+        .isEqualTo("FAILED");
+    assertTextForgotten(id);
+  }
+
+  private long countFor(String key) {
+    Long count = jdbc.queryForObject(
+        "SELECT count(*) FROM llm.moderation_remoderation_queue WHERE message_id = ?", Long.class, key);
+    return count == null ? 0 : count;
+  }
+
+  /** TTL: un trabajo PENDING más viejo que el plazo pasa a FAILED y olvida el texto (E-7). */
+  @Test
+  void expireOlderThanFailsOldPendingJobsOnly() {
+    String oldKey = "it-ttl-old-" + System.nanoTime();
+    String freshKey = "it-ttl-fresh-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, oldKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto viejo", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, freshKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto nuevo", List.of(), 0));
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", oldKey);
+
+    int expired = repository.expireOlderThan(java.time.Duration.ofHours(24));
+
+    assertThat(expired).isGreaterThanOrEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEqualTo("FAILED");
+    assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEmpty();
+    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");
+  }
 }

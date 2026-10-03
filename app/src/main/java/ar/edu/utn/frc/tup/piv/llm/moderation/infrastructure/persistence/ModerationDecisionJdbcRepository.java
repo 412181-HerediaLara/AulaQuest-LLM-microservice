@@ -36,14 +36,14 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
         String degradationReason = null;
         try {
           degradationReason = rs.getString("degradation_reason");
-        } catch (Exception ignored) {
+        } catch (java.sql.SQLException ignored) {
           // Columna ausente en esquemas antiguos o proyecciones parciales
         }
 
         String severity = null;
         try {
           severity = rs.getString("severity");
-        } catch (Exception ignored) {
+        } catch (java.sql.SQLException ignored) {
           // Columna ausente en esquemas antiguos o proyecciones parciales
         }
 
@@ -213,6 +213,50 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
       return inserted.get(0);
     }
     return findLatestByKey(messageId).orElse(decision);
+  }
+
+  /** No pensado para extensión.
+   * @param decision decisión nueva
+   * @param courseId id de curso/cohorte del mensaje evaluado
+   * @param senderRole rol del emisor del mensaje
+   * @param messageText ignorado: nunca se persiste (E-7)
+   * @return la decisión nueva, o la vigente si otra ya la reemplazó */
+  @Override
+  public ModerationDecision replaceLatest(
+      ModerationDecision decision, String courseId, String senderRole, String messageText) {
+    String sql =
+        """
+        INSERT INTO llm.moderation_decisions (
+            message_id, course_id, sender_role, decision, reason_code, classifier_used, latency_ms,
+            incident_id, content_hash, message_text, degradation_reason, severity, supersedes_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, (SELECT d.id FROM llm.moderation_decisions d
+                 WHERE d.message_id = ?
+                   AND NOT EXISTS (SELECT 1 FROM llm.moderation_decisions s WHERE s.supersedes_id = d.id)))
+        ON CONFLICT (message_id, supersedes_id) DO NOTHING
+        """
+            + RETURNING_COLUMNS;
+
+    List<ModerationDecision> inserted =
+        jdbcTemplate.query(
+            sql,
+            rowMapper,
+            decision.getMessageId(),
+            courseId,
+            senderRole,
+            decision.getDecision().name(),
+            decision.getReasonCode(),
+            decision.getClassifierUsed(),
+            decision.getLatencyMs(),
+            decision.getIncidentId(),
+            decision.getContentHash(),
+            decision.getDegradationReason(),
+            decision.getSeverity(),
+            decision.getMessageId());
+
+    if (!inserted.isEmpty()) {
+      return inserted.get(0);
+    }
+    return findLatestByKey(decision.getMessageId()).orElse(decision);
   }
 
   /** No pensado para extensión.

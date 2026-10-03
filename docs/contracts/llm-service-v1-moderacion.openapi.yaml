@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: llm-service — Moderación de chat (EP-08)
-  version: 1.2.0
+  version: 1.2.1
   description: |
     Contrato del API de moderación implementado en `llm-service` (EP-08). Reemplaza al borrador
     `llm-service-v1-moderacion-borrador.yaml` (que describía `/ai/moderador`, ya inexistente).
@@ -19,9 +19,16 @@ info:
     (MEDIA), o retiene y avisa al docente (ALTA). La apelación y la revisión docente son de chat (E-7),
     no de `llm-service`. `PENDING` = el mensaje NO se publica hasta el veredicto diferido.
 
+    **Cambio v1.2.1 (aditivo, compatible):** el request admite `course_id`, `sender_id` y `sender_role`,
+    **opcionales**, para que la cola de re-moderación pueda particionar y auditar por curso. Un cliente
+    1.2.0 que no los envía sigue funcionando. `idempotency_key` **es el id del mensaje de chat**: el
+    evento `MODERATION_DECISION_RESOLVED` lo lleva como `messageId`. El `decision_id` puede cambiar entre
+    el `PENDING` y el veredicto final: se correlacionan por `idempotency_key`.
+
     **Seguridad:** principal de **servicio** con scope `moderation:decide`; sin identidad → `401`.
-    `llm-service` NO guarda el texto del candidato ni el historial del chat: solo la decisión
-    (severidad, proveedor, latencia). El veredicto nunca revela término, categoría, regla ni proveedor
+    `llm-service` NO guarda el texto del candidato ni el historial en la decisión: solo la decisión
+    (severidad, proveedor, latencia). Únicamente mientras el veredicto está `PENDING` retiene el candidato
+    y su contexto en la cola de re-moderación, hasta 24 h (TTL); al resolverse o vencer, el texto se borra. El veredicto nunca revela término, categoría, regla ni proveedor
     más allá de `classifier_used`.
 
     **Rutas:** desde EP-08 (H01-06) viven solo bajo el prefijo del Gateway `/api/llm`
@@ -109,6 +116,7 @@ paths:
                   summary: Every provider down or 800 ms exceeded -> PENDING (chat holds it until MODERATION_DECISION_RESOLVED)
                   value: { decision: PENDING, severity: null, decision_id: 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9, classifier_used: null, latency_ms: 801 }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { description: 'idempotency_key_reused — la misma idempotency_key llegó con otro candidate; no se hereda el veredicto del texto anterior y no se llama al proveedor.' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /moderation/v1/decisions/{message_id}:
     delete:
@@ -169,7 +177,10 @@ components:
       type: object
       required: [idempotency_key, candidate]
       properties:
-        idempotency_key: { type: string, minLength: 1, maxLength: 255, description: 'Clave de idempotencia: reenviarla devuelve la última decisión sin llamar al proveedor.' }
+        idempotency_key: { type: string, minLength: 1, maxLength: 255, description: 'Id del mensaje de chat y clave de idempotencia: reenviarla devuelve la última decisión sin llamar al proveedor.' }
+        course_id: { type: string, maxLength: 255, description: 'Opcional (1.2.1). Curso o cohorte del mensaje.' }
+        sender_id: { type: string, maxLength: 255, description: 'Opcional (1.2.1). Id seudónimo del emisor del candidato.' }
+        sender_role: { type: string, maxLength: 255, description: 'Opcional (1.2.1). Rol del emisor del candidato.' }
         candidate:
           type: string
           minLength: 1
@@ -190,7 +201,7 @@ components:
       properties:
         decision: { type: string, enum: [ALLOW, BLOCK, PENDING] }
         severity: { type: string, enum: [BAJA, MEDIA, ALTA], nullable: true, description: 'null when decision is PENDING.' }
-        decision_id: { type: string, format: uuid, description: 'Id of the stored decision (append-only).' }
+        decision_id: { type: string, format: uuid, description: 'Id of the stored decision (append-only). It can change between PENDING and the final verdict: correlate by idempotency_key.' }
         classifier_used: { type: string, nullable: true, example: omni-moderation, description: 'Provider that answered (the only provider detail exposed). null when PENDING.' }
         latency_ms: { type: integer, format: int64 }
     Problem:

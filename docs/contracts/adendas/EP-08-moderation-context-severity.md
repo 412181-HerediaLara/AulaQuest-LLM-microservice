@@ -34,13 +34,18 @@ As written in the 1.2.0 YAML (`H01-02`):
 
 | Field | Type | Required | Rule |
 |---|---|:-:|---|
-| `idempotency_key` | string 1–255 | ✔ | Same key ⇒ same (latest) decision, and the provider is not called again. Missing ⇒ `400` |
+| `idempotency_key` | string 1–255 | ✔ | Same key ⇒ same (latest) decision, and the provider is not called again. Missing ⇒ `400`. Same key with a **different** `candidate` ⇒ `422` `idempotency_key_reused` (the verdict of the old text is never inherited). A pre-1.2 verdict without severity is classified again and replaced |
 | `candidate` | string 1–4096 | ✔ | The suspicious message. **Replaces `text`** |
 | `context` | array, max 3 | — | `{ position, sender_id, text }`, `text` 1–512 chars |
 | `context[].position` | int | ✔ | `-2`, `-1` or `+1`. **`+1` is optional (D-7):** it does not exist yet on the synchronous path; it is only used by the re-moderation queue |
 
-`message_id`, `course_id`, `sender_id` and `sender_role` left the request in 1.2.0. See open point 1 (§10):
-the deferred-verdict event needs a message id.
+`message_id` left the request in 1.2.0: **`idempotency_key` is chat's message id** and the deferred-verdict
+event carries it as `messageId`. `course_id`, `sender_id` and `sender_role` come back in **1.2.1 as optional
+fields** (strings up to 255): the re-moderation queue needs them to partition and audit by course. A 1.2.0
+client that does not send them keeps working (we store NULL).
+
+`decision_id` can change between the `PENDING` and the final verdict (append-only); correlate by
+`idempotency_key`.
 
 - Size caps protect the providers' free quotas: without them one request could carry an unbounded
   context.
@@ -116,8 +121,12 @@ in `KAFKA_EVENT_STANDARD.md`:
 
 ## 6. Data we keep
 
-Only the decision: severity, `classifier_used`, latency, `decision_id`, keys and timestamps. **We
-never store the candidate text or chat history.** Evidence and its purge belong to chat (E-7).
+Only the decision: severity, `classifier_used`, latency, `decision_id`, keys and timestamps. **The decision
+never stores the candidate text or chat history.** Evidence and its purge belong to chat (E-7).
+
+One transient exception: while a verdict is `PENDING`, the re-moderation queue keeps the candidate and its
+context so it can be classified again. That text is erased when the job finishes or fails, and a job still
+pending after **24 h** (`llm.moderation.queue-ttl`) goes to `FAILED` and its text is erased too.
 
 ## 7. Human loop belongs to chat (D-3)
 
@@ -152,12 +161,9 @@ side:
 
 ## 10. Open points (to close before or during signing)
 
-1. **Message id (to decide with `H01-02` before `H01-05`):** the 1.2.0 request only has `idempotency_key`
-   (it replaced `message_id`). But `MODERATION_DECISION_RESOLVED` must tell chat **which message** to
-   release (`messageId`), and `DELETE /decisions/{message_id}` still uses it. Either `message_id` comes back
-   as a required request field, or the contract states that `idempotency_key` **is** chat's message id and
-   the event carries it as `messageId`. The domain `ClassificationRequest` also still has `courseId` and
-   `senderRole`, which the request no longer sends.
+1. ~~**Message id**~~ — proposed close (pending chat's confirmation): `idempotency_key` **is** chat's message
+   id and the event carries it as `messageId`; `course_id`, `sender_id` and `sender_role` return as optional
+   request fields in 1.2.1 (see section 2).
 2. **Severity values:** the EP-08 plan uses `BAJA`/`MEDIA`/`ALTA`, but `KAFKA_EVENT_STANDARD.md` says
    everything emitted is in English. Agree whether the event (and the API) use `LOW`/`MEDIUM`/`HIGH`.
 3. ~~**Topic name** for `MODERATION_DECISION_RESOLVED`~~ — closed: `llm.events` (one domain, one topic).

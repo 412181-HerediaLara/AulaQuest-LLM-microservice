@@ -329,4 +329,60 @@ class ModerationDecisionControllerTest {
         // Sanity: the response DTO maps decision directly.
         assertThat(ModerationDecisionEnum.ALLOW.name()).isEqualTo("ALLOW");
     }
+
+    @Test
+    void test400ContextWithNullMessage() throws Exception {
+        expectValidationError("{\"idempotency_key\":\"k1\",\"candidate\":\"hola\",\"context\":[null]}");
+    }
+
+    @Test
+    void test400ContextWithRepeatedPosition() throws Exception {
+        expectValidationError("{\"idempotency_key\":\"k1\",\"candidate\":\"hola\",\"context\":["
+                + "{\"position\":-1,\"sender_id\":\"a\",\"text\":\"x\"},"
+                + "{\"position\":-1,\"sender_id\":\"b\",\"text\":\"y\"}]}");
+    }
+
+    @Test
+    void test200OriginFieldsAreOptionalAndReachTheCommand() throws Exception {
+        when(candidateUseCase.decideCandidate(any())).thenReturn(
+                ModerationDecision.verdict("k1", "fake", 5, "h", ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.BAJA));
+
+        postAsChat("{\"idempotency_key\":\"k1\",\"candidate\":\"hola\",\"course_id\":\"curso-42\","
+                + "\"sender_id\":\"alumno-1\",\"sender_role\":\"student\"}")
+                .andExpect(status().isOk());
+
+        var captor = org.mockito.ArgumentCaptor.forClass(ModerationDecisionCommand.class);
+        verify(candidateUseCase).decideCandidate(captor.capture());
+        assertThat(captor.getValue().courseId()).isEqualTo("curso-42");
+        assertThat(captor.getValue().senderId()).isEqualTo("alumno-1");
+        assertThat(captor.getValue().senderRole()).isEqualTo("student");
+    }
+
+    @Test
+    void test200WithoutOriginFieldsStillWorksAndSendsNulls() throws Exception {
+        when(candidateUseCase.decideCandidate(any())).thenReturn(
+                ModerationDecision.verdict("k1", "fake", 5, "h", ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.BAJA));
+
+        postAsChat("{\"idempotency_key\":\"k1\",\"candidate\":\"hola\"}").andExpect(status().isOk());
+
+        var captor = org.mockito.ArgumentCaptor.forClass(ModerationDecisionCommand.class);
+        verify(candidateUseCase).decideCandidate(captor.capture());
+        assertThat(captor.getValue().courseId()).isNull();
+        assertThat(captor.getValue().senderRole()).isNull();
+    }
+
+    @Test
+    void test400OriginFieldTooLong() throws Exception {
+        expectValidationError("{\"idempotency_key\":\"k1\",\"candidate\":\"hola\",\"course_id\":\"" + "x".repeat(256) + "\"}");
+    }
+
+    @Test
+    void test422WhenTheKeyIsReusedWithADifferentCandidate() throws Exception {
+        when(candidateUseCase.decideCandidate(any()))
+                .thenThrow(new ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException());
+
+        postAsChat("{\"idempotency_key\":\"k1\",\"candidate\":\"otro texto\"}")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error", is("idempotency_key_reused")));
+    }
 }

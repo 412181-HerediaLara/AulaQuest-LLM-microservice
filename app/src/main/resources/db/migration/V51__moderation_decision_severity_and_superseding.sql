@@ -4,16 +4,13 @@
 --    ("se decidió antes de que existiera la severidad"). También es NULL en PENDING.
 -- 2) supersedes_id: FK a la misma tabla. La decisión final que reemplaza a un PENDING es una fila
 --    nueva que apunta a la anterior; nada se edita (append-only, H-8e).
--- 3) candidate_text y retention_until: columnas de evidencia que quedan VACÍAS en S1 (minimización de
---    datos, E-7). Preparadas para el plan B; no hace falta otra migración si se reactiva el circuito humano.
+-- 3) Sin columnas de texto del candidato (minimización de datos, E-7): la evidencia es de chat.
 -- 4) Índice único compuesto (message_id, supersedes_id) NULLS NOT DISTINCT (Postgres 15+): impide dos
 --    "primeras decisiones" con la misma clave de idempotencia y habilita el superseding.
 
 ALTER TABLE llm.moderation_decisions
   ADD COLUMN IF NOT EXISTS severity VARCHAR(10),
-  ADD COLUMN IF NOT EXISTS supersedes_id UUID,
-  ADD COLUMN IF NOT EXISTS candidate_text TEXT,
-  ADD COLUMN IF NOT EXISTS retention_until TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS supersedes_id UUID;
 
 ALTER TABLE llm.moderation_decisions
   ADD CONSTRAINT moderation_decisions_severity_check

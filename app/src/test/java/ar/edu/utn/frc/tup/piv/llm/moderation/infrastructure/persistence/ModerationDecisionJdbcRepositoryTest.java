@@ -272,4 +272,26 @@ class ModerationDecisionJdbcRepositoryTest {
 
         assertThat(repository.findLatestByKey("msg-none")).isEmpty();
     }
+
+    @Test
+    void replaceLatestReturnsTheInsertedDecision() {
+        ModerationDecision decision = ModerationDecision.block("msg-rep-1", new ModerationDecision.ClassifierRun(ModerationReasonCode.SPAM, "omni", 55L), "hash-2", UUID.randomUUID());
+
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(decision));
+
+        assertThat(repository.replaceLatest(decision, "curso-42", "student", "texto")).isEqualTo(decision);
+    }
+
+    @Test
+    void replaceLatestFallsBackToTheLatestWhenAnotherReplacedFirst() {
+        ModerationDecision decision = ModerationDecision.block("msg-rep-2", new ModerationDecision.ClassifierRun(ModerationReasonCode.SPAM, "omni", 55L), "hash-2", UUID.randomUUID());
+        ModerationDecision latest = ModerationDecision.block("msg-rep-2", new ModerationDecision.ClassifierRun(ModerationReasonCode.SPAM, "omni", 9L), "hash-9", UUID.randomUUID());
+
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of());
+        when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq("msg-rep-2"))).thenReturn(latest);
+
+        assertThat(repository.replaceLatest(decision, "curso-42", "student", "texto")).isEqualTo(latest);
+    }
 }

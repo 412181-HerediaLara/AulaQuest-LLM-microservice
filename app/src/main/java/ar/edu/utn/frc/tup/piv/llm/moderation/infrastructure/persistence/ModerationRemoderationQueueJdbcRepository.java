@@ -20,6 +20,8 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
 
   /** E-7 + V52: el texto vive solo mientras el trabajo espera (NOT NULL). */
   private static final String FORGET_TEXT = "candidate = '', context_json = NULL";
+  /** Intentos tras los cuales un trabajo pasa a FAILED y olvida el texto. */
+  private static final int MAX_ATTEMPTS = 5;
   /** Milisegundos por segundo, para el intervalo de Postgres. */
   private static final double MILLIS_PER_SECOND = 1000.0;
   /** Tipo JSON del contexto. */
@@ -46,7 +48,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         INSERT INTO llm.moderation_remoderation_queue
             (message_id, course_id, sender_id, candidate, context_json)
         VALUES (?, ?, ?, ?, ?::jsonb)
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (message_id) WHERE status = 'PENDING' DO NOTHING
         """,
         item.messageId(),
         item.courseId(),
@@ -102,19 +104,34 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         id);
   }
 
-  /** No pensado para extensión.
+  /** Al llegar a {@value #MAX_ATTEMPTS} intentos el trabajo pasa a FAILED y
+   * olvida el texto (E-7), en vez de reintentarse sin límite. No pensado para
+   * extensión.
    * @param id id del trabajo
    * @param delayMillis espera antes del próximo intento, en ms */
   @Override
   public void scheduleRetry(long id, long delayMillis) {
+    // MAX_ATTEMPTS es una constante entera, no input: se incrusta en el SQL.
     jdbc.update(
-        """
-        UPDATE llm.moderation_remoderation_queue
-        SET attempts = attempts + 1, next_attempt_at = now() + make_interval(secs => ?)
-        WHERE id = ?
-        """,
+        "UPDATE llm.moderation_remoderation_queue SET attempts = attempts + 1,"
+            + " next_attempt_at = now() + make_interval(secs => ?),"
+            + " status = CASE WHEN attempts + 1 >= " + MAX_ATTEMPTS + " THEN 'FAILED' ELSE status END,"
+            + " candidate = CASE WHEN attempts + 1 >= " + MAX_ATTEMPTS + " THEN '' ELSE candidate END,"
+            + " context_json = CASE WHEN attempts + 1 >= " + MAX_ATTEMPTS + " THEN NULL ELSE context_json END"
+            + " WHERE id = ?",
         delayMillis / MILLIS_PER_SECOND,
         id);
+  }
+
+  /** No pensado para extensión.
+   * @param ttl antigüedad máxima de un trabajo pendiente
+   * @return cantidad de trabajos vencidos */
+  @Override
+  public int expireOlderThan(java.time.Duration ttl) {
+    return jdbc.update(
+        "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
+            + " WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)",
+        (double) ttl.toSeconds());
   }
 
   /** No pensado para extensión.

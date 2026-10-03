@@ -44,6 +44,15 @@ public interface ModerationDecisionRepositoryPort {
       String senderRole,
       String messageText);
 
+  /** Reemplaza la decisión vigente de la clave (ej. un veredicto v1.1).
+   * @param decision decisión nueva
+   * @param courseId id de curso/cohorte del mensaje evaluado
+   * @param senderRole rol del emisor del mensaje
+   * @param messageText texto del mensaje (E-7: siempre {@code null} en EP-08)
+   * @return la decisión nueva, o la vigente si otra ya la reemplazó */
+  ModerationDecision replaceLatest(
+      ModerationDecision decision, String courseId, String senderRole, String messageText);
+
   /** @param idempotencyKey clave de idempotencia
    * @return la decisión vigente, si existe */
   Optional<ModerationDecision> findLatestByKey(String idempotencyKey);

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationDecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationDecisionResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper.ModerationApiMapper;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.LogSafe;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecisionUseCase;
@@ -61,7 +62,7 @@ public class ModerationDecisionController {
       // reflejar input del cliente.
       LOG.warn(
           "Severidad enviada por el cliente descartada para idempotency_key='{}'",
-          request.idempotencyKey());
+          LogSafe.value(request.idempotencyKey()));
     }
 
     ModerationDecisionCommand command = ModerationApiMapper.toCommand(request);
