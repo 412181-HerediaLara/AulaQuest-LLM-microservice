@@ -103,7 +103,14 @@ llm:
       max-attempts: ${LLM_GATEWAY_TUTOR_MAX_ATTEMPTS:3}
     pricing:
       usd-per-1k-tokens:
-        groq: 0.0002
+        # La clave es el proveedor del deployment: Groq se registra como "openai-compatible".
+        # Cota conservadora, no el costo exacto: es el precio de salida de openai/gpt-oss-120b
+        # (USD 0.60/M, precios de Groq al 2026-10-03), el más caro de los modelos del tutor. El
+        # servicio aplica una sola tarifa a entrada y salida, así que con gpt-oss-120b o gpt-oss-20b
+        # el costo registrado nunca queda por debajo del real. No cubre modelos más caros (por
+        # ejemplo qwen): el precio por modelo y por tipo de token queda para #5013.
+        # Ver ep-05/medicion-modelo-real.md.
+        openai-compatible: 0.0006
         fake: 0.0
         onnx-local: 0.0
   provider:
