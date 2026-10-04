@@ -24,8 +24,13 @@ public class GenerationJobProperties {
   /** Pedidos por día y por docente en cada curso-cohorte, por defecto. */
   private static final int DEFAULT_DAILY_QUOTA = 3;
 
+  /** Productor por defecto: el simulado de la primera entrega. */
+  private static final String PRODUCER_SIMULATED = "simulated";
+
   /** Pedidos que un docente puede hacer por día en un curso-cohorte. */
   private int dailyLimit = DEFAULT_DAILY_QUOTA;
+  /** Productor de contenido: {@code simulated} (por defecto) o {@code real}. */
+  private String producer = PRODUCER_SIMULATED;
   /** Intentos totales por pedido. */
   private int maxAttempts = DEFAULT_MAX_ATTEMPTS;
   /** Espera tras el primer fallo; se duplica en cada intento. */
@@ -63,6 +68,16 @@ public class GenerationJobProperties {
   /** @return demora del generador simulado */
   public Duration getSimulatedDelay() {
     return simulatedDelay;
+  }
+
+  /** @return productor de contenido: {@code simulated} o {@code real} */
+  public String getProducer() {
+    return producer;
+  }
+
+  /** @param v productor de contenido: {@code simulated} o {@code real} */
+  public void setProducer(String v) {
+    this.producer = v;
   }
 
   /** @param v intentos totales por pedido */

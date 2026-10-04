@@ -25,37 +25,59 @@ existente en vez de un servicio paralelo:
 
 1. **`POST /tutor/conversations`** — crea una conversación (`courseCohortId`, `learnerId`,
    `challengeId` opcional, `titulo`), con idempotencia (`IdempotencyRepository`, operación
-   `tutor.conversation.create`) y auditoría.
-2. **`GET /tutor/conversations`** — lista las conversaciones del usuario delegado, filtrable por
-   `courseCohortId`/`challengeId` (pedir las de otro alumno da 403).
+   `tutor.conversation.create`) y auditoría. Acepta `learnerId` en el cuerpo si el Gateway usa token
+   de servicio sin `X-Delegated-User`.
+2. **`GET /tutor/conversations`** — lista las conversaciones del alumno (tomado de `X-Delegated-User`
+   o del query parameter `learnerId`), filtrable por `courseCohortId`/`challengeId`. Si no se provee
+   alumno responde 400.
 3. **`GET /tutor/conversations/{id}/messages`** — histórico completo, ordenado por timestamp.
-   Conversación de otro alumno: 403.
+   Acepta `learnerId` como query param sin usuario delegado. **Conversación inexistente o de otro alumno
+   responden ambas 404 Not Found unificado (anti-enumeración)**. Un **docente del curso** (con rol docente
+   y el curso asignado en sus detalles) puede consultar la conversación completa de cualquier alumno de su curso,
+   viendo todos los turnos y sus metadatos de auditoría completos.
 4. **`POST /tutor/conversations/{id}/messages`** (EP05-H03) — agrega un mensaje del alumno, sin
-   respuesta del tutor. Conversación de otro alumno: 403; conversación cerrada: 409, validado antes
-   de reservar la `Idempotency-Key`. Ningún endpoint de conversaciones valida el estado del
-   desafío (decisión del 2026-09-27, ver [`tutor-como-funciona.md`](tutor-como-funciona.md)).
+   respuesta del tutor. Acepta `learnerId` en el body o query param. Conversación inexistente o ajena:
+   **404 unificado**; conversación cerrada: 409, validado antes de reservar la `Idempotency-Key`.
+   Ningún endpoint de conversaciones valida el estado del desafío (decisión del 2026-09-27, ver [`tutor-como-funciona.md`](tutor-como-funciona.md)).
 5. **`conversacionId` en `TutorInteractionRequest`/`Response`** (opcional en el request, siempre
    presente en la response) — si no viene, `TutorInteractionService` igual crea una conversación
-   de un solo turno de forma transparente (no cambia `message`/`state` para callers que ya
-   ignoraban este campo — compatibilidad hacia atrás real, no solo de contrato). Si viene,
-   resuelve o crea la conversación, carga los últimos 2 turnos de histórico y los pasa al prompt
-   (`{historico}` en `prompts/tutor/user-v1.txt`, que antes se reemplazaba por `""`).
+   de un solo turno de forma transparente. Si viene un `conversacionId` inexistente o de otro alumno,
+   responde **404 Not Found** (anti-enumeración). Si viene una conversación válida y abierta,
+   carga los últimos turnos de histórico mediante `findRecentByConversationId` (solo los mensajes necesarios,
+   excluyendo reemplazos de guardarraíl y avisos de indisponibilidad) y los pasa al prompt.
+6. **Regla de identidad**: Si llega `X-Delegated-User` y difiere de `learnerId`, responde 403 Forbidden
+   en todas las rutas (`TutorGatewayAuthorization.requireLearner`). Si no viene delegado, se toma
+   `learnerId` (obligatorio, 400 si falta), salvo para docentes que auditan la conversación por el id de la misma.
 
-## Qué NO se portó (decisión explícita, no descuido)
+## Registro completo y auditoría de mensajes (G03 / V53)
 
-- **Lista de keywords de jailbreak propia de `TutorSocraticoService`** — se descarta; se usa
-  `InputGuard.isJailbreak` ya existente (unifica las listas que había dispersas en la demo).
-- **`ChatController.enviarMensaje`** como endpoint que además genera la respuesta del tutor — no
-  existe: pedirle una respuesta al tutor sigue siendo `POST /tutor/interactions` (con
-  `conversacionId`). EP05-H03 sí agregó `POST /conversations/{id}/messages`, pero solo registra el
-  mensaje del alumno.
-- **`state=blocked`** sigue sin producirse (heredado de [`interactions.md`](interactions.md)) —
-  esto no cambió con este trabajo.
+A partir de la migración `V53__tutor_message_audit_metadata.sql`, cada mensaje en `llm.messages` almacena su trazabilidad completa:
+- `attempt_id`: UUID del intento de práctica del alumno (`idx_messages_attempt`).
+- `trace_id`: ID de correlación / W3C `traceparent` de la solicitud.
+- `origen`: origen explícito de la respuesta:
+  - `model`: respuesta generada exitosamente por el LLM.
+  - `guardrail_input`: corte preventivo por detección de jailbreak / prompt injection.
+  - `guardrail_output`: intervención del guardarraíl anti-fuga (solución esperada o bloque de código reemplazado).
+  - `unavailable`: respuesta degradada por caída, timeout, breaker o falla del proveedor.
+- `modelo`: identificador del modelo que respondió (ej. `gpt-4o-mini`).
+- `prompt_version`: versión de la plantilla de prompt utilizada (`v1`).
+- `latencia_ms`: tiempo de respuesta medido en milisegundos.
+- `motivo_incidente`: causa registrada ante incidentes de seguridad o servicio (`jailbreak`, `fuga_solucion`, `codigo_oculto`, `provider_unavailable`).
+
+> [!IMPORTANT]
+> **Garantía anti-fuga (CA3):** Si el guardarraíl de salida bloquea una respuesta porque revelaba código o la solución esperada, el texto original generado por el modelo **NUNCA** se persiste en la conversación ni se entrega al alumno. Solo se guarda el reemplazo socrático seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con el motivo `fuga_solucion`.
+>
+> **Exclusión de contexto y evaluación shadow (CA4):** Los mensajes con origen `guardrail_input`, `guardrail_output` y `unavailable` se filtran automáticamente al armar el histórico para el prompt siguiente (`recentHistory`) y al muestrear conversaciones para evaluación shadow (`TutorConversationShadowSource`).
+
+## Persistencia y retención duradera (PostgreSQL vs Redis)
+
+- **Almacenamiento durable en PostgreSQL**: Todas las conversaciones y mensajes se conservan en las tablas `llm.conversations` y `llm.messages`. No hay borrado físico de interacciones.
+- **Retención de auditoría académica**: Se conservan durante **5 años sin purga automática**, sirviendo como evidencia probatoria de la autoría y la nota del alumno.
+- **¿Por qué NO se usa Redis para las conversaciones?**: Redis en esta arquitectura se utiliza exclusivamente como cola interna transitoria y para el bróker asíncrono liviano (`practice-runs`). Las conversaciones son un registro académico duradero que requiere consistencia relacional ACID, integridad referencial y auditoría a largo plazo; por diseño y volumen proyectado, la base de datos PostgreSQL propia es la solución óptima y suficiente.
 
 ## Autorización
 
-Reusa `TutorGatewayAuthorization` (mismo scope M2M que el tutor, `llm.tutor.interact`) — a
-diferencia de RAG (EP-09), que sí tiene un scope propio por ser una épica distinta.
+Reusa `TutorGatewayAuthorization` (mismo scope M2M que el tutor, `llm.tutor.interact`). Permite acceso al alumno propietario y a los docentes asignados al curso de la cohorte (`X-Teacher-Course-Ids` / roles `TEACHER`, `DOCENTE`, `PROFESSOR`). Quien no sea docente del curso o intente acceder a una conversación ajena recibe un 404 unificado anti-enumeración.
 
 ## Tests
 

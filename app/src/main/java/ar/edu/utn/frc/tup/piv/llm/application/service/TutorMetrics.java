@@ -56,7 +56,9 @@ public final class TutorMetrics {
     /** Un guardarraíl cortó el mensaje o reemplazó toda la respuesta. */
     BLOCKED,
     /** El modelo no pudo responder ({@code state: unavailable}). */
-    UNAVAILABLE;
+    UNAVAILABLE,
+    /** Se superó la cuota diaria o el tope por desafío (HTTP 429). */
+    RATE_LIMITED;
 
     /** @return valor de la etiqueta {@code outcome} */
     String tag() {

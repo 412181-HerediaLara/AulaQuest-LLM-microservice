@@ -28,14 +28,14 @@ listar, leer el historial y agregar mensajes del alumno. Ver la sección 5.
 
 ```mermaid
 flowchart TD
-    A["POST /tutor/interactions<br/>(practice-service vía Gateway)"] --> B{"¿Servicio confiable,<br/>scope y usuario delegado?"}
+    A["POST /tutor/interactions<br/>(practice-service vía Gateway)"] --> B{"¿Servicio confiable,<br/>scope y coherencia de alumno?"}
     B -- no --> B1["401 / 403"]
     B -- sí --> C{"¿Campos válidos?"}
     C -- no --> C1["422"]
-    C -- sí --> V{"¿Viene conversacionId<br/>de una conversación existente?"}
-    V -- "sí, de otro alumno" --> V1["403"]
+    C -- sí --> V{"¿Viene conversacionId?"}
+    V -- "sí, inexistente o de otro alumno" --> V1["404"]
     V -- "sí, cerrada" --> V2["409"]
-    V -- "sí, propia y abierta / no viene / no existe" --> D{"¿Idempotency-Key<br/>ya usada?"}
+    V -- "sí, propia y abierta / no viene" --> D{"¿Idempotency-Key<br/>ya usada?"}
     D -- "sí, mismo cuerpo" --> D1["Devuelve la respuesta guardada<br/>(no llama al modelo ni audita)"]
     D -- "sí, otro cuerpo" --> D2["422"]
     D -- no --> E["Usa la conversación o crea una nueva<br/>y carga los últimos 4 mensajes"]
@@ -55,44 +55,55 @@ flowchart TD
 ```
 
 1. **Autorización** (`TutorGatewayAuthorization` → `GatewayIdentitySupport`). El Gateway valida el
-   token y agrega la identidad del servicio, sus scopes y el usuario delegado. El tutor exige que el
-   servicio sea `practice-service` con el scope `llm.tutor.interact` (si no, 401) y un usuario
-   delegado con forma de UUID (si falta o es inválido, 403). Corre antes que todo lo demás.
+   token y agrega la identidad del servicio y sus scopes. El tutor exige que el servicio sea
+   `practical-challenge-service` con el scope `llm.tutor.interact` (si no, 401). Con token de servicio
+   sin delegado, el alumno se toma de `learnerId` del cuerpo. Si llega `X-Delegated-User` y difiere
+   de `learnerId`, responde 403. Corre antes que todo lo demás.
 2. **Validación** (`TutorInteractionController`). Obligatorios: `attemptId`, `challengeId`,
    `courseCohortId`, `learnerId`, `message` (no vacío) y `riskLevel` (`high`, `medium` o `low`).
-   Si falta algo: 422 en Problem Details.
-3. **Controles de la conversación, antes de la idempotencia.** Si viene `conversacionId` y la
-   conversación existe, se comprueba que sea del mismo `learnerId` (si no, 403) y que esté abierta
-   (si no, 409). Estos controles van **antes** de reservar la `Idempotency-Key`: si fallaran
-   después, la clave quedaría reservada sin respuesta y todo reintento daría 409 "la solicitud
-   original sigue en curso" (bug corregido el 2026-09-27).
+   Si falta algo: 422 en Problem Details (400 si el JSON está roto o falta Idempotency-Key).
+3. **Controles de la conversación, antes de la idempotencia.** Si viene `conversacionId`, debe existir
+   y pertenecer al mismo alumno (si no existe o pertenece a otro alumno, responde 404 ProblemDetail
+   unificado para prevenir ataques de enumeración) y estar abierta (si no, 409). Estos controles van
+   **antes** de reservar la `Idempotency-Key`: si fallaran después, la clave quedaría reservada sin
+   respuesta y todo reintento daría 409 "la solicitud original sigue en curso" (bug corregido el 2026-09-27).
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
    respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` no
    entra en la comparación.
-5. **Conversación e historial.** Si la conversación existe, se usa; si no vino `conversacionId` o
-   no existe, se crea una nueva (recién ahora, después de reservar la clave). Se cargan los
+5. **Conversación e historial.** Si no vino `conversacionId`, se crea una conversación nueva transparente
+   (recién ahora, después de reservar la clave). Si vino, se usa la existente. Se cargan los
    últimos 4 mensajes (2 turnos) como contexto.
 6. **Guardarraíl de entrada (Capa 1).** Si el mensaje es sospechoso, responde un mensaje fijo y no
-   invoca al modelo. El mensaje del alumno igual queda guardado y la interacción auditada.
-7. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta
+   invoca al modelo. El mensaje del alumno igual queda guardado y la interacción auditada. No consume
+   cuota diaria ni descuenta turnos del desafío.
+7. **Control de cuota diaria y tope por desafío (RF-IA-22 / D-8 / Task #4384-#4387).** Si el mensaje
+   es legítimo, antes de invocar al modelo se verifican dos barreras de volumen:
+   - **Tope por desafío:** máximo de 15 consultas por desafío por alumno. Si se supera, responde `429`
+     con ProblemDetail indicando el tope del ejercicio alcanzado, sin cabecera `Retry-After` (es un límite acumulativo del ejercicio, no expira a medianoche), sin llamar al modelo ni crear conversación vacía.
+   - **Cuota diaria por alumno:** administrada en memoria por `QuotaRegistry` con un límite diario de
+     60 consultas (configurable vía `llm.tutor.daily-quota`). Si se agota, responde `429 Too Many Requests`
+     con cabecera `Retry-After` (segundos restantes hasta la medianoche UTC) y ProblemDetail
+     `urn:tpi:llm:problem:quota-exceeded`, sin gastar presupuesto ni invocar a la IA.
+8. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta
    y el historial van dentro de marcadores.
-8. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
+9. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
    presupuesto diario por función, hasta 3 intentos con espera y un circuit breaker por proveedor.
    Tope por llamada: 8 segundos (`llm.tutor.invocation-timeout-ms`). La respuesta tiene que ser
    prosa de hasta 4.000 caracteres (`ModelResponseSchema`), y el prompt pide 120 palabras como
    máximo.
-9. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
-   breaker abierto, presupuesto agotado, función sin modelo): 200 con `state: unavailable` y un
-   aviso fijo. Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
-10. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
+10. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
+    breaker abierto, presupuesto agotado, función sin modelo): 200 con `state: unavailable` y un
+    aviso fijo. Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
+11. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
     socrática fija y el `state` sigue en `completed`. El alumno nunca ve el texto original.
-11. **Cierre.** Guarda la respuesta del tutor, registra una fila en `audit_events` (acción
-    `tutor.interaction`) con `riskLevel`, `state`, `guardTriggered` y, si saltó un guardarraíl,
-    `guard` (`input_suspicious`, `output_solution`, `output_code` u `output_code_hidden`), y completa la
-    `Idempotency-Key`.
-12. **Métricas.** Suma una consulta en `llm.tutor.interactions` y, si saltó un guardarraíl, un corte
-    en `llm.tutor.guardrails` (ver «Métricas» más abajo). Una repetición por la misma
-    `Idempotency-Key` no se vuelve a contar.
+12. **Cierre.** Guarda la respuesta del tutor con sus metadatos de auditoría (`attempt_id`, `trace_id`,
+    `origen`, `modelo`, `prompt_version`, `latencia_ms`, `motivo_incidente`), registra una fila en
+    `audit_events` (acción `tutor.interaction`) con `riskLevel`, `state`, `guardTriggered` y, si saltó un
+    guardarraíl, `guard` (`input_suspicious`, `output_solution`, `output_code` u `output_code_hidden`), y
+    completa la `Idempotency-Key`.
+13. **Métricas.** Suma una consulta en `llm.tutor.interactions` (con `outcome`: `answered`, `blocked`,
+    `unavailable` o `rate_limited`) y, si saltó un guardarraíl, un corte en `llm.tutor.guardrails` (ver
+    «Métricas» más abajo). Una repetición por la misma `Idempotency-Key` no se vuelve a contar.
 
 ### Métricas
 
@@ -101,12 +112,11 @@ el texto del mensaje o de la respuesta.
 
 | Métrica | Etiquetas | Valores |
 |---|---|---|
-| `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder) |
+| `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder), `rate_limited` (se superó la cuota diaria o el tope por desafío, HTTP 429) |
 | `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
 
 `blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
-`state: completed`. Los rechazos por cuota (`429`) todavía no se cuentan: se suman cuando entre la
-historia de cuota por alumno.
+`state: completed`. Los rechazos por cuota (`429`) se registran bajo el outcome `rate_limited`.
 
 ### Lo que el tutor NO controla (decisión del equipo, 2026-09-27)
 
@@ -253,9 +263,7 @@ solución envuelta en más código o a la que le falta una parte (por ejemplo, e
 la firma). Solo se aplica si la solución tiene forma de código (8 tokens o más y 4 símbolos de código
 o más): una solución corta o escrita en prosa se compara solo por texto.
 
-En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). La
-auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u
-`output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
+En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta (`output_solution` u `output_code`), el origen es `guardrail_output` y `motivo_incidente = fuga_solucion`. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 
@@ -292,22 +300,24 @@ delegado). Ninguno valida el estado del desafío.
 
 | Endpoint | Qué hace | Controles |
 |---|---|---|
-| `POST /tutor/conversations` | Crea una conversación | Si viene `learnerId`, tiene que ser el usuario delegado (si no, 403). Idempotente |
-| `GET /tutor/conversations` | Lista las conversaciones del alumno, filtrables por `courseCohortId` y `challengeId` | Solo las del usuario delegado (pedir las de otro da 403) |
-| `GET /tutor/conversations/{id}/messages` | Historial completo, del más viejo al más nuevo, con el rol de cada mensaje | Conversación de otro alumno: 403 |
-| `POST /tutor/conversations/{id}/messages` | Agrega un mensaje del alumno (no genera respuesta del tutor) | Conversación de otro alumno: 403. Conversación cerrada: 409, validado antes de reservar la `Idempotency-Key` |
+| `POST /tutor/conversations` | Crea una conversación | Toma el alumno de `learnerId` (o usuario delegado coincidente). Idempotente |
+| `GET /tutor/conversations` | Lista las conversaciones del alumno, filtrables por `courseCohortId` y `challengeId` | Filtra por el `learnerId` del alumno |
+| `GET /tutor/conversations/{id}/messages` | Historial completo con metadatos de auditoría (`origen`, `modelo`, `promptVersion`, `latenciaMs`, `motivoIncidente`) | Alumno dueño o docente asignado al curso de la cohorte. Conversación inexistente o ajena: **404 Not Found unificado (anti-enumeración)** |
+| `POST /tutor/conversations/{id}/messages` | Agrega un mensaje del alumno (no genera respuesta del tutor) | Conversación inexistente o ajena: **404 Not Found unificado**. Conversación cerrada: 409, validado antes de reservar la `Idempotency-Key` |
 
-*Nota:* pedir una conversación **inexistente** responde 404 Not Found (`ResourceNotFoundException`), mientras que una **ajena** responde 403 Forbidden.
+*Nota sobre almacenamiento y auditoría (G03 / V53):*
+- **Persistencia durable**: se conserva en PostgreSQL (`llm.conversations` y `llm.messages`) por **5 años sin purga automática** para evidencia académica. No se utiliza Redis para conversaciones (Redis se limita a colas de brokers transitorios).
+- **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
+- **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion`; el texto original del modelo jamás se guarda ni se entrega.
+- **Ventana de prompt optimizada**: para armar el prompt se leen solo los turnos necesarios con `findRecentByConversationId`, y se descartan avisos de guardarraíles e indisponibilidad para no contaminar el contexto del modelo ni la evaluación shadow.
 
 ## 6. Pendientes del tutor (de `llm-service`)
 
 | Pendiente | Por qué importa |
 |---|---|
-| `/interactions` compara la conversación contra el `learnerId` del cuerpo, no contra el usuario delegado | `/conversations` sí compara contra el usuario delegado. Falta decidir si `/interactions` debe exigir que coincidan |
 | Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
 | Capas 3 y 4 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
-| Cuota por alumno | Solo existe el presupuesto global del tutor: 5.000 llamadas o USD 10 por día, en memoria. No hay límite por alumno ni por desafío (diseño en EP-07 H02/H03) |
 | Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
 | Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |

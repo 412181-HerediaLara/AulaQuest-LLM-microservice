@@ -1,0 +1,50 @@
+# Demo local del generador: una página (lab/generador-demo/index.html) que pide una evaluación
+# teórica contra el productor real, sigue el estado del pedido, muestra el borrador generado y deja
+# revisarlo (editar, descartar, regenerar y aprobar) desde http://localhost:8092.
+#
+# Uso: scripts/up.sh local generador-demo   →   http://localhost:8092
+#
+# Servicios que agrega sobre compose.yaml:
+#   generador-demo  nginx que sirve la página y hace de API Gateway simulado (identidad inyectada).
+#   courses-mock    MockServer con lab/courses/expectations.json: las rutas /courses/{id}/... de
+#                   llm-service consultan a courses-service y sin este mock responden 503.
+# Usa el proveedor fake de compose.yaml: no gasta tokens y las respuestas son determinísticas. La
+# página asigna el modelo `fake-generator` a la función `generator` al abrir (sin esa asignación todo
+# pedido falla con "la función generator no tiene modelo asignado").
+services:
+  generador-demo:
+    image: nginx:1.25-alpine
+    # Solo loopback: este borde inyecta identidades de servicio y de admin sin autenticar.
+    ports: ["127.0.0.1:8092:8080"]
+    volumes:
+      - ./lab/generador-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./lab/generador-demo/index.html:/usr/share/nginx/html/index.html:ro
+    depends_on:
+      llm-service:
+        condition: service_healthy
+
+  courses-mock:
+    image: mockserver/mockserver:mockserver-5.15.0
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/expectations.json
+      MOCKSERVER_LOG_LEVEL: WARN
+    volumes:
+      - ./lab/courses/expectations.json:/config/expectations.json:ro
+
+  llm-service:
+    environment:
+      # El pedido, la cola y el trabajo de generación están apagados por defecto.
+      LLM_GENERATOR_JOBS_ENABLED: "true"
+      # Productor real (usa QuestionGenerationService y el AI Gateway) en vez del simulado.
+      LLM_GENERATOR_JOBS_PRODUCER: real
+      # Cupo alto para poder repetir el recorrido de la demo sin agotar el valor estándar (3/día).
+      LLM_GENERATOR_JOBS_DAILY_QUOTA: "100"
+      # Material en memoria de la demo (T0c); el archivo lo provee el montaje de solo lectura de abajo.
+      LLM_GENERATOR_DEMO_MATERIAL_PATH: /app/lab/generador-demo/material.json
+      LLM_COURSES_BASE_URL: http://courses-mock:1080
+      LLM_COURSES_SERVICE_TOKEN: local-gateway-m2m-token
+    volumes:
+      - ./lab/generador-demo/material.json:/app/lab/generador-demo/material.json:ro
+    depends_on:
+      courses-mock:
+        condition: service_started

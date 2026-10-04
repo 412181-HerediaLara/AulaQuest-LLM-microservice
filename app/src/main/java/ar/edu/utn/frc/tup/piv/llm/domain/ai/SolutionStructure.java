@@ -36,6 +36,8 @@ final class SolutionStructure {
           "(?<word>[\\p{L}_][\\p{L}\\p{N}_]*)|(?<number>\\d+(?:\\.\\d+)?)"
               + "|(?<text>\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*')"
               + "|(?<symbol>[^\\s\\p{L}\\p{N}_`])");
+  /** Comillas que pueden encerrar código citado en la respuesta. */
+  private static final Pattern QUOTE = Pattern.compile("[\"'“”«»]");
   /** Palabras reservadas: se comparan tal cual, no son nombres. */
   private static final Set<String> KEYWORDS =
       Set.of(
@@ -59,6 +61,9 @@ final class SolutionStructure {
     }
     Set<String> wanted = fragments(solution);
     Set<String> found = fragments(tokens(response));
+    // El modelo puede citar el código entre comillas ("int x = 0; ..."): ahí
+    // todo el código sería un solo texto, así que también se lee sin ellas.
+    found.addAll(fragments(tokens(QUOTE.matcher(response).replaceAll(" "))));
     long shared = wanted.stream().filter(found::contains).count();
     return !wanted.isEmpty() && shared >= Math.ceil(wanted.size() * LEAK_RATIO);
   }

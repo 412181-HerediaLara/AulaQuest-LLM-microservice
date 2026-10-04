@@ -47,6 +47,15 @@ class SolutionStructureTest {
   }
 
   @Test
+  void theSolutionQuotedInsideASentenceIsALeak() {
+    String response =
+        "¿Qué patrón te ayudaría a resolver \"int total = 0; for (int x : xs) { if (x % 2 == 0) {"
+            + " total += x; } } return total;\" sin escribir el código completo?";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS)).isTrue();
+  }
+
+  @Test
   void aDifferentAlgorithmIsNotALeak() {
     String response =
         "int i = 0;\nint suma = 0;\nwhile (i < numeros.length) {\n  suma = suma + numeros[i] * 2;\n  i++;\n}";
