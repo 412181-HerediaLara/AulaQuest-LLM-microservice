@@ -92,18 +92,20 @@ public class ProviderInvocationGateway {
   /** Un proveedor (o su librería HTTP) puede meter la credencial en el mensaje
    * o en la causa de su error. Acá es el único lugar donde está descifrada: el
    * error sale con los secretos reemplazados por {@code ****}, sin la causa
-   * original (solo su tipo) y con el mismo código estable (#3946).
+   * original (solo su tipo) y con el mismo código y categoría (#3946).
    * @param failure error del proveedor
    * @param material credencial descifrada de la invocación
    * @return el error equivalente, sin valores secretos */
   static ProviderException redacted(RuntimeException failure, ProviderCredentialMaterial material) {
-    String code =
-        failure instanceof ProviderException provider ? provider.code() : "PROVIDER_INVOCATION_FAILED";
     StringBuilder message = new StringBuilder(redact(failure.getMessage(), material));
     if (failure.getCause() != null) {
       message.append(" (causa: ").append(failure.getCause().getClass().getSimpleName()).append(')');
     }
-    return new ProviderException(code, message.toString());
+    // La categoría y la metadata segura se conservan: el Gateway decide
+    // reintentos y breaker con ellas.
+    return failure instanceof ProviderException provider
+        ? new ProviderException(provider.code(), message.toString(), null, provider.metadata())
+        : new ProviderException("PROVIDER_INVOCATION_FAILED", message.toString());
   }
 
   private static String redact(String text, ProviderCredentialMaterial material) {

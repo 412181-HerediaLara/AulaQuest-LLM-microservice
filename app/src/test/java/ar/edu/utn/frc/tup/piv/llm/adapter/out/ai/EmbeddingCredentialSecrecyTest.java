@@ -183,4 +183,25 @@ class EmbeddingCredentialSecrecyTest {
     assertThatThrownBy(() -> service.embed("pregunta", Duration.ofSeconds(1)))
         .satisfies(thrown -> assertThat(chainMessages(thrown)).contains("apiKey es obligatoria"));
   }
+
+  @Test
+  void theRedactedErrorKeepsTheFailureCategoryUsedForRetriesAndTheBreaker() {
+    var failure =
+        new ProviderException(
+            "PROVIDER_HTTP_401",
+            "denied for " + API_KEY,
+            new IllegalStateException(API_KEY),
+            ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.of(
+                ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.ACCESS_DENIED));
+    var material =
+        new ProviderCredentialMaterial("leaky-embed", Map.of(), Map.of("apiKey", API_KEY));
+
+    ProviderException redacted = ProviderInvocationGateway.redacted(failure, material);
+
+    assertThat(redacted.category())
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.ACCESS_DENIED);
+    assertThat(redacted.code()).isEqualTo("PROVIDER_HTTP_401");
+    assertThat(redacted.getMessage()).doesNotContain(API_KEY);
+    assertThat(redacted.getCause()).isNull();
+  }
 }
