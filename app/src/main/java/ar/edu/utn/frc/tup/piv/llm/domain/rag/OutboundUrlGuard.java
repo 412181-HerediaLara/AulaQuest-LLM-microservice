@@ -312,12 +312,16 @@ public final class OutboundUrlGuard {
     try {
       return new URI(candidate);
     } catch (URISyntaxException malformedUrl) {
-      throw reject("no es una URI válida");
+      throw reject("no es una URI válida", malformedUrl);
     }
   }
 
-  private static IllegalArgumentException reject(String reason) {
+  static IllegalArgumentException reject(String reason, Throwable cause) {
     // El motivo no incluye la URL: el destino tampoco va a logs ni a DLQ.
-    return new IllegalArgumentException("Destino HTTP rechazado (" + reason + ")");
+    return new IllegalArgumentException("Destino HTTP rechazado (" + reason + ")", cause);
+  }
+
+  static IllegalArgumentException reject(String reason) {
+    return reject(reason, null);
   }
 }

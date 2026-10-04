@@ -52,11 +52,18 @@ class PgVectorRequiredIT {
       flyway.migrate();
       flyway.validate();
 
+<<<<<<< HEAD
+      assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("53");
+      // Lo que el nombre del test afirma: la cadena completa, no solo la última
+      // versión conocida. Si esto no, el literal de arriba de nada serviría.
+      assertThat(flyway.info().pending()).isEmpty();
+=======
       var all = flyway.info().all();
       assertThat(flyway.info().pending()).as("no quedan migraciones sin aplicar").isEmpty();
       assertThat(flyway.info().current().getVersion())
           .as("la base quedó en la última migración del classpath")
           .isEqualTo(all[all.length - 1].getVersion());
+>>>>>>> develop
     }
   }
 

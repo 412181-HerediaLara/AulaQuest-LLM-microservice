@@ -1,7 +1,11 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
+<<<<<<< HEAD
   version: 6.0.0
+=======
+  version: 5.1.0
+>>>>>>> develop
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -404,25 +408,35 @@ CourseMaterialEvent:
                     - VIDEO_DISABLED
                     - PROCESSING_ERROR
 
-# Historial de versiones
+# # Historial de versiones
 #
-# - **v6.0.0 (2026-10-03):** HU4477 (endurecimiento de seguridad y confiabilidad). Breaking change
+<<<<<<< HEAD
+# - **v6.0.0 (2026-10-03):** HU 4477 (endurecimiento de seguridad y confiabilidad). Breaking change
 #   en `COURSE_MATERIAL_INGESTION_FAILED.payload.details`: deja de ser texto libre con el mensaje de la
 #   excepción y pasa a ser un enum cerrado (`INVALID_SOURCE`, `TRANSCRIPT_UNAVAILABLE`,
 #   `SOURCE_UNREACHABLE`, `SOURCE_REJECTED`, `GATEWAY_UNREACHABLE`, `GATEWAY_REJECTED`,
+#   `VIDEO_DISABLED`, `PROCESSING_ERROR`). Motivo: el mensaje crudo filtraba URLs internas y textos de
+#   driver a un evento consumido por el docente. El detalle humano queda en la columna interna
+#   `llm.rag_ingestion_jobs.last_error`. Sin cambios en `eventType`, `reason`, keys ni topics.
+#   En `CourseMaterialEvent` se precisa que `downloadUrl` y `transcriptUrl` son rutas RELATIVAS al
+#   Gateway bajo el prefijo `/api/courses/` (patrón `^/[^/].*`); los valores absolutos,
+#   protocolo-relativos, con `..`, con escapes codificados (`%2e`, `%2f`, `%5c`) o fuera de ese
+#   prefijo se rechazan como error permanente, porque se consumen adjuntando el token de servicio
+#   M2M y ese token no debe alcanzar rutas que no son de contenido. `url` de
 #   LINK/VIDEO sigue siendo absoluta pero debe resolver a una dirección pública. **Coordinar con
 #   Tema 02: no publicar aún mensajes con `details` libre; este es el contrato vigente.**
 #
-# - **v5.2.0 (2026-10-03):** HU 4477. Se registra el consumo implementado de `courses.events`
+# - **v5.1.0 (2026-10-03):** HU 4477. Se registra el consumo implementado de `courses.events`
 #   (`COURSE_MATERIAL_UPLOADED`/`_UPDATED`/`_REMOVED`, Key `courseCohortId`) y la publicación
 #   implementada de `COURSE_MATERIAL_INGESTION_FAILED` en `llm.events` (fallo permanente de la
 #   ingesta de material). Aditivo: no cambia payloads ni keys existentes.
 #
+=======
 # - **v5.1.0 (2026-10-02):** US #368 — Soporte de rúbricas modulares de N dimensiones en `SCORE_CALCULATED`.
 #   El campo `dimensions` pasa de un objeto con 5 propiedades fijas a un mapa dinámico con `minProperties: 1`
 #   y `additionalProperties: { type: integer, minimum: 0, maximum: 100 }`. Se añade el campo obligatorio `rubricKind`
 #   (`DEFAULT_INSTITUTIONAL` | `MODULAR_CUSTOM`) a nivel raíz del payload de `ScoreCalculatedEvent`.
-
+>>>>>>> develop
 # - **Estado del broker (2026-09-28), sin cambio de versión:** `llm.events` y `llm.events.DLT` existen en el
 #   broker compartido (`x-topic-status: available`). Se agrega el servidor `mesh`
 #   (`tpi-plataforma.tail767776.ts.net:9092`), la dirección del bus desde la mesh de la plataforma; `event-bus:29092` solo
