@@ -138,9 +138,15 @@ class InstitutionalCalibrationControllerTest {
   @Test
   void runDetailAndItsDimensionErrorsUseExactlyTheSnakeCaseKeys() {
     var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 100);
+    var response =
+        new CalibrationRunResponse(
+            run.id(), run.courseId(), run.stage(), run.state(), run.progress(),
+            run.rubricVersionId(), run.goldenSetVersionId(), run.modelDeploymentId(),
+            run.maeFinal(), run.maxIndividualError(), run.reason(), run.createdAt(),
+            run.finishedAt(), run.failureCode(), run.failureDetail(), run.expirationReason());
     var detail =
         new InstitutionalCalibrationController.RunDetail(
-            CalibrationRunResponse.from(run), Map.of(Dimension.AUTONOMY, BigDecimal.TEN));
+            response, Map.of(Dimension.AUTONOMY, BigDecimal.TEN));
     JsonNode node = new ObjectMapper().registerModule(new JavaTimeModule()).valueToTree(detail);
 
     assertThat(wireKeys(node)).containsExactlyInAnyOrder("run", "dimension_errors");

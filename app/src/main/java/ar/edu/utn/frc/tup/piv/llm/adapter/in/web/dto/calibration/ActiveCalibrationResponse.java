@@ -5,11 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** DTO de frontera HTTP para {@link ActiveCalibration}: expone la calibración
- * activa de un curso en snake_case sin filtrar el tipo de {@code domain}.
- * @param courseId curso propietario de la calibración
- * @param calibrationRunId corrida de calibración activa
- * @param activatedAt fecha de activación */
+// Calibración activa de un curso expuesta en el contrato HTTP, en snake_case.
 public record ActiveCalibrationResponse(
     @JsonProperty("course_id") UUID courseId,
     @JsonProperty("calibration_run_id") UUID calibrationRunId,
