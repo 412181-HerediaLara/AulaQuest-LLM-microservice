@@ -19,9 +19,8 @@ public interface VectorStorePort {
    * @param embeddings embeddings correspondientes a cada fragmento */
   void indexChunks(UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings);
 
-  /** Igual que {@link #indexChunks(UUID, List, List)}, marcando los fragmentos
-   * con patrones de instrucción (LLM-EP09-H04, #3960). Por defecto ignora las
-   * marcas: solo los almacenes que las persisten la sobrescriben.
+  /** Como {@link #indexChunks(UUID, List, List)}, marcando los fragmentos con
+   * patrones de instrucción (#3960); por defecto ignora las marcas.
    * @param documentId documento cuyos chunks se reemplazan
    * @param chunks fragmentos nuevos a indexar
    * @param embeddings embeddings correspondientes a cada fragmento
@@ -49,21 +48,14 @@ public interface VectorStorePort {
   List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK);
 
-  /** Igual que {@link #searchTopK(UUID, List, float[], int)}, pudiendo dejar
-   * afuera los fragmentos marcados con patrones de instrucción (#3960). Por
-   * defecto no excluye nada.
+  /** Como {@link #searchTopK}, sin los fragmentos marcados (#3960) si se pueden.
    * @param courseCohortId curso/cohorte al que pertenecen los documentos
    * @param documentIds documentos sobre los que se restringe la búsqueda
    * @param queryVector vector de la consulta
    * @param topK cantidad máxima de fragmentos a devolver
-   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
    * @return los fragmentos más similares al vector de consulta */
-  default List<DocumentChunk> searchTopK(
-      UUID courseCohortId,
-      List<UUID> documentIds,
-      float[] queryVector,
-      int topK,
-      boolean excludeInstructionSuspect) {
+  default List<DocumentChunk> searchTopKExcludingSuspects(
+      UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
     return searchTopK(courseCohortId, documentIds, queryVector, topK);
   }
 

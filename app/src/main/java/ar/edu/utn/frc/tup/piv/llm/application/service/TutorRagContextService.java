@@ -29,6 +29,12 @@ public class TutorRagContextService implements TutorRagContextPort {
     this.supportPolicies = supportPoliciesParam;
   }
 
+  /** Recupera el contexto de la cohorte y lo evalúa contra la política de
+   * respaldo vigente; si no alcanza, devuelve contexto vacío con la abstención.
+   *
+   * @param courseCohortId cohorte cuyo material se consulta
+   * @param question pregunta del alumno
+   * @return evidencia y citas, o la evaluación de respaldo insuficiente */
   @Override
   public RagContext contextFor(UUID courseCohortId, String question) {
     SupportPolicy policy = supportPolicies.current();

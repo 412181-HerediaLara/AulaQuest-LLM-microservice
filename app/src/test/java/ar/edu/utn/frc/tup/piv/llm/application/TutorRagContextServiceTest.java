@@ -113,11 +113,11 @@ class TutorRagContextServiceTest {
   @Test
   void theSuspectChunkExclusionIsRespected() {
     excludeSuspect = true;
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt(), eq(true))).thenReturn(List.of());
+    when(vectorStore.searchTopKExcludingSuspects(any(), any(), any(), anyInt())).thenReturn(List.of());
 
     port.contextFor(cohort, "pregunta");
 
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3), eq(true));
+    verify(vectorStore).searchTopKExcludingSuspects(eq(cohort), eq(List.of(documentId)), any(), eq(3));
   }
 
   @Test

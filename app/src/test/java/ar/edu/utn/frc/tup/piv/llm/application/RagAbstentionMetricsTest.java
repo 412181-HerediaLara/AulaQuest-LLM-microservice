@@ -81,9 +81,9 @@ class RagAbstentionMetricsTest {
             new TutorInteractionService.ConversationStore(conversations, messages),
             new RagQueryGuardrail(),
             new RagChatService.Bookkeeping(
-                mock(AuditRepository.class), idempotency, new ObjectMapper()),
-            new RagChatService.Timeouts(1000, 1000),
-            new RagMetrics(registry));
+                mock(AuditRepository.class), idempotency, new ObjectMapper(),
+                new RagMetrics(registry)),
+            new RagChatService.Timeouts(1000, 1000));
   }
 
   private RagChatService.Response ask(List<UUID> sources, String pregunta) {
