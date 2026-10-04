@@ -60,7 +60,9 @@ public class ModelInvocationService {
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
    * @param adaptersParam adaptadores de invocación disponibles, uno
-   * @param executorParam decorador del AI Gateway */
+   * @param executorParam decorador del AI Gateway
+   * @param candidateChainsParam cadena administrativa de candidatos TUTOR
+   * @param candidateEligibilityParam revalidación viva de candidatos TUTOR */
   @org.springframework.beans.factory.annotation.Autowired
   public ModelInvocationService(
       FunctionModelConfigRepository configsParam,
@@ -77,7 +79,11 @@ public class ModelInvocationService {
     this.candidateEligibility = candidateEligibilityParam;
   }
 
-  /** Constructor compatible para pruebas sin cadena administrativa. */
+  /** Constructor compatible para pruebas sin cadena administrativa.
+   * @param configsParam configuración de funciones
+   * @param deploymentsParam repositorio de deployments
+   * @param adaptersParam adaptadores runtime
+   * @param executorParam decorador del AI Gateway */
   public ModelInvocationService(
       FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam,
