@@ -22,6 +22,9 @@ import org.testcontainers.utility.DockerImageName;
       // roben corridas/evaluaciones en cola a los tests que las manejan a mano.
       "llm.calibrations.dispatch-delay-ms=3600000",
       "llm.evaluations.resume-delay-ms=3600000",
+      // El reintento de intentos diferidos (US #369) lo maneja a mano su IT.
+      "llm.evaluation.deferred-retry.delay-ms=3600000",
+      "llm.evaluation.deferred-retry.initial-delay-ms=3600000",
       // El shadow (E-31) también lo maneja a mano su IT.
       "llm.shadow.dispatch-delay-ms=3600000",
       // El worker de ingesta RAG tampoco debe levantar los jobs que cada IT arma a mano.
@@ -163,7 +166,7 @@ public abstract class AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "admin-service")
-        .header("X-Service-Scopes", "llm.institutional-calibration.manage")
+        .header("X-Service-Scopes", "llm.institutional-calibration.manage llm.model-assignment.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "ADMIN")

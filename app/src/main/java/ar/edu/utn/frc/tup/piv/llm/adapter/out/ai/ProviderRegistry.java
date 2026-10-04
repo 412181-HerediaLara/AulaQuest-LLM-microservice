@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
 /** Registry/Strategy selector. A duplicate key is a deployment error, never an
  * arbitrary choice. */
 @Component
-public class ProviderRegistry {
+public class ProviderRegistry implements ProviderAvailabilityPort {
   /** Adaptadores de proveedor instalados, indexados por clave normalizada. */
   private final Map<String, AiProviderAdapter> adapters;
 
@@ -40,6 +41,17 @@ public class ProviderRegistry {
           "PROVIDER_NOT_INSTALLED", "El proveedor no está instalado: " + providerKey);
     }
     return adapter;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean isInstalled(String providerKey) {
+    try {
+      required(providerKey);
+      return true;
+    } catch (ProviderException exception) {
+      return false;
+    }
   }
 
   /** Lista los descriptores de todos los adaptadores instalados, ordenados por

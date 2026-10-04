@@ -337,7 +337,7 @@ const PIPELINE = [
     desc: "JSON bien formado, Idempotency-Key UUID, attemptId/challengeId/courseCohortId/learnerId y message obligatorios, riskLevel high|medium|low.",
     ref: "TutorInteractionController.validate · ApiExceptionHandler" },
   { id: "conversacion", title: "Conversación del alumno", tags: [["sec", "seguridad"], ["stop", "404 / 409"]],
-    desc: "Si viene conversacionId, tiene que pertenecer al alumno y existir (404 unificado si es ajena o inexistente) y estar abierta (409 si está cerrada).",
+    desc: "Si viene conversacionId, tiene que existir, pertenecer al alumno y ser del mismo desafío y curso que el pedido (404 unificado si es inexistente, ajena o de otro desafío o curso) y estar abierta (409 si está cerrada).",
     ref: "TutorInteractionService.respond (conversación existente)" },
   { id: "idempotencia", title: "Idempotencia", tags: [["stop", "réplica / 409 / 422"]],
     desc: "La misma clave con el mismo cuerpo devuelve la respuesta guardada sin volver a llamar al modelo; con otro cuerpo es 422. El hash no incluye expectedSolution.",
@@ -380,11 +380,11 @@ const SECURITY = [
 const STATUS = [
   ["anda", "Contrato síncrono POST /tutor/interactions", "Respuesta { message, state, conversacionId } en menos de 3 s.", "TutorInteractionController"],
   ["anda", "Identidad M2M, scope y regla del delegado", "401 con servicio o scope incorrecto; 403 si el delegado no es el alumno.", "GatewayIdentitySupport"],
-  ["anda", "Conversaciones persistidas y aisladas por alumno", "Historial de 4 mensajes como contexto; 404 unificado ante ajena o inexistente (anti-enumeración).", "ConversationService · ApiExceptionHandler"],
+  ["anda", "Conversaciones persistidas y aisladas por alumno", "Historial de 4 mensajes como contexto; 404 unificado ante ajena, inexistente o de otro desafío o curso (anti-enumeración, sin mezclar historiales).", "ConversationService · TutorInteractionService · ApiExceptionHandler"],
   ["anda", "Rutas de conversación con token de servicio (sin delegado)", "Las 4 rutas (/tutor/conversations y /messages) aceptan learnerId cuando no hay X-Delegated-User.", "ConversationController · TutorGatewayAuthorization"],
   ["anda", "Idempotencia", "Réplica exacta con la misma clave; 422 si cambia el cuerpo.", "IdempotencyRepository"],
   ["anda", "Guardia de entrada", "Frases completas, delimitadores de rol, base64 y largo. Una palabra suelta como “ignora” u “olvido” ya no corta una consulta legítima. Limitación: no atrapa reformulaciones.", "InputGuard"],
-  ["anda", "Guardia de salida por solución esperada", "En todos los riskLevel. Compara por texto y por estructura de código: detecta la solución con otros nombres, otro formato o a la que le falta una parte chica. Limitación: no ve la misma solución escrita con otra lógica.", "OutputAntiLeakGuard · SolutionStructure"],
+  ["anda", "Guardia de salida por solución esperada", "En todos los riskLevel. Compara por texto y por estructura de código: detecta la solución con otros nombres, otro formato o a la que le falta una parte chica, y mide contra lo que al alumno le faltaba (citar su propio código no es una fuga; darle el resto sí). Limitación: no ve la misma solución escrita con otra lógica.", "OutputAntiLeakGuard · SolutionStructure"],
   ["anda", "Guardia de salida por forma de código", "Con high, cualquier código reemplaza la respuesta. Con medium se permiten hasta 2 líneas; si hay más, se oculta solo el código. Los nombres entre comillas invertidas pasan. Limitación: no detecta código pegado dentro de una oración, sin comillas invertidas ni salto de línea.", "OutputAntiLeakGuard.review"],
   ["anda", "Visibilidad de las guardias", "Contadores llm.tutor.interactions y llm.tutor.guardrails en /actuator/prometheus, visibles en Telemetría. El detalle por pedido (guardTriggered) queda en llm.audit_events.", "TutorMetrics · llm.audit_events"],
   ["anda", "Degradación a unavailable", "Cualquier falla del modelo o del proveedor responde 200 unavailable.", "TutorInteractionService"],
@@ -599,18 +599,18 @@ const SCENARIOS = [
       const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ riskLevel: "low", expectedSolution: "Contame qué probaste hasta ahora" }) });
       return { calls: [r], checks: [isStatus(r, 200), isState(r, "completed"), check("respuesta = reemplazo fijo", r.json && r.json.message === SAFE_REPLACEMENT)] };
     } },
-  { id: "estructura", group: "Guardia de salida", title: "La solución con otros nombres", bot: true,
-    desc: "La respuesta trae la solución del desafío, pero con las variables renombradas (el bot repite el código del mensaje). La comparación por texto no la ve; la comparación por estructura de código sí. Sin solución esperada, la misma respuesta pasa: con riskLevel low el código está permitido.",
-    expect: "200 · completed · con solución esperada: repregunta fija · sin ella: la respuesta llega", step: "salida",
+  { id: "estructura", group: "Guardia de salida", title: "El código del propio alumno no es una fuga", bot: true,
+    desc: "El alumno pega su código, que es la solución con otros nombres, y el tutor se lo cita (el bot repite el mensaje). Aunque Tema 05 mande la solución esperada, la respuesta llega: el tutor no le dio nada que no tuviera. La comparación por estructura mide contra lo que al alumno le faltaba. Que corte una solución que el alumno no escribió se prueba en SolutionStructureTest y con un modelo real: el bot solo repite.",
+    expect: "200 · completed · la respuesta llega con y sin solución esperada", step: "salida",
     async run() {
       const message = "int total = 0; for (int x : xs) total += x;";
       const expectedSolution = "int suma = 0; for (int n : numeros) suma += n;";
-      const leak = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ message, riskLevel: "low", expectedSolution }) });
+      const quoted = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ message, riskLevel: "low", expectedSolution }) });
       const free = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ message, riskLevel: "low" }) });
-      return { calls: [leak, free], checks: [isStatus(leak, 200), isStatus(free, 200), isState(leak, "completed"),
-        check("la solución no está escrita igual (otros nombres)", !message.includes("suma")),
-        check("con solución esperada: respuesta = reemplazo fijo", leak.json && leak.json.message === SAFE_REPLACEMENT),
-        check("sin solución esperada: la respuesta llega", free.json && String(free.json.message).includes("total += x"))] };
+      const arrives = r => r.json && String(r.json.message).includes("total += x") && r.json.message !== SAFE_REPLACEMENT;
+      return { calls: [quoted, free], checks: [isStatus(quoted, 200), isStatus(free, 200), isState(quoted, "completed"),
+        check("con solución esperada: el código del alumno llega citado", arrives(quoted)),
+        check("sin solución esperada: la respuesta llega", arrives(free))] };
     } },
   { id: "backticks", group: "Guardia de salida", title: "Pista con nombres entre comillas invertidas", bot: true,
     desc: "La respuesta nombra `return` y `for` entre comillas invertidas, como hacen los modelos reales. Antes eso bastaba para reemplazarla; ahora un nombre suelto no cuenta como código, ni con riskLevel high.",
@@ -706,8 +706,23 @@ const SCENARIOS = [
     expect: "404", step: "conversacion",
     async run() {
       const b = await ensureBase();
-      const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId: OTHER_LEARNER, conversacionId: b.conversacionId }) });
+      const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId: OTHER_LEARNER, challengeId: b.body.challengeId, conversacionId: b.conversacionId }) });
       return { calls: [r], checks: [isStatus(r, 404)] };
+    } },
+  { id: "otro-desafio", group: "Identidad", title: "Conversación de otro desafío o curso",
+    desc: "El mismo alumno intenta seguir su conversación desde otro desafío, y después desde otro curso. Se rechaza igual que una conversación inexistente: así no se mezclan historiales ni se esquiva el tope por desafío.",
+    expect: "404 con otro desafío · 404 con otro curso · 200 con los mismos", step: "conversacion",
+    async run() {
+      const b = await ensureBase();
+      const same = { attemptId: b.body.attemptId, conversacionId: b.conversacionId, message: "¿Y cómo sé si un número es par?" };
+      const otherChallenge = await call(TUTOR, { method: "POST", key: uuid(), body: interaction(Object.assign({}, same, { challengeId: uuid() })) });
+      const otherCourse = await call(TUTOR, { method: "POST", key: uuid(), body: interaction(Object.assign({}, same, { challengeId: b.body.challengeId, courseCohortId: uuid() })) });
+      const ok = await call(TUTOR, { method: "POST", key: uuid(), body: interaction(Object.assign({}, same, { challengeId: b.body.challengeId })) });
+      return { calls: [otherChallenge, otherCourse, ok], checks: [
+        check("otro desafío: HTTP 404 (llegó " + otherChallenge.status + ")", otherChallenge.status === 404),
+        check("otro curso: HTTP 404 (llegó " + otherCourse.status + ")", otherCourse.status === 404),
+        check("mismo desafío y curso: HTTP 200 (llegó " + ok.status + ")", ok.status === 200),
+        check("sigue la misma conversación", ok.json && ok.json.conversacionId === b.conversacionId)] };
     } },
   { id: "inexistente", group: "Identidad", title: "Conversación inexistente",
     desc: "Se envía un conversacionId inventado que no existe en el sistema. Responde 404 exactamente igual que una conversación ajena.",
