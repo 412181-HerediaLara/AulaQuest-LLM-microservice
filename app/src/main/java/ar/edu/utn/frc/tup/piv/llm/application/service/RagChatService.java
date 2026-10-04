@@ -38,6 +38,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -49,6 +51,8 @@ import org.springframework.web.server.ResponseStatusException;
  * sin llamar al modelo, LLM-EP09-H04) → prompt con citas → revisión. */
 @Service
 public class RagChatService {
+  /** Diagnóstico seguro de fallos controlados durante una invocación TUTOR. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagChatService.class);
   /** Nombre de operación usado para idempotencia y auditoría. */
   private static final String OPERATION = "rag.chat";
   /** Rol mostrado del tutor en la respuesta. */
@@ -402,6 +406,9 @@ public class RagChatService {
         | BudgetExceededException
         | ProviderException
         | IllegalStateException exception) {
+      LOG.warn(
+          "Tutor no disponible para chat RAG [motivo={}]",
+          exception.getClass().getSimpleName());
       return Optional.empty();
     }
   }

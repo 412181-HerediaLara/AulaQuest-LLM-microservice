@@ -40,6 +40,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.OffsetDateTime;
@@ -50,6 +53,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 class RagChatServiceBranchesTest {
   private static final String Q = "¿qué es Docker y en qué se diferencia de una VM?";
@@ -181,6 +185,31 @@ class RagChatServiceBranchesTest {
 
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
         .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void controlledTutorFailureLogsOnlyItsType() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new ProviderException("PROVIDER_INVOCATION_FAILED", "private-detail", null,
+            ProviderFailure.http(503)));
+    var logger = (Logger) LoggerFactory.getLogger(RagChatService.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+          .isEqualTo("UNAVAILABLE");
+      assertThat(appender.list).singleElement().satisfies(event ->
+          assertThat(event.getFormattedMessage())
+              .contains("ProviderException")
+              .doesNotContain("private-detail"));
+    } finally {
+      logger.detachAppender(appender);
+      appender.stop();
+    }
   }
 
   @Test
