@@ -19,11 +19,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -199,7 +199,7 @@ public class ModelInvocationService {
     if (operation != null && !operation.examineCandidate()) {
       var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
-      recordTutorFailure(deployment.id(), new GatewayExecutor.FailureObservation(facts, decision,
+      recordTutorFailure(deployment, new GatewayExecutor.FailureObservation(facts, decision,
           operation.attempts()));
       executor.recordTutorDeadlineBeforeCandidate(providerKey, deployment.modelId());
       throw new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
@@ -245,7 +245,7 @@ public class ModelInvocationService {
                 retries(function)));
     return function == ModelFunction.TUTOR
         ? executor.runTutor(spec, operation,
-            observation -> recordTutorFailure(deployment.id(), observation))
+            observation -> recordTutorFailure(deployment, observation))
         : executor.run(spec);
   }
 
@@ -263,21 +263,23 @@ public class ModelInvocationService {
         continue;
       }
       var access = access(candidate);
-      failures.allow(access);
+      if (!failures.allows(access)) {
+        continue;
+      }
       var attempt = attemptCandidate(candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys, operation);
       if (attempt.result() != null) {
         return attempt.result();
       }
-      failures.record(candidate.deployment().id(), attempt.failure(), access);
+      failures.record(candidate, attempt.failure(), access);
     }
     failures.exhausted();
-    throw configurationFailure(ModelFunction.TUTOR, "La función tutor no tiene candidato invocable");
+    throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
   }
 
   private void guardCandidate(
       ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation, TutorFailures failures) {
     if (failures.present() && !operation.canAttempt()) {
-      failures.exhausted();
+      failures.cannotContinue();
     }
     if (!operation.examineCandidate()) {
       throw deadlineExhausted(candidate, operation);
@@ -337,15 +339,13 @@ public class ModelInvocationService {
       return failure != null;
     }
 
-    private void allow(InvocationFailurePolicy.Access candidate) {
-      if (decision != null && !decision.allowsNext(access, candidate, operation.canAttempt())) {
-        throw failure;
-      }
+    private boolean allows(InvocationFailurePolicy.Access candidate) {
+      return decision == null || decision.allowsNext(access, candidate, operation.canAttempt());
     }
 
-    private void record(UUID deploymentId, CandidateFailure candidateFailure,
+    private void record(ModelCandidateChainPort.ModelCandidate candidate, CandidateFailure candidateFailure,
         InvocationFailurePolicy.Access candidateAccess) {
-      recordTutorFailure(deploymentId, candidateFailure.observation());
+      recordTutorFailure(candidate.deployment(), candidateFailure.observation());
       if (candidateFailure.observation().decision().action() == Action.STOP) {
         throw candidateFailure.exception();
       }
@@ -355,9 +355,17 @@ public class ModelInvocationService {
     }
 
     private void exhausted() {
+      recordTutorTerminal("CANDIDATES_EXHAUSTED", operation.attempts());
       if (failure != null) {
-        throw failure;
+        throw new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables");
       }
+    }
+
+    private void cannotContinue() {
+      String terminal = operation.remaining().isZero()
+          ? "DEADLINE_EXHAUSTED" : "ATTEMPT_LIMIT_EXHAUSTED";
+      recordTutorTerminal(terminal, operation.attempts());
+      throw new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables");
     }
   }
 
@@ -365,7 +373,7 @@ public class ModelInvocationService {
       ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation) {
     var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
     var decision = new InvocationFailurePolicy().decide(ModelFunction.TUTOR, facts.signal(), facts.failure());
-    recordTutorFailure(candidate.deployment().id(),
+    recordTutorFailure(candidate.deployment(),
         new GatewayExecutor.FailureObservation(facts, decision, operation.attempts()));
     executor.recordTutorDeadlineBeforeCandidate(candidate.deployment().provider(), candidate.deployment().modelId());
     return new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
@@ -411,14 +419,23 @@ public class ModelInvocationService {
     return new IllegalStateException(message);
   }
 
-  private void recordTutorFailure(UUID deploymentId, GatewayExecutor.FailureObservation observation) {
-    // NEXT es intención: hoy hay un solo deployment. No buscar respaldos implícitos.
-    String terminal = observation.decision().action() == Action.NEXT_CANDIDATE ? "CANDIDATES_EXHAUSTED" : "STOP";
-    LOG.warn("AI Gateway function=TUTOR deployment={} signal={} category={} httpStatus={} action={} constraint={}"
-            + " terminal={} attempts={}",
-        deploymentId, observation.facts().signal(), observation.facts().failure().category(),
-        observation.facts().failure().httpStatus(), observation.decision().action(),
-        observation.decision().nextConstraint(), terminal, observation.attempts());
+  private void recordTutorFailure(
+      ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary deployment,
+      GatewayExecutor.FailureObservation observation) {
+    String progress = observation.decision().action().name();
+    String terminal = observation.decision().action() == Action.STOP ? "STOP" : "NONE";
+    LOG.warn("AI Gateway function=TUTOR deployment={} provider={} model={} signal={} category={} httpStatus={}"
+            + " action={} constraint={} progress={} terminal={} attempts={}",
+        deployment == null ? null : deployment.id(), deployment == null ? null : deployment.provider(),
+        deployment == null ? null : deployment.modelId(), observation.facts().signal(),
+        observation.facts().failure().category(), observation.facts().failure().httpStatus(),
+        observation.decision().action(), observation.decision().nextConstraint(), progress, terminal,
+        observation.attempts());
+  }
+
+  private void recordTutorTerminal(String terminal, int attempts) {
+    LOG.warn("AI Gateway function=TUTOR progress=CHAIN_FINISHED terminal={} attempts={}", terminal,
+        attempts);
   }
 
   /** El tutor no reintenta: el API Gateway corta a los 3 s, así que un segundo
