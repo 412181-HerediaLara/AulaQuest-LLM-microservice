@@ -595,7 +595,7 @@ class AttemptEvaluationServiceTest {
   void aSuccessfulEvaluationClosesTheDeferredRowAndReportsCompleted() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
 
     var outcome = service.evaluate(attempt);
 
