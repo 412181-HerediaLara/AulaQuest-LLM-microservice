@@ -216,7 +216,7 @@ pero requieren confirmación de consumidores antes de considerarse acordados.
 
 | Topic | `eventType` | `payload` mínimo | Consumidor previsto |
 |---|---|---|---|
-| `llm.events` | `SCORE_CALCULATED` | `attemptId`, `courseCohortId`, `learnerId`, `rubricVersionId`, `score`, `dimensions` (cinco enteros 0-100) y `evaluator`. Implementado. | `practice-service`. |
+| `llm.events` | `SCORE_CALCULATED` | `attemptId`, `courseCohortId`, `learnerId`, `rubricVersionId`, `rubricKind` (`DEFAULT_INSTITUTIONAL` \| `MODULAR_CUSTOM`), `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator`. Implementado (US #368). | `practice-service`. |
 | `llm.events` | `SCORE_DEFERRED` | `attemptId`, `courseCohortId`, `learnerId`, `reason`, `retryFrom`. Implementado. | Practice y servicio que controla cierre. |
 | `llm.events` | `CALIBRATION_APPROVED` | Propuesto: cohorte, corrida, rúbrica, Golden Set, métricas y fecha. | Courses y Admin. |
 | `llm.events` | `CALIBRATION_OUT_OF_TOLERANCE` | Propuesto: mismos IDs, código de fallo, métricas y fecha. | Courses y Admin. |

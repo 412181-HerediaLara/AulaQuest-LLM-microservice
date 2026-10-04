@@ -33,6 +33,8 @@ public class RubricVersionRepository {
   private static final String COL_TEMPLATE_ORIGIN_VERSION_ID = "template_origin_version_id";
   /** Estado de una versión de rúbrica en borrador. */
   private static final String STATE_DRAFT = "DRAFT";
+  /** Clase de rúbrica modular/custom. */
+  private static final String KIND_MODULAR_CUSTOM = "MODULAR_CUSTOM";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -432,6 +434,28 @@ values (?, ?, ?, ?, cast(? as jsonb), ?)
    * @return las dimensiones y pesos de la versión. */
   public List<DimensionInput> weightsAndPrompts(UUID rubricVersionId) {
     return dimensions(rubricVersionId);
+  }
+
+  /** Obtiene las dimensiones efectivas de una versión según su rubric_kind.
+   * Si es DEFAULT_INSTITUTIONAL usa dimensions() o weightsAndPrompts().
+   * @param rubricVersionId versión de rúbrica a resolver
+   * @return dimensiones efectivas de la rúbrica */
+  public List<DimensionCustomInput> effectiveDimensions(UUID rubricVersionId) {
+    String kind = rubricKindOf(rubricVersionId);
+    if (KIND_MODULAR_CUSTOM.equalsIgnoreCase(kind)) {
+      return challengeCustomDimensions(rubricVersionId);
+    }
+    var institutional = weightsAndPrompts(rubricVersionId);
+    return institutional.stream()
+        .map(
+            d ->
+                new DimensionCustomInput(
+                    d.key().name().toLowerCase(java.util.Locale.ROOT),
+                    d.label(),
+                    d.criterion(),
+                    d.anchors(),
+                    d.weight()))
+        .toList();
   }
 
   // === Métodos para overlays de desafío (Parte A) ===
