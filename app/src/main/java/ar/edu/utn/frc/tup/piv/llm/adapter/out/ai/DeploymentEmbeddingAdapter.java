@@ -121,9 +121,18 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
               + texts.size()
               + " textos");
     }
-    return reply.vectors().stream()
-        .map(vector -> new EmbeddingResult(vector, deployment.providerKey(), deployment.modelId()))
-        .toList();
+    // Los tokens que informa el proveedor son del lote entero: van en el primer
+    // resultado para que el registro de uso los cuente una sola vez (#3951).
+    List<EmbeddingResult> results = new java.util.ArrayList<>(reply.vectors().size());
+    for (int i = 0; i < reply.vectors().size(); i++) {
+      results.add(
+          new EmbeddingResult(
+              reply.vectors().get(i),
+              deployment.providerKey(),
+              deployment.modelId(),
+              i == 0 ? reply.inputTokens() : 0));
+    }
+    return results;
   }
 
   /** El vector fake se etiqueta con el despliegue asignado, como los de un
