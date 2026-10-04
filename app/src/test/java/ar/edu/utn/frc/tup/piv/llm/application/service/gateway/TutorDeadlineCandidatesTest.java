@@ -65,7 +65,7 @@ class TutorDeadlineCandidatesTest {
   }
 
   @Test
-  void completeDeadlineStopsBeforeCandidateBAndRejectsLateSuccess() {
+  void firstCandidateMayConsumeTheGlobalDeadlineAndStopsBeforeCandidateB() {
     var operation = operation();
     var breakers = mock(ProviderBreakers.class);
     var breaker = mock(CircuitBreaker.class);
