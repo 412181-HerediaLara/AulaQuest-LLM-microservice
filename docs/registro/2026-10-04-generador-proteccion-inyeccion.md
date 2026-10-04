@@ -61,6 +61,13 @@ modificaron reglas, umbrales ni supresiones de calidad.
 - [`01-seguridad-y-guardarrailes.md`](../04-seguridad-datos-y-cumplimiento/01-seguridad-y-guardarrailes.md)
   (sección nueva "7. El generador de evaluaciones del docente (EP-11)").
 
+## Alcance de la evidencia (revisión del PR #66)
+
+- Las pruebas de resistencia verifican el delimitado del prompt, no la resistencia de un modelo real.
+- Los fragmentos sospechosos se marcan pero llegan al modelo; neutralizar sus tokens de rol, normalizar
+  Unicode, revalidar en el worker y contar sus rechazos quedan como seguimiento.
+  Detalle en [`07-proteccion-contra-inyeccion.md`](../03-capacidades-de-ia/07-proteccion-contra-inyeccion.md).
+
 ## Fuentes
 
 - Código citado en la tabla "De dónde sale cada afirmación" (worktree de la rama

@@ -120,6 +120,23 @@ pero el mensaje depende del detector:
 La respuesta sigue el formato RFC 7807 (`ProblemDetail`), como el resto de `/api/llm/**`, y propaga
 `traceparent` y `X-Request-Id`.
 
+## Qué demuestran las pruebas y qué no
+
+`InjectionResistanceFlowTest` usa un modelo simulado que solo obedece una orden si esta queda **fuera** de
+los bloques `<fragmento>`, `<tema>` o `<indicaciones>`. Por eso comprueba la **estructura del prompt**
+(que el texto no confiable viaje delimitado como dato y que los marcadores de cierre se neutralicen), no
+que un modelo real resista una inyección. La resistencia efectiva depende además del prompt de sistema y
+del modelo elegido; esta capa reduce la superficie, no la elimina.
+
+## Fragmentos del material: se marcan, pero llegan al modelo
+
+Un fragmento con instrucciones embebidas se **marca** (`instruction_suspect`) para que el docente lo revise,
+pero **igual se envía al modelo** dentro de `<fragmento>`. `QuestionPrompt.clean()` solo elimina las
+etiquetas `fragmento`, `indicaciones` y `tema`; tokens como `<|im_start|>`, `[INST]` o `<<SYS>>` dentro del
+material **no** se neutralizan. Es una decisión deliberada y asimétrica con el docente: al docente, que es
+una persona identificada, se le rechaza el texto; el material es contenido ajeno que se quiere usar, así
+que se señala sin bloquearlo. Neutralizar esos tokens en `clean()` queda como mejora de seguimiento.
+
 ## Limitaciones conocidas
 
 - **Líneas que empiezan con un rol.** El detector de delimitadores es el del tutor y trata como falso
@@ -129,6 +146,14 @@ La respuesta sigue el formato RFC 7807 (`ProblemDetail`), como el resto de `/api
 - **Reintentos idempotentes.** La validación corre antes de buscar el pedido ya aceptado. Un reintento
   con la misma `Idempotency-Key` y un texto que hoy se rechaza, aunque se aceptó antes de esta
   protección, responde `400` y no repite el `202` original.
+- **Otros temas legítimos rechazados.** Por el mismo detector también se rechazan `System: Linux`,
+  `Developer: x`, `## Instrucciones`, `<instructions>` en XML y `[INST]` cuando aparecen como etiqueta o
+  inicio de línea. Pueden ser temas plausibles de seguridad o IA. El motivo del rechazo es general a
+  propósito y no indica cuál fue; el docente debe reformular.
+- **Unicode.** El detector evalúa el texto sin normalizar: variantes como `＜system＞` (anchos
+  completos) o etiquetas con caracteres de ancho cero (por ejemplo U+200B dentro de `<system>` o de `[INST]`) **no** se
+  detectan. No es una regresión: la defensa de fondo es el delimitado como dato. Normalizar antes de
+  detectar queda como mejora de seguimiento.
 
 ## Relacionado
 
