@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api.dto;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
@@ -32,7 +31,7 @@ public record ContextMessageRequest(
   private static final Set<Integer> KNOWN_POSITIONS = Set.of(-2, -1, 1);
 
   /** @return true si la posición es -2, -1 o 1 (o falta, que valida NotNull) */
-  @JsonIgnore
+  @JsonProperty("known_position")
   @AssertTrue(message = "position must be -2, -1 or 1")
   public boolean isKnownPosition() {
     return position == null || KNOWN_POSITIONS.contains(position);

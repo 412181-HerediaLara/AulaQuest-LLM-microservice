@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
@@ -71,7 +70,7 @@ public record ModerationDecisionRequest(
   }
 
   /** @return true si ninguna posición del contexto se repite */
-  @JsonIgnore
+  @JsonProperty("context_positions_unique")
   @AssertTrue(message = "context positions must not repeat")
   public boolean isContextPositionsUnique() {
     Set<Integer> seen = new HashSet<>();
