@@ -46,3 +46,29 @@ CREATE TRIGGER published_evaluation_justifications_append_only
 CREATE TRIGGER published_evaluation_transcripts_append_only
   BEFORE UPDATE OR DELETE ON llm.published_evaluation_transcripts
   FOR EACH ROW EXECUTE FUNCTION llm.prevent_evaluation_detail_mutation();
+
+-- TRUNCATE no dispara los triggers por fila: sin esto vaciaría las tablas pese a la inmutabilidad.
+-- Se cubren las cuatro tablas append-only, también las de la V51.
+CREATE OR REPLACE FUNCTION llm.prevent_evaluation_truncate() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Una evaluación publicada no se puede vaciar (tabla %)', TG_TABLE_NAME
+    USING ERRCODE = 'check_violation';
+END;
+$$;
+
+CREATE TRIGGER published_evaluations_no_truncate
+  BEFORE TRUNCATE ON llm.published_evaluations
+  FOR EACH STATEMENT EXECUTE FUNCTION llm.prevent_evaluation_truncate();
+
+CREATE TRIGGER published_evaluation_dimensions_no_truncate
+  BEFORE TRUNCATE ON llm.published_evaluation_dimensions
+  FOR EACH STATEMENT EXECUTE FUNCTION llm.prevent_evaluation_truncate();
+
+CREATE TRIGGER published_evaluation_justifications_no_truncate
+  BEFORE TRUNCATE ON llm.published_evaluation_justifications
+  FOR EACH STATEMENT EXECUTE FUNCTION llm.prevent_evaluation_truncate();
+
+CREATE TRIGGER published_evaluation_transcripts_no_truncate
+  BEFORE TRUNCATE ON llm.published_evaluation_transcripts
+  FOR EACH STATEMENT EXECUTE FUNCTION llm.prevent_evaluation_truncate();

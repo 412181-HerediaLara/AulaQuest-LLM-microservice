@@ -128,6 +128,32 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void noPublishedEvaluationTableCanBeTruncated() {
+    evaluate();
+
+    for (String table :
+        new String[] {
+          "published_evaluations",
+          "published_evaluation_dimensions",
+          "published_evaluation_justifications",
+          "published_evaluation_transcripts"
+        }) {
+      // Sin CASCADE, las tablas padre ya las frena la clave foránea y las hojas, el trigger.
+      assertThatThrownBy(() -> jdbc.execute("TRUNCATE llm." + table)).as("TRUNCATE llm.%s", table);
+      // CASCADE salta las claves foráneas: ahí solo el trigger impide vaciar la tabla.
+      assertThatThrownBy(() -> jdbc.execute("TRUNCATE llm." + table + " CASCADE"))
+          .as("TRUNCATE llm.%s CASCADE", table)
+          .hasMessageContaining("no se puede vaciar");
+      assertThat(jdbc.queryForObject("SELECT count(*) FROM llm." + table, Integer.class))
+          .as("filas de llm.%s tras los TRUNCATE rechazados", table)
+          .isPositive();
+    }
+    // La tabla hoja sin CASCADE: el caso que reportó la revisión del PR.
+    assertThatThrownBy(() -> jdbc.execute("TRUNCATE llm.published_evaluation_justifications"))
+        .hasMessageContaining("no se puede vaciar");
+  }
+
+  @Test
   void aModularRubricOfSevenDimensionsGetsSevenJustifications() {
     UUID versionId = UUID.randomUUID();
     UUID familyId = UUID.randomUUID();
