@@ -51,6 +51,8 @@ class TutorRagIT extends AbstractIntegrationIT {
   void tutorConversationKeepsTheHistory() throws Exception {
     UUID cohort = UUID.randomUUID();
     UUID learner = UUID.randomUUID();
+    // El pedido al tutor tiene que ser del mismo desafío que la conversación (#4391).
+    UUID challenge = UUID.randomUUID();
     // EP05-H02/H03: el usuario delegado tiene que ser el dueno de la conversacion. Crear o listar
     // conversaciones de otro alumno responde 403 ("No puede crear conversaciones para otro
     // alumno").
@@ -64,7 +66,7 @@ class TutorRagIT extends AbstractIntegrationIT {
                                 + "\",\"learnerId\":\""
                                 + learner
                                 + "\",\"challengeId\":\""
-                                + UUID.randomUUID()
+                                + challenge
                                 + "\",\"titulo\":\"Duda\"}"))
                 .andExpect(status().isCreated()))
             .path("id")
@@ -81,7 +83,7 @@ class TutorRagIT extends AbstractIntegrationIT {
         "{\"attemptId\":\""
             + UUID.randomUUID()
             + "\",\"challengeId\":\""
-            + UUID.randomUUID()
+            + challenge
             + "\",\"courseCohortId\":\""
             + cohort
             + "\",\"learnerId\":\""
