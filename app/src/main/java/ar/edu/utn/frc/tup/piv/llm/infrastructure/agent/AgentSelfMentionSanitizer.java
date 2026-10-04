@@ -28,9 +28,13 @@ public class AgentSelfMentionSanitizer {
    * respuesta como un nuevo disparador. */
   public static final String METADATA_KEY_SUPPRESS_REPLY_EVENTS = "suppress_reply_events";
 
-  /** Menciones textuales al propio agente (`@agente` o `@agent`). */
+  /** Menciones textuales al propio agente (`@agente` o `@agent`). También
+   * neutraliza variantes que un parser de chat podría tomar como mención: la
+   * arroba de ancho completo (U+FF20) o pequeña (U+FE6B), y caracteres
+   * invisibles entre la arroba y el nombre (U+200B-U+200D, U+2060, U+FEFF). */
   private static final Pattern SELF_MENTION_PATTERN =
-      Pattern.compile("(?i)@(agente|agent)(\\b|(?=\\W|$))");
+      Pattern.compile(
+          "(?i)[@\\uFF20\\uFE6B][\\u200B-\\u200D\\u2060\\uFEFF]*(agente|agent)(\\b|(?=\\W|$))");
 
   /** Crea el sanitizador con el patrón de automenciones admitido. */
   public AgentSelfMentionSanitizer() {

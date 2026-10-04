@@ -153,6 +153,19 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+  agent:
+    # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
+    # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
+    # los headers y el scope.
+    trusted-service: chat-service
+    required-scope: llm.agent.mention
+    enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
+    # #4050: all = el agente atiende todos los cursos; per-course = solo los habilitados en
+    # llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
+    # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
+    mentions:
+      retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
