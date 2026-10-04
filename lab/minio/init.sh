@@ -14,7 +14,13 @@ mc mb --ignore-existing "$ALIAS/$MATERIAL_BUCKET"
 mc version enable "$ALIAS/$MATERIAL_BUCKET"
 
 SHA256=$(sha256sum /seed/sample.pdf | cut -d' ' -f1)
-mc cp --attr "X-Amz-Meta-Content-Sha256=${SHA256}" /seed/sample.pdf "$ALIAS/$MATERIAL_BUCKET/$KEY"
+# Solo sube si el objeto no está o cambió: cada `up` no deja una versión nueva idéntica.
+EXISTING=$(mc stat "$ALIAS/$MATERIAL_BUCKET/$KEY" 2>/dev/null | awk -F': *' 'tolower($1) ~ /content-sha256/ {print $2}' | tr -d ' ')
+if [ "$EXISTING" = "$SHA256" ]; then
+  echo "El PDF de ejemplo ya está con el mismo SHA-256; no se sube otra versión."
+else
+  mc cp --attr "X-Amz-Meta-Content-Sha256=${SHA256}" /seed/sample.pdf "$ALIAS/$MATERIAL_BUCKET/$KEY"
+fi
 
 sed "s/BUCKET_PLACEHOLDER/${MATERIAL_BUCKET}/g" /seed/llm-readonly-policy.json > /tmp/llm-readonly-policy.json
 mc admin policy create "$ALIAS" llm-material-readonly /tmp/llm-readonly-policy.json

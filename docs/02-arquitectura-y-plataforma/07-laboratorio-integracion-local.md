@@ -70,7 +70,8 @@ docker run --rm --network llm-default --entrypoint sh bitnamilegacy/minio-client
 ```
 
 Escribir o borrar con ese usuario responde *Access Denied*. Volver a correr el init
-(`docker compose -f compose.yaml run --rm minio-init`) sube otra versión del mismo objeto.
+(`docker compose -f compose.yaml run --rm minio-init`) no sube otra versión si el PDF no cambió (compara el
+SHA-256 de la metadata).
 
 ## Escenarios de prueba (UUIDs mágicos)
 
