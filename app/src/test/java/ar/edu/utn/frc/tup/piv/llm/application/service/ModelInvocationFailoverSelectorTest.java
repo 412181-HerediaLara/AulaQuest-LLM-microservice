@@ -27,6 +27,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,24 @@ class ModelInvocationFailoverSelectorTest {
     assertThat(invoke().text()).isEqualTo("B");
 
     assertInvokedModels("model-A", "model-B");
+  }
+
+  @Test
+  void gatewayInvocationUsesEachSelectedCandidateProviderAndModel() {
+    var candidates = List.of(
+        candidate(0, "provider-a", UUID.randomUUID()),
+        candidate(1, "provider-b", UUID.randomUUID()));
+    arrange(candidates);
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenThrow(nextFailure()).thenReturn(answer("B"));
+
+    assertThat(invoke().text()).isEqualTo("B");
+
+    var calls = ArgumentCaptor.forClass(ResolvedModelInvocation.class);
+    verify(adapter, times(2)).invoke(calls.capture());
+    assertThat(calls.getAllValues())
+        .extracting(call -> call.deployment().provider(), call -> call.deployment().modelId())
+        .containsExactly(Tuple.tuple("provider-a", "model-A"), Tuple.tuple("provider-b", "model-B"));
   }
 
   @Test
