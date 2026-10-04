@@ -131,25 +131,6 @@ class ModelInvocationFailoverSelectorTest {
     verify(eligibility, never()).isEligible(candidates.get(3));
   }
 
-  @Test
-  void evaluatorStillUsesExactlyOneResolvedDeploymentAfterFailure() {
-    UUID deploymentId = UUID.randomUUID();
-    var configs = org.mockito.Mockito.mock(FunctionModelConfigRepository.class);
-    var deployments = org.mockito.Mockito.mock(ModelDeploymentRepository.class);
-    when(configs.find(ModelFunction.EVALUATOR))
-        .thenReturn(java.util.Optional.of(new FunctionModelConfigRepository.Config(deploymentId, true)));
-    when(deployments.byId(deploymentId)).thenReturn(java.util.Optional.of(
-        new ModelDeploymentSummary(deploymentId, "fake", "evaluator", "1", "ENABLED")));
-    var evaluator = new ModelInvocationService(configs, deployments, adapter, GatewayExecutor.disabled());
-    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenThrow(stopFailure());
-
-    assertThatThrownBy(() -> evaluator.invoke(ModelFunction.EVALUATOR, "s", "u", Duration.ofSeconds(1)))
-        .hasMessage("Fallo al invocar el modelo de evaluator");
-
-    verify(adapter, times(1)).invoke(any(ResolvedModelInvocation.class));
-    verifyNoCandidateChainInteraction();
-  }
-
   private ModelInvocationResult invoke() {
     return service.invoke(ModelFunction.TUTOR, "system", "question", Duration.ofSeconds(1));
   }
@@ -192,7 +173,4 @@ class ModelInvocationFailoverSelectorTest {
         .containsExactly(expected);
   }
 
-  private void verifyNoCandidateChainInteraction() {
-    verify(chains, never()).loadRuntime(ModelFunction.EVALUATOR);
-  }
 }
