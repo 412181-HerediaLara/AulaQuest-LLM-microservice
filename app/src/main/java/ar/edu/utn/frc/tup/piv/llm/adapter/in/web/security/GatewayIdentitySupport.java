@@ -123,4 +123,20 @@ public final class GatewayIdentitySupport {
     }
     return GatewayCallerDetails.empty();
   }
+
+  /** Determina si un rol corresponde a un docente/profesor.
+   * @param role nombre del rol recibido
+   * @return true si es docente */
+  public static boolean isTeacherRole(String role) {
+    if (role == null) {
+      return false;
+    }
+    String normalized = role.toUpperCase(java.util.Locale.ROOT).trim();
+    return "TEACHER".equals(normalized)
+        || "DOCENTE".equals(normalized)
+        || "PROFESSOR".equals(normalized)
+        || "ROLE_TEACHER".equals(normalized)
+        || "ROLE_DOCENTE".equals(normalized)
+        || "ROLE_PROFESSOR".equals(normalized);
+  }
 }

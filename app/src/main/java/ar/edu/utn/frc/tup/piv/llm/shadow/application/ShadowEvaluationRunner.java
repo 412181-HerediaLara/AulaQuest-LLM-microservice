@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepositor
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorPrompt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RealCaseAnonymizer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowMetrics;
@@ -113,11 +114,21 @@ public class ShadowEvaluationRunner {
     if (source == null) {
       throw new IllegalStateException("No hay fuente para " + run.source());
     }
+    String baselineKind = rubrics.rubricKindOf(run.baselineRubricVersionId());
+    String candidateKind = rubrics.rubricKindOf(run.candidateRubricVersionId());
+    if (RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(baselineKind)
+        || RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(candidateKind)) {
+      store.fail(
+          run.id(),
+          "UNSUPPORTED_MODULAR_RUBRIC: La evaluación en sombra de rúbricas modulares "
+              + "todavía no está soportada");
+      return;
+    }
     var baseline = EvaluatorPrompt.render(rubrics.weightsAndPrompts(run.baselineRubricVersionId()));
     var candidate =
         EvaluatorPrompt.render(rubrics.weightsAndPrompts(run.candidateRubricVersionId()));
-    if (baseline.weights().size() != Dimension.values().length
-        || candidate.weights().size() != Dimension.values().length) {
+    if (baseline.dimensionWeights().size() != Dimension.values().length
+        || candidate.dimensionWeights().size() != Dimension.values().length) {
       store.fail(run.id(), "INVALID_RUBRIC");
       return;
     }
@@ -144,7 +155,7 @@ public class ShadowEvaluationRunner {
             maxFailedShare);
     store.complete(
         run.id(),
-        ShadowMetrics.summarize(outcomes, baseline.weights(), candidate.weights(), criteria));
+        ShadowMetrics.summarize(outcomes, baseline.dimensionWeights(), candidate.dimensionWeights(), criteria));
   }
 
   private ShadowMetrics.CaseOutcome evaluateSample(

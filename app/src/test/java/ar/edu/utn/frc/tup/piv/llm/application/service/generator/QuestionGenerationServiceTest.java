@@ -19,6 +19,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -337,6 +339,37 @@ class QuestionGenerationServiceTest {
     service(model).generate(focused);
 
     assertThat(model.prompts.get(0)).contains("<tema>\ncolisiones\n</tema>");
+  }
+
+  @Test
+  void regenerateReusesTheSameFragmentAndReturnsAValidQuestion() {
+    var source = fragment(docA.id(), "a.pdf", 1, 0);
+    var assignment =
+        new QuestionAssignment(new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.MEDIUM), source);
+    var request = new DraftRequest(cohort, scope(docA), plan(1, 100, 0, 0, 0), SEED, null);
+
+    var result = service(new ScriptedModel(QuestionGenerationServiceTest::validFor))
+        .regenerate(assignment, request);
+
+    assertThat(result.failed()).isFalse();
+    assertThat(result.question().source()).isEqualTo(source);
+    assertThat(result.question().type()).isEqualTo(QuestionType.MULTIPLE_CHOICE);
+  }
+
+  @Test
+  void regenerateThatNeverPassesTheSchemaReturnsTheFailureAfterTheCap() {
+    var assignment =
+        new QuestionAssignment(
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.MEDIUM),
+            fragment(docA.id(), "a.pdf", 1, 0));
+    var request = new DraftRequest(cohort, scope(docA), plan(1, 100, 0, 0, 0), SEED, null);
+    var model = new ScriptedModel(prompt -> "{}");
+
+    var result = service(model).regenerate(assignment, request);
+
+    assertThat(result.failed()).isTrue();
+    assertThat(result.failureReasons()).isNotEmpty();
+    assertThat(model.prompts).hasSize(1 + QuestionGenerationService.MAX_REGENERATIONS);
   }
 
   @Test

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -268,15 +269,45 @@ class TutorInteractionServiceCoverageTest {
             Optional.of(
                 mapper.valueToTree(
                     new TutorInteractionService.Response("pista previa", "completed", null))));
+    UUID convId = UUID.randomUUID();
+    UUID learnerId = UUID.randomUUID();
+    var conv = Conversation.nueva(UUID.randomUUID(), learnerId, UUID.randomUUID(), "Prev");
     var conversations = mock(ConversationRepository.class);
-    when(conversations.findById(any())).thenReturn(Optional.empty());
+    when(conversations.findById(convId)).thenReturn(Optional.of(conv));
     var service = service(idempotency, conversations, mock(MessageRepository.class));
 
     var response =
-        service.respond(requestIn(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID(), actor);
+        service.respond(requestIn(convId, learnerId), UUID.randomUUID(), actor);
 
     assertThat(response.message()).isEqualTo("pista previa");
     verify(conversations, never()).save(any());
+  }
+
+  @Test
+  void throwsNotFoundWhenConversacionIdDoesNotExist() {
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.findById(any())).thenReturn(Optional.empty());
+    var service = service(mock(IdempotencyRepository.class), conversations, mock(MessageRepository.class));
+
+    assertThatThrownBy(
+            () -> service.respond(requestIn(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID(), actor))
+        .isInstanceOf(ResourceNotFoundException.class)
+        .hasMessageContaining("no encontrada");
+  }
+
+  @Test
+  void throwsNotFoundWhenConversacionIdBelongsToAnotherLearner() {
+    UUID owner = UUID.randomUUID();
+    UUID stranger = UUID.randomUUID();
+    var conv = Conversation.nueva(UUID.randomUUID(), owner, UUID.randomUUID(), "Otro");
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.findById(any())).thenReturn(Optional.of(conv));
+    var service = service(mock(IdempotencyRepository.class), conversations, mock(MessageRepository.class));
+
+    assertThatThrownBy(
+            () -> service.respond(requestIn(conv.id(), stranger), UUID.randomUUID(), actor))
+        .isInstanceOf(ConversationOwnershipException.class)
+        .hasMessageContaining("no encontrada");
   }
 
   private TutorInteractionService service(

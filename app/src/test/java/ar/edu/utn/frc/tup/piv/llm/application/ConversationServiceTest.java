@@ -131,6 +131,24 @@ class ConversationServiceTest {
   }
 
   @Test
+  void messagesThrowsOwnershipExceptionWhenRequesterIsNullAndNotTeacher() {
+    var conversations = mock(ConversationRepository.class);
+    UUID convId = UUID.randomUUID();
+    var conv = Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "tit");
+    when(conversations.findById(convId)).thenReturn(Optional.of(conv));
+    var service =
+        new ConversationService(
+            conversations,
+            mock(MessageRepository.class),
+            idempotencyThatAlwaysProceeds(),
+            mock(AuditRepository.class),
+            mapper);
+
+    assertThatThrownBy(() -> service.messages(convId, null))
+        .isInstanceOf(ConversationOwnershipException.class);
+  }
+
+  @Test
   void appendMessageThrowsWhenTheConversationDoesNotExist() {
     var conversations = mock(ConversationRepository.class);
     when(conversations.findById(any())).thenReturn(Optional.empty());

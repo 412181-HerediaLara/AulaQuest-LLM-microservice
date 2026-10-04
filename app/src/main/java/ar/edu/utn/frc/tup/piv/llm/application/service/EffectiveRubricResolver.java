@@ -47,9 +47,10 @@ public class EffectiveRubricResolver {
       Origin origin) {
     /** De dónde viene una dimensión efectiva. */
     public enum Origin {
-      /** La dimensión viene del overlay de desafío (único origen posible en el
-       * Slice 1). */
-      OVERLAY
+      /** La dimensión viene del overlay de desafío. */
+      OVERLAY,
+      /** La dimensión es una de las cinco institucionales, por rubric_dimension_v2. */
+      INSTITUTIONAL
     }
   }
 }
