@@ -100,7 +100,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         body(mvc.perform(
                     asTeacher(post("/api/llm/courses/" + c + "/rubrics"), c)
                         .content(
-                            "{\"templateVersionId\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
+                            "{\"template_version_id\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
                 .andExpect(status().isCreated()))
             .path("id")
             .asText();
@@ -244,7 +244,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         body(mvc.perform(
                     asTeacher(post("/api/llm/courses/" + c + "/rubrics"), c)
                         .content(
-                            "{\"templateVersionId\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
+                            "{\"template_version_id\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
                 .andExpect(status().isCreated()))
             .path("id")
             .asText();
