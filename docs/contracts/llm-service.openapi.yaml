@@ -737,6 +737,7 @@ paths:
                       document_name: 'Unidad 1 - BD.pdf'
                       page_number: 4
                       text: 'La clave primaria identifica de forma unívoca cada tupla.'
+                      instruction_suspect: false
         '403': { $ref: '#/components/responses/GenerationForbidden' }
         '404':
           description: Pedido o borrador no encontrado o no pertenece al docente/curso.
@@ -1452,6 +1453,9 @@ components:
             document_name: { type: string }
             page_number: { type: integer, minimum: 1 }
             text: { type: string }
+            instruction_suspect:
+              type: boolean
+              description: "Advertencia para la revisión: el fragmento trae posibles instrucciones embebidas o delimitadores falsos. Marca el fragmento, no bloquea la generación."
     EditDraftQuestion:
       type: object
       required: [statement]

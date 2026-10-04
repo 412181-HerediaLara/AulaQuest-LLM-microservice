@@ -492,12 +492,14 @@ function questionHtml(q) {
   const failed = q.generation_failed
     ? '<div class="alert fail">Falló la generación: ' + esc((q.failure_reasons || []).join(" · ")) + '. Solo se puede regenerar o descartar.</div>' : "";
   const src = q.source || {};
+  const srcWarning = src.instruction_suspect
+    ? '<div class="note">Fragmento con posibles instrucciones: revisalo</div>' : "";
   return '<article class="qcard" data-id="' + q.id + '">'
     + '<div class="qhead"><h3>#' + q.position + ' · ' + esc(q.type) + ' · ' + esc(q.difficulty) + '</h3>' + reviewChip(q.review_status) + flags.join("") + '</div>'
     + failed
     + '<label>enunciado</label><textarea data-field="statement" data-id="' + q.id + '">' + esc(q.statement) + '</textarea>'
     + answerHtml(q)
-    + '<div class="src"><div class="ref">' + esc(src.document_name) + ' · página ' + esc(src.page_number) + ' · doc ' + esc(src.document_id) + '</div>' + esc(src.text) + '</div>'
+    + '<div class="src"><div class="ref">' + esc(src.document_name) + ' · página ' + esc(src.page_number) + ' · doc ' + esc(src.document_id) + '</div>' + esc(src.text) + srcWarning + '</div>'
     + '<div class="row">'
     + '<button type="button" class="primary" data-action="save" data-id="' + q.id + '">Guardar edición</button>'
     + '<button type="button" data-action="approve" data-id="' + q.id + '"' + (q.generation_failed ? " disabled" : "") + '>Aprobar</button>'
