@@ -16,6 +16,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.ChatRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.CreateCredential;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.CreateDeployment;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.DeploymentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.EncryptedSecret;
@@ -39,7 +42,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +53,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 class ProviderCredentialControllerCoverageTest {
@@ -134,7 +140,9 @@ class ProviderCredentialControllerCoverageTest {
 
     var page = h.controller().credentials();
 
-    assertThat(page.items()).containsExactly(summary);
+    assertThat(page.items())
+        .extracting(CredentialSummaryResponse::providerKey)
+        .containsExactly("openai");
   }
 
   @Test
@@ -230,7 +238,7 @@ class ProviderCredentialControllerCoverageTest {
 
     var page = h.controller().discover(id);
 
-    assertThat(page.items()).extracting(ModelDescriptor::modelId).containsExactly("m1");
+    assertThat(page.items()).extracting(ModelDescriptorResponse::modelId).containsExactly("m1");
   }
 
   @Test
@@ -297,7 +305,7 @@ class ProviderCredentialControllerCoverageTest {
 
     var page = h.controller().deployments();
 
-    assertThat(page.items()).containsExactly(deployment);
+    assertThat(page.items()).extracting(DeploymentResponse::id).containsExactly(deployment.id());
   }
 
   @Test
@@ -313,8 +321,9 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().active()).thenReturn(Optional.of(deployment));
     when(h.repository().calibrationTarget()).thenReturn(Optional.of(deployment));
 
-    assertThat(h.controller().active().getBody()).isEqualTo(deployment);
-    assertThat(h.controller().calibrationTarget().getBody()).isEqualTo(deployment);
+    assertThat(h.controller().active().getBody()).isEqualTo(DeploymentResponse.from(deployment));
+    assertThat(h.controller().calibrationTarget().getBody())
+        .isEqualTo(DeploymentResponse.from(deployment));
   }
 
   @Test
@@ -406,9 +415,41 @@ class ProviderCredentialControllerCoverageTest {
 
     var result = h.controller().activate(id);
 
-    assertThat(result).isEqualTo(deployment);
+    assertThat(result).isEqualTo(DeploymentResponse.from(deployment));
     verify(h.repository()).activate(id);
-    verify(h.events()).activeModelChanged(deployment);
+    verify(h.events()).activeModelChanged(DeploymentResponse.from(deployment));
+  }
+
+  @Test
+  void activeModelEventPayloadUsesSnakeCaseKeys() throws Exception {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Deployment deployment = activeDeployment(UUID.randomUUID());
+    when(h.repository().deployment(id)).thenReturn(Optional.of(deployment));
+
+    h.controller().activate(id);
+
+    ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+    verify(h.events()).activeModelChanged(payload.capture());
+    ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    Map<String, Object> keys =
+        mapper.readValue(mapper.writeValueAsString(payload.getValue()), new TypeReference<>() { });
+
+    assertThat(keys.keySet())
+        .containsExactlyInAnyOrder(
+            "id",
+            "credential_id",
+            "provider_key",
+            "credential_name",
+            "model_id",
+            "state",
+            "created_at",
+            "candidate_slot",
+            "chat_verified_at",
+            "capabilities")
+        .doesNotContain(
+            "credentialId", "providerKey", "credentialName", "modelId", "createdAt",
+            "candidateSlot", "chatVerifiedAt");
   }
 
   @Test
@@ -440,7 +481,7 @@ class ProviderCredentialControllerCoverageTest {
 
     var result = h.controller().selectForCalibration(id);
 
-    assertThat(result).isEqualTo(deployment);
+    assertThat(result).isEqualTo(DeploymentResponse.from(deployment));
     verify(h.repository()).selectForCalibration(id);
   }
 
