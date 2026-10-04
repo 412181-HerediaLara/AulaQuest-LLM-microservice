@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker.RetryPolicy;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,5 +29,23 @@ public class AttemptEvaluationServiceConfig {
         Duration.ofMillis(timeoutMs),
         Duration.ofMinutes(retryAfterMinutes),
         modularRubricsEnabled);
+  }
+
+  /** @param batchSize intentos diferidos que toma cada pasada del worker
+   * @param retryAfterMinutes base del backoff, la misma de `SCORE_DEFERRED`
+   * @param maxBackoffMinutes tope del backoff entre reintentos
+   * @param leaseMinutes cuánto puede estar una fila RUNNING antes de recuperarla
+   * @return la política de reintentos de intentos diferidos */
+  @Bean
+  public RetryPolicy deferredRetryPolicy(
+      @Value("${llm.evaluation.deferred-retry.batch-size:10}") int batchSize,
+      @Value("${llm.evaluation.retry-after-minutes:30}") long retryAfterMinutes,
+      @Value("${llm.evaluation.deferred-retry.max-backoff-minutes:240}") long maxBackoffMinutes,
+      @Value("${llm.evaluation.deferred-retry.lease-minutes:10}") long leaseMinutes) {
+    return new RetryPolicy(
+        batchSize,
+        Duration.ofMinutes(retryAfterMinutes),
+        Duration.ofMinutes(maxBackoffMinutes),
+        Duration.ofMinutes(leaseMinutes));
   }
 }

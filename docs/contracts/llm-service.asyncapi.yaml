@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 6.0.0
+  version: 6.2.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -43,18 +43,24 @@ channels:
     description: >
       Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios eventType con payloads distintos: cada consumidor
       filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
-      demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_*,
-      `messageId` para MESSAGE_UNBLOCKED, `rubricVersionId` para CALIBRATION_*. Dead Letter Topic oficial:
+      demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_* (incluido
+      SCORE_DEFERRED_RETRY_EXHAUSTED), `incidentId` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
+      `messageId` para MESSAGE_UNBLOCKED y MODERATION_DECISION_RESOLVED, `rubricVersionId` para CALIBRATION_*.
+      Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
+      scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
+      evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
+      evaluatorRecovered: { $ref: '#/components/messages/EvaluatorRecovered' }
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       messageUnblocked: { $ref: '#/components/messages/MessageUnblocked' }
+      moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
   courses.events:
     address: courses.events
@@ -99,6 +105,28 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishScoreDeferredRetryExhausted:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite DeferredEvaluationRetryWorker una sola vez, cuando un intento diferido agota sus
+      reintentos (US #369). Key `attemptId`.
+  publishEvaluatorUnavailable:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite EvaluationOutcomeRecorder al abrir un incidente de evaluador caído. Una caída es un solo
+      incidente: los diferimientos siguientes se asocian al incidente abierto sin reemitir el aviso.
+      Key `incidentId`.
+  publishEvaluatorRecovered:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite DeferredEvaluationRetryWorker al resolver el incidente, cuando ya no le queda ningún
+      intento por reintentar. Key `incidentId`.
   publishCalibrationApproved:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -112,6 +140,10 @@ operations:
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: proposed
   publishMessageUnblocked:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+  publishModerationDecisionResolved:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
@@ -136,6 +168,15 @@ components:
     DeferredScore:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
+    ScoreDeferredRetryExhausted:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreDeferredRetryExhaustedEvent' }
+    EvaluatorUnavailable:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/EvaluatorUnavailableEvent' }
+    EvaluatorRecovered:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/EvaluatorRecoveredEvent' }
     CalibrationResult:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CalibrationResultEvent' }
@@ -145,6 +186,9 @@ components:
     MessageUnblocked:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MessageUnblockedEvent' }
+    ModerationDecisionResolved:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModerationDecisionResolvedEvent' }
     CourseMaterialUploaded:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialEvent' }
@@ -268,7 +312,13 @@ components:
     ScoreDeferredEvent:
       description: >
         PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05. Se publica cuando el
-        intento no se pudo evaluar ahora; `retryFrom` es un instante ISO-8601 sugerido para reintentar.
+        intento no se pudo evaluar ahora; `retryFrom` es el instante ISO-8601 desde el cual se reintenta.
+        Desde v6.1.0 (US #369) llm-service reintenta solo: guarda el intento y lo vuelve a evaluar con
+        backoff exponencial acotado, y cada reintento fallido publica otro SCORE_DEFERRED. Al agotar los
+        reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED. Reenviar ATTEMPT_CLOSED con un `eventId` nuevo
+        sigue aceptado y nunca duplica el puntaje. Mientras el intento espera, su transcripción queda
+        guardada en la cola de reintentos de llm-service; se borra al evaluarse o al agotar los reintentos.
+        Si el servicio dejara de correr, la transcripción permanece hasta que vuelva a correr.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -283,6 +333,59 @@ components:
                 learnerId: { type: string, format: uuid }
                 reason: { type: string, enum: [MODEL_UNAVAILABLE, INVALID_MODEL_RESPONSE, RUBRIC_UNAVAILABLE] }
                 retryFrom: { type: string, format: date-time }
+    ScoreDeferredRetryExhaustedEvent:
+      description: >
+        Un intento diferido agotó sus reintentos ("pendiente prolongada", US #369). Se publica una sola vez;
+        no lleva transcripción ni prompt.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: SCORE_DEFERRED_RETRY_EXHAUSTED }
+            payload:
+              type: object
+              required: [attemptId, courseCohortId, learnerId, attemptCount, occurredAt]
+              properties:
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                attemptCount: { type: integer, minimum: 1, description: "Reintentos hechos." }
+                occurredAt: { type: string, format: date-time }
+    EvaluatorUnavailableEvent:
+      description: >
+        Se abrió un incidente de evaluador caído (US #369). `reasonCode` es un código ciego, nunca el mensaje
+        del proveedor. `courseCohortId` y `affectedAttemptCount` dan el alcance al momento de la apertura.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: EVALUATOR_UNAVAILABLE }
+            payload:
+              type: object
+              required: [incidentId, reasonCode, occurredAt, courseCohortId, affectedAttemptCount]
+              properties:
+                incidentId: { type: string, format: uuid }
+                deploymentId: { type: string, format: uuid, nullable: true, description: "Reservado: hoy siempre null; ninguna historia lo completa todavía." }
+                reasonCode: { type: string }
+                occurredAt: { type: string, format: date-time }
+                courseCohortId: { type: string, format: uuid, description: "Cohorte del intento que abrió el incidente." }
+                affectedAttemptCount: { type: integer, minimum: 0 }
+    EvaluatorRecoveredEvent:
+      description: >
+        El evaluador volvió a responder: se evaluó el último intento que le quedaba al incidente (US #369).
+        Si el incidente se cierra porque sus intentos agotaron los reintentos, NO se publica este evento
+        (no hubo recuperación) y la siguiente caída abre un incidente nuevo con su EVALUATOR_UNAVAILABLE.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: EVALUATOR_RECOVERED }
+            payload:
+              type: object
+              required: [incidentId, occurredAt]
+              properties:
+                incidentId: { type: string, format: uuid }
+                occurredAt: { type: string, format: date-time }
     CalibrationResultEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
       allOf:
@@ -314,7 +417,25 @@ components:
                 resolvedBy: { type: string }
                 resolution: { type: string, const: REVERSED }
                 resolutionReason: { type: string }
-CourseMaterialEvent:
+    ModerationDecisionResolvedEvent:
+      description: >
+        EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (moderación 1.2.0). Lo lee
+        chat/notifications para publicar o dejar bloqueado el mensaje retenido. Nunca lleva el texto del candidato.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: MODERATION_DECISION_RESOLVED }
+            payload:
+              type: object
+              required: [messageId, decision, severity, decisionId, resolvedAt]
+              properties:
+                messageId: { type: string, description: 'idempotency_key del POST /decisions (adenda 1.2.0, punto abierto 1).' }
+                decision: { type: string, enum: [ALLOW, BLOCK], description: 'Nunca PENDING.' }
+                severity: { type: string, enum: [BAJA, MEDIA, ALTA], description: 'BAJA con ALLOW; MEDIA o ALTA con BLOCK.' }
+                decisionId: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
+                resolvedAt: { type: string, format: date-time }
+    CourseMaterialEvent:
       description: >
         PROVISORIO — contrato de entrada propuesto por Tema 02 (courses.events). Un tipo
         de material nuevo (FILE, LINK o VIDEO) o su nueva versión. `type=FILE` trae
@@ -406,6 +527,9 @@ CourseMaterialEvent:
 
 # Historial de versiones
 #
+# - **v6.2.0 (2026-10-04):** se agrega `MODERATION_DECISION_RESOLVED` en `llm.events` (EP-08, veredicto
+#   diferido de moderación, Key `messageId`). Cambio aditivo: no toca canales, keys ni payloads existentes.
+#
 # - **v6.0.0 (2026-10-03):** HU4477 (endurecimiento de seguridad y confiabilidad). Breaking change
 #   en `COURSE_MATERIAL_INGESTION_FAILED.payload.details`: deja de ser texto libre con el mensaje de la
 #   excepción y pasa a ser un enum cerrado (`INVALID_SOURCE`, `TRANSCRIPT_UNAVAILABLE`,
@@ -418,6 +542,13 @@ CourseMaterialEvent:
 #   implementada de `COURSE_MATERIAL_INGESTION_FAILED` en `llm.events` (fallo permanente de la
 #   ingesta de material). Aditivo: no cambia payloads ni keys existentes.
 #
+# - **v6.1.0 (2026-10-04):** US #369 — llm-service reintenta solo las evaluaciones diferidas. Se agregan,
+#   todos en `llm.events` y aditivos (los consumidores que filtran por `eventType` no se ven afectados):
+#   `SCORE_DEFERRED_RETRY_EXHAUSTED` (key `attemptId`), `EVALUATOR_UNAVAILABLE` y `EVALUATOR_RECOVERED`
+#   (key `incidentId`). `SCORE_DEFERRED` no cambia de payload; ahora puede repetirse una vez por reintento
+#   fallido. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado. `EVALUATOR_RECOVERED` solo
+#   se publica si el incidente se cierra porque se evaluó su último intento; si se cierra porque todos
+#   agotaron los reintentos no hay evento de recuperación y la próxima caída abre un incidente nuevo.
 # - **v5.1.0 (2026-10-02):** US #368 — Soporte de rúbricas modulares de N dimensiones en `SCORE_CALCULATED`.
 #   El campo `dimensions` pasa de un objeto con 5 propiedades fijas a un mapa dinámico con `minProperties: 1`
 #   y `additionalProperties: { type: integer, minimum: 0, maximum: 100 }`. Se añade el campo obligatorio `rubricKind`

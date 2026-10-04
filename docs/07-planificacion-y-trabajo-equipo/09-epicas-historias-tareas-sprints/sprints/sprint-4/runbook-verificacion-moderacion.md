@@ -165,3 +165,60 @@ curl -s -X POST $B/incidents/$ID/resolve "${DOC[@]}" -d '{"resolution":"REVERSED
 ```
 
 Mensajes disparadores (motor determinista, sin OpenAI): spam = ≥ 3 URLs; ofuscación = Base64 de código; ofensivo = insultos del diccionario; modo degradado = texto con palabras como `amenaza`/`dudoso` (dispara el clasificador contextual; sin API key responde `PENDING_REVIEW` con `degradation_reason: CONTEXTUAL_UNAVAILABLE`, nunca `ALLOW`).
+
+## 5. Re-moderación de los `PENDING` (EP-08, H06): reintentos, `FAILED` y alertas
+
+Cuando el clasificador no responde, la API devuelve `PENDING` y el candidato queda en la cola
+`llm.moderation_remoderation_queue`. `ModerationRemoderationWorker` la procesa en segundo plano: al volver el
+proveedor inserta la decisión final (`supersedes_id`) y publica el veredicto diferido `MODERATION_DECISION_RESOLVED`
+en `llm.events` (Key = `messageId`), todo en una transacción junto con el cierre del trabajo (`DONE`).
+
+### Qué pasa si el proveedor sigue caído
+
+El estado seguro ante una falla es `PENDING`: el mensaje **no se publica y nunca se asume `ALLOW`**.
+
+- Cada intento fallido se reprograma con backoff exponencial (`retry-delay-ms`, tope `max-retry-delay-ms`).
+- Al agotar `max-attempts`, o si el trabajo supera el `ttl` (24 h), el trabajo pasa a `FAILED` y se borra el texto
+  del alumno (E-7). **No se inserta ningún veredicto ni se emite evento**: el mensaje sigue `PENDING` y queda
+  **visible** en la métrica `llm.moderation.queue.failed` (CA7) para que una persona actúe.
+- Si el proveedor tarda más de lo que cubren los intentos (con los valores por defecto, unos 75 s), el mensaje
+  queda `PENDING` hasta que alguien lo resuelva. Un reintento del cliente con la misma `idempotency_key` devuelve
+  ese `PENDING`; no vuelve a encolar.
+- Sin proveedores configurados el worker no reclama la cola (loguea una vez); esos trabajos se cierran por TTL.
+- Un trabajo ya cerrado (`DONE`/`FAILED`) no se reabre: `markDone`, `markFailed` y `scheduleRetry` solo actúan sobre
+  filas `PENDING`.
+
+**Propuesta pendiente (no implementada):** cerrar automáticamente los `FAILED` con un veredicto por defecto, o con un
+evento propio de falla. Cambia lo que ve chat y exige acordarlo con G02 junto con la firma del contrato 1.2.0
+(agenda, punto 14); por eso no está en este PR.
+
+### Propiedades (`llm.moderation.queue.*`)
+
+| Propiedad | Defecto | Efecto |
+|---|---|---|
+| `batch-size` | 10 | Trabajos reclamados por pasada |
+| `max-attempts` | 5 | Intentos antes de `FAILED` |
+| `retry-delay-ms` | 5000 | Primera espera; se duplica en cada intento |
+| `max-retry-delay-ms` | 300000 | Tope de la espera |
+| `poll-delay-ms` | 2000 | Pausa entre pasadas (también la primera) |
+| `ttl` | PT24H | Antigüedad máxima de un trabajo `PENDING` |
+| `expiry-delay-ms` | 3600000 | Pausa entre pasadas del vencimiento por TTL |
+
+Los ITs fijan `poll-delay-ms` en 1 h (`AbstractIntegrationIT`) para que el worker de fondo no le robe la cola a los
+tests que la manejan a mano.
+
+### Métricas y alertas
+
+Las alertas son **sugerencias a validar con quien opera el servicio** (los umbrales no salen de un estándar del repo).
+
+| Métrica | Alerta sugerida |
+|---|---|
+| `llm.moderation.queue.pending` (gauge) | Que no baje de 0 mientras el proveedor está sano: el worker no avanza |
+| `llm.moderation.queue.failed` (counter) | Cualquier incremento: hay mensajes `PENDING` sin resolver que requieren una persona |
+
+### Limitaciones conocidas
+
+- **Trazabilidad:** el evento diferido lo publica un worker sin contexto de request, así que sus headers Kafka
+  `traceparent` y `X-Request-Id` son nuevos y **no** los de la request original (`KAFKA_EVENT_STANDARD.md §9`).
+  Reutilizar los originales exige guardarlos en la cola (columnas nuevas): pendiente de aprobación de cambio de base.
+- Un trabajo que mata el proceso no suma intento hasta que el TTL lo cierra.
