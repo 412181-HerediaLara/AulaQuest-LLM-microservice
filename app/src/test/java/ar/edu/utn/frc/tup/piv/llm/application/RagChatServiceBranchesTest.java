@@ -13,10 +13,13 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
@@ -24,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -68,9 +72,13 @@ class RagChatServiceBranchesTest {
     when(messages.findByConversationId(any())).thenReturn(List.of());
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[4], "fake", "m"));
+    setModels(models);
+  }
+
+  private void setModels(ModelInvocationService invocationService) {
     service =
         new RagChatService(
-            models,
+            invocationService,
             new RagChatService.RagRetrieval(
             embeddings, vectorStore, documents,
             () -> new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(-1, 8, 1)),
@@ -173,6 +181,59 @@ class RagChatServiceBranchesTest {
 
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
         .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void exhaustedTutorBudgetYieldsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new BudgetExceededException(ModelFunction.TUTOR, "safe"));
+
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void disabledTutorConfigurationYieldsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(
+        new FunctionModelConfigRepository.Config(UUID.randomUUID(), false)));
+    setModels(new ModelInvocationService(configs, mock(ModelDeploymentRepository.class),
+        mock(ModelInvocationPort.class)));
+
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void missingTutorConfigurationYieldsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.empty());
+    setModels(new ModelInvocationService(configs, mock(ModelDeploymentRepository.class),
+        mock(ModelInvocationPort.class)));
+
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void unexpectedModelFailureIsNotTranslatedAsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new UnsupportedOperationException("unexpected"));
+
+    assertThatThrownBy(() -> service.responder(req(List.of(id), null), UUID.randomUUID(), actor()))
+        .isInstanceOf(UnsupportedOperationException.class);
   }
 
   @Test

@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -335,16 +337,15 @@ public class RagChatService {
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
     String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
+    var modelResult = invokeTutor(systemPrompt, userPrompt);
     String respuestaTexto;
     String estado;
-    try {
-      var result = models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout);
+    if (modelResult.isPresent()) {
       var verdict =
-          review.review(result.text(), systemPrompt, contextChunks, consulta(request, actor));
+          review.review(modelResult.get().text(), systemPrompt, contextChunks, consulta(request, actor));
       respuestaTexto = verdict.texto();
       estado = verdict.estado();
-    } catch (ModelTimeoutException | InvalidModelResponseException | ProviderUnavailableException
-        | ProviderException exception) {
+    } else {
       respuestaTexto =
           "El tutor no está disponible en este momento. Podés reintentar tu consulta en unos"
               + " segundos.";
@@ -384,6 +385,25 @@ public class RagChatService {
       guardrail.cacheResponse(docKey, request.pregunta(), response);
     }
     return response;
+  }
+
+  /** Invoca TUTOR y traduce exclusivamente los fallos controlados del Gateway.
+   * `IllegalStateException` queda limitado a este borde porque hoy representa
+   * una función TUTOR sin configuración válida.
+   * @param systemPrompt instrucciones de sistema para la consulta RAG
+   * @param userPrompt consulta RAG con sus fuentes recuperadas
+   * @return resultado del modelo, o vacío ante un fallo controlado */
+  private Optional<ModelInvocationResult> invokeTutor(String systemPrompt, String userPrompt) {
+    try {
+      return Optional.of(models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout));
+    } catch (ModelTimeoutException
+        | InvalidModelResponseException
+        | ProviderUnavailableException
+        | BudgetExceededException
+        | ProviderException
+        | IllegalStateException exception) {
+      return Optional.empty();
+    }
   }
 
   private Response sinFuente(Request request, CallerIdentity actor) {
