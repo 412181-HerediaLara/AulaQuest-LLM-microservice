@@ -69,7 +69,9 @@ class RagChatServiceBranchesTest {
     service =
         new RagChatService(
             models,
-            new RagChatService.RagRetrieval(embeddings, vectorStore, documents),
+            new RagChatService.RagRetrieval(
+            embeddings, vectorStore, documents,
+            () -> new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(-1, 8, 1)),
             new TutorInteractionService.ConversationStore(conversations, messages),
             new RagQueryGuardrail(),
             new RagChatService.Bookkeeping(audit, idempotency, mapper),
@@ -132,13 +134,15 @@ class RagChatServiceBranchesTest {
   void modelTimeoutYieldsUnavailableAnswerButStillPersistsBothMessages() {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
         .thenThrow(new ModelTimeoutException("t"));
     var r = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
     assertThat(r.estado()).isEqualTo("UNAVAILABLE");
     assertThat(r.mensajeValidacion()).isNull();
-    assertThat(r.fuentes()).isEmpty();
+    // Las citas salen de la búsqueda, antes de invocar al modelo: con respaldo se devuelven aunque
+    // el tutor no responda (antes la lista vacía venía de una búsqueda vacía, no del timeout).
+    assertThat(r.fuentes()).hasSize(1);
     verify(messages, org.mockito.Mockito.times(2)).save(any(Message.class));
     ArgumentCaptor<String> details = ArgumentCaptor.forClass(String.class);
     verify(audit).record(eq("rag.chat"), eq("rag-interaction"), any(), any(), details.capture());
@@ -149,7 +153,7 @@ class RagChatServiceBranchesTest {
   void invalidModelResponseYieldsUnavailable() {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenThrow(new InvalidModelResponseException("x"));
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
@@ -160,7 +164,7 @@ class RagChatServiceBranchesTest {
   void multipleSourcesCreateAMultiSourceConversationAndDeduplicateIds() {
     UUID a = UUID.randomUUID(), b = UUID.randomUUID(), foreign = UUID.randomUUID();
     activeDocs(doc(a, "a.pdf"), doc(b, "b.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
 
@@ -180,7 +184,7 @@ class RagChatServiceBranchesTest {
   void singleSourceConversationIsTitledWithTheFileName() {
     UUID a = UUID.randomUUID();
     activeDocs(doc(a, "docker.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
@@ -199,7 +203,7 @@ class RagChatServiceBranchesTest {
             new RagDocument.Lifecycle(true));
     activeDocs(d);
     when(documents.findById(a)).thenReturn(Optional.empty());
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
@@ -258,7 +262,7 @@ class RagChatServiceBranchesTest {
     activeDocs(doc(a, "a.pdf"));
     UUID missing = UUID.randomUUID();
     when(conversations.findById(missing)).thenReturn(Optional.empty());
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     var r = service.responder(req(List.of(a), missing), UUID.randomUUID(), actor());
@@ -324,5 +328,14 @@ class RagChatServiceBranchesTest {
     var r1 = service.responder(req(null, null), UUID.randomUUID(), actor());
     var r2 = service.responder(req(List.of(), null), UUID.randomUUID(), actor());
     assertThat(r1.respuesta()).isEqualTo(r2.respuesta());
+  }
+
+  /** Desde LLM-EP09-H04 una búsqueda vacía se abstiene antes del modelo; los tests que prueban otra
+   * cosa (timeout, títulos, conversación, anti-flood) necesitan al menos un fragmento con respaldo. */
+  private static List<ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk> unFragmentoConRespaldo() {
+    return List.of(
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+                UUID.randomUUID(), UUID.randomUUID(), "material.pdf", 1, 0, "contenido del material")
+            .conSimilitud(0.9));
   }
 }

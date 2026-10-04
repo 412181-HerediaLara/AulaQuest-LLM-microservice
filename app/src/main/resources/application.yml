@@ -159,7 +159,23 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
+    reindex:
+      enabled: ${LLM_RAG_REINDEX_ENABLED:true}
+      batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
+      poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
     max-upload-bytes: 26214400
+    # HU 4492: parámetros de fragmentación (chunking) configurables sin recompilar.
+    chunking:
+      size: ${LLM_RAG_CHUNKING_SIZE:1000}
+      overlap: ${LLM_RAG_CHUNKING_OVERLAP:200}
+      min-size: ${LLM_RAG_CHUNKING_MIN_SIZE:100}
+    # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
+    extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
+    video:
+      # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
+      enabled: ${LLM_RAG_VIDEO_ENABLED:true}
+    worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
   moderation:
     trusted-service: chat-service
     required-scope: moderation:decide

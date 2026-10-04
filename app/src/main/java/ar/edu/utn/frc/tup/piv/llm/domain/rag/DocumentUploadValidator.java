@@ -1,15 +1,20 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
-/** Validación de una fuente antes de indexarla (#669). Pura y sin Spring: son
- * reglas de negocio sobre qué se acepta como material de cátedra, no un
- * detalle de transporte. <p>Deliberadamente NO valida por extensión ni por el
- * `Content-Type` que manda el cliente: ambos los elige quien sube el archivo.
- * Valida formatos PDF y OpenXML (DOCX, PPTX) por su firma binaria. */
+/** Validación de una fuente antes de indexarla (#669, HU 4477). Pura y sin
+ * Spring. No valida por extensión ni Content-Type: valida por firma binaria
+ * (PDF, ofimáticos OOXML/ODF, OLE2 legado, RTF). El texto plano se excluye:
+ * no tiene firma. La comprobación de MIME la hace Apache Tika. */
 public final class DocumentUploadValidator {
   /** Todo PDF empieza con `%PDF-` (ISO 32000-1 §7.5.2). */
   private static final byte[] PDF_MAGIC = {'%', 'P', 'D', 'F', '-'};
-  /** Todo archivo OpenXML (DOCX, PPTX) es un ZIP, empieza con `PK\x03\x04`. */
+  /** OOXML (DOCX/XLSX/PPTX) y ODF (ODT/ODS/ODP) son ZIP: empiezan con `PK\x03\x04`. */
   private static final byte[] ZIP_MAGIC = {0x50, 0x4B, 0x03, 0x04};
+  /** Ofimáticos legados (DOC/XLS/PPT) son contenedores OLE2 (CFB). */
+  private static final byte[] OLE2_MAGIC = {
+    (byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1
+  };
+  /** RTF empieza con `{\rtf`. */
+  private static final byte[] RTF_MAGIC = {'{', '\\', 'r', 't', 'f'};
   /** Factor de conversión de bytes a megabytes usado en los mensajes. */
   private static final double BYTES_PER_MEGABYTE = 1024.0 * 1024.0;
 
@@ -24,7 +29,7 @@ public final class DocumentUploadValidator {
   /** Valida el tamaño declarado antes de leer el archivo entero en memoria.
    * @param sizeInBytes tamaño declarado del archivo, en bytes
    * @param fileName nombre del archivo, usado en el mensaje de error
-   * @throws InvalidDocumentSourceException si el tamaño es cero */
+   * @throws InvalidDocumentSourceException si el tamaño es cero o supera el tope */
   public void validateDeclaredSize(long sizeInBytes, String fileName) {
     if (sizeInBytes <= 0) {
       throw new InvalidDocumentSourceException(
@@ -44,19 +49,23 @@ public final class DocumentUploadValidator {
   /** Valida el contenido ya cargado: tamaño real y firma binaria de archivo.
    * @param bytes contenido del archivo ya leído en memoria
    * @param fileName nombre del archivo, usado en el mensaje de error
-   * @throws InvalidDocumentSourceException si el tamaño es inválido */
+   * @throws InvalidDocumentSourceException si el tamaño o la firma son inválidos */
   public void validateContent(byte[] bytes, String fileName) {
     validateDeclaredSize(bytes == null ? 0 : bytes.length, fileName);
     if (!hasValidSignature(bytes)) {
       throw new InvalidDocumentSourceException(
           describe(fileName)
-              + " no es un documento válido: su contenido no es PDF ni un archivo ofimático (DOCX/PPTX)."
-              + " Verificá que el archivo no esté corrupto.");
+              + " no es un documento válido: su contenido no es PDF ni un archivo ofimático"
+              + " soportado (Word, Excel, PowerPoint, OpenDocument o RTF). Verificá que el archivo"
+              + " no esté corrupto.");
     }
   }
 
   private boolean hasValidSignature(byte[] bytes) {
-    return matchesMagic(bytes, PDF_MAGIC) || matchesMagic(bytes, ZIP_MAGIC);
+    return matchesMagic(bytes, PDF_MAGIC)
+        || matchesMagic(bytes, ZIP_MAGIC)
+        || matchesMagic(bytes, OLE2_MAGIC)
+        || matchesMagic(bytes, RTF_MAGIC);
   }
 
   private boolean matchesMagic(byte[] bytes, byte[] magic) {

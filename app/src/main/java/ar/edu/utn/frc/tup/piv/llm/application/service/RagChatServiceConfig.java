@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,23 +18,27 @@ public class RagChatServiceConfig {
   /** @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
    * @param documents repositorio de documentos RAG del curso
+   * @param supportPolicies política de respaldo vigente (#3955)
    * @return componentes de recuperación RAG agrupados */
   @Bean
   public RagChatService.RagRetrieval ragChatRetrieval(
       EmbeddingInvocationService embeddings,
       VectorStorePort vectorStore,
-      RagDocumentRepository documents) {
-    return new RagChatService.RagRetrieval(embeddings, vectorStore, documents);
+      RagDocumentRepository documents,
+      SupportPolicyPort supportPolicies) {
+    return new RagChatService.RagRetrieval(embeddings, vectorStore, documents, supportPolicies);
   }
 
   /** @param audit registro de auditoría
    * @param idempotency repositorio de idempotencia
    * @param mapper mapper Jackson para el payload idempotente
-   * @return auditoría, idempotencia y mapper agrupados */
+   * @param metrics abstenciones por motivo (#3962)
+   * @return auditoría, idempotencia, mapper y métricas agrupados */
   @Bean
   public RagChatService.Bookkeeping ragChatBookkeeping(
-      AuditRepository audit, IdempotencyRepository idempotency, ObjectMapper mapper) {
-    return new RagChatService.Bookkeeping(audit, idempotency, mapper);
+      AuditRepository audit, IdempotencyRepository idempotency, ObjectMapper mapper,
+      RagMetrics metrics) {
+    return new RagChatService.Bookkeeping(audit, idempotency, mapper, metrics);
   }
 
   /** @param modelTimeoutMs timeout de invocación al modelo tutor
