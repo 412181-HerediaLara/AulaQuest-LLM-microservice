@@ -7,7 +7,7 @@ import java.util.UUID;
  * @param messageId clave de idempotencia del mensaje
  * @param decision veredicto final
  * @param severity severidad final
- * @param decisionId id de la decisión (se genera si falta)
+ * @param decisionId id de la decisión guardada
  * @param resolvedAt momento de la resolución (ahora si falta) */
 public record ModerationDecisionResolvedEvent(
     String messageId,
@@ -16,7 +16,7 @@ public record ModerationDecisionResolvedEvent(
     UUID decisionId,
     OffsetDateTime resolvedAt) {
 
-  /** Exige mensaje y decisión; completa id y fecha. */
+  /** Exige mensaje, decisión e id; completa la fecha. */
   public ModerationDecisionResolvedEvent {
     if (messageId == null || messageId.isBlank()) {
       throw new IllegalArgumentException("message_id no puede ser nulo ni vacío.");
@@ -25,7 +25,7 @@ public record ModerationDecisionResolvedEvent(
       throw new IllegalArgumentException("decision no puede ser nula.");
     }
     if (decisionId == null) {
-      decisionId = UUID.randomUUID();
+      throw new IllegalArgumentException("decisionId no puede ser nulo.");
     }
     if (resolvedAt == null) {
       resolvedAt = OffsetDateTime.now();

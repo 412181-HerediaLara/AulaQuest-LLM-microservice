@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging;
 
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.LogSafe;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionDomainEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
@@ -89,7 +90,7 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
     LOG.info(
         "Publicando veredicto diferido '{}' [messageId={}, decision={}, severity={}, decisionId={}]",
         "MODERATION_DECISION_RESOLVED",
-        event.messageId(),
+        LogSafe.value(event.messageId()),
         event.decision(),
         event.severity(),
         event.decisionId());

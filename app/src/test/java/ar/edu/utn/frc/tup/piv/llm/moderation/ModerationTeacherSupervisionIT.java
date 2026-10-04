@@ -353,5 +353,11 @@ class ModerationTeacherSupervisionIT {
     public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
       events.add(event);
     }
+
+    @Override
+    public void publishDecisionResolved(
+        ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent event) {
+      // no-op: el IT de supervisión docente no consume el veredicto diferido.
+    }
   }
 }

@@ -58,7 +58,7 @@ class ModerationEventPublisherTest {
 
     @Test
     void publishDecisionResolvedDoesNotFailInMockMode() {
-        ModerationDecisionResolvedEvent event = new ModerationDecisionResolvedEvent("msg-1", "ALLOW", "BAJA", null, null);
+        ModerationDecisionResolvedEvent event = new ModerationDecisionResolvedEvent("msg-1", "ALLOW", "BAJA", UUID.randomUUID(), null);
 
         publisher.publishDecisionResolved(event);
 
@@ -66,21 +66,26 @@ class ModerationEventPublisherTest {
     }
 
     @Test
-    void decisionResolvedEventDefaultsIdAndTimestamp() {
-        ModerationDecisionResolvedEvent event = new ModerationDecisionResolvedEvent("msg-1", "BLOCK", "MEDIA", null, null);
-        assertThat(event.decisionId()).isNotNull();
+    void decisionResolvedEventDefaultsTimestamp() {
+        ModerationDecisionResolvedEvent event = new ModerationDecisionResolvedEvent("msg-1", "BLOCK", "MEDIA", UUID.randomUUID(), null);
         assertThat(event.resolvedAt()).isNotNull();
     }
 
     @Test
     void decisionResolvedEventRejectsBlankMessageId() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new ModerationDecisionResolvedEvent(" ", "BLOCK", "MEDIA", null, null));
+                () -> new ModerationDecisionResolvedEvent(" ", "BLOCK", "MEDIA", UUID.randomUUID(), null));
     }
 
     @Test
     void decisionResolvedEventRejectsBlankDecision() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new ModerationDecisionResolvedEvent("msg-1", "", "MEDIA", null, null));
+                () -> new ModerationDecisionResolvedEvent("msg-1", "", "MEDIA", UUID.randomUUID(), null));
+    }
+
+    @Test
+    void decisionResolvedEventRequiresDecisionId() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new ModerationDecisionResolvedEvent("msg-1", "BLOCK", "MEDIA", null, null));
     }
 }
