@@ -45,7 +45,7 @@ draft 1.2.0** (strings up to 255, proposed to chat in `INT-01`): the re-moderati
 partition and audit by course. A client that does not send them keeps working (we store NULL). There is no
 1.2.1: nobody has integrated the draft, and the next version in the plan is 1.3.0 (agenda points 8, 10, 11).
 
-`decision_id` is the public id of the decision (stored in the `incident_id` column, not the row's internal `id`, which `supersedes_id` uses). It can change between the `PENDING` and the final verdict (append-only); correlate by
+`decision_id` is the public id of the decision: a generated UUID, also for `ALLOW` (stored in the `incident_id` column, not the row's internal `id`, which `supersedes_id` uses). **It does not point to an incident** (see §7). It can change between the `PENDING` and the final verdict (append-only); correlate by
 `idempotency_key`.
 
 - Size caps protect the providers' free quotas: without them one request could carry an unbounded
@@ -139,6 +139,12 @@ side:
   contract.
 - In S2, depending on this addendum, that code is deleted, or reactivated as **plan B** if chat does
   not take the loop over (`INT-06`).
+- **While plan B is off, a 1.2.0 `BLOCK` opens no incident.** Its `decision_id` does not exist in
+  `moderation_incidents`, so appeals, teacher resolution and the metrics that join that table do not
+  see it, and the retention purge by `incident_id` does not reach it. This is deliberate (D-3), not an
+  omission. If `INT-06` picks plan B, the incident is opened when a `BLOCK` is stored. `INT-06` depends
+  on signing `INT-01`.
+- `MEDIA` is the floor for historical (pre-1.2) `BLOCK` rows, which have no severity.
 - **Chat sends us teacher reversals** (`decision_id`, anonymized candidate, context) so we can
   recalibrate (`H05-08`). The channel, event or endpoint, is fixed when signing.
 
