@@ -54,4 +54,10 @@ public class FixtureController {
   public FixtureAnnotatedResponse query(@RequestParam(required = false) String someCamelParam) {
     return new FixtureAnnotatedResponse(someCamelParam, "1");
   }
+
+  /** Exempt: SCREAMING_SNAKE data keys, frozen challengeContext and a dynamic map. */
+  @GetMapping("/fixture/exempt")
+  public FixtureExemptions exempt() {
+    return new FixtureExemptions("A", "B", "{}", Map.of());
+  }
 }

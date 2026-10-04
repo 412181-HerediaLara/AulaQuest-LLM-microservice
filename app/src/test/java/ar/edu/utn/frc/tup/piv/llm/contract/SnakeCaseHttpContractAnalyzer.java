@@ -54,6 +54,29 @@ public final class SnakeCaseHttpContractAnalyzer {
   /** Effective wire name every HTTP property and query parameter must match. */
   private static final Pattern SNAKE_CASE = Pattern.compile("^[a-z][a-z0-9]*(_[a-z0-9]+)*$");
 
+  /**
+   * Exemptions for names that are DATA, not HTTP wire schema, and therefore never forced to
+   * snake_case. Kept as one named, commented block so the exemptions are explicit in review.
+   *
+   * <ul>
+   *   <li><b>SCREAMING_SNAKE keys</b> ({@link #DATA_KEY_PATTERN}): rubric criteria and similar
+   *       data keys emitted as values/keys, e.g. {@code AUTONOMY}, {@code CLARITY}, {@code
+   *       PROGRESSION}, {@code COMPLIANCE}, {@code EFFICIENCY}. The migration keeps enum values and
+   *       data keys as-is.
+   *   <li><b>Frozen property names</b> ({@link #EXEMPT_PROPERTY_NAMES}): {@code challengeContext}
+   *       stays camelCase by the user decision of 2026-10-04.
+   *   <li><b>Dynamic map names</b> ({@link #EXEMPT_DYNAMIC_MAP_NAMES}): the guide never inspects the
+   *       keys of a {@code Map} (it only unwraps the map's value type), so a user-chosen dynamic
+   *       key name never becomes a property and never reaches this rule. This set is a placeholder
+   *       to pin a known container name explicitly if one is ever surfaced as a property.
+   * </ul>
+   */
+  private static final Pattern DATA_KEY_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]*$");
+
+  private static final Set<String> EXEMPT_PROPERTY_NAMES = Set.of("challengeContext");
+
+  private static final Set<String> EXEMPT_DYNAMIC_MAP_NAMES = Set.of();
+
   /** Generic containers that are unwrapped to inspect the payload they carry. */
   private static final Set<String> WRAPPER_TYPES =
       Set.of(
@@ -316,12 +339,22 @@ public final class SnakeCaseHttpContractAnalyzer {
       if (name == null) {
         continue;
       }
-      if (!SNAKE_CASE.matcher(name).matches()) {
+      if (!isExemptPropertyName(name) && !SNAKE_CASE.matcher(name).matches()) {
         traversal.violation(
             raw.getName() + "." + name + " -> expected \"" + toSnakeCase(name) + "\"");
       }
       collect(property.getPrimaryType(), direction, traversal, depth + 1);
     }
+  }
+
+  /**
+   * @param name effective Jackson property name
+   * @return true when the name is data (not wire schema) and therefore exempt from snake_case
+   */
+  public static boolean isExemptPropertyName(String name) {
+    return DATA_KEY_PATTERN.matcher(name).matches()
+        || EXEMPT_PROPERTY_NAMES.contains(name)
+        || EXEMPT_DYNAMIC_MAP_NAMES.contains(name);
   }
 
   private void unwrap(

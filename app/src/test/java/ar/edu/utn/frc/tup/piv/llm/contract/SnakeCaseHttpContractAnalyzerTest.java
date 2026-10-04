@@ -64,6 +64,16 @@ class SnakeCaseHttpContractAnalyzerTest {
   }
 
   @Test
+  void data_keys_and_frozen_property_names_are_exempt() {
+    assertThat(analyze().violations()).noneMatch(violation -> violation.contains("FixtureExemptions"));
+
+    assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("AUTONOMY")).isTrue();
+    assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("CLARITY")).isTrue();
+    assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("challengeContext")).isTrue();
+    assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("someField")).isFalse();
+  }
+
+  @Test
   void inventory_reports_reachable_classes_and_violations() {
     SnakeCaseHttpContractAnalyzer.AnalysisResult result = analyze();
 
