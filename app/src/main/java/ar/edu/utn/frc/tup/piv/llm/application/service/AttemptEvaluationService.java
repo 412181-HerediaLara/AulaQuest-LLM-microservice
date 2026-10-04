@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationVersions;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.Trace;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -30,6 +32,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 /** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con la función
@@ -392,7 +395,9 @@ public class AttemptEvaluationService {
             evaluation.explained().confidence(),
             evaluation.systemPrompt(),
             justificationsInRubricOrder(evaluation, rubric),
-            attempt.transcript() == null ? null : attempt.transcript().toString());
+            attempt.transcript() == null ? null : attempt.transcript().toString(),
+            new Trace(
+                MDC.get(TraceContext.REQUEST_ID_MDC_KEY), MDC.get(TraceContext.TRACEPARENT_MDC_KEY)));
 
     return published.append(row, explanation).isPresent();
   }

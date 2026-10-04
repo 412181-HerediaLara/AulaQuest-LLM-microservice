@@ -562,4 +562,24 @@ class AttemptEvaluationServiceTest {
         .startsWith("Eres un evaluador que puntúa una transcripción de tutoría en cinco dimensiones,")
         .contains("\"justification\"", "\"confidence\"", "280 caracteres");
   }
+
+  @Test
+  void theEvaluationStoresTheTraceOfTheOperationThatEvaluatedIt() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
+    String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.REQUEST_ID_MDC_KEY, "req-4423");
+    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.TRACEPARENT_MDC_KEY, traceparent);
+    try {
+      service.evaluate(attempt);
+    } finally {
+      org.slf4j.MDC.clear();
+    }
+
+    var explanation = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation.class);
+    verify(published).append(any(), explanation.capture());
+    assertThat(explanation.getValue().trace().requestId()).isEqualTo("req-4423");
+    assertThat(explanation.getValue().trace().traceparent()).isEqualTo(traceparent);
+  }
 }

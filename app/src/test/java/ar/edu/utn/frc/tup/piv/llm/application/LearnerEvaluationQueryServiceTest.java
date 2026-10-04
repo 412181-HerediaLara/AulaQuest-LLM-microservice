@@ -43,7 +43,7 @@ class LearnerEvaluationQueryServiceTest {
     storedEvaluation();
     when(published.findExplanation(evaluationId)).thenReturn(Optional.of(new EvaluationExplanation(
         new BigDecimal("0.80"), "PROMPT INTERNO", Map.of("diseño", "capas claras", "tests", "pocos casos"),
-        "[{\"role\":\"user\",\"content\":\"hola\"}]")));
+        "[{\"role\":\"user\",\"content\":\"hola\"}]", null)));
 
     var view = service.findForLearner(attemptId, learnerId).orElseThrow();
 

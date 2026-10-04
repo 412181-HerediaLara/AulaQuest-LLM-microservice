@@ -1,13 +1,16 @@
 -- V53__explained_published_evaluations.sql
 -- US #4423: cada evaluación publicada guarda la confianza del evaluador, el prompt efectivo con el que
--- se calculó, una justificación breve por dimensión y la transcripción evaluada. Todo append-only, igual
--- que la V51: una evaluación publicada no se edita ni se borra.
+-- se calculó, la traza, una justificación breve por dimensión y la transcripción evaluada. Todo
+-- append-only, igual que la V51: una evaluación publicada no se edita ni se borra.
 
 -- Nulables: las evaluaciones publicadas antes de la US #4423 no tienen estos datos.
 ALTER TABLE llm.published_evaluations
   ADD COLUMN IF NOT EXISTS confidence NUMERIC(3,2)
     CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
-  ADD COLUMN IF NOT EXISTS effective_prompt TEXT;
+  ADD COLUMN IF NOT EXISTS effective_prompt TEXT,
+  -- La traza de la operación que evaluó (X-Request-Id y traceparent W3C).
+  ADD COLUMN IF NOT EXISTS request_id VARCHAR(200),
+  ADD COLUMN IF NOT EXISTS traceparent VARCHAR(55);
 
 CREATE TABLE IF NOT EXISTS llm.published_evaluation_justifications (
   evaluation_id UUID NOT NULL,

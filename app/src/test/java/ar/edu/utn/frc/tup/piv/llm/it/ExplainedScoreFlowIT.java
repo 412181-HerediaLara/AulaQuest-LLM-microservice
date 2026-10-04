@@ -23,6 +23,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class ExplainedScoreFlowIT extends AbstractIntegrationIT {
 
   private static final String TRANSCRIPT_TEXT = "pregunto por la recursion";
+  private static final String REQUEST_ID = "req-explained-it";
+  private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
   @Autowired private AttemptEvaluationService evaluation;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -52,12 +54,14 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
     assertThat(payload.toString()).doesNotContain("confidence", TRANSCRIPT_TEXT, "Eres un evaluador");
 
     var stored = jdbc.queryForMap(
-        "SELECT id, confidence, prompt_version, policy_version, effective_prompt FROM llm.published_evaluations"
+        "SELECT id, confidence, prompt_version, policy_version, effective_prompt, request_id, traceparent FROM llm.published_evaluations"
             + " WHERE attempt_id = ?", attempt.attemptId());
     assertThat(stored.get("confidence").toString()).isEqualTo("0.80");
     assertThat((String) stored.get("prompt_version")).hasSize(64);
     assertThat(stored.get("policy_version")).isEqualTo(AttemptEvaluationService.POLICY_VERSION);
     assertThat((String) stored.get("effective_prompt")).contains("\"justification\"");
+    assertThat(stored.get("request_id")).isEqualTo(REQUEST_ID);
+    assertThat(stored.get("traceparent")).isEqualTo(TRACEPARENT);
     UUID evaluationId = (UUID) stored.get("id");
     assertThat(jdbc.queryForObject(
         "SELECT count(*) FROM llm.published_evaluation_justifications WHERE evaluation_id = ?",
@@ -151,7 +155,13 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", TRANSCRIPT_TEXT);
     var attempt = new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
-    new TransactionTemplate(transactionManager).executeWithoutResult(status -> evaluation.evaluate(attempt));
+    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.REQUEST_ID_MDC_KEY, REQUEST_ID);
+    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.TRACEPARENT_MDC_KEY, TRACEPARENT);
+    try {
+      new TransactionTemplate(transactionManager).executeWithoutResult(status -> evaluation.evaluate(attempt));
+    } finally {
+      org.slf4j.MDC.clear();
+    }
     return attempt;
   }
 

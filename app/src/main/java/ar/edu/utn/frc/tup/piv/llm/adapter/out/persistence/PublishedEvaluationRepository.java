@@ -27,8 +27,9 @@ public class PublishedEvaluationRepository {
       INSERT INTO llm.published_evaluations (
         id, attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind,
         provider, model_version_id, prompt_version, policy_version,
-        evaluated_content_hash, score, created_at, confidence, effective_prompt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        evaluated_content_hash, score, created_at, confidence, effective_prompt,
+        request_id, traceparent
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (attempt_id) DO NOTHING
       """;
 
@@ -45,7 +46,7 @@ public class PublishedEvaluationRepository {
 
   /** Lee la confianza y el prompt efectivo de una evaluación. */
   private static final String SELECT_PROVENANCE =
-      "SELECT confidence, effective_prompt FROM llm.published_evaluations WHERE id = ?";
+      "SELECT confidence, effective_prompt, request_id, traceparent FROM llm.published_evaluations WHERE id = ?";
 
   /** Lee las justificaciones de una evaluación. */
   private static final String SELECT_JUSTIFICATIONS =
@@ -143,7 +144,9 @@ public class PublishedEvaluationRepository {
         row.score(),
         Timestamp.from(createdAt),
         explained.map(EvaluationExplanation::confidence).orElse(null),
-        explained.map(EvaluationExplanation::effectivePrompt).orElse(null));
+        explained.map(EvaluationExplanation::effectivePrompt).orElse(null),
+        explained.map(EvaluationExplanation::trace).map(Trace::requestId).orElse(null),
+        explained.map(EvaluationExplanation::trace).map(Trace::traceparent).orElse(null));
     return inserted > 0;
   }
 
@@ -173,7 +176,10 @@ public class PublishedEvaluationRepository {
     Optional<Provenance> provenance =
         jdbc.query(
                 SELECT_PROVENANCE,
-                (rs, rowNum) -> new Provenance(rs.getBigDecimal(1), rs.getString(2)),
+                (rs, rowNum) -> new Provenance(
+                    rs.getBigDecimal("confidence"),
+                    rs.getString("effective_prompt"),
+                    new Trace(rs.getString("request_id"), rs.getString("traceparent"))),
                 evaluationId)
             .stream()
             .findFirst()
@@ -196,22 +202,30 @@ public class PublishedEvaluationRepository {
             provenance.get().confidence(),
             provenance.get().effectivePrompt(),
             justifications,
-            transcript));
+            transcript,
+            provenance.get().trace()));
   }
 
   /** @param confidence confianza guardada, nula antes de la US #4423
-   * @param effectivePrompt prompt efectivo guardado */
-  private record Provenance(BigDecimal confidence, String effectivePrompt) { }
+   * @param effectivePrompt prompt efectivo guardado
+   * @param trace traza de la operación que evaluó */
+  private record Provenance(BigDecimal confidence, String effectivePrompt, Trace trace) { }
+
+  /** @param requestId X-Request-Id de la operación que evaluó
+   * @param traceparent traceparent W3C de la operación que evaluó */
+  public record Trace(String requestId, String traceparent) { }
 
   /** @param confidence confianza del evaluador, 0.00 a 1.00
    * @param effectivePrompt prompt de sistema con que se evaluó (nunca sale)
    * @param justifications justificación breve por clave de dimensión
-   * @param transcriptJson transcripción evaluada, como texto JSON */
+   * @param transcriptJson transcripción evaluada, como texto JSON
+   * @param trace traza de la operación que evaluó */
   public record EvaluationExplanation(
       BigDecimal confidence,
       String effectivePrompt,
       Map<String, String> justifications,
-      String transcriptJson) { }
+      String transcriptJson,
+      Trace trace) { }
 
   /** @param attemptId identificador del intento cerrado
    * @return la evaluación con sus dimensiones, si existe */

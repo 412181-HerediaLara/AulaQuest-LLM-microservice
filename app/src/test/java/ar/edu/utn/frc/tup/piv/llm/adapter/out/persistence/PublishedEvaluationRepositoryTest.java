@@ -38,7 +38,7 @@ class PublishedEvaluationRepositoryTest {
   }
 
   private void headerInsertReturns(int rows) {
-    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(rows);
   }
 
@@ -89,6 +89,8 @@ class PublishedEvaluationRepositoryTest {
         eq("a".repeat(64)),
         eq(88),
         eq(Timestamp.from(createdAt)),
+        isNull(),
+        isNull(),
         isNull(),
         isNull());
 
@@ -144,6 +146,8 @@ class PublishedEvaluationRepositoryTest {
         eq("b".repeat(64)),
         eq(75),
         any(Timestamp.class),
+        isNull(),
+        isNull(),
         isNull(),
         isNull());
   }
