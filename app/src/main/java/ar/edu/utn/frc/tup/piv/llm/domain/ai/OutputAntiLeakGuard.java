@@ -72,7 +72,18 @@ public final class OutputAntiLeakGuard {
    * @param riskLevel nivel de riesgo del pedido
    * @return el veredicto, o null si la respuesta pasa tal cual */
   public Verdict review(String response, String expectedSolution, String riskLevel) {
-    if (revealsExpectedSolution(response, expectedSolution)) {
+    return review(response, expectedSolution, riskLevel, null);
+  }
+
+  /** Como {@link #review(String, String, String)}, sin contar el código del alumno.
+   * @param response respuesta del modelo
+   * @param expectedSolution solución esperada del desafío, puede ser null
+   * @param riskLevel nivel de riesgo del pedido
+   * @param studentMessage mensaje del alumno, puede ser null
+   * @return el veredicto, o null si la respuesta pasa tal cual */
+  public Verdict review(
+      String response, String expectedSolution, String riskLevel, String studentMessage) {
+    if (revealsExpectedSolution(response, expectedSolution, studentMessage)) {
       return new Verdict(SAFE_REPLACEMENT, Reason.SOLUTION);
     }
     boolean strict = "high".equals(riskLevel);
@@ -113,15 +124,27 @@ public final class OutputAntiLeakGuard {
    * devolvamos la solución del desafío. Decidido en la integración main↔dev.
    * @param response respuesta del modelo a evaluar
    * @param expectedSolution solución esperada del desafío
-   * @return {@code true} si la respuesta normalizada contiene la solución */
+   * @return {@code true} si la contiene, por texto o por estructura */
   public boolean revealsExpectedSolution(String response, String expectedSolution) {
+    return revealsExpectedSolution(response, expectedSolution, null);
+  }
+
+  /** Igual que {@link #revealsExpectedSolution(String, String)}, descontando de
+   * la comparación por estructura lo que el alumno ya escribió.
+   * @param response respuesta del modelo a evaluar
+   * @param expectedSolution solución esperada del desafío
+   * @param studentMessage mensaje del alumno, puede ser null
+   * @return {@code true} si la contiene, por texto o por estructura */
+  public boolean revealsExpectedSolution(
+      String response, String expectedSolution, String studentMessage) {
     if (response == null || response.isBlank()) {
       return false;
     }
     if (expectedSolution == null || expectedSolution.isBlank()) {
       return false;
     }
-    return normalized(response).contains(normalized(expectedSolution));
+    return normalized(response).contains(normalized(expectedSolution))
+        || SolutionStructure.reveals(response, expectedSolution, studentMessage);
   }
 
   /** Forma de código (no se usa en `low`). `medium` deja pasar nombres y hasta

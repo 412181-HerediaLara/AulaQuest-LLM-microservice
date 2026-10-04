@@ -1,0 +1,163 @@
+package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class HtmlExtractionAdapterTest {
+  private static WireMockServer wireMock;
+
+  /** El fixture escucha en loopback, así que la política de destinos afloja
+   * solo para la resolución; el esquema, el host y los redirects se siguen
+   * validando igual. */
+  private static final HtmlExtractionAdapter adapter =
+      new HtmlExtractionAdapter(5000, 10 * 1024 * 1024, OutboundUrlGuard.DestinationPolicy.ANY);
+
+  /** Adaptador con la política de producción, para probar el rechazo de destinos internos. */
+  private static final HtmlExtractionAdapter strictAdapter =
+      new HtmlExtractionAdapter(5000, 10 * 1024 * 1024);
+
+  @BeforeAll
+  static void startServer() {
+    wireMock = new WireMockServer(options().dynamicPort());
+    wireMock.start();
+  }
+
+  @AfterAll
+  static void stopServer() {
+    wireMock.stop();
+  }
+
+  @BeforeEach
+  void resetStubs() {
+    wireMock.resetAll();
+  }
+
+  @Test
+  void extractsOnlyTheArticleTextIgnoringNavAndFooter() {
+    wireMock.stubFor(
+        get(urlEqualTo("/blog"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody(
+                        "<html><body>"
+                            + "<nav>Articulos recomendados</nav>"
+                            + "<article><h1>Docker</h1><p>Contenedores livianos</p></article>"
+                            + "<footer>Pie de pagina</footer>"
+                            + "</body></html>")));
+
+    String text = adapter.extractMainText(wireMock.baseUrl() + "/blog");
+
+    assertThat(text).contains("Docker").contains("Contenedores livianos");
+    assertThat(text).doesNotContain("Articulos recomendados").doesNotContain("Pie de pagina");
+  }
+
+  @Test
+  void a404IsPermanent() {
+    wireMock.stubFor(get(urlEqualTo("/missing")).willReturn(aResponse().withStatus(404)));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/missing"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 404);
+  }
+
+  @Test
+  void rejectsNonHttpSchemes() {
+    assertThatThrownBy(() -> adapter.extractMainText("file:///etc/passwd"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 400);
+  }
+
+  @Test
+  void rejectsALinkToTheCloudMetadataService() {
+    assertThatThrownBy(() -> strictAdapter.extractMainText("http://169.254.169.254/latest/meta-data/"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 400);
+  }
+
+  @Test
+  void rejectsARedirectThatPointsToThePrivateNetwork() {
+    wireMock.stubFor(
+        get(urlEqualTo("/redirigido"))
+            .willReturn(
+                aResponse()
+                    .withStatus(302)
+                    .withHeader("Location", "http://169.254.169.254/latest/meta-data/")));
+
+    assertThatThrownBy(() -> strictAdapter.extractMainText(wireMock.baseUrl() + "/redirigido"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 400);
+  }
+
+  @Test
+  void followsARedirectThatStaysWithinTheFixture() {
+    wireMock.stubFor(
+        get(urlEqualTo("/entrada")).willReturn(aResponse().withStatus(302).withHeader("Location", "/salida")));
+    wireMock.stubFor(
+        get(urlEqualTo("/salida"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody("<html><body><article><p>Contenido final</p></article></body></html>")));
+
+    assertThat(adapter.extractMainText(wireMock.baseUrl() + "/entrada")).contains("Contenido final");
+  }
+
+  @Test
+  void rejectsARedirectWithoutLocation() {
+    wireMock.stubFor(get(urlEqualTo("/sin-location")).willReturn(aResponse().withStatus(302)));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/sin-location"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 400);
+  }
+
+  @Test
+  void stopsAfterTooManyRedirects() {
+    wireMock.stubFor(
+        get(urlEqualTo("/bucle-1")).willReturn(aResponse().withStatus(302).withHeader("Location", "/bucle-2")));
+    wireMock.stubFor(
+        get(urlEqualTo("/bucle-2")).willReturn(aResponse().withStatus(302).withHeader("Location", "/bucle-3")));
+    wireMock.stubFor(
+        get(urlEqualTo("/bucle-3")).willReturn(aResponse().withStatus(302).withHeader("Location", "/bucle-4")));
+    wireMock.stubFor(
+        get(urlEqualTo("/bucle-4")).willReturn(aResponse().withStatus(302).withHeader("Location", "/bucle-5")));
+    wireMock.stubFor(
+        get(urlEqualTo("/bucle-5")).willReturn(aResponse().withStatus(302).withHeader("Location", "/bucle-6")));
+    wireMock.stubFor(
+        get(urlEqualTo("/bucle-6")).willReturn(aResponse().withStatus(302).withHeader("Location", "/bucle-7")));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/bucle-1"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 400);
+  }
+
+  @Test
+  void aPageWithoutIndexableTextIsAPermanentFailure() {
+    wireMock.stubFor(
+        get(urlEqualTo("/vacia"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody("<html><body><nav>Solo menus</nav></body></html>")));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/vacia"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 200);
+  }
+}

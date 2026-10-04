@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
@@ -40,6 +41,19 @@ class TutorInteractionServiceCoverageTest {
     var models = mock(ModelInvocationService.class);
     when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
         .thenThrow(new ModelTimeoutException("timeout"));
+    var service = service(models);
+
+    var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("unavailable");
+    assertThat(response.message()).contains("no está disponible");
+  }
+
+  @Test
+  void exhaustedTutorCandidatesAnswerUnavailableWithoutThrowing() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenThrow(new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables"));
     var service = service(models);
 
     var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
@@ -254,7 +268,7 @@ class TutorInteractionServiceCoverageTest {
     var service = service(idempotency, conversations, messages);
 
     assertThatThrownBy(
-            () -> service.respond(requestIn(cerrada.id(), learnerId), UUID.randomUUID(), actor))
+            () -> service.respond(requestIn(cerrada, cerrada.id()), UUID.randomUUID(), actor))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("cerrada");
     verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
@@ -277,7 +291,7 @@ class TutorInteractionServiceCoverageTest {
     var service = service(idempotency, conversations, mock(MessageRepository.class));
 
     var response =
-        service.respond(requestIn(convId, learnerId), UUID.randomUUID(), actor);
+        service.respond(requestIn(conv, convId), UUID.randomUUID(), actor);
 
     assertThat(response.message()).isEqualTo("pista previa");
     verify(conversations, never()).save(any());
@@ -320,6 +334,85 @@ class TutorInteractionServiceCoverageTest {
         new TutorInteractionService.ConversationStore(conversations, messages),
         new TutorMetrics(),
         1000);
+  }
+
+  @Test
+  void rejectsAConversationOfAnotherChallengeAsNotFound() {
+    var conv = Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Desafío");
+    var messages = mock(MessageRepository.class);
+
+    assertThatThrownBy(
+            () ->
+                serviceWith(conv, messages)
+                    .respond(
+                        request(conv.id(), UUID.randomUUID(), conv.courseCohortId(), conv.learnerId()),
+                        UUID.randomUUID(),
+                        actor))
+        .isInstanceOf(ConversationOwnershipException.class)
+        .hasMessageContaining("no encontrada");
+    verify(messages, never()).save(any());
+  }
+
+  @Test
+  void rejectsAConversationOfAnotherCourseAsNotFound() {
+    var conv = Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Desafío");
+    var messages = mock(MessageRepository.class);
+
+    assertThatThrownBy(
+            () ->
+                serviceWith(conv, messages)
+                    .respond(
+                        request(conv.id(), conv.challengeId(), UUID.randomUUID(), conv.learnerId()),
+                        UUID.randomUUID(),
+                        actor))
+        .isInstanceOf(ConversationOwnershipException.class)
+        .hasMessageContaining("no encontrada");
+    verify(messages, never()).save(any());
+  }
+
+  @Test
+  void acceptsAConversationOfTheSameChallengeAndCourse() {
+    var idempotency = mock(IdempotencyRepository.class);
+    when(idempotency.replay(anyString(), any(), any(), anyString()))
+        .thenReturn(
+            Optional.of(
+                mapper.valueToTree(
+                    new TutorInteractionService.Response("pista previa", "completed", null))));
+    var conv = Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Desafío");
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.findById(conv.id())).thenReturn(Optional.of(conv));
+    var service = service(idempotency, conversations, mock(MessageRepository.class));
+
+    var response = service.respond(requestIn(conv, conv.id()), UUID.randomUUID(), actor);
+
+    assertThat(response.message()).isEqualTo("pista previa");
+  }
+
+  @Test
+  void aConversationWithoutChallengeOrCourseDoesNotRestrictTheRequest() {
+    var sinDatos = Conversation.nueva(null, UUID.randomUUID(), null, "Libre");
+
+    assertThat(sinDatos.esDelMismoDesafio(UUID.randomUUID(), UUID.randomUUID())).isTrue();
+  }
+
+  private TutorInteractionService serviceWith(Conversation conv, MessageRepository messages) {
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.findById(conv.id())).thenReturn(Optional.of(conv));
+    return service(mock(IdempotencyRepository.class), conversations, messages);
+  }
+
+  /** Pedido del dueño de la conversación, con su mismo desafío y curso. */
+  private TutorInteractionService.Request requestIn(Conversation conv, UUID conversacionId) {
+    return request(conversacionId, conv.challengeId(), conv.courseCohortId(), conv.learnerId());
+  }
+
+  private TutorInteractionService.Request request(
+      UUID conversacionId, UUID challengeId, UUID courseCohortId, UUID learnerId) {
+    return new TutorInteractionService.Request(
+        new TutorInteractionService.Request.Identity(
+            UUID.randomUUID(), challengeId, courseCohortId, learnerId),
+        new TutorInteractionService.Request.Content("¿me ayudás?", conversacionId),
+        new TutorInteractionService.Request.Safety("low", null));
   }
 
   private TutorInteractionService.Request requestIn(UUID conversacionId, UUID learnerId) {

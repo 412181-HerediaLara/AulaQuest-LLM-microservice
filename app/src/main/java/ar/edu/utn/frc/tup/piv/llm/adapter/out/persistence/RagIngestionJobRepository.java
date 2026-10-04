@@ -1,0 +1,304 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Cola interna de ingesta de materiales LINK/VIDEO (HU 4477), sobre PostgreSQL
+ * con `FOR UPDATE SKIP LOCKED` — mismo patrón que `pending_evaluations` y las
+ * corridas de calibración. La Dead-Letter Queue es el estado {@code
+ * DEAD_LETTER} de esta misma tabla, más la traza append-only en {@code
+ * event_dead_letter} (CA2). */
+@Repository
+public class RagIngestionJobRepository {
+  /** Logger de esta clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagIngestionJobRepository.class);
+
+  /** Columnas devueltas por los SELECT de esta clase. */
+  private static final String COLUMNS =
+      "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
+          + " attempts, document_id, last_error, traceparent, request_id";
+
+  /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
+  private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
+
+  /** Causa registrada cuando el material se dio de baja mientras el trabajo esperaba. */
+  static final String MATERIAL_REMOVED = "MATERIAL_REMOVED";
+
+  /** Cuerpo estructurado del descarte para la columna `payload` de
+   * `event_dead_letter` (CA2). JSONB y no texto: los consumidores del topic
+   * pueden consultarlo por campo sin parsear una cadena. */
+  private static final String DLQ_PAYLOAD =
+      "jsonb_build_object('job_id', id::text, 'course_cohort_id', course_cohort_id::text,"
+          + " 'content_id', content_id, 'version', version, 'attempts', attempts)";
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
+  public RagIngestionJobRepository(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /** Encola el trabajo salvo que el material ya tenga uno pendiente o en curso
+   * en esa cohorte y para esa versión. El {@code NOT EXISTS} no es atómico
+   * entre transacciones concurrentes: se serializa con un advisory lock.
+   *
+   * <p>Solo deduplica contra {@code QUEUED} y {@code RUNNING}: un material que
+   * terminó {@code SUCCEEDED} o cayó en {@code DEAD_LETTER} se reencola, y es
+   * deliberado — republicar un material debe reindexarlo, y reindexar un material
+   * con chunks viejos exige volver a processarlo. Reintentar la ingesta no reusa
+   * el trabajo anterior, así que el contenido nuevo es el que termina indexado.
+   * @param courseCohortId cohorte propietaria
+   * @param source datos del material a procesar
+   * @return el trabajo encolado, o vacío si ya había uno pendiente */
+  @Transactional
+  public Optional<RagIngestionJob> enqueue(
+      UUID courseCohortId, RagIngestionJob.Source source) {
+    UUID id = UUID.randomUUID();
+    // Serializa solo a los encolados del mismo material de esa cohorte, y hace que
+    // el NOT EXISTS vea el INSERT de la transacción concurrente; sin esto dos
+    // requests simultáneos pasarían el filtro y duplicaríamos descarga y embeddings.
+    // execute() no acepta varargs y query() no: se ejecuta con un RowCallbackHandler
+    // porque el resultado se descarta.
+    jdbc.query(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        (RowCallbackHandler) rs -> { },
+        courseCohortId + ":" + source.contentId() + ":" + source.version());
+    int inserted =
+        jdbc.update(
+            "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
+                + " transcript_url, version, traceparent, request_id)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
+                + " and version = ? and state in ('QUEUED', 'RUNNING'))",
+            id,
+            courseCohortId,
+            source.contentId(),
+            source.sourceType().name(),
+            source.url(),
+            source.transcriptUrl(),
+            source.version(),
+            source.correlation() == null ? null : source.correlation().traceparent(),
+            source.correlation() == null ? null : source.correlation().requestId(),
+            courseCohortId,
+            source.contentId(),
+            source.version());
+    if (inserted == 0) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(id, courseCohortId),
+            source,
+            new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null)));
+  }
+
+  /** Reclama el próximo trabajo listo con {@code FOR UPDATE SKIP LOCKED}, de
+   * modo que dos workers no tomen el mismo trabajo.
+   * @return el trabajo reclamado y marcado {@code RUNNING}, si había alguno. */
+  @Transactional
+  public Optional<RagIngestionJob> claimNextQueued() {
+    List<RagIngestionJob> rows =
+        jdbc.query(
+            "select "
+                + COLUMNS
+                + " from llm.rag_ingestion_jobs where state = 'QUEUED' and next_attempt_at <="
+                + " now() order by next_attempt_at for update skip locked limit 1",
+            (rs, rowNum) -> mapRow(rs));
+    if (rows.isEmpty()) {
+      return Optional.empty();
+    }
+    RagIngestionJob claimed = rows.get(0);
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'RUNNING', updated_at = now() where id = ?",
+        claimed.id());
+    return Optional.of(withState(claimed, RagJobState.RUNNING));
+  }
+
+  /** Recupera los RUNNING huérfanos: sin intentos van a DLQ, el resto a la cola.
+   * Los descartados se devuelven para que el llamador notifique el fallo a
+   * Tema 02, y quedan registrados en {@code event_dead_letter} (CA2).
+   * @param staleBefore instante anterior al cual un RUNNING es huérfano
+   * @param maxAttempts intentos máximos antes de descartar
+   * @param retryDelay espera antes del siguiente intento de los reencolados
+   * @return los trabajos descartados por haber agotado sus intentos */
+  @Transactional
+  public List<RagIngestionJob> recoverStaleRunning(
+      OffsetDateTime staleBefore, int maxAttempts, Duration retryDelay) {
+    List<RagIngestionJob> discarded =
+        jdbc.query(
+            "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+                + " updated_at = now() where state = 'RUNNING' and updated_at < ?"
+                + " and attempts >= ? returning " + COLUMNS,
+            (rs, rowNum) -> mapRow(rs),
+            WORKER_INTERRUPTED,
+            staleBefore,
+            maxAttempts);
+    for (RagIngestionJob job : discarded) {
+      logDeadLetter(job.id(), WORKER_INTERRUPTED);
+    }
+    // El retraso importa: con next_attempt_at = now() el tick siguiente reclama el
+    // huérfano en el mismo ciclo y el backoff configurado nunca llega a aplicarse.
+    // Es justo el caso que más lo necesita, porque el trabajo anterior se perdió
+    // por un worker que murió.
+    int requeued =
+        jdbc.update(
+            "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = attempts + 1,"
+                + " last_error = ?, next_attempt_at = now() + (? * interval '1 millisecond'),"
+                + " updated_at = now()"
+                + " where state = 'RUNNING' and updated_at < ? and attempts < ?",
+            WORKER_INTERRUPTED,
+            retryDelay.toMillis(),
+            staleBefore,
+            maxAttempts);
+    if (requeued > 0) {
+      LOG.warn(
+          "{} trabajos RUNNING huérfanos reencolados para reintento en {}",
+          requeued,
+          retryDelay);
+    }
+    return discarded;
+  }
+
+  /** Marca un trabajo como indexado exitosamente.
+   * @param id trabajo a cerrar.
+   * @param documentId documento indexado. */
+  public void markSucceeded(UUID id, UUID documentId) {
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, updated_at ="
+            + " now() where id = ? and state = 'RUNNING'",
+        documentId,
+        id);
+  }
+
+  /** Manda un trabajo a la Dead-Letter Queue sin más reintentos (CA4) y lo deja
+   * registrado en {@code event_dead_letter} (CA2). Transaccional para que el
+   * estado terminal y su traza no puedan divergir, aunque el UPDATE no matchee.
+   * @param id trabajo a descartar.
+   * @param attempts intentos consumidos hasta el fallo.
+   * @param reason causa legible del descarte. */
+  @Transactional
+  public void markDeadLetter(UUID id, int attempts, String reason) {
+    int updated =
+        jdbc.update(
+            "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', attempts = ?,"
+                + " last_error = ?, updated_at = now() where id = ? and state = 'RUNNING'",
+            attempts,
+            reason,
+            id);
+    if (updated > 0) {
+      logDeadLetter(id, reason);
+    }
+  }
+
+  /** Inserta la traza append-only del descarte (CA2).
+   * @param jobId trabajo descartado
+   * @param reason causa legible del descarte */
+  private void logDeadLetter(UUID jobId, String reason) {
+    jdbc.update(
+        "insert into llm.event_dead_letter (source_topic, message_key, raw_value, payload,"
+            + " reason) select ?, course_cohort_id::text, " + DLQ_PAYLOAD + "::text, "
+            + DLQ_PAYLOAD + ", ? from llm.rag_ingestion_jobs where id = ?",
+        KafkaTopics.COURSES_EVENTS,
+        reason,
+        jobId);
+  }
+
+  /** Reprograma un trabajo transitorio para un nuevo intento.
+   * @param id trabajo a reprogramar.
+   * @param attempts intentos consumidos.
+   * @param nextAttemptAt instante en que vuelve a estar listo.
+   * @param reason causa del fallo, conservada para diagnóstico. */
+  public void requeue(UUID id, int attempts, OffsetDateTime nextAttemptAt, String reason) {
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = ?, next_attempt_at = ?,"
+            + " last_error = ?, updated_at = now() where id = ? and state = 'RUNNING'",
+        attempts,
+        nextAttemptAt,
+        reason,
+        id);
+  }
+
+  /** @param id trabajo a buscar
+   * @return el trabajo, si existe */
+  public Optional<RagIngestionJob> findById(UUID id) {
+    return jdbc
+        .query(
+            "select " + COLUMNS + " from llm.rag_ingestion_jobs where id = ?",
+            (rs, rowNum) -> mapRow(rs),
+            id)
+        .stream()
+        .findFirst();
+  }
+
+  /** Descarta los trabajos abiertos de un material dado de baja (también
+   * los RUNNING: {@link #isRunning(UUID)} aborta su indexación).
+   * @param courseCohortId cohorte propietaria
+   * @param contentId material retirado
+   * @return cantidad de trabajos descartados */
+  public int cancelOpenFor(UUID courseCohortId, String contentId) {
+    return jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+            + " updated_at = now() where course_cohort_id = ? and content_id = ?"
+            + " and state in ('QUEUED', 'RUNNING')",
+        MATERIAL_REMOVED,
+        courseCohortId,
+        contentId);
+  }
+
+  /** Confirma que el trabajo sigue {@code RUNNING} y bloquea su fila hasta el
+   * commit, así la baja espera a que termine la indexación.
+   *
+   * @param id trabajo que el worker tiene reclamado
+   * @return {@code true} si nadie lo descartó y su indexación sigue vigente */
+  public boolean isRunning(UUID id) {
+    return !jdbc.queryForList(
+            "select id from llm.rag_ingestion_jobs where id = ? and state = 'RUNNING' for update",
+            UUID.class,
+            id)
+        .isEmpty();
+  }
+
+  private RagIngestionJob withState(RagIngestionJob job, RagJobState state) {
+    return new RagIngestionJob(
+        job.identity(),
+        job.source(),
+        new RagIngestionJob.Progress(
+            state,
+            job.attempts(),
+            job.documentId(),
+            job.lastError()));
+  }
+
+  private static RagIngestionJob mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(
+            rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class)),
+        new RagIngestionJob.Source(
+            rs.getString("content_id"),
+            SourceType.valueOf(rs.getString("source_type")),
+            rs.getString("url"),
+            rs.getString("transcript_url"),
+            rs.getInt("version"),
+            new RagIngestionJob.Correlation(
+                rs.getString("traceparent"), rs.getString("request_id"))),
+        new RagIngestionJob.Progress(
+            RagJobState.valueOf(rs.getString("state")),
+            rs.getInt("attempts"),
+            rs.getObject("document_id", UUID.class),
+            rs.getString("last_error")));
+  }
+}

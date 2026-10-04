@@ -190,6 +190,9 @@ broker compartido. **A** queda como alternativa si Tema 02 no va a tener product
 
 ### Para plataforma (bucket compartido)
 
+> Propuesta concreta para P-1 a P-3 (esquema de buckets, credenciales de solo lectura, convención de
+> keys, integridad por hash) y laboratorio con MinIO: [propuesta de almacenamiento compartido](plataforma-almacenamiento-material-propuesta.md) (#3966).
+
 1. **P-1:** ¿Hay un MinIO/S3 compartido de plataforma o cada equipo levanta el suyo? (Doc 12 §4:
    "si cada equipo levanta su propio MinIO, son doce".)
 2. **P-2:** ¿Cómo lee Tema 07 un objeto de Tema 02? Opciones: (a) URI prefirmada con vencimiento

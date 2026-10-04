@@ -1,2 +1,6 @@
 # resolv.conf se monta en contenedores Linux: con CRLF glibc no resuelve nombres.
 resolv.conf text eol=lf
+
+# El init y la política de MinIO se montan en contenedores Linux: con CRLF `set -eu` falla.
+lab/minio/*.sh text eol=lf
+lab/minio/*.json text eol=lf

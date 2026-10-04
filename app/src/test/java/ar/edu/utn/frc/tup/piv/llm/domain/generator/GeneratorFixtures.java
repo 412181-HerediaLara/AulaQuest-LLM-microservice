@@ -34,4 +34,50 @@ public final class GeneratorFixtures {
     return new ExamPlan(
         Collections.nCopies(size, new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.MEDIUM)));
   }
+
+  /** Pregunta revisada válida en posición y estado indicados. */
+  public static ReviewedQuestion reviewedQuestion(
+      int position, ReviewStatus status, SourceFragment source) {
+    return new ReviewedQuestion(
+        UUID.randomUUID(),
+        position,
+        QuestionType.MULTIPLE_CHOICE,
+        Difficulty.MEDIUM,
+        "Enunciado de la pregunta " + position,
+        new QuestionAnswer.Choice(List.of("Opción A", "Opción B", "Opción C"), 0),
+        status,
+        false,
+        0,
+        List.of(),
+        source);
+  }
+
+  /** Pregunta con fallo de generación en posición indicada. */
+  public static ReviewedQuestion failedReviewedQuestion(int position, SourceFragment source) {
+    return new ReviewedQuestion(
+        UUID.randomUUID(),
+        position,
+        QuestionType.MULTIPLE_CHOICE,
+        Difficulty.MEDIUM,
+        null,
+        null,
+        ReviewStatus.PENDING,
+        false,
+        0,
+        List.of("Error de generación del modelo"),
+        source);
+  }
+
+  /** Borrador de revisión con preguntas y parámetros dados. */
+  public static ReviewDraft reviewDraft(
+      UUID requestId, UUID cohortId, UUID teacherId, List<ReviewedQuestion> questions) {
+    return ReviewDraft.initial(
+        UUID.randomUUID(),
+        requestId,
+        cohortId,
+        teacherId,
+        ModelUsage.none("v1"),
+        questions,
+        java.time.Instant.now());
+  }
 }

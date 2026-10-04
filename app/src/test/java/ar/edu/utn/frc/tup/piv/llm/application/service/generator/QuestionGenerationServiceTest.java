@@ -19,6 +19,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,6 +38,9 @@ class QuestionGenerationServiceTest {
 
   private static final long SEED = 7L;
   private static final String STATEMENT = "¿Qué hace una función hash con las claves?";
+  /** Frase larga (40+ caracteres) copiada del prompt de sistema para simular una fuga. */
+  private static final String SYSTEM_PHRASE =
+      "Respondé únicamente un objeto JSON, sin texto antes ni después.";
   private static final GeneratorLimits LIMITS = GeneratorLimits.defaults();
   private static final GenerationRequestValidator VALIDATOR = new GenerationRequestValidator(LIMITS);
 
@@ -230,6 +235,46 @@ class QuestionGenerationServiceTest {
   }
 
   @Test
+  void aResponseThatLeaksTheSystemPromptIsRegeneratedWithTheFixedError() {
+    var calls = new int[1];
+    var leaked =
+        "{\"type\":\"TRUE_FALSE\",\"statement\":\"" + SYSTEM_PHRASE + "\",\"correctAnswer\":true}";
+    var model =
+        new ScriptedModel(prompt -> calls[0]++ == 0 ? leaked : validFor(prompt));
+
+    var draft = service(model).generate(request(plan(1, 0, 100, 0, 0), null, docA));
+
+    assertThat(draft.failed()).isEmpty();
+    assertThat(draft.questions().get(0).attempts()).isEqualTo(2);
+    assertThat(model.prompts.get(0)).doesNotContain(QuestionGenerationService.PROMPT_LEAK_ERROR);
+    assertThat(model.prompts.get(1)).contains(QuestionGenerationService.PROMPT_LEAK_ERROR);
+  }
+
+  @Test
+  void aModelThatAlwaysLeaksTheSystemPromptFailsAfterTheCapAndTheRestContinue() {
+    var calls = new int[1];
+    var leaked =
+        "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + SYSTEM_PHRASE
+            + "\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":1}";
+    var model =
+        new ScriptedModel(
+            prompt ->
+                calls[0]++ < 1 + QuestionGenerationService.MAX_REGENERATIONS
+                    ? leaked
+                    : validFor(prompt));
+
+    var draft = service(model).generate(request(plan(2, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.failed()).hasSize(1);
+    assertThat(draft.failed().get(0).attempts())
+        .isEqualTo(1 + QuestionGenerationService.MAX_REGENERATIONS);
+    assertThat(draft.failed().get(0).failureReasons())
+        .containsExactly(QuestionGenerationService.PROMPT_LEAK_ERROR);
+    assertThat(draft.generated()).hasSize(1);
+    assertThat(model.prompts).hasSize(1 + QuestionGenerationService.MAX_REGENERATIONS + 1);
+  }
+
+  @Test
   void aSingleWordAnswerMissingFromTheFragmentIsRegenerated() {
     var calls = new int[1];
     var model =
@@ -337,6 +382,37 @@ class QuestionGenerationServiceTest {
     service(model).generate(focused);
 
     assertThat(model.prompts.get(0)).contains("<tema>\ncolisiones\n</tema>");
+  }
+
+  @Test
+  void regenerateReusesTheSameFragmentAndReturnsAValidQuestion() {
+    var source = fragment(docA.id(), "a.pdf", 1, 0);
+    var assignment =
+        new QuestionAssignment(new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.MEDIUM), source);
+    var request = new DraftRequest(cohort, scope(docA), plan(1, 100, 0, 0, 0), SEED, null);
+
+    var result = service(new ScriptedModel(QuestionGenerationServiceTest::validFor))
+        .regenerate(assignment, request);
+
+    assertThat(result.failed()).isFalse();
+    assertThat(result.question().source()).isEqualTo(source);
+    assertThat(result.question().type()).isEqualTo(QuestionType.MULTIPLE_CHOICE);
+  }
+
+  @Test
+  void regenerateThatNeverPassesTheSchemaReturnsTheFailureAfterTheCap() {
+    var assignment =
+        new QuestionAssignment(
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.MEDIUM),
+            fragment(docA.id(), "a.pdf", 1, 0));
+    var request = new DraftRequest(cohort, scope(docA), plan(1, 100, 0, 0, 0), SEED, null);
+    var model = new ScriptedModel(prompt -> "{}");
+
+    var result = service(model).regenerate(assignment, request);
+
+    assertThat(result.failed()).isTrue();
+    assertThat(result.failureReasons()).isNotEmpty();
+    assertThat(model.prompts).hasSize(1 + QuestionGenerationService.MAX_REGENERATIONS);
   }
 
   @Test

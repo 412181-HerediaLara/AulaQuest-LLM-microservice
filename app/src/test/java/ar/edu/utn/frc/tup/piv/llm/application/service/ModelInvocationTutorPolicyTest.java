@@ -106,7 +106,8 @@ class ModelInvocationTutorPolicyTest {
       assertThat(appender.list).hasSize(1);
       var event = appender.list.getFirst();
       assertThat(event.getFormattedMessage()).contains(deploymentId.toString(), "CAPACITY_LIMITED", "NEXT_CANDIDATE",
-          "CANDIDATES_EXHAUSTED", "attempts=1").doesNotContain(PRIVATE);
+          "provider=fake", "model=model", "progress=NEXT_CANDIDATE", "terminal=NONE", "attempts=1")
+          .doesNotContain(PRIVATE);
       assertThat(event.getThrowableProxy()).isNull();
       assertThat(event.getMDCPropertyMap()).containsEntry("requestId", "req-policy")
           .containsKey("traceparent");

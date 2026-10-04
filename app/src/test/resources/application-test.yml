@@ -12,6 +12,11 @@ llm:
   provider:
     fake:
       enabled: true
+  # El worker de reindexado (#3948) cambiaría vectores en segundo plano mientras otros ITs los leen;
+  # sus tests lo invocan directo.
+  rag:
+    reindex:
+      enabled: false
   courses:
     base-url: http://localhost:4300
     service-token: integration-test-token

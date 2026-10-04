@@ -73,10 +73,17 @@ llm:
     # EP-11·H01: identidad que el Gateway debe enviar para pedir y consultar generaciones.
     trusted-service: ${LLM_GENERATOR_TRUSTED_SERVICE:admin-service}
     required-scope: ${LLM_GENERATOR_REQUIRED_SCOPE:llm.generator.manage}
+    # EP-11·H03-T0c: material en memoria para la demo local del generador. Vacío por defecto: sin la
+    # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
+    demo-material:
+      path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
       enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
+      # EP-11·H03-T0a: productor de contenido. `simulated` (por defecto) deja todo igual que la H01;
+      # `real` genera el borrador con el modelo y lo guarda (la demo usa real).
+      producer: ${LLM_GENERATOR_JOBS_PRODUCER:simulated}
       # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
       # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
       daily-quota: ${LLM_GENERATOR_JOBS_DAILY_QUOTA:3}
@@ -90,6 +97,7 @@ llm:
     required-scope: llm.golden-set.manage
     template-required-scope: llm.rubric-template.manage
     institutional-required-scope: llm.institutional-calibration.manage
+    model-assignment-required-scope: llm.model-assignment.manage
     # EP-02·H03: política del AI Gateway (reintentos + circuit breaker por proveedor) y precios
     # por 1k tokens (input + output) usados para estimar el costo. Sin estas claves rigen los defaults.
     resilience:
@@ -131,11 +139,37 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # US #4423: el alumno consulta su nota por practice-service; el scope lo habilita el API Gateway.
+    read:
+      trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
+      required-scope: ${LLM_EVALUATION_READ_REQUIRED_SCOPE:llm.evaluation.read}
+    # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
+    deferred-retry:
+      delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}
+      initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
+      batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
+      max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
+      # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
+      # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
+      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
     # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
     # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+  agent:
+    # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
+    # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
+    # los headers y el scope.
+    trusted-service: chat-service
+    required-scope: llm.agent.mention
+    enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
+    # #4050: all = el agente atiende todos los cursos; per-course = solo los habilitados en
+    # llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
+    # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
+    mentions:
+      retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
@@ -152,7 +186,26 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
+    reindex:
+      enabled: ${LLM_RAG_REINDEX_ENABLED:true}
+      batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
+      poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
     max-upload-bytes: 26214400
+    # HU 4492: parámetros de fragmentación (chunking) configurables sin recompilar.
+    chunking:
+      size: ${LLM_RAG_CHUNKING_SIZE:1000}
+      overlap: ${LLM_RAG_CHUNKING_OVERLAP:200}
+      min-size: ${LLM_RAG_CHUNKING_MIN_SIZE:100}
+    # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
+    extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
+    video:
+      # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
+      enabled: ${LLM_RAG_VIDEO_ENABLED:true}
+    worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
+    # Espera antes de cada reintento de un fallo transitorio, indexada por intento:
+    # 30 s, 2 min y 5 min. A cuarto fallo el trabajo va a DLQ (US #4446).
+    ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}
   moderation:
     trusted-service: chat-service
     required-scope: moderation:decide

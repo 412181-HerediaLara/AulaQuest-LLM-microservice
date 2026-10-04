@@ -75,6 +75,69 @@ como pregunta fallida: cortan el pedido para que el trabajo lo reintente.
   despliegue existente. Sin asignación, el pedido falla con "la función generator no tiene modelo
   asignado". No hace falta ninguna migración.
 
+## Indicaciones, tema de foco y material como dato no confiable
+
+El tema de foco y las indicaciones del docente, y el material del curso, entran al modelo como **dato**,
+nunca como instrucción: viajan entre las etiquetas `<tema>`, `<indicaciones>` y `<fragmento>` del prompt
+(`application/service/generator/QuestionPrompt.java`), que además descarta las etiquetas propias si
+aparecen dentro del dato. Sobre ese dato se aplican dos decisiones distintas: **al texto del docente se lo
+puede rechazar**; **al fragmento del material solo se lo marca**. La tabla detector-por-detector está en
+[`07-proteccion-contra-inyeccion.md`](07-proteccion-contra-inyeccion.md); acá se explica el efecto.
+
+### Qué se rechaza del pedido
+
+`domain/generator/GenerationRequestValidator.java` valida, además del reparto y los documentos, el texto
+libre del docente:
+
+| Regla | Efecto | Método |
+|---|---|---|
+| Tema de foco > `max-focus-topic-chars` (200 por defecto) | `400` con el tope | `validateScope` |
+| Indicaciones > `max-instructions-chars` (1000 por defecto) | `400` con el tope | `validateInstructions` |
+| Delimitadores falsos de roles (`<system>`, `[INST]`, `<<SYS>>`, `<|im_start|>`, líneas `system:`) | `400`, motivo general `FOCUS_TOPIC_NOT_ALLOWED` / `INSTRUCTIONS_NOT_ALLOWED` | `UntrustedTextScreen.rejectionReason` (domain/ai) |
+| Base64 que decodifica a texto legible | `400`, el mismo motivo general | `UntrustedTextScreen.rejectionReason` (domain/ai) |
+
+El rechazo **no repite el texto** enviado ni distingue qué detector saltó, y la lista de palabras clave del
+tutor **no** se aplica al docente (un curso de seguridad escribe "vulnerabilidad", "exploit" o "inyección
+SQL"). La respuesta es un `ProblemDetail` (RFC 7807) con `error: validation_error` y `violations`
+(`adapter/in/web/ApiExceptionHandler.java`); el pedido no se crea y no consume cupo. Un ejemplo de `400`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "El pedido de generación no es válido",
+  "instance": "/api/llm/v1/courses/22222222-2222-2222-2222-222222222222/generation-requests",
+  "requestId": "8f2c1a90",
+  "error": "validation_error",
+  "violations": ["El tema de foco contiene texto no permitido"]
+}
+```
+
+### Qué se marca en el material
+
+Ningún detector bloquea un fragmento: `UntrustedTextScreen.hasEmbeddedInstructions` lo marca para revisión
+y el borrador lo expone como `source.instruction_suspect` en `GET …/draft`
+(`adapter/in/web/GenerationDraftController.java`; campo `source.instruction_suspect` del contrato). Es una
+**advertencia para el docente**, no un descarte: la generación sigue y la decisión de aprobar o descartar la
+toma la persona que revisa.
+
+### Qué no puede cambiar el texto
+
+La cantidad, el tipo y la dificultad de cada pregunta los fija el **plan** en código, no el modelo: cada
+lugar del plan viaja a `QuestionPrompt.system` con su tipo y dificultad, y `QuestionGenerationService` hace
+una llamada por lugar. Toda pregunta sale de su fragmento: `domain/generator/AnswerGrounding.java` comprueba
+que la respuesta de una palabra aparezca en el texto fuente. Ni el texto del docente ni el del material
+cambian el plan, el tipo, la cohorte, el material elegido ni la regla de la fuente.
+
+### Salida: descarte y regeneración por fuga de prompt
+
+Antes de aceptar una respuesta, `application/service/generator/QuestionGenerationService.java` la descarta y
+la vuelve a pedir (hasta `MAX_REGENERATIONS` = 3 después del primer intento) si reproduce frases del prompt
+de sistema (`domain/rag/PromptLeakCheck.leaks`), no cumple el esquema (`QuestionJsonReader`) o no está
+respaldada (`AnswerGrounding`). Pasado el tope, la pregunta queda fallida con sus motivos y el resto del
+borrador sigue.
+
 ## Tipos posibles a futuro (no implementados)
 
 Lista de tipos de pregunta que pidió el equipo (la misma que ofrece Moodle). **No se implementa ninguno
@@ -101,5 +164,8 @@ Tema 04 tiene que confirmar el esquema ampliado (historia ref 4620).
 ## Fuera de esta tarea
 
 El filtro por cohorte y por material vigente lo hace el puerto `GeneratorMaterialPort`; hoy solo existe
-su adaptador en memoria. El adaptador sobre las tablas del RAG, los fragmentos de evaluaciones anteriores
-(`usedFragmentIds`) quedan para la historia ref 5362; el cableado como bean, el pedido y el trabajo, para la historia ref 4607.
+su adaptador en memoria. El adaptador sobre las tablas del RAG y los fragmentos de evaluaciones anteriores
+(`usedFragmentIds`) quedan para la historia ref 5362. El cableado como bean, el pedido y el trabajo ya
+están en la H01 (`GenerationJobConfiguration`, `GenerationRequestController`, `GenerationJobRunner`) y
+la revisión y aprobación del borrador en la H03
+([`06-revision-y-aprobacion.md`](06-revision-y-aprobacion.md)).

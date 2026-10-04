@@ -18,154 +18,122 @@ Cabeceras de servicio para las pruebas (reemplazan al JWT de las versiones anter
 SVC=(-H 'X-Principal-Type: service' -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide')
 ```
 
-> **Ojo v1.1.0:** el body de `/decisions` lleva ahora `"sender_id"` (obligatorio). En los casos de abajo, sustituí `-H "Authorization: Bearer ${MOCK_JWT}"` por `"${SVC[@]}"` y agregá `"sender_id": "alumno-1"`. Contrato: `docs/contracts/llm-service-v1-moderacion.openapi.yaml`.
+> **Contrato 1.2.0 (EP-08, borrador hasta firmar con G02):** chat ya no manda el texto de todos los
+> mensajes, solo los **candidatos** que marcó su diccionario, con su **contexto** (`-2`, `-1` y `+1`
+> opcional). El body es `idempotency_key` + `candidate` + `context`; la respuesta trae `decision`,
+> `severity`, `decision_id`, `classifier_used` y `latency_ms`. Contrato:
+> `docs/contracts/llm-service-v1-moderacion.openapi.yaml`.
 
-(Método viejo, ya no funciona salvo `trust-unsigned-bearer=true`:)
-```bash
-# Header: {"alg":"none","typ":"JWT"}
-HEADER="eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0"
-# Payload: {"sub":"chat-service","scope":"moderation:decide"}
-PAYLOAD="eyJzdWIiOiJjaGF0LXNlcnZpY2UiLCJzY29wZSI6Im1vZGVyYXRpb246ZGVjaWRlIn0"
-MOCK_JWT="${HEADER}.${PAYLOAD}.mock-signature"
-```
+**Qué veredicto esperar.** El veredicto lo da un clasificador real (omni-moderation), así que depende
+de tener `LLM_MODERATION_OMNI_API_KEY` (o `LLM_MODERATION_CONTEXTUAL_API_KEY`) en el entorno:
+- **Con key:** `ALLOW`/`BLOCK` con severidad `BAJA`/`MEDIA`/`ALTA`. Si omni tarda más de 800 ms,
+  `PENDING`.
+- **Sin key:** no hay proveedor, así que todo candidato queda `PENDING` (nunca `ALLOW`) y se guarda en
+  la cola de re-moderación para resolverlo después.
 
 ---
 
 ## 2. Comandos de Verificación (cURL)
 
-### Caso 1: Decisión Exitosa (ALLOW determinista) — 200 OK
+### Caso 1: Decisión de un candidato con contexto — 200 OK
 ```bash
-curl -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
-  -H "Authorization: Bearer ${MOCK_JWT}" \
+curl -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" "${SVC[@]}" \
   -H "Content-Type: application/json" \
   -d '{
-    "message_id": "msg-demo-001",
-    "course_id": "curso-tpi-2026",
-    "sender_id": "alumno-1",
-    "sender_role": "student",
-    "text": "Hola profesor, ¿cuándo es la entrega del sprint 4?",
-    "context_flags": {
-      "thread_id": "thread-10",
-      "is_reply": false
-    }
+    "idempotency_key": "msg-demo-001",
+    "candidate": "che boludo, ¿tenés el apunte?",
+    "context": [
+      { "position": -2, "sender_id": "alumno-2", "text": "¿alguien fue a la clase de ayer?" },
+      { "position": -1, "sender_id": "alumno-1", "text": "yo no pude ir" }
+    ]
   }'
 ```
-**Respuesta esperada (200 OK):**
+**Respuesta (200 OK), con key de omni:**
 ```json
 {
-  "message_id": "msg-demo-001",
   "decision": "ALLOW",
-  "reason_code": "CLEAN",
-  "classifier_used": "deterministic",
-  "latency_ms": 12,
-  "incident_id": null
+  "severity": "BAJA",
+  "decision_id": "<uuid>",
+  "classifier_used": "omni-moderation",
+  "latency_ms": "<ms que tardó la clasificación>"
 }
 ```
-*Nota: El texto del mensaje NO queda persistido en la tabla de auditoría (minimización de datos).*
+Sin key, o si omni no contesta a tiempo: `"decision": "PENDING"`, `"severity": null` y
+`"classifier_used": null`. El texto del candidato **no** se guarda con la decisión (minimización); un
+`PENDING` lo guarda solo mientras espera en la cola.
 
 ---
 
-### Caso 2: Idempotencia (Mismo `message_id`) — 200 OK
-Reenviar exactamente la misma petición anterior con `message_id: "msg-demo-001"`:
+### Caso 2: Idempotencia (misma `idempotency_key`) — 200 OK
+Reenviar el mismo pedido con `"idempotency_key": "msg-demo-001"`:
 ```bash
-curl -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
-  -H "Authorization: Bearer ${MOCK_JWT}" \
+curl -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" "${SVC[@]}" \
   -H "Content-Type: application/json" \
-  -d '{
-    "message_id": "msg-demo-001",
-    "course_id": "curso-tpi-2026",
-    "sender_id": "alumno-1",
-    "sender_role": "student",
-    "text": "Hola profesor, ¿cuándo es la entrega del sprint 4?"
-  }'
+  -d '{ "idempotency_key": "msg-demo-001", "candidate": "che boludo, ¿tenés el apunte?" }'
 ```
-**Respuesta esperada (200 OK):**
-Devuelve exactamente la misma respuesta original sin ejecutar una nueva evaluación ni duplicar registros en la base de datos de auditoría.
+**Respuesta esperada (200 OK):** la misma decisión (mismo `decision_id`), sin volver a llamar al
+proveedor ni duplicar filas.
 
 ---
 
-### Caso 3: Rechazo por Falta de Token o Scope — 401 Unauthorized
-Petición sin cabecera de autorización:
+### Caso 3: Sin identidad de servicio o sin scope — 401 Unauthorized
+Pedido sin las cabeceras `X-*` del gateway:
 ```bash
 curl -i -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
   -H "Content-Type: application/json" \
-  -d '{
-    "message_id": "msg-demo-002",
-    "course_id": "curso-tpi-2026",
-    "sender_id": "alumno-1",
-    "sender_role": "student",
-    "text": "Mensaje no autorizado"
-  }'
+  -d '{ "idempotency_key": "msg-demo-002", "candidate": "hola" }'
 ```
-**Respuesta esperada (401 Unauthorized):**
-```json
-{
-  "type": "about:blank",
-  "title": "Unauthorized",
-  "status": 401,
-  "detail": "Missing scope: moderation:decide"
-}
-```
+**Respuesta esperada:** `401` con un `ProblemDetail` (RFC 7807).
 
 ---
 
-### Caso 4: Rechazo por Payload Inválido — 400 Bad Request
-Petición con campo obligatorio `text` vacío:
+### Caso 4: Payload inválido — 400 Bad Request
+Pedido con `candidate` vacío (también da `400`: falta `idempotency_key`, `candidate` de más de 4096
+caracteres o más de 3 mensajes de contexto):
 ```bash
-curl -i -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" \
-  -H "Authorization: Bearer ${MOCK_JWT}" \
+curl -i -X POST "http://localhost:8086/api/llm/moderation/v1/decisions" "${SVC[@]}" \
   -H "Content-Type: application/json" \
-  -d '{
-    "message_id": "msg-demo-003",
-    "course_id": "curso-tpi-2026",
-    "sender_id": "alumno-1",
-    "sender_role": "student",
-    "text": ""
-  }'
+  -d '{ "idempotency_key": "msg-demo-003", "candidate": "" }'
 ```
-**Respuesta esperada (400 Bad Request):**
-```json
-{
-  "type": "about:blank",
-  "title": "Bad Request",
-  "status": 400,
-  "detail": "Los datos enviados no son válidos o contienen campos obligatorios ausentes."
-}
-```
+**Respuesta esperada:** `400` con un `ProblemDetail` (RFC 7807).
 
 ---
 
 ## 3. Script Automatizado de Verificación (`verificar-moderacion.sh`)
+
+Comprueba el contrato, no el veredicto: acepta `ALLOW`, `BLOCK` o `PENDING`, porque sin key todo es
+`PENDING`.
 
 ```bash
 #!/usr/bin/env bash
 set -e
 
 BASE_URL="${1:-http://localhost:8086}"
-HEADER="eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0"
-PAYLOAD="eyJzdWIiOiJjaGF0LXNlcnZpY2UiLCJzY29wZSI6Im1vZGVyYXRpb246ZGVjaWRlIn0"
-JWT="${HEADER}.${PAYLOAD}.sig"
+URL="${BASE_URL}/api/llm/moderation/v1/decisions"
+SVC=(-H 'X-Principal-Type: service' -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide')
+JSON=(-H 'Content-Type: application/json')
+BODY='{"idempotency_key":"test-sh-1","candidate":"hola"}'
 
-echo "=== 1. Probando 200 OK ALLOW ==="
-curl -s -f -X POST "${BASE_URL}/api/llm/moderation/v1/decisions" \
-  -H "Authorization: Bearer ${JWT}" \
-  -H "Content-Type: application/json" \
-  -d '{"message_id":"test-sh-1","course_id":"c1","sender_id":"alumno-1","sender_role":"student","text":"Hola"}' | grep '"decision":"ALLOW"'
+echo "=== 1. Probando 200 OK con veredicto 1.2.0 ==="
+FIRST=$(curl -s -f -X POST "$URL" "${SVC[@]}" "${JSON[@]}" -d "$BODY")
+echo "$FIRST" | grep -E '"decision":"(ALLOW|BLOCK|PENDING)"'
 echo " [OK]"
 
-echo "=== 2. Probando Idempotencia ==="
-curl -s -f -X POST "${BASE_URL}/api/llm/moderation/v1/decisions" \
-  -H "Authorization: Bearer ${JWT}" \
-  -H "Content-Type: application/json" \
-  -d '{"message_id":"test-sh-1","course_id":"c1","sender_id":"alumno-1","sender_role":"student","text":"Hola"}' | grep '"decision":"ALLOW"'
+echo "=== 2. Probando idempotencia (mismo decision_id) ==="
+SECOND=$(curl -s -f -X POST "$URL" "${SVC[@]}" "${JSON[@]}" -d "$BODY")
+[ "$(echo "$FIRST" | grep -o '"decision_id":"[^"]*"')" = "$(echo "$SECOND" | grep -o '"decision_id":"[^"]*"')" ]
 echo " [OK]"
 
-echo "=== 3. Probando 401 sin token ==="
-STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${BASE_URL}/api/llm/moderation/v1/decisions" \
-  -H "Content-Type: application/json" \
-  -d '{"message_id":"test-sh-2","course_id":"c1","sender_id":"alumno-1","sender_role":"student","text":"Hola"}')
+echo "=== 3. Probando 401 sin identidad de servicio ==="
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL" "${JSON[@]}" -d "$BODY")
 [ "$STATUS" -eq 401 ]
 echo " [OK: Status 401]"
+
+echo "=== 4. Probando 400 con candidato vacío ==="
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL" "${SVC[@]}" "${JSON[@]}" \
+  -d '{"idempotency_key":"test-sh-2","candidate":""}')
+[ "$STATUS" -eq 400 ]
+echo " [OK: Status 400]"
 
 echo "=== Todas las verificaciones pasaron con éxito ==="
 ```
@@ -174,9 +142,11 @@ echo "=== Todas las verificaciones pasaron con éxito ==="
 
 ## 4. Flujo completo verificado en vivo (2026-09-18): bloqueo → apelación → docente
 
-> **Desde EP-08 / TEC-01** la apelación, los incidentes y la resolución docente pasaron a chat y están
-> apagados por defecto: los pasos 2 a 4 responden `404` salvo que el servicio arranque con
-> `MODERATION_HUMAN_LOOP_ENABLED=true` (plan B).
+> **Registro histórico (contrato 1.1.0).** Desde EP-08 / TEC-01 la apelación, los incidentes y la
+> resolución docente pasaron a chat y están apagados por defecto: los pasos 2 a 4 responden `404` salvo
+> que el servicio arranque con `MODERATION_HUMAN_LOOP_ENABLED=true` (plan B). El paso 1 usa el body
+> 1.1.0 (`message_id`/`text`) y el motor determinista, que con el contrato 1.2.0 ya no atiende
+> `/decisions`: para probar la decisión usá los casos de la sección 2.
 
 ```bash
 B=http://localhost:8086/api/llm/moderation/v1
@@ -195,3 +165,60 @@ curl -s -X POST $B/incidents/$ID/resolve "${DOC[@]}" -d '{"resolution":"REVERSED
 ```
 
 Mensajes disparadores (motor determinista, sin OpenAI): spam = ≥ 3 URLs; ofuscación = Base64 de código; ofensivo = insultos del diccionario; modo degradado = texto con palabras como `amenaza`/`dudoso` (dispara el clasificador contextual; sin API key responde `PENDING_REVIEW` con `degradation_reason: CONTEXTUAL_UNAVAILABLE`, nunca `ALLOW`).
+
+## 5. Re-moderación de los `PENDING` (EP-08, H06): reintentos, `FAILED` y alertas
+
+Cuando el clasificador no responde, la API devuelve `PENDING` y el candidato queda en la cola
+`llm.moderation_remoderation_queue`. `ModerationRemoderationWorker` la procesa en segundo plano: al volver el
+proveedor inserta la decisión final (`supersedes_id`) y publica el veredicto diferido `MODERATION_DECISION_RESOLVED`
+en `llm.events` (Key = `messageId`), todo en una transacción junto con el cierre del trabajo (`DONE`).
+
+### Qué pasa si el proveedor sigue caído
+
+El estado seguro ante una falla es `PENDING`: el mensaje **no se publica y nunca se asume `ALLOW`**.
+
+- Cada intento fallido se reprograma con backoff exponencial (`retry-delay-ms`, tope `max-retry-delay-ms`).
+- Al agotar `max-attempts`, o si el trabajo supera el `ttl` (24 h), el trabajo pasa a `FAILED` y se borra el texto
+  del alumno (E-7). **No se inserta ningún veredicto ni se emite evento**: el mensaje sigue `PENDING` y queda
+  **visible** en la métrica `llm.moderation.queue.failed` (CA7) para que una persona actúe.
+- Si el proveedor tarda más de lo que cubren los intentos (con los valores por defecto, unos 75 s), el mensaje
+  queda `PENDING` hasta que alguien lo resuelva. Un reintento del cliente con la misma `idempotency_key` devuelve
+  ese `PENDING`; no vuelve a encolar.
+- Sin proveedores configurados el worker no reclama la cola (loguea una vez); esos trabajos se cierran por TTL.
+- Un trabajo ya cerrado (`DONE`/`FAILED`) no se reabre: `markDone`, `markFailed` y `scheduleRetry` solo actúan sobre
+  filas `PENDING`.
+
+**Propuesta pendiente (no implementada):** cerrar automáticamente los `FAILED` con un veredicto por defecto, o con un
+evento propio de falla. Cambia lo que ve chat y exige acordarlo con G02 junto con la firma del contrato 1.2.0
+(agenda, punto 14); por eso no está en este PR.
+
+### Propiedades (`llm.moderation.queue.*`)
+
+| Propiedad | Defecto | Efecto |
+|---|---|---|
+| `batch-size` | 10 | Trabajos reclamados por pasada |
+| `max-attempts` | 5 | Intentos antes de `FAILED` |
+| `retry-delay-ms` | 5000 | Primera espera; se duplica en cada intento |
+| `max-retry-delay-ms` | 300000 | Tope de la espera |
+| `poll-delay-ms` | 2000 | Pausa entre pasadas (también la primera) |
+| `ttl` | PT24H | Antigüedad máxima de un trabajo `PENDING` |
+| `expiry-delay-ms` | 3600000 | Pausa entre pasadas del vencimiento por TTL |
+
+Los ITs fijan `poll-delay-ms` en 1 h (`AbstractIntegrationIT`) para que el worker de fondo no le robe la cola a los
+tests que la manejan a mano.
+
+### Métricas y alertas
+
+Las alertas son **sugerencias a validar con quien opera el servicio** (los umbrales no salen de un estándar del repo).
+
+| Métrica | Alerta sugerida |
+|---|---|
+| `llm.moderation.queue.pending` (gauge) | Que no baje de 0 mientras el proveedor está sano: el worker no avanza |
+| `llm.moderation.queue.failed` (counter) | Cualquier incremento: hay mensajes `PENDING` sin resolver que requieren una persona |
+
+### Limitaciones conocidas
+
+- **Trazabilidad:** el evento diferido lo publica un worker sin contexto de request, así que sus headers Kafka
+  `traceparent` y `X-Request-Id` son nuevos y **no** los de la request original (`KAFKA_EVENT_STANDARD.md §9`).
+  Reutilizar los originales exige guardarlos en la cola (columnas nuevas): pendiente de aprobación de cambio de base.
+- Un trabajo que mata el proceso no suma intento hasta que el TTL lo cierra.

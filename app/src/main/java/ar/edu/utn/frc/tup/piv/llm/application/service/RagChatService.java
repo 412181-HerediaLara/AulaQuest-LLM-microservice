@@ -4,19 +4,26 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
@@ -31,24 +38,44 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Implementa `POST /api/llm/rag/chat` —
- * `docs/contracts/llm-service-v1.openapi.yaml` (`RagChatRequest`/`Response`).
- * Orquesta: validación de fuentes (partición obligatoria por `courseCohortId`,
- * `AGENTS.md` §2) → {@link RagQueryGuardrail} → caché → embedding de la
- * pregunta ({@link EmbeddingInvocationService}) → búsqueda semántica ({@link
- * VectorStorePort}) → prompt con citas de fuente/página. */
+/** `POST /api/llm/rag/chat` (`RagChatRequest`/`Response` del contrato v1).
+ * Orquesta: fuentes autorizadas por `courseCohortId` → {@link RagQueryGuardrail}
+ * → caché → embedding ({@link EmbeddingInvocationService}) → búsqueda ({@link
+ * VectorStorePort}) → respaldo ({@link SupportPolicy}: si no alcanza se abstiene
+ * sin llamar al modelo, LLM-EP09-H04) → prompt con citas → revisión. */
 @Service
 public class RagChatService {
+  /** Diagnóstico seguro de fallos controlados durante una invocación TUTOR. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagChatService.class);
   /** Nombre de operación usado para idempotencia y auditoría. */
   private static final String OPERATION = "rag.chat";
   /** Rol mostrado del tutor en la respuesta. */
   private static final String DEFAULT_TUTOR_ROLE = "Profesor Tutor Pedagógico";
-  /** Fragmentos recuperados para armar el contexto del prompt. */
-  private static final int CONTEXT_TOP_K = 8;
+  /** Estado de una respuesta del modelo entregada al alumno. */
+  static final String ESTADO_OK = "OK";
+  /** Estado de la respuesta cuando el material recuperado no alcanza
+   * (LLM-EP09-H04). */
+  public static final String ESTADO_SIN_RESPALDO = "ABSTAINED_INSUFFICIENT_SUPPORT";
+  /** Estado de la respuesta cuando el modelo citó una fuente/página que no
+   * estaba entre los fragmentos recuperados (LLM-EP09-H04, #3958). */
+  public static final String ESTADO_CITA_INVALIDA = "ABSTAINED_INVALID_CITATION";
+  /** Estado cuando la respuesta reproducía el prompt de sistema (#3959): es
+   * el resultado de una inyección, mismo estado que el guardarraíl de entrada. */
+  static final String ESTADO_FUGA_DE_PROMPT = "BLOCKED_INJECTION";
+  /** Estados en los que la respuesta del modelo se descarta: sin fuentes ni
+   * caché. */
+  private static final Set<String> ESTADOS_DESCARTADOS =
+      Set.of(ESTADO_CITA_INVALIDA, ESTADO_FUGA_DE_PROMPT);
+  /** Texto al alumno cuando la respuesta se descarta por una cita inválida. */
+  static final String MENSAJE_CITA_INVALIDA =
+      "No puedo darte una respuesta respaldada por el material seleccionado para esta pregunta."
+          + " Probá reformularla o elegí otra fuente del curso.";
   /** Fragmentos citados como fuentes (subconjunto del contexto). */
   private static final int CITATION_TOP_K = 4;
   /** Longitud máxima del extracto citado por fuente. */
@@ -67,6 +94,8 @@ public class RagChatService {
   /** Repositorio de documentos RAG, para validar las fuentes autorizadas del
    * curso. */
   private final RagDocumentRepository documents;
+  /** Política de respaldo vigente (editable por ADMIN, #3955). */
+  private final SupportPolicyPort supportPolicies;
   /** Repositorio de conversaciones. */
   private final ConversationRepository conversations;
   /** Repositorio de mensajes de una conversación. */
@@ -79,34 +108,51 @@ public class RagChatService {
   private final IdempotencyRepository idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
+  /** Revisión de la respuesta del modelo y registro de abstenciones. */
+  private final RagAnswerReview review;
   /** Timeout aplicado a la invocación del modelo tutor. */
   private final Duration modelTimeout;
   /** Timeout aplicado a la generación del embedding de la pregunta. */
   private final Duration embeddingTimeout;
   /** Plantilla del prompt de sistema, leída de
-   * `prompts/tutor-rag/system-v1.txt`. */
+   * `prompts/tutor-rag/system-v2.txt` (#3959; v1 se conserva). */
   private final String systemPromptTemplate;
-  /** Plantilla del prompt de usuario, leída de
-   * `prompts/tutor-rag/user-v1.txt`. */
-  private final String userPromptTemplate;
+  /** Prompt de usuario, con la plantilla de
+   * `prompts/tutor-rag/user-v2.txt` (#3959; v1 se conserva). */
+  private final RagPromptBuilder userPrompts;
 
-  /** Recuperación RAG: embeddings de la pregunta, búsqueda semántica y fuentes
-   * del curso.
+  /** Recuperación RAG: embeddings de la pregunta, búsqueda semántica, fuentes
+   * del curso y política de respaldo.
    * @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
-   * @param documents repositorio de documentos RAG del curso */
+   * @param documents repositorio de documentos RAG del curso
+   * @param supportPolicies política de respaldo vigente */
   public record RagRetrieval(
       EmbeddingInvocationService embeddings,
       VectorStorePort vectorStore,
-      RagDocumentRepository documents) { }
+      RagDocumentRepository documents,
+      SupportPolicyPort supportPolicies) { }
 
-  /** Auditoría e idempotencia: siempre se registran juntas al completar la
-   * operación.
+  /** Auditoría, idempotencia y métricas: se registran al completar la operación.
    * @param audit registro de auditoría
    * @param idempotency repositorio de idempotencia
-   * @param mapper mapper Jackson para el payload idempotente */
+   * @param mapper mapper Jackson para el payload idempotente
+   * @param metrics abstenciones por motivo (#3962) */
   public record Bookkeeping(
-      AuditRepository audit, IdempotencyRepository idempotency, ObjectMapper mapper) { }
+      AuditRepository audit,
+      IdempotencyRepository idempotency,
+      ObjectMapper mapper,
+      RagMetrics metrics) {
+    /** Sin métricas: no cuenta abstenciones.
+     * @param auditParam registro de auditoría
+     * @param idempotencyParam repositorio de idempotencia
+     * @param mapperParam mapper Jackson para el payload idempotente */
+    public Bookkeeping(
+        AuditRepository auditParam, IdempotencyRepository idempotencyParam,
+        ObjectMapper mapperParam) {
+      this(auditParam, idempotencyParam, mapperParam, new RagMetrics());
+    }
+  }
 
   /** Timeouts de invocación al modelo y al servicio de embeddings, tunables por
    * configuración.
@@ -118,7 +164,7 @@ public class RagChatService {
    * @param retrieval embeddings, vector store y documentos para RAG
    * @param conversationStore repositorios de conversaciones y mensajes
    * @param guardrailParam guardarraíles y caché de respuestas
-   * @param bookkeeping auditoría, idempotencia y su mapper Jackson
+   * @param bookkeeping auditoría, idempotencia, mapper Jackson y métricas
    * @param timeouts timeouts de modelo y de embedding */
   public RagChatService(
       ModelInvocationService modelsParam,
@@ -131,16 +177,18 @@ public class RagChatService {
     this.embeddings = retrieval.embeddings();
     this.vectorStore = retrieval.vectorStore();
     this.documents = retrieval.documents();
+    this.supportPolicies = retrieval.supportPolicies();
     this.conversations = conversationStore.conversations();
     this.messages = conversationStore.messages();
     this.guardrail = guardrailParam;
     this.audit = bookkeeping.audit();
     this.idempotency = bookkeeping.idempotency();
     this.mapper = bookkeeping.mapper();
+    this.review = new RagAnswerReview(bookkeeping.metrics());
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
-    this.systemPromptTemplate = readPrompt("system-v1.txt");
-    this.userPromptTemplate = readPrompt("user-v1.txt");
+    this.systemPromptTemplate = readPrompt("system-v2.txt");
+    this.userPrompts = new RagPromptBuilder(readPrompt("user-v2.txt"));
   }
 
   private String readPrompt(String file) {
@@ -178,7 +226,7 @@ public class RagChatService {
   private Response doRespond(Request request, CallerIdentity actor) {
     List<UUID> requested = request.documentIds() == null ? List.of() : request.documentIds();
     if (requested.isEmpty()) {
-      return sinFuente(request);
+      return sinFuente(request, actor);
     }
 
     Set<UUID> activeIds =
@@ -188,7 +236,7 @@ public class RagChatService {
     List<UUID> authorizedDocIds =
         requested.stream().distinct().filter(activeIds::contains).toList();
     if (authorizedDocIds.isEmpty()) {
-      return sinFuente(request);
+      return sinFuente(request, actor);
     }
 
     // Clave de caché (#679): cohorte + fuentes AUTORIZADAS, ordenadas y
@@ -241,9 +289,35 @@ public class RagChatService {
           new Sources(List.of(), request.conversacionId()));
     }
 
-    List<DocumentChunk> contextChunks =
-        vectorStore.searchTopK(
-            request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), CONTEXT_TOP_K);
+    SupportPolicy policy = supportPolicies.current();
+    List<DocumentChunk> retrieved =
+        supportPolicies.excludeSuspectChunks()
+            ? vectorStore.searchTopKExcludingSuspects(
+                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK())
+            : vectorStore.searchTopK(
+                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
+    return switch (policy.evaluate(retrieved)) {
+      case SupportAssessment.Supported supported ->
+          answerWithEvidence(new Answering(request, actor, authorizedDocIds, docKey),
+              supported.evidence());
+      case SupportAssessment.InsufficientSupport insufficient ->
+          sinRespaldo(request, actor, insufficient);
+    };
+  }
+
+  /** Datos de la consulta ya validada que necesita el camino con respaldo.
+   * @param request pregunta y fuentes pedidas
+   * @param actor identidad del alumno
+   * @param authorizedDocIds fuentes autorizadas de la cohorte
+   * @param docKey clave de caché de la combinación cohorte + fuentes */
+  private record Answering(
+      Request request, CallerIdentity actor, List<UUID> authorizedDocIds, String docKey) { }
+
+  private Response answerWithEvidence(Answering answering, List<DocumentChunk> contextChunks) {
+    Request request = answering.request();
+    CallerIdentity actor = answering.actor();
+    List<UUID> authorizedDocIds = answering.authorizedDocIds();
+    String docKey = answering.docKey();
     List<DocumentChunk> citationChunks =
         contextChunks.subList(0, Math.min(CITATION_TOP_K, contextChunks.size()));
     List<SourceCitation> fuentes =
@@ -265,15 +339,17 @@ public class RagChatService {
 
     String systemPrompt =
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
-    String userPrompt = buildUserPrompt(contextChunks, historicoReciente, request.pregunta());
+    String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
+    var modelResult = invokeTutor(systemPrompt, userPrompt);
     String respuestaTexto;
     String estado;
-    try {
-      var result = models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout);
-      respuestaTexto = result.text();
-      estado = "OK";
-    } catch (ModelTimeoutException | InvalidModelResponseException exception) {
+    if (modelResult.isPresent()) {
+      var verdict =
+          review.review(modelResult.get().text(), systemPrompt, contextChunks, consulta(request, actor));
+      respuestaTexto = verdict.texto();
+      estado = verdict.estado();
+    } else {
       respuestaTexto =
           "El tutor no está disponible en este momento. Podés reintentar tu consulta en unos"
               + " segundos.";
@@ -290,13 +366,10 @@ public class RagChatService {
             new Answer(
                 respuestaTexto,
                 estado,
-                "OK".equals(estado)
-                    ? String.format(
-                        "Respuesta generada a partir de %d fuente(s) seleccionada(s).",
-                        authorizedDocIds.size())
-                    : null),
+                validationMessage(estado, authorizedDocIds.size())),
             new Usage(tokensEstimados, false, DEFAULT_TUTOR_ROLE),
-            new Sources(fuentes, conversation.id()));
+            new Sources(ESTADOS_DESCARTADOS.contains(estado) ? List.of() : fuentes,
+                conversation.id()));
 
     audit.record(
         OPERATION,
@@ -312,11 +385,36 @@ public class RagChatService {
             + "\",\"estado\":\""
             + estado
             + "\"}");
-    guardrail.cacheResponse(docKey, request.pregunta(), response);
+    if (!ESTADOS_DESCARTADOS.contains(estado)) {
+      guardrail.cacheResponse(docKey, request.pregunta(), response);
+    }
     return response;
   }
 
-  private Response sinFuente(Request request) {
+  /** Invoca TUTOR y traduce exclusivamente los fallos controlados del Gateway.
+   * `IllegalStateException` queda limitado a este borde porque hoy representa
+   * una función TUTOR sin configuración válida.
+   * @param systemPrompt instrucciones de sistema para la consulta RAG
+   * @param userPrompt consulta RAG con sus fuentes recuperadas
+   * @return resultado del modelo, o vacío ante un fallo controlado */
+  private Optional<ModelInvocationResult> invokeTutor(String systemPrompt, String userPrompt) {
+    try {
+      return Optional.of(models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout));
+    } catch (ModelTimeoutException
+        | InvalidModelResponseException
+        | ProviderUnavailableException
+        | BudgetExceededException
+        | ProviderException
+        | IllegalStateException exception) {
+      LOG.warn(
+          "Tutor no disponible para chat RAG [motivo={}]",
+          exception.getClass().getSimpleName());
+      return Optional.empty();
+    }
+  }
+
+  private Response sinFuente(Request request, CallerIdentity actor) {
+    review.abstained(RagMetrics.AbstentionReason.NO_SOURCE, consulta(request, actor));
     return new Response(
         new Answer(
             "Debes seleccionar al menos una fuente o documento en el panel lateral para formular tu"
@@ -325,6 +423,40 @@ public class RagChatService {
             "No se ha seleccionado ninguna fuente autorizada para la consulta."),
         new Usage(0, false, DEFAULT_TUTOR_ROLE),
         new Sources(List.of(), request.conversacionId()));
+  }
+
+  private static String validationMessage(String estado, int fuentes) {
+    if (ESTADO_OK.equals(estado)) {
+      return String.format("Respuesta generada a partir de %d fuente(s) seleccionada(s).", fuentes);
+    }
+    return ESTADO_CITA_INVALIDA.equals(estado)
+        ? "La respuesta citaba fuentes o páginas que no estaban entre los fragmentos recuperados."
+        : null;
+  }
+
+  /** Abstención por respaldo insuficiente (LLM-EP09-H04), como {@link #sinFuente}
+   * sin modelo, conversación ni caché (la política cambia sin redeploy).
+   * @param request consulta del alumno
+   * @param actor identidad y correlación de quien consulta
+   * @param insufficient evaluación que no alcanzó el respaldo mínimo
+   * @return respuesta de abstención sin fuentes */
+  private Response sinRespaldo(
+      Request request, CallerIdentity actor, SupportAssessment.InsufficientSupport insufficient) {
+    review.abstained(RagMetrics.AbstentionReason.INSUFFICIENT_SUPPORT, consulta(request, actor));
+    return new Response(
+        new Answer(
+            "El material seleccionado no alcanza para responder esta pregunta con respaldo. Probá"
+                + " reformularla o elegí otra fuente del curso.",
+            ESTADO_SIN_RESPALDO,
+            String.format(
+                "Fragmentos con respaldo suficiente: %d de %d requeridos.",
+                insufficient.supportingChunks(), insufficient.requiredChunks())),
+        new Usage(0, false, DEFAULT_TUTOR_ROLE),
+        new Sources(List.of(), request.conversacionId()));
+  }
+
+  private static RagAnswerReview.Consulta consulta(Request request, CallerIdentity actor) {
+    return new RagAnswerReview.Consulta(request.courseCohortId(), actor);
   }
 
   private Conversation resolveConversation(Request request, List<UUID> docIds) {
@@ -358,38 +490,6 @@ public class RagChatService {
   private List<Message> recentHistory(UUID conversationId) {
     List<Message> all = messages.findByConversationId(conversationId);
     return all.subList(Math.max(0, all.size() - HISTORY_WINDOW), all.size());
-  }
-
-  private String buildUserPrompt(
-      List<DocumentChunk> chunks, List<Message> historico, String pregunta) {
-    StringBuilder contexto = new StringBuilder();
-    for (DocumentChunk chunk : chunks) {
-      String docLabel = chunk.documentName() != null ? chunk.documentName() : "Documento";
-      contexto.append(
-          String.format(
-              "[Fuente: \"%s\" | Página %d]: %s%n%n",
-              docLabel, chunk.pageNumber(), chunk.contentText()));
-    }
-    StringBuilder hist = new StringBuilder();
-    for (Message m : historico) {
-      hist.append(String.format("%s: %s%n", m.rol(), m.contenido()));
-    }
-    String template =
-        userPromptTemplate.isBlank()
-            ? "<contexto_fuentes>\n"
-                + "{contexto}\n"
-                + "</contexto_fuentes>\n"
-                + "<historial_reciente>\n"
-                + "{historico}\n"
-                + "</historial_reciente>\n"
-                + "<pregunta_estudiante>\n"
-                + "{pregunta}\n"
-                + "</pregunta_estudiante>"
-            : userPromptTemplate;
-    return template
-        .replace("{contexto}", contexto.toString().trim())
-        .replace("{historico}", hist.toString().trim())
-        .replace("{pregunta}", pregunta.trim());
   }
 
   private String truncate(String text, int maxLength) {

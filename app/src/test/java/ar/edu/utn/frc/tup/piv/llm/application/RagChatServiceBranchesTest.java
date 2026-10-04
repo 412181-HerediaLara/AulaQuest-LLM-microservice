@@ -13,10 +13,13 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
@@ -24,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -34,6 +38,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.OffsetDateTime;
@@ -44,6 +53,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 class RagChatServiceBranchesTest {
   private static final String Q = "¿qué es Docker y en qué se diferencia de una VM?";
@@ -66,10 +76,16 @@ class RagChatServiceBranchesTest {
     when(messages.findByConversationId(any())).thenReturn(List.of());
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[4], "fake", "m"));
+    setModels(models);
+  }
+
+  private void setModels(ModelInvocationService invocationService) {
     service =
         new RagChatService(
-            models,
-            new RagChatService.RagRetrieval(embeddings, vectorStore, documents),
+            invocationService,
+            new RagChatService.RagRetrieval(
+            embeddings, vectorStore, documents,
+            () -> new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(-1, 8, 1)),
             new TutorInteractionService.ConversationStore(conversations, messages),
             new RagQueryGuardrail(),
             new RagChatService.Bookkeeping(audit, idempotency, mapper),
@@ -132,13 +148,15 @@ class RagChatServiceBranchesTest {
   void modelTimeoutYieldsUnavailableAnswerButStillPersistsBothMessages() {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
         .thenThrow(new ModelTimeoutException("t"));
     var r = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
     assertThat(r.estado()).isEqualTo("UNAVAILABLE");
     assertThat(r.mensajeValidacion()).isNull();
-    assertThat(r.fuentes()).isEmpty();
+    // Las citas salen de la búsqueda, antes de invocar al modelo: con respaldo se devuelven aunque
+    // el tutor no responda (antes la lista vacía venía de una búsqueda vacía, no del timeout).
+    assertThat(r.fuentes()).hasSize(1);
     verify(messages, org.mockito.Mockito.times(2)).save(any(Message.class));
     ArgumentCaptor<String> details = ArgumentCaptor.forClass(String.class);
     verify(audit).record(eq("rag.chat"), eq("rag-interaction"), any(), any(), details.capture());
@@ -149,7 +167,7 @@ class RagChatServiceBranchesTest {
   void invalidModelResponseYieldsUnavailable() {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenThrow(new InvalidModelResponseException("x"));
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
@@ -157,10 +175,101 @@ class RagChatServiceBranchesTest {
   }
 
   @Test
+  void exhaustedTutorCandidatesYieldUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new ProviderException("PROVIDER_INVOCATION_FAILED", "safe", null,
+            ProviderFailure.http(503)));
+
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void controlledTutorFailureLogsOnlyItsType() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new ProviderException("PROVIDER_INVOCATION_FAILED", "private-detail", null,
+            ProviderFailure.http(503)));
+    var logger = (Logger) LoggerFactory.getLogger(RagChatService.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+          .isEqualTo("UNAVAILABLE");
+      assertThat(appender.list).singleElement().satisfies(event ->
+          assertThat(event.getFormattedMessage())
+              .contains("ProviderException")
+              .doesNotContain("private-detail"));
+    } finally {
+      logger.detachAppender(appender);
+      appender.stop();
+    }
+  }
+
+  @Test
+  void exhaustedTutorBudgetYieldsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new BudgetExceededException(ModelFunction.TUTOR, "safe"));
+
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void disabledTutorConfigurationYieldsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(
+        new FunctionModelConfigRepository.Config(UUID.randomUUID(), false)));
+    setModels(new ModelInvocationService(configs, mock(ModelDeploymentRepository.class),
+        mock(ModelInvocationPort.class)));
+
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void missingTutorConfigurationYieldsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.empty());
+    setModels(new ModelInvocationService(configs, mock(ModelDeploymentRepository.class),
+        mock(ModelInvocationPort.class)));
+
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void unexpectedModelFailureIsNotTranslatedAsUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new UnsupportedOperationException("unexpected"));
+
+    assertThatThrownBy(() -> service.responder(req(List.of(id), null), UUID.randomUUID(), actor()))
+        .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  @Test
   void multipleSourcesCreateAMultiSourceConversationAndDeduplicateIds() {
     UUID a = UUID.randomUUID(), b = UUID.randomUUID(), foreign = UUID.randomUUID();
     activeDocs(doc(a, "a.pdf"), doc(b, "b.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
 
@@ -180,7 +289,7 @@ class RagChatServiceBranchesTest {
   void singleSourceConversationIsTitledWithTheFileName() {
     UUID a = UUID.randomUUID();
     activeDocs(doc(a, "docker.pdf"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
@@ -199,7 +308,7 @@ class RagChatServiceBranchesTest {
             new RagDocument.Lifecycle(true));
     activeDocs(d);
     when(documents.findById(a)).thenReturn(Optional.empty());
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
@@ -258,7 +367,7 @@ class RagChatServiceBranchesTest {
     activeDocs(doc(a, "a.pdf"));
     UUID missing = UUID.randomUUID();
     when(conversations.findById(missing)).thenReturn(Optional.empty());
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     var r = service.responder(req(List.of(a), missing), UUID.randomUUID(), actor());
@@ -324,5 +433,14 @@ class RagChatServiceBranchesTest {
     var r1 = service.responder(req(null, null), UUID.randomUUID(), actor());
     var r2 = service.responder(req(List.of(), null), UUID.randomUUID(), actor());
     assertThat(r1.respuesta()).isEqualTo(r2.respuesta());
+  }
+
+  /** Desde LLM-EP09-H04 una búsqueda vacía se abstiene antes del modelo; los tests que prueban otra
+   * cosa (timeout, títulos, conversación, anti-flood) necesitan al menos un fragmento con respaldo. */
+  private static List<ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk> unFragmentoConRespaldo() {
+    return List.of(
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+                UUID.randomUUID(), UUID.randomUUID(), "material.pdf", 1, 0, "contenido del material")
+            .conSimilitud(0.9));
   }
 }

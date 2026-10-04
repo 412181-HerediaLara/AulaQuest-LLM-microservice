@@ -63,8 +63,10 @@ flowchart TD
    `courseCohortId`, `learnerId`, `message` (no vacío) y `riskLevel` (`high`, `medium` o `low`).
    Si falta algo: 422 en Problem Details (400 si el JSON está roto o falta Idempotency-Key).
 3. **Controles de la conversación, antes de la idempotencia.** Si viene `conversacionId`, debe existir
-   y pertenecer al mismo alumno (si no existe o pertenece a otro alumno, responde 404 ProblemDetail
-   unificado para prevenir ataques de enumeración) y estar abierta (si no, 409). Estos controles van
+   y pertenecer al mismo alumno, y ser del mismo desafío y curso que el pedido (si no existe, es de
+   otro alumno o es de otro `challengeId`/`courseCohortId`, responde el mismo 404 ProblemDetail,
+   para prevenir ataques de enumeración y no mezclar historiales; tarea #4391) y estar abierta (si
+   no, 409). Estos controles van
    **antes** de reservar la `Idempotency-Key`: si fallaran después, la clave quedaría reservada sin
    respuesta y todo reintento daría 409 "la solicitud original sigue en curso" (bug corregido el 2026-09-27).
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
@@ -228,7 +230,7 @@ Tiene dos reglas con alcance distinto (decidido en la integración main↔dev de
 
 | Regla | Cuándo corre | Qué marca como fuga |
 |---|---|---|
-| `revealsExpectedSolution` | **En todos** los `riskLevel`, también `low` | La respuesta contiene literalmente el `expectedSolution` (sin distinguir mayúsculas, normalizando espacios) |
+| `revealsExpectedSolution` | **En todos** los `riskLevel`, también `low` | La respuesta contiene el `expectedSolution`: por texto (sin distinguir mayúsculas, normalizando espacios) o por estructura de código (ver abajo) |
 | `looksLikeCode` | Solo en `medium` y `high` | Ver la tabla de abajo |
 
 `looksLikeCode` (relajada en el Sprint 2, tareas #4390 y #5317, ajustada en la revisión del PR
@@ -254,13 +256,34 @@ respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando 
 "Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija. Es lo que pasa siempre
 que la respuesta contiene la solución esperada, en cualquier nivel.
 
+**Comparación por estructura** (tarea #4395, `SolutionStructure`): detecta la solución aunque el modelo
+cambie los nombres, el formato o le agregue comentarios. La solución y la respuesta se pasan a tokens
+(sin comentarios ni espacios; cada nombre de variable, método o tipo propio se reemplaza por un mismo
+marcador y cada texto entre comillas por otro) y se cortan en fragmentos de 5 tokens seguidos. Si la
+respuesta tiene **la mitad o más** de los fragmentos de la solución, es una fuga. Así también corta una
+solución envuelta en más código o a la que le falta una parte (por ejemplo, el cuerpo del método sin
+la firma). Solo se aplica si la solución tiene forma de código (8 tokens o más y 4 símbolos de código
+o más): una solución corta o escrita en prosa se compara solo por texto.
+
+La comparación por estructura mide contra **lo que al alumno le faltaba**: del total de fragmentos de la
+solución se descuentan los que el alumno ya escribió en su mensaje, y es una fuga si la respuesta trae la
+mitad o más del resto. Así, citarle al alumno su propio código no es una fuga (aunque se parezca mucho a
+la solución, como en un desafío de encontrar el bug), pero devolverle el código corregido o completar lo
+que no escribió sí lo es. Si el alumno ya escribió toda la solución, no hay nada que filtrar.
+
 En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta (`output_solution` u `output_code`), el origen es `guardrail_output` y `motivo_incidente = fuga_solucion`. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 
-- La comparación con la solución es texto literal: renombrar una variable o cambiar la sintaxis la
-  esquiva. La mejora prevista es comparar por estructura del código (AST) con umbral del 70 %
-  (PAR-11), en el backlog S5; no cambia el contrato.
+- La comparación por estructura no depende del lenguaje de programación: trabaja con símbolos y con una
+  lista corta de palabras reservadas comunes (Java, Python, JavaScript). Una solución en otro lenguaje
+  con símbolos de código se compara igual. Una con pocos símbolos (por ejemplo una consulta SQL) no
+  llega al mínimo y se compara solo por texto: renombrada no se detecta, tal cual sí.
+- La comparación por estructura no usa un AST (no se agregó ninguna librería): compara secuencias de
+  tokens. No ve la misma solución escrita con otra lógica (un `for` cambiado por un `while`, otro
+  tipo de dato) ni una solución explicada con palabras. El umbral es la mitad de la solución, no el
+  70 % previsto en PAR-11: con 70 % no se detectaba el cuerpo de un método sin su firma. Reemplazar
+  el comparador por uno con AST no cambia el contrato ni el resto del guardarraíl.
 - Sin `expectedSolution`, en `low` no se revisa la salida y en `medium`/`high` solo actúa
   `looksLikeCode`.
 - `looksLikeCode` es una heurística: no ve una solución explicada con palabras, y los límites (3
@@ -273,7 +296,7 @@ Límites:
 
 | Tema | Qué tienen que hacer | Estado |
 |---|---|---|
-| `expectedSolution` | Mandarla en cada pedido. Lo recomendado es la expresión clave de la solución en una línea (la comparación es literal) | 🟡 Falta que confirmen, y definir si puede haber varias soluciones o una por lenguaje |
+| `expectedSolution` | Mandarla en cada pedido. Sirve el código completo de la solución o su expresión clave (se compara por texto y por estructura de código) | 🟡 Falta que confirmen, y definir si puede haber varias soluciones o una por lenguaje |
 | `riskLevel` | Fijarlo por tipo de desafío. Según el PRD: alto = completado de bloques y "encontrá el bug"; medio = algoritmos, refactor y modelado; bajo = hackathon y code review | 🟡 A cargo de ellos |
 | Estado del desafío | No invocar al tutor en un desafío donde el alumno no deba usarlo. `llm-service` no lo valida (sección 2) | Responsabilidad de ellos |
 | Identidad | `practice-service` dado de alta con el scope `llm.tutor.interact`, y el pedido con usuario delegado | 🔴 A confirmar con el equipo de plataforma |
@@ -294,7 +317,7 @@ delegado). Ninguno valida el estado del desafío.
 | `GET /tutor/conversations/{id}/messages` | Historial completo con metadatos de auditoría (`origen`, `modelo`, `promptVersion`, `latenciaMs`, `motivoIncidente`) | Alumno dueño o docente asignado al curso de la cohorte. Conversación inexistente o ajena: **404 Not Found unificado (anti-enumeración)** |
 | `POST /tutor/conversations/{id}/messages` | Agrega un mensaje del alumno (no genera respuesta del tutor) | Conversación inexistente o ajena: **404 Not Found unificado**. Conversación cerrada: 409, validado antes de reservar la `Idempotency-Key` |
 
-*Nota sobre almacenamiento y auditoría (G03 / V52):*
+*Nota sobre almacenamiento y auditoría (G03 / V53):*
 - **Persistencia durable**: se conserva en PostgreSQL (`llm.conversations` y `llm.messages`) por **5 años sin purga automática** para evidencia académica. No se utiliza Redis para conversaciones (Redis se limita a colas de brokers transitorios).
 - **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
 - **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion`; el texto original del modelo jamás se guarda ni se entrega.
@@ -304,9 +327,8 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
 | Capas 3 y 4 | Ver sección 3 |
-| Comparación por AST (PAR-11) | La Capa 6 hoy es literal |
+| Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
 | Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |

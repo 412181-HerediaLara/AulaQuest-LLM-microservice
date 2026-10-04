@@ -14,8 +14,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Persistence for provider-neutral credentials and deployments. Provider
- * behavior belongs to SPI modules. */
+/** Persistencia de credenciales y deployments neutrales al provider. El
+ * comportamiento de los providers pertenece a módulos SPI. */
 @Repository
 public class ProviderCredentialRepository {
   /** Cantidad máxima de tarjetas de modelo candidato disponibles. */
@@ -214,6 +214,14 @@ public class ProviderCredentialRepository {
    * @return el modelo si existe y no está archivado. */
   public Optional<Deployment> forId(UUID id) {
     return deployment(id);
+  }
+
+  /** @param id identificador del deployment
+   * @return deployment sin considerar el archivado de calibración para el runtime
+   *     TUTOR */
+  public Optional<Deployment> runtimeDeployment(UUID id) {
+    return jdbc.query(deploymentSql() + " where d.id=?", (rs, row) -> deploymentRow(rs), id)
+        .stream().findFirst();
   }
 
   /** Selecciona un modelo candidato como el único objetivo de calibración.

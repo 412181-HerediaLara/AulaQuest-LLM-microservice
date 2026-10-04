@@ -1,0 +1,166 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.rag;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import java.net.SocketTimeoutException;
+import org.junit.jupiter.api.Test;
+
+class RagErrorClassifierTest {
+  private final RagErrorClassifier classifier = new RagErrorClassifier();
+
+  @Test
+  void missingTranscriptIsPermanent() {
+    assertThat(classifier.isTransient(new TranscriptNotFoundException("http://v"))).isFalse();
+  }
+
+  @Test
+  void httpClientErrorsArePermanent() {
+    assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 404))).isFalse();
+    assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 403))).isFalse();
+  }
+
+  @Test
+  void httpServerAndNetworkErrorsAreTransient() {
+    assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 500))).isTrue();
+    assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 0))).isTrue();
+  }
+
+  @Test
+  void courseContentErrorsFollowTheHttpStatus() {
+    assertThat(classifier.isTransient(new CourseContentException("/d", 404, "no existe"))).isFalse();
+    assertThat(classifier.isTransient(new CourseContentException("/d", 413, "muy grande"))).isFalse();
+    assertThat(classifier.isTransient(new CourseContentException("/d", 503, "caido"))).isTrue();
+    assertThat(classifier.isTransient(new CourseContentException("/d", 0, "timeout"))).isTrue();
+  }
+
+  @Test
+  void invalidDocumentSourceIsPermanent() {
+    assertThat(classifier.isTransient(new InvalidDocumentSourceException("cifrado"))).isFalse();
+  }
+
+  @Test
+  void socketTimeoutIsTransient() {
+    assertThat(classifier.isTransient(new SocketTimeoutException("timeout"))).isTrue();
+  }
+
+  @Test
+  void walksTheCauseChain() {
+    RuntimeException wrapped =
+        new RuntimeException("outer", new HtmlExtractionException("http://x", 404));
+    assertThat(classifier.isTransient(wrapped)).isFalse();
+  }
+
+  @Test
+  void embeddingTimeoutIsTransient() {
+    assertThat(classifier.isTransient(new EmbeddingTimeoutException("el proveedor no responde")))
+        .isTrue();
+  }
+
+  @Test
+  void providerUnavailableAndModelTimeoutAreTransient() {
+    // Son las que lanza el AI Gateway cuando el proveedor se cayó o no respondió a
+    // tiempo: ProviderException es final y no las envuelve, así que sin tipificarlas
+    // iban al default y el material terminaba en DLQ en el primer intento.
+    assertThat(classifier.isTransient(new ProviderUnavailableException("HTTP 503"))).isTrue();
+    assertThat(classifier.isTransient(new ModelTimeoutException("se agotó el plazo"))).isTrue();
+  }
+
+  @Test
+  void anExhaustedBudgetIsPermanentBecauseItOnlyResetsTheNextDay() {
+    // El presupuesto de GatewayBudget es diario: los cuatro intentos caben en
+    // minutos, así que reintentar no puede cambiar el resultado.
+    assertThat(
+            classifier.isTransient(
+                new BudgetExceededException(ModelFunction.EMBEDDING, "presupuesto agotado")))
+        .isFalse();
+  }
+
+  @Test
+  void unknownFailuresArePermanent() {
+    assertThat(classifier.isTransient(new IllegalStateException("raro"))).isFalse();
+  }
+
+  @Test
+  void walksTheCauseChainToAnUntypedFailure() {
+    RuntimeException wrapped = new RuntimeException("outer", new IllegalStateException("raro"));
+
+    assertThat(classifier.isTransient(wrapped)).isFalse();
+  }
+
+  @Test
+  void walksTheCauseChainToAnEmbeddingTimeout() {
+    RuntimeException wrapped = new RuntimeException("outer", new EmbeddingTimeoutException("tarde"));
+
+    assertThat(classifier.isTransient(wrapped)).isTrue();
+  }
+
+  @Test
+  void providerTimeoutNetworkAndSaturationAreTransient() {
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.TIMEOUT))).isTrue();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.TRANSPORT_FAILURE)))
+        .isTrue();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.PROVIDER_FAILURE)))
+        .isTrue();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.CAPACITY_LIMITED)))
+        .isTrue();
+  }
+
+  @Test
+  void providerRejectionsAndConfigurationArePermanent() {
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.ACCESS_DENIED)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.INVALID_CONFIGURATION)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.RESOURCE_NOT_FOUND)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.INVALID_REQUEST)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.UNKNOWN))).isFalse();
+  }
+
+  @Test
+  void legacyProviderCodeWithoutMetadataIsPermanent() {
+    assertThat(classifier.isTransient(new ProviderException("PROVIDER_ERROR", "fallo"))).isFalse();
+  }
+
+  @Test
+  void providerHttpStatusesFollowTheirCategory() {
+    assertThat(classifier.isTransient(providerHttpFailure(429))).isTrue();
+    assertThat(classifier.isTransient(providerHttpFailure(503))).isTrue();
+    assertThat(classifier.isTransient(providerHttpFailure(408))).isTrue();
+    assertThat(classifier.isTransient(providerHttpFailure(403))).isFalse();
+    assertThat(classifier.isTransient(providerHttpFailure(404))).isFalse();
+    assertThat(classifier.isTransient(providerHttpFailure(400))).isFalse();
+  }
+
+  @Test
+  void unwrapsTheGatewayWrapperToReachTheSaturatedProvider() {
+    // Cuando el Gateway agota sus propios intentos envuelve el fallo en un
+    // RuntimeException que conserva la causa; el clasificador debe bajar hasta el
+    // ProviderException para ver la categoria.
+    RuntimeException wrapped =
+        new IllegalStateException(
+            "Fallo al invocar el adaptador de embeddings",
+            providerFailure(ProviderFailureCategory.CAPACITY_LIMITED));
+
+    assertThat(classifier.isTransient(wrapped)).isTrue();
+  }
+
+  private static ProviderException providerFailure(ProviderFailureCategory category) {
+    return new ProviderException(
+        "PROVIDER_ERROR", "fallo del proveedor", null, ProviderFailure.of(category));
+  }
+
+  private static ProviderException providerHttpFailure(int httpStatus) {
+    return new ProviderException(
+        "PROVIDER_HTTP_ERROR", "fallo del proveedor", null, ProviderFailure.http(httpStatus));
+  }
+}

@@ -288,7 +288,7 @@ public class TutorInteractionService {
    * @param request pedido del alumno, con conversación y alumno solicitante
    * @return la conversación habilitada, o null si no se envió conversacionId
    * @throws ResourceNotFoundException si la conversación no existe
-   * @throws ConversationOwnershipException si es de otro alumno
+   * @throws ConversationOwnershipException si es de otro alumno, desafío o curso
    * @throws IllegalStateException si la conversación está cerrada */
   private Conversation existingConversation(Request request) {
     if (request.conversacionId() == null) {
@@ -301,8 +301,10 @@ public class TutorInteractionService {
                 () ->
                     new ResourceNotFoundException(
                         "Conversación no encontrada: " + request.conversacionId()));
-    if (conversation.learnerId() != null
-        && !conversation.learnerId().equals(request.learnerId())) {
+    boolean otherLearner =
+        conversation.learnerId() != null && !conversation.learnerId().equals(request.learnerId());
+    if (otherLearner
+        || !conversation.esDelMismoDesafio(request.courseCohortId(), request.challengeId())) {
       throw new ConversationOwnershipException(request.conversacionId());
     }
     if (!conversation.isAbierta()) {
@@ -365,7 +367,10 @@ public class TutorInteractionService {
     var verdict =
         STATE_COMPLETED.equals(outcome.response().state())
             ? outputGuard.review(
-                outcome.response().message(), request.expectedSolution(), request.riskLevel())
+                outcome.response().message(),
+                request.expectedSolution(),
+                request.riskLevel(),
+                request.message())
             : null;
     if (verdict != null) {
       Guardrail guard = Guardrail.forOutput(verdict.reason());

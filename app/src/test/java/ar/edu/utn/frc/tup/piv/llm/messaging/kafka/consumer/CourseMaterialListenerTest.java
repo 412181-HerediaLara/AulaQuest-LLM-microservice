@@ -1,0 +1,259 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.mockito.InOrder;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class CourseMaterialListenerTest {
+  private static final String TRACEPARENT =
+      "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+  private RagMaterialIngestionService materialIngestion;
+  private RagDocumentRepository documents;
+  private RagIngestionJobRepository ingestionJobs;
+  private KafkaConsumedEventsRepository consumedEvents;
+  private DeadLetterPublisher deadLetterPublisher;
+  private CourseMaterialListener listener;
+
+  @BeforeEach
+  void setUp() {
+    materialIngestion = mock(RagMaterialIngestionService.class);
+    documents = mock(RagDocumentRepository.class);
+    ingestionJobs = mock(RagIngestionJobRepository.class);
+    consumedEvents = mock(KafkaConsumedEventsRepository.class);
+    deadLetterPublisher = mock(DeadLetterPublisher.class);
+    listener =
+        new CourseMaterialListener(
+            materialIngestion,
+            documents,
+            ingestionJobs,
+            consumedEvents,
+            deadLetterPublisher,
+            new ObjectMapper());
+    when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
+  }
+
+  private Map<String, Object> headers() {
+    return Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, "req-1");
+  }
+
+  private String envelope(String eventType, String payload) {
+    return "{\"eventId\":\"" + UUID.randomUUID() + "\","
+        + "\"eventType\":\"" + eventType + "\","
+        + "\"eventVersion\":1,"
+        + "\"timestamp\":\"2026-09-30T11:00:00Z\","
+        + "\"producer\":\"tema-02-courses-service\","
+        + "\"payload\":" + payload + "}";
+  }
+
+  @Test
+  void enqueuesAnUploadedLink() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\","
+                + "\"url\":\"https://spring.io\",\"version\":1}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(source ->
+                "c1".equals(source.contentId())
+                    && source.sourceType() == SourceType.LINK
+                    && "https://spring.io".equals(source.url())
+                    && source.version() == 1));
+  }
+
+  @Test
+  void anUploadedFileUsesTheDownloadUrl() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c2\",\"type\":\"FILE\","
+                + "\"downloadUrl\":\"/api/courses/contents/c2/download\",\"version\":2}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(source ->
+                "c2".equals(source.contentId())
+                    && source.sourceType() == SourceType.FILE
+                    && "/api/courses/contents/c2/download".equals(source.url())
+                    && source.version() == 2));
+  }
+
+  @Test
+  void aRemovedMaterialCancelsItsOpenJobsBeforeDeactivatingIt() {
+    UUID cohort = UUID.randomUUID();
+    UUID docId = UUID.randomUUID();
+    when(ingestionJobs.cancelOpenFor(cohort, "c1")).thenReturn(2);
+    when(documents.findActiveByContent(cohort, "c1"))
+        .thenReturn(List.of(new RagDocument(
+            new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("f", 1, 1, 1, "p"),
+            new RagDocument.Lifecycle(true))));
+    String body =
+        envelope(
+            "COURSE_MATERIAL_REMOVED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    // El orden importa: si un trabajo en cola sobreviviera al descarte, volvería
+    // a indexar el material que el paso siguiente desactiva.
+    InOrder order = inOrder(ingestionJobs, documents);
+    order.verify(ingestionJobs).cancelOpenFor(cohort, "c1");
+    order.verify(documents).deactivate(docId);
+  }
+
+  @Test
+  void duplicateEventsAreIgnoredAfterReservation() {
+    when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(false);
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\","
+                + "\"url\":\"https://x\",\"version\":1}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void otherEventTypesAreIgnored() {
+    String body = envelope("SOMETHING_ELSE", "{}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+  }
+
+  @Test
+  void anAlreadyPendingMaterialIsLoggedAndNotRequeued() {
+    UUID cohort = UUID.randomUUID();
+    // Optional.empty() es la respuesta de la cola cuando ese material y versión ya
+    // tienen un trabajo pendiente o en curso: es la ruta que el nombre describe.
+    when(materialIngestion.enqueue(eq(cohort), any())).thenReturn(Optional.empty());
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\","
+                + "\"url\":\"https://x\",\"version\":1}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    // El ACK ya se consumió al reservar el eventId: no se manda a DLQ, porque la
+    // deduplicación la garantiza la cola, no el listener.
+    verify(materialIngestion).enqueue(eq(cohort), any());
+    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+  }
+
+  @Test
+  void aMaterialEventWithoutTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anUnknownMaterialTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"PODCAST\","
+                + "\"url\":\"https://x\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aMaterialEventWhoseCohortIsNotAUuidGoesToDeadLetter() {
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"no-es-uuid\",\"contentId\":\"c1\",\"type\":\"LINK\","
+                + "\"url\":\"https://x\"}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aLinkWithoutUrlGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aRemovalWithoutCohortOrContentGoesToDeadLetter() {
+    String body = envelope("COURSE_MATERIAL_REMOVED", "{\"contentId\":\"c1\"}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void anInvalidEnvelopeGoesToDeadLetter() {
+    String body =
+        "{\"eventId\":\"not-a-uuid\",\"eventType\":\"COURSE_MATERIAL_UPLOADED\","
+            + "\"eventVersion\":1,\"timestamp\":\"2026-09-30T11:00:00Z\","
+            + "\"producer\":\"tema-02-courses-service\",\"payload\":{}}";
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(any(), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+}

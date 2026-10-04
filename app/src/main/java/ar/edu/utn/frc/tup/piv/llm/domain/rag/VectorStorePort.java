@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** Persistencia y búsqueda por similitud de {@link DocumentChunk}. Aislado
@@ -18,6 +19,20 @@ public interface VectorStorePort {
    * @param embeddings embeddings correspondientes a cada fragmento */
   void indexChunks(UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings);
 
+  /** Como {@link #indexChunks(UUID, List, List)}, marcando los fragmentos con
+   * patrones de instrucción (#3960); por defecto ignora las marcas.
+   * @param documentId documento cuyos chunks se reemplazan
+   * @param chunks fragmentos nuevos a indexar
+   * @param embeddings embeddings correspondientes a cada fragmento
+   * @param instructionSuspectIds ids de los fragmentos marcados */
+  default void indexChunks(
+      UUID documentId,
+      List<DocumentChunk> chunks,
+      List<EmbeddingResult> embeddings,
+      Set<UUID> instructionSuspectIds) {
+    indexChunks(documentId, chunks, embeddings);
+  }
+
   /** Agrega un chunk individual (ej. un diagrama decodificado) sin tocar los
    * demás.
    * @param chunk fragmento a agregar
@@ -32,6 +47,17 @@ public interface VectorStorePort {
    * @return los fragmentos más similares al vector de consulta */
   List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK);
+
+  /** Como {@link #searchTopK}, sin los fragmentos marcados (#3960) si se pueden.
+   * @param courseCohortId curso/cohorte al que pertenecen los documentos
+   * @param documentIds documentos sobre los que se restringe la búsqueda
+   * @param queryVector vector de la consulta
+   * @param topK cantidad máxima de fragmentos a devolver
+   * @return los fragmentos más similares al vector de consulta */
+  default List<DocumentChunk> searchTopKExcludingSuspects(
+      UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+    return searchTopK(courseCohortId, documentIds, queryVector, topK);
+  }
 
   /** @param documentId documento cuyos fragmentos se listan
    * @return todos los fragmentos indexados de ese documento */

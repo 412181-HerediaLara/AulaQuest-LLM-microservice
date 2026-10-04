@@ -106,6 +106,17 @@ public class FakeModelAdapter implements ModelInvocationPort {
       json.append("\"").append(keys.get(i)).append("\":").append(scoreFrom(seed, i));
       if (i < keys.size() - 1) json.append(",");
     }
+    String systemPrompt = request.systemPrompt() == null ? "" : request.systemPrompt();
+    if (systemPrompt.contains("\"justification\"")) {
+      // Nota explicada de producción (US #4423): justificación por dimensión y confianza.
+      json.append(",\"justification\":{");
+      for (int i = 0; i < keys.size(); i++) {
+        json.append("\"").append(keys.get(i)).append("\":\"Justificación fake de ")
+            .append(keys.get(i)).append(".\"");
+        if (i < keys.size() - 1) json.append(",");
+      }
+      json.append("},\"confidence\":0.8");
+    }
     json.append("}");
     return json.toString();
   }
