@@ -357,7 +357,7 @@ public class ModelInvocationService {
     private void exhausted() {
       recordTutorTerminal("CANDIDATES_EXHAUSTED", operation.attempts());
       if (failure != null) {
-        throw new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables");
+        throw failure;
       }
     }
 
@@ -365,7 +365,7 @@ public class ModelInvocationService {
       String terminal = operation.remaining().isZero()
           ? "DEADLINE_EXHAUSTED" : "ATTEMPT_LIMIT_EXHAUSTED";
       recordTutorTerminal(terminal, operation.attempts());
-      throw new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables");
+      throw failure;
     }
   }
 

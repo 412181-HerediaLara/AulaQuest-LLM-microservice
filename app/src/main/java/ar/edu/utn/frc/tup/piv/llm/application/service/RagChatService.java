@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
@@ -342,7 +343,8 @@ public class RagChatService {
           review.review(result.text(), systemPrompt, contextChunks, consulta(request, actor));
       respuestaTexto = verdict.texto();
       estado = verdict.estado();
-    } catch (ModelTimeoutException | InvalidModelResponseException | ProviderUnavailableException exception) {
+    } catch (ModelTimeoutException | InvalidModelResponseException | ProviderUnavailableException
+        | ProviderException exception) {
       respuestaTexto =
           "El tutor no está disponible en este momento. Podés reintentar tu consulta en unos"
               + " segundos.";

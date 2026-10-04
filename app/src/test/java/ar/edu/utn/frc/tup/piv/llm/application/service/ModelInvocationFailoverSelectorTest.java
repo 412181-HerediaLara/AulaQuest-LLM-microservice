@@ -106,9 +106,7 @@ class ModelInvocationFailoverSelectorTest {
     when(adapter.invoke(any(ResolvedModelInvocation.class)))
         .thenThrow(nextFailure()).thenThrow(nextFailure()).thenThrow(nextFailure());
 
-    assertThatThrownBy(this::invoke)
-        .isInstanceOf(ProviderUnavailableException.class)
-        .hasMessage("Se agotaron los candidatos TUTOR invocables");
+    assertThatThrownBy(this::invoke).hasMessage("Fallo al invocar el modelo de tutor");
 
     assertInvokedModels("model-A", "model-B", "model-C");
   }
@@ -188,7 +186,7 @@ class ModelInvocationFailoverSelectorTest {
     arrange(candidates);
     when(adapter.invoke(any(ResolvedModelInvocation.class))).thenThrow(accessDeniedFailure());
 
-    assertThatThrownBy(this::invoke).isInstanceOf(ProviderUnavailableException.class);
+    assertThatThrownBy(this::invoke).isInstanceOf(ProviderException.class);
 
     assertInvokedModels("model-A");
   }
@@ -212,9 +210,7 @@ class ModelInvocationFailoverSelectorTest {
     when(adapter.invoke(any(ResolvedModelInvocation.class)))
         .thenThrow(nextFailure()).thenThrow(nextFailure()).thenThrow(nextFailure());
 
-    assertThatThrownBy(this::invoke)
-        .isInstanceOf(ProviderUnavailableException.class)
-        .hasMessage("Se agotaron los candidatos TUTOR invocables");
+    assertThatThrownBy(this::invoke).hasMessage("Fallo al invocar el modelo de tutor");
 
     assertInvokedModels("model-A", "model-B", "model-C");
     verify(eligibility, never()).isEligible(candidates.get(3));
