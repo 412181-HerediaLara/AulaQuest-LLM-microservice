@@ -9,9 +9,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +32,11 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
 
   private final List<UUID> createdDocuments = new ArrayList<>();
 
+  /** Cohorte estable de los tests que repiten el mismo material: la cola deduplica por
+   * {@code course_cohort_id + content_id + version}, así que un {@code UUID} nuevo en cada
+   * llamada haría que cada encolado pareciera distinto. */
+  private final UUID cohort = UUID.randomUUID();
+
   /** El contenedor es único por JVM y la cola es compartida: sin esto un test ve los jobs del
    * anterior y {@code claimNextQueued} deja de ser determinista. */
   @BeforeEach
@@ -44,11 +52,25 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     createdDocuments.clear();
   }
 
+  /** Cada job necesita su propio material: la cola deduplica por
+   * {@code course_cohort_id + content_id + version} (idempotencia de US #4446). */
   private RagIngestionJob enqueued() {
-    return enqueueFor(UUID.randomUUID(), "c1");
+    return enqueued(cohort, UUID.randomUUID().toString(), 1).orElseThrow();
   }
 
-  private RagIngestionJob enqueueFor(UUID courseCohortId, String contentId) {
+  /** @param contentId material a procesar
+   * @param version versión del material
+   * @return el trabajo encolado, o vacío si ese material ya esperaba */
+  private Optional<RagIngestionJob> enqueued(String contentId, int version) {
+    return enqueued(cohort, contentId, version);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId material a procesar
+   * @param version versión del material
+   * @return el trabajo encolado, o vacío si ese material ya esperaba */
+  private Optional<RagIngestionJob> enqueued(
+      UUID courseCohortId, String contentId, int version) {
     return repository.enqueue(
         courseCohortId,
         new RagIngestionJob.Source(
@@ -56,7 +78,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
             SourceType.LINK,
             "https://x",
             null,
-            1,
+            version,
             new RagIngestionJob.Correlation("tp", "req")));
   }
 
@@ -127,9 +149,9 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   @Test
   void aStaleJobThatExhaustedItsAttemptsGoesToTheDeadLetterQueue() {
     RagIngestionJob job = enqueued();
-    forceState(job.id(), "RUNNING", 3, OffsetDateTime.now().minusHours(2));
+    forceState(job.id(), "RUNNING", 4, OffsetDateTime.now().minusHours(2));
 
-    repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3);
+    repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 4);
 
     RagIngestionJob found = repository.findById(job.id()).orElseThrow();
     assertThat(found.state()).isEqualTo(RagJobState.DEAD_LETTER);
@@ -202,17 +224,128 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theSameMaterialAndVersionIsNotEnqueuedTwiceWhileItIsQueued() {
+    String contentId = UUID.randomUUID().toString();
+
+    assertThat(enqueued(contentId, 1)).isPresent();
+    assertThat(enqueued(contentId, 1)).isEmpty();
+  }
+
+  @Test
+  void theSameMaterialAndVersionIsNotEnqueuedTwiceWhileItIsRunning() {
+    String contentId = UUID.randomUUID().toString();
+    enqueued(contentId, 1);
+    repository.claimNextQueued();
+
+    assertThat(enqueued(contentId, 1)).isEmpty();
+  }
+
+  @Test
+  void aNewerVersionOfTheSameMaterialIsNotSwallowedByAPendingOne() {
+    String contentId = UUID.randomUUID().toString();
+    enqueued(contentId, 1);
+
+    // Si la deduplicara solo por content_id, la v2 se descartaría y el material
+    // indexado quedaría viejo para siempre.
+    assertThat(enqueued(contentId, 2)).isPresent();
+  }
+
+  @Test
+  void aFinishedMaterialCanBeEnqueuedAgain() {
+    String contentId = UUID.randomUUID().toString();
+    RagIngestionJob job = enqueued(contentId, 1).orElseThrow();
+    forceState(job.id(), "SUCCEEDED", 1, OffsetDateTime.now());
+
+    assertThat(enqueued(contentId, 1)).isPresent();
+  }
+
+  @Test
+  void twoCohortsEnqueueTheirOwnJobForTheSameSharedContentId() {
+    String contentId = UUID.randomUUID().toString();
+    UUID otherCohort = UUID.randomUUID();
+
+    // Sin la cohorte en la clave de deduplicación, la segunda cohorte no tendría
+    // job propio y su material quedaría sin vectorizar para siempre.
+    assertThat(enqueued(contentId, 1)).isPresent();
+    assertThat(enqueued(otherCohort, contentId, 1)).isPresent();
+
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from llm.rag_ingestion_jobs where content_id = ?",
+                Integer.class,
+                contentId))
+        .isEqualTo(2);
+  }
+
+  @Test
+  void theSameMaterialAndVersionIsStillNotEnqueuedTwiceWithinTheSameCohort() {
+    String contentId = UUID.randomUUID().toString();
+    UUID otherCohort = UUID.randomUUID();
+
+    enqueued(otherCohort, contentId, 1);
+
+    assertThat(enqueued(contentId, 1)).isPresent();
+    assertThat(enqueued(contentId, 1)).isEmpty();
+  }
+
+  @Test
+  void simultaneousRequestsForTheSameMaterialEnqueueItOnlyOnce() throws InterruptedException {
+    String contentId = UUID.randomUUID().toString();
+    CountDownLatch startTogether = new CountDownLatch(1);
+    List<Optional<RagIngestionJob>> results = Collections.synchronizedList(new ArrayList<>());
+    List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+
+    List<Thread> threads = new ArrayList<>();
+    for (int request = 0; request < 2; request++) {
+      threads.add(
+          Thread.ofPlatform()
+              .unstarted(
+                  () -> {
+                    try {
+                      startTogether.await();
+                      results.add(enqueued(contentId, 1));
+                    } catch (InterruptedException interrupted) {
+                      Thread.currentThread().interrupt();
+                      failures.add(interrupted);
+                    }
+                  }));
+    }
+    threads.forEach(Thread::start);
+    startTogether.countDown();
+    for (Thread thread : threads) {
+      thread.join();
+    }
+
+    assertThat(failures).isEmpty();
+    // El advisory lock transaccional serializa los dos INSERT: sin él, bajo READ
+    // COMMITTED ambos pasarían el NOT EXISTS y el material se descargaría dos veces.
+    assertThat(results).hasSize(2).filteredOn(Optional::isPresent).hasSize(1);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from llm.rag_ingestion_jobs where content_id = ?",
+                Integer.class,
+                contentId))
+        .isEqualTo(1);
+  }
+
+  @Test
   void cancelOpenForDiscardsOnlyTheOpenJobsOfThatMaterial() {
     UUID cohort = UUID.randomUUID();
-    RagIngestionJob queued = enqueueFor(cohort, "c1");
-    RagIngestionJob running = enqueueFor(cohort, "c1");
-    RagIngestionJob finished = enqueueFor(cohort, "c1");
-    RagIngestionJob otherCohort = enqueueFor(UUID.randomUUID(), "c1");
-    RagIngestionJob otherContent = enqueueFor(cohort, "c2");
+    String contentId = UUID.randomUUID().toString();
+    // Versiones distintas porque la cola deduplica por
+    // course_cohort_id + content_id + version: dos encolados del mismo par solo
+    // valdrían en el primero.
+    RagIngestionJob queued = enqueued(cohort, contentId, 1).orElseThrow();
+    RagIngestionJob running = enqueued(cohort, contentId, 2).orElseThrow();
+    RagIngestionJob finished = enqueued(cohort, contentId, 3).orElseThrow();
+    RagIngestionJob otherCohort =
+        enqueued(UUID.randomUUID(), UUID.randomUUID().toString(), 1).orElseThrow();
+    RagIngestionJob otherContent =
+        enqueued(cohort, UUID.randomUUID().toString(), 1).orElseThrow();
     forceState(running.id(), "RUNNING", 1, OffsetDateTime.now());
     forceState(finished.id(), "SUCCEEDED", 1, OffsetDateTime.now());
 
-    assertThat(repository.cancelOpenFor(cohort, "c1")).isEqualTo(2);
+    assertThat(repository.cancelOpenFor(cohort, contentId)).isEqualTo(2);
 
     assertThat(repository.findById(queued.id()).orElseThrow().lastError())
         .isEqualTo("MATERIAL_REMOVED");

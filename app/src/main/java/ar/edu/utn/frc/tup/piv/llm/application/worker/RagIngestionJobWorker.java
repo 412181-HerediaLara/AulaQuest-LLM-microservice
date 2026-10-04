@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -72,8 +73,14 @@ public class RagIngestionJobWorker {
   /** details del evento para un fallo no reconocido. */
   static final String PROCESSING_ERROR = "PROCESSING_ERROR";
 
-  /** Intentos máximos antes de descartar un trabajo transitorio en DLQ. */
-  private static final int MAX_ATTEMPTS = 3;
+  /** details del evento cuando un fallo transitorio agotó los reintentos. Se
+   * distingue de {@link #PROCESSING_ERROR}: el origen puede ser válido y solo
+   * la plataforma no consiguió procesarlo dentro del presupuesto de intentos. */
+  static final String RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED";
+
+  /** Intentos máximos antes de descartar un trabajo transitorio en DLQ: un
+   * primer intento más tres reintentos (US #4446). */
+  private static final int MAX_ATTEMPTS = 4;
 
   /** Primer status HTTP de la familia 4xx (RFC 9110). */
   private static final int HTTP_CLIENT_ERROR_MIN = 400;
@@ -85,9 +92,6 @@ public class RagIngestionJobWorker {
    * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
    * así que el umbral es holgado para no robarle el job a un worker lento. */
   private static final Duration STALE_JOB_AFTER = Duration.ofMinutes(15);
-
-  /** Espera base del backoff exponencial, en segundos. */
-  private static final long BASE_BACKOFF_SECONDS = 30;
 
   /** Cola interna de trabajos de ingesta. */
   private final RagIngestionJobRepository jobs;
@@ -116,6 +120,12 @@ public class RagIngestionJobWorker {
   /** Publica el evento de fallo permanente hacia Tema 02. */
   private final KafkaEventProducer eventProducer;
 
+  /** Espera antes de cada reintento, indexada por número de reintento. */
+  private final List<Duration> backoff;
+
+  /** Reloj inyectable: hace testeable el cálculo del próximo intento. */
+  private final Clock clock;
+
   /** Interruptor de la extracción de subtítulos. */
   private final boolean videoEnabled;
 
@@ -131,6 +141,8 @@ public class RagIngestionJobWorker {
     this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
     this.eventProducer = options.eventProducer();
     this.videoEnabled = options.videoEnabled();
+    this.clock = options.clock();
+    this.backoff = options.backoff();
   }
 
   /** Extractores de texto por tipo de material.
@@ -154,9 +166,15 @@ public class RagIngestionJobWorker {
   /** Opciones de ejecución del worker.
    * @param eventProducer productor de eventos (outbox)
    * @param videoEnabled extracción de video habilitada
-   * @param maxUploadBytes tope de bytes del documento */
+   * @param maxUploadBytes tope de bytes del documento
+   * @param clock reloj inyectable
+   * @param backoff espera antes de cada reintento */
   public record Options(
-      KafkaEventProducer eventProducer, boolean videoEnabled, long maxUploadBytes) { }
+      KafkaEventProducer eventProducer,
+      boolean videoEnabled,
+      long maxUploadBytes,
+      Clock clock,
+      List<Duration> backoff) { }
 
   /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
   @Scheduled(fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
@@ -173,7 +191,9 @@ public class RagIngestionJobWorker {
    * manda a DLQ los que además agotaron sus intentos. Se corre en cada tick para
    * que la recuperación no dependa de un reinicio del servicio. */
   private void recoverOrphanedJobs() {
-    int recovered = jobs.recoverStaleRunning(OffsetDateTime.now().minus(STALE_JOB_AFTER), MAX_ATTEMPTS);
+    int recovered =
+        jobs.recoverStaleRunning(
+            OffsetDateTime.now(clock).minus(STALE_JOB_AFTER), MAX_ATTEMPTS);
     if (recovered > 0) {
       LOG.warn("Ingesta RAG: {} trabajos RUNNING huérfanos recuperados", recovered);
     }
@@ -259,13 +279,26 @@ public class RagIngestionJobWorker {
     int attempts = job.attempts() + 1;
     String reason =
         failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
-    if (classifier.isTransient(failure) && attempts < MAX_ATTEMPTS) {
-      long delaySeconds = BASE_BACKOFF_SECONDS * (1L << (attempts - 1));
-      LOG.warn("Ingesta transitoria, se reintenta [jobId={}, attempts={}]", job.id(), attempts);
-      jobs.requeue(job.id(), attempts, OffsetDateTime.now().plusSeconds(delaySeconds), reason);
+    boolean transientFailure = classifier.isTransient(failure);
+    if (transientFailure && attempts < MAX_ATTEMPTS) {
+      Duration wait = backoffFor(attempts);
+      LOG.warn(
+          "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}]",
+          wait,
+          job.id(),
+          attempts);
+      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), reason);
     } else {
-      discardPermanently(job, reason, stableDetails(failure));
+      discardPermanently(
+          job, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
     }
+  }
+
+  /** @param attempts intentos ya consumidos, incluyendo este
+   * @return espera antes del siguiente intento. El último valor configurado se
+   *     repite si la lista es más corta que el número de reintentos. */
+  private Duration backoffFor(int attempts) {
+    return backoff.get(Math.min(attempts, backoff.size()) - 1);
   }
 
   /** @param failure fallo que ya se decidió permanente
@@ -306,9 +339,12 @@ public class RagIngestionJobWorker {
   private void discardPermanently(RagIngestionJob job, String reason, String details) {
     LOG.warn("Ingesta a Dead-Letter [jobId={}, reason={}]", job.id(), reason);
     jobs.markDeadLetter(job.id(), job.attempts() + 1, reason);
+    // course_cohorte_id es la clave de particion obligatoria de plataforma
+    // (AGENTS.md §2), no el contentId: asi Tema 02 recibe en orden todos los
+    // fallos de una cohorte.
     eventProducer.enqueue(
         KafkaTopics.LLM_EVENTS,
-        job.contentId(),
+        job.courseCohortId().toString(),
         INGESTION_FAILED,
         new MaterialIngestionFailedPayload(
             job.courseCohortId(), job.contentId(), PERMANENT_ERROR, details));

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,27 +37,52 @@ public class RagIngestionJobRepository {
     this.jdbc = jdbcParam;
   }
 
-  /** @param courseCohortId cohorte propietaria.
+  /** Encola el trabajo salvo que el material ya tenga uno pendiente o en curso
+   * en esa cohorte y para esa versión. El {@code NOT EXISTS} no es atómico
+   * entre transacciones concurrentes: se serializa con un advisory lock.
+   * @param courseCohortId cohorte propietaria
    * @param source datos del material a procesar
-   * @return el trabajo encolado. */
-  public RagIngestionJob enqueue(UUID courseCohortId, RagIngestionJob.Source source) {
+   * @return el trabajo encolado, o vacío si ya había uno pendiente */
+  @Transactional
+  public Optional<RagIngestionJob> enqueue(
+      UUID courseCohortId, RagIngestionJob.Source source) {
     UUID id = UUID.randomUUID();
-    jdbc.update(
-        "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
-            + " transcript_url, version, traceparent, request_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        id,
-        courseCohortId,
-        source.contentId(),
-        source.sourceType().name(),
-        source.url(),
-        source.transcriptUrl(),
-        source.version(),
-        source.correlation() == null ? null : source.correlation().traceparent(),
-        source.correlation() == null ? null : source.correlation().requestId());
-    return new RagIngestionJob(
-        new RagIngestionJob.Identity(id, courseCohortId),
-        source,
-        new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null));
+    // Serializa solo a los encolados del mismo material de esa cohorte, y hace que
+    // el NOT EXISTS vea el INSERT de la transacción concurrente; sin esto dos
+    // requests simultáneos pasarían el filtro y duplicaríamos descarga y embeddings.
+    // Devuelve void, así que se ejecuta con un RowCallbackHandler: leer el resultado
+    // no aplica.
+    jdbc.query(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        (RowCallbackHandler) rs -> { },
+        courseCohortId + ":" + source.contentId() + ":" + source.version());
+    int inserted =
+        jdbc.update(
+            "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
+                + " transcript_url, version, traceparent, request_id)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
+                + " and version = ? and state in ('QUEUED', 'RUNNING'))",
+            id,
+            courseCohortId,
+            source.contentId(),
+            source.sourceType().name(),
+            source.url(),
+            source.transcriptUrl(),
+            source.version(),
+            source.correlation() == null ? null : source.correlation().traceparent(),
+            source.correlation() == null ? null : source.correlation().requestId(),
+            courseCohortId,
+            source.contentId(),
+            source.version());
+    if (inserted == 0) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(id, courseCohortId),
+            source,
+            new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null)));
   }
 
   /** Reclama el próximo trabajo listo con {@code FOR UPDATE SKIP LOCKED}, de

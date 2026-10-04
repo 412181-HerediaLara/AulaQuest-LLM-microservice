@@ -2,6 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.net.SocketTimeoutException;
 import org.junit.jupiter.api.Test;
 
@@ -51,7 +55,89 @@ class RagErrorClassifierTest {
   }
 
   @Test
-  void unknownFailuresAreTransientAsASafetyNet() {
-    assertThat(classifier.isTransient(new IllegalStateException("raro"))).isTrue();
+  void embeddingTimeoutIsTransient() {
+    assertThat(classifier.isTransient(new EmbeddingTimeoutException("el proveedor no responde")))
+        .isTrue();
+  }
+
+  @Test
+  void unknownFailuresArePermanent() {
+    assertThat(classifier.isTransient(new IllegalStateException("raro"))).isFalse();
+  }
+
+  @Test
+  void walksTheCauseChainToAnUntypedFailure() {
+    RuntimeException wrapped = new RuntimeException("outer", new IllegalStateException("raro"));
+
+    assertThat(classifier.isTransient(wrapped)).isFalse();
+  }
+
+  @Test
+  void walksTheCauseChainToAnEmbeddingTimeout() {
+    RuntimeException wrapped = new RuntimeException("outer", new EmbeddingTimeoutException("tarde"));
+
+    assertThat(classifier.isTransient(wrapped)).isTrue();
+  }
+
+  @Test
+  void providerTimeoutNetworkAndSaturationAreTransient() {
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.TIMEOUT))).isTrue();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.TRANSPORT_FAILURE)))
+        .isTrue();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.PROVIDER_FAILURE)))
+        .isTrue();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.CAPACITY_LIMITED)))
+        .isTrue();
+  }
+
+  @Test
+  void providerRejectionsAndConfigurationArePermanent() {
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.ACCESS_DENIED)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.INVALID_CONFIGURATION)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.RESOURCE_NOT_FOUND)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.INVALID_REQUEST)))
+        .isFalse();
+    assertThat(classifier.isTransient(providerFailure(ProviderFailureCategory.UNKNOWN))).isFalse();
+  }
+
+  @Test
+  void legacyProviderCodeWithoutMetadataIsPermanent() {
+    assertThat(classifier.isTransient(new ProviderException("PROVIDER_ERROR", "fallo"))).isFalse();
+  }
+
+  @Test
+  void providerHttpStatusesFollowTheirCategory() {
+    assertThat(classifier.isTransient(providerHttpFailure(429))).isTrue();
+    assertThat(classifier.isTransient(providerHttpFailure(503))).isTrue();
+    assertThat(classifier.isTransient(providerHttpFailure(408))).isTrue();
+    assertThat(classifier.isTransient(providerHttpFailure(403))).isFalse();
+    assertThat(classifier.isTransient(providerHttpFailure(404))).isFalse();
+    assertThat(classifier.isTransient(providerHttpFailure(400))).isFalse();
+  }
+
+  @Test
+  void unwrapsTheGatewayWrapperToReachTheSaturatedProvider() {
+    // Cuando el Gateway agota sus propios intentos envuelve el fallo en un
+    // RuntimeException que conserva la causa; el clasificador debe bajar hasta el
+    // ProviderException para ver la categoria.
+    RuntimeException wrapped =
+        new IllegalStateException(
+            "Fallo al invocar el adaptador de embeddings",
+            providerFailure(ProviderFailureCategory.CAPACITY_LIMITED));
+
+    assertThat(classifier.isTransient(wrapped)).isTrue();
+  }
+
+  private static ProviderException providerFailure(ProviderFailureCategory category) {
+    return new ProviderException(
+        "PROVIDER_ERROR", "fallo del proveedor", null, ProviderFailure.of(category));
+  }
+
+  private static ProviderException providerHttpFailure(int httpStatus) {
+    return new ProviderException(
+        "PROVIDER_HTTP_ERROR", "fallo del proveedor", null, ProviderFailure.http(httpStatus));
   }
 }

@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.net.SocketTimeoutException;
 
 /** Clasifica los fallos de la ingesta asíncrona (HU 4477, T4487) en
@@ -22,28 +25,48 @@ public final class RagErrorClassifier {
   public boolean isTransient(Throwable failure) {
     Throwable cause = failure;
     while (cause != null) {
-      if (cause instanceof TranscriptNotFoundException) {
-        return false;
-      }
-      if (cause instanceof InvalidDocumentSourceException) {
-        // Documento cifrado, tipo no permitido o firma invalida: reintentar con
-        // Tika devuelve exactamente el mismo resultado, asi que va directo a DLQ.
-        return false;
-      }
-      if (cause instanceof HtmlExtractionException htmlFailure) {
-        return isTransientHttpStatus(htmlFailure.httpStatus());
-      }
-      if (cause instanceof CourseContentException contentFailure) {
-        return isTransientHttpStatus(contentFailure.httpStatus());
-      }
-      if (cause instanceof SocketTimeoutException) {
-        return true;
+      Boolean decided = classify(cause);
+      if (decided != null) {
+        return decided;
       }
       cause = cause.getCause();
     }
-    // Red/DNS (IOException) y fallos no reconocidos se reintentan; el tope de
-    // intentos es la red de seguridad para no perder un job.
-    return true;
+    // Regla cerrada (US #4446): solo se reintenta lo que se sabe transitorio. Un
+    // fallo no tipificado va a DLQ, porque reintentarlo tres veces no lo arregla y
+    // multiplica la carga sobre el gateway. El motivo crudo queda en last_error.
+    return false;
+  }
+
+  /** @param cause un eslabón de la cadena de causas
+   * @return la decisión si el tipo ya la determina, o {@code null} para seguir
+   *     bajando por la cadena hasta el proveedor que la causó */
+  private Boolean classify(Throwable cause) {
+    return switch (cause) {
+      // Documento cifrado, tipo no permitido, firma inválida o transcripción
+      // ausente: reintentar devuelve exactamente el mismo resultado.
+      case TranscriptNotFoundException ignored -> Boolean.FALSE;
+      case InvalidDocumentSourceException ignored -> Boolean.FALSE;
+      case HtmlExtractionException html -> isTransientHttpStatus(html.httpStatus());
+      case CourseContentException content -> isTransientHttpStatus(content.httpStatus());
+      // El proveedor no respondió a tiempo: es saturación, no un fallo del material.
+      case SocketTimeoutException ignored -> Boolean.TRUE;
+      case EmbeddingTimeoutException ignored -> Boolean.TRUE;
+      case ProviderException provider -> isTransientProviderCategory(provider.category());
+      default -> null;
+    };
+  }
+
+  /** Traduce la categoría del proveedor a la regla de la US: un timeout de red o la
+   * saturación del AI Gateway se reintenta. El resto va a DLQ porque la ingesta no
+   * rota candidatos ni credenciales, y reintentar tres veces un 401, un modelo
+   * inexistente o un despliegue mal configurado no lo arregla.
+   * @param category categoría de la falla de proveedor
+   * @return {@code true} para timeout, fallo de transporte y saturación */
+  private boolean isTransientProviderCategory(ProviderFailureCategory category) {
+    return switch (category) {
+      case TIMEOUT, TRANSPORT_FAILURE, PROVIDER_FAILURE, CAPACITY_LIMITED -> true;
+      default -> false;
+    };
   }
 
   /** @param httpStatus status HTTP observado, o {@code 0} si no hubo respuesta
