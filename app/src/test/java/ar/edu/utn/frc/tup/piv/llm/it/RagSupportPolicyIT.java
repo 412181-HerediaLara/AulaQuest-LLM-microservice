@@ -14,7 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** LLM-EP09-H04 (Taiga #3955): parámetros de respaldo del RAG editables por ADMIN, contra
- * Postgres real (V51) y el endpoint {@code /api/llm/admin/rag/support-policy}. */
+ * Postgres real (V56) y el endpoint {@code /api/llm/admin/rag/support-policy}. */
 class RagSupportPolicyIT extends AbstractIntegrationIT {
   private static final String URL = "/api/llm/admin/rag/support-policy";
 

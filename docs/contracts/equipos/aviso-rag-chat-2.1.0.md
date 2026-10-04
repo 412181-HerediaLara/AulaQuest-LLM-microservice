@@ -25,5 +25,9 @@
 **Para ADMIN (backoffice):** `GET`/`PUT /api/llm/admin/rag/support-policy` ajusta umbral de similitud,
 top-k, mínimo de fragmentos y la exclusión de fragmentos marcados, sin redeploy (rol ADMIN).
 
+**Rollout:** la política arranca **permisiva** (`minScore: -1`): hasta calibrar el umbral con material
+real (#3999) el chat solo se abstiene cuando la búsqueda no trae ningún fragmento, igual que antes. Después
+de calibrar, un ADMIN fija el umbral por ese endpoint; no hace falta deploy.
+
 **Mock:** Prism lee el mismo OpenAPI (`docs/contracts/MOCK.md`); ya incluye los ejemplos `conRespaldo` y
 `sinRespaldo`.

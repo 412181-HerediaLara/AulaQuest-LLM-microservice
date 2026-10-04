@@ -15,6 +15,10 @@ CREATE TABLE rag_support_settings (
   updated_by_user_id UUID
 );
 
--- Defaults (a calibrar con #3999): con multilingual-e5-base (ADR-023) un pasaje no relacionado dio
--- ~0,71 y uno relacionado ~0,80 en la prueba E2E del PR #35; top_k = CONTEXT_TOP_K del chat.
-INSERT INTO rag_support_settings (id, min_score, top_k, min_chunks) VALUES (1, 0.78, 8, 1);
+-- Defaults PERMISIVOS hasta calibrar (#3999): min_score = -1 cuenta todo fragmento recuperado, así que
+-- solo se abstiene si la búsqueda no trae ninguno y /rag/chat responde como antes de esta HU. Con
+-- multilingual-e5-base (ADR-023) un pasaje no relacionado dio ~0,71 y uno relacionado ~0,80 en la
+-- prueba E2E del PR #35: un margen de menos de 0,1 haría abstenciones falsas con un umbral fijado a
+-- ciegas. Después de calibrar, un ADMIN lo endurece con PUT /api/llm/admin/rag/support-policy, sin
+-- redeploy. top_k = CONTEXT_TOP_K histórico del chat.
+INSERT INTO rag_support_settings (id, min_score, top_k, min_chunks) VALUES (1, -1, 8, 1);

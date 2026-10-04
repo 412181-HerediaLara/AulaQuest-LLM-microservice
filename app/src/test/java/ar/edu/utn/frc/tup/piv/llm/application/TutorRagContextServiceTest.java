@@ -133,4 +133,16 @@ class TutorRagContextServiceTest {
     assertThat(ragQuery.retrieveCohortContext(cohort, "pregunta", 0, false)).isEmpty();
     assertThat(ragQuery.retrieveCohortContext(null, "pregunta", 3, false)).isEmpty();
   }
+
+  /** Revisión del PR #56: el refactor de RagQueryService mantiene el manejo de una búsqueda que
+   * devuelve null (antes y después: lista vacía, sin NPE), en los dos métodos. */
+  @Test
+  void aNullSearchResultIsStillAnEmptyContextInBothQueries() {
+    var ragQuery = new RagQueryService(documents, embeddings, vectorStore);
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(null);
+
+    assertThat(ragQuery.queryCohortContext(cohort, "pregunta", 3)).isEmpty();
+    assertThat(ragQuery.retrieveCohortContext(cohort, "pregunta", 3, false)).isEmpty();
+    assertThat(port.contextFor(cohort, "pregunta").support().supported()).isFalse();
+  }
 }
