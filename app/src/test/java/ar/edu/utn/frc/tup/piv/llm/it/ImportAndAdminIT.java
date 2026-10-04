@@ -23,7 +23,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
 
   private String batch(UUID c, String goldenSetId, String rows) throws Exception {
     String req =
-        "{\"goldenSetVersionId\":\""
+        "{\"golden_set_version_id\":\""
             + goldenSetId
             + "\",\"format\":\"JSON\",\"rows\":["
             + rows
@@ -78,7 +78,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
             asTeacher(post("/api/llm/courses/" + c + "/golden-set-imports"), c)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .content(
-                    "{\"goldenSetVersionId\":\"" + draft(c) + "\",\"format\":\"XML\",\"rows\":[]}"))
+                    "{\"golden_set_version_id\":\"" + draft(c) + "\",\"format\":\"XML\",\"rows\":[]}"))
         .andExpect(status().isUnprocessableEntity());
   }
 

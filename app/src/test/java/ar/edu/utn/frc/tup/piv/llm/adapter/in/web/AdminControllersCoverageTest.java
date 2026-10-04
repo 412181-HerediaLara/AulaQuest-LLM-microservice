@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationActivationController
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationRunController.Request;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseGoldenSetController.CreateGoldenSetDraft;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseGoldenSetController.GoldenSetPage;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetCaseInputRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.InstitutionalCalibrationController.ProfileRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RubricController.CreateFromTemplateRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RubricController.RubricPage;
@@ -155,7 +157,7 @@ class AdminControllersCoverageTest {
             new GoldenSetDetail(
                 UUID.randomUUID(), UUID.randomUUID(), "Golden", 1, "DRAFT", null, List.of()));
 
-    GoldenSetDetail detail = controller.get(UUID.randomUUID(), UUID.randomUUID());
+    GoldenSetDetailResponse detail = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(detail.name()).isEqualTo("Golden");
   }
@@ -670,8 +672,8 @@ class AdminControllersCoverageTest {
         new DeploymentStatus("ACTIVE", Instant.now(), 0, Instant.now(), Map.of()));
   }
 
-  private static GoldenSetCaseInput caseInput() throws Exception {
-    return new GoldenSetCaseInput(
+  private static GoldenSetCaseInputRequest caseInput() throws Exception {
+    return new GoldenSetCaseInputRequest(
         new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"role\":\"TUTOR\"}"),
         null,
         null,
