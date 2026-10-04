@@ -81,8 +81,42 @@ public class ProviderInvocationGateway {
       ProviderCredentialRepository.Credential credential, ProviderEmbeddingRequest request) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
-    adapter.validate(material);
-    return adapter.embed(material, request);
+    try {
+      adapter.validate(material);
+      return adapter.embed(material, request);
+    } catch (RuntimeException failure) {
+      throw redacted(failure, material);
+    }
+  }
+
+  /** Un proveedor (o su librería HTTP) puede meter la credencial en el mensaje
+   * o en la causa de su error. Acá es el único lugar donde está descifrada: el
+   * error sale con los secretos reemplazados por {@code ****}, sin la causa
+   * original (solo su tipo) y con el mismo código estable (#3946).
+   * @param failure error del proveedor
+   * @param material credencial descifrada de la invocación
+   * @return el error equivalente, sin valores secretos */
+  static ProviderException redacted(RuntimeException failure, ProviderCredentialMaterial material) {
+    String code =
+        failure instanceof ProviderException provider ? provider.code() : "PROVIDER_INVOCATION_FAILED";
+    StringBuilder message = new StringBuilder(redact(failure.getMessage(), material));
+    if (failure.getCause() != null) {
+      message.append(" (causa: ").append(failure.getCause().getClass().getSimpleName()).append(')');
+    }
+    return new ProviderException(code, message.toString());
+  }
+
+  private static String redact(String text, ProviderCredentialMaterial material) {
+    if (text == null) {
+      return "El proveedor no pudo responder";
+    }
+    String safe = text;
+    for (String secret : material.secrets().values()) {
+      if (secret != null && !secret.isBlank()) {
+        safe = safe.replace(secret, "****");
+      }
+    }
+    return safe;
   }
 
   /** @param modelId modelo a invocar.
