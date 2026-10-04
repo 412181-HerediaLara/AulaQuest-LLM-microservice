@@ -2,13 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.util.Optional;
 
-/** Filtro de texto no confiable para el generador de evaluaciones guiadas
- * (US 5354, EP-11): expone sin modificar {@link InputGuard} los detectores que
- * el generador necesita para el texto del docente y para los fragmentos del
- * material. Un texto del docente se rechaza por delimitadores falsos de roles
- * o por contenido codificado legible; un fragmento del material solo se marca
- * para revisión. Se separa en una clase pública porque
- * {@code hasFakeDelimiters} y {@code hasEncodedPayload} son package-private. */
+/** Filtro de texto no confiable del generador de evaluaciones guiadas de esta
+ * historia (US 5354, EP-11). Expone sin modificar {@link InputGuard} los
+ * detectores para el texto del docente y los fragmentos del material: el
+ * docente se rechaza por delimitadores falsos o contenido codificado legible;
+ * un fragmento del material solo se marca para revisión. Es pública porque
+ * dos detectores de {@link InputGuard} son package-private. */
 public final class UntrustedTextScreen {
 
   /** Motivo general por el que un texto del docente no se acepta. */
@@ -28,10 +27,9 @@ public final class UntrustedTextScreen {
   }
 
   /** Evalúa el texto libre del docente (tema de foco e indicaciones). Solo
-   * rechaza delimitadores falsos de roles y contenido codificado legible: no
-   * aplica la lista de palabras clave del tutor ni el tope de largo, porque un
-   * docente puede escribir legítimamente sobre "vulnerabilidad", "exploit" o
-   * "inyección SQL".
+   * rechaza delimitadores falsos de roles y contenido codificado legible: la
+   * lista de palabras clave del tutor y el tope de largo no aplican, porque un
+   * docente puede escribir "vulnerabilidad", "exploit" o "inyección SQL".
    * @param text texto del docente a evaluar, posiblemente null o en blanco
    * @return el motivo del rechazo, o vacío si el texto se acepta */
   public Optional<Reason> rejectionReason(String text) {
