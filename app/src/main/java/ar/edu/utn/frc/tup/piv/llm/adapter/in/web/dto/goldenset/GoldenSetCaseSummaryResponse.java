@@ -4,8 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de {@link GoldenSetCaseSummary}: resumen de un
- * caso de golden set sin exponer el tipo de {@code domain}. */
+// Frontera HTTP en snake_case de GoldenSetCaseSummary (domain).
 public record GoldenSetCaseSummaryResponse(
     UUID id,
     int order,

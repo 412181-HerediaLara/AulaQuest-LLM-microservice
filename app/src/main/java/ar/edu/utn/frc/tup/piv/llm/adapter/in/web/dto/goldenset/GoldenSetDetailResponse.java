@@ -5,8 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de {@link GoldenSetDetail}: detalle de una
- * versión con sus casos, sin exponer el tipo de {@code domain}. */
+// Frontera HTTP en snake_case de GoldenSetDetail (domain) con sus casos.
 public record GoldenSetDetailResponse(
     UUID id,
     @JsonProperty("family_id") UUID familyId,

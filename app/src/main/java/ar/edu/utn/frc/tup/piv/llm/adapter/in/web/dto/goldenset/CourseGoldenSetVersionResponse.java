@@ -4,8 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de {@link CourseGoldenSetVersion}: versiones de
- * golden set de curso sin exponer el tipo de {@code domain}. */
+// Frontera HTTP en snake_case de CourseGoldenSetVersion (domain) del curso.
 public record CourseGoldenSetVersionResponse(
     UUID id,
     @JsonProperty("family_id") UUID familyId,

@@ -5,8 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de {@link GoldenSetUpdateProposal}: propuesta de
- * actualización de golden set sin exponer el tipo de {@code domain}. */
+// Frontera HTTP en snake_case de GoldenSetUpdateProposal (domain).
 public record GoldenSetUpdateProposalResponse(
     UUID id,
     @JsonProperty("course_id") UUID courseId,

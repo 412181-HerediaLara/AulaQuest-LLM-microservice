@@ -5,8 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de un caso dentro de {@link GoldenSetDetail};
- * espejo de {@code GoldenSetDetail.CaseItem}. */
+// Frontera HTTP en snake_case de un caso dentro de GoldenSetDetail (domain).
 public record GoldenSetDetailCaseResponse(
     UUID id,
     int order,

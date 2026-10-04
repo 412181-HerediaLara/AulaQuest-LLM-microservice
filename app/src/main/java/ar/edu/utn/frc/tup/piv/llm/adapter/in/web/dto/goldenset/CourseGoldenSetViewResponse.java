@@ -5,8 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de {@link CourseGoldenSetView}: versiones de
- * golden set de curso con sus casos, sin exponer el tipo de {@code domain}. */
+// Frontera HTTP en snake_case de CourseGoldenSetView (domain) con sus casos.
 public record CourseGoldenSetViewResponse(
     UUID id,
     @JsonProperty("family_id") UUID familyId,

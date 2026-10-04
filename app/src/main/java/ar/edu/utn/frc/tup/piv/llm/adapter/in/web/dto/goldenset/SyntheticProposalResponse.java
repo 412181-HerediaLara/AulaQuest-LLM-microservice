@@ -4,10 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.SyntheticGoldenSetProposal
 import java.util.List;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de
- * {@code SyntheticGoldenSetProposalService.SyntheticProposalResult}: resultado
- * de una propuesta de casos sintéticos sin exponer el tipo de {@code
- * application}. */
+// Frontera HTTP en snake_case del resultado de una propuesta sintetica.
 public record SyntheticProposalResponse(
     UUID id,
     String state,

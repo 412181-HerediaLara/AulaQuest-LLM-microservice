@@ -5,8 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de un caso sintético propuesto; espejo de
- * {@code SyntheticGoldenSetProposalService.SyntheticCaseProposal}. */
+// Frontera HTTP en snake_case de un caso sintetico propuesto (application).
 public record SyntheticCaseProposalResponse(
     UUID id,
     JsonNode transcript,

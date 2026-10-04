@@ -4,8 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de {@link ImportBatch}: lote de importación de
- * golden set sin exponer el tipo de {@code domain}. */
+// Frontera HTTP en snake_case de ImportBatch (domain).
 public record ImportBatchResponse(
     UUID id,
     @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,

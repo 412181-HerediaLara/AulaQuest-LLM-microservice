@@ -4,8 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** Frontera HTTP de entrada en snake_case para crear o actualizar un caso de
- * golden set; espejo de {@link GoldenSetCaseInput}. */
+// Frontera HTTP de entrada en snake_case para crear o actualizar un caso.
 public record GoldenSetCaseInputRequest(
     JsonNode transcript,
     JsonNode challengeContext,
