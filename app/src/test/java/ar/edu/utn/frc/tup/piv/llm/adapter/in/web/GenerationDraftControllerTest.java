@@ -206,7 +206,7 @@ class GenerationDraftControllerTest {
         .andExpect(status().isNotFound())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.error").value("not_found"))
-        .andExpect(jsonPath("$.requestId").value("req-1"));
+        .andExpect(jsonPath("$.request_id").value("req-1"));
   }
 
   @Test

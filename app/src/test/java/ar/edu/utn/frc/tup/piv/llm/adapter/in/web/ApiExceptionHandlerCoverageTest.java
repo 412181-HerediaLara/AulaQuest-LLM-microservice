@@ -19,7 +19,7 @@ class ApiExceptionHandlerCoverageTest {
     var problem = handler.goldenSetSize(new GoldenSetSizeException("too many cases"), request);
 
     assertThat(problem.getStatus()).isEqualTo(409);
-    assertThat(problem.getProperties()).containsEntry("requestId", REQUEST_ID);
+    assertThat(problem.getProperties()).containsEntry("request_id", REQUEST_ID);
   }
 
   @Test
@@ -31,7 +31,7 @@ class ApiExceptionHandlerCoverageTest {
             request);
     assertThat(problem.getStatus()).isEqualTo(400);
     assertThat(problem.getProperties()).containsEntry("error", "validation_error");
-    assertThat(problem.getProperties()).containsEntry("requestId", REQUEST_ID);
+    assertThat(problem.getProperties()).containsEntry("request_id", REQUEST_ID);
   }
 
   @Test
@@ -42,7 +42,18 @@ class ApiExceptionHandlerCoverageTest {
     assertThat(problem.getStatus()).isEqualTo(400);
     assertThat(problem.getProperties()).containsEntry("error", "validation_error");
     assertThat(problem.getProperties()).containsEntry("field", "AUTONOMY");
-    assertThat(problem.getProperties()).containsEntry("requestId", REQUEST_ID);
+    assertThat(problem.getProperties()).containsEntry("request_id", REQUEST_ID);
+  }
+
+  @Test
+  void invalidReferenceScoresExtensionsUseExactlyTheSnakeCaseKeys() {
+    var problem =
+        handler.invalidReferenceScores(new InvalidReferenceScoresException("AUTONOMY"), request);
+
+    assertThat(problem.getProperties())
+        .containsExactlyInAnyOrderEntriesOf(
+            java.util.Map.of("error", "validation_error", "field", "AUTONOMY", "request_id", REQUEST_ID))
+        .doesNotContainKey("requestId");
   }
 
   @Test

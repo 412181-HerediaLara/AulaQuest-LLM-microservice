@@ -85,7 +85,7 @@ class TutorInteractionHttpTest {
                 .content(interaction(learner)))
         .andExpect(status().isForbidden())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.requestId").value("req-403"));
+        .andExpect(jsonPath("$.request_id").value("req-403"));
     verify(service, never()).respond(any(), any(), any());
   }
 
@@ -118,7 +118,7 @@ class TutorInteractionHttpTest {
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.status").value(400))
         .andExpect(jsonPath("$.error").value("validation_error"))
-        .andExpect(jsonPath("$.requestId").value("req-400"));
+        .andExpect(jsonPath("$.request_id").value("req-400"));
   }
 
   @Test
@@ -126,7 +126,7 @@ class TutorInteractionHttpTest {
     mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").header("X-Request-Id", "req-empty"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.requestId").value("req-empty"));
+        .andExpect(jsonPath("$.request_id").value("req-empty"));
   }
 
   @Test
@@ -142,7 +142,7 @@ class TutorInteractionHttpTest {
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.detail").value("Falta el header obligatorio Idempotency-Key."))
-        .andExpect(jsonPath("$.requestId").value("req-key"));
+        .andExpect(jsonPath("$.request_id").value("req-key"));
   }
 
   @Test
@@ -172,7 +172,7 @@ class TutorInteractionHttpTest {
         .andExpect(jsonPath("$.status").value(429))
         .andExpect(jsonPath("$.title").value("Cuota diaria agotada"))
         .andExpect(jsonPath("$.detail").value("Cuota diaria de 50 mensajes alcanzada"))
-        .andExpect(jsonPath("$.retryAfter").value(3600));
+        .andExpect(jsonPath("$.retry_after").value(3600));
   }
 
   @Test

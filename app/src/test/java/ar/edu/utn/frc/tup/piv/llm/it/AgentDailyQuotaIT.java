@@ -190,7 +190,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
   @Test
   @DisplayName(
       "Contrato Retry-After — Dado un 429 quota_exceeded en distintos momentos del día, cuando se"
-          + " inspecciona la respuesta, entonces siempre trae Retry-After > 0 igual al retryAfter"
+          + " inspecciona la respuesta, entonces siempre trae Retry-After > 0 igual al retry_after"
           + " del body")
   void todo429DeCuotaCumpleElContratoDeRetryAfter() throws Exception {
     for (String instante :

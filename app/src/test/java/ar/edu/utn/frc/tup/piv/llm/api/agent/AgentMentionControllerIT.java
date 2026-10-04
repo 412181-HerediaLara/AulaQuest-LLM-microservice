@@ -406,11 +406,11 @@ class AgentMentionControllerIT {
             .andExpect(jsonPath("$.status", is(429)))
             .andExpect(jsonPath("$.error", is("quota_exceeded")))
             .andExpect(jsonPath("$.function", is("agent")))
-            .andExpect(jsonPath("$.retryAfter", notNullValue()))
+            .andExpect(jsonPath("$.retry_after", notNullValue()))
             .andReturn();
 
     long retryAfter =
-        mapper.readTree(result.getResponse().getContentAsString()).get("retryAfter").asLong();
+        mapper.readTree(result.getResponse().getContentAsString()).get("retry_after").asLong();
     assertThat(retryAfter).isPositive();
     assertThat(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER))
         .isEqualTo(String.valueOf(retryAfter));
