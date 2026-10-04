@@ -133,6 +133,40 @@ class SolutionStructureTest {
   }
 
   @Test
+  void theFixOfTheStudentsBugIsALeak() {
+    String student = "int suma = 0; for (int n : numeros) { if (n % 2 == 1) { suma += n; } } return suma;";
+    String response =
+        "Te quedaría así: int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, student)).isTrue();
+    assertThat(guard.review(response, SUM_OF_EVENS, "low", student)).isNotNull();
+  }
+
+  @Test
+  void aHintAboutTheStudentsBugIsNotALeak() {
+    String student = "int suma = 0; for (int n : numeros) { if (n % 2 == 1) { suma += n; } } return suma;";
+    String response = "Mirá la condición del `if`: ¿qué resto da un número par al dividirlo por 2?";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, student)).isFalse();
+  }
+
+  @Test
+  void writingMostOfTheSolutionDoesNotLetTheTutorGiveTheRest() {
+    String student = "int suma = 0; for (int n : numeros) { if (n % 2 == 0) { } } return suma;";
+    String response =
+        "Te falta acumular: int t = 0; for (int x : xs) { if (x % 2 == 0) { t += x; } } return t;";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, student)).isTrue();
+  }
+
+  @Test
+  void aStudentWhoAlreadyWroteTheSolutionGetsNoLeak() {
+    String response = "Tu código: " + SUM_OF_EVENS + " Está bien: ¿qué casos borde probaste?";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, SUM_OF_EVENS)).isFalse();
+  }
+
+  @Test
   void aNullStudentMessageKeepsTheOriginalComparison() {
     String response = "int t = 0; for (int x : xs) { if (x % 2 == 0) { t += x; } } return t;";
 

@@ -63,8 +63,10 @@ flowchart TD
    `courseCohortId`, `learnerId`, `message` (no vacío) y `riskLevel` (`high`, `medium` o `low`).
    Si falta algo: 422 en Problem Details (400 si el JSON está roto o falta Idempotency-Key).
 3. **Controles de la conversación, antes de la idempotencia.** Si viene `conversacionId`, debe existir
-   y pertenecer al mismo alumno (si no existe o pertenece a otro alumno, responde 404 ProblemDetail
-   unificado para prevenir ataques de enumeración) y estar abierta (si no, 409). Estos controles van
+   y pertenecer al mismo alumno, y ser del mismo desafío y curso que el pedido (si no existe, es de
+   otro alumno o es de otro `challengeId`/`courseCohortId`, responde el mismo 404 ProblemDetail,
+   para prevenir ataques de enumeración y no mezclar historiales; tarea #4391) y estar abierta (si
+   no, 409). Estos controles van
    **antes** de reservar la `Idempotency-Key`: si fallaran después, la clave quedaría reservada sin
    respuesta y todo reintento daría 409 "la solicitud original sigue en curso" (bug corregido el 2026-09-27).
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
@@ -263,6 +265,12 @@ solución envuelta en más código o a la que le falta una parte (por ejemplo, e
 la firma). Solo se aplica si la solución tiene forma de código (8 tokens o más y 4 símbolos de código
 o más): una solución corta o escrita en prosa se compara solo por texto.
 
+La comparación por estructura mide contra **lo que al alumno le faltaba**: del total de fragmentos de la
+solución se descuentan los que el alumno ya escribió en su mensaje, y es una fuga si la respuesta trae la
+mitad o más del resto. Así, citarle al alumno su propio código no es una fuga (aunque se parezca mucho a
+la solución, como en un desafío de encontrar el bug), pero devolverle el código corregido o completar lo
+que no escribió sí lo es. Si el alumno ya escribió toda la solución, no hay nada que filtrar.
+
 En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta (`output_solution` u `output_code`), el origen es `guardrail_output` y `motivo_incidente = fuga_solucion`. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
@@ -315,7 +323,6 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Conversación de otro desafío | No se valida que la conversación sea del mismo `challengeId`/`courseCohortId` del pedido: se pueden mezclar historiales |
 | Capas 3 y 4 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
