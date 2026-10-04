@@ -100,7 +100,7 @@ class TutorQuotaBddTest {
     UUID challengeId = UUID.randomUUID();
 
     int remainingInicial = quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, learnerId.toString());
-    assertThat(remainingInicial).isEqualTo(50);
+    assertThat(remainingInicial).isEqualTo(60);
 
     var request =
         new TutorInteractionService.Request(
@@ -187,7 +187,7 @@ class TutorQuotaBddTest {
 
     quotaRegistry.exhaustQuota(QuotaRegistry.FUNCTION_TUTOR, alumnoA.toString());
     assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, alumnoA.toString())).isZero();
-    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, alumnoB.toString())).isEqualTo(50);
+    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, alumnoB.toString())).isEqualTo(60);
 
     var requestB =
         new TutorInteractionService.Request(
@@ -198,7 +198,7 @@ class TutorQuotaBddTest {
 
     var responseB = tutorInteractionService.respond(requestB, UUID.randomUUID(), actor);
     assertThat(responseB.state()).isEqualTo("completed");
-    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, alumnoB.toString())).isEqualTo(49);
+    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, alumnoB.toString())).isEqualTo(59);
   }
 
   @Test

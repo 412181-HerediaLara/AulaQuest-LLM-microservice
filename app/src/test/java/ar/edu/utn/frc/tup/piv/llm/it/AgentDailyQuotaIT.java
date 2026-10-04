@@ -42,7 +42,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
   private static final String MENTIONS = "/api/llm/v1/agent/mentions";
   private static final String TUTOR = "/api/llm/tutor/interactions";
   private static final int AGENT_DAILY_LIMIT = 20;
-  private static final int TUTOR_DAILY_LIMIT = 50;
+  private static final int TUTOR_DAILY_LIMIT = 60;
   private static final Instant NOON = Instant.parse("2026-09-27T12:00:00Z");
 
   @TestConfiguration
@@ -143,7 +143,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
 
   @Test
   @DisplayName(
-      "CA5 — Dado un alumno que ya envió 50 mensajes al tutor y agotó las menciones al agente,"
+      "CA5 — Dado un alumno que ya envió 60 mensajes al tutor y agotó las menciones al agente,"
           + " cuando vuelve a escribirle al tutor, entonces no recibe el 429 quota_exceeded y el"
           + " tutor no descuenta ningún contador de cuota diaria")
   void tutorNoRespondeElCuatrocientosVeintinueveDeCuota() throws Exception {

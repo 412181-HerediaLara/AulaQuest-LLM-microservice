@@ -22,7 +22,7 @@ public class QuotaRegistry {
   /** Límite diario por defecto de menciones al @agente. */
   private static final int DEFAULT_AGENT_DAILY_LIMIT = 20;
   /** Límite diario por defecto de consultas al tutor conversacional. */
-  private static final int DEFAULT_TUTOR_DAILY_LIMIT = 50;
+  private static final int DEFAULT_TUTOR_DAILY_LIMIT = 60;
   /** Límite diario aplicado a una función no registrada explícitamente. */
   private static final int FALLBACK_DAILY_LIMIT = 20;
 
@@ -56,7 +56,7 @@ public class QuotaRegistry {
   public QuotaRegistry(
       Clock clockParam,
       @org.springframework.beans.factory.annotation.Value(
-          "${llm.tutor.daily-quota:50}") int tutorDailyQuota) {
+          "${llm.tutor.daily-quota:60}") int tutorDailyQuota) {
     this.clock = clockParam;
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);

@@ -81,7 +81,7 @@ flowchart TD
    - **Tope por desafío:** máximo de 15 consultas por desafío por alumno. Si se supera, responde `429`
      con ProblemDetail indicando el tope del ejercicio alcanzado, sin cabecera `Retry-After` (es un límite acumulativo del ejercicio, no expira a medianoche), sin llamar al modelo ni crear conversación vacía.
    - **Cuota diaria por alumno:** administrada en memoria por `QuotaRegistry` con un límite diario de
-     50 consultas (configurable hasta 60 vía `llm.tutor.daily-quota`). Si se agota, responde `429 Too Many Requests`
+     60 consultas (configurable vía `llm.tutor.daily-quota`). Si se agota, responde `429 Too Many Requests`
      con cabecera `Retry-After` (segundos restantes hasta la medianoche UTC) y ProblemDetail
      `urn:tpi:llm:problem:quota-exceeded`, sin gastar presupuesto ni invocar a la IA.
 8. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta

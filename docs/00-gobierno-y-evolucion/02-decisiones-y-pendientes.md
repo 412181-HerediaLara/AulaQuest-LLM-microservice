@@ -1151,7 +1151,7 @@ Solo hay que dejarlas escritas.
 | 🟢 D-5 | Tamaño del golden set base | **40 transcripciones**, con cobertura bajo/medio/alto en las 5 dimensiones y casos de frontera | La desviación resulte ruidosa |
 | 🟢 D-6 | Docentes por transcripción | **1 docente** puede asignar las cinco referencias humanas | Una futura política académica exige doble revisión |
 | 🟢 D-7 | Justificación del puntaje humano | Opcional en todas las dimensiones | Una futura política de auditoría la vuelve obligatoria |
-| 🟢 D-8 | Umbrales de RF-IA-22 | 15 mensajes de tutor por desafío · 50 por día por defecto en QuotaRegistry (configurable hasta 60 vía llm.tutor.daily-quota) · 20 regeneraciones de parcial por profesor por día | Con datos reales de uso |
+| 🟢 D-8 | Umbrales de RF-IA-22 | 15 mensajes de tutor por desafío · 60 por día · 20 regeneraciones de parcial por profesor por día | Con datos reales de uso |
 | 🟢 D-9 | Formato de la rúbrica | Artefacto declarativo versionado, **legible por un docente** — RF-IA-29 dice "declarativo" | — |
 | 🟢 D-10 | Idioma en el golden set | Guardar `idioma` como campo **desde ahora**, aunque el MVP sea solo español | — |
 
