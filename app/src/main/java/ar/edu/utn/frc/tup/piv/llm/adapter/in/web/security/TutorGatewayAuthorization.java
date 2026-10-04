@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 /** Validación de identidad gateway→servicio para el tutor (`POST
@@ -41,5 +44,26 @@ public class TutorGatewayAuthorization {
   public CallerIdentity requireLearner(java.util.UUID learnerId) {
     return GatewayIdentitySupport.requireServiceAndScopeForLearner(
         trustedService, requiredScope, learnerId);
+  }
+
+  /** @return si el llamador actual tiene rol docente en el contexto de seguridad */
+  public boolean isTeacher() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    var details = GatewayIdentitySupport.detailsOf(auth);
+    return auth != null
+        && (auth.getAuthorities().stream()
+                .anyMatch(a -> GatewayIdentitySupport.isTeacherRole(a.getAuthority()))
+            || (details.userRoles() != null
+                && details.userRoles().stream()
+                    .anyMatch(GatewayIdentitySupport::isTeacherRole)));
+  }
+
+  /** @return conjunto de identificadores de curso asignados al docente llamador */
+  public Set<String> teacherCourseIds() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    var details = GatewayIdentitySupport.detailsOf(auth);
+    return details != null && details.teacherCourseIds() != null
+        ? details.teacherCourseIds()
+        : Set.of();
   }
 }

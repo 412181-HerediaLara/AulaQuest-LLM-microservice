@@ -22,7 +22,7 @@ public class QuotaRegistry {
   /** Límite diario por defecto de menciones al @agente. */
   private static final int DEFAULT_AGENT_DAILY_LIMIT = 20;
   /** Límite diario por defecto de consultas al tutor conversacional. */
-  private static final int DEFAULT_TUTOR_DAILY_LIMIT = 50;
+  private static final int DEFAULT_TUTOR_DAILY_LIMIT = 60;
   /** Límite diario aplicado a una función no registrada explícitamente. */
   private static final int FALLBACK_DAILY_LIMIT = 20;
 
@@ -43,15 +43,24 @@ public class QuotaRegistry {
     this(Clock.systemUTC());
   }
 
-  /** Registra las funciones conocidas (agente y tutor) con sus límites diarios
-   * por defecto.
+  /** Constructor con reloj para pruebas.
    * @param clockParam reloj del que se deriva el día UTC y el Retry-After */
-  @Autowired
   public QuotaRegistry(Clock clockParam) {
+    this(clockParam, DEFAULT_TUTOR_DAILY_LIMIT);
+  }
+
+  /** Registra funciones conocidas con cuota diaria configurable.
+   * @param clockParam reloj para día UTC y Retry-After
+   * @param tutorDailyQuota cuota diaria configurable del tutor */
+  @Autowired
+  public QuotaRegistry(
+      Clock clockParam,
+      @org.springframework.beans.factory.annotation.Value(
+          "${llm.tutor.daily-quota:60}") int tutorDailyQuota) {
     this.clock = clockParam;
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
-    registerFunction(FUNCTION_TUTOR, DEFAULT_TUTOR_DAILY_LIMIT);
+    registerFunction(FUNCTION_TUTOR, tutorDailyQuota);
   }
 
   /** @param function clave de la función a registrar
@@ -138,6 +147,11 @@ public class QuotaRegistry {
           + retryAfter
           + " segundos.";
     }
+    if (FUNCTION_TUTOR.equals(function)) {
+      return "Agotaste las consultas diarias del tutor. Podés reintentar en "
+          + retryAfter
+          + " segundos.";
+    }
     return "Alcanzaste tu límite diario de consultas para la función '" + function + "'.";
   }
 
@@ -149,7 +163,8 @@ public class QuotaRegistry {
     }
   }
 
-  private long calculateSecondsUntilMidnightUtc() {
+  /** @return segundos restantes hasta la próxima medianoche UTC */
+  public long calculateSecondsUntilMidnightUtc() {
     ZonedDateTime now = ZonedDateTime.now(clock.withZone(ZoneOffset.UTC));
     ZonedDateTime nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC);
     return Math.max(1, Duration.between(now, nextMidnight).toSeconds());

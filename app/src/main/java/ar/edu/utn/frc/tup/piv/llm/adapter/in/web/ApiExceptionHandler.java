@@ -37,8 +37,8 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(ConversationOwnershipException.class)
   ProblemDetail conversationOwnership(
       ConversationOwnershipException exception, HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.FORBIDDEN, exception.getMessage(), request);
-    p.setProperty(PROP_ERROR, "forbidden");
+    ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "not_found");
     return p;
   }
 
@@ -213,16 +213,22 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getReason(), request);
     p.setType(QUOTA_EXCEEDED_TYPE);
-    p.setTitle("Cuota diaria agotada");
+    p.setTitle(
+        exception.getRetryAfterSeconds() > 0
+            ? "Cuota diaria agotada"
+            : "Tope por desafío alcanzado");
     p.setProperty(PROP_ERROR, "quota_exceeded");
     p.setProperty("function", exception.getFunctionKey());
-    p.setProperty("retryAfter", exception.getRetryAfterSeconds());
-    return org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-        .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
-        .header(
-            org.springframework.http.HttpHeaders.RETRY_AFTER,
-            String.valueOf(exception.getRetryAfterSeconds()))
-        .body(p);
+    var response =
+        org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON);
+    if (exception.getRetryAfterSeconds() > 0) {
+      p.setProperty("retryAfter", exception.getRetryAfterSeconds());
+      response.header(
+          org.springframework.http.HttpHeaders.RETRY_AFTER,
+          String.valueOf(exception.getRetryAfterSeconds()));
+    }
+    return response.body(p);
   }
 
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException.class)
