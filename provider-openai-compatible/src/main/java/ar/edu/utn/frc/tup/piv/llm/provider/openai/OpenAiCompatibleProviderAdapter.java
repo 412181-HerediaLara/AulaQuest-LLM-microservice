@@ -149,7 +149,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .baseUrl(baseUrl(credential))
               .apiKey(credential.secret(API_KEY_FIELD))
               .modelName(invocation.modelId())
-              .timeout(invocation.timeout())
+              .timeout(invocation.effectiveTimeout())
               .maxCompletionTokens(settings.maxOutputTokens())
               .logRequests(false)
               .logResponses(false);
@@ -161,6 +161,9 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       }
       if (settings.seed() != null) {
         builder.seed(Math.toIntExact(settings.seed()));
+      }
+      if (!invocation.providerRetriesAllowed()) {
+        builder.maxRetries(0);
       }
       return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
     } catch (Exception exception) {

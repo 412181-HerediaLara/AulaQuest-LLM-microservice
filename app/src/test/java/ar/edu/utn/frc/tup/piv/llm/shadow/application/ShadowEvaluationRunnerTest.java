@@ -238,4 +238,14 @@ class ShadowEvaluationRunnerTest {
             new RubricDraftService.Anchor("alto", 90, "a")),
         BigDecimal.valueOf(weight));
   }
+  @Test
+  void aModularBaselineIsRejectedBeforeAnySampleIsSent() {
+    var sut = runner();
+    when(rubrics.rubricKindOf(baselineId)).thenReturn("MODULAR_CUSTOM");
+
+    sut.execute(run.id());
+
+    verify(store).fail(eq(run.id()), org.mockito.ArgumentMatchers.contains("UNSUPPORTED_MODULAR_RUBRIC"));
+    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+  }
 }

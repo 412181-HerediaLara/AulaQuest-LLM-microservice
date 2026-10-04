@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import java.util.Collections;
@@ -59,6 +60,7 @@ public record GatewayFailureSignal(Signal signal, ProviderFailure failure) {
       case ProviderUnavailableException ignored -> Signal.BREAKER_REJECTED;
       case ModelTimeoutException ignored -> Signal.ATTEMPT_TIMEOUT;
       case TimeoutException ignored -> Signal.ATTEMPT_TIMEOUT;
+      case InvocationDeadlineExceededException ignored -> Signal.DEADLINE_EXHAUSTED;
       default -> null;
     };
   }

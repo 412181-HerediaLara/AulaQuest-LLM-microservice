@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -146,6 +147,35 @@ class IdempotencyRepositoryTest {
             eq(actor.serviceId()),
             eq(actor.delegatedUserId()),
             eq(key));
+  }
+
+  @Test
+  void releasesAnInFlightRequest() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new IdempotencyRepository(jdbc, mapper);
+    CallerIdentity actor = actor();
+    UUID key = UUID.randomUUID();
+
+    repository.release("create-calibration", actor, key);
+
+    verify(jdbc)
+        .update(
+            anyString(),
+            eq("create-calibration"),
+            eq(actor.serviceId()),
+            eq(actor.delegatedUserId()),
+            eq(key));
+  }
+
+  @Test
+  void releaseDoesNothingWhenKeyOrActorIsNull() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new IdempotencyRepository(jdbc, mapper);
+
+    repository.release("create-calibration", null, UUID.randomUUID());
+    repository.release("create-calibration", actor(), null);
+
+    verify(jdbc, never()).update(anyString(), any(), any(), any());
   }
 
   private CallerIdentity actor() {

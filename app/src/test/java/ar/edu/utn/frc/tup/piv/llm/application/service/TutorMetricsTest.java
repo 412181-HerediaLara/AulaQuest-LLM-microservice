@@ -135,6 +135,14 @@ class TutorMetricsTest {
     assertThat(registry.getMeters()).isEmpty();
   }
 
+  @Test
+  void aRateLimitedOutcomeIsRecordedWhenQuotaExceeded() {
+    var metrics = new TutorMetrics(registry);
+    metrics.recordOutcome(TutorMetrics.Outcome.RATE_LIMITED);
+
+    assertThat(interactions("rate_limited")).isEqualTo(1.0);
+  }
+
   private void modelAnswers(String text) {
     when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult(text, "fake", "fake"));
