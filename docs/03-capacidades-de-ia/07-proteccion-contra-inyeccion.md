@@ -120,6 +120,16 @@ pero el mensaje depende del detector:
 La respuesta sigue el formato RFC 7807 (`ProblemDetail`), como el resto de `/api/llm/**`, y propaga
 `traceparent` y `X-Request-Id`.
 
+## Limitaciones conocidas
+
+- **Líneas que empiezan con un rol.** El detector de delimitadores es el del tutor y trata como falso
+  turno una línea que arranca con `system:`, `assistant:`, `developer:`, `tutor:` o `alumno:`. Una
+  indicación legítima del docente con esa forma (por ejemplo, "Alumno: ...") se rechaza con `400`. El
+  mensaje es general a propósito; el docente puede reformular sin esa palabra al inicio de línea.
+- **Reintentos idempotentes.** La validación corre antes de buscar el pedido ya aceptado. Un reintento
+  con la misma `Idempotency-Key` y un texto que hoy se rechaza, aunque se aceptó antes de esta
+  protección, responde `400` y no repite el `202` original.
+
 ## Relacionado
 
 - [04-esquema-preguntas-teoricas.md](04-esquema-preguntas-teoricas.md): topes `llm.generator.*` del
