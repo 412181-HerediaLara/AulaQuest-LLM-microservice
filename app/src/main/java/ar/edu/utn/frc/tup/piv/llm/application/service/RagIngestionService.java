@@ -51,6 +51,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class RagIngestionService {
   /** Registro de fragmentos marcados en la ingesta (sin su contenido). */
   private static final Logger LOG = LoggerFactory.getLogger(RagIngestionService.class);
+  /** Fragmentos por llamada de embeddings: un lote fallido deja pendientes solo
+   * esos fragmentos, no el documento entero (#3947). */
+  static final int EMBEDDING_LOT_SIZE = 16;
 
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
@@ -185,7 +188,7 @@ public class RagIngestionService {
             : extracted.fullText();
 
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    List<EmbeddingResult> chunkEmbeddings = embeddings.embedBatch(chunkTexts, embeddingTimeout);
+    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
 
     RagDocument document =
         new RagDocument(
@@ -231,6 +234,49 @@ public class RagIngestionService {
       throw new IllegalStateException(
           "No se pudo leer la respuesta idempotente de la fuente", exception);
     }
+  }
+
+  /** Vectoriza por lotes. Cada lote ya pasa por la resiliencia del AI Gateway
+   * (timeout, reintentos, circuit breaker); si igual falla, sus fragmentos se
+   * indexan sin vector, pendientes de embedding, y la ingesta sigue (#3947). El
+   * worker de reindexado los completa después.
+   * @param texts textos de los fragmentos, en orden
+   * @param documentId documento que se está indexando
+   * @param actor identidad de quien sube, para correlacionar el log
+   * @return un resultado por texto, en el mismo orden; {@code null} si quedó pendiente */
+  private List<EmbeddingResult> embedInLots(
+      List<String> texts, UUID documentId, CallerIdentity actor) {
+    List<EmbeddingResult> results = new ArrayList<>(texts.size());
+    int pending = 0;
+    for (int from = 0; from < texts.size(); from += EMBEDDING_LOT_SIZE) {
+      List<String> lot = texts.subList(from, Math.min(from + EMBEDDING_LOT_SIZE, texts.size()));
+      try {
+        List<EmbeddingResult> embedded = embeddings.embedBatch(lot, embeddingTimeout);
+        for (int i = 0; i < lot.size(); i++) {
+          results.add(i < embedded.size() ? embedded.get(i) : null);
+        }
+      } catch (RuntimeException failure) {
+        pending += lot.size();
+        LOG.warn(
+            "Lote de embeddings fallido, fragmentos pendientes [documentId={}, desde={}, hasta={},"
+                + " motivo={}, traceparent={}, requestId={}]",
+            documentId,
+            from,
+            from + lot.size(),
+            failure.getClass().getSimpleName(),
+            actor.traceparent(),
+            actor.requestId());
+        for (int i = 0; i < lot.size(); i++) {
+          results.add(null);
+        }
+      }
+    }
+    if (pending > 0) {
+      LOG.warn(
+          "Ingesta parcial [documentId={}, fragmentosPendientes={}, total={}]",
+          documentId, pending, texts.size());
+    }
+    return results;
   }
 
   /** Fragmentos con patrones de instrucción según {@link InputGuard} (sin
