@@ -30,6 +30,10 @@ public record EffectiveRubric(
   private static final int MAX_WEIGHT_SCALE = 2;
   /** Clave válida: letras minúsculas, dígitos o guion bajo, sin espacios. */
   private static final Pattern VALID_KEY = Pattern.compile("[\\p{Ll}\\p{Nd}_]+");
+  /** Campos propios del JSON del evaluador: una dimensión con esa clave se leería
+   * a la vez como puntaje y como justificación o confianza. */
+  private static final Set<String> RESERVED_KEYS =
+      Set.of(ExplainedEvaluatorPrompt.JUSTIFICATION, ExplainedEvaluatorPrompt.CONFIDENCE);
 
   /** Normaliza las claves y valida las invariantes de la rúbrica efectiva. */
   public EffectiveRubric {
@@ -68,6 +72,10 @@ public record EffectiveRubric(
     if (!VALID_KEY.matcher(key).matches()) {
       throw new IllegalArgumentException(
           "Clave de dimensión inválida (solo minúsculas, dígitos o _): " + dim.key());
+    }
+    if (RESERVED_KEYS.contains(key)) {
+      throw new IllegalArgumentException(
+          "Clave de dimensión reservada para el formato del evaluador: " + dim.key());
     }
     return new EffectiveDimension(
         key, dim.label(), dim.criterion(), dim.anchors(), dim.weight(), dim.origin());

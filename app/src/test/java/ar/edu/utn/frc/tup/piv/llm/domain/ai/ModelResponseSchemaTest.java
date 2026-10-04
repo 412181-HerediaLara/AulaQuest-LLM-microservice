@@ -5,34 +5,42 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class ModelResponseSchemaTest {
 
-  @Test
-  @DisplayName("rúbrica de 3 -> respuesta de 3 -> pasa")
-  void acceptsThreeDimensionsForThreeKeysRubric() {
-    var schema = new ModelResponseSchema(List.of("dim1", "dim2", "dim3"));
-    String json = "{\"dim1\": 80, \"dim2\": 90, \"dim3\": 70}";
+  /** Respuesta explicada válida (US #4423): puntaje, justificación y confianza. */
+  private static String explained(List<String> keys, String confidence) {
+    String scores = keys.stream().map(k -> "\"" + k + "\":70").collect(Collectors.joining(","));
+    String justifications =
+        keys.stream().map(k -> "\"" + k + "\":\"Justificación de " + k + "\"").collect(Collectors.joining(","));
+    return "{" + scores + ",\"justification\":{" + justifications + "},\"confidence\":" + confidence + "}";
+  }
 
-    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, json))
+  @Test
+  @DisplayName("rúbrica de 3 -> nota explicada de 3 -> pasa")
+  void acceptsThreeDimensionsForThreeKeysRubric() {
+    var keys = List.of("dim1", "dim2", "dim3");
+    var schema = new ModelResponseSchema(keys);
+
+    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, explained(keys, "0.8")))
         .doesNotThrowAnyException();
   }
 
   @Test
-  @DisplayName("rúbrica de 7 -> respuesta de 7 -> pasa")
+  @DisplayName("rúbrica de 7 -> nota explicada de 7 -> pasa")
   void acceptsSevenDimensionsForSevenKeysRubric() {
     var keys = List.of("d1", "d2", "d3", "d4", "d5", "d6", "d7");
     var schema = new ModelResponseSchema(keys);
-    String json = "{\"d1\":10,\"d2\":20,\"d3\":30,\"d4\":40,\"d5\":50,\"d6\":60,\"d7\":70}";
 
-    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, json))
+    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, explained(keys, "0.55")))
         .doesNotThrowAnyException();
   }
 
   @Test
-  @DisplayName("rúbrica de 5 -> respuesta de 5 -> pasa y es byte-compatible con el esquema por defecto")
+  @DisplayName("esquema por defecto (calibración) -> 5 enteros sin justificación -> pasa como antes")
   void acceptsFiveDimensionsForFiveKeysRubric() {
     var schema = new ModelResponseSchema();
     String json = "{\"autonomy\":70,\"clarity\":65,\"progression\":80,\"compliance\":90,\"efficiency\":60}";
@@ -42,10 +50,21 @@ class ModelResponseSchemaTest {
   }
 
   @Test
+  @DisplayName("esquema por defecto (calibración) conserva confianza entera opcional")
+  void theDefaultSchemaKeepsTheCalibrationRulesUnchanged() {
+    var schema = new ModelResponseSchema();
+    String json = "{\"autonomy\":70,\"clarity\":65,\"progression\":80,\"compliance\":90,\"efficiency\":60,"
+        + "\"justification\":{\"reason\":\"ok\"},\"confidence\":95}";
+
+    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, json))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   @DisplayName("falta una clave de la rúbrica -> InvalidModelResponseException")
   void rejectsMissingRubricKey() {
     var schema = new ModelResponseSchema(List.of("clarity", "efficiency", "autonomy"));
-    String json = "{\"clarity\": 80, \"efficiency\": 90}";
+    String json = explained(List.of("clarity", "efficiency"), "0.8");
 
     assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, json))
         .isInstanceOf(InvalidModelResponseException.class)
@@ -55,8 +74,9 @@ class ModelResponseSchemaTest {
   @Test
   @DisplayName("clave de más desconocida -> InvalidModelResponseException")
   void rejectsUnknownKey() {
-    var schema = new ModelResponseSchema(List.of("clarity", "efficiency"));
-    String json = "{\"clarity\": 80, \"efficiency\": 90, \"unexpected\": 50}";
+    var keys = List.of("clarity", "efficiency");
+    var schema = new ModelResponseSchema(keys);
+    String json = explained(keys, "0.8").replaceFirst("\\{", "{\"unexpected\":50,");
 
     assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, json))
         .isInstanceOf(InvalidModelResponseException.class)
@@ -64,30 +84,37 @@ class ModelResponseSchemaTest {
   }
 
   @Test
-  @DisplayName("justification como objeto y confidence como entero -> pasa")
-  void acceptsJustificationObjectAndConfidenceInteger() {
-    var schema = new ModelResponseSchema(List.of("clarity", "efficiency"));
-    String json = "{\"clarity\": 80, \"efficiency\": 90, \"justification\": {\"reason\": \"good\"}, \"confidence\": 95}";
+  @DisplayName("confianza en la escala vieja 0-100 -> InvalidModelResponseException")
+  void rejectsConfidenceOnTheOldZeroToHundredScale() {
+    var keys = List.of("clarity", "efficiency");
+    var schema = new ModelResponseSchema(keys);
 
-    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, json))
-        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, explained(keys, "95")))
+        .isInstanceOf(InvalidModelResponseException.class)
+        .hasMessageContaining("confidence");
   }
 
   @Test
-  @DisplayName("justification y confidence nulos -> pasa")
-  void acceptsNullJustificationAndConfidence() {
+  @DisplayName("justificación o confianza nulas -> InvalidModelResponseException (CA2)")
+  void rejectsNullJustificationOrConfidence() {
     var schema = new ModelResponseSchema(List.of("clarity", "efficiency"));
-    String json = "{\"clarity\": 80, \"efficiency\": 90, \"justification\": null, \"confidence\": null}";
+    String nullJustification = "{\"clarity\":80,\"efficiency\":90,\"justification\":null,\"confidence\":0.8}";
+    String nullConfidence = "{\"clarity\":80,\"efficiency\":90,"
+        + "\"justification\":{\"clarity\":\"a\",\"efficiency\":\"b\"},\"confidence\":null}";
 
-    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, json))
-        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, nullJustification))
+        .isInstanceOf(InvalidModelResponseException.class)
+        .hasMessageContaining("justification");
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, nullConfidence))
+        .isInstanceOf(InvalidModelResponseException.class)
+        .hasMessageContaining("confidence");
   }
 
   @Test
   @DisplayName("justification no objeto -> InvalidModelResponseException")
   void rejectsNonObjectJustification() {
     var schema = new ModelResponseSchema(List.of("clarity", "efficiency"));
-    String json = "{\"clarity\": 80, \"efficiency\": 90, \"justification\": \"string not allowed\"}";
+    String json = "{\"clarity\": 80, \"efficiency\": 90, \"justification\": \"string not allowed\", \"confidence\": 0.8}";
 
     assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, json))
         .isInstanceOf(InvalidModelResponseException.class)
@@ -95,19 +122,56 @@ class ModelResponseSchemaTest {
   }
 
   @Test
-  @DisplayName("confidence fuera de 0-100 -> InvalidModelResponseException")
-  void rejectsConfidenceOutOfRange() {
+  @DisplayName("falta la justificación de una dimensión -> InvalidModelResponseException (CA2)")
+  void rejectsAMissingJustificationForOneDimension() {
     var schema = new ModelResponseSchema(List.of("clarity", "efficiency"));
-    String json = "{\"clarity\": 80, \"efficiency\": 90, \"confidence\": 101}";
+    String json = "{\"clarity\":80,\"efficiency\":90,\"justification\":{\"clarity\":\"se entiende\"},\"confidence\":0.8}";
 
     assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, json))
         .isInstanceOf(InvalidModelResponseException.class)
-        .hasMessageContaining("confidence");
+        .hasMessageContaining("efficiency");
+  }
 
-    String jsonNegative = "{\"clarity\": 80, \"efficiency\": 90, \"confidence\": -1}";
-    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, jsonNegative))
+  @Test
+  @DisplayName("justificación en blanco o de más de 280 caracteres -> InvalidModelResponseException")
+  void rejectsBlankOrTooLongJustifications() {
+    var schema = new ModelResponseSchema(List.of("clarity"));
+    String blank = "{\"clarity\":80,\"justification\":{\"clarity\":\"   \"},\"confidence\":0.8}";
+    String tooLong = "{\"clarity\":80,\"justification\":{\"clarity\":\"" + "x".repeat(281) + "\"},\"confidence\":0.8}";
+
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, blank))
+        .isInstanceOf(InvalidModelResponseException.class);
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, tooLong))
+        .isInstanceOf(InvalidModelResponseException.class)
+        .hasMessageContaining("280");
+  }
+
+  @Test
+  @DisplayName("justificación de una dimensión que no existe -> InvalidModelResponseException")
+  void rejectsAJustificationForAnUnknownDimension() {
+    var schema = new ModelResponseSchema(List.of("clarity"));
+    String json = "{\"clarity\":80,\"justification\":{\"clarity\":\"a\",\"otra\":\"b\"},\"confidence\":0.8}";
+
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, json))
+        .isInstanceOf(InvalidModelResponseException.class);
+  }
+
+  @Test
+  @DisplayName("confianza fuera de 0-1 -> InvalidModelResponseException; 0 y 1 pasan")
+  void rejectsConfidenceOutOfRange() {
+    var keys = List.of("clarity", "efficiency");
+    var schema = new ModelResponseSchema(keys);
+
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, explained(keys, "1.01")))
         .isInstanceOf(InvalidModelResponseException.class)
         .hasMessageContaining("confidence");
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, explained(keys, "-0.1")))
+        .isInstanceOf(InvalidModelResponseException.class)
+        .hasMessageContaining("confidence");
+    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, explained(keys, "0")))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> schema.validate(ModelFunction.EVALUATOR, explained(keys, "1")))
+        .doesNotThrowAnyException();
   }
 
   @Test
