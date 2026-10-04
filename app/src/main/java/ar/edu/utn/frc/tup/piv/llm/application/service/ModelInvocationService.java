@@ -256,47 +256,97 @@ public class ModelInvocationService {
     if (!chain.enabled()) {
       throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
     }
-    RuntimeException pendingFailure = null;
-    InvocationFailurePolicy.Decision pendingDecision = null;
-    InvocationFailurePolicy.Access failedAccess = null;
+    var failures = new TutorFailures();
     for (var candidate : chain.candidates()) {
-      if (pendingFailure != null && !operation.canAttempt()) {
-        throw pendingFailure;
-      }
-      if (!operation.examineCandidate()) {
-        throw deadlineExhausted(candidate, operation);
-      }
+      guardCandidate(candidate, operation, failures);
       if (!candidateEligibility.isEligible(candidate)) {
         continue;
       }
-      var candidateAccess = new InvocationFailurePolicy.Access(
-          candidate.deployment().provider(), candidate.credentialId());
-      if (pendingDecision != null
-          && !pendingDecision.allowsNext(failedAccess, candidateAccess, operation.canAttempt())) {
-        throw pendingFailure;
+      var access = access(candidate);
+      failures.allow(access, operation);
+      var attempt = attemptCandidate(candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys, operation);
+      if (attempt.result() != null) {
+        return attempt.result();
       }
-      var observation = new AtomicReference<GatewayExecutor.FailureObservation>();
-      try {
-        return invokeTutorCandidate(candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys,
-            operation, observation);
-      } catch (RuntimeException failure) {
-        var failureObservation = observation.get();
-        if (failureObservation == null) {
-          throw failure;
-        }
-        recordTutorFailure(candidate.deployment().id(), failureObservation);
-        if (failureObservation.decision().action() == Action.STOP) {
-          throw failure;
-        }
-        pendingFailure = failure;
-        pendingDecision = failureObservation.decision();
-        failedAccess = candidateAccess;
-      }
+      failures.record(candidate.deployment().id(), attempt.failure(), access);
     }
-    if (pendingFailure != null) {
-      throw pendingFailure;
-    }
+    failures.exhausted();
     throw configurationFailure(ModelFunction.TUTOR, "La función tutor no tiene candidato invocable");
+  }
+
+  private void guardCandidate(
+      ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation, TutorFailures failures) {
+    if (failures.present() && !operation.canAttempt()) {
+      failures.exhausted();
+    }
+    if (!operation.examineCandidate()) {
+      throw deadlineExhausted(candidate, operation);
+    }
+  }
+
+  private static InvocationFailurePolicy.Access access(ModelCandidateChainPort.ModelCandidate candidate) {
+    return new InvocationFailurePolicy.Access(candidate.deployment().provider(), candidate.credentialId());
+  }
+
+  private CandidateAttempt attemptCandidate(
+      ModelCandidateChainPort.ModelCandidate candidate,
+      String systemPrompt,
+      String userPrompt,
+      Duration timeout,
+      List<String> expectedScoreKeys,
+      TutorOperation operation) {
+    var observation = new AtomicReference<GatewayExecutor.FailureObservation>();
+    try {
+      return new CandidateAttempt(invokeTutorCandidate(candidate, systemPrompt, userPrompt, timeout,
+          expectedScoreKeys, operation, observation), null);
+    } catch (RuntimeException failure) {
+      var observed = observation.get();
+      if (observed == null) {
+        throw failure;
+      }
+      return new CandidateAttempt(null, new CandidateFailure(failure, observed));
+    }
+  }
+
+  private record CandidateAttempt(ModelInvocationResult result, CandidateFailure failure) { }
+
+  private record CandidateFailure(
+      RuntimeException exception, GatewayExecutor.FailureObservation observation) { }
+
+  private final class TutorFailures {
+    /** Último fallo de candidato que habilitó avanzar. */
+    private RuntimeException failure;
+    /** Decisión obtenida para el último fallo de candidato. */
+    private InvocationFailurePolicy.Decision decision;
+    /** Acceso asociado al último fallo de candidato. */
+    private InvocationFailurePolicy.Access access;
+
+    private boolean present() {
+      return failure != null;
+    }
+
+    private void allow(InvocationFailurePolicy.Access candidate, TutorOperation operation) {
+      if (decision != null && !decision.allowsNext(access, candidate, operation.canAttempt())) {
+        throw failure;
+      }
+    }
+
+    private void record(UUID deploymentId, CandidateFailure candidateFailure,
+        InvocationFailurePolicy.Access candidateAccess) {
+      recordTutorFailure(deploymentId, candidateFailure.observation());
+      if (candidateFailure.observation().decision().action() == Action.STOP) {
+        throw candidateFailure.exception();
+      }
+      failure = candidateFailure.exception();
+      decision = candidateFailure.observation().decision();
+      access = candidateAccess;
+    }
+
+    private void exhausted() {
+      if (failure != null) {
+        throw failure;
+      }
+    }
   }
 
   private ModelTimeoutException deadlineExhausted(
