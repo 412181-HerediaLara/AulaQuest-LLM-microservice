@@ -29,11 +29,22 @@ import static org.mockito.Mockito.verify;
  */
 class ModerationEventsAsyncApiContractTest {
 
-    private static final Path CONTRACT = Path.of("..", "docs", "contracts", "llm-service.asyncapi.yaml");
+    private static final Path CONTRACT = findContract();
 
     private final KafkaEventProducer producer = mock(KafkaEventProducer.class);
     private final ModerationEventPublisher publisher =
             new ModerationEventPublisher(mock(ApplicationEventPublisher.class), mock(ModerationNotificationClient.class), producer);
+
+    /** Sube desde el directorio de trabajo hasta encontrar docs/contracts: sirve desde la raíz, desde app/ o un IDE. */
+    private static Path findContract() {
+        for (Path dir = Path.of("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
+            Path candidate = dir.resolve("docs").resolve("contracts").resolve("llm-service.asyncapi.yaml");
+            if (Files.exists(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("No se encontró docs/contracts/llm-service.asyncapi.yaml");
+    }
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> payloadSchema(String schemaName) throws IOException {

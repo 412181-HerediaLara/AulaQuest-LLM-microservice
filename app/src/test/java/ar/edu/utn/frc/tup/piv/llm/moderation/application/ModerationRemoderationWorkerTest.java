@@ -375,4 +375,19 @@ class ModerationRemoderationWorkerTest {
 
         verify(queue, org.mockito.Mockito.times(1)).scheduleRetry(1, 5000);
     }
+
+    /** Must fail if a message that already had a verdict is counted as FAILED: the alert metric would lie. */
+    @Test
+    void exhaustedAttemptsOnAnAlreadyResolvedMessageCloseDoneAndAreNotCounted() {
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 5)));
+        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(
+                ModerationDecision.allow("msg-1", new ModerationDecision.ClassifierRun("CLEAN", "omni", 3), "h", "BAJA")));
+
+        worker.processQueue();
+
+        verify(queue).markDone(1);
+        verify(queue, never()).markFailed(1);
+        verify(eventPublisher, never()).publishDecisionResolved(any());
+        assertThat(meters.get("llm.moderation.queue.failed").counter().count()).isZero();
+    }
 }

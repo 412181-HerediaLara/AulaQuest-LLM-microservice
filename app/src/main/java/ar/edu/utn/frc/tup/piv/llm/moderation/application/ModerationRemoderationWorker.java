@@ -34,6 +34,8 @@ public class ModerationRemoderationWorker {
 
   /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(ModerationRemoderationWorker.class);
+  /** Primer intento de un trabajo: el único cuyo fallo se loguea como ERROR. */
+  private static final int FIRST_ATTEMPT = 1;
 
   /** Cola de re-moderación. */
   private final ModerationRemoderationQueuePort queue;
@@ -158,9 +160,17 @@ public class ModerationRemoderationWorker {
     try {
       return process(item);
     } catch (RuntimeException e) {
-      LOG.error(
-          "Re-moderación falló para message_id='{}': {}",
-          LogSafe.value(item.messageId()), e.getClass().getSimpleName());
+      // ERROR solo en el primer intento: un trabajo roto se reintenta hasta el TTL y
+      // no debe inundar el log con ~288 errores iguales.
+      if (item.attempts() <= FIRST_ATTEMPT) {
+        LOG.error(
+            "Re-moderación falló para message_id='{}': {}",
+            LogSafe.value(item.messageId()), e.getClass().getSimpleName());
+      } else {
+        LOG.warn(
+            "Re-moderación sigue fallando para message_id='{}' (intento {}): {}",
+            LogSafe.value(item.messageId()), item.attempts(), e.getClass().getSimpleName());
+      }
       return false;
     }
   }
@@ -253,17 +263,27 @@ public class ModerationRemoderationWorker {
     }
   }
 
-  /** BLOCK por defecto y FAILED en una sola transacción.
+  /** BLOCK por defecto y FAILED en una sola transacción. Si el mensaje ya tenía
+   * veredicto (docente u otro worker), no hubo fallo: el trabajo se cierra DONE
+   * y no suma a la métrica de FAILED.
    * @param item trabajo que agotó los intentos */
   private void failClosed(RemoderationWorkItem item) {
-    transactions.executeWithoutResult(
-        status -> {
-          failClosedResolver.resolve(item);
-          queue.markFailed(item.id());
-        });
-    failedCounter.increment();
-    LOG.error(
-        "Re-moderación FAILED tras {} intentos para message_id='{}': BLOCK por defecto",
-        item.attempts(), LogSafe.value(item.messageId()));
+    Boolean closed =
+        transactions.execute(
+            status -> {
+              boolean blocked = failClosedResolver.resolve(item);
+              if (blocked) {
+                queue.markFailed(item.id());
+              } else {
+                queue.markDone(item.id());
+              }
+              return blocked;
+            });
+    if (Boolean.TRUE.equals(closed)) {
+      failedCounter.increment();
+      LOG.error(
+          "Re-moderación FAILED tras {} intentos para message_id='{}': BLOCK por defecto",
+          item.attempts(), LogSafe.value(item.messageId()));
+    }
   }
 }

@@ -40,7 +40,7 @@ class ModerationFailClosedResolverTest {
         when(decisions.insertSuperseding(any(), stored.capture(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
-        resolver.resolve(item());
+        assertThat(resolver.resolve(item())).isTrue();
 
         assertThat(stored.getValue().getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
         assertThat(stored.getValue().getSeverity()).isEqualTo("MEDIA");
@@ -57,7 +57,7 @@ class ModerationFailClosedResolverTest {
         when(decisions.findLatestByKey("msg-1")).thenReturn(Optional.of(
                 ModerationDecision.allow("msg-1", new ModerationDecision.ClassifierRun("CLEAN", "omni", 3), "h", "BAJA")));
 
-        resolver.resolve(item());
+        assertThat(resolver.resolve(item())).isFalse();
 
         verify(decisions, never()).insertSuperseding(any(), any(), any(), any(), any());
         verify(publisher, never()).publishDecisionResolved(any());
@@ -70,7 +70,7 @@ class ModerationFailClosedResolverTest {
         when(decisions.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenReturn(ModerationDecision.failClosed("msg-1", "hash-1"));
 
-        resolver.resolve(item());
+        assertThat(resolver.resolve(item())).isFalse();
 
         verify(publisher, never()).publishDecisionResolved(any());
     }

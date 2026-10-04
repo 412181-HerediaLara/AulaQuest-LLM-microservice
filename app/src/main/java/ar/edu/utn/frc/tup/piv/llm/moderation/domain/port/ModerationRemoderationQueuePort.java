@@ -33,10 +33,12 @@ public interface ModerationRemoderationQueuePort {
    * @param delayMillis espera antes del próximo intento, en ms */
   void scheduleRetry(long id, long delayMillis);
 
-  /** Pasa a FAILED los PENDING más viejos que el TTL y borra su texto (E-7).
+  /** Trabajos PENDING más viejos que el TTL y sin lease vigente (nadie los está
+   * procesando), para darles un veredicto final y cerrarlos. No cambia su estado.
    * @param ttl antigüedad máxima de un trabajo pendiente
-   * @return los trabajos vencidos, sin texto, para darles veredicto final */
-  List<RemoderationWorkItem> expireOlderThan(java.time.Duration ttl);
+   * @param limit cantidad máxima de trabajos
+   * @return los trabajos vencidos, del más viejo al más nuevo */
+  List<RemoderationWorkItem> findExpired(java.time.Duration ttl, int limit);
 
   /** @return cantidad de trabajos PENDING (métrica de la cola) */
   long pendingCount();

@@ -130,7 +130,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
     /** Sc. 3 (must fail if duplicated) — two workers at once: each job is processed, decided and emitted once. */
     @Test
     void twoConcurrentWorkersNeverProcessTheSameJobTwice() throws Exception {
-        List<String> keys = IntStream.range(0, 20).mapToObj(i -> key("concurrent-" + i)).toList();
+        List<String> keys = IntStream.range(0, 40).mapToObj(i -> key("concurrent-" + i)).toList();
         keys.forEach(k -> pendingAndQueued(k));
         // A slow provider widens the window in which a second worker could grab a job already taken.
         // Batch of 2 (not 50): with a batch larger than the queue the first worker claims everything in one
@@ -222,7 +222,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         ModerationEventPublisherPort publisher = recordingPublisher();
         var expiry = new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
                 queue, java.time.Duration.ofHours(24), new SimpleMeterRegistry(),
-                new ModerationFailClosedResolver(decisions, publisher), tx);
+                new ModerationFailClosedResolver(decisions, publisher), tx, 100);
 
         expiry.expire();
 
@@ -231,6 +231,63 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         assertThat(queuedStatus(key)).isEqualTo("FAILED");
         assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, key)).isEmpty();
         assertThat(events).singleElement().satisfies(e -> assertThat(e.decision()).isEqualTo("BLOCK"));
+    }
+
+    /** One job that cannot be closed (outbox down for it) stays PENDING and the rest still expire. */
+    @Test
+    void aBrokenExpiredJobDoesNotBlockTheOthers() {
+        String broken = key("ttl-broken");
+        String fine = key("ttl-fine");
+        providerUp.set(false);
+        decide(broken);
+        decide(fine);
+        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id IN (?, ?)", broken, fine);
+        ModerationEventPublisherPort flaky = new ModerationEventPublisherPort() {
+            @Override
+            public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
+            }
+
+            @Override
+            public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
+                if (event.messageId().equals(broken)) {
+                    throw new IllegalStateException("outbox down");
+                }
+                events.add(event);
+            }
+        };
+        var expiry = new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
+                queue, java.time.Duration.ofHours(24), new SimpleMeterRegistry(),
+                new ModerationFailClosedResolver(decisions, flaky), tx, 100);
+
+        expiry.expire();
+
+        assertThat(queuedStatus(fine)).isEqualTo("FAILED");
+        assertThat(decisions.findLatestByKey(fine)).get()
+                .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK));
+        assertThat(queuedStatus(broken)).as("rolled back: it is retried on the next pass").isEqualTo("PENDING");
+        assertThat(rows(broken)).isEqualTo(1);
+        assertThat(events).extracting(ModerationDecisionResolvedEvent::messageId).containsExactly(fine);
+    }
+
+    /** The default BLOCK never overrides a verdict the message already got by another way. */
+    @Test
+    void expiryClosesDoneAMessageThatAlreadyHasAVerdict() {
+        String key = key("ttl-resolved");
+        pendingAndQueued(key);
+        decisions.insertSuperseding(key, ModerationDecision.allow(key, new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "fake", 5), "h", "BAJA"),
+                COURSE, null, null);
+        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", key);
+        var expiry = new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
+                queue, java.time.Duration.ofHours(24), new SimpleMeterRegistry(),
+                new ModerationFailClosedResolver(decisions, recordingPublisher()), tx, 100);
+
+        expiry.expire();
+
+        assertThat(queuedStatus(key)).isEqualTo("DONE");
+        assertThat(decisions.findLatestByKey(key)).get()
+                .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW));
+        assertThat(rows(key)).isEqualTo(2);
+        assertThat(events).isEmpty();
     }
 
     /** The core guarantee of the PR against the real database: the verdict row and the outbox row commit together. */
@@ -248,6 +305,16 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_RESOLVED' AND message_key = ?",
                 Integer.class, key)).isEqualTo(1);
+        var payload = jdbc.queryForMap(
+                "SELECT payload->>'messageId' AS message_id, payload->>'decision' AS decision, payload->>'severity' AS severity,"
+                        + " payload->>'decisionId' AS decision_id, payload->>'resolvedAt' AS resolved_at"
+                        + " FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_RESOLVED' AND message_key = ?", key);
+        assertThat(payload.get("message_id")).isEqualTo(key);
+        assertThat(payload.get("decision")).isEqualTo(decisions.findLatestByKey(key).orElseThrow().getDecision().name());
+        assertThat(payload.get("severity")).isEqualTo("MEDIA");
+        assertThat(java.util.UUID.fromString((String) payload.get("decision_id")))
+                .isEqualTo(decisions.findLatestByKey(key).orElseThrow().getIncidentId());
+        assertThat(java.time.OffsetDateTime.parse((String) payload.get("resolved_at"))).isNotNull();
     }
 
     /** If the event cannot be written, the final decision and DONE roll back: no verdict is lost or half-applied. */
@@ -358,7 +425,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
             Thread.currentThread().interrupt();
             return;
         }
-        for (int i = 0; i < 15; i++) {
+        for (int i = 0; i < 30; i++) {
             worker.processQueue();
         }
     }

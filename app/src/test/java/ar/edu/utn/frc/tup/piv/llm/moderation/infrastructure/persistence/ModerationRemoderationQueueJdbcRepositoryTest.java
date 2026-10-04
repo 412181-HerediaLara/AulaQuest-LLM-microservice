@@ -106,16 +106,18 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
         assertThat(repository.pendingCount()).isEqualTo(3L);
     }
 
+    /** Only old PENDING jobs whose lease is over: a job another worker is processing is not closed under it. */
     @Test
-    void expireOlderThanFailsOldPendingJobsForgetsTheirTextAndReturnsThem() {
-        when(jdbc.query(anyString(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(86400.0)))
+    void findExpiredOnlyReturnsOldPendingJobsWithoutALiveLease() {
+        when(jdbc.query(anyString(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(86400.0), org.mockito.ArgumentMatchers.eq(50)))
                 .thenReturn(List.of());
 
-        assertThat(repository.expireOlderThan(java.time.Duration.ofHours(24))).isEmpty();
+        assertThat(repository.findExpired(java.time.Duration.ofHours(24), 50)).isEmpty();
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc).query(sql.capture(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(86400.0));
-        assertThat(sql.getValue()).contains("status = 'FAILED'", "candidate = ''", "context_json = NULL", "status = 'PENDING'", "RETURNING");
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(86400.0), org.mockito.ArgumentMatchers.eq(50));
+        assertThat(sql.getValue()).contains("status = 'PENDING'", "next_attempt_at <= now()", "enqueued_at < now()", "LIMIT ?")
+                .doesNotContain("UPDATE");
     }
 
     /** Must fail if a closed job can be reopened or re-closed: the guard keeps FAILED/DONE terminal. */

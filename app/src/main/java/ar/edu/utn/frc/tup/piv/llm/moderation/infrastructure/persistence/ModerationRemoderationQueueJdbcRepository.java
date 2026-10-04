@@ -118,22 +118,26 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         id);
   }
 
-  /** Vence los PENDING más viejos que el TTL y devuelve los trabajos vencidos
-   * (sin texto: E-7) para que quien llama les dé un veredicto final. No pensado
-   * para extensión.
+  /** PENDING más viejos que el TTL y sin lease vigente. No cambia su estado:
+   * quien llama lo cierra tras darle veredicto. No pensado para extensión.
    * @param ttl antigüedad máxima de un trabajo pendiente
-   * @return los trabajos que pasaron a FAILED */
+   * @param limit cantidad máxima de trabajos
+   * @return los trabajos vencidos, del más viejo al más nuevo */
   @Override
-  public List<RemoderationWorkItem> expireOlderThan(java.time.Duration ttl) {
+  public List<RemoderationWorkItem> findExpired(java.time.Duration ttl, int limit) {
     return jdbc.query(
         """
-        UPDATE llm.moderation_remoderation_queue
-        SET status = 'FAILED', candidate = '', context_json = NULL
-        WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)
-        RETURNING id, message_id, course_id, sender_id, candidate, context_json, attempts, enqueued_at
+        SELECT id, message_id, course_id, sender_id, candidate, context_json, attempts, enqueued_at
+        FROM llm.moderation_remoderation_queue
+        WHERE status = 'PENDING'
+          AND next_attempt_at <= now()
+          AND enqueued_at < now() - make_interval(secs => ?)
+        ORDER BY enqueued_at
+        LIMIT ?
         """,
         (rs, row) -> toItem(rs),
-        (double) ttl.toSeconds());
+        (double) ttl.toSeconds(),
+        limit);
   }
 
   /** No pensado para extensión.

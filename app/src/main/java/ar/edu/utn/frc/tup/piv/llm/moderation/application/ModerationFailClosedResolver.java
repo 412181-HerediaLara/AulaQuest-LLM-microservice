@@ -38,28 +38,31 @@ public class ModerationFailClosedResolver {
 
   /** Idempotente: si la clave ya tiene decisión final no hace nada, y si otro
    * worker ganó la carrera no repite el evento. No pensado para extensión.
-   * @param item trabajo que no se pudo re-moderar */
-  public void resolve(RemoderationWorkItem item) {
+   * @param item trabajo que no se pudo re-moderar
+   * @return {@code true} si insertó el BLOCK y emitió el evento */
+  public boolean resolve(RemoderationWorkItem item) {
     Optional<ModerationDecision> latest = decisions.findLatestByKey(item.messageId());
     if (latest.filter(d -> d.getDecision() != ModerationDecisionEnum.PENDING).isPresent()) {
-      return;
+      return false;
     }
     // El hash del PENDING: el texto del trabajo ya puede estar borrado (TTL, E-7).
     String contentHash = latest.map(ModerationDecision::getContentHash).orElse("");
     ModerationDecision block = ModerationDecision.failClosed(item.messageId(), contentHash);
     ModerationDecision saved =
         decisions.insertSuperseding(item.messageId(), block, item.courseId(), null, null);
-    if (block.getIncidentId().equals(saved.getIncidentId())) {
-      eventPublisher.publishDecisionResolved(
-          new ModerationDecisionResolvedEvent(
-              item.messageId(),
-              saved.getDecision().name(),
-              saved.getSeverity(),
-              saved.getIncidentId(),
-              null));
-      LOG.warn(
-          "Re-moderación sin veredicto: message_id='{}' queda BLOCK por defecto (fail-closed).",
-          LogSafe.value(item.messageId()));
+    if (!block.getIncidentId().equals(saved.getIncidentId())) {
+      return false;
     }
+    eventPublisher.publishDecisionResolved(
+        new ModerationDecisionResolvedEvent(
+            item.messageId(),
+            saved.getDecision().name(),
+            saved.getSeverity(),
+            saved.getIncidentId(),
+            null));
+    LOG.warn(
+        "Re-moderación sin veredicto: message_id='{}' queda BLOCK por defecto (fail-closed).",
+        LogSafe.value(item.messageId()));
+    return true;
   }
 }

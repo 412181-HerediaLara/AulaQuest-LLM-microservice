@@ -184,6 +184,13 @@ Un mensaje retenido no puede quedar `PENDING` para siempre. Si la re-moderación
   un proveedor no se publica). Cómo se revierte un bloqueo así desde chat/docente **no está verificado**: confirmarlo con chat-service.
 - El trabajo queda `FAILED`, sin texto del alumno (E-7), y suma a `llm.moderation.queue.failed`.
 - Sin proveedores configurados el worker no reclama la cola (loguea una vez); esos trabajos se cierran por TTL.
+  Ojo en dev/staging sin claves: **todo candidato `PENDING` termina `BLOCK` a las 24 h** y emite el evento.
+- El vencimiento por TTL corre en lotes (`expiry-batch-size`) y **una transacción por trabajo**: uno que falla
+  (por ejemplo el outbox) queda `PENDING` y se reintenta en la pasada siguiente sin frenar a los demás. No toca los
+  trabajos con lease vigente (alguien los está procesando).
+- Si el mensaje ya tenía veredicto (docente u otro worker), el trabajo se cierra `DONE`: no inserta nada y no suma a
+  `llm.moderation.queue.failed`. Esa métrica cuenta solo mensajes que realmente quedaron en `BLOCK` por defecto.
+- Un veredicto real que llega justo en el borde del TTL puede perder contra el `BLOCK` por defecto ya insertado.
 
 ### Propiedades (`llm.moderation.queue.*`)
 
@@ -196,16 +203,22 @@ Un mensaje retenido no puede quedar `PENDING` para siempre. Si la re-moderación
 | `poll-delay-ms` | 2000 | Pausa entre pasadas (también la primera) |
 | `ttl` | PT24H | Antigüedad máxima de un trabajo `PENDING` |
 | `expiry-delay-ms` | 3600000 | Pausa entre pasadas del vencimiento por TTL |
+| `expiry-batch-size` | 100 | Trabajos vencidos por consulta (la pasada sigue hasta vaciar el atraso) |
 
 El intento se cuenta al **reclamar** el trabajo (no al reprogramarlo): un trabajo que mata el proceso también suma.
+Limitación conocida: `max-attempts` cubre por igual un proveedor caído y un error del propio código; un trabajo roto
+por un bug se reintenta hasta el tope (el log pasa a `WARN` desde el segundo intento). Separar ambos casos requiere una
+columna nueva en la cola (por ejemplo `error_attempts`), pendiente de aprobación de cambio de base.
 Los ITs fijan `poll-delay-ms` en 1 h (`AbstractIntegrationIT`) para que el worker de fondo no le robe la cola a los
 tests que la manejan a mano.
 
 ### Métricas y alertas
 
+Las alertas son **sugerencias a validar con quien opera el servicio** (los umbrales no salen de un estándar del repo).
+
 | Métrica | Alerta sugerida |
 |---|---|
-| `llm.moderation.queue.pending` (gauge) | Sostenida > 0 más de 15 min con proveedor sano: el worker no avanza |
+| `llm.moderation.queue.pending` (gauge) | Que no baje de 0 mientras el proveedor está sano: el worker no avanza |
 | `llm.moderation.queue.failed` (counter) | Cualquier incremento: hubo mensajes cerrados con BLOCK por defecto; revisar el proveedor |
 
 ### Limitación conocida (trazabilidad)

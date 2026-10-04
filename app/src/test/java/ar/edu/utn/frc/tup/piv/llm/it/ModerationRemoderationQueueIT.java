@@ -140,21 +140,49 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     return count == null ? 0 : count;
   }
 
-  /** TTL: un trabajo PENDING más viejo que el plazo pasa a FAILED y olvida el texto (E-7). */
+  /** TTL: solo los PENDING más viejos que el plazo salen como vencidos; la consulta no cambia su estado. */
   @Test
-  void expireOlderThanFailsOldPendingJobsOnly() {
+  void findExpiredReturnsOldPendingJobsOnlyAndLeavesThemPending() {
     String oldKey = "it-ttl-old-" + System.nanoTime();
     String freshKey = "it-ttl-fresh-" + System.nanoTime();
     repository.enqueue(new RemoderationWorkItem(0, oldKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto viejo", List.of(), 0));
     repository.enqueue(new RemoderationWorkItem(0, freshKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto nuevo", List.of(), 0));
     jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", oldKey);
 
-    var expired = repository.expireOlderThan(java.time.Duration.ofHours(24));
+    var expired = repository.findExpired(java.time.Duration.ofHours(24), 1000);
 
     assertThat(expired).extracting(RemoderationWorkItem::messageId).contains(oldKey).doesNotContain(freshKey);
-    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEqualTo("FAILED");
-    assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEmpty();
-    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");
+    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEqualTo("PENDING");
+  }
+
+  /** Must fail if a job another worker holds under a live lease is offered for closing. */
+  @Test
+  void findExpiredSkipsJobsUnderALiveLease() {
+    String key = "it-ttl-leased-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto", List.of(), 0));
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", key);
+    repository.claimNext(1000);
+
+    assertThat(repository.findExpired(java.time.Duration.ofHours(24), 1000))
+        .extracting(RemoderationWorkItem::messageId).doesNotContain(key);
+
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET next_attempt_at = now() WHERE message_id = ?", key);
+    assertThat(repository.findExpired(java.time.Duration.ofHours(24), 1000))
+        .extracting(RemoderationWorkItem::messageId).contains(key);
+  }
+
+  @Test
+  void findExpiredHonoursTheLimitOldestFirst() {
+    String older = "it-ttl-older-" + System.nanoTime();
+    String newer = "it-ttl-newer-" + System.nanoTime();
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
+    repository.enqueue(new RemoderationWorkItem(0, newer, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "b", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, older, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "a", List.of(), 0));
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '30 hours' WHERE message_id = ?", older);
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '26 hours' WHERE message_id = ?", newer);
+
+    assertThat(repository.findExpired(java.time.Duration.ofHours(24), 1))
+        .extracting(RemoderationWorkItem::messageId).containsExactly(older);
   }
 
   /** A claim counts the attempt, so a crash mid-job cannot loop forever without adding up. */
@@ -171,14 +199,13 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(second.attempts()).isEqualTo(2);
   }
 
-  /** A job the TTL already closed must stay closed: late markers from a slow worker change nothing. */
+  /** A job already closed (FAILED) must stay closed: late markers from a slow worker change nothing. */
   @Test
   void aClosedJobIsNotReopenedNorRecountedByLateMarkers() {
     String key = "it-closed-" + System.nanoTime();
     repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto", List.of(), 0));
     long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
-    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE id = ?", id);
-    repository.expireOlderThan(java.time.Duration.ofHours(24));
+    repository.markFailed(id);
 
     repository.markDone(id);
     repository.scheduleRetry(id, 0);
