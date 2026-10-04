@@ -17,7 +17,9 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class Us172AiGatewayBddIT extends AbstractIntegrationIT {
   @Autowired ProviderRegistry registry;
   @Autowired ModelInvocationService models;

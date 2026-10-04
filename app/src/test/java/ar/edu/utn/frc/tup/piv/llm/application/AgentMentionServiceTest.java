@@ -94,9 +94,7 @@ class AgentMentionServiceTest {
     void mentionWithSourcesReturnsAnswerWithCitations() {
       // Dado: hay chunks disponibles para la cohorte
       DocumentChunk chunk =
-          DocumentChunk.nuevo(
-                  UUID.randomUUID(),
-                  "Apunte de Sistemas",
+          DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Apunte de Sistemas",
                   47,
                   1,
                   "Un puntero almacena dirección de memoria.")
@@ -128,10 +126,10 @@ class AgentMentionServiceTest {
     @DisplayName("Las citas deben incluir nombre de documento y número de página exacto del chunk")
     void citationsIncludeDocumentNameAndPage() {
       DocumentChunk chunk1 =
-          DocumentChunk.nuevo(UUID.randomUUID(), "Manual C", 12, 0, "Texto sobre punteros")
+          DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Manual C", 12, 0, "Texto sobre punteros")
               .conSimilitud(0.9);
       DocumentChunk chunk2 =
-          DocumentChunk.nuevo(UUID.randomUUID(), "Guía Práctica", 5, 0, "Ejemplo de uso")
+          DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Guía Práctica", 5, 0, "Ejemplo de uso")
               .conSimilitud(0.75);
       when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
           .thenReturn(List.of(chunk1, chunk2));
@@ -160,7 +158,7 @@ class AgentMentionServiceTest {
       UUID specificCohort = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
       String cohortStr = specificCohort.toString();
       DocumentChunk chunk =
-          DocumentChunk.nuevo(UUID.randomUUID(), "Doc cohorte A", 1, 0, "contenido")
+          DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Doc cohorte A", 1, 0, "contenido")
               .conSimilitud(0.8);
       when(ragQueryService.queryCohortContext(eq(specificCohort), anyString(), anyInt()))
           .thenReturn(List.of(chunk));

@@ -9,9 +9,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** #669 — cada rechazo tiene su propio motivo: el docente tiene que saber qué corregir. */
-class PdfUploadValidatorTest {
+class DocumentUploadValidatorTest {
   private static final long MAX = 25L * 1024 * 1024;
-  private final PdfUploadValidator validator = new PdfUploadValidator(MAX);
+  private final DocumentUploadValidator validator = new DocumentUploadValidator(MAX);
 
   private static byte[] pdfBytes(String body) {
     return ("%PDF-1.7\n" + body).getBytes(StandardCharsets.UTF_8);
@@ -24,9 +24,16 @@ class PdfUploadValidatorTest {
   }
 
   @Test
+  void aZipIsAccepted() {
+    byte[] docx = new byte[] {0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00};
+    assertThatCode(() -> validator.validateContent(docx, "apunte.docx"))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   void anEmptyFileIsRejectedSayingItIsEmpty() {
     assertThatThrownBy(() -> validator.validateContent(new byte[0], "vacio.pdf"))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("vacio.pdf")
         .hasMessageContaining("vacío");
   }
@@ -34,36 +41,30 @@ class PdfUploadValidatorTest {
   @Test
   void aNullContentIsRejectedAsEmpty() {
     assertThatThrownBy(() -> validator.validateContent(null, "nulo.pdf"))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("vacío");
   }
 
-  /**
-   * El caso que motiva validar por firma binaria: la extensión y el Content-Type los elige quien
-   * sube.
-   */
   @Test
-  void aDocxRenamedToPdfIsRejectedByItsSignature() {
-    // Firma real de un .docx (ZIP): "PK\003\004".
-    byte[] docx = new byte[] {0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00};
+  void anExeRenamedToPdfIsRejectedByItsSignature() {
+    byte[] exe = new byte[] {0x4D, 0x5A, (byte) 0x90, 0x00, 0x03, 0x00, 0x00, 0x00};
 
-    assertThatThrownBy(() -> validator.validateContent(docx, "trabajo.pdf"))
-        .isInstanceOf(InvalidPdfSourceException.class)
-        .hasMessageContaining("no es un PDF")
-        .hasMessageContaining("%PDF-");
+    assertThatThrownBy(() -> validator.validateContent(exe, "trabajo.pdf"))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("no es un documento válido");
   }
 
   @Test
   void aFileShorterThanTheSignatureIsRejected() {
     assertThatThrownBy(() -> validator.validateContent(new byte[] {'%', 'P'}, "cortito.pdf"))
-        .isInstanceOf(InvalidPdfSourceException.class)
-        .hasMessageContaining("no es un PDF");
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("no es un documento válido");
   }
 
   @Test
   void aFileOverTheLimitIsRejectedSayingItsSize() {
     assertThatThrownBy(() -> validator.validateDeclaredSize(MAX + 1, "enorme.pdf"))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("enorme.pdf")
         .hasMessageContaining("supera el máximo permitido")
         .hasMessageContaining("25");
@@ -78,26 +79,26 @@ class PdfUploadValidatorTest {
   @Test
   void theDeclaredSizeIsCheckedBeforeReadingTheFile() {
     assertThatThrownBy(() -> validator.validateDeclaredSize(0, "vacio.pdf"))
-        .isInstanceOf(InvalidPdfSourceException.class)
+        .isInstanceOf(InvalidDocumentSourceException.class)
         .hasMessageContaining("vacío");
   }
 
   @Test
   void eachRejectionHasItsOwnMessage() {
     String vacio = messageOf(() -> validator.validateContent(new byte[0], "x.pdf"));
-    String noPdf =
+    String invalid =
         messageOf(
-            () -> validator.validateContent(new byte[] {0x50, 0x4B, 0x03, 0x04, 0, 0}, "x.pdf"));
+            () -> validator.validateContent(new byte[] {0x4D, 0x5A, (byte) 0x90, 0x00, 0, 0}, "x.pdf"));
     String grande = messageOf(() -> validator.validateDeclaredSize(MAX + 1, "x.pdf"));
 
-    assertThat(List.of(vacio, noPdf, grande)).doesNotHaveDuplicates();
+    assertThat(List.of(vacio, invalid, grande)).doesNotHaveDuplicates();
   }
 
   private String messageOf(Runnable rejection) {
     try {
       rejection.run();
       throw new AssertionError("se esperaba un rechazo");
-    } catch (InvalidPdfSourceException exception) {
+    } catch (InvalidDocumentSourceException exception) {
       return exception.getMessage();
     }
   }

@@ -6,21 +6,17 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/**
- * El fake que pide `LLM-S01-H10` (T3): no llama a ningún proveedor real. Adaptado de
- * `codigo-ejemplo/ms-evaluacion-llm/.../adapter/GroqAdapter.java` — acá no hay rama "real" que
- * mockear (ese proyecto usaba `mock-key` como atajo): este adaptador es *siempre* simulado, a
- * propósito, porque H10 solo pide el puerto + fake en esta etapa. El adaptador real a un proveedor
- * (langchain4j, ADR-016) es trabajo futuro fuera de esta historia.
- *
- * <p>El constructor con parámetros es solo para tests: permite simular una demora (H10·CA5,
- * timeout) o una respuesta inválida (H10·CA4, schema) sin depender de un mock de red.
- */
 public class FakeModelAdapter implements ModelInvocationPort {
   private static final String PROVIDER = "fake";
   private static final String MODEL = "fake-socratic-v1";
   private static final String EVALUATOR_MODEL = "fake-evaluator-v1";
+  private static final Pattern DIMENSION_LINE = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):");
 
   private final Duration artificialDelay;
   private final boolean forceInvalidResponse;
@@ -32,6 +28,16 @@ public class FakeModelAdapter implements ModelInvocationPort {
   FakeModelAdapter(Duration artificialDelay, boolean forceInvalidResponse) {
     this.artificialDelay = artificialDelay;
     this.forceInvalidResponse = forceInvalidResponse;
+  }
+
+  @Override
+  public String provider() {
+    return PROVIDER;
+  }
+
+  @Override
+  public String model() {
+    return MODEL;
   }
 
   @Override
@@ -58,18 +64,17 @@ public class FakeModelAdapter implements ModelInvocationPort {
       case EVALUATOR -> respondAsEvaluator(request);
       default ->
           throw new UnsupportedOperationException(
-              "El fake todavía no simula la función " + request.function());
+              "El fake todavia no simula la funcion " + request.function());
     };
   }
 
   private String respondAsTutor(ModelInvocationRequest request) {
-    // Misma regla que FakeProviderAdapter: cita la pregunta del alumno, nunca el prompt.
     String question = studentQuestion(request.userPrompt());
     String subject =
         question.isEmpty() ? "resolverlo" : "resolver \"" + firstWords(question, 12) + "\"";
-    return "¿Qué estructura o patrón te ayudaría a "
+    return "¿Que estructura o patron te ayudaria a "
         + subject
-        + " sin escribir todavía el código completo? Contame qué probaste hasta ahora.";
+        + " sin escribir todavia el codigo completo? Contame que probaste hasta ahora.";
   }
 
   private String studentQuestion(String userPrompt) {
@@ -86,53 +91,33 @@ public class FakeModelAdapter implements ModelInvocationPort {
         .trim();
   }
 
-  /**
-   * Puntajes determinísticos derivados de un hash del prompt — "reglas simples", como pide H10. No
-   * conoce los puntajes humanos de referencia: es un fake, no le hace falta acertar, solo producir
-   * un JSON válido y reproducible para poder ejercitar el resto del pipeline (persistencia, PAR-14,
-   * transición de estado) de punta a punta.
-   */
   private String respondAsEvaluator(ModelInvocationRequest request) {
     int seed = (request.userPrompt() == null ? "" : request.userPrompt()).hashCode();
-    return "{"
-        + "\"autonomy\":"
-        + scoreFrom(seed, 1)
-        + ","
-        + "\"clarity\":"
-        + scoreFrom(seed, 2)
-        + ","
-        + "\"progression\":"
-        + scoreFrom(seed, 3)
-        + ","
-        + "\"compliance\":"
-        + scoreFrom(seed, 4)
-        + ","
-        + "\"efficiency\":"
-        + scoreFrom(seed, 5)
-        + "}";
+    List<String> keys = new ArrayList<>();
+    Matcher m = DIMENSION_LINE.matcher(request.systemPrompt() != null ? request.systemPrompt() : "");
+    while (m.find()) {
+      keys.add(m.group(1));
+    }
+    if (keys.isEmpty()) {
+      keys = List.of("autonomy", "clarity", "progression", "compliance", "efficiency");
+    }
+    StringBuilder json = new StringBuilder("{");
+    for (int i = 0; i < keys.size(); i++) {
+      json.append("\"").append(keys.get(i)).append("\":").append(scoreFrom(seed, i));
+      if (i < keys.size() - 1) json.append(",");
+    }
+    json.append("}");
+    return json.toString();
   }
 
-  /** Un entero estable en [55, 95] a partir de la semilla y un multiplicador por dimensión. */
   private int scoreFrom(int seed, int dimensionIndex) {
     int mixed = Math.abs(seed * 31 + dimensionIndex * 17);
     return 55 + (mixed % 41);
   }
 
   private String firstWords(String text, int count) {
-    if (text == null || text.isBlank()) {
-      return "tu consulta";
-    }
     String[] words = text.trim().split("\\s+");
-    return String.join(" ", java.util.Arrays.copyOf(words, Math.min(count, words.length)));
-  }
-
-  @Override
-  public String provider() {
-    return PROVIDER;
-  }
-
-  @Override
-  public String model() {
-    return MODEL;
+    int limit = Math.min(count, words.length);
+    return String.join(" ", Arrays.asList(words).subList(0, limit));
   }
 }

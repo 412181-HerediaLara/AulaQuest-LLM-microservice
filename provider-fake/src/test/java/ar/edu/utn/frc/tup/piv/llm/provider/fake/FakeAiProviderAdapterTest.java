@@ -284,6 +284,34 @@ class FakeAiProviderAdapterTest {
         + "\n\nResponde guiando al alumno de forma socrática, sin darle código resuelto ni la solución directa:\n";
   }
 
+  @Test
+  void evaluatorWithThreeDimensionsReturnsThreeScores() {
+    String systemPrompt = "Eres un evaluador...\n\n- d1 (peso 0.33): criterio 1\n- d2 (peso 0.33): criterio 2\n- d3 (peso 0.34): criterio 3";
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, systemPrompt));
+    assertThat(reply.text()).contains("\"d1\"").contains("\"d2\"").contains("\"d3\"");
+    assertThat(reply.text().split(",").length).isEqualTo(3);
+  }
+
+  @Test
+  void evaluatorWithSevenDimensionsReturnsSevenScores() {
+    StringBuilder systemPrompt = new StringBuilder("Eres un evaluador...");
+    String[] dims = {"d1","d2","d3","d4","d5","d6","d7"};
+    for (String d : dims) {
+      systemPrompt.append("\n- ").append(d).append(" (peso 0.14): c");
+    }
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, systemPrompt.toString()));
+    for (String d : dims) {
+      assertThat(reply.text()).contains("\"" + d + "\"");
+    }
+  }
+
+  @Test
+  void evaluatorFallbacksToFiveDimensionsWhenNoneParsed() {
+    String systemPrompt = "Eres un evaluador sin bullets";
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, systemPrompt));
+    assertThat(reply.text()).contains("\"autonomy\"").contains("\"clarity\"").contains("\"progression\"").contains("\"compliance\"").contains("\"efficiency\"");
+  }
+
   private ProviderInvocation invocation(String modelId, String prompt) {
     return new ProviderInvocation(modelId, prompt, settings, Duration.ofSeconds(1));
   }

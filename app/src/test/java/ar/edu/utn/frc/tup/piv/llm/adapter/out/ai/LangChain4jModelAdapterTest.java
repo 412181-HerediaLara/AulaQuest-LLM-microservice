@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
@@ -16,11 +18,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class LangChain4jModelAdapterTest {
 
@@ -118,6 +124,54 @@ class LangChain4jModelAdapterTest {
 
     assertThat(adapter.provider()).isEqualTo("deployment-selected");
     assertThat(adapter.model()).isEqualTo("deployment-selected");
+  }
+
+  @Test
+  void contextualInvocationStopsBeforeProviderWhenLessThanOneMillisecondRemains() {
+    var deployments = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    UUID deploymentId = UUID.randomUUID();
+    activeDeployment(deployments, deploymentId);
+    var invocation = new ResolvedModelInvocation(REQUEST,
+        new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
+        (OperationDeadline) () -> Duration.ofNanos(999_999));
+
+    assertThatThrownBy(() -> new LangChain4jModelAdapter(deployments, gateway).invoke(invocation))
+        .isInstanceOf(InvocationDeadlineExceededException.class);
+    verifyNoInteractions(gateway);
+  }
+
+  @Test
+  void contextualInvocationPassesRemainingTimeAndRetryOwnership() {
+    var deployments = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    UUID deploymentId = UUID.randomUUID();
+    activeDeployment(deployments, deploymentId);
+    when(gateway.invoke(any(), any(ProviderInvocation.class)))
+        .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
+    var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT,
+        "gpt-4o-mini", false);
+    var invocation = new ResolvedModelInvocation(request,
+        new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
+        (OperationDeadline) () -> Duration.ofMillis(400));
+
+    assertThat(new LangChain4jModelAdapter(deployments, gateway).invoke(invocation).text())
+        .isEqualTo("respuesta");
+    var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway).invoke(any(), captured.capture());
+    assertThat(captured.getValue().effectiveTimeout()).isEqualTo(Duration.ofMillis(400));
+    assertThat(captured.getValue().providerRetriesAllowed()).isFalse();
+  }
+
+  private static void activeDeployment(ProviderCredentialRepository deployments, UUID deploymentId) {
+    UUID credentialId = UUID.randomUUID();
+    when(deployments.forId(deploymentId))
+        .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
+    when(deployments.get(credentialId))
+        .thenReturn(Optional.of(new Credential(
+            new CredentialIdentity(credentialId, "openai", "API"),
+            new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
+            new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
   }
 
   private static ResolvedModelInvocation invocation(UUID deploymentId) {

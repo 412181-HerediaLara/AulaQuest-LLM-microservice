@@ -32,8 +32,14 @@
     <dependency><groupId>com.tngtech.archunit</groupId><artifactId>archunit-junit5</artifactId><version>1.4.1</version><scope>test</scope></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-jpa</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
-    <!-- EP-09 (RAG): extracción de texto de PDF, portado de demoLLMSpringAi. -->
-    <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.1</version></dependency>
+    <!-- EP-09 (RAG): extracción de texto ofimático con Apache Tika. 3.2.2 corrige
+         CVE-2025-66516 (XXE vía XFA embebido en PDFs) y usa PDFBox 3.0.5. -->
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-core</artifactId><version>3.2.2</version></dependency>
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parsers-standard-package</artifactId><version>3.2.2</version></dependency>
+    <!-- Tika 3.2.2 espera commons-compress 1.28.0, pero Testcontainers (scope test) trae
+         1.24.0 y ganaba la mediación por cercanía, rompiendo la lectura de DOCX con
+         NoSuchMethodError. Se fija explícitamente la versión que requiere Tika. -->
+    <dependency><groupId>org.apache.commons</groupId><artifactId>commons-compress</artifactId><version>1.28.0</version></dependency>
     <!-- EP-09 (RAG): binding tipado para la columna vector(768) de pgvector. -->
     <dependency><groupId>com.pgvector</groupId><artifactId>pgvector</artifactId><version>0.1.6</version></dependency>
     <!-- EP-08 (H02): moderación determinista en memoria (Aho-Corasick y diccionarios con pesos). -->
