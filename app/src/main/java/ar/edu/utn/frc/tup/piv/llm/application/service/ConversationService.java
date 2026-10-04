@@ -17,6 +17,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Caso de uso de `POST/GET /api/llm/tutor/conversations` y `GET
@@ -41,6 +42,8 @@ public class ConversationService {
   private final AuditRepository audit;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
+  /** Validador de permisos de acceso sobre conversaciones. */
+  private final ConversationAccessPolicy accessPolicy;
 
   /** @param courseCohortId cohorte propietaria
    * @param learnerId alumno solicitante
@@ -59,18 +62,44 @@ public class ConversationService {
    * @param messagesParam repositorio de mensajes
    * @param idempotencyParam repositorio de idempotencia
    * @param auditParam registro de auditoría
-   * @param mapperParam mapper Jackson para el payload idempotente */
+   * @param mapperParam mapper Jackson para el payload idempotente
+   * @param accessPolicyParam política de acceso a conversaciones */
+  @Autowired
+  public ConversationService(
+      ConversationRepository conversationsParam,
+      MessageRepository messagesParam,
+      IdempotencyRepository idempotencyParam,
+      AuditRepository auditParam,
+      ObjectMapper mapperParam,
+      ConversationAccessPolicy accessPolicyParam) {
+    this.conversations = conversationsParam;
+    this.messageRepository = messagesParam;
+    this.idempotency = idempotencyParam;
+    this.audit = auditParam;
+    this.mapper = mapperParam;
+    this.accessPolicy =
+        accessPolicyParam != null ? accessPolicyParam : new ConversationAccessPolicy();
+  }
+
+  /** Constructor de compatibilidad para pruebas.
+   * @param conversationsParam repositorio de conversaciones
+   * @param messagesParam repositorio de mensajes
+   * @param idempotencyParam repositorio de idempotencia
+   * @param auditParam registro de auditoría
+   * @param mapperParam mapper Jackson */
   public ConversationService(
       ConversationRepository conversationsParam,
       MessageRepository messagesParam,
       IdempotencyRepository idempotencyParam,
       AuditRepository auditParam,
       ObjectMapper mapperParam) {
-    this.conversations = conversationsParam;
-    this.messageRepository = messagesParam;
-    this.idempotency = idempotencyParam;
-    this.audit = auditParam;
-    this.mapper = mapperParam;
+    this(
+        conversationsParam,
+        messagesParam,
+        idempotencyParam,
+        auditParam,
+        mapperParam,
+        new ConversationAccessPolicy());
   }
 
   /** @param request datos de la conversación y del solicitante
@@ -125,18 +154,29 @@ public class ConversationService {
     return list(learnerId, courseCohortId, null);
   }
 
+  /** Contexto opcional para agregar un mensaje.
+   * @param idempotencyKey clave de idempotencia
+   * @param actor identidad solicitante
+   * @param attemptId intento asociado */
+  public record AppendContext(UUID idempotencyKey, CallerIdentity actor, UUID attemptId) {
+    /** Constructor de compatibilidad sin intento.
+     * @param key clave
+     * @param caller identidad */
+    public AppendContext(UUID key, CallerIdentity caller) {
+      this(key, caller, null);
+    }
+  }
+
   /** @param conversationId conversación destino
    * @param requestingLearnerId alumno solicitante
    * @param contenido texto del mensaje
-   * @param idempotencyKey clave de idempotencia
-   * @param actor identidad solicitante
+   * @param context contexto opcional
    * @return mensaje creado */
   public Message appendMessage(
       UUID conversationId,
       UUID requestingLearnerId,
       String contenido,
-      UUID idempotencyKey,
-      CallerIdentity actor) {
+      AppendContext context) {
     if (contenido == null || contenido.isBlank()) {
       throw new IllegalArgumentException("El contenido del mensaje no puede estar vacío");
     }
@@ -149,10 +189,14 @@ public class ConversationService {
     if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
       throw new ConversationOwnershipException(conversationId);
     }
+    CallerIdentity actor = context != null ? context.actor() : null;
+    UUID attemptId = context != null ? context.attemptId() : null;
+    UUID idempotencyKey = context != null ? context.idempotencyKey() : null;
+    String traceId = actor != null ? actor.traceId() : null;
     // Crear el mensaje valida que la conversación siga abierta. Va antes de
     // reservar la Idempotency-Key: si fallara después, la clave quedaría
     // reservada y cada reintento daría 409.
-    Message mensaje = conversation.crearMensajeAlumno(contenido.trim());
+    Message mensaje = conversation.crearMensajeAlumno(contenido.trim(), attemptId, traceId);
     if (idempotencyKey != null && actor != null) {
       String hash = hashMessage(conversationId, contenido);
       var replay = idempotency.replay("tutor.conversation.message", actor, idempotencyKey, hash);
@@ -171,6 +215,22 @@ public class ConversationService {
     return messageRepository.save(mensaje);
   }
 
+  /** @param conversationId conversación destino
+   * @param requestingLearnerId alumno solicitante
+   * @param contenido texto del mensaje
+   * @param idempotencyKey clave de idempotencia
+   * @param actor identidad solicitante
+   * @return mensaje creado */
+  public Message appendMessage(
+      UUID conversationId,
+      UUID requestingLearnerId,
+      String contenido,
+      UUID idempotencyKey,
+      CallerIdentity actor) {
+    return appendMessage(
+        conversationId, requestingLearnerId, contenido, new AppendContext(idempotencyKey, actor));
+  }
+
   /** @param conversationId id de la conversación
    * @param requestingLearnerId alumno que envía, para validar propiedad
    * @param contenido contenido del mensaje
@@ -179,21 +239,33 @@ public class ConversationService {
     return appendMessage(conversationId, requestingLearnerId, contenido, null, null);
   }
 
-  /** @param conversationId id de la conversación
-   * @param requestingLearnerId alumno que consulta, para validar propiedad
-   * @return mensajes de la conversación
-   * @throws ResourceNotFoundException si la conversación no existe
-   * @throws ConversationOwnershipException si el alumno no es dueño */
+  /** Obtiene mensajes para un alumno solicitante.
+   * @param conversationId id de la conversación
+   * @param requestingLearnerId alumno solicitante
+   * @return mensajes de la conversación */
   public List<Message> messages(UUID conversationId, UUID requestingLearnerId) {
+    return messages(conversationId, requestingLearnerId, java.util.Set.of(), false);
+  }
+
+  /** Obtiene mensajes validando permisos de alumno o docente.
+   * @param conversationId id de la conversación
+   * @param requesterId usuario que consulta
+   * @param teacherCourseIds cursos asignados al docente
+   * @param isTeacher bandera si el usuario tiene rol docente
+   * @return mensajes de la conversación */
+  public List<Message> messages(
+      UUID conversationId,
+      UUID requesterId,
+      java.util.Set<String> teacherCourseIds,
+      boolean isTeacher) {
     Conversation conversation =
         conversations
             .findById(conversationId)
             .orElseThrow(
                 () ->
                     new ResourceNotFoundException("Conversación no encontrada: " + conversationId));
-    if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
-      throw new ConversationOwnershipException(conversationId);
-    }
+    accessPolicy.assertCanAccess(
+        conversation, conversationId, requesterId, teacherCourseIds, isTeacher);
     return messageRepository.findByConversationId(conversationId);
   }
 

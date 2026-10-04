@@ -26,9 +26,9 @@ class TutorIdempotencyIT extends AbstractIntegrationIT {
     String key = UUID.randomUUID().toString();
 
     mvc.perform(practiceAs(intruder, post("/api/llm/tutor/interactions")).header("Idempotency-Key", key).content(interaction))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
     mvc.perform(practiceAs(intruder, post("/api/llm/tutor/interactions")).header("Idempotency-Key", key).content(interaction))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
 
     assertThat(jdbc.queryForObject("select count(*) from llm.idempotency_requests where idempotency_key = ?::uuid",
         Integer.class, key)).isZero();

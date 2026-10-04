@@ -10,13 +10,15 @@
 
 Decisión del 2026-10-02: la primera entrega prueba el pedido, el estado y el trabajo con piezas
 simuladas, para no esperar a otros equipos ni a otras historias. **Nada de lo simulado habla con un
-proveedor de modelos ni con el RAG real.** Que `READY` aparezca no significa que haya preguntas
-generadas.
+proveedor de modelos ni con el RAG real.** Con el productor simulado (el valor por defecto), que
+`READY` aparezca no significa que haya preguntas generadas; con el real, el pedido `READY` tiene su
+borrador.
 
 | Pieza | Hoy | Cuándo pasa a lo real |
 |---|---|---|
-| Contenido generado | `SimulatedDraftProducer`: no llama a ningún modelo ni guarda preguntas; el pedido solo recorre sus estados | Historia H03: lo reemplaza un productor que usa `QuestionGenerationService` y el AI Gateway, con su migración de borradores (tarea ref 4631) |
-| Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
+| Contenido generado | Conviven por `llm.generator.jobs.producer`: `SimulatedDraftProducer` (`simulated`, por defecto; no llama al modelo ni guarda preguntas) y el real `QuestionDraftProducer` (`real`; usa `QuestionGenerationService` y el AI Gateway y guarda el borrador versión 1) | Ya está: la H03 trajo el productor real y la migración de borradores (tarea ref 4631) |
+| Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial`; la demo lo carga de `lab/generador-demo/material.json` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
+| Modelo que genera | En la demo, el modelo `fake-generator` de `provider-fake`, que recorre el AI Gateway real | El modelo real que se asigne a la función `generator` con `PUT /api/llm/model-assignments/generator` |
 | Servicio de cursos (¿es docente del curso?) | En las pruebas de integración, un stub HTTP; en la demo local, el `courses-mock` del laboratorio | El servicio de cursos real por el API Gateway (no cambia el código: ya usa `CourseAuthorization`) |
 | Identidad del docente | Headers que el Gateway inyecta; en el laboratorio los inyecta nginx | Gateway real, que debe enviar el scope `llm.generator.manage` |
 | Cupo diario | Valor estándar de prueba (3 por día) | Cupo según el plan del docente |

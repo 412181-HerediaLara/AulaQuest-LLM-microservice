@@ -80,7 +80,7 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
-  void mapsConversationOwnershipExceptionToProblemDetail403Forbidden() {
+  void mapsConversationOwnershipExceptionToProblemDetail404NotFound() {
     request.addHeader("X-Request-Id", "req-test-ownership");
     java.util.UUID conversationId = java.util.UUID.randomUUID();
     var exception =
@@ -88,9 +88,9 @@ class ApiExceptionHandlerTest {
 
     ProblemDetail problem = handler.conversationOwnership(exception, request);
 
-    assertThat(problem.getStatus()).isEqualTo(403);
+    assertThat(problem.getStatus()).isEqualTo(404);
     assertThat(problem.getDetail()).isEqualTo("Conversación no encontrada: " + conversationId);
-    assertThat(problem.getProperties()).containsEntry("error", "forbidden");
+    assertThat(problem.getProperties()).containsEntry("error", "not_found");
     assertThat(problem.getProperties()).containsEntry("requestId", "req-test-ownership");
   }
 }

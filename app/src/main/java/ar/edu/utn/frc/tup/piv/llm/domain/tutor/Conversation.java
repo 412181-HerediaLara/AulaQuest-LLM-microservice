@@ -99,10 +99,19 @@ public record Conversation(
    * @return un nuevo mensaje con rol {@link Message#ROL_ALUMNO}
    * @throws IllegalStateException si la conversación ya está cerrada */
   public Message crearMensajeAlumno(String contenido) {
+    return crearMensajeAlumno(contenido, null, null);
+  }
+
+  /** @param contenido texto del mensaje del alumno
+   * @param attemptId intento asociado
+   * @param traceId traza asociada
+   * @return un nuevo mensaje con rol {@link Message#ROL_ALUMNO}
+   * @throws IllegalStateException si la conversación ya está cerrada */
+  public Message crearMensajeAlumno(String contenido, UUID attemptId, String traceId) {
     if (!isAbierta()) {
       throw new IllegalStateException("No se pueden agregar mensajes a una conversación cerrada");
     }
-    return Message.de(id(), Message.ROL_ALUMNO, contenido);
+    return Message.deAlumno(id(), contenido, attemptId, traceId);
   }
 
   /** @param contenido texto de la respuesta del tutor
