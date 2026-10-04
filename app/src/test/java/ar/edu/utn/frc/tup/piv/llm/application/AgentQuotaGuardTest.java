@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.RagQueryService;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecisionUseCase;
@@ -154,7 +155,7 @@ class AgentQuotaGuardTest {
                   3600L,
                   "Alcanzaste tu límite diario de consultas para la función 'agent'."))
           .when(quotaRegistry)
-          .consume(eq(QuotaRegistry.FUNCTION_AGENT), anyString());
+          .ensureAvailable(eq(QuotaRegistry.FUNCTION_AGENT), anyString());
 
       AgentMentionService.Request req = request("¿qué es un puntero?");
 
@@ -177,8 +178,9 @@ class AgentQuotaGuardTest {
     }
 
     @Test
-    @DisplayName("La cuota se descuenta después de superar guardarraíles y antes del RAG")
-    void quotaIsConsumedAfterGuardrailsBeforeRag() {
+    @DisplayName(
+        "La cuota se verifica antes del RAG y una abstención no la descuenta (#4044)")
+    void quotaIsCheckedBeforeRagAndNotConsumedOnAbstention() {
       // El guardrail pasa OK
       when(ragQueryGuardrail.validate(anyString(), anyString()))
           .thenReturn(RagQueryGuardrail.ValidationResult.ok());
@@ -190,7 +192,26 @@ class AgentQuotaGuardTest {
 
       service.processMention(request("pregunta válida"), ACTOR);
 
-      // La cuota fue consumida exactamente una vez para la función 'agent'
+      // Se verificó antes del RAG, pero la abstención no gasta cuota
+      verify(quotaRegistry).ensureAvailable(eq(QuotaRegistry.FUNCTION_AGENT), anyString());
+      verify(quotaRegistry, never()).consume(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Con material que respalda, la cuota se descuenta una vez antes del modelo")
+    void quotaIsConsumedOnceWhenTheModelIsInvoked() {
+      DocumentChunk chunk =
+          DocumentChunk.of(
+              new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+              new DocumentChunk.Location("apunte.pdf", 3, 0),
+              new DocumentChunk.Content("Un puntero guarda una dirección de memoria.", 0.9));
+      when(ragQueryService.queryCohortContext(any(), anyString(), anyInt()))
+          .thenReturn(List.of(chunk));
+      when(modelInvocationService.invoke(any(), anyString(), anyString(), any()))
+          .thenReturn(null);
+
+      service.processMention(request("¿qué es un puntero?"), ACTOR);
+
       verify(quotaRegistry).consume(eq(QuotaRegistry.FUNCTION_AGENT), anyString());
     }
   }

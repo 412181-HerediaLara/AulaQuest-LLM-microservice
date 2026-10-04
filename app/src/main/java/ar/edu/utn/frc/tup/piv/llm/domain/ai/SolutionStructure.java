@@ -58,26 +58,33 @@ final class SolutionStructure {
     return reveals(response, expectedSolution, null);
   }
 
-  /** Como {@link #reveals(String, String)}, sin contar lo que el alumno ya escribió.
+  /** Como {@link #reveals(String, String)}, pero mide contra lo que al alumno
+   * le faltaba: citar su propio código no es una fuga, darle el resto sí.
    * @param response respuesta del modelo
    * @param expectedSolution solución esperada del desafío
    * @param studentMessage mensaje del alumno, puede ser null
-   * @return {@code true} si la respuesta trae la mayor parte de la solución */
+   * @return {@code true} si la respuesta trae la mitad o más de lo que faltaba */
   static boolean reveals(String response, String expectedSolution, String studentMessage) {
     List<String> solution = tokens(expectedSolution);
     if (solution.size() < MIN_TOKENS || codeSymbols(solution) < MIN_CODE_SYMBOLS) {
       return false;
     }
-    Set<String> wanted = fragments(solution);
-    Set<String> found = fragments(tokens(response));
-    // El modelo puede citar el código entre comillas ("int x = 0; ..."): ahí
-    // todo el código sería un solo texto, así que también se lee sin ellas.
-    found.addAll(fragments(tokens(QUOTE.matcher(response).replaceAll(" "))));
+    Set<String> missing = fragments(solution);
     if (studentMessage != null) {
-      found.removeAll(fragments(tokens(studentMessage)));
+      missing.removeAll(codeFragments(studentMessage));
     }
-    long shared = wanted.stream().filter(found::contains).count();
-    return !wanted.isEmpty() && shared >= Math.ceil(wanted.size() * LEAK_RATIO);
+    Set<String> found = codeFragments(response);
+    long shared = missing.stream().filter(found::contains).count();
+    return !missing.isEmpty() && shared >= Math.ceil(missing.size() * LEAK_RATIO);
+  }
+
+  // Fragmentos de un texto libre. El código puede venir citado entre comillas
+  // ("int x = 0; ..."): ahí todo sería un solo texto, así que también se lee
+  // sin ellas.
+  private static Set<String> codeFragments(String text) {
+    Set<String> out = fragments(tokens(text));
+    out.addAll(fragments(tokens(QUOTE.matcher(text).replaceAll(" "))));
+    return out;
   }
 
   // Pasa el texto a tokens canónicos: sin comentarios, con cada nombre

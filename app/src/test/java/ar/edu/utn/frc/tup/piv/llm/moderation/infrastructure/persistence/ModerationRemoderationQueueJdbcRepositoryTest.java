@@ -116,4 +116,16 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
         verify(jdbc).update(sql.capture(), org.mockito.ArgumentMatchers.eq(86400.0));
         assertThat(sql.getValue()).contains("status = 'FAILED'", "candidate = ''", "context_json = NULL", "status = 'PENDING'");
     }
+
+    /** Must fail if a closed job can be reopened or re-closed: the guard keeps FAILED/DONE terminal. */
+    @Test
+    void markersOnlyActOnPendingJobs() {
+        repository.markDone(7);
+        repository.markFailed(8);
+        repository.scheduleRetry(9, 5000);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, org.mockito.Mockito.times(3)).update(sql.capture(), any(Object[].class));
+        assertThat(sql.getAllValues()).allSatisfy(s -> assertThat(s).contains("status = 'PENDING'"));
+    }
 }

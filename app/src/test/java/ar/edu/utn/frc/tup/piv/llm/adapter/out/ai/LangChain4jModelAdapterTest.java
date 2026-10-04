@@ -53,7 +53,7 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
-    when(deployments.forId(deploymentId))
+    when(deployments.runtimeDeployment(deploymentId))
         .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
     when(deployments.get(credentialId))
         .thenReturn(
@@ -85,7 +85,7 @@ class LangChain4jModelAdapterTest {
     var deployments = mock(ProviderCredentialRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
-    when(deployments.forId(deploymentId)).thenReturn(Optional.empty());
+    when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.empty());
     var adapter = new LangChain4jModelAdapter(deployments, gateway);
 
     assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
@@ -99,7 +99,7 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
-    when(deployments.forId(deploymentId))
+    when(deployments.runtimeDeployment(deploymentId))
         .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
     when(deployments.get(credentialId))
         .thenReturn(
@@ -163,9 +163,34 @@ class LangChain4jModelAdapterTest {
     assertThat(captured.getValue().providerRetriesAllowed()).isFalse();
   }
 
-  private static void activeDeployment(ProviderCredentialRepository deployments, UUID deploymentId) {
+  @Test
+  void nonTutorInvocationKeepsTheStandardDeploymentLookup() {
+    var deployments = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
     when(deployments.forId(deploymentId))
+        .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
+    when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
+        new CredentialIdentity(credentialId, "openai", "API"),
+        new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
+        new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
+    when(gateway.invoke(any(), eq("gpt-4o-mini"), any(), any(), eq(TIMEOUT)))
+        .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
+    var request = new ModelInvocationRequest(ModelFunction.GENERATOR, "system", "user", TIMEOUT);
+    var invocation = new ResolvedModelInvocation(request,
+        new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"));
+
+    assertThat(new LangChain4jModelAdapter(deployments, gateway).invoke(invocation).text())
+        .isEqualTo("respuesta");
+
+    verify(deployments).forId(deploymentId);
+    verify(deployments, org.mockito.Mockito.never()).runtimeDeployment(deploymentId);
+  }
+
+  private static void activeDeployment(ProviderCredentialRepository deployments, UUID deploymentId) {
+    UUID credentialId = UUID.randomUUID();
+    when(deployments.runtimeDeployment(deploymentId))
         .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
     when(deployments.get(credentialId))
         .thenReturn(Optional.of(new Credential(

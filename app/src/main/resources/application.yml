@@ -97,6 +97,7 @@ llm:
     required-scope: llm.golden-set.manage
     template-required-scope: llm.rubric-template.manage
     institutional-required-scope: llm.institutional-calibration.manage
+    model-assignment-required-scope: llm.model-assignment.manage
     # EP-02·H03: política del AI Gateway (reintentos + circuit breaker por proveedor) y precios
     # por 1k tokens (input + output) usados para estimar el costo. Sin estas claves rigen los defaults.
     resilience:
@@ -138,11 +139,33 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
+    deferred-retry:
+      delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}
+      initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
+      batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
+      max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
+      # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
+      # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
+      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
     # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
     # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+  agent:
+    # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
+    # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
+    # los headers y el scope.
+    trusted-service: chat-service
+    required-scope: llm.agent.mention
+    enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
+    # #4050: all = el agente atiende todos los cursos; per-course = solo los habilitados en
+    # llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
+    # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
+    mentions:
+      retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact

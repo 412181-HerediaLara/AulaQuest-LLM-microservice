@@ -46,7 +46,7 @@ Estamos evaluando los dos: mandar `conversationId` en vez del transcript en el `
 
 **Recomendado (no bloquea la integración)**
 
-4. Reevaluar después de un `SCORE_DEFERRED`: reenviar el `ATTEMPT_CLOSED` con un `eventId` nuevo. Nosotros no reintentamos solos.
+4. Reevaluar después de un `SCORE_DEFERRED`: ya no hace falta, desde la US #369 reintentamos solos. Reenviar el `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado.
 5. Filas del outbox en `FAILED`: después de 10 fallos (unos 20 minutos) nada las vuelve a intentar.
 6. Scores inválidos: hoy se confirman y se descartan con un WARN. Deberían ir a `llm.events.DLT`.
 7. Transacción larga en el tutor: `TutorMessageService.sendMessage` hace la llamada HTTP con la fila del intento bloqueada.
