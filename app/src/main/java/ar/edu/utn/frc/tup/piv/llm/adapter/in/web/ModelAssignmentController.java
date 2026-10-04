@@ -2,19 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidateRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.List;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataAccessException;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -27,9 +21,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/model-assignments")
 public final class ModelAssignmentController {
-  /** Modelo asignado a cada función del gateway (tutor, evaluador, etc.). */
-  private final FunctionModelCandidateRepository candidateRepository;
-
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
   /** Trusted administrative service identifier. */
@@ -37,15 +28,12 @@ public final class ModelAssignmentController {
   /** Required authorization scope. */
   private final String requiredScope;
 
-  /** @param candidatesParam candidate repository.
-   * @param assignmentsParam assignment service.
+  /** @param assignmentsParam assignment service.
    * @param trustedServiceParam trusted service id.
    * @param requiredScopeParam required scope. */
-  public ModelAssignmentController(FunctionModelCandidateRepository candidatesParam,
-      ModelAssignmentService assignmentsParam,
+  public ModelAssignmentController(ModelAssignmentService assignmentsParam,
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
       @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam) {
-    this.candidateRepository = candidatesParam;
     this.assignments = assignmentsParam;
     this.trustedService = trustedServiceParam;
     this.requiredScope = requiredScopeParam;
@@ -59,7 +47,7 @@ public final class ModelAssignmentController {
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
-    var chain = candidateRepository.loadRuntime(parse(function));
+    var chain = assignments.load(parse(function));
     return new Assignment(chain.candidates().getFirst().deployment().id());
   }
 
@@ -87,7 +75,7 @@ public final class ModelAssignmentController {
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
     ModelFunction parsed = tutorOnly(parse(function));
-    var chain = candidateRepository.loadRuntime(parsed);
+    var chain = assignments.load(parsed);
     var principal = chain.candidates().getFirst();
     return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
         chain.candidates().stream().skip(1).map(candidate -> new BackupEntry(candidate.deployment().id(),
@@ -108,17 +96,6 @@ public final class ModelAssignmentController {
             value.priority())).toList(), actor);
     return new CandidateResponse(result.function().name(), result.enabled(), result.principalModelDeploymentId(),
         result.backups().stream().map(value -> new BackupEntry(value.modelDeploymentId(), value.priority())).toList());
-  }
-
-  /** @param exception persistence error.
-   * @param request current HTTP request.
-   * @return safe administrative failure response. */
-  @ExceptionHandler(DataAccessException.class)
-  ProblemDetail dataAccess(DataAccessException exception, HttpServletRequest request) {
-    ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
-        "No se pudo administrar la configuración de modelos");
-    problem.setProperty("requestId", request.getHeader("X-Request-Id"));
-    return problem;
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {

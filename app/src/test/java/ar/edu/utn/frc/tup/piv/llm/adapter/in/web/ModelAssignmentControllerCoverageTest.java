@@ -7,8 +7,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidateRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
@@ -23,6 +23,12 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ModelAssignmentControllerCoverageTest {
   @AfterEach
@@ -32,26 +38,23 @@ class ModelAssignmentControllerCoverageTest {
 
   @Test
   void legacyGetKeepsItsJsonModelAssignmentShape() {
-    var candidates = mock(FunctionModelCandidateRepository.class);
     var assignments = mock(ModelAssignmentService.class);
     UUID deploymentId = UUID.randomUUID();
-    when(candidates.loadRuntime(ModelFunction.TUTOR)).thenReturn(chain(deploymentId));
+    when(assignments.load(ModelFunction.TUTOR)).thenReturn(chain(deploymentId));
     authenticate();
 
-    assertThat(controller(candidates, assignments).get("TUTOR").modelDeploymentId()).isEqualTo(deploymentId);
+    assertThat(controller(assignments).get("TUTOR").modelDeploymentId()).isEqualTo(deploymentId);
   }
 
   @Test
   void candidatesRejectsKnownNonTutorBeforeReadingDatabase() {
     authenticate();
-    assertThatThrownBy(() -> controller(mock(FunctionModelCandidateRepository.class),
-        mock(ModelAssignmentService.class)).candidates("evaluator"))
+    assertThatThrownBy(() -> controller(mock(ModelAssignmentService.class)).candidates("evaluator"))
         .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("solo está disponible para TUTOR");
   }
 
   @Test
   void candidatePutPreservesOrderedBackupsInResponse() {
-    var candidates = mock(FunctionModelCandidateRepository.class);
     var assignments = mock(ModelAssignmentService.class);
     UUID principal = UUID.randomUUID();
     UUID backup = UUID.randomUUID();
@@ -62,7 +65,7 @@ class ModelAssignmentControllerCoverageTest {
                 List.of(new ModelAssignmentService.Backup(backup, 1))));
     authenticate();
 
-    var response = controller(candidates, assignments).putCandidates("tutor",
+    var response = controller(assignments).putCandidates("tutor",
         new ModelAssignmentController.CandidatePutRequest(principal,
             List.of(new ModelAssignmentController.BackupEntry(backup, 1))), UUID.randomUUID());
 
@@ -78,7 +81,7 @@ class ModelAssignmentControllerCoverageTest {
     authenticate(Set.of(), Set.of("ADMIN"));
 
     ResponseStatusException exception = catchThrowableOfType(
-        () -> controller(mock(FunctionModelCandidateRepository.class), mock(ModelAssignmentService.class)).get("TUTOR"),
+        () -> controller(mock(ModelAssignmentService.class)).get("TUTOR"),
         ResponseStatusException.class);
 
     assertThat(exception.getStatusCode().value()).isEqualTo(401);
@@ -89,15 +92,32 @@ class ModelAssignmentControllerCoverageTest {
     authenticate(Set.of("llm.model-assignment.manage"), Set.of("TEACHER"));
 
     ResponseStatusException exception = catchThrowableOfType(
-        () -> controller(mock(FunctionModelCandidateRepository.class), mock(ModelAssignmentService.class)).candidates("TUTOR"),
+        () -> controller(mock(ModelAssignmentService.class)).candidates("TUTOR"),
         ResponseStatusException.class);
 
     assertThat(exception.getStatusCode().value()).isEqualTo(403);
   }
 
-  private static ModelAssignmentController controller(FunctionModelCandidateRepository candidates,
-      ModelAssignmentService assignments) {
-    return new ModelAssignmentController(candidates, assignments, "admin-service", "llm.model-assignment.manage");
+  @Test
+  void assignmentStorageFailureMapsToASafeServiceUnavailableProblem() throws Exception {
+    var assignments = mock(ModelAssignmentService.class);
+    when(assignments.load(ModelFunction.TUTOR)).thenThrow(
+        new ModelAssignmentPersistenceException(new CannotGetJdbcConnectionException("jdbc password")));
+    authenticate();
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(controller(assignments))
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .setControllerAdvice(new ApiExceptionHandler()).build();
+
+    mvc.perform(MockMvcRequestBuilders.get("/api/llm/model-assignments/tutor")
+            .header("X-Request-Id", "request-42"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.detail").value("No se pudo administrar la configuración de modelos"))
+        .andExpect(jsonPath("$.requestId").value("request-42"))
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("password"))));
+  }
+
+  private static ModelAssignmentController controller(ModelAssignmentService assignments) {
+    return new ModelAssignmentController(assignments, "admin-service", "llm.model-assignment.manage");
   }
 
   private static ModelCandidateChainPort.RuntimeChain chain(UUID deploymentId) {
