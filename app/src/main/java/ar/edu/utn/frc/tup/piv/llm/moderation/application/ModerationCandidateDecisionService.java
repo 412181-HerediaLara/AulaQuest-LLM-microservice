@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
@@ -130,7 +131,13 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     boolean replaceLegacy = false;
     if (existing.isPresent()) {
       ModerationDecision previous = existing.get();
-      if (!isLegacyVerdict(previous)) {
+      if (isLegacyBlock(previous)) {
+        // Un BLOCK anterior a la severidad nunca se afloja sin una persona: se devuelve
+        // bloqueado, con la severidad mínima que bloquea. No se reclasifica ni se guarda.
+        LOG.info("BLOCK v1.1 conservado para idempotency_key='{}': MEDIA.", loggedKey);
+        return previous.withSeverity(ModerationSeverity.MEDIA.name());
+      }
+      if (!isLegacyAllow(previous)) {
         rejectDifferentCandidate(previous, command);
         LOG.debug("Decisión idempotente recuperada para idempotency_key='{}'", loggedKey);
         return previous;
@@ -199,27 +206,38 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     return Optional.empty();
   }
 
-  /** Persiste de forma idempotente, sin el texto del candidato (E-7).
+  /** Persiste de forma idempotente, sin el texto (E-7). Si otro pedido ganó la
+   * carrera con otro candidato, 422.
    * @param decision decisión a guardar
    * @param command comando con curso y rol
-   * @param replaceLegacy true si reemplaza un veredicto v1.1 sin severidad
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
    * @return la decisión vigente de la clave */
   private ModerationDecision persist(
       ModerationDecision decision, ModerationDecisionCommand command, boolean replaceLegacy) {
-    if (replaceLegacy) {
-      return repository.replaceLatest(decision, command.courseId(), command.senderRole(), null);
-    }
-    return repository.insertIfAbsent(decision, command.courseId(), command.senderRole(), null);
+    ModerationDecision stored =
+        replaceLegacy
+            ? repository.replaceLatest(decision, command.courseId(), command.senderRole(), null)
+            : repository.insertIfAbsent(decision, command.courseId(), command.senderRole(), null);
+    rejectDifferentCandidate(stored, command);
+    return stored;
   }
 
-  /** Un veredicto v1.1 (ALLOW o BLOCK sin severidad) no cumple el contrato
-   * 1.2.x, que exige severidad: se vuelve a clasificar.
+  /** Un ALLOW v1.1 (sin severidad) no cumple el contrato 1.2.x, que la exige:
+   * se vuelve a clasificar.
    * @param previous decisión vigente de la clave
-   * @return true si es un veredicto v1.1 */
-  private static boolean isLegacyVerdict(ModerationDecision previous) {
-    ModerationDecisionEnum verdict = previous.getDecision();
+   * @return true si es un ALLOW v1.1 */
+  private static boolean isLegacyAllow(ModerationDecision previous) {
     return previous.getSeverity() == null
-        && (verdict == ModerationDecisionEnum.ALLOW || verdict == ModerationDecisionEnum.BLOCK);
+        && previous.getDecision() == ModerationDecisionEnum.ALLOW;
+  }
+
+  /** Un BLOCK v1.1 (sin severidad) nunca se reclasifica: reclasificar podría
+   * aflojarlo a ALLOW sin que intervenga una persona.
+   * @param previous decisión vigente de la clave
+   * @return true si es un BLOCK v1.1 */
+  private static boolean isLegacyBlock(ModerationDecision previous) {
+    return previous.getSeverity() == null
+        && previous.getDecision() == ModerationDecisionEnum.BLOCK;
   }
 
   /** Misma clave con otro candidato: no hereda el veredicto anterior. Sin
@@ -238,7 +256,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
    * @param key clave de idempotencia
    * @param command candidato y contexto
    * @param latency latencia hasta la degradación, en ms
-   * @param replaceLegacy true si reemplaza un veredicto v1.1 sin severidad
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
    * @return el PENDING vigente */
   private ModerationDecision degradeToPendingAndEnqueue(
       String key, ModerationDecisionCommand command, long latency, boolean replaceLegacy) {

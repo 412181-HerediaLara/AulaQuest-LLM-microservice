@@ -354,4 +354,48 @@ class ModerationCandidateDecisionServiceTest {
         verify(repository).replaceLatest(any(), any(), any(), any());
         verify(queue).enqueue(any());
     }
+
+    /**
+     * Must fail if a historical BLOCK is reclassified: a lenient provider would turn it into an ALLOW with no
+     * person involved. It stays BLOCK (minimum blocking severity), is not saved again and does not call the provider.
+     */
+    @Test
+    void aV11BlockIsNeverLoosened() {
+        ModerationDecision legacy = new ModerationDecision("msg-1", ModerationDecisionEnum.BLOCK,
+                new ModerationDecision.ClassifierRun("OFFENSIVE", "det", 3), java.util.UUID.randomUUID(), "1a2b3c4d");
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacy));
+
+        var decision = service.decideCandidate(command("hola, ahora inocente"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+        assertThat(decision.getSeverity()).isEqualTo("MEDIA");
+        assertThat(decision.getIncidentId()).isEqualTo(legacy.getIncidentId());
+        verify(router, never()).classify(any());
+        verify(repository, never()).replaceLatest(any(), any(), any(), any());
+        verify(repository, never()).insertIfAbsent(any(), any(), any(), any());
+    }
+
+    /**
+     * Must fail if the race is not checked: two requests with the same key and different candidates both pass the
+     * first lookup; the loser would get the winner's verdict for text it never sent.
+     */
+    @Test
+    void aConcurrentRequestWithADifferentCandidateIsRejectedAfterSaving() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.allow("fake")));
+        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(stored("texto del otro pedido"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.decideCandidate(command("mi texto")))
+                .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException.class);
+    }
+
+    @Test
+    void aConcurrentRequestWithTheSameCandidateGetsTheWinnersDecision() {
+        ModerationDecision winner = stored("mi texto");
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.allow("fake")));
+        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(winner);
+
+        assertThat(service.decideCandidate(command("mi texto"))).isSameAs(winner);
+    }
 }

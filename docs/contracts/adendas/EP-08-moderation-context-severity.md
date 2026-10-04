@@ -34,7 +34,7 @@ As written in the 1.2.0 YAML (`H01-02`):
 
 | Field | Type | Required | Rule |
 |---|---|:-:|---|
-| `idempotency_key` | string 1–255 | ✔ | Same key ⇒ same (latest) decision, and the provider is not called again. Missing ⇒ `400`. Same key with a **different** `candidate` ⇒ `422` `idempotency_key_reused` (the verdict of the old text is never inherited). A pre-1.2 verdict without severity is classified again and replaced |
+| `idempotency_key` | string 1–255 | ✔ | Same key ⇒ same (latest) decision, and the provider is not called again. Missing ⇒ `400`. Same key with a **different** `candidate` ⇒ `422` `idempotency_key_reused` (the verdict of the old text is never inherited). A pre-1.2 `ALLOW` without severity is classified again and replaced; a pre-1.2 `BLOCK` is never loosened: it is returned as `BLOCK` with severity `MEDIA` and nothing is saved |
 | `candidate` | string 1–4096 | ✔ | The suspicious message. **Replaces `text`** |
 | `context` | array, max 3 | — | `{ position, sender_id, text }`, `text` 1–512 chars. The `-2` and `-1` messages are sent **when they exist** (the candidate can be one of the first messages of a conversation); a position never repeats |
 | `context[].position` | int | ✔ | `-2`, `-1` or `+1`. **`+1` is optional (D-7):** it does not exist yet on the synchronous path; it is only used by the re-moderation queue |
@@ -45,7 +45,7 @@ draft 1.2.0** (strings up to 255, proposed to chat in `INT-01`): the re-moderati
 partition and audit by course. A client that does not send them keeps working (we store NULL). There is no
 1.2.1: nobody has integrated the draft, and the next version in the plan is 1.3.0 (agenda points 8, 10, 11).
 
-`decision_id` can change between the `PENDING` and the final verdict (append-only); correlate by
+`decision_id` is the public id of the decision (stored in the `incident_id` column, not the row's internal `id`, which `supersedes_id` uses). It can change between the `PENDING` and the final verdict (append-only); correlate by
 `idempotency_key`.
 
 - Size caps protect the providers' free quotas: without them one request could carry an unbounded
