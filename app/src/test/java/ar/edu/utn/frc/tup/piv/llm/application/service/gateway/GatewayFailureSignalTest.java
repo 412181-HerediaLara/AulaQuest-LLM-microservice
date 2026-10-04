@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import java.util.concurrent.CancellationException;
@@ -36,6 +37,7 @@ class GatewayFailureSignalTest {
         Arguments.of(new InvalidModelResponseException("private"), Signal.INVALID_RESPONSE),
         Arguments.of(new ProviderUnavailableException("private"), Signal.BREAKER_REJECTED),
         Arguments.of(new ModelTimeoutException("private"), Signal.ATTEMPT_TIMEOUT),
+        Arguments.of(new InvocationDeadlineExceededException(), Signal.DEADLINE_EXHAUSTED),
         Arguments.of(new TimeoutException(), Signal.ATTEMPT_TIMEOUT));
   }
 
