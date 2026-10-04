@@ -154,6 +154,24 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
   }
 
   @Test
+  @DisplayName("regenerationContext devuelve el tema y las indicaciones del pedido, por cohorte")
+  void readsTheRegenerationContextOfTheRequest() {
+    UUID reqId = insertReadyRequest(UUID.randomUUID());
+    jdbc.update(
+        "update llm.generation_requests set focus_topic = ?, instructions = ? where id = ?",
+        "recursividad",
+        "sin código",
+        reqId);
+
+    var context = draftStore.regenerationContext(COHORT, reqId).orElseThrow();
+
+    assertThat(context.focusTopic()).isEqualTo("recursividad");
+    assertThat(context.instructions()).isEqualTo("sin código");
+    assertThat(draftStore.regenerationContext(UUID.randomUUID(), reqId)).isEmpty();
+    assertThat(draftStore.regenerationContext(COHORT, UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
   @DisplayName("findLatest y findByVersion respetan aislamiento por cohorte y devuelven preguntas ordenadas")
   void findsDraftWithCohortIsolation() {
     UUID reqId = insertReadyRequest(UUID.randomUUID());

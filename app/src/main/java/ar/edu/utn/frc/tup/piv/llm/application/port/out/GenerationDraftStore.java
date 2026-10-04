@@ -108,4 +108,22 @@ public interface GenerationDraftStore {
    * @return estado del pedido, o vacío si no existe en ese curso-cohorte
    */
   Optional<GenerationStatus> requestStatus(UUID courseCohortId, UUID generationRequestId);
+
+  /**
+   * Tema de foco e indicaciones del pedido original, para regenerar una
+   * pregunta con el contexto que el docente dio al pedirla.
+   *
+   * @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @return el contexto del pedido, o vacío si no existe en ese curso-cohorte
+   */
+  Optional<RegenerationContext> regenerationContext(UUID courseCohortId, UUID generationRequestId);
+
+  /**
+   * Contexto opcional del pedido que la regeneración conserva.
+   *
+   * @param focusTopic tema de foco, o {@code null}
+   * @param instructions indicaciones libres, o {@code null}
+   */
+  record RegenerationContext(String focusTopic, String instructions) { }
 }

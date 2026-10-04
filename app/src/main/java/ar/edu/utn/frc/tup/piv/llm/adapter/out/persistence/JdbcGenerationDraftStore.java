@@ -305,6 +305,22 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
     }
   }
 
+  /** {@inheritDoc}. */
+  @Override
+  public Optional<RegenerationContext> regenerationContext(
+      UUID courseCohortId, UUID generationRequestId) {
+    String sql =
+        "select focus_topic, instructions from llm.generation_requests "
+            + "where course_cohort_id = ? and id = ?";
+    List<RegenerationContext> found =
+        jdbc.query(
+            sql,
+            (rs, row) -> new RegenerationContext(rs.getString("focus_topic"), rs.getString("instructions")),
+            courseCohortId,
+            generationRequestId);
+    return found.stream().findFirst();
+  }
+
   private void insertQuestions(
       UUID cohortId, UUID draftId, List<ReviewedQuestion> questions) {
     for (ReviewedQuestion q : questions) {

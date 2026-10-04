@@ -142,6 +142,9 @@ Invoca al modelo de lenguaje para volver a generar una pregunta puntual.
 
 - **Mismo fragmento:** La regeneración utiliza exactamente el mismo fragmento fuente (`source`) de la pregunta para
   preservar la cobertura temática (D6).
+- **Mismo contexto del pedido:** La regeneración reutiliza el tema de foco (`focus_topic`) y las
+  indicaciones (`instructions`) del pedido original, de modo que una indicación como "sin código" se
+  mantiene en la pregunta regenerada.
 - **Espera sincrónica:** La llamada espera la respuesta del modelo respetando el timeout del gateway (D5).
 - **Tope de intentos:** Cada pregunta dispone de hasta 3 regeneraciones (`regenerations_used` entre 0 y 3).
   Al intentar una cuarta regeneración, responde `409 Conflict` con error `regeneration_limit_reached` y `limit: 3` (D16).

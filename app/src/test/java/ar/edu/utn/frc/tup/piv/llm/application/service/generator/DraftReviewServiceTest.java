@@ -47,6 +47,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -293,6 +294,30 @@ class DraftReviewServiceTest {
     assertThat(updated.regenerationsUsed()).isEqualTo(1);
     assertThat(updated.reviewStatus()).isEqualTo(ReviewStatus.PENDING);
     assertThat(updated.statement()).isEqualTo(LONG_STATEMENT);
+  }
+
+  @Test
+  void regenerateKeepsTheFocusTopicAndInstructionsOfTheOriginalRequest() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    when(store.regenerationContext(cohort, requestId))
+        .thenReturn(
+            Optional.of(
+                new GenerationDraftStore.RegenerationContext("recursividad", "sin código")));
+    var prompts = new ArrayList<String>();
+    withModel(
+        prompt -> {
+          prompts.add(prompt);
+          return "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + LONG_STATEMENT
+              + "\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":1}";
+        });
+
+    service.regenerateQuestion(cohort, requestId, question.id(), actor);
+
+    assertThat(prompts).isNotEmpty();
+    assertThat(prompts.get(0)).contains("recursividad").contains("sin código");
   }
 
   @Test

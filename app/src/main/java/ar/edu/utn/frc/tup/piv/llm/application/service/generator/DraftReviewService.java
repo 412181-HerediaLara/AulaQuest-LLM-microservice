@@ -224,7 +224,7 @@ public class DraftReviewService {
     return traced(
         actor,
         () -> {
-          ReviewedQuestion current =
+          RegenerationSnapshot snapshot =
               transactions.execute(
                   status -> {
                     ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
@@ -234,11 +234,18 @@ public class DraftReviewService {
                       throw new RegenerationLimitReachedException(
                           RegenerationLimit.MAX_REGENERATIONS);
                     }
-                    return found;
+                    return new RegenerationSnapshot(
+                        found,
+                        drafts
+                            .regenerationContext(courseCohortId, generationRequestId)
+                            .orElse(new GenerationDraftStore.RegenerationContext(null, null)));
                   });
+          ReviewedQuestion current = snapshot.question();
           QuestionDraft result =
               regenerator()
-                  .regenerate(assignmentOf(current), regenerationRequest(courseCohortId, current));
+                  .regenerate(
+                      assignmentOf(current),
+                      regenerationRequest(courseCohortId, current, snapshot.context()));
           return transactions.execute(
               status ->
                   persistRegeneration(
@@ -427,13 +434,24 @@ public class DraftReviewService {
         new PlanSlot(question.type(), question.difficulty()), question.source());
   }
 
-  private static DraftRequest regenerationRequest(UUID courseCohortId, ReviewedQuestion question) {
+  // Regenera sobre el mismo fragmento, con el tema y las indicaciones que el
+  // docente dio al pedir la generación.
+  private static DraftRequest regenerationRequest(
+      UUID courseCohortId,
+      ReviewedQuestion question,
+      GenerationDraftStore.RegenerationContext context) {
     PlanSlot slot = new PlanSlot(question.type(), question.difficulty());
     MaterialScope scope =
         new MaterialScope(
-            List.of(new DocumentRange(question.source().documentId(), null, null)), null);
-    return new DraftRequest(courseCohortId, scope, new ExamPlan(List.of(slot)), 0L, null);
+            List.of(new DocumentRange(question.source().documentId(), null, null)),
+            context.focusTopic());
+    return new DraftRequest(
+        courseCohortId, scope, new ExamPlan(List.of(slot)), 0L, context.instructions());
   }
+
+  // Lo que se lee bajo el lock antes de llamar al modelo.
+  private record RegenerationSnapshot(
+      ReviewedQuestion question, GenerationDraftStore.RegenerationContext context) { }
 
   private QuestionGenerationService regenerator() {
     QuestionGenerationService service = generation.getIfAvailable();
