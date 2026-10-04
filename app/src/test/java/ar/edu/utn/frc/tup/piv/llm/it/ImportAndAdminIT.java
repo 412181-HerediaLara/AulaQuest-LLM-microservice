@@ -90,18 +90,18 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
         body(
             mvc.perform(asAdmin(get("/api/llm/model-assignments/TUTOR")))
                 .andExpect(status().isOk()));
-    assertThat(current.path("modelDeploymentId").asText()).isNotBlank();
+    assertThat(current.path("model_deployment_id").asText()).isNotBlank();
 
     String target = fakeDeployment("evaluator").toString();
     mvc.perform(
             asAdmin(put("/api/llm/model-assignments/TUTOR"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .content("{\"modelDeploymentId\":\"" + target + "\"}"))
+                .content("{\"model_deployment_id\":\"" + target + "\"}"))
         .andExpect(status().isOk());
     assertThat(
             body(mvc.perform(asAdmin(get("/api/llm/model-assignments/tutor")))
                     .andExpect(status().isOk()))
-                .path("modelDeploymentId")
+                .path("model_deployment_id")
                 .asText())
         .isEqualTo(target);
     mvc.perform(asAdmin(get("/api/llm/model-assignments/NOPE")))
@@ -122,7 +122,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     mvc.perform(
             asAdmin(put(candidates))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .content("{\"principalModelDeploymentId\":\"" + tutor + "\",\"backups\":[{\"modelDeploymentId\":\""
+                .content("{\"principal_model_deployment_id\":\"" + tutor + "\",\"backups\":[{\"model_deployment_id\":\""
                     + evaluator + "\",\"priority\":1}]}"))
         .andExpect(status().isUnprocessableEntity());
 
@@ -131,7 +131,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
       mvc.perform(
               asAdmin(put(candidates))
                   .header("Idempotency-Key", UUID.randomUUID().toString())
-                  .content("{\"principalModelDeploymentId\":\"" + tutor + "\",\"backups\":[]}"))
+                  .content("{\"principal_model_deployment_id\":\"" + tutor + "\",\"backups\":[]}"))
           .andExpect(status().isUnprocessableEntity());
     } finally {
       jdbc.update("update llm.model_deployments set state='ENABLED' where id=?", fakeDeployment("tutor"));

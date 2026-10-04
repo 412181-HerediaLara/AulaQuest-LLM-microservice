@@ -31,14 +31,14 @@ class EvaluatorSkillsIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.length()").value(4))
         // order by skill_key (alfabético): architecture_linter, code_quality, student_autonomy,
         // test_runner
-        .andExpect(jsonPath("$[0].skillKey").value("architecture_linter"))
-        .andExpect(jsonPath("$[0].isActive").value(false))
-        .andExpect(jsonPath("$[1].skillKey").value("code_quality"))
-        .andExpect(jsonPath("$[1].isActive").value(true))
-        .andExpect(jsonPath("$[2].skillKey").value("student_autonomy"))
-        .andExpect(jsonPath("$[2].isActive").value(false))
-        .andExpect(jsonPath("$[3].skillKey").value("test_runner"))
-        .andExpect(jsonPath("$[3].isActive").value(true));
+        .andExpect(jsonPath("$[0].skill_key").value("architecture_linter"))
+        .andExpect(jsonPath("$[0].is_active").value(false))
+        .andExpect(jsonPath("$[1].skill_key").value("code_quality"))
+        .andExpect(jsonPath("$[1].is_active").value(true))
+        .andExpect(jsonPath("$[2].skill_key").value("student_autonomy"))
+        .andExpect(jsonPath("$[2].is_active").value(false))
+        .andExpect(jsonPath("$[3].skill_key").value("test_runner"))
+        .andExpect(jsonPath("$[3].is_active").value(true));
   }
 
   @Test
@@ -48,24 +48,24 @@ class EvaluatorSkillsIT extends AbstractIntegrationIT {
     mvc.perform(asTeacher(get("/api/llm/courses/" + course + "/evaluator-skills"), course))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(4))
-        .andExpect(jsonPath("$[1].skillKey").value("code_quality"))
-        .andExpect(jsonPath("$[1].isActive").value(true))
-        .andExpect(jsonPath("$[3].skillKey").value("test_runner"))
-        .andExpect(jsonPath("$[3].isActive").value(true));
+        .andExpect(jsonPath("$[1].skill_key").value("code_quality"))
+        .andExpect(jsonPath("$[1].is_active").value(true))
+        .andExpect(jsonPath("$[3].skill_key").value("test_runner"))
+        .andExpect(jsonPath("$[3].is_active").value(true));
 
     mvc.perform(
             asTeacher(put("/api/llm/courses/" + course + "/evaluator-skills"), course)
-                .content("{\"activeSkillKeys\":[\"student_autonomy\",\"architecture_linter\"]}"))
+                .content("{\"active_skill_keys\":[\"student_autonomy\",\"architecture_linter\"]}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(4))
-        .andExpect(jsonPath("$[0].skillKey").value("architecture_linter"))
-        .andExpect(jsonPath("$[0].isActive").value(true))
-        .andExpect(jsonPath("$[1].skillKey").value("code_quality"))
-        .andExpect(jsonPath("$[1].isActive").value(false))
-        .andExpect(jsonPath("$[2].skillKey").value("student_autonomy"))
-        .andExpect(jsonPath("$[2].isActive").value(true))
-        .andExpect(jsonPath("$[3].skillKey").value("test_runner"))
-        .andExpect(jsonPath("$[3].isActive").value(false));
+        .andExpect(jsonPath("$[0].skill_key").value("architecture_linter"))
+        .andExpect(jsonPath("$[0].is_active").value(true))
+        .andExpect(jsonPath("$[1].skill_key").value("code_quality"))
+        .andExpect(jsonPath("$[1].is_active").value(false))
+        .andExpect(jsonPath("$[2].skill_key").value("student_autonomy"))
+        .andExpect(jsonPath("$[2].is_active").value(true))
+        .andExpect(jsonPath("$[3].skill_key").value("test_runner"))
+        .andExpect(jsonPath("$[3].is_active").value(false));
 
     // Persistencia: el mismo set activo que consume el ejecutor modular (CA3).
     assertThat(repository.findActiveSkillKeysByCourse(course))
@@ -77,7 +77,7 @@ class EvaluatorSkillsIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     mvc.perform(
             asTeacher(put("/api/llm/courses/" + course + "/evaluator-skills"), course)
-                .content("{\"activeSkillKeys\":[\"no-such-skill\"]}"))
+                .content("{\"active_skill_keys\":[\"no-such-skill\"]}"))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.code").value("UNKNOWN_SKILL_KEY"));
   }
@@ -90,7 +90,7 @@ class EvaluatorSkillsIT extends AbstractIntegrationIT {
 
     mvc.perform(asTeacher(get(url), mine)).andExpect(status().isForbidden());
 
-    mvc.perform(asTeacher(put(url), mine).content("{\"activeSkillKeys\":[\"code_quality\"]}"))
+    mvc.perform(asTeacher(put(url), mine).content("{\"active_skill_keys\":[\"code_quality\"]}"))
         .andExpect(status().isForbidden());
   }
 }
