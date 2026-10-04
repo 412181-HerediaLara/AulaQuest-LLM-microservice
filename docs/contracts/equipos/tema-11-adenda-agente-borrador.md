@@ -23,6 +23,7 @@ encenderlo hace falta acordar:
 | A-1 | `chat-service` llama como principal de **servicio**: `X-Principal-Type: service`, `X-Service-Id: chat-service`. | (a confirmar con Tema 11) |
 | A-2 | Scope nuevo **`llm.agent.mention`** en `X-Service-Scopes`, distinto de `moderation:decide`. | (a confirmar con Tema 11 y Tema 01) |
 | A-3 | El usuario real que escribió el mensaje va en **`X-Delegated-User`** (UUID) y su rol de plataforma en **`X-User-Roles`** (`STUDENT`/`ALUMNO` o `TEACHER`/`DOCENTE`/`PROFESSOR`). | (a confirmar con Tema 11 y Tema 01) |
+| A-5 | `cohort_id` viaja en el cuerpo y `llm-service` no puede verificar que el usuario real pertenezca a esa cohorte (#4043: el RAG ya filtra por cohorte; falta saber que es la del usuario). ¿`chat-service` garantiza que el hilo es de esa cohorte, o el Gateway propaga las cohortes del usuario? | (a confirmar con Tema 11 y Tema 02) |
 | A-4 | Con el control encendido: llamador que no es `chat-service` con el scope → `401`; `sender_role` que no coincide con el rol real, o sin `X-Delegated-User` → `204` (descarte silencioso, igual que un bot). | Propuesta de Tema 07 |
 
 ## 2. Qué se considera mención (#4055)
