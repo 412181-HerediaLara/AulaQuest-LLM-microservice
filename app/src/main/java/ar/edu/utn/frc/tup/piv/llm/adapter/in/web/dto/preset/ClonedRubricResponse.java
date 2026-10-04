@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 
-// DTO de frontera HTTP para EvaluationPresetService.ClonedRubric; componentes en snake_case.
+// DTO de frontera HTTP para ClonedRubric; componentes en snake_case.
 public record ClonedRubricResponse(
     UUID id,
     @JsonProperty("family_id") UUID familyId,

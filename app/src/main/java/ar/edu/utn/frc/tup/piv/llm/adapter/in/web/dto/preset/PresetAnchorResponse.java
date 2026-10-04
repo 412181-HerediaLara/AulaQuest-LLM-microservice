@@ -11,7 +11,7 @@ public record PresetAnchorResponse(
 
   /**
    * @param anchor ancla de referencia de una dimensión.
-   * @return el DTO de frontera con los nombres de cable en snake_case, o {@code null}.
+   * @return el DTO de frontera en snake_case, o {@code null}.
    */
   public static PresetAnchorResponse from(RubricDraftService.Anchor anchor) {
     return anchor == null

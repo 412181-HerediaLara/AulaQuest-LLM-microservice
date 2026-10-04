@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import java.math.BigDecimal;
 
-// DTO de frontera HTTP para RubricDraftService.DimensionCustomInput; componentes en snake_case.
+// DTO de frontera HTTP para DimensionCustomInput; componentes en snake_case.
 public record PresetDimensionResponse(
     String key,
     String label,
