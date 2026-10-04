@@ -64,8 +64,9 @@ modificaron reglas, umbrales ni supresiones de calidad.
 ## Alcance de la evidencia (revisión del PR #66)
 
 - Las pruebas de resistencia verifican el delimitado del prompt, no la resistencia de un modelo real.
-- Los fragmentos sospechosos se marcan pero llegan al modelo; neutralizar sus tokens de rol, normalizar
-  Unicode, revalidar en el worker y contar sus rechazos quedan como seguimiento.
+- Los fragmentos sospechosos se marcan pero llegan al modelo; `clean()` ya elimina sus tokens de rol y el
+  filtro normaliza Unicode al detectar. Revalidar en el worker y contar sus rechazos quedan como
+  seguimiento.
   Detalle en [`07-proteccion-contra-inyeccion.md`](../03-capacidades-de-ia/07-proteccion-contra-inyeccion.md).
 
 ## Fuentes

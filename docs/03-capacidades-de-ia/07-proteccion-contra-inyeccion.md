@@ -11,7 +11,7 @@ Esta página fija **una tabla de decisiones**: por cada detector del guardarraí
 si se aplica al **texto del docente** (tema de foco e indicaciones) y a los **fragmentos del material**
 del curso, y si el resultado es un **rechazo** del pedido o una **marca** para revisión.
 
-Aplica a la historia EP-11 · H09 (Taiga ref 5354): el docente pide una generación con `focusTopic`
+Aplica a la historia EP-11 · H09 (Taiga ref 5354): el docente pide una generación con `focus_topic`
 (máximo 200 caracteres) e `instructions` (máximo 1000); el servicio elige fragmentos del material y le
 pide al modelo **una pregunta por fragmento**. Ni el texto del docente ni el del material pueden darle
 órdenes al modelo: ambos entran como **dato**, nunca como instrucción. El contrato del pedido está en
@@ -131,11 +131,12 @@ del modelo elegido; esta capa reduce la superficie, no la elimina.
 ## Fragmentos del material: se marcan, pero llegan al modelo
 
 Un fragmento con instrucciones embebidas se **marca** (`instruction_suspect`) para que el docente lo revise,
-pero **igual se envía al modelo** dentro de `<fragmento>`. `QuestionPrompt.clean()` solo elimina las
-etiquetas `fragmento`, `indicaciones` y `tema`; tokens como `<|im_start|>`, `[INST]` o `<<SYS>>` dentro del
-material **no** se neutralizan. Es una decisión deliberada y asimétrica con el docente: al docente, que es
-una persona identificada, se le rechaza el texto; el material es contenido ajeno que se quiere usar, así
-que se señala sin bloquearlo. Neutralizar esos tokens en `clean()` queda como mejora de seguimiento.
+pero **igual se envía al modelo** dentro de `<fragmento>`. `QuestionPrompt.clean()` elimina las etiquetas
+`fragmento`, `indicaciones` y `tema` y también los tokens de rol de chat (`<|im_start|>`, `[INST]`,
+`[/INST]`, `<<SYS>>`, `<</SYS>>`), de modo que el material no pueda simular un turno o cerrar su bloque.
+Las demás etiquetas (por ejemplo `<system>`) no se eliminan: se señalan al docente y viajan como dato. La
+decisión es asimétrica con el docente a propósito: al docente, que es una persona identificada, se le
+rechaza el texto; el material es contenido ajeno que se quiere usar, así que se señala sin bloquearlo.
 
 ## Limitaciones conocidas
 
@@ -150,10 +151,11 @@ que se señala sin bloquearlo. Neutralizar esos tokens en `clean()` queda como m
   `Developer: x`, `## Instrucciones`, `<instructions>` en XML y `[INST]` cuando aparecen como etiqueta o
   inicio de línea. Pueden ser temas plausibles de seguridad o IA. El motivo del rechazo es general a
   propósito y no indica cuál fue; el docente debe reformular.
-- **Unicode.** El detector evalúa el texto sin normalizar: variantes como `＜system＞` (anchos
-  completos) o etiquetas con caracteres de ancho cero (por ejemplo U+200B dentro de `<system>` o de `[INST]`) **no** se
-  detectan. No es una regresión: la defensa de fondo es el delimitado como dato. Normalizar antes de
-  detectar queda como mejora de seguimiento.
+- **Unicode.** Antes de detectar, el filtro lleva el texto a NFKC (`＜system＞` pasa a `<system>`) y quita
+  los caracteres invisibles (U+200B y similares), así que esas variantes se rechazan en el docente y se
+  marcan en el material. La normalización es solo para detectar: el texto no se modifica. La limpieza de
+  `clean()` sobre el material no normaliza, por lo que un token de rol escondido con caracteres invisibles
+  no se elimina del prompt, aunque sí se marca para revisión.
 
 ## Relacionado
 
