@@ -107,13 +107,39 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
     }
 
     @Test
-    void expireOlderThanFailsOldPendingJobsAndForgetsTheirText() {
-        when(jdbc.update(anyString(), org.mockito.ArgumentMatchers.eq(86400.0))).thenReturn(3);
+    void expireOlderThanFailsOldPendingJobsForgetsTheirTextAndReturnsThem() {
+        when(jdbc.query(anyString(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(86400.0)))
+                .thenReturn(List.of());
 
-        assertThat(repository.expireOlderThan(java.time.Duration.ofHours(24))).isEqualTo(3);
+        assertThat(repository.expireOlderThan(java.time.Duration.ofHours(24))).isEmpty();
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc).update(sql.capture(), org.mockito.ArgumentMatchers.eq(86400.0));
-        assertThat(sql.getValue()).contains("status = 'FAILED'", "candidate = ''", "context_json = NULL", "status = 'PENDING'");
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(86400.0));
+        assertThat(sql.getValue()).contains("status = 'FAILED'", "candidate = ''", "context_json = NULL", "status = 'PENDING'", "RETURNING");
+    }
+
+    /** Must fail if a closed job can be reopened or re-closed: the guard keeps FAILED/DONE terminal. */
+    @Test
+    void markersOnlyActOnPendingJobs() {
+        repository.markDone(7);
+        repository.markFailed(8);
+        repository.scheduleRetry(9, 5000);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, org.mockito.Mockito.times(3)).update(sql.capture(), any(Object[].class));
+        assertThat(sql.getAllValues()).allSatisfy(s -> assertThat(s).contains("status = 'PENDING'"));
+        assertThat(sql.getAllValues().get(2)).doesNotContain("attempts");
+    }
+
+    /** The attempt is counted when the job is claimed, so a job that kills the process still adds up. */
+    @Test
+    void claimNextCountsTheAttemptWhenClaiming() {
+        when(jdbc.query(anyString(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(5))).thenReturn(List.of());
+
+        repository.claimNext(5);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), org.mockito.ArgumentMatchers.eq(5));
+        assertThat(sql.getValue()).contains("attempts = q.attempts + 1");
     }
 }

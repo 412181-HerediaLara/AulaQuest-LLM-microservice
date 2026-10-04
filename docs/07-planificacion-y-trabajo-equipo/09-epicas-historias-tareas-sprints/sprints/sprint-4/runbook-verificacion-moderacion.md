@@ -165,3 +165,51 @@ curl -s -X POST $B/incidents/$ID/resolve "${DOC[@]}" -d '{"resolution":"REVERSED
 ```
 
 Mensajes disparadores (motor determinista, sin OpenAI): spam = ≥ 3 URLs; ofuscación = Base64 de código; ofensivo = insultos del diccionario; modo degradado = texto con palabras como `amenaza`/`dudoso` (dispara el clasificador contextual; sin API key responde `PENDING_REVIEW` con `degradation_reason: CONTEXTUAL_UNAVAILABLE`, nunca `ALLOW`).
+
+## 5. Re-moderación de los `PENDING` (EP-08, H06): reintentos, cierre fail-closed y alertas
+
+Cuando el clasificador no responde, la API devuelve `PENDING` y el candidato queda en la cola
+`llm.moderation_remoderation_queue`. `ModerationRemoderationWorker` la procesa en segundo plano y publica el
+veredicto diferido `MODERATION_DECISION_RESOLVED` en `llm.events` (Key = `messageId`).
+
+### Qué pasa si el proveedor sigue caído (cierre fail-closed)
+
+Un mensaje retenido no puede quedar `PENDING` para siempre. Si la re-moderación agota los intentos
+(`max-attempts`) o el trabajo supera el TTL (`ttl`, 24 h), **el mensaje se cierra con un `BLOCK` por defecto**:
+
+- `decision = BLOCK`, `severity = MEDIA`, y se emite `MODERATION_DECISION_RESOLVED` con ese veredicto.
+- Se distingue de un bloqueo por contenido por `reason_code = ENGINE_UNAVAILABLE`, `classifier_used = none` y
+  `degradation_reason = CONTEXTUAL_UNAVAILABLE` en la fila final (append-only, apunta al `PENDING` con `supersedes_id`).
+- **Impacto:** un corte largo del proveedor puede bloquear mensajes legítimos. Es la opción segura (sin veredicto de
+  un proveedor no se publica). Cómo se revierte un bloqueo así desde chat/docente **no está verificado**: confirmarlo con chat-service.
+- El trabajo queda `FAILED`, sin texto del alumno (E-7), y suma a `llm.moderation.queue.failed`.
+- Sin proveedores configurados el worker no reclama la cola (loguea una vez); esos trabajos se cierran por TTL.
+
+### Propiedades (`llm.moderation.queue.*`)
+
+| Propiedad | Defecto | Efecto |
+|---|---|---|
+| `batch-size` | 10 | Trabajos reclamados por pasada |
+| `max-attempts` | 288 | Intentos antes del cierre fail-closed (≈ 24 h con backoff acotado, igual que el TTL) |
+| `retry-delay-ms` | 5000 | Primera espera; se duplica en cada intento |
+| `max-retry-delay-ms` | 300000 | Tope de la espera (5, 10, 20, 40, 80, 160 s y luego 300 s) |
+| `poll-delay-ms` | 2000 | Pausa entre pasadas (también la primera) |
+| `ttl` | PT24H | Antigüedad máxima de un trabajo `PENDING` |
+| `expiry-delay-ms` | 3600000 | Pausa entre pasadas del vencimiento por TTL |
+
+El intento se cuenta al **reclamar** el trabajo (no al reprogramarlo): un trabajo que mata el proceso también suma.
+Los ITs fijan `poll-delay-ms` en 1 h (`AbstractIntegrationIT`) para que el worker de fondo no le robe la cola a los
+tests que la manejan a mano.
+
+### Métricas y alertas
+
+| Métrica | Alerta sugerida |
+|---|---|
+| `llm.moderation.queue.pending` (gauge) | Sostenida > 0 más de 15 min con proveedor sano: el worker no avanza |
+| `llm.moderation.queue.failed` (counter) | Cualquier incremento: hubo mensajes cerrados con BLOCK por defecto; revisar el proveedor |
+
+### Limitación conocida (trazabilidad)
+
+El evento diferido lo publica un worker sin contexto de request, así que sus headers Kafka `traceparent` y
+`X-Request-Id` son nuevos y **no** los de la request original (`KAFKA_EVENT_STANDARD.md §9`). Reutilizar los originales
+exige guardarlos en la cola (columnas nuevas): queda pendiente de aprobación de cambio de base.

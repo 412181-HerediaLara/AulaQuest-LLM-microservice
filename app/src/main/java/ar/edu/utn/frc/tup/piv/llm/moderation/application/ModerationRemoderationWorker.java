@@ -17,17 +17,18 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
 
-/** Worker de la cola de re-moderación (EP-08, H06-01/02/04): reclama PENDING,
- * re-clasifica, inserta la decisión final con supersedes_id y emite
- * MODERATION_DECISION_RESOLVED. Reintenta con backoff exponencial y al agotar
- * marca FAILED. Métricas: llm.moderation.queue.pending y .failed (alertas en
- * docs de EP-08). */
+/** Worker de la cola de re-moderación (EP-08, H06): reclama PENDING,
+ * re-clasifica, inserta la decisión final (supersedes_id) y emite
+ * MODERATION_DECISION_RESOLVED. Reintenta con backoff acotado y, al agotar
+ * los intentos, cierra con BLOCK por defecto ({@link
+ * ModerationFailClosedResolver}) y marca FAILED. Alertas: ver el runbook. */
 @Component
 public class ModerationRemoderationWorker {
 
@@ -48,6 +49,10 @@ public class ModerationRemoderationWorker {
   private final Counter failedCounter;
   /** Transacción de la resolución (decisión final + outbox + DONE). */
   private final TransactionOperations transactions;
+  /** Cierra con BLOCK por defecto al agotar los intentos. */
+  private final ModerationFailClosedResolver failClosedResolver;
+  /** Avisa una sola vez que no hay proveedores configurados. */
+  private final AtomicBoolean noProvidersWarned = new AtomicBoolean();
 
   /** @param router Round Robin de proveedores
    * @param severity score o categoría a severidad */
@@ -81,22 +86,25 @@ public class ModerationRemoderationWorker {
    * @param eventPublisherParam publicador del veredicto diferido
    * @param classifiersParam Round Robin y clasificador de severidad
    * @param settingsParam lote, intentos y backoff
-   * @param meterRegistry registro de métricas */
+   * @param meterRegistry registro de métricas
+   * @param failClosedParam cierre BLOCK por defecto al agotar los intentos */
   public ModerationRemoderationWorker(
       Storage storageParam,
       ModerationEventPublisherPort eventPublisherParam,
       Classifiers classifiersParam,
       QueueSettings settingsParam,
-      MeterRegistry meterRegistry) {
+      MeterRegistry meterRegistry,
+      ModerationFailClosedResolver failClosedParam) {
     this.queue = storageParam.queue();
     this.decisionRepository = storageParam.decisions();
     this.transactions = storageParam.transactions();
     this.eventPublisher = eventPublisherParam;
     this.classifiers = classifiersParam;
     this.settings = settingsParam;
+    this.failClosedResolver = failClosedParam;
     this.failedCounter =
         Counter.builder("llm.moderation.queue.failed")
-            .description("Re-moderation jobs that ran out of retries")
+            .description("Re-moderation jobs that ran out of retries or expired")
             .register(meterRegistry);
     Gauge.builder(
             "llm.moderation.queue.pending", queue, ModerationRemoderationQueuePort::pendingCount)
@@ -117,34 +125,50 @@ public class ModerationRemoderationWorker {
 
   /** Reclama un lote de trabajos y los procesa. La primera pasada también
    * espera poll-delay: sin eso corre al arrancar el contexto y compite con
-   * quien maneja la cola a mano (ModerationQueueRecoveryIT). No pensado para
-   * extensión. */
+   * quien maneja la cola a mano (ModerationQueueRecoveryIT). Sin proveedores
+   * configurados no reclama: no tiene con qué re-moderar y los trabajos esperan
+   * al TTL, que los cierra fail-closed. No pensado para extensión. */
   @Scheduled(
       initialDelayString = "${llm.moderation.queue.poll-delay-ms:2000}",
       fixedDelayString = "${llm.moderation.queue.poll-delay-ms:2000}")
   public void processQueue() {
+    if (classifiers.router().candidateCount() == 0) {
+      if (noProvidersWarned.compareAndSet(false, true)) {
+        LOG.warn("Re-moderación en espera: no hay proveedores de moderación configurados.");
+      }
+      return;
+    }
     List<RemoderationWorkItem> batch = queue.claimNext(settings.batchSize());
     if (batch.isEmpty()) {
       return;
     }
     LOG.info("Re-moderación: tomados {} trabajos pendientes", batch.size());
     for (RemoderationWorkItem item : batch) {
-      try {
-        process(item);
-      } catch (RuntimeException e) {
-        // Un trabajo roto cuenta como intento y no frena al resto del lote. Solo el
-        // tipo de error: el mensaje de la excepción puede traer el texto del alumno (E-7).
-        LOG.error(
-            "Re-moderación falló para message_id='{}': {}",
-            LogSafe.value(item.messageId()), e.getClass().getSimpleName());
+      if (!resolveOrFail(item)) {
         handleFailure(item);
       }
     }
   }
 
+  /** Un trabajo roto cuenta como intento y no frena al resto del lote. Solo el
+   * tipo de error: el mensaje de la excepción puede traer el texto del alumno (E-7).
+   * @param item trabajo reclamado
+   * @return {@code true} si quedó resuelto, {@code false} si hay que reintentarlo */
+  private boolean resolveOrFail(RemoderationWorkItem item) {
+    try {
+      return process(item);
+    } catch (RuntimeException e) {
+      LOG.error(
+          "Re-moderación falló para message_id='{}': {}",
+          LogSafe.value(item.messageId()), e.getClass().getSimpleName());
+      return false;
+    }
+  }
+
   /** Idempotente: una clave que ya tiene decisión final no se re-modera.
-   * @param item trabajo reclamado */
-  private void process(RemoderationWorkItem item) {
+   * @param item trabajo reclamado
+   * @return {@code true} si quedó resuelto, {@code false} si hay que reintentar */
+  private boolean process(RemoderationWorkItem item) {
     if (decisionRepository.findLatestByKey(item.messageId())
         .filter(d -> d.getDecision() != ModerationDecisionEnum.PENDING)
         .isPresent()) {
@@ -152,7 +176,7 @@ public class ModerationRemoderationWorker {
       LOG.debug(
           "message_id='{}' ya tiene decisión final; no se re-modera.",
           LogSafe.value(item.messageId()));
-      return;
+      return true;
     }
 
     long start = System.currentTimeMillis();
@@ -160,8 +184,7 @@ public class ModerationRemoderationWorker {
         classifiers.router().classify(
             new ClassificationRequest(item.candidate(), item.context(), item.courseId(), null));
     if (result.isEmpty()) {
-      handleFailure(item);
-      return;
+      return false;
     }
 
     long latency = Math.max(1, System.currentTimeMillis() - start);
@@ -182,6 +205,7 @@ public class ModerationRemoderationWorker {
     LOG.info(
         "Re-moderado message_id='{}' -> {} {} (provider={})",
         LogSafe.value(item.messageId()), saved.getDecision(), saved.getSeverity(), provider);
+    return true;
   }
 
   /** Append-only: fila nueva que apunta al PENDING original (supersedes_id).
@@ -206,21 +230,40 @@ public class ModerationRemoderationWorker {
     return saved;
   }
 
-  /** Difiere el reintento con backoff, o marca FAILED si se agotaron.
+  /** Difiere el reintento con backoff acotado, o cierra el mensaje con BLOCK por
+   * defecto si se agotaron los intentos. El intento en curso ya viene contado
+   * ({@code claimNext}). Un fallo de la base acá no corta el lote: el trabajo
+   * vuelve solo cuando vence su lease.
    * @param item trabajo sin proveedor disponible */
   private void handleFailure(RemoderationWorkItem item) {
-    if (item.attempts() + 1 >= settings.maxAttempts()) {
-      queue.markFailed(item.id());
-      failedCounter.increment();
+    try {
+      if (item.attempts() >= settings.maxAttempts()) {
+        failClosed(item);
+      } else {
+        long delay = backoffMillis(Math.max(0, item.attempts() - 1));
+        queue.scheduleRetry(item.id(), delay);
+        LOG.warn(
+            "Re-moderación difiere reintento para message_id='{}' (intento {}, en {} ms)",
+            LogSafe.value(item.messageId()), item.attempts(), delay);
+      }
+    } catch (RuntimeException e) {
       LOG.error(
-          "Re-moderación FAILED tras {} intentos para message_id='{}'",
-          settings.maxAttempts(), LogSafe.value(item.messageId()));
-    } else {
-      long delay = backoffMillis(item.attempts());
-      queue.scheduleRetry(item.id(), delay);
-      LOG.warn(
-          "Re-moderación difiere reintento para message_id='{}' (intento {}, en {} ms)",
-          LogSafe.value(item.messageId()), item.attempts() + 1, delay);
+          "No se pudo registrar el fallo de re-moderación de message_id='{}': {}",
+          LogSafe.value(item.messageId()), e.getClass().getSimpleName());
     }
+  }
+
+  /** BLOCK por defecto y FAILED en una sola transacción.
+   * @param item trabajo que agotó los intentos */
+  private void failClosed(RemoderationWorkItem item) {
+    transactions.executeWithoutResult(
+        status -> {
+          failClosedResolver.resolve(item);
+          queue.markFailed(item.id());
+        });
+    failedCounter.increment();
+    LOG.error(
+        "Re-moderación FAILED tras {} intentos para message_id='{}': BLOCK por defecto",
+        item.attempts(), LogSafe.value(item.messageId()));
   }
 }

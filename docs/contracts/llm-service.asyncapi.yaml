@@ -322,10 +322,14 @@ components:
                 userId: { type: string }
                 resolvedBy: { type: string }
                 resolution: { type: string, const: REVERSED }
+                resolutionReason: { type: string }
     ModerationDecisionResolvedEvent:
       description: >
         EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (moderación 1.2.0). Lo lee
         chat/notifications para publicar o dejar bloqueado el mensaje retenido. Nunca lleva el texto del candidato.
+        Si la re-moderación agota los reintentos o el TTL sin respuesta de ningún proveedor, el veredicto es un
+        `BLOCK` por defecto (fail-closed) con `severity: MEDIA`: el formato es el mismo y no hay campo que lo
+        distinga en el evento; la fila final (`decisionId`) lo registra con `reason_code: ENGINE_UNAVAILABLE`.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -340,8 +344,7 @@ components:
                 severity: { type: string, enum: [BAJA, MEDIA, ALTA], description: 'BAJA con ALLOW; MEDIA o ALTA con BLOCK.' }
                 decisionId: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
                 resolvedAt: { type: string, format: date-time }
-                resolutionReason: { type: string }
-CourseMaterialEvent:
+    CourseMaterialEvent:
       description: >
         PROVISORIO — contrato de entrada propuesto por Tema 02 (courses.events). Un tipo
         de material nuevo (FILE, LINK o VIDEO) o su nueva versión. `type=FILE` trae

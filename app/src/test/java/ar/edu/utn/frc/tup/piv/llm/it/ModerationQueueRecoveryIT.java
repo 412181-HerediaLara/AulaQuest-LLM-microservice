@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationCandidateDecisionService;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationFailClosedResolver;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
@@ -54,6 +55,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
     @Autowired ModerationRemoderationQueueJdbcRepository queue;
     @Autowired ModerationDecisionJdbcRepository decisions;
     @Autowired TransactionTemplate tx;
+    @Autowired ModerationEventPublisherPort realPublisher;
 
     private final AtomicBoolean providerUp = new AtomicBoolean(true);
     private final List<ModerationDecisionResolvedEvent> events = new CopyOnWriteArrayList<>();
@@ -131,13 +133,18 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         List<String> keys = IntStream.range(0, 20).mapToObj(i -> key("concurrent-" + i)).toList();
         keys.forEach(k -> pendingAndQueued(k));
         // A slow provider widens the window in which a second worker could grab a job already taken.
+        // Batch of 2 (not 50): with a batch larger than the queue the first worker claims everything in one
+        // statement and the second one idles, so nothing would actually race.
+        java.util.Set<String> classifyingThreads = java.util.concurrent.ConcurrentHashMap.newKeySet();
         RoundRobinModerationRouter slow = new RoundRobinModerationRouter(List.of(new ModerationClassifierCandidate("fake",
                 request -> {
+                    classifyingThreads.add(Thread.currentThread().getName());
                     sleep(40);
                     return ClassificationResult.block("harassment", 0.74, "fake");
                 })), provider -> true);
-        ModerationRemoderationWorker first = worker(queue, decisions, slow);
-        ModerationRemoderationWorker second = worker(queue, decisions, slow);
+        ModerationRemoderationWorker.QueueSettings small = new ModerationRemoderationWorker.QueueSettings(2, 5, 0, 0);
+        ModerationRemoderationWorker first = worker(queue, decisions, slow, recordingPublisher(), small);
+        ModerationRemoderationWorker second = worker(queue, decisions, slow, recordingPublisher(), small);
 
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -153,6 +160,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
             pool.shutdownNow();
         }
 
+        assertThat(classifyingThreads).as("both workers really took part in the race").hasSize(2);
         keys.forEach(k -> {
             assertThat(rows(k)).as("rows of %s", k).isEqualTo(2);
             assertThat(queuedStatus(k)).isEqualTo("DONE");
@@ -177,6 +185,114 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                 .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW));
         assertThat(queuedStatus(key)).isEqualTo("DONE");
         assertThat(events).isEmpty();
+    }
+
+    /** Outage longer than the retries: the held message is closed with a default BLOCK and the verdict is emitted. */
+    @Test
+    void exhaustedAttemptsCloseTheMessageWithADefaultBlockAndTheVerdict() {
+        String key = key("exhausted");
+        providerUp.set(false);
+        decide(key);
+        ModerationRemoderationWorker worker = worker(queue, decisions, router(), recordingPublisher(),
+                new ModerationRemoderationWorker.QueueSettings(50, 2, 5, 5));
+
+        worker.processQueue();
+        assertThat(queuedStatus(key)).as("first failure is only retried").isEqualTo("PENDING");
+        makeDue(key);
+        worker.processQueue();
+
+        assertThat(decisions.findLatestByKey(key)).get().satisfies(d -> {
+            assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+            assertThat(d.getSeverity()).isEqualTo("MEDIA");
+            assertThat(d.getDegradationReason()).isEqualTo(ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
+        });
+        assertThat(rows(key)).isEqualTo(2);
+        assertThat(supersedesThePending(key)).isTrue();
+        assertThat(queuedStatus(key)).isEqualTo("FAILED");
+        assertThat(events).singleElement().satisfies(e -> assertThat(e.decision()).isEqualTo("BLOCK"));
+    }
+
+    /** The TTL expiry gives the same final answer, in one transaction with the queue state. */
+    @Test
+    void ttlExpiryClosesTheMessageWithADefaultBlockToo() {
+        String key = key("ttl");
+        providerUp.set(false);
+        decide(key);
+        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", key);
+        ModerationEventPublisherPort publisher = recordingPublisher();
+        var expiry = new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
+                queue, java.time.Duration.ofHours(24), new SimpleMeterRegistry(),
+                new ModerationFailClosedResolver(decisions, publisher), tx);
+
+        expiry.expire();
+
+        assertThat(decisions.findLatestByKey(key)).get()
+                .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK));
+        assertThat(queuedStatus(key)).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, key)).isEmpty();
+        assertThat(events).singleElement().satisfies(e -> assertThat(e.decision()).isEqualTo("BLOCK"));
+    }
+
+    /** The core guarantee of the PR against the real database: the verdict row and the outbox row commit together. */
+    @Test
+    void finalDecisionAndOutboxEventCommitTogether() {
+        String key = key("outbox");
+        pendingAndQueued(key);
+        ModerationRemoderationWorker worker = worker(queue, decisions, router(), realPublisher,
+                new ModerationRemoderationWorker.QueueSettings(50, 5, 0, 0));
+
+        worker.processQueue();
+
+        assertThat(rows(key)).isEqualTo(2);
+        assertThat(queuedStatus(key)).isEqualTo("DONE");
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_RESOLVED' AND message_key = ?",
+                Integer.class, key)).isEqualTo(1);
+    }
+
+    /** If the event cannot be written, the final decision and DONE roll back: no verdict is lost or half-applied. */
+    @Test
+    void aFailingOutboxRollsTheFinalDecisionBack() {
+        String key = key("rollback");
+        pendingAndQueued(key);
+        ModerationEventPublisherPort failing = new ModerationEventPublisherPort() {
+            @Override
+            public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
+            }
+
+            @Override
+            public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
+                throw new IllegalStateException("outbox down");
+            }
+        };
+        ModerationRemoderationWorker worker = worker(queue, decisions, router(), failing,
+                new ModerationRemoderationWorker.QueueSettings(50, 5, 0, 0));
+
+        worker.processQueue();
+
+        assertThat(rows(key)).as("only the PENDING: the final row rolled back").isEqualTo(1);
+        assertThat(queuedStatus(key)).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_RESOLVED' AND message_key = ?",
+                Integer.class, key)).isZero();
+    }
+
+    /** The real backoff against Postgres: the retry is deferred, so an immediate second pass does not touch it. */
+    @Test
+    void aDeferredRetryIsNotClaimedBeforeItsBackoffElapses() {
+        String key = key("backoff");
+        providerUp.set(false);
+        decide(key);
+        ModerationRemoderationWorker worker = worker(queue, decisions, router(), recordingPublisher(),
+                new ModerationRemoderationWorker.QueueSettings(50, 5, 60_000, 300_000));
+
+        worker.processQueue();
+        worker.processQueue();
+
+        assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE message_id = ?", Integer.class, key))
+                .as("the second pass found nothing due").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT next_attempt_at > now() + interval '30 seconds' FROM llm.moderation_remoderation_queue WHERE message_id = ?",
+                Boolean.class, key)).isTrue();
     }
 
     // ---- helpers ----
@@ -207,9 +323,15 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
 
     private ModerationRemoderationWorker worker(ModerationRemoderationQueueJdbcRepository q, ModerationDecisionJdbcRepository d,
                                                 RoundRobinModerationRouter router) {
-        return new ModerationRemoderationWorker(new ModerationRemoderationWorker.Storage(q, d, tx), recordingPublisher(),
-                new ModerationRemoderationWorker.Classifiers(router, severity()),
-                new ModerationRemoderationWorker.QueueSettings(50, 5, 0, 0), new SimpleMeterRegistry());
+        return worker(q, d, router, recordingPublisher(), new ModerationRemoderationWorker.QueueSettings(50, 5, 0, 0));
+    }
+
+    private ModerationRemoderationWorker worker(ModerationRemoderationQueueJdbcRepository q, ModerationDecisionJdbcRepository d,
+                                                RoundRobinModerationRouter router, ModerationEventPublisherPort publisher,
+                                                ModerationRemoderationWorker.QueueSettings settings) {
+        return new ModerationRemoderationWorker(new ModerationRemoderationWorker.Storage(q, d, tx), publisher,
+                new ModerationRemoderationWorker.Classifiers(router, severity()), settings, new SimpleMeterRegistry(),
+                new ModerationFailClosedResolver(d, publisher));
     }
 
     private static SeverityClassifier severity() {
@@ -236,7 +358,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
             Thread.currentThread().interrupt();
             return;
         }
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 15; i++) {
             worker.processQueue();
         }
     }

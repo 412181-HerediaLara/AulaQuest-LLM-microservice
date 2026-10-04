@@ -117,7 +117,7 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
    * would fail a job silently (no metric) when the configured value is higher. The TTL is the backstop.
    */
   @Test
-  void scheduleRetryOnlyCountsTheAttemptAndKeepsTheJobPendingWithItsText() {
+  void scheduleRetryKeepsTheJobPendingWithItsTextAndTheAttemptIsCountedByTheClaim() {
     String key = "it-cap-" + System.nanoTime();
     repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "cuidate", List.of(), 0));
     long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
@@ -129,7 +129,7 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
         .isEqualTo("PENDING");
     assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id))
-        .isEqualTo(7);
+        .isEqualTo(1);
     assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
         .isEqualTo("cuidate");
   }
@@ -149,11 +149,41 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     repository.enqueue(new RemoderationWorkItem(0, freshKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto nuevo", List.of(), 0));
     jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", oldKey);
 
-    int expired = repository.expireOlderThan(java.time.Duration.ofHours(24));
+    var expired = repository.expireOlderThan(java.time.Duration.ofHours(24));
 
-    assertThat(expired).isGreaterThanOrEqualTo(1);
+    assertThat(expired).extracting(RemoderationWorkItem::messageId).contains(oldKey).doesNotContain(freshKey);
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEqualTo("FAILED");
     assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEmpty();
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");
+  }
+
+  /** A claim counts the attempt, so a crash mid-job cannot loop forever without adding up. */
+  @Test
+  void claimNextCountsTheAttemptEveryTimeTheJobIsReclaimed() {
+    String key = "it-claim-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "cuidate", List.of(), 0));
+
+    var first = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow();
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET next_attempt_at = now() WHERE id = ?", first.id());
+    var second = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow();
+
+    assertThat(first.attempts()).isEqualTo(1);
+    assertThat(second.attempts()).isEqualTo(2);
+  }
+
+  /** A job the TTL already closed must stay closed: late markers from a slow worker change nothing. */
+  @Test
+  void aClosedJobIsNotReopenedNorRecountedByLateMarkers() {
+    String key = "it-closed-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto", List.of(), 0));
+    long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE id = ?", id);
+    repository.expireOlderThan(java.time.Duration.ofHours(24));
+
+    repository.markDone(id);
+    repository.scheduleRetry(id, 0);
+
+    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id)).isEqualTo("FAILED");
+    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id)).isEqualTo(1);
   }
 }

@@ -21,8 +21,11 @@ public record ModerationDecisionResolvedEvent(
     if (messageId == null || messageId.isBlank()) {
       throw new IllegalArgumentException("message_id no puede ser nulo ni vacío.");
     }
-    if (decision == null || decision.isBlank()) {
-      throw new IllegalArgumentException("decision no puede ser nula.");
+    if (!"ALLOW".equals(decision) && !"BLOCK".equals(decision)) {
+      throw new IllegalArgumentException("decision debe ser ALLOW o BLOCK (nunca PENDING).");
+    }
+    if (severity == null || severity.isBlank()) {
+      throw new IllegalArgumentException("severity no puede ser nula.");
     }
     if (decisionId == null) {
       throw new IllegalArgumentException("decisionId no puede ser nulo.");

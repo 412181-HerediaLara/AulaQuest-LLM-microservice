@@ -55,9 +55,9 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         toJson(item.context()));
   }
 
-  /** SKIP LOCKED protege solo durante la sentencia, así que el UPDATE corre el
-   * intento un lease (60 s) hacia adelante; si el proceso muere, vuelve a estar
-   * disponible al vencer. No pensado para extensión.
+  /** SKIP LOCKED + lease de 60 s: si el proceso muere, el trabajo vuelve al
+   * vencer. El intento se cuenta acá, al reclamar, así un trabajo que mata al
+   * proceso igual suma. No pensado para extensión.
    * @param limit cantidad máxima de trabajos
    * @return los trabajos reclamados */
   @Override
@@ -66,7 +66,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
     return jdbc.query(
         """
         UPDATE llm.moderation_remoderation_queue q
-        SET next_attempt_at = now() + interval '60 seconds'
+        SET next_attempt_at = now() + interval '60 seconds', attempts = q.attempts + 1
         FROM (
             SELECT id FROM llm.moderation_remoderation_queue
             WHERE status = 'PENDING' AND next_attempt_at <= now()
@@ -88,7 +88,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
   public void markDone(long id) {
     jdbc.update(
         "UPDATE llm.moderation_remoderation_queue SET status = 'DONE', " + FORGET_TEXT
-            + " WHERE id = ?",
+            + " WHERE id = ? AND status = 'PENDING'",
         id);
   }
 
@@ -98,14 +98,12 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
   public void markFailed(long id) {
     jdbc.update(
         "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
-            + " WHERE id = ?",
+            + " WHERE id = ? AND status = 'PENDING'",
         id);
   }
 
-  /** Cuenta el intento y difiere el próximo. El tope de intentos NO vive acá:
-   * lo decide el worker (llm.moderation.queue.max-attempts) y marca FAILED con
-   * {@code markFailed}; y el TTL de la cola ({@code expireOlderThan}) corta lo
-   * que quede colgado. No pensado para extensión.
+  /** Difiere el próximo intento (ya contado al reclamar). El tope lo decide
+   * el worker; solo actúa sobre PENDING. No pensado para extensión.
    * @param id id del trabajo
    * @param delayMillis espera antes del próximo intento, en ms */
   @Override
@@ -113,21 +111,28 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
     jdbc.update(
         """
         UPDATE llm.moderation_remoderation_queue
-        SET attempts = attempts + 1, next_attempt_at = now() + make_interval(secs => ?)
-        WHERE id = ?
+        SET next_attempt_at = now() + make_interval(secs => ?)
+        WHERE id = ? AND status = 'PENDING'
         """,
         delayMillis / MILLIS_PER_SECOND,
         id);
   }
 
-  /** No pensado para extensión.
+  /** Vence los PENDING más viejos que el TTL y devuelve los trabajos vencidos
+   * (sin texto: E-7) para que quien llama les dé un veredicto final. No pensado
+   * para extensión.
    * @param ttl antigüedad máxima de un trabajo pendiente
-   * @return cantidad de trabajos vencidos */
+   * @return los trabajos que pasaron a FAILED */
   @Override
-  public int expireOlderThan(java.time.Duration ttl) {
-    return jdbc.update(
-        "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
-            + " WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)",
+  public List<RemoderationWorkItem> expireOlderThan(java.time.Duration ttl) {
+    return jdbc.query(
+        """
+        UPDATE llm.moderation_remoderation_queue
+        SET status = 'FAILED', candidate = '', context_json = NULL
+        WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)
+        RETURNING id, message_id, course_id, sender_id, candidate, context_json, attempts, enqueued_at
+        """,
+        (rs, row) -> toItem(rs),
         (double) ttl.toSeconds());
   }
 

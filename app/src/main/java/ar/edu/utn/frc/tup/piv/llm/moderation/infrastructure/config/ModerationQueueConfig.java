@@ -13,7 +13,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionOperations;
 
 /** Opciones de la cola de re-moderación (EP-08, H06-02) desde
- * llm.moderation.queue.*; agrupadas para que el worker tenga <= 6 parámetros. */
+ * llm.moderation.queue.*; agrupadas para que el worker tenga <= 6 parámetros.
+ * El presupuesto de reintentos cubre un corte largo del proveedor: 288 intentos
+ * con backoff acotado a 5 min (5, 10, 20, 40, 80, 160 s y luego 300 s) son
+ * ~24 h, igual que el TTL; recién ahí el mensaje se cierra con BLOCK por defecto. */
 @Configuration
 public class ModerationQueueConfig {
 
@@ -25,7 +28,7 @@ public class ModerationQueueConfig {
   @Bean
   public QueueSettings moderationQueueSettings(
       @Value("${llm.moderation.queue.batch-size:10}") int batchSize,
-      @Value("${llm.moderation.queue.max-attempts:5}") int maxAttempts,
+      @Value("${llm.moderation.queue.max-attempts:288}") int maxAttempts,
       @Value("${llm.moderation.queue.retry-delay-ms:5000}") long retryDelayMs,
       @Value("${llm.moderation.queue.max-retry-delay-ms:300000}") long maxRetryDelayMs) {
     return new QueueSettings(batchSize, maxAttempts, retryDelayMs, maxRetryDelayMs);
