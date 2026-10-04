@@ -114,19 +114,22 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return searchTopK(courseCohortId, documentIds, queryVector, topK, false);
+    return search(courseCohortId, documentIds, queryVector, topK, false);
   }
 
-  /** Igual que la búsqueda por similitud, pudiendo excluir en la consulta los
-   * fragmentos marcados con patrones de instrucción (#3960), antes del LIMIT.
+  /** Excluye los marcados (#3960) en la consulta, antes del LIMIT.
    * @param courseCohortId cohorte a la que deben pertenecer los documentos.
    * @param documentIds documentos a los que restringir la búsqueda.
    * @param queryVector vector de la consulta.
    * @param topK cantidad máxima de fragmentos a devolver.
-   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
    * @return los fragmentos más similares, ordenados por similitud */
   @Override
-  public List<DocumentChunk> searchTopK(
+  public List<DocumentChunk> searchTopKExcludingSuspects(
+      UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+    return search(courseCohortId, documentIds, queryVector, topK, true);
+  }
+
+  private List<DocumentChunk> search(
       UUID courseCohortId,
       List<UUID> documentIds,
       float[] queryVector,

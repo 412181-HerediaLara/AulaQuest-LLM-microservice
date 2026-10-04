@@ -1,20 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** Citas que el modelo escribe por su cuenta dentro del texto de la respuesta
- * (LLM-EP09-H04, #3958). La lista de fuentes de la respuesta sale siempre de la
- * búsqueda y no la puede alterar el modelo; pero el texto libre puede mencionar
- * "[Fuente: "X" | Página N]" (el mismo formato con el que recibe el contexto),
- * y una página que no estaba entre los fragmentos recuperados es una cita
- * inventada. Solo se reconoce ese formato explícito: una mención vaga
- * ("según el apunte") no es verificable y no se marca. */
+/** Citas que el modelo escribe en el texto de la respuesta (#3958). Las fuentes
+ * de la respuesta salen de la búsqueda, pero el texto libre puede mencionar
+ * "[Fuente: "X" | Página N]" (el formato del contexto): una página que no
+ * estaba entre los fragmentos recuperados es una cita inventada. Solo se
+ * reconoce ese formato; una mención vaga ("según el apunte") no se marca. */
 public final class CitationCheck {
   /** Formato de cita del contexto: {@code [Fuente: "nombre" | Página N]}. */
   private static final Pattern CITATION =
@@ -37,15 +33,10 @@ public final class CitationCheck {
             .map(chunk -> new Citation(chunk.documentName(), chunk.pageNumber()))
             .map(Citation::normalized)
             .collect(Collectors.toSet());
-    List<Citation> invalid = new ArrayList<>();
-    Matcher matcher = CITATION.matcher(answer);
-    while (matcher.find()) {
-      Citation cited = new Citation(matcher.group(1), Integer.parseInt(matcher.group(2)));
-      if (!valid.contains(cited.normalized())) {
-        invalid.add(cited);
-      }
-    }
-    return List.copyOf(invalid);
+    return CITATION.matcher(answer).results()
+        .map(match -> new Citation(match.group(1), Integer.parseInt(match.group(2))))
+        .filter(cited -> !valid.contains(cited.normalized()))
+        .toList();
   }
 
   /** @param documentName nombre del documento citado

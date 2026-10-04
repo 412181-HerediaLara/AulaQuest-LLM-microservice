@@ -281,7 +281,10 @@ public class RagIngestionService {
 
   /** Fragmentos con patrones de instrucción según {@link InputGuard} (sin
    * duplicar sus reglas): solo se marcan; excluirlos del contexto depende de un
-   * parámetro del ADMIN (#3960). */
+   * parámetro del ADMIN (#3960).
+   *
+   * @param chunks fragmentos recién extraídos de la fuente
+   * @return ids de los fragmentos sospechosos */
   private Set<UUID> instructionSuspects(List<DocumentChunk> chunks) {
     return chunks.stream()
         .filter(chunk -> inputGuard.isSuspicious(chunk.contentText()))

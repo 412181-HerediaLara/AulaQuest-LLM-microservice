@@ -227,11 +227,11 @@ class RagChatSupportPolicyTest {
   @Test
   void withTheExclusionOnTheSearchSkipsSuspectChunks() {
     excludeSuspect.set(true);
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt(), eq(true))).thenReturn(List.of());
+    when(vectorStore.searchTopKExcludingSuspects(any(), any(), any(), anyInt())).thenReturn(List.of());
 
     assertThat(ask("¿qué es un heap?").estado()).isEqualTo(RagChatService.ESTADO_SIN_RESPALDO);
 
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(5), eq(true));
+    verify(vectorStore).searchTopKExcludingSuspects(eq(cohort), eq(List.of(documentId)), any(), eq(5));
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
   }
 }

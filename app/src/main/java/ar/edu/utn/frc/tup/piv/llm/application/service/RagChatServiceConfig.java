@@ -32,11 +32,13 @@ public class RagChatServiceConfig {
   /** @param audit registro de auditoría
    * @param idempotency repositorio de idempotencia
    * @param mapper mapper Jackson para el payload idempotente
-   * @return auditoría, idempotencia y mapper agrupados */
+   * @param metrics abstenciones por motivo (#3962)
+   * @return auditoría, idempotencia, mapper y métricas agrupados */
   @Bean
   public RagChatService.Bookkeeping ragChatBookkeeping(
-      AuditRepository audit, IdempotencyRepository idempotency, ObjectMapper mapper) {
-    return new RagChatService.Bookkeeping(audit, idempotency, mapper);
+      AuditRepository audit, IdempotencyRepository idempotency, ObjectMapper mapper,
+      RagMetrics metrics) {
+    return new RagChatService.Bookkeeping(audit, idempotency, mapper, metrics);
   }
 
   /** @param modelTimeoutMs timeout de invocación al modelo tutor

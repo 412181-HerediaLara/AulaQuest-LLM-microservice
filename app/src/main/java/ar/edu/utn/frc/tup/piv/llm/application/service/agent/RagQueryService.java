@@ -99,18 +99,15 @@ public class RagQueryService {
     return sufficientChunks;
   }
 
-  /** Recupera fragmentos activos de la cohorte con su puntaje, SIN aplicar el
-   * umbral de este servicio: lo usa quien evalúa el respaldo con la
-   * {@code SupportPolicy} (LLM-EP09-H04, #3961). Mismo aislamiento por cohorte
-   * y documentos activos que {@link #queryCohortContext}.
+  /** Fragmentos de la cohorte sin umbral propio, para la SupportPolicy (#3961).
    * @param cohortId id de la cohorte a la que se restringe la búsqueda
    * @param queryText texto de la consulta, a vectorizar
    * @param topK cantidad máxima a recuperar (debe ser positiva)
-   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados en la ingesta
-   * @return fragmentos recuperados, de mayor a menor similitud; vacía si no hay
-   *     material o falló el embedding */
+   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
+   * @return por similitud; vacía si no hay material o falló el embedding */
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
+    // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
       return List.of();
     }
@@ -138,7 +135,7 @@ public class RagQueryService {
     // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
     List<DocumentChunk> chunks =
         excludeInstructionSuspect
-            ? vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, topK, true)
+            ? vectorStore.searchTopKExcludingSuspects(cohortId, authorizedDocIds, queryVector, topK)
             : vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, topK);
     return chunks == null ? List.of() : chunks;
   }
