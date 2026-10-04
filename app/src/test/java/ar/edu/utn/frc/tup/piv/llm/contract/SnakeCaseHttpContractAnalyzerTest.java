@@ -13,6 +13,8 @@ class SnakeCaseHttpContractAnalyzerTest {
       "ar.edu.utn.frc.tup.piv.llm.contract.fixtures.";
   private static final String DOMAIN =
       "ar.edu.utn.frc.tup.piv.llm.contract.fixtures.domain.FixtureDomainModel";
+  private static final String PERSISTENCE_ENTITY =
+      FIXTURES + "moderation.infrastructure.persistence.FixturePersistenceEntity";
 
   private SnakeCaseHttpContractAnalyzer.AnalysisResult analyze() {
     return new SnakeCaseHttpContractAnalyzer().analyze(List.of(FixtureController.class));
@@ -71,6 +73,32 @@ class SnakeCaseHttpContractAnalyzerTest {
     assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("CLARITY")).isTrue();
     assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("challengeContext")).isTrue();
     assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("someField")).isFalse();
+  }
+
+  @Test
+  void only_rubric_dimension_keys_are_exempt_screaming_snake() {
+    assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("AUTONOMY")).isTrue();
+    assertThat(SnakeCaseHttpContractAnalyzer.isExemptPropertyName("CLIENT_ID")).isFalse();
+    assertThat(analyze().violations())
+        .contains(
+            "FixtureController#uppercase | "
+                + FIXTURES
+                + "FixtureUppercaseRequest.CLIENT_ID -> expected \"client_id\"");
+  }
+
+  @Test
+  void persistence_packages_outside_adapter_out_are_reported_as_leaks() {
+    assertThat(analyze().violations())
+        .contains("FixtureController#persistence | LEAK " + PERSISTENCE_ENTITY);
+  }
+
+  @Test
+  void json_naming_on_reachable_types_is_a_violation() {
+    assertThat(analyze().violations())
+        .contains(
+            "FixtureController#jsonNaming | "
+                + FIXTURES
+                + "FixtureJsonNaming uses forbidden @JsonNaming");
   }
 
   @Test

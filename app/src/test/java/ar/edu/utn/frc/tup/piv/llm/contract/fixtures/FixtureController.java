@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.contract.fixtures;
 
 import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.domain.FixtureDomainModel;
+import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.moderation.infrastructure.persistence.FixturePersistenceEntity;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
@@ -59,5 +60,23 @@ public class FixtureController {
   @GetMapping("/fixture/exempt")
   public FixtureExemptions exempt() {
     return new FixtureExemptions("A", "B", "{}", Map.of());
+  }
+
+  /** Broken: persistence type outside {@code adapter.out.persistence} leaks to the wire. */
+  @GetMapping("/fixture/persistence")
+  public FixturePersistenceEntity persistence() {
+    return new FixturePersistenceEntity("1");
+  }
+
+  /** Broken: {@code @JsonNaming} hides the wire names instead of declaring @JsonProperty. */
+  @GetMapping("/fixture/json-naming")
+  public FixtureJsonNaming jsonNaming() {
+    return new FixtureJsonNaming("x", "1");
+  }
+
+  /** Broken: SCREAMING_SNAKE property that is not a rubric dimension key. */
+  @PostMapping("/fixture/uppercase")
+  public FixtureAnnotatedResponse uppercase(@RequestBody FixtureUppercaseRequest body) {
+    return new FixtureAnnotatedResponse(body.clientId(), "1");
   }
 }

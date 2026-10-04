@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.contract;
 import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.fasterxml.jackson.databind.type.TypeFactory;
 import java.io.IOException;
@@ -59,10 +60,10 @@ public final class SnakeCaseHttpContractAnalyzer {
    * snake_case. Kept as one named, commented block so the exemptions are explicit in review.
    *
    * <ul>
-   *   <li><b>SCREAMING_SNAKE keys</b> ({@link #DATA_KEY_PATTERN}): rubric criteria and similar
-   *       data keys emitted as values/keys, e.g. {@code AUTONOMY}, {@code CLARITY}, {@code
-   *       PROGRESSION}, {@code COMPLIANCE}, {@code EFFICIENCY}. The migration keeps enum values and
-   *       data keys as-is.
+   *   <li><b>SCREAMING_SNAKE keys</b> ({@link #RUBRIC_DIMENSION_KEYS}): the explicit allow-list of
+   *       rubric dimension names ({@code AUTONOMY}, {@code CLARITY}, {@code PROGRESSION}, {@code
+   *       COMPLIANCE}, {@code EFFICIENCY}) that stay SCREAMING_SNAKE as data keys. Any other
+   *       uppercase property in the HTTP schema is a naming violation.
    *   <li><b>Frozen property names</b> ({@link #EXEMPT_PROPERTY_NAMES}): {@code challengeContext}
    *       stays camelCase by the user decision of 2026-10-04.
    *   <li><b>Dynamic map names</b> ({@link #EXEMPT_DYNAMIC_MAP_NAMES}): the guide never inspects the
@@ -71,7 +72,13 @@ public final class SnakeCaseHttpContractAnalyzer {
    *       to pin a known container name explicitly if one is ever surfaced as a property.
    * </ul>
    */
-  private static final Pattern DATA_KEY_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]*$");
+  /**
+   * Explicit allow-list of rubric dimension names kept as SCREAMING_SNAKE data keys by the user
+   * decision of 2026-10-04. The previous open pattern {@code ^[A-Z][A-Z0-9_]*$} exempted any
+   * uppercase property and hid real naming errors such as {@code CLIENT_ID}.
+   */
+  private static final Set<String> RUBRIC_DIMENSION_KEYS =
+      Set.of("AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY");
 
   private static final Set<String> EXEMPT_PROPERTY_NAMES = Set.of("challengeContext");
 
@@ -326,6 +333,9 @@ public final class SnakeCaseHttpContractAnalyzer {
     if (isLeak(raw)) {
       traversal.leak(raw.getName());
     }
+    if (raw.isAnnotationPresent(JsonNaming.class)) {
+      traversal.violation(raw.getName() + " uses forbidden @JsonNaming");
+    }
 
     List<BeanPropertyDefinition> properties;
     try {
@@ -352,7 +362,7 @@ public final class SnakeCaseHttpContractAnalyzer {
    * @return true when the name is data (not wire schema) and therefore exempt from snake_case
    */
   public static boolean isExemptPropertyName(String name) {
-    return DATA_KEY_PATTERN.matcher(name).matches()
+    return RUBRIC_DIMENSION_KEYS.contains(name)
         || EXEMPT_PROPERTY_NAMES.contains(name)
         || EXEMPT_DYNAMIC_MAP_NAMES.contains(name);
   }
@@ -425,7 +435,7 @@ public final class SnakeCaseHttpContractAnalyzer {
     Set<String> segments = new LinkedHashSet<>(Arrays.asList(pkg.split("\\.")));
     return segments.contains("domain")
         || segments.contains("application")
-        || pkg.contains("adapter.out.persistence")
+        || segments.contains("persistence")
         || pkg.startsWith("ar.edu.utn.frc.tup.piv.llm.provider");
   }
 
