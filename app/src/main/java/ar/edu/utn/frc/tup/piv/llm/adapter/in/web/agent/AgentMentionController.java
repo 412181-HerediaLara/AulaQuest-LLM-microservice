@@ -57,73 +57,26 @@ public class AgentMentionController {
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
-   * @param gatewayAuthorizationParam contrasta el rol con el Gateway (#4060)
-   * @param metricsParam métricas de menciones y del disyuntor (#4051, #4058)
-   * @param enablementParam habilitación del agente por curso (#4050) */
+   * @param admission identidad del Gateway, habilitación y métricas */
   @Autowired
   public AgentMentionController(
       AgentMentionService serviceParam,
       MentionSenderValidator senderValidatorParam,
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam,
-      AgentGatewayAuthorization gatewayAuthorizationParam,
-      AgentMentionMetrics metricsParam,
-      AgentEnablementService enablementParam) {
+      MentionAdmission admission) {
     this.service = serviceParam;
     this.senderValidator = senderValidatorParam;
     this.circuitBreaker = circuitBreakerParam;
     this.sanitizer = sanitizerParam;
-    this.gatewayAuthorization = gatewayAuthorizationParam;
-    this.metrics = metricsParam != null ? metricsParam : new AgentMentionMetrics();
-    this.enablement = enablementParam;
+    MentionAdmission safeAdmission =
+        admission != null ? admission : MentionAdmission.none();
+    this.gatewayAuthorization = safeAdmission.gatewayAuthorization();
+    this.enablement = safeAdmission.enablement();
+    this.metrics = safeAdmission.metrics();
   }
 
-  /** Construye el controlador sin habilitación por curso.
-   * @param serviceParam servicio que resuelve la mención (RAG + citas)
-   * @param senderValidatorParam valida que el rol del remitente pueda
-   * @param circuitBreakerParam corta el hilo si detecta un posible bucle
-   * @param sanitizerParam limpia auto-menciones del texto antes
-   * @param gatewayAuthorizationParam contrasta el rol, o {@code null}
-   * @param metricsParam métricas de menciones, o {@code null} */
-  public AgentMentionController(
-      AgentMentionService serviceParam,
-      MentionSenderValidator senderValidatorParam,
-      MentionLoopCircuitBreaker circuitBreakerParam,
-      AgentSelfMentionSanitizer sanitizerParam,
-      AgentGatewayAuthorization gatewayAuthorizationParam,
-      AgentMentionMetrics metricsParam) {
-    this(
-        serviceParam,
-        senderValidatorParam,
-        circuitBreakerParam,
-        sanitizerParam,
-        gatewayAuthorizationParam,
-        metricsParam,
-        null);
-  }
-
-  /** Construye el controlador sin métricas.
-   * @param serviceParam servicio que resuelve la mención (RAG + citas)
-   * @param senderValidatorParam valida que el rol del remitente pueda
-   * @param circuitBreakerParam corta el hilo si detecta un posible bucle
-   * @param sanitizerParam limpia auto-menciones del texto antes
-   * @param gatewayAuthorizationParam contrasta el rol, o {@code null} */
-  public AgentMentionController(
-      AgentMentionService serviceParam,
-      MentionSenderValidator senderValidatorParam,
-      MentionLoopCircuitBreaker circuitBreakerParam,
-      AgentSelfMentionSanitizer sanitizerParam,
-      AgentGatewayAuthorization gatewayAuthorizationParam) {
-    this(
-        serviceParam,
-        senderValidatorParam,
-        circuitBreakerParam,
-        sanitizerParam,
-        gatewayAuthorizationParam,
-        null);
-  }
-
-  /** Construye el controlador sin contraste de identidad del Gateway.
+  /** Construye el controlador sin controles de admisión.
    * @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
@@ -133,7 +86,12 @@ public class AgentMentionController {
       MentionSenderValidator senderValidatorParam,
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam) {
-    this(serviceParam, senderValidatorParam, circuitBreakerParam, sanitizerParam, null, null);
+    this(
+        serviceParam,
+        senderValidatorParam,
+        circuitBreakerParam,
+        sanitizerParam,
+        MentionAdmission.none());
   }
 
   /** Construye el controlador con validador, circuit breaker y sanitizador por

@@ -16,33 +16,36 @@ public interface AgentMentionLogPort {
    * @return filas borradas */
   int purgeOlderThan(OffsetDateTime cutoff, int batchSize);
 
-  /** Mención registrada.
-   * @param messageId id del mensaje del chat (idempotencia)
+  /** @param messageId id del mensaje del chat (idempotencia)
    * @param courseCohortId curso-cohorte
    * @param threadId hilo del chat
    * @param senderRole rol declarado por el emisor
    * @param actorUserId identidad resuelta del actor, o {@code null}
-   * @param outcome resultado ({@code answered}, {@code abstained}, ...)
-   * @param mentionText texto de la mención
-   * @param replyText respuesta publicada; solo si {@code outcome} es answered
-   * @param citations fuentes de la respuesta publicada
-   * @param requestId {@code X-Request-Id} de la llamada
-   * @param traceparent contexto W3C de la llamada */
-  record Entry(
+   * @param mentionText texto de la mención */
+  record Mention(
       String messageId,
       UUID courseCohortId,
       String threadId,
       String senderRole,
       UUID actorUserId,
+      String mentionText) { }
+
+  /** @param mention la mención recibida
+   * @param outcome resultado ({@code answered}, {@code abstained}, ...)
+   * @param replyText respuesta publicada; solo si fue respondida
+   * @param citations fuentes de la respuesta publicada
+   * @param requestId {@code X-Request-Id} de la llamada
+   * @param traceparent contexto W3C de la llamada */
+  record Entry(
+      Mention mention,
       String outcome,
-      String mentionText,
       String replyText,
       List<Citation> citations,
       String requestId,
       String traceparent) {
     /** Copia defensivamente las citas. */
     public Entry {
-      citations = citations == null ? List.of() : List.copyOf(citations);
+      citations = List.copyOf(java.util.Objects.requireNonNullElse(citations, List.of()));
     }
   }
 

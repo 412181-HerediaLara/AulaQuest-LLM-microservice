@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,15 @@ public class AgentMentionServiceConfig {
   public AgentMentionService.Guardrails agentMentionGuardrails(
       AgentSelfMentionSanitizer selfMentionSanitizer, RagQueryGuardrail ragQueryGuardrail) {
     return new AgentMentionService.Guardrails(selfMentionSanitizer, ragQueryGuardrail);
+  }
+
+  /** @param ragQueryService recuperación aislada por cohorte
+   * @param ragContext contexto con la SupportPolicy compartida (#4044)
+   * @return la recuperación agrupada en {@code Retrieval} */
+  @Bean
+  public AgentMentionService.Retrieval agentMentionRetrieval(
+      RagQueryService ragQueryService, TutorRagContextPort ragContext) {
+    return new AgentMentionService.Retrieval(ragQueryService, ragContext);
   }
 
   /** @param quotaRegistry control de cuotas diarias por alumno y función

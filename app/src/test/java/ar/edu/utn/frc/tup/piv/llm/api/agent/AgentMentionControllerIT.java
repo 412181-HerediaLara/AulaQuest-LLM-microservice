@@ -142,13 +142,13 @@ class AgentMentionControllerIT {
 
     agentMentionService =
         new AgentMentionService(
-            ragQueryService,
+            new AgentMentionService.Retrieval(
+                ragQueryService, new TutorRagContextService(ragQueryService, supportPolicy::get)),
             modelService,
             moderationUseCase,
             new AgentMentionService.UsageTracking(quotaRegistry, auditRepository),
             new AgentMentionService.Guardrails(sanitizer, ragQueryGuardrail),
-            5000L,
-            new TutorRagContextService(ragQueryService, supportPolicy::get));
+            5000L);
 
     controller =
         new AgentMentionController(agentMentionService, senderValidator, circuitBreaker, sanitizer);

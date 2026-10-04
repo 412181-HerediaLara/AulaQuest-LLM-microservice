@@ -161,8 +161,8 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
     for (String messageId : List.of(vieja, limite, reciente)) {
       mentionLog.record(
           new AgentMentionLogPort.Entry(
-              messageId, cohort, "th", "student", null, "abstained", "@agente", null, List.of(),
-              null, null));
+              new AgentMentionLogPort.Mention(messageId, cohort, "th", "student", null, "@agente"),
+              "abstained", null, List.of(), null, null));
     }
     setCreatedAt(vieja, now.minusSeconds(31L * 24 * 3600));
     setCreatedAt(limite, now.minusSeconds(29L * 24 * 3600));

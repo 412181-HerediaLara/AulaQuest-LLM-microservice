@@ -100,6 +100,11 @@ public class AgentMentionService {
   /** Registro persistente de menciones (#4049); {@code null} si no hay base. */
   private final AgentMentionLogPort mentionLog;
 
+  /** Recuperación del material: RAG por cohorte y contexto con la SupportPolicy.
+   * @param ragQueryService recuperación aislada por cohorte
+   * @param ragContext contexto con la SupportPolicy compartida (#4044) */
+  public record Retrieval(RagQueryService ragQueryService, TutorRagContextPort ragContext) { }
+
   /** Guardarraíles previos a invocar el modelo: auto-mención y validación de la
    * consulta RAG.
    * @param selfMentionSanitizer sanitiza auto-menciones al @agente
@@ -120,34 +125,32 @@ public class AgentMentionService {
       AgentMentionLogPort mentionLog) {
     /** Sin registro de métricas: cuenta en un registro nulo. */
     public UsageTracking {
-      metrics = metrics != null ? metrics : new AgentMentionMetrics();
+      metrics = java.util.Objects.requireNonNullElseGet(metrics, AgentMentionMetrics::new);
     }
 
-    /** @param quotaRegistry control de cuotas diarias por alumno y función
-     * @param auditRepository repositorio de auditoría, o {@code null} */
-    public UsageTracking(QuotaRegistry quotaRegistry, AuditRepository auditRepository) {
-      this(quotaRegistry, auditRepository, null, null);
+    /** @param quotaRegistryParam control de cuotas diarias por alumno y función
+     * @param auditRepositoryParam repositorio de auditoría, o {@code null} */
+    public UsageTracking(QuotaRegistry quotaRegistryParam, AuditRepository auditRepositoryParam) {
+      this(quotaRegistryParam, auditRepositoryParam, null, null);
     }
   }
 
-  /** @param ragQueryServiceParam recuperación de contexto RAG aislada
+  /** @param retrieval RAG por cohorte y contexto con la SupportPolicy
    * @param modelInvocationServiceParam invocación al modelo vía AI Gateway
    * @param moderationDecisionUseCaseParam moderación previa síncrona
-   * @param usageTracking control de cuotas y repositorio de auditoría opcional
+   * @param usageTracking cuotas, auditoría, métricas y registro
    * @param guardrails guardarraíles de auto-mención y validación de consulta
-   * @param modelTimeoutMs timeout de invocación al modelo, en milisegundos
-   * @param ragContextParam contexto con la SupportPolicy compartida (#4044) */
+   * @param modelTimeoutMs timeout de invocación al modelo, en milisegundos */
   @Autowired
   public AgentMentionService(
-      RagQueryService ragQueryServiceParam,
+      Retrieval retrieval,
       ModelInvocationService modelInvocationServiceParam,
       ModerationDecisionUseCase moderationDecisionUseCaseParam,
       UsageTracking usageTracking,
       Guardrails guardrails,
-      @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs,
-      TutorRagContextPort ragContextParam) {
-    this.ragQueryService = ragQueryServiceParam;
-    this.ragContext = ragContextParam;
+      @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs) {
+    this.ragQueryService = retrieval.ragQueryService();
+    this.ragContext = retrieval.ragContext();
     this.modelInvocationService = modelInvocationServiceParam;
     this.moderationDecisionUseCase = moderationDecisionUseCaseParam;
     this.quotaRegistry = usageTracking.quotaRegistry();
@@ -159,11 +162,10 @@ public class AgentMentionService {
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
   }
 
-  /** Sin SupportPolicy: usa el umbral propio de {@link RagQueryService}.
-   * @param ragQueryServiceParam recuperación de contexto RAG aislada
+  /** @param ragQueryServiceParam recuperación de contexto RAG aislada
    * @param modelInvocationServiceParam invocación al modelo vía AI Gateway
    * @param moderationDecisionUseCaseParam moderación previa síncrona
-   * @param usageTracking control de cuotas y repositorio de auditoría opcional
+   * @param usageTracking cuotas, auditoría, métricas y registro
    * @param guardrails guardarraíles de auto-mención y validación de consulta
    * @param modelTimeoutMs timeout de invocación al modelo, en milisegundos */
   public AgentMentionService(
@@ -173,14 +175,14 @@ public class AgentMentionService {
       UsageTracking usageTracking,
       Guardrails guardrails,
       long modelTimeoutMs) {
+    // Sin SupportPolicy: usa el umbral propio de RagQueryService (tests).
     this(
-        ragQueryServiceParam,
+        new Retrieval(ragQueryServiceParam, null),
         modelInvocationServiceParam,
         moderationDecisionUseCaseParam,
         usageTracking,
         guardrails,
-        modelTimeoutMs,
-        null);
+        modelTimeoutMs);
   }
 
   /** @param ragQueryServiceParam recuperación RAG
@@ -293,7 +295,7 @@ public class AgentMentionService {
       return Optional.of(new Response(MODERATION_BLOCKED_MESSAGE, List.of(), STATUS_BLOCKED));
     }
     if (decision.getDecision() != ModerationDecisionEnum.ALLOW) {
-      // PENDING / PENDING_REVIEW: sin un ALLOW no se publica (contrato de moderación, #4045)
+      // PENDING/PENDING_REVIEW: sin ALLOW no se publica (#4045)
       LOG.warn(
           "Respuesta del agente RETENIDA: la moderación devolvió {} para el mensaje '{}'.",
           decision.getDecision(),
@@ -334,7 +336,7 @@ public class AgentMentionService {
    * @param actor identidad del actor, o {@code null}
    * @param outcome motivo del descarte */
   public void logDiscarded(Request request, CallerIdentity actor, AgentMentionMetrics.Outcome outcome) {
-    log(outcome, request, actor, null, List.of());
+    persist(outcome, request, actor, null, List.of());
   }
 
   /** Cierra la mención: la cuenta en las métricas y la registra (#4049, #4051).
@@ -350,10 +352,10 @@ public class AgentMentionService {
       String replyText,
       List<Citation> citations) {
     metrics.recordOutcome(outcome, request.cohortId());
-    log(outcome, request, actor, replyText, citations);
+    persist(outcome, request, actor, replyText, citations);
   }
 
-  private void log(
+  private void persist(
       AgentMentionMetrics.Outcome outcome,
       Request request,
       CallerIdentity actor,
@@ -365,13 +367,14 @@ public class AgentMentionService {
     try {
       mentionLog.record(
           new AgentMentionLogPort.Entry(
-              request.messageId(),
-              request.cohortUuid(),
-              request.threadId(),
-              request.senderRole(),
-              actor != null ? actor.delegatedUserId() : null,
+              new AgentMentionLogPort.Mention(
+                  request.messageId(),
+                  request.cohortUuid(),
+                  request.threadId(),
+                  request.senderRole(),
+                  actor != null ? actor.delegatedUserId() : null,
+                  request.text()),
               outcome.tag(),
-              request.text(),
               replyText,
               citations.stream()
                   .map(

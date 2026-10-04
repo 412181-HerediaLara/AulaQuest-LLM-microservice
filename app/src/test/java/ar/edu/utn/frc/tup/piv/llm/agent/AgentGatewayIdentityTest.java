@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.MentionAdmission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization.Decision;
@@ -146,7 +147,8 @@ class AgentGatewayIdentityTest {
                     new MentionSenderValidator(),
                     new MentionLoopCircuitBreaker(),
                     new AgentSelfMentionSanitizer(),
-                    new AgentGatewayAuthorization("chat-service", SCOPE, true)))
+                    new MentionAdmission(
+                        new AgentGatewayAuthorization("chat-service", SCOPE, true), null, null)))
             .addFilters(new GatewayIdentityFilter())
             .setControllerAdvice(new ApiExceptionHandler())
             .build();

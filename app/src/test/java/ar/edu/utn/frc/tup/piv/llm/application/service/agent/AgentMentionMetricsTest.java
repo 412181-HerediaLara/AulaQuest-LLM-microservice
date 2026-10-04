@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.MentionAdmission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
@@ -22,8 +23,7 @@ class AgentMentionMetricsTest {
           new MentionSenderValidator(),
           new MentionLoopCircuitBreaker(),
           new AgentSelfMentionSanitizer(),
-          null,
-          new AgentMentionMetrics(registry));
+          new MentionAdmission(null, null, new AgentMentionMetrics(registry)));
 
   private double count(String name, String course) {
     var counter =

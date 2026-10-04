@@ -21,16 +21,14 @@ public class CourseAgentSettingsRepository implements AgentEnablementPort {
    * @return el valor de {@code enabled}, o {@code false} sin fila */
   @Override
   public boolean isEnabled(UUID courseCohortId) {
-    if (courseCohortId == null) {
-      return false;
-    }
-    return jdbc.query(
+    return courseCohortId != null
+        && jdbc.query(
             "select enabled from llm.course_agent_settings where course_cohort_id = ?",
             (rs, row) -> rs.getBoolean("enabled"),
             courseCohortId)
-        .stream()
-        .findFirst()
-        .orElse(false);
+            .stream()
+            .findFirst()
+            .orElse(false);
   }
 
   /** Habilita o deshabilita el agente en un curso (carga administrativa y tests).
