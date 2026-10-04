@@ -73,10 +73,17 @@ llm:
     # EP-11·H01: identidad que el Gateway debe enviar para pedir y consultar generaciones.
     trusted-service: ${LLM_GENERATOR_TRUSTED_SERVICE:admin-service}
     required-scope: ${LLM_GENERATOR_REQUIRED_SCOPE:llm.generator.manage}
+    # EP-11·H03-T0c: material en memoria para la demo local del generador. Vacío por defecto: sin la
+    # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
+    demo-material:
+      path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
       enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
+      # EP-11·H03-T0a: productor de contenido. `simulated` (por defecto) deja todo igual que la H01;
+      # `real` genera el borrador con el modelo y lo guarda (la demo usa real).
+      producer: ${LLM_GENERATOR_JOBS_PRODUCER:simulated}
       # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
       # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
       daily-quota: ${LLM_GENERATOR_JOBS_DAILY_QUOTA:3}

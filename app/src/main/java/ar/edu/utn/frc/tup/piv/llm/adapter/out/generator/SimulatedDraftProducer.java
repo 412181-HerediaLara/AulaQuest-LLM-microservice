@@ -6,17 +6,23 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEn
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import java.time.Duration;
 import java.util.concurrent.locks.LockSupport;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
  * Generador simulado de la primera entrega: no llama a ningún modelo ni guarda
  * contenido, solo deja que el pedido recorra sus estados. Una demora
  * configurable permite ver el estado generando. Lo reemplaza el generador real
- * cuando la historia de preguntas teóricas lo cablee; no tiene efectos, así
- * que es idempotente por pedido.
+ * cuando {@code llm.generator.jobs.producer=real}; no tiene efectos, así que es
+ * idempotente por pedido y es el productor por defecto.
  */
 @Component
 @GenerationJobsEnabled
+@ConditionalOnProperty(
+    prefix = "llm.generator.jobs",
+    name = "producer",
+    havingValue = "simulated",
+    matchIfMissing = true)
 public class SimulatedDraftProducer implements DraftProducerPort {
 
   /** Demora de cada generación simulada. */
