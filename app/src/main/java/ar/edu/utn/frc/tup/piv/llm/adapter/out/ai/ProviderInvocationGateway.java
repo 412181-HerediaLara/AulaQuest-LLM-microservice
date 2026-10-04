@@ -90,8 +90,42 @@ public class ProviderInvocationGateway {
       ProviderCredentialRepository.Credential credential, ProviderEmbeddingRequest request) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
-    adapter.validate(material);
-    return adapter.embed(material, request);
+    try {
+      adapter.validate(material);
+      return adapter.embed(material, request);
+    } catch (RuntimeException failure) {
+      throw redacted(failure, material);
+    }
+  }
+
+  /** El proveedor puede meter la credencial en su error (#3946): sale con los
+   * secretos en {@code ****}, sin la causa (solo su tipo) y con igual código.
+   * @param failure error del proveedor
+   * @param material credencial descifrada de la invocación
+   * @return el error equivalente, sin valores secretos */
+  static ProviderException redacted(RuntimeException failure, ProviderCredentialMaterial material) {
+    StringBuilder message = new StringBuilder(redact(failure.getMessage(), material));
+    if (failure.getCause() != null) {
+      message.append(" (causa: ").append(failure.getCause().getClass().getSimpleName()).append(')');
+    }
+    // La categoría y la metadata segura se conservan: el Gateway decide
+    // reintentos y breaker con ellas.
+    return failure instanceof ProviderException provider
+        ? new ProviderException(provider.code(), message.toString(), null, provider.metadata())
+        : new ProviderException("PROVIDER_INVOCATION_FAILED", message.toString());
+  }
+
+  private static String redact(String text, ProviderCredentialMaterial material) {
+    if (text == null) {
+      return "El proveedor no pudo responder";
+    }
+    String safe = text;
+    for (String secret : material.secrets().values()) {
+      if (secret != null && !secret.isBlank()) {
+        safe = safe.replace(secret, "****");
+      }
+    }
+    return safe;
   }
 
   /** @param modelId modelo a invocar.

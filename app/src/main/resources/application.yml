@@ -159,6 +159,11 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
+    reindex:
+      enabled: ${LLM_RAG_REINDEX_ENABLED:true}
+      batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
+      poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
     max-upload-bytes: 26214400
     # HU 4492: parámetros de fragmentación (chunking) configurables sin recompilar.
     chunking:

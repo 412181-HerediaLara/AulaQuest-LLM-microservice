@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
@@ -56,8 +58,12 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
+  /** Embeddings por HTTP (#3952). */
+  private final OpenAiEmbeddingsClient embeddings;
+
   OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam) {
     this.json = jsonParam;
+    this.embeddings = new OpenAiEmbeddingsClient(jsonParam, http);
   }
 
   @Override
@@ -171,6 +177,21 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
           "El proveedor OpenAI compatible no pudo responder", exception, OpenAiCompatibleProviderAdapter::sdkSignal);
     }
   }
+
+  /** Embeddings por la API compatible con OpenAI (LLM-EP09-H03, #3952).
+   * @param credential credencial con baseUrl y apiKey
+   * @param request modelo y textos
+   * @return un vector por texto, en el orden pedido, con los tokens informados */
+  @Override
+  public ProviderEmbeddings embed(
+      ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
+    validate(credential);
+    if (request.texts().isEmpty()) {
+      return new ProviderEmbeddings(List.of(), 0);
+    }
+    return embeddings.embed(baseUrl(credential), credential.secret(API_KEY_FIELD), request);
+  }
+
 
   private static ProviderFailure sdkSignal(Throwable cause) {
     return switch (cause) {
