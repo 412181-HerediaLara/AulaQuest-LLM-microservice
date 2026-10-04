@@ -473,6 +473,21 @@ class AttemptEvaluationServiceTest {
     verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"confidence", "justification", "Confidence"})
+  void aReservedRubricKeyIsDeferredAsRubricUnavailable(String reservedKey) {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput(reservedKey, "Reservada", "criterio", null, new BigDecimal("50")),
+            new DimensionCustomInput("design", "Diseño", "arquitectura", null, new BigDecimal("50"))));
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+  }
+
   @Test
   void weightsWithMoreThanTwoDecimalsAreDeferredAsRubricUnavailable() {
     when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
