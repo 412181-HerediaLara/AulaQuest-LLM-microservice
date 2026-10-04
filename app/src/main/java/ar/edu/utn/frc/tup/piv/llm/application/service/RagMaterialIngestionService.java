@@ -21,8 +21,8 @@ public class RagMaterialIngestionService {
 
   /** @param courseCohortId cohorte propietaria
    * @param source material a procesar (incluye su trazabilidad)
-   * @return el trabajo encolado */
-  public RagIngestionJob enqueue(UUID courseCohortId, RagIngestionJob.Source source) {
+   * @return el trabajo encolado, o vacío si ese material ya tenía uno pendiente */
+  public Optional<RagIngestionJob> enqueue(UUID courseCohortId, RagIngestionJob.Source source) {
     return jobs.enqueue(courseCohortId, source);
   }
 

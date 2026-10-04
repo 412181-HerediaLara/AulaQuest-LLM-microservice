@@ -8,7 +8,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -47,24 +49,32 @@ public class RagIngestionJobWorkerConfig {
   /** @param jobs cola interna de trabajos
    * @param ingestion servicio de indexado
    * @param extractors extractores por tipo de material
-   * @return colaboradores de extracción e indexado agrupados */
+   * @param failures descarte transaccional con su evento de aviso
+   * @return colaboradores de extracción, indexado y reporte agrupados */
   @Bean
   public RagIngestionJobWorker.Dependencies ragIngestionJobDependencies(
       RagIngestionJobRepository jobs,
       RagMaterialIndexer ingestion,
-      RagIngestionJobWorker.Extractors extractors) {
-    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors);
+      RagIngestionJobWorker.Extractors extractors,
+      RagIngestionFailureReporter failures) {
+    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors, failures);
   }
 
-  /** @param eventProducer productor de eventos (outbox)
-   * @param videoEnabled extracción de video habilitada
+  /** @param videoEnabled extracción de video habilitada
    * @param maxUploadBytes tope de bytes del documento
+   * @param clock reloj único del servicio
+   * @param backoffMs espera antes de cada reintento, en milisegundos
    * @return opciones de ejecución agrupadas */
   @Bean
   public RagIngestionJobWorker.Options ragIngestionJobOptions(
-      KafkaEventProducer eventProducer,
       @Value("${llm.rag.video.enabled:true}") boolean videoEnabled,
-      @Value("${llm.rag.max-upload-bytes:26214400}") long maxUploadBytes) {
-    return new RagIngestionJobWorker.Options(eventProducer, videoEnabled, maxUploadBytes);
+      @Value("${llm.rag.max-upload-bytes:26214400}") long maxUploadBytes,
+      Clock clock,
+      @Value("${llm.rag.ingestion-backoff-ms:30000,120000,300000}") List<Long> backoffMs) {
+    return new RagIngestionJobWorker.Options(
+        videoEnabled,
+        maxUploadBytes,
+        clock,
+        backoffMs.stream().map(Duration::ofMillis).toList());
   }
 }
