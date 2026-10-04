@@ -46,8 +46,8 @@ La decisión del usuario (2026-10-04, Fase 4) deja **fuera de esta ronda** y sin
 
 ## Fuentes
 
-- Plan `snake-case-wire` y sus especificaciones de unidad (`D:\TUP-TP\orquestacion\snake-case-wire\specs\`).
-- Reportes por unidad `D:\TUP-TP\orquestacion\snake-case-wire\reports\U*.md` y `F1*.md`.
+- Anotaciones `@JsonProperty` de los DTO de frontera en
+  `app/src/main/java/ar/edu/utn/frc/tup/piv/llm/adapter/in/web/dto/` y en `<módulo>/api/dto/`.
 - Contratos ya migrados: `docs/contracts/llm-service.openapi.yaml`,
   `docs/contracts/llm-service-v1-moderacion.openapi.yaml` y
   `app/src/test/resources/contract-example/theory-question-set.example.json`.

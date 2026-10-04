@@ -7,8 +7,9 @@
 >
 > **Qué es:** la tabla de renombres `nombre anterior → nombre nuevo` que consumen el front y
 > los demás equipos, armada desde los contratos ya migrados (`docs/contracts/llm-service.openapi.yaml`,
-> `docs/contracts/llm-service-v1-moderacion.openapi.yaml`) y desde los reportes
-> `D:\TUP-TP\orquestacion\snake-case-wire\reports\U*.md` de cada unidad. Cada fila cita su origen:
+> `docs/contracts/llm-service-v1-moderacion.openapi.yaml`) y desde el código (la anotación
+> `@JsonProperty` de cada DTO de frontera en
+> `app/src/main/java/ar/edu/utn/frc/tup/piv/llm/adapter/in/web/dto/`). Cada fila cita su origen:
 > el contrato, o el `archivo:línea` donde vive la anotación `@JsonProperty`.
 
 ## 1. La regla
