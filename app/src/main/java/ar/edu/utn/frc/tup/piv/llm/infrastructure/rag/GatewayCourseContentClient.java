@@ -120,15 +120,10 @@ public class GatewayCourseContentClient implements CourseContentPort {
     return new String(body, StandardCharsets.UTF_8);
   }
 
-  /** La ruta no solo debe ser relativa: además tiene que caer bajo
-   * {@code /api/courses/}. La ruta viene del evento de Kafka y este cliente
-   * adjunta el token M2M, así que sin este filtro un {@code downloadUrl} que
-   * apuntara a otro prefijo del Gateway ({@code /api/identities/...}) ejecutaría
-   * la petición con el token de servicio contra un servicio que no le pertenece.
+  /** La ruta debe ser relativa y caer bajo {@code /api/courses/}: este cliente
+   * adjunta el token M2M, que no debe usarse contra otros servicios.
    * @param path ruta recibida en el evento de Kafka
-   * @throws CourseContentException con status 400 si la ruta no es relativa
-   *     estricta ni pertenece a Cursos, lo que la marca como permanente ante el
-   *     clasificador */
+   * @throws CourseContentException con status 400 (permanente) si no cumple */
   private void requireInternalPath(String path) {
     try {
       OutboundUrlGuard.requireGatewayRelativePath(path);

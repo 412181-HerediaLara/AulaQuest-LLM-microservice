@@ -88,14 +88,9 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
     return text;
   }
 
-  /** Descarga el documento verificando el status HTTP; un 404/403 o un 5xx se
-   * traduce a {@link HtmlExtractionException} con su status para que el
-   * clasificador de errores decida si reintentar.
-   *
-   * <p>Los redirects se siguen a mano en lugar de delegarlos en el cliente: cada
-   * salto vuelve a pasar por {@link OutboundUrlGuard}, de modo que un
-   * {@code Location} que apunte a loopback, una red privada o la metadata de la
-   * nube se rechaza <em>antes</em> de emitir esa petición.
+  /** Descarga el documento; un 4xx o 5xx se traduce a
+   * {@link HtmlExtractionException} con su status. Los redirects se siguen a
+   * mano y cada salto se revalida con {@link OutboundUrlGuard}.
    *
    * @param url URL a descargar
    * @return el DOM de la página */

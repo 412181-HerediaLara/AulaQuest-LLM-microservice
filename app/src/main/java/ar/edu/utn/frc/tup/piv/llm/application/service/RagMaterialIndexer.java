@@ -23,17 +23,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Indexa el texto ya extraído de un material del curso (HU 4477, T4486),
- * reutilizando el pipeline de chunking, embeddings y pgvector, con Shadow
- * Indexing atómico al reemplazar una versión.
+/** Indexa el texto ya extraído de un material del curso con chunking,
+ * embeddings y pgvector, con Shadow Indexing atómico al reemplazar versión.
  *
- * <p>Riesgo aceptado: un trabajo {@code RUNNING} sin {@code markSucceeded} es el
- * que el scheduler recupera cada {@code stale-running-recovery-ms} y manda a DLQ
- * si agotó intentos. No hay heartbeat: un material muy largo puede processing
- * más que el umbral y su documento se contaría como huérfano. Se acepta porque el
- * costo de corregirlo (columna de heartbeat y barrido por_last heartbeat) no está
- * justificado mientras los jobs tarden segundos; si aparecen fuentes de video
- * largas, agregar heartbeat antes que subir el umbral. */
+ * <p>Riesgo aceptado: sin heartbeat, un job que tarde más que el umbral de 15
+ * minutos se recupera como huérfano. Con fuentes largas, agregarlo antes que
+ * subir el umbral. */
 @Service
 public class RagMaterialIndexer {
   /** Longitud del extracto de preview guardado con el documento. */
@@ -57,24 +52,30 @@ public class RagMaterialIndexer {
   /** Envuelve el switch de Shadow Indexing en una transacción. */
   private final TransactionTemplate transactionTemplate;
 
-  /** @param vectorStoreParam almacén vectorial
-   * @param documentsParam repositorio de documentos RAG
-   * @param ingestionJobsParam repositorio de la cola de ingesta
+  /** Almacenes que escribe el indexador.
+   * @param vectorStore almacén vectorial
+   * @param documents repositorio de documentos RAG
+   * @param ingestionJobs cola de ingesta, para confirmar que el job sigue vigente */
+  public record Stores(
+      VectorStorePort vectorStore,
+      RagDocumentRepository documents,
+      RagIngestionJobRepository ingestionJobs) {
+  }
+
+  /** @param stores almacenes donde se indexa
    * @param embeddingsParam vectorización de chunks
-   * @param chunkerParam segmentador de texto configurado
-   * @param transactionManagerParam gestor de transacciones del datasource propio
+   * @param chunkerParam segmentador de texto
+   * @param transactionManagerParam gestor de transacciones
    * @param embeddingTimeoutMs timeout de embeddings, en milisegundos */
   public RagMaterialIndexer(
-      VectorStorePort vectorStoreParam,
-      RagDocumentRepository documentsParam,
-      RagIngestionJobRepository ingestionJobsParam,
+      Stores stores,
       EmbeddingInvocationService embeddingsParam,
       TextChunker chunkerParam,
       PlatformTransactionManager transactionManagerParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs) {
-    this.vectorStore = vectorStoreParam;
-    this.documents = documentsParam;
-    this.ingestionJobs = ingestionJobsParam;
+    this.vectorStore = stores.vectorStore();
+    this.documents = stores.documents();
+    this.ingestionJobs = stores.ingestionJobs();
     this.embeddings = embeddingsParam;
     this.chunker = chunkerParam;
     this.embeddingTimeout = Duration.ofMillis(embeddingTimeoutMs);
@@ -142,12 +143,13 @@ public class RagMaterialIndexer {
         });
   }
 
-  /** El material fue dado de baja mientras se procesaba su trabajo: no hay nada
-   * que indexar. Se propaga para desenrollar la transacción de escritura, pero
-   * el trabajo ya está en DEAD_LETTER (lo canceló el listener), así que el
-   * clasificador y las transiciones del worker quedan sin efecto y no se emite
-   * evento de fallo: para Tema 02 el material fue retirado, no falló. */
+  /** El material fue dado de baja mientras se procesaba su trabajo. Desenrolla
+   * la transacción de escritura; el job ya está en DEAD_LETTER y no se emite
+   * evento de fallo, porque el material fue retirado, no falló. */
   public static final class MaterialRemovedException extends RuntimeException {
+    /** Versión de serialización. */
+    private static final long serialVersionUID = 1L;
+
     /** @param contentId material dado de baja */
     public MaterialRemovedException(String contentId) {
       super("El material fue dado de baja mientras se ingestaba [contentId=" + contentId + "]");

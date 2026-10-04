@@ -24,6 +24,8 @@ import org.testcontainers.utility.DockerImageName;
       "llm.evaluations.resume-delay-ms=3600000",
       // El shadow (E-31) también lo maneja a mano su IT.
       "llm.shadow.dispatch-delay-ms=3600000",
+      // El worker de ingesta RAG tampoco debe levantar los jobs que cada IT arma a mano.
+      "llm.rag.worker-delay-ms=3600000",
       "llm.provider.fake.enabled=true"
     })
 @AutoConfigureMockMvc

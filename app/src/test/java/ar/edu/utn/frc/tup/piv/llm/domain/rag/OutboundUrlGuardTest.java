@@ -38,6 +38,8 @@ class OutboundUrlGuardTest {
         "/api/%2e%2e/admin/x",
         "/api/x%2Fy",
         "/api/%5Cadmin",
+        "/api/courses/..;/x",
+        "/api/courses/x;jsessionid=1",
         "api/x",
         "",
         "   "
@@ -68,6 +70,8 @@ class OutboundUrlGuardTest {
         "http://198.18.0.1/internal",
         "http://[fd00::1]/internal",
         "http://[fc00::1]/internal",
+        "http://[64:ff9b::7f00:1]/internal",
+        "http://[64:ff9b::a00:1]/internal",
         "file:///etc/passwd",
         "gopher://127.0.0.1:11211/",
         "http:///sin-host",

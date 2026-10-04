@@ -18,18 +18,16 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Adaptador de {@link VideoTranscriptPort} (HU 4477, T4485): descarga la página
- * del video y su pista de subtítulos por HTTP; {@link VideoCaptionParser} hace
- * la interpretación. Un 4xx del origen se traduce a error permanente (CA4).
- *
- * <p>Ambas descargas validan el destino con {@link OutboundUrlGuard}: la URL la
- * elige el docente y la pista sale del HTML de esa página, así que ninguna de las
- * dos es confiable. Los redirects se siguen a mano para revalidar cada salto. */
+/** Adaptador de {@link VideoTranscriptPort}: descarga la página del video y su
+ * pista de subtítulos; {@link VideoCaptionParser} la interpreta. Cada descarga
+ * valida el destino con {@link OutboundUrlGuard} y sigue los redirects a mano. */
 @Component
 public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
+  /** Registro de las descargas y sus fallos. */
   private static final Logger LOG = LoggerFactory.getLogger(VideoTranscriptExtractionAdapter.class);
 
   /** Formato de descarga que expone la pista como eventos JSON. */
@@ -37,10 +35,6 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
 
   /** Header con la location del siguiente salto. */
   private static final String LOCATION_HEADER = "Location";
-
-  /** Respuesta cruda del origen: el cuerpo sigue abierto como stream para que
-   * cada consumidor lo lea acotado y lo cierre. */
-  private record RawResponse(HttpStatusCode status, HttpHeaders headers, InputStream body) {}
 
   /** Cliente HTTP hacia el proveedor de video. */
   private final RestClient client;
@@ -99,12 +93,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
     return transcript;
   }
 
-  /** Descarga una URL, traduciendo un 4xx del origen a error permanente; un 5xx
-   * o un fallo de red se propaga para que el clasificador lo reintente.
-   *
-   * <p>Los redirects se recorren a mano y cada salto vuelve a validarse, de modo
-   * que un {@code Location} hacia loopback o una red privada se rechaza antes de
-   * emitir esa petición.
+  /** Descarga una URL: un 4xx es permanente y un 5xx o fallo de red se
+   * reintenta. Cada salto de redirect se revalida antes de emitirse.
    *
    * @param url URL a descargar
    * @return el cuerpo de la respuesta */
@@ -125,9 +115,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
         url, new IllegalStateException("Se superó el máximo de redirects"));
   }
 
-  /** Cierra un cuerpo que no llega a leerse: el de un 3xx o el de un error. Sin
-   * esto la conexión queda tomada del pool hasta que el GC lo haga, y un video
-   * que redirige varias veces filtra una por salto.
+  /** Cierra un cuerpo que no llega a leerse (3xx o error) para no dejar la
+   * conexión tomada del pool.
    *
    * @param url destino al que corresponde el cuerpo, solo para el diagnóstico
    * @param response respuesta inspeccionada */
@@ -142,15 +131,11 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
     }
   }
 
-  /** Lee el cuerpo acotando la lectura. Se pide el {@code InputStream} crudo en
-   * vez de un {@code byte[]}: con el body ya bufferizado el tope se aplicaría
-   * después de haber reservado la memoria, que es justo lo que se quiere evitar.
-   *
+  /** Lee el cuerpo acotado al tope, sobre el stream crudo.
    * @param url destino ya validado
    * @param response respuesta del origen
    * @return el cuerpo como texto UTF-8
-   * @throws TranscriptNotFoundException si el cuerpo no se puede leer o supera el
-   *     tope; en ambos casos es un fallo permanente */
+   * @throws TranscriptNotFoundException si no se lee o supera el tope */
   private String readBounded(String url, RawResponse response) {
     try (InputStream stream = response.body()) {
       byte[] read = stream.readNBytes(maxBodyBytes + 1);
@@ -164,10 +149,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
     }
   }
 
-  /** Traduce una respuesta de error al fallo que espera el worker: un 4xx del
-   * origen es permanente y un 5xx se reintenta. El cuerpo del error no lo lee
-   * nadie —el clasificador solo mira el tipo y el status—, así que se cierra sin
-   * bufferizarlo.
+  /** Traduce una respuesta de error al fallo que espera el worker: un 4xx es
+   * permanente y un 5xx se reintenta. El cuerpo del error no se lee.
    *
    * @param url destino ya validado
    * @param response respuesta 4xx/5xx
@@ -179,7 +162,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
             url,
             response.status().value(),
             response.status().toString(),
-            response.headers(),
+            new HttpHeaders(response.headers()),
             null,
             StandardCharsets.UTF_8);
     return response.status().is4xxClientError()
@@ -187,8 +170,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
         : failure;
   }
 
-  /** Emite una sola petición, sin seguir redirects y dejando el cuerpo abierto
-   * como stream para poder acotar la lectura.
+  /** Emite una sola petición, sin seguir redirects y con el cuerpo abierto.
    *
    * @param url destino ya validado
    * @return la respuesta cruda del origen
@@ -241,12 +223,12 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
   /** @param timeoutMsParam timeout de red en milisegundos
    * @return request factory que no sigue redirects y aplica timeout */
   private static ClientHttpRequestFactory withoutRedirects(int timeoutMsParam) {
-    HttpClient noRedirects =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(Duration.ofMillis(timeoutMsParam))
-            .build();
-    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(noRedirects);
+    JdkClientHttpRequestFactory factory =
+        new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofMillis(timeoutMsParam))
+                .build());
     factory.setReadTimeout(Duration.ofMillis(timeoutMsParam));
     return factory;
   }
@@ -255,5 +237,16 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    * @return la URL con el parámetro de formato json3 */
   private String withJson3(String trackUrl) {
     return trackUrl + (trackUrl.contains("?") ? "&" : "?") + JSON3_FORMAT;
+  }
+
+  /** Respuesta cruda del origen, con el cuerpo abierto como stream.
+   *
+   * @param status código HTTP devuelto por el origen
+   * @param headers cabeceras de la respuesta
+   * @param body cuerpo abierto, que el consumidor debe cerrar */
+  private record RawResponse(
+      HttpStatusCode status,
+      MultiValueMap<String, String> headers,
+      InputStream body) {
   }
 }

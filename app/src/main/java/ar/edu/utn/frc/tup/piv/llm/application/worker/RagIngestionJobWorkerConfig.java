@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,6 +16,18 @@ import org.springframework.context.annotation.Configuration;
 /** Arma los records de parámetros agrupados de {@link RagIngestionJobWorker}. */
 @Configuration
 public class RagIngestionJobWorkerConfig {
+
+  /** @param vectorStore almacén vectorial
+   * @param documents repositorio de documentos RAG
+   * @param jobs cola interna de trabajos
+   * @return almacenes que escribe el indexador */
+  @Bean
+  public RagMaterialIndexer.Stores ragMaterialIndexerStores(
+      VectorStorePort vectorStore,
+      RagDocumentRepository documents,
+      RagIngestionJobRepository jobs) {
+    return new RagMaterialIndexer.Stores(vectorStore, documents, jobs);
+  }
 
   /** @param urlExtraction extractor de enlaces
    * @param courseContent descarga de contenido de Cursos

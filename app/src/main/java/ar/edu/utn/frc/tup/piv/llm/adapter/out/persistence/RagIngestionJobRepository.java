@@ -81,16 +81,8 @@ public class RagIngestionJobRepository {
     return Optional.of(withState(claimed, RagJobState.RUNNING));
   }
 
-  /** Recupera los trabajos que quedaron {@code RUNNING} sin que nadie los
-   * cerrara, típicamente porque el servicio se cayó a mitad del procesamiento
-   * (despliegue, OOM, nodo perdido). Sin esto el material nunca se indexa ni
-   * llega a DLQ: {@code claimNextQueued} solo mira {@code QUEUED}.
-   *
-   * <p>Los que agotaron su presupuesto de intentos van a DLQ y los demás vuelven
-   * a la cola con el intento contado, de modo que ningún huérfano se pierde ni
-   * queda en bucle.
-   *
-   * @param staleBefore instante anterior al cual un {@code RUNNING} se considera huérfano
+  /** Recupera los RUNNING huérfanos: sin intentos van a DLQ, el resto a la cola.
+   * @param staleBefore instante anterior al cual un RUNNING es huérfano
    * @param maxAttempts intentos máximos antes de descartar
    * @return cantidad de trabajos recuperados */
   @Transactional
@@ -164,14 +156,8 @@ public class RagIngestionJobRepository {
         .findFirst();
   }
 
-  /** Descarta los trabajos de un material dado de baja. Sin esto, un job en cola
-   * de un material retirado se ejecutaría igual y volvería a indexar el contenido
-   * que el listener acaba de desactivar (resurrección).
-   *
-   * <p>Se incluyen los {@code RUNNING}: su indexación se aborta sola, porque
-   * {@link #isRunning(UUID)} devuelve {@code false} antes de persistir y las
-   * transiciones del worker exigen el estado {@code RUNNING}.
-   *
+  /** Descarta los trabajos abiertos de un material dado de baja (también
+   * los RUNNING: {@link #isRunning(UUID)} aborta su indexación).
    * @param courseCohortId cohorte propietaria
    * @param contentId material retirado
    * @return cantidad de trabajos descartados */
@@ -185,16 +171,17 @@ public class RagIngestionJobRepository {
         contentId);
   }
 
-  /** @param id trabajo que el worker tiene reclamado
-   * @return {@code true} si el trabajo sigue {@code RUNNING}, es decir si todavía
-   *     nadie lo descartó y su indexación sigue siendo válida */
+  /** Confirma que el trabajo sigue {@code RUNNING} y bloquea su fila hasta el
+   * commit, así la baja espera a que termine la indexación.
+   *
+   * @param id trabajo que el worker tiene reclamado
+   * @return {@code true} si nadie lo descartó y su indexación sigue vigente */
   public boolean isRunning(UUID id) {
-    Integer count =
-        jdbc.queryForObject(
-            "select count(*) from llm.rag_ingestion_jobs where id = ? and state = 'RUNNING'",
-            Integer.class,
-            id);
-    return count != null && count > 0;
+    return !jdbc.queryForList(
+            "select id from llm.rag_ingestion_jobs where id = ? and state = 'RUNNING' for update",
+            UUID.class,
+            id)
+        .isEmpty();
   }
 
   private RagIngestionJob withState(RagIngestionJob job, RagJobState state) {
