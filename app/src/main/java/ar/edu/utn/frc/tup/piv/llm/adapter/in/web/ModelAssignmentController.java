@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/model-assignments")
 public final class ModelAssignmentController {
   /** Modelo asignado a cada función del gateway (tutor, evaluador, etc.). */
-  private final FunctionModelCandidateRepository candidates;
+  private final FunctionModelCandidateRepository candidateRepository;
 
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
@@ -45,7 +45,7 @@ public final class ModelAssignmentController {
       ModelAssignmentService assignmentsParam,
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
       @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam) {
-    this.candidates = candidatesParam;
+    this.candidateRepository = candidatesParam;
     this.assignments = assignmentsParam;
     this.trustedService = trustedServiceParam;
     this.requiredScope = requiredScopeParam;
@@ -59,7 +59,7 @@ public final class ModelAssignmentController {
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
-    var chain = candidates.loadRuntime(parse(function));
+    var chain = candidateRepository.loadRuntime(parse(function));
     return new Assignment(chain.candidates().getFirst().deployment().id());
   }
 
@@ -87,7 +87,7 @@ public final class ModelAssignmentController {
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
     ModelFunction parsed = tutorOnly(parse(function));
-    var chain = candidates.loadRuntime(parsed);
+    var chain = candidateRepository.loadRuntime(parsed);
     var principal = chain.candidates().getFirst();
     return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
         chain.candidates().stream().skip(1).map(candidate -> new BackupEntry(candidate.deployment().id(),

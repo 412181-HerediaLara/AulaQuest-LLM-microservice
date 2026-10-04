@@ -56,7 +56,7 @@ public class FunctionModelConfigRepository {
         actor.delegatedUserId());
   }
 
-  /** Replaces the principal while retaining the enabled flag of an existing configuration.
+  /** Replaces the principal while retaining an existing configuration's enabled flag.
    * @param function target function.
    * @param deploymentId new principal.
    * @param actor caller. */
