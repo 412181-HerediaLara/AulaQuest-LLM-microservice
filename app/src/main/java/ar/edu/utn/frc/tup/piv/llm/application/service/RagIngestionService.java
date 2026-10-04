@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -31,7 +32,11 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +49,9 @@ import org.springframework.web.server.ResponseStatusException;
  * la extracción/decodificación (puertos hacia `infrastructure`). */
 @Service
 public class RagIngestionService {
+  /** Registro de fragmentos marcados en la ingesta (sin su contenido). */
+  private static final Logger LOG = LoggerFactory.getLogger(RagIngestionService.class);
+
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
   /** Nombre de operación usado para idempotencia. */
@@ -59,6 +67,9 @@ public class RagIngestionService {
   private final DiagramDetectionPort diagramDetector;
   /** Almacén vectorial donde se indexan los chunks del documento. */
   private final VectorStorePort vectorStore;
+  /** Mismas reglas que la consulta del alumno, aplicadas al material para
+   * marcar fragmentos con patrones de instrucción (#3960). */
+  private final InputGuard inputGuard = new InputGuard();
   /** Repositorio de documentos RAG. */
   private final RagDocumentRepository documents;
   /** Vectorización de los chunks del documento. */
@@ -190,8 +201,21 @@ public class RagIngestionService {
     // El documento se guarda primero: rag_chunks.document_id tiene FK
     // contra rag_documents.
     RagDocument saved = documents.save(document, bytes);
+    Set<UUID> suspects = instructionSuspects(chunks);
     try {
-      vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+      if (suspects.isEmpty()) {
+        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+      } else {
+        LOG.warn(
+            "Material con patrones de instrucción [documentId={}, courseCohortId={},"
+                + " fragmentosMarcados={}, traceparent={}, requestId={}]",
+            documentId,
+            courseCohortId,
+            suspects.size(),
+            actor.traceparent(),
+            actor.requestId());
+        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
+      }
     } catch (RuntimeException failure) {
       documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
@@ -207,6 +231,19 @@ public class RagIngestionService {
       throw new IllegalStateException(
           "No se pudo leer la respuesta idempotente de la fuente", exception);
     }
+  }
+
+  /** Fragmentos con patrones de instrucción según {@link InputGuard} (sin
+   * duplicar sus reglas): solo se marcan; excluirlos del contexto depende de un
+   * parámetro del ADMIN (#3960).
+   *
+   * @param chunks fragmentos recién extraídos de la fuente
+   * @return ids de los fragmentos sospechosos */
+  private Set<UUID> instructionSuspects(List<DocumentChunk> chunks) {
+    return chunks.stream()
+        .filter(chunk -> inputGuard.isSuspicious(chunk.contentText()))
+        .map(DocumentChunk::id)
+        .collect(Collectors.toSet());
   }
 
   private String hash(UUID courseCohortId, String fileName, byte[] bytes) {

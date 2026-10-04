@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 2.0.0
+  version: 2.1.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
 servers:
@@ -971,6 +971,63 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /rag/chat:
+    post:
+      summary: Ask the course material (RAG) with source citations or an explicit abstention
+      description: |
+        Requiere scope `llm.rag.query` del servicio confiable (`llm.rag.trusted-service`) e identidad delegada
+        autorizada sobre `courseCohortId`. La búsqueda queda restringida a los documentos activos de esa cohorte
+        aunque se pidan ids ajenos. Las abstenciones y bloqueos responden `200` con un `estado` distinto de `OK`
+        y `fuentes` vacía; `tokensGastados` es 0 salvo cuando el modelo ya se invocó (`ABSTAINED_INVALID_CITATION`,
+        o `BLOCKED_INJECTION` cuando la respuesta reproducía el prompt de sistema):
+        - `BLOCKED_NO_SOURCE`: no se eligió ninguna fuente autorizada.
+        - `ABSTAINED_INSUFFICIENT_SUPPORT`: los fragmentos recuperados no alcanzan según la política de respaldo
+          vigente (`/admin/rag/support-policy`); no se invoca al modelo.
+        - `ABSTAINED_INVALID_CITATION`: la respuesta del modelo citaba una fuente o página que no estaba entre
+          los fragmentos recuperados; se descarta.
+        - `BLOCKED_INJECTION`: consulta con patrones de inyección, o respuesta del modelo que reproducía el prompt
+          de sistema; se reemplaza por una redirección segura.
+        - `BLOCKED_*` restantes: guardarraíles de la consulta.
+        `UNAVAILABLE` no es una abstención: falló el embedding (sin fuentes) o el modelo (con las fuentes recuperadas).
+        Un mismo `Idempotency-Key` con el mismo payload devuelve la respuesta original.
+      operationId: askRagChat
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagChatRequest'}}}}
+      responses:
+        '200':
+          description: Respuesta con citas, o abstención explícita
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RagChatResponse'}
+              examples:
+                conRespaldo:
+                  value: {respuesta: "Un árbol AVL se rebalancea con rotaciones...", estado: OK, mensajeValidacion: "Respuesta generada a partir de 1 fuente(s) seleccionada(s).", tokensGastados: 412, cached: false, rolTutor: Profesor Tutor Pedagógico, fuentes: [{documentId: 9b1e2c3a-0000-4000-8000-000000000301, documentName: apunte-avl.pdf, pageNumber: 3, chunkIndex: 0, score: 0.84, textoExtracto: "Un árbol AVL mantiene la diferencia de alturas..."}], conversacionId: 9b1e2c3a-0000-4000-8000-000000000401}
+                sinRespaldo:
+                  value: {respuesta: "El material seleccionado no alcanza para responder esta pregunta con respaldo. Probá reformularla o elegí otra fuente del curso.", estado: ABSTAINED_INSUFFICIENT_SUPPORT, mensajeValidacion: "Fragmentos con respaldo suficiente: 0 de 1 requeridos.", tokensGastados: 0, cached: false, rolTutor: Profesor Tutor Pedagógico, fuentes: []}
+        '400': {description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacionId de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
+        '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
+  /admin/rag/support-policy:
+    get:
+      summary: Get the RAG support policy (similarity threshold, top-k, minimum chunks)
+      description: Requiere rol ADMIN además del servicio y scope de la configuración global de IA.
+      operationId: getRagSupportPolicy
+      responses:
+        '200': {description: Política vigente, content: {application/json: {schema: {$ref: '#/components/schemas/RagSupportPolicy'}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+    put:
+      summary: Replace the RAG support policy; applies to the next question without redeploy
+      description: Requiere rol ADMIN. Valores fuera de rango responden 422 sin modificar la política vigente.
+      operationId: putRagSupportPolicy
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagSupportPolicyInput'}}}}
+      responses:
+        '200': {description: Política aplicada, content: {application/json: {schema: {$ref: '#/components/schemas/RagSupportPolicy'}}}}
+        '400': {description: Falta un campo o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '422': {description: 'minScore fuera de [-1, 1], topK < 1 o minChunks fuera de [1, topK]', content: {application/problem+json: {schema: {type: object}}}}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -1032,6 +1089,56 @@ components:
     ApiPage: {description: Página de recursos cuyo detalle se mantiene en el controller, content: {application/json: {schema: {$ref: '#/components/schemas/ApiPage'}}}}
     ApiObject: {description: Recurso administrativo; sus campos concretos se describen en la operación y en el consumidor de referencia, content: {application/json: {schema: {$ref: '#/components/schemas/ApiObject'}}}}
   schemas:
+    RagChatRequest:
+      type: object
+      required: [courseCohortId, learnerId, pregunta]
+      properties:
+        courseCohortId: {type: string, format: uuid}
+        learnerId: {type: string, format: uuid}
+        documentIds: {type: array, items: {type: string, format: uuid}, description: 'Fuentes elegidas; vacía o ausente responde BLOCKED_NO_SOURCE'}
+        pregunta: {type: string}
+        conversacionId: {type: string, format: uuid, description: 'Conversación existente de la misma cohorte; si no existe se crea una nueva'}
+    RagChatResponse:
+      type: object
+      required: [respuesta, estado, tokensGastados, cached, rolTutor, fuentes]
+      properties:
+        respuesta: {type: string}
+        estado:
+          type: string
+          description: 'Valores conocidos a 2.1.0. Los consumidores deben tratar cualquier valor desconocido distinto de OK como abstención.'
+          enum: [OK, UNAVAILABLE, BLOCKED_NO_SOURCE, ABSTAINED_INSUFFICIENT_SUPPORT, ABSTAINED_INVALID_CITATION, BLOCKED_EMPTY, BLOCKED_TOO_SHORT, BLOCKED_TOO_LONG, BLOCKED_PROFANITY, BLOCKED_SPAM, BLOCKED_INJECTION, BLOCKED_RATE_LIMIT]
+        mensajeValidacion: {type: string, description: 'Detalle para la UI; se omite cuando no hay'}
+        tokensGastados: {type: integer, minimum: 0}
+        cached: {type: boolean}
+        rolTutor: {type: string}
+        fuentes: {type: array, items: {$ref: '#/components/schemas/RagSourceCitation'}, description: 'Siempre salen de la búsqueda, nunca del texto del modelo; vacía en abstenciones y bloqueos'}
+        conversacionId: {type: string, format: uuid, description: 'Se omite en abstenciones sin conversación'}
+    RagSourceCitation:
+      type: object
+      required: [documentId, documentName, pageNumber, chunkIndex, score, textoExtracto]
+      properties:
+        documentId: {type: string, format: uuid}
+        documentName: {type: string}
+        pageNumber: {type: integer, minimum: 1}
+        chunkIndex: {type: integer, minimum: 0}
+        score: {type: number, description: 'Similitud coseno con la pregunta'}
+        textoExtracto: {type: string, maxLength: 183}
+    RagSupportPolicyInput:
+      type: object
+      required: [minScore, topK, minChunks]
+      properties:
+        minScore: {type: number, minimum: -1, maximum: 1, description: 'Similitud coseno mínima para que un fragmento cuente como respaldo'}
+        topK: {type: integer, minimum: 1, description: 'Fragmentos mejor puntuados que se consideran'}
+        minChunks: {type: integer, minimum: 1, description: 'Fragmentos sobre el umbral que hacen falta (no mayor que topK)'}
+        excludeSuspectChunks: {type: boolean, description: 'Excluir del contexto los fragmentos marcados con patrones de instrucción en la ingesta. Opcional en el PUT: si falta se conserva el valor vigente (por defecto false)'}
+    RagSupportPolicy:
+      allOf:
+        - $ref: '#/components/schemas/RagSupportPolicyInput'
+        - type: object
+          required: [excludeSuspectChunks, updatedAt]
+          properties:
+            updatedAt: {type: string, format: date-time}
+            updatedBy: {type: string, format: uuid, description: 'ADMIN del último cambio; se omite si son los valores iniciales'}
     Dimensions:
       type: object
       required: [AUTONOMY, CLARITY, PROGRESSION, COMPLIANCE, EFFICIENCY]

@@ -66,6 +66,15 @@ public class GoldenSetAuthorization {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, institutionalRequiredScope);
   }
 
+  /** Configuración global de IA editable solo por ADMIN (RF-IA-24): mismo
+   * servicio y scope estándar que {@link #require()}, más el rol ADMIN.
+   * @return la identidad delegada resuelta.
+   * @throws org.springframework.web.server.ResponseStatusException 403/401
+   *     según falte ADMIN, el scope o la identidad sea inválida */
+  public CallerIdentity requireAdmin() {
+    return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
+  }
+
   /** Exige el scope estándar (curso/golden set) e identidad delegada.
    * @return la identidad delegada resuelta.
    * @throws org.springframework.web.server.ResponseStatusException 401/403
