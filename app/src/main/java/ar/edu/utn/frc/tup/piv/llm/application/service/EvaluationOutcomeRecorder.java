@@ -1,0 +1,176 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository.EvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+/** Efectos de salida de una evaluación: publica `SCORE_CALCULATED` o
+ * `SCORE_DEFERRED` y mantiene la cola diferida y los incidentes de evaluador
+ * caído (US #369). Debe llamarse dentro de la transacción de quien evalúa. */
+@Service
+public class EvaluationOutcomeRecorder {
+  /** Tipo de evento publicado al abrirse un incidente de evaluador caído. */
+  public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
+  /** Evento publicado cuando un intento agota sus reintentos. */
+  public static final String SCORE_DEFERRED_RETRY_EXHAUSTED = "SCORE_DEFERRED_RETRY_EXHAUSTED";
+  /** Evento publicado cuando se resuelve un incidente de evaluador caído. */
+  public static final String EVALUATOR_RECOVERED = "EVALUATOR_RECOVERED";
+
+  /** Outbox transaccional de eventos. */
+  private final KafkaEventProducer events;
+  /** Cola de intentos diferidos. */
+  private final DeferredEvaluationRepository deferred;
+  /** Incidentes de evaluador caído. */
+  private final EvaluatorIncidentRepository incidents;
+
+  /** @param eventsParam outbox transaccional de eventos
+   * @param deferredParam cola de intentos diferidos
+   * @param incidentsParam incidentes de evaluador caído */
+  public EvaluationOutcomeRecorder(
+      KafkaEventProducer eventsParam,
+      DeferredEvaluationRepository deferredParam,
+      EvaluatorIncidentRepository incidentsParam) {
+    this.events = eventsParam;
+    this.deferred = deferredParam;
+    this.incidents = incidentsParam;
+  }
+
+  /** Publica el puntaje y cierra la fila diferida del intento, si la había.
+   * @param score evento con el puntaje calculado */
+  public void recordScored(ScoreCalculated score) {
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        score.attemptId().toString(),
+        AttemptEvaluationService.SCORE_CALCULATED,
+        score);
+    deferred.markCompleted(score.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, true));
+  }
+
+  /** Cierra la fila diferida de un intento que ya tenía su evaluación.
+   * @param attemptId intento ya evaluado */
+  public void recordAlreadyScored(UUID attemptId) {
+    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, true));
+  }
+
+  /** Anuncia que un intento agotó sus reintentos y, si era el último abierto
+   * de su incidente, lo cierra sin anunciar una recuperación que no ocurrió.
+   * @param entry fila diferida que acaba de agotarse */
+  public void recordRetryExhausted(DeferredEvaluationEntry entry) {
+    DeferredAttempt attempt = entry.attempt();
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        attempt.attemptId().toString(),
+        SCORE_DEFERRED_RETRY_EXHAUSTED,
+        new RetryExhausted(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            entry.retryCount(),
+            Instant.now().toString()));
+    closeIncidentIfDrained(attempt.incidentId(), false);
+  }
+
+  /** Cierra el incidente cuando ya no le queda ningún intento por reintentar.
+   * Solo quien lo cierra publica la recuperación, y únicamente si el cierre
+   * se debe a que el evaluador volvió a responder.
+   * @param incidentId incidente de la fila que terminó, o {@code null}
+   * @param recovered {@code true} si terminó porque se evaluó el intento */
+  private void closeIncidentIfDrained(UUID incidentId, boolean recovered) {
+    if (incidentId == null || deferred.countOpenByIncident(incidentId) > 0) {
+      return;
+    }
+    if (incidents.resolveIncident(incidentId) && recovered) {
+      events.enqueue(
+          KafkaTopics.LLM_EVENTS,
+          incidentId.toString(),
+          EVALUATOR_RECOVERED,
+          new EvaluatorRecovered(incidentId, Instant.now().toString()));
+    }
+  }
+
+  /** Publica `SCORE_DEFERRED`, deja el intento en la cola diferida y, si el
+   * evaluador se cayó, abre un único incidente y lo anuncia.
+   * @param attempt intento que no se pudo evaluar
+   * @param reason motivo ciego del diferimiento
+   * @param retryFrom momento desde el cual se puede reintentar */
+  public void recordDeferred(ClosedAttempt attempt, String reason, Instant retryFrom) {
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        attempt.attemptId().toString(),
+        AttemptEvaluationService.SCORE_DEFERRED,
+        new ScoreDeferred(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            reason,
+            retryFrom.toString()));
+    Optional<EvaluatorIncident> opened = Optional.empty();
+    UUID incidentId = null;
+    if (AttemptEvaluationService.MODEL_UNAVAILABLE.equals(reason)) {
+      opened = incidents.openIncidentIfNone(reason, null);
+      incidentId = opened.or(incidents::findOpenIncident).map(EvaluatorIncident::id).orElse(null);
+    }
+    deferred.enqueue(
+        new DeferredAttempt(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            attempt.transcript(),
+            incidentId),
+        reason,
+        retryFrom);
+    // Después del enqueue, para que el alcance informado ya incluya este intento.
+    opened.ifPresent(incident -> publishUnavailable(incident, attempt.courseCohortId()));
+  }
+
+  private void publishUnavailable(EvaluatorIncident incident, UUID courseCohortId) {
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        incident.id().toString(),
+        EVALUATOR_UNAVAILABLE,
+        new EvaluatorUnavailable(
+            incident.id(),
+            incident.deploymentId(),
+            incident.reasonCode(),
+            incident.openedAt().toString(),
+            courseCohortId,
+            deferred.countOpenByIncident(incident.id())));
+  }
+
+  /** @param attemptId intento que agotó sus reintentos
+   * @param courseCohortId cohorte del intento
+   * @param learnerId alumno del intento
+   * @param attemptCount reintentos hechos
+   * @param occurredAt momento en que se agotaron */
+  public record RetryExhausted(
+      UUID attemptId, UUID courseCohortId, UUID learnerId, int attemptCount, String occurredAt) { }
+
+  /** @param incidentId incidente resuelto
+   * @param occurredAt momento de la recuperación */
+  public record EvaluatorRecovered(UUID incidentId, String occurredAt) { }
+
+  /** @param incidentId incidente de evaluador caído
+   * @param deploymentId despliegue afectado, si se conoce
+   * @param reasonCode código ciego del motivo
+   * @param occurredAt momento de apertura del incidente
+   * @param courseCohortId cohorte del intento que abrió el incidente
+   * @param affectedAttemptCount diferidas abiertas del incidente */
+  public record EvaluatorUnavailable(
+      UUID incidentId,
+      UUID deploymentId,
+      String reasonCode,
+      String occurredAt,
+      UUID courseCohortId,
+      int affectedAttemptCount) { }
+}

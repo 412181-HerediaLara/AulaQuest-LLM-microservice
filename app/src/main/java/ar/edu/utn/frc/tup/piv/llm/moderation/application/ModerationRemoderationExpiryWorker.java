@@ -1,0 +1,59 @@
+package ar.edu.utn.frc.tup.piv.llm.moderation.application;
+
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Vence los trabajos de la cola que esperan más que el TTL (24 h por defecto,
+ * {@code llm.moderation.queue.ttl}): pasan a FAILED y se borra el texto del
+ * alumno (E-7). Cuenta en la misma métrica que el worker de re-moderación
+ * ({@code llm.moderation.queue.failed}), así la alerta de FAILED también ve los
+ * vencidos. */
+@Component
+public class ModerationRemoderationExpiryWorker {
+
+  /** Logger de la clase. */
+  private static final Logger LOG =
+      LoggerFactory.getLogger(ModerationRemoderationExpiryWorker.class);
+
+  /** Cola de re-moderación. */
+  private final ModerationRemoderationQueuePort queue;
+  /** Antigüedad máxima de un trabajo pendiente. */
+  private final Duration ttl;
+  /** Trabajos que terminaron en FAILED (misma métrica que el worker de la cola). */
+  private final Counter failedCounter;
+
+  /** @param queueParam cola de re-moderación
+   * @param ttlParam antigüedad máxima de un trabajo pendiente
+   * @param meterRegistry registro de métricas */
+  public ModerationRemoderationExpiryWorker(
+      ModerationRemoderationQueuePort queueParam,
+      @Value("${llm.moderation.queue.ttl:PT24H}") Duration ttlParam,
+      MeterRegistry meterRegistry) {
+    this.queue = queueParam;
+    this.ttl = ttlParam;
+    this.failedCounter =
+        Counter.builder("llm.moderation.queue.failed")
+            .description("Re-moderation jobs that ran out of retries")
+            .register(meterRegistry);
+  }
+
+  /** Vence los trabajos viejos de la cola. La primera pasada espera una
+   * hora, como las siguientes: al arrancar no hay nada que haya envejecido. */
+  @Scheduled(
+      initialDelayString = "${llm.moderation.queue.expiry-delay-ms:3600000}",
+      fixedDelayString = "${llm.moderation.queue.expiry-delay-ms:3600000}")
+  public void expire() {
+    int expired = queue.expireOlderThan(ttl);
+    if (expired > 0) {
+      failedCounter.increment(expired);
+      LOG.warn("{} trabajos de re-moderación vencieron (TTL {}): FAILED, sin texto.", expired, ttl);
+    }
+  }
+}

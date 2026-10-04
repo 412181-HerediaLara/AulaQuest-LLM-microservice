@@ -121,6 +121,32 @@ class TikaDocumentExtractionAdapterTest {
   }
 
   @Test
+  void aThreePagePdfYieldsExactlyThreeNumberedBlocks() throws Exception {
+    byte[] pdf =
+        pdfWithText("Primera pagina del documento", "Segunda pagina del documento", "Tercera pagina del documento");
+
+    var extracted = adapter.extractTextWithPages(pdf);
+
+    assertThat(extracted.totalPages()).isEqualTo(3);
+    assertThat(extracted.pages()).hasSize(3);
+    assertThat(extracted.pages()).extracting(p -> p.pageNumber()).containsExactly(1, 2, 3);
+    assertThat(extracted.pages().get(2).text()).contains("Tercera pagina");
+  }
+
+  @Test
+  void aThreeSlidePptxYieldsExactlyThreeNumberedBlocks() throws Exception {
+    byte[] pptx =
+        minimalPptx("Slide uno", "Slide dos", "Slide tres");
+
+    var extracted = adapter.extractTextWithPages(pptx);
+
+    assertThat(extracted.totalPages()).isEqualTo(3);
+    assertThat(extracted.pages()).hasSize(3);
+    assertThat(extracted.pages()).extracting(p -> p.pageNumber()).containsExactly(1, 2, 3);
+    assertThat(extracted.pages().get(2).text()).contains("Slide tres");
+  }
+
+  @Test
   void aPlainZipThatIsNotAnOfficeDocumentIsRejectedByTheWhitelist() throws Exception {
     ByteArrayOutputStream baos = new ByteArrayOutputStream();
     try (ZipOutputStream zos = new ZipOutputStream(baos)) {
@@ -134,9 +160,11 @@ class TikaDocumentExtractionAdapterTest {
         .hasMessageContaining("lista blanca");
   }
 
-  private byte[] minimalPptx(String text) throws IOException {
+  private byte[] minimalPptx(String... texts) throws IOException {
     try (XMLSlideShow ppt = new XMLSlideShow()) {
-      ppt.createSlide().createTextBox().setText(text);
+      for (String text : texts) {
+        ppt.createSlide().createTextBox().setText(text);
+      }
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       ppt.write(out);
       return out.toByteArray();

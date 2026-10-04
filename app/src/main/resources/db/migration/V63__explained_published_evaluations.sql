@@ -1,4 +1,4 @@
--- V53__explained_published_evaluations.sql
+-- V63__explained_published_evaluations.sql
 -- US #4423: cada evaluación publicada guarda la confianza del evaluador, el prompt efectivo con el que
 -- se calculó, la traza, una justificación breve por dimensión y la transcripción evaluada. Todo
 -- append-only, igual que la V51: una evaluación publicada no se edita ni se borra.

@@ -19,6 +19,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
@@ -63,14 +67,18 @@ class AttemptEvaluationServiceTest {
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
   private final ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository published = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.class);
+  private final DeferredEvaluationRepository deferredQueue = mock(DeferredEvaluationRepository.class);
+  private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
+  private final EvaluationOutcomeRecorder outcomes =
+      new EvaluationOutcomeRecorder(events, deferredQueue, incidents);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           rubrics,
           models,
-          events,
           published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true));
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true),
+          outcomes);
 
   @Test
   void aValidEvaluationPublishesTheScoreKeyedByCohortWithTheWeightedAggregate() {
@@ -214,10 +222,10 @@ class AttemptEvaluationServiceTest {
         new AttemptEvaluationService(
             rubrics,
             new ModelInvocationService(configs, deployments, new FakeModelAdapter()),
-            events,
             published,
-            mapper,
-            new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true));
+          mapper,
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true),
+          outcomes);
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
 
     withFake.evaluate(attempt);
@@ -429,6 +437,7 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(deferredQueue).markCompleted(attempt.attemptId());
   }
 
   @Test
@@ -582,15 +591,90 @@ class AttemptEvaluationServiceTest {
     assertThat(explanation.getValue().trace().requestId()).isEqualTo("req-4423");
     assertThat(explanation.getValue().trace().traceparent()).isEqualTo(traceparent);
   }
+  @Test
+  void aSuccessfulEvaluationClosesTheDeferredRowAndReportsCompleted() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.COMPLETED);
+    verify(deferredQueue).markCompleted(attempt.attemptId());
+    verify(deferredQueue, never()).enqueue(any(), anyString(), any());
+  }
+
+  @Test
+  void aModelThatIsDownIsQueuedWithTheSameRetryFromAsTheEventAndOpensAnIncident() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenThrow(new ProviderUnavailableException("groq caído"));
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.DEFERRED);
+    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    var retryFrom = ArgumentCaptor.forClass(java.time.Instant.class);
+    verify(deferredQueue).enqueue(queued.capture(), eq("MODEL_UNAVAILABLE"), retryFrom.capture());
+    assertThat(queued.getValue().attemptId()).isEqualTo(attempt.attemptId());
+    assertThat(queued.getValue().transcript()).isEqualTo(attempt.transcript());
+    assertThat(retryFrom.getValue().toString()).isEqualTo(deferred().retryFrom());
+    verify(incidents).openIncidentIfNone("MODEL_UNAVAILABLE", null);
+    verify(deferredQueue, never()).markCompleted(any());
+  }
+
+  @Test
+  void anInvalidResponseAndAnInvalidRubricAreAlsoQueuedForRetryWithoutAnIncident() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("no soy json", "fake", "fake-evaluator-v1"));
+    service.evaluate(attempt);
+
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(List.of());
+    service.evaluate(attempt);
+
+    verify(deferredQueue).enqueue(any(), eq("INVALID_MODEL_RESPONSE"), any());
+    verify(deferredQueue).enqueue(any(), eq("RUBRIC_UNAVAILABLE"), any());
+    verify(incidents, never()).openIncidentIfNone(anyString(), any());
+  }
+
+  @Test
+  void anAlreadyEvaluatedAttemptClosesItsDeferredRowWithoutEvaluatingAgain() {
+    when(published.findByAttempt(attempt.attemptId()))
+        .thenReturn(Optional.of(mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class)));
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.COMPLETED);
+    verify(deferredQueue).markCompleted(attempt.attemptId());
+    verify(deferredQueue, never()).enqueue(any(), anyString(), any());
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+  }
+
+  @Test
+  void aModelThatDoesNotAnswerInTimeIsDeferredAsUnavailableUsingTheConfiguredTimeout() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    var timeout = ArgumentCaptor.forClass(Duration.class);
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), timeout.capture(), any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException("superó el timeout"));
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.DEFERRED);
+    assertThat(timeout.getValue()).isEqualTo(Duration.ofMillis(1000));
+    assertThat(deferred().reason()).isEqualTo("MODEL_UNAVAILABLE");
+    verify(deferredQueue).enqueue(any(), eq("MODEL_UNAVAILABLE"), any());
+    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+  }
 
   private AttemptEvaluationService serviceWithModularRubricsDisabled() {
     return new AttemptEvaluationService(
         rubrics,
         models,
-        events,
         published,
         mapper,
-        new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), false));
+        new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), false),
+        outcomes);
   }
 
   @Test

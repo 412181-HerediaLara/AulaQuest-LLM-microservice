@@ -13,7 +13,7 @@ si la decisión es `ALLOW`.
 | `decision` | Qué debe hacer chat |
 |---|---|
 | `ALLOW` | Publicar el mensaje. |
-| `BLOCK` | No publicar. Mostrar al alumno que fue bloqueado; puede apelar (`incident_id`). |
+| `BLOCK` | No publicar. Mostrar al alumno que fue bloqueado; la apelación es de chat. El `decision_id` **no** es un incidente: no existe en `moderation_incidents` (adenda §7, D-3). |
 | `PENDING` | No publicar (timeout de 800 ms o motor caído). Nunca se asume `ALLOW`. |
 | `PENDING_REVIEW` | No publicar. Modo degradado: queda en bandeja del docente. |
 

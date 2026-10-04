@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
@@ -154,5 +155,17 @@ class DeploymentEmbeddingAdapterTest {
         .thenReturn(new ProviderEmbeddings(List.of(new float[768]), 1));
 
     assertThat(adapter.embedQuery(onnx, "x").vector()).hasSize(768);
+  }
+
+  /** #3951: los tokens que informa el proveedor son del lote: van en el primer resultado. */
+  @Test
+  void theBatchTokensReportedByTheProviderGoOnlyInTheFirstResult() {
+    registered("ACTIVE");
+    when(gateway.embed(any(), any()))
+        .thenReturn(new ProviderEmbeddings(List.of(new float[768], new float[768]), 42));
+
+    var results = adapter.embedDocuments(onnx, List.of("uno", "dos"));
+
+    assertThat(results).extracting(EmbeddingResult::inputTokens).containsExactly(42, 0);
   }
 }

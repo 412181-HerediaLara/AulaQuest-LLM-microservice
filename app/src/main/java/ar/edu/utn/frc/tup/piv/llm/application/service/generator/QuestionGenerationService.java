@@ -74,6 +74,18 @@ public final class QuestionGenerationService {
     return new GeneratedDraft(drafts, usage);
   }
 
+  /**
+   * Regenera una pregunta sobre su mismo fragmento reusando la generación con
+   * reintentos automáticos.
+   *
+   * @param assignment lugar del plan y fragmento original de la pregunta
+   * @param request pedido del que sale el contexto del prompt
+   * @return la pregunta regenerada o, si no pasó la validación, sus motivos
+   */
+  public QuestionDraft regenerate(QuestionAssignment assignment, DraftRequest request) {
+    return generateOne(assignment, request, ModelUsage.none(QuestionPrompt.VERSION)).draft();
+  }
+
   private Slot generateOne(QuestionAssignment assignment, DraftRequest request, ModelUsage start) {
     ModelUsage usage = start;
     Verdict verdict = new Verdict(null, List.of());

@@ -30,30 +30,7 @@
 - ~~**Historia de usuario formal** para EP-05~~ — ya existe en
   [`historias/ep-05/`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-05/README.md)
   (H01 a H04).
-- **Cuota por alumno en el tutor** (revisado 2026-09-20) — `POST /tutor/interactions` **no aplica
-  ningún límite por alumno**: ni `TutorInteractionController` ni `TutorInteractionService` llaman a
-  `QuotaRegistry.consume`. Lo único que frena al tutor es `GatewayBudget.check(TUTOR)` dentro del
-  gateway, un techo **global** de la función (5000 llamadas o 10 USD por día, valores fijos y
-  contadores en memoria). Consecuencias:
-  - `QuotaRegistry` registra `FUNCTION_TUTOR` con 50 usos/día por defecto, pero nadie lo consume
-    (el único `consume` real es `AgentMentionService`, con `FUNCTION_AGENT`). Además 50 no
-    coincide con los 60/día de RF-IA-22 / P-05.
-  - El tope de 15 mensajes por desafío no está aplicado en ningún lado.
-  - No hay límite de tokens por alumno. `GatewayUsageLog` estima tokens (chars/4) pero solo
-    agregados por función, sin `learnerId`.
-  - Un alumno que agota el presupuesto global recibe `429 budget_exceeded` (`ApiExceptionHandler`)
-    y afecta a todos los demás; nada le pone un techo individual.
-  - **Dónde está la historia:** el diseño ya existe en EP-07, no en EP-05. Configurar el límite
-    (función y alumno, con auditoría) es
-    [`ep-07/h02.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-07/h02.md)
-    (CA9) y aplicarlo con el aviso de reintento es
-    [`ep-07/h03.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-07/h03.md)
-    (CA9, el tutor figura entre las funciones sujetas a límite). Quien implemente H03 tiene que
-    engancharlo en `TutorInteractionService.respond`, antes de `invokeModel`; EP-05 no tiene
-    historia propia que lo pida.
-  - Ver [08 P-12](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md) y
-    [`tema-12-backoffice-admin/pendientes.md`](../../../07-planificacion-y-trabajo-equipo/11-equipos/tema-12-backoffice-admin/pendientes.md):
-    el límite configurable desde el back office sigue en propuesta.
+- **Cuota por alumno en el tutor** — la cuota diaria de 60 consultas (`QuotaRegistry`, configurable vía `llm.tutor.daily-quota`) y el tope de 15 mensajes por desafío ya están implementados en `TutorInteractionService`. Siguen pendientes el límite de tokens por alumno y el techo configurable desde el back office (EP-07 / Tema 12).
 - **Streaming SSE** (`POST /tutor/interactions/stream`, Buffer Interceptor PAR-11) — la adenda
   dice explícitamente que hasta que se fusione, el contrato ejecutable es solo el síncrono.
 - ~~**Adaptador real a un proveedor**~~ — ya hay proveedores reales en los módulos `provider-*`

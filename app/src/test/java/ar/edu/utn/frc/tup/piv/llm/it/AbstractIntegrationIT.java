@@ -22,8 +22,13 @@ import org.testcontainers.utility.DockerImageName;
       // roben corridas/evaluaciones en cola a los tests que las manejan a mano.
       "llm.calibrations.dispatch-delay-ms=3600000",
       "llm.evaluations.resume-delay-ms=3600000",
+      // El reintento de intentos diferidos (US #369) lo maneja a mano su IT.
+      "llm.evaluation.deferred-retry.delay-ms=3600000",
+      "llm.evaluation.deferred-retry.initial-delay-ms=3600000",
       // El shadow (E-31) también lo maneja a mano su IT.
       "llm.shadow.dispatch-delay-ms=3600000",
+      // El worker de ingesta RAG tampoco debe levantar los jobs que cada IT arma a mano.
+      "llm.rag.worker-delay-ms=3600000",
       "llm.provider.fake.enabled=true"
     })
 @AutoConfigureMockMvc
