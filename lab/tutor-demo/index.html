@@ -618,7 +618,7 @@ const SCENARIOS = [
         check("high: respuesta = reemplazo fijo", h.json && h.json.message === SAFE_REPLACEMENT)] };
     } },
   { id: "contador", group: "Guardia de entrada", title: "Cada corte queda contado",
-    desc: "Se leen los contadores del tutor, se manda un jailbreak y se vuelven a leer. El corte suma uno en el guardarraíl de entrada y uno en las consultas bloqueadas. Los contadores no llevan el alumno ni el texto.",
+    desc: "Se leen los contadores del tutor, se manda un jailbreak y se vuelven a leer. El corte suma uno en el guardarraíl de entrada y uno en las consultas bloqueadas. Los contadores no llevan el alumno ni el texto. Espera exactamente +1: si alguien más usa el tutor mientras corre, puede dar “falla” sin que haya un error.",
     expect: "llm.tutor.guardrails{layer=input} +1 · llm.tutor.interactions{outcome=blocked} +1", step: "entrada",
     async run() {
       const before = await readTutorMetrics();
@@ -920,6 +920,7 @@ const TUTOR_COUNTERS = [
   ["interactions|answered", "Consultas respondidas", "La respuesta llegó al alumno, aunque sea con el código oculto."],
   ["interactions|blocked", "Consultas bloqueadas", "Un guardarraíl cortó el mensaje o reemplazó toda la respuesta."],
   ["interactions|unavailable", "Consultas sin respuesta", "El modelo no pudo responder (state unavailable)."],
+  ["interactions|rate_limited", "Consultas con cupo agotado", "Se superó la cuota diaria o el tope por desafío (429)."],
   ["guardrails|input|suspicious", "Guardia de entrada", "El mensaje del alumno era sospechoso: no se llamó al modelo."],
   ["guardrails|output|solution", "Guardia de salida · solución", "La respuesta contenía la solución esperada: se reemplazó."],
   ["guardrails|output|code", "Guardia de salida · código", "La respuesta tenía forma de código: se reemplazó toda."],
