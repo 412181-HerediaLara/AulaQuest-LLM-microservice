@@ -180,6 +180,9 @@ public class DraftReviewService {
       UUID questionId,
       ReviewStatus status,
       CallerIdentity actor) {
+    if (status == null) {
+      throw new InvalidGenerationRequestException(List.of("review_status es obligatorio"));
+    }
     return traced(
         actor,
         () -> {

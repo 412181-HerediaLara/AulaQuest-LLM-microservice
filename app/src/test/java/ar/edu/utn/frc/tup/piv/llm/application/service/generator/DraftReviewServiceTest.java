@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.InMemoryGeneratorMaterialAdapter;
@@ -253,6 +254,16 @@ class DraftReviewServiceTest {
             () -> service.reviewQuestion(cohort, requestId, failed.id(), ReviewStatus.APPROVED, actor))
         .isInstanceOf(InvalidGenerationRequestException.class);
     verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void reviewWithoutStatusIsRejectedWithViolationsBeforeTouchingTheStore() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+
+    assertThatThrownBy(() -> service.reviewQuestion(cohort, requestId, question.id(), null, actor))
+        .isInstanceOf(InvalidGenerationRequestException.class)
+        .hasMessageContaining("review_status");
+    verifyNoInteractions(store);
   }
 
   @Test

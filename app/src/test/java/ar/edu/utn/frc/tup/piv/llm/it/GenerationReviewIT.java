@@ -252,6 +252,13 @@ class GenerationReviewIT extends AbstractGenerationReviewIT {
                 .content("{\"review_status\":\"NOPE\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("validation_error"));
+
+    mvc.perform(
+            asTeacher(put(draftBase(requestId) + "/questions/" + mc + "/review"), COHORT)
+                .content("{}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"))
+        .andExpect(jsonPath("$.violations[0]").value("review_status es obligatorio"));
   }
 
   @Test
