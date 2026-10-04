@@ -13,13 +13,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Disyuntor de ráfagas y bucles de menciones (LLM-S18-H02/T3): ventana
- * deslizante en memoria por `thread_id`; más de 3 menciones en 10s abre el
- * circuito, rechaza las siguientes de ese hilo y loguea `LOOP_SUSPECTED`.
- * El circuito se cierra solo tras un período sin menciones (10 min por
- * defecto); las menciones rechazadas cuentan como actividad, así que un bucle
- * que sigue disparando queda pausado. Los hilos inactivos se liberan de
- * memoria. El estado es por instancia (ver riesgo multi-réplica, #4059). */
+/** Disyuntor de bucles de menciones (LLM-S18-H02/T3): más de 3 menciones en
+ * 10 s en un `thread_id` abre el circuito y loguea `LOOP_SUSPECTED`. Se cierra
+ * solo tras 10 min sin menciones (las rechazadas cuentan) y libera los hilos
+ * inactivos. Estado en memoria por instancia (riesgo multi-réplica, #4059). */
 @Component
 public class MentionLoopCircuitBreaker {
 
@@ -137,7 +134,7 @@ public class MentionLoopCircuitBreaker {
     String key = (threadId != null && !threadId.isBlank()) ? threadId.trim() : "default";
     sweepIdleThreads();
     while (true) {
-      ThreadWindowState state = threadStates.computeIfAbsent(key, k -> new ThreadWindowState());
+      ThreadWindowState state = stateFor(key);
       synchronized (state) {
         // La limpieza pudo liberar este estado entre computeIfAbsent y el lock.
         if (!state.evicted) {
@@ -145,6 +142,10 @@ public class MentionLoopCircuitBreaker {
         }
       }
     }
+  }
+
+  private ThreadWindowState stateFor(String key) {
+    return threadStates.computeIfAbsent(key, k -> new ThreadWindowState());
   }
 
   /** Evalúa la mención con el lock del hilo tomado.

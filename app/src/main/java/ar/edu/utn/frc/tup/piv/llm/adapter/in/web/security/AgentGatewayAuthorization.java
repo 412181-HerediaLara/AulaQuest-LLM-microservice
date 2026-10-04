@@ -12,14 +12,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Contrasta el {@code sender_role} que declara chat-service con la identidad
- * que propagó el API Gateway (LLM-S18-H02, #4060): servicio confiable con su
- * scope, usuario real en {@code X-Delegated-User} y su rol en
- * {@code X-User-Roles}. Así un llamador no puede declarar "student" por un bot.
- * <p>Mientras el contrato con chat-service no confirme esos headers y el scope
- * (adenda #4048), corre en modo observación: solo deja un WARN con la
- * discrepancia. Con {@code llm.agent.enforce-gateway-identity=true} un
- * servicio no confiable recibe 401 y un rol que no coincide se descarta. */
+/** Contrasta el {@code sender_role} de chat-service con la identidad del
+ * Gateway (#4060): servicio confiable con scope, usuario real y su rol. Hasta
+ * la adenda #4048 corre en modo observación (solo WARN); con
+ * {@code llm.agent.enforce-gateway-identity=true} un servicio no confiable
+ * recibe 401 y un rol que no coincide se descarta. */
 @Component
 public class AgentGatewayAuthorization {
   /** Logger de esta clase. */

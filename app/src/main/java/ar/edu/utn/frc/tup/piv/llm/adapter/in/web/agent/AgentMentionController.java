@@ -52,8 +52,7 @@ public class AgentMentionController {
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
-   * @param gatewayAuthorizationParam contrasta el rol con la identidad del
-   *     Gateway (#4060)
+   * @param gatewayAuthorizationParam contrasta el rol con el Gateway (#4060)
    * @param loopMetricsParam métricas del disyuntor por curso (#4058) */
   @Autowired
   public AgentMentionController(
@@ -76,8 +75,7 @@ public class AgentMentionController {
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
-   * @param gatewayAuthorizationParam contrasta el rol con la identidad del
-   *     Gateway, o {@code null} para no contrastarlo */
+   * @param gatewayAuthorizationParam contrasta el rol, o {@code null} */
   public AgentMentionController(
       AgentMentionService serviceParam,
       MentionSenderValidator senderValidatorParam,
@@ -250,10 +248,8 @@ public class AgentMentionController {
     }
   }
 
-  /** Arma la identidad del llamador. El servicio y el usuario real salen de la
-   * identidad del Gateway ({@code X-Service-Id}, {@code X-Delegated-User});
-   * sin ella (tests sin {@code GatewayIdentityFilter}) se usa
-   * {@code X-User-Id} y, por último, {@code studentId}.
+  /** Identidad del llamador: servicio y usuario real del Gateway; sin ella,
+   * {@code X-User-Id} y por último {@code studentId}.
    * @param headers cabeceras HTTP, o {@code null} si no se propagaron
    * @param studentId id del estudiante remitente, usado como fallback
    * @return identidad resuelta del llamador. */
