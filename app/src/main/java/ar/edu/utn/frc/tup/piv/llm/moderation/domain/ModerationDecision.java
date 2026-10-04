@@ -23,6 +23,8 @@ public final class ModerationDecision {
   private final String contentHash;
   /** Motivo de degradación del servicio de moderación, si aplica. */
   private final String degradationReason;
+  /** Severidad BAJA/MEDIA/ALTA (EP-08); {@code null} en PENDING y en v1.1. */
+  private final String severity;
 
   /** Qué detector clasificó el mensaje, por qué y cuánto tardó.
    * @param reasonCode código de motivo de la clasificación
@@ -57,6 +59,19 @@ public final class ModerationDecision {
       UUID incidentIdParam,
       String contentHashParam,
       String degradationReasonParam) {
+    this(messageIdParam, decisionParam, classifierRun, incidentIdParam, contentHashParam,
+        degradationReasonParam, null);
+  }
+
+  // EP-08: agrega la severidad (7 parámetros: privado, lo usan las fábricas).
+  private ModerationDecision(
+      String messageIdParam,
+      ModerationDecisionEnum decisionParam,
+      ClassifierRun classifierRun,
+      UUID incidentIdParam,
+      String contentHashParam,
+      String degradationReasonParam,
+      String severityParam) {
     if (messageIdParam == null || messageIdParam.isBlank()) {
       throw new IllegalArgumentException("message_id no puede ser nulo ni vacío.");
     }
@@ -70,9 +85,12 @@ public final class ModerationDecision {
     this.latencyMs = Math.max(0, classifierRun.latencyMs());
     this.contentHash = contentHashParam != null ? contentHashParam : "";
     this.degradationReason = degradationReasonParam;
+    this.severity = severityParam;
 
+    // ALLOW conserva el id recibido: v1.1 lo pasa null (no abre incidente);
+    // EP-08 pasa el decision_id del contrato 1.2.0.
     if (decisionParam == ModerationDecisionEnum.ALLOW) {
-      this.incidentId = null;
+      this.incidentId = incidentIdParam;
     } else {
       this.incidentId = incidentIdParam != null ? incidentIdParam : UUID.randomUUID();
     }
@@ -97,6 +115,60 @@ public final class ModerationDecision {
         null,
         contentHash,
         null);
+  }
+
+  /** ALLOW de EP-08 (H03-02), con severidad y decision_id (contrato 1.2.0).
+   * @param messageId id del mensaje evaluado
+   * @param run proveedor, motivo y latencia de la clasificación
+   * @param contentHash hash del contenido del mensaje evaluado
+   * @param severity severidad asignada (BAJA en ALLOW)
+   * @return una decisión de tipo ALLOW */
+  public static ModerationDecision allow(
+      String messageId, ClassifierRun run, String contentHash, String severity) {
+    return new ModerationDecision(
+        messageId, ModerationDecisionEnum.ALLOW, run, UUID.randomUUID(), contentHash, null,
+        severity);
+  }
+
+  /** @param messageId id del mensaje evaluado
+   * @param provider proveedor que clasificó
+   * @param latencyMs latencia de la clasificación, en milisegundos
+   * @param contentHash hash del contenido del mensaje evaluado
+   * @param severity severidad asignada por el clasificador
+   * @return ALLOW o BLOCK de EP-08, con decision_id y severidad */
+  public static ModerationDecision verdict(
+      String messageId,
+      String provider,
+      long latencyMs,
+      String contentHash,
+      ModerationSeverity severity) {
+    // La severidad manda: BAJA publica (ALLOW); MEDIA y ALTA bloquean.
+    // Así nunca sale BLOCK/BAJA, que chat no sabría tratar.
+    if (severity == ModerationSeverity.BAJA) {
+      return allow(
+          messageId,
+          new ClassifierRun(ModerationReasonCode.CLEAN, provider, latencyMs),
+          contentHash,
+          severity.name());
+    }
+    return block(
+        messageId,
+        new ClassifierRun(ModerationReasonCode.CONTEXTUAL_BLOCK, provider, latencyMs),
+        contentHash,
+        UUID.randomUUID(),
+        severity.name());
+  }
+
+  /** @param messageId id del mensaje evaluado
+   * @param run proveedor, motivo y latencia de la clasificación
+   * @param contentHash hash del contenido del mensaje evaluado
+   * @param incidentId id de la decisión de bloqueo
+   * @param severity severidad asignada (MEDIA o ALTA)
+   * @return una decisión de tipo BLOCK */
+  public static ModerationDecision block(
+      String messageId, ClassifierRun run, String contentHash, UUID incidentId, String severity) {
+    return new ModerationDecision(
+        messageId, ModerationDecisionEnum.BLOCK, run, incidentId, contentHash, null, severity);
   }
 
   /** @param messageId id del mensaje evaluado
@@ -150,6 +222,19 @@ public final class ModerationDecision {
         degradationReason);
   }
 
+  /** @param severityParam severidad BAJA/MEDIA/ALTA, o {@code null}
+   * @return copia de esta decisión con esa severidad (EP-08, al leer la base) */
+  public ModerationDecision withSeverity(String severityParam) {
+    return new ModerationDecision(
+        messageId,
+        decision,
+        new ClassifierRun(reasonCode, classifierUsed, latencyMs),
+        incidentId,
+        contentHash,
+        degradationReason,
+        severityParam);
+  }
+
   /** @return {@code true} si la decisión requiere persistir el texto */
   public boolean shouldPersistText() {
     return this.decision != ModerationDecisionEnum.ALLOW;
@@ -180,7 +265,8 @@ public final class ModerationDecision {
     return latencyMs;
   }
 
-  /** @return id del incidente, o {@code null} si la decisión fue ALLOW */
+  /** @return id de la decisión ({@code decision_id} del contrato 1.2.0; en el
+   * flujo v1.1, id del incidente y {@code null} en ALLOW) */
   public UUID getIncidentId() {
     return incidentId;
   }
@@ -193,6 +279,11 @@ public final class ModerationDecision {
   /** @return motivo de degradación del servicio de moderación, o {@code null} */
   public String getDegradationReason() {
     return degradationReason;
+  }
+
+  /** @return severidad BAJA/MEDIA/ALTA, o {@code null} si no aplica */
+  public String getSeverity() {
+    return severity;
   }
 
   @Override
@@ -210,7 +301,8 @@ public final class ModerationDecision {
         && Objects.equals(classifierUsed, that.classifierUsed)
         && Objects.equals(incidentId, that.incidentId)
         && Objects.equals(contentHash, that.contentHash)
-        && Objects.equals(degradationReason, that.degradationReason);
+        && Objects.equals(degradationReason, that.degradationReason)
+        && Objects.equals(severity, that.severity);
   }
 
   @Override
@@ -223,7 +315,8 @@ public final class ModerationDecision {
         latencyMs,
         incidentId,
         contentHash,
-        degradationReason);
+        degradationReason,
+        severity);
   }
 
   @Override
@@ -250,6 +343,9 @@ public final class ModerationDecision {
         + ", degradationReason='"
         + degradationReason
         + '\''
+        + ", severity='"
+        + severity
+        + "'"
         + '}';
   }
 }

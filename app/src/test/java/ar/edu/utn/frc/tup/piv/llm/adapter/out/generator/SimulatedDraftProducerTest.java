@@ -7,10 +7,21 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationFixtures;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 class SimulatedDraftProducerTest {
 
   private static final long NANOS_PER_MILLI = 1_000_000L;
+
+  @Test
+  void itIsTheProducerChosenForSimulatedAndMissingProducer() {
+    var annotation = SimulatedDraftProducer.class.getAnnotation(ConditionalOnProperty.class);
+
+    assertThat(annotation).isNotNull();
+    assertThat(annotation.name()).containsExactly("producer");
+    assertThat(annotation.havingValue()).isEqualTo("simulated");
+    assertThat(annotation.matchIfMissing()).isTrue();
+  }
 
   @Test
   void withoutDelayItReturnsAtOnce() {

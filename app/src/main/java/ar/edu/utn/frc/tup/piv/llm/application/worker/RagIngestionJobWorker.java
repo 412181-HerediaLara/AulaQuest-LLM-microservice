@@ -1,0 +1,324 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Worker de ingesta asíncrona de material del curso (HU 4477). Reclama
+ * trabajos y, según el tipo, descarga y extrae el texto. Un fallo transitorio
+ * se reprograma; uno permanente va a DLQ y emite
+ * {@code COURSE_MATERIAL_INGESTION_FAILED}. */
+@Component
+public class RagIngestionJobWorker {
+  /** Logger de esta clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagIngestionJobWorker.class);
+
+  /** eventType de plataforma del fallo permanente, hacia Tema 02. */
+  static final String INGESTION_FAILED = "COURSE_MATERIAL_INGESTION_FAILED";
+
+  /** Razón estable informada al emisor del evento. */
+  static final String PERMANENT_ERROR = "PERMANENT_ERROR";
+
+  /** details del evento cuando el material no es una fuente indexable. */
+  static final String INVALID_SOURCE = "INVALID_SOURCE";
+
+  /** details del evento cuando el video no expone subtítulos. */
+  static final String TRANSCRIPT_UNAVAILABLE = "TRANSCRIPT_UNAVAILABLE";
+
+  /** details del evento cuando el origen falló o no respondió. */
+  static final String SOURCE_UNREACHABLE = "SOURCE_UNREACHABLE";
+
+  /** details del evento cuando el origen rechazó la petición (4xx). */
+  static final String SOURCE_REJECTED = "SOURCE_REJECTED";
+
+  /** details del evento cuando el Gateway falló o no respondió. */
+  static final String GATEWAY_UNREACHABLE = "GATEWAY_UNREACHABLE";
+
+  /** details del evento cuando el Gateway rechazó la petición (4xx). */
+  static final String GATEWAY_REJECTED = "GATEWAY_REJECTED";
+
+  /** details del evento cuando la extracción de video está deshabilitada. */
+  static final String VIDEO_DISABLED = "VIDEO_DISABLED";
+
+  /** details del evento para un fallo no reconocido. */
+  static final String PROCESSING_ERROR = "PROCESSING_ERROR";
+
+  /** Intentos máximos antes de descartar un trabajo transitorio en DLQ. */
+  private static final int MAX_ATTEMPTS = 3;
+
+  /** Primer status HTTP de la familia 4xx (RFC 9110). */
+  private static final int HTTP_CLIENT_ERROR_MIN = 400;
+
+  /** Primer status HTTP fuera de la familia 4xx. */
+  private static final int HTTP_CLIENT_ERROR_MAX = 500;
+
+  /** Antigüedad a partir de la cual un {@code RUNNING} se considera huérfano.
+   * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
+   * así que el umbral es holgado para no robarle el job a un worker lento. */
+  private static final Duration STALE_JOB_AFTER = Duration.ofMinutes(15);
+
+  /** Espera base del backoff exponencial, en segundos. */
+  private static final long BASE_BACKOFF_SECONDS = 30;
+
+  /** Cola interna de trabajos de ingesta. */
+  private final RagIngestionJobRepository jobs;
+
+  /** Indexa el texto extraído reutilizando el pipeline RAG. */
+  private final RagMaterialIndexer ingestion;
+
+  /** Extrae el texto principal de una URL externa (LINK). */
+  private final UrlExtractionPort urlExtraction;
+
+  /** Descarga binarios y transcripciones de Cursos por el Gateway (FILE/VIDEO). */
+  private final CourseContentPort courseContent;
+
+  /** Extrae la transcripción de subtítulos de un video (VIDEO). */
+  private final VideoTranscriptPort videoTranscript;
+
+  /** Extrae texto y páginas de un documento ofimático (FILE). */
+  private final DocumentExtractionPort documentExtraction;
+
+  /** Valida tamaño y firma de un documento descargado (FILE). */
+  private final DocumentUploadValidator uploadValidator;
+
+  /** Clasifica los fallos en transitorios o permanentes. */
+  private final RagErrorClassifier classifier = new RagErrorClassifier();
+
+  /** Publica el evento de fallo permanente hacia Tema 02. */
+  private final KafkaEventProducer eventProducer;
+
+  /** Interruptor de la extracción de subtítulos. */
+  private final boolean videoEnabled;
+
+  /** @param dependencies colaboradores de extracción e indexado
+   * @param options opciones de ejecución del worker */
+  public RagIngestionJobWorker(Dependencies dependencies, Options options) {
+    this.jobs = dependencies.jobs();
+    this.ingestion = dependencies.ingestion();
+    this.urlExtraction = dependencies.extractors().urlExtraction();
+    this.courseContent = dependencies.extractors().courseContent();
+    this.videoTranscript = dependencies.extractors().videoTranscript();
+    this.documentExtraction = dependencies.extractors().documentExtraction();
+    this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
+    this.eventProducer = options.eventProducer();
+    this.videoEnabled = options.videoEnabled();
+  }
+
+  /** Extractores de texto por tipo de material.
+   * @param urlExtraction extractor de enlaces (LINK)
+   * @param courseContent descarga de Cursos (FILE/VIDEO)
+   * @param videoTranscript subtítulos del proveedor (VIDEO)
+   * @param documentExtraction extracción de documentos (FILE) */
+  public record Extractors(
+      UrlExtractionPort urlExtraction,
+      CourseContentPort courseContent,
+      VideoTranscriptPort videoTranscript,
+      DocumentExtractionPort documentExtraction) { }
+
+  /** Colaboradores de extracción e indexado del worker.
+   * @param jobs cola interna de trabajos
+   * @param ingestion servicio de indexado
+   * @param extractors extractores por tipo de material */
+  public record Dependencies(
+      RagIngestionJobRepository jobs, RagMaterialIndexer ingestion, Extractors extractors) { }
+
+  /** Opciones de ejecución del worker.
+   * @param eventProducer productor de eventos (outbox)
+   * @param videoEnabled extracción de video habilitada
+   * @param maxUploadBytes tope de bytes del documento */
+  public record Options(
+      KafkaEventProducer eventProducer, boolean videoEnabled, long maxUploadBytes) { }
+
+  /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
+  @Scheduled(fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
+  public void processNext() {
+    recoverOrphanedJobs();
+    Optional<RagIngestionJob> next = jobs.claimNextQueued();
+    while (next.isPresent()) {
+      process(next.get());
+      next = jobs.claimNextQueued();
+    }
+  }
+
+  /** Devuelve a la cola los trabajos que quedaron {@code RUNNING} sin cerrar, y
+   * manda a DLQ los que además agotaron sus intentos. Se corre en cada tick para
+   * que la recuperación no dependa de un reinicio del servicio. */
+  private void recoverOrphanedJobs() {
+    int recovered = jobs.recoverStaleRunning(OffsetDateTime.now().minus(STALE_JOB_AFTER), MAX_ATTEMPTS);
+    if (recovered > 0) {
+      LOG.warn("Ingesta RAG: {} trabajos RUNNING huérfanos recuperados", recovered);
+    }
+  }
+
+  /** @param job trabajo reclamado */
+  private void process(RagIngestionJob job) {
+    LOG.info(
+        "Ingesta RAG [jobId={}, type={}, requestId={}, traceparent={}]",
+        job.id(),
+        job.sourceType(),
+        job.requestId(),
+        job.traceparent());
+    // La correlación del job entra al MDC: el evento de fallo sale por el outbox
+    // hereda su X-Request-Id y traceparent.
+    if (job.requestId() != null) {
+      MDC.put(TraceContext.REQUEST_ID_MDC_KEY, job.requestId());
+    }
+    if (job.traceparent() != null) {
+      MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
+    }
+    try {
+      if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
+        discardPermanently(job, "La extracción de video está deshabilitada", VIDEO_DISABLED);
+        return;
+      }
+      List<ExtractedPage> pages = extract(job);
+      RagDocument document = ingestion.ingestText(job, pages);
+      jobs.markSucceeded(job.id(), document.id());
+    } catch (RuntimeException failure) {
+      handleFailure(job, failure);
+    } finally {
+      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
+      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+    }
+  }
+
+  /** @param job trabajo a extraer
+   * @return las páginas de texto extraídas según el tipo de material */
+  private List<ExtractedPage> extract(RagIngestionJob job) {
+    return switch (job.sourceType()) {
+      case FILE -> extractFile(job);
+      case LINK -> List.of(new ExtractedPage(1, urlExtraction.extractMainText(job.url())));
+      case VIDEO -> List.of(new ExtractedPage(1, extractVideo(job)));
+    };
+  }
+
+  /** Descarga el binario por el Gateway, lo valida y extrae texto y páginas.
+   * @param job trabajo FILE
+   * @return las páginas extraídas del documento */
+  private List<ExtractedPage> extractFile(RagIngestionJob job) {
+    byte[] bytes = courseContent.downloadDocument(job.url(), job.traceparent(), job.requestId());
+    uploadValidator.validateContent(bytes, job.contentId());
+    try {
+      return documentExtraction.extractTextWithPages(bytes).pages();
+    } catch (IOException readFailure) {
+      throw new UncheckedIOException(readFailure);
+    }
+  }
+
+  /** Obtiene la transcripción del video: la de Cursos si está disponible, o la
+   * de los subtítulos del proveedor (YouTube) en su defecto.
+   * @param job trabajo VIDEO
+   * @return el texto de la transcripción */
+  private String extractVideo(RagIngestionJob job) {
+    if (job.transcriptUrl() != null && !job.transcriptUrl().isBlank()) {
+      return TranscriptTextNormalizer.normalize(
+          courseContent.downloadTranscript(job.transcriptUrl(), job.traceparent(), job.requestId()));
+    }
+    return videoTranscript.extractTranscript(job.url());
+  }
+
+  /** @param job trabajo fallido
+   * @param failure fallo capturado */
+  private void handleFailure(RagIngestionJob job, RuntimeException failure) {
+    if (failure instanceof RagMaterialIndexer.MaterialRemovedException) {
+      // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No se
+      // reintenta ni se emite evento: un INGESTION_FAILED por un material
+      // deliberadamente retirado sería ruido para Tema 02.
+      LOG.info("Ingesta abortada, el material fue dado de baja [jobId={}]", job.id());
+      return;
+    }
+    int attempts = job.attempts() + 1;
+    String reason =
+        failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
+    if (classifier.isTransient(failure) && attempts < MAX_ATTEMPTS) {
+      long delaySeconds = BASE_BACKOFF_SECONDS * (1L << (attempts - 1));
+      LOG.warn("Ingesta transitoria, se reintenta [jobId={}, attempts={}]", job.id(), attempts);
+      jobs.requeue(job.id(), attempts, OffsetDateTime.now().plusSeconds(delaySeconds), reason);
+    } else {
+      discardPermanently(job, reason, stableDetails(failure));
+    }
+  }
+
+  /** @param failure fallo que ya se decidió permanente
+   * @return código estable para el campo {@code details} del evento. No incluye
+   *     el mensaje de la excepción ni la URL, porque viaja a un topic consumido
+   *     por Tema 02; el detalle crudo queda solo en {@code last_error}. */
+  static String stableDetails(RuntimeException failure) {
+    Throwable cause = failure;
+    while (cause != null) {
+      String code = codeFor(cause);
+      if (code != null) {
+        return code;
+      }
+      cause = cause.getCause();
+    }
+    return PROCESSING_ERROR;
+  }
+
+  private static String codeFor(Throwable failure) {
+    return switch (failure) {
+      case InvalidDocumentSourceException invalid -> INVALID_SOURCE;
+      case TranscriptNotFoundException missing -> TRANSCRIPT_UNAVAILABLE;
+      case HtmlExtractionException html -> isClientError(html.httpStatus()) ? SOURCE_REJECTED : SOURCE_UNREACHABLE;
+      case CourseContentException content ->
+          isClientError(content.httpStatus()) ? GATEWAY_REJECTED : GATEWAY_UNREACHABLE;
+      default -> null;
+    };
+  }
+
+  private static boolean isClientError(int httpStatus) {
+    return httpStatus >= HTTP_CLIENT_ERROR_MIN && httpStatus < HTTP_CLIENT_ERROR_MAX;
+  }
+
+  /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.
+   * @param job trabajo a descartar
+   * @param reason causa legible, conservada solo en {@code last_error}
+   * @param details código estable para el evento, sin URL ni excepción */
+  private void discardPermanently(RagIngestionJob job, String reason, String details) {
+    LOG.warn("Ingesta a Dead-Letter [jobId={}, reason={}]", job.id(), reason);
+    jobs.markDeadLetter(job.id(), job.attempts() + 1, reason);
+    eventProducer.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        job.contentId(),
+        INGESTION_FAILED,
+        new MaterialIngestionFailedPayload(
+            job.courseCohortId(), job.contentId(), PERMANENT_ERROR, details));
+  }
+
+  /** Payload del evento {@code COURSE_MATERIAL_INGESTION_FAILED} (contrato Tema 02).
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @param reason código estable del fallo
+   * @param details código estable del tipo de fallo, sin URL ni excepción */
+  public record MaterialIngestionFailedPayload(
+      UUID courseCohortId, String contentId, String reason, String details) { }
+}

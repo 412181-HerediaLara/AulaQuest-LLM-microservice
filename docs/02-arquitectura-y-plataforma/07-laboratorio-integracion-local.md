@@ -51,6 +51,28 @@ El Workbench no es el frontend final. Sirve como consumidor plug-and-play de ref
 equipo Angular: las rutas, esquemas, paginación, idempotencia, `If-Match`, SSE y Problem Details se
 obtienen exclusivamente de [`../../contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml).
 
+## MinIO del laboratorio (#3966)
+
+`compose.yaml` levanta `minio` (almacenamiento de objetos) y `minio-init`, que corre una vez por `up` y
+termina. El init ([`lab/minio/init.sh`](../../lab/minio/init.sh), idempotente) crea el bucket
+`courses-material` con versionado, sube el PDF de ejemplo del repo con su SHA-256 como metadata y crea el
+usuario de **solo lectura** `llm-service-readonly`. Simula lo que Tema 02 y plataforma pondrían en el
+entorno compartido ([propuesta](../contracts/equipos/plataforma-almacenamiento-material-propuesta.md)).
+`llm-service` todavía no lo lee (#3969). Credenciales de ejemplo en `.env.example`.
+
+Sin puertos publicados (ADR-015). Para probar la lectura con el usuario de solo lectura:
+
+```bash
+docker run --rm --network llm-default --entrypoint sh bitnamilegacy/minio-client:2025.5.21 -c '
+  mc alias set ro http://minio:9000 llm-service-readonly llm-service-readonly-secret
+  mc ls --recursive ro/courses-material
+  mc stat ro/courses-material/templates/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/materials/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/v1/PRD-Plataforma-Gamificada-TP.pdf'
+```
+
+Escribir o borrar con ese usuario responde *Access Denied*. Volver a correr el init
+(`docker compose -f compose.yaml run --rm minio-init`) no sube otra versión si el PDF no cambió (compara el
+SHA-256 de la metadata).
+
 ## Escenarios de prueba (UUIDs mágicos)
 
 Para probar cómo reacciona la interfaz y el backend a distintas respuestas del servicio de cursos

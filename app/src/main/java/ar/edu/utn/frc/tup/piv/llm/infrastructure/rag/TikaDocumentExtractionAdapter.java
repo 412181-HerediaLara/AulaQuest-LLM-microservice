@@ -27,6 +27,23 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
    * 25 MiB: holgado para un curso, acotado para no retener un archivo hostil. */
   private static final int MAX_EXTRACTED_CHARS = 25 * 1024 * 1024;
 
+  /** Tipos MIME documentales aceptados: PDF, ofimáticos OOXML/OLE2,
+   * OpenDocument y RTF. */
+  private static final java.util.Set<String> SUPPORTED_MEDIA_TYPES =
+      java.util.Set.of(
+          "application/pdf",
+          "application/msword",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "application/vnd.ms-excel",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "application/vnd.ms-powerpoint",
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "application/vnd.oasis.opendocument.text",
+          "application/vnd.oasis.opendocument.spreadsheet",
+          "application/vnd.oasis.opendocument.presentation",
+          "application/rtf",
+          "text/rtf");
+
   /** Detector de tipo MIME reutilizable entre subidas. */
   private final org.apache.tika.Tika tika;
 
@@ -53,10 +70,12 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     }
 
     String mediaType = tika.detect(documentBytes);
-    if (!"application/pdf".equals(mediaType)
-        && !"application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(mediaType)
-        && !"application/vnd.openxmlformats-officedocument.presentationml.presentation".equals(mediaType)) {
-      throw new InvalidDocumentSourceException("El archivo detectado es " + mediaType + " y no esta en la lista blanca (PDF, DOCX, PPTX).");
+    if (!SUPPORTED_MEDIA_TYPES.contains(mediaType)) {
+      throw new InvalidDocumentSourceException(
+          "El archivo detectado es "
+              + mediaType
+              + " y no esta en la lista blanca de documentos soportados (PDF, Word, Excel,"
+              + " PowerPoint, OpenDocument, RTF, texto).");
     }
 
     Metadata metadata = new Metadata();

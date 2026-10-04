@@ -74,6 +74,7 @@ public class EmbeddingInvocationService {
         GatewayUsageLog.estimateTokens(text),
         timeout,
         () -> adapter.embedQuery(config, text),
+        result -> reportedUsage(result == null ? 0 : result.inputTokens()),
         this::validate);
   }
 
@@ -90,7 +91,19 @@ public class EmbeddingInvocationService {
     var config = requireEnabled();
     int tokens = texts.stream().mapToInt(GatewayUsageLog::estimateTokens).sum();
     return run(
-        config, tokens, timeout, () -> adapter.embedDocuments(config, texts), this::validateBatch);
+        config,
+        tokens,
+        timeout,
+        () -> adapter.embedDocuments(config, texts),
+        batch ->
+            reportedUsage(
+                batch == null
+                    ? 0
+                    : batch.stream()
+                        .filter(java.util.Objects::nonNull)
+                        .mapToInt(EmbeddingResult::inputTokens)
+                        .sum()),
+        this::validateBatch);
   }
 
   /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
@@ -116,12 +129,13 @@ public class EmbeddingInvocationService {
       int tokens,
       Duration timeout,
       java.util.function.Supplier<T> call,
+      java.util.function.Function<T, int[]> usage,
       java.util.function.Consumer<T> validator) {
     return executor.run(
         new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId()),
             new GatewayExecutor.Execution<>(
-                tokens, timeout, new GatewayExecutor.Callbacks<>(call, null, validator)),
+                tokens, timeout, new GatewayExecutor.Callbacks<>(call, usage, validator)),
             new GatewayExecutor.FailurePolicy(
                 "El adaptador de embeddings superó el timeout de " + timeout.toMillis() + "ms",
                 "Fallo al invocar el adaptador de embeddings",
@@ -146,6 +160,14 @@ public class EmbeddingInvocationService {
                 + EXPECTED_DIMENSIONS);
       }
     }
+  }
+
+  /** Tokens reales para el panel de costos y cuotas (#3951): los que informó el
+   * proveedor; si no informa ({@code 0}), el Gateway usa la estimación.
+   * @param reportedInputTokens tokens de entrada informados por el proveedor
+   * @return {@code {entrada, salida}} o {@code null} para usar la estimación */
+  private static int[] reportedUsage(int reportedInputTokens) {
+    return reportedInputTokens > 0 ? new int[] {reportedInputTokens, 0} : null;
   }
 
   private void validate(EmbeddingResult result) {

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 5.2.0
+  version: 6.1.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -59,12 +59,19 @@ channels:
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       messageUnblocked: { $ref: '#/components/messages/MessageUnblocked' }
+      materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
   courses.events:
     address: courses.events
     x-topic-status: available
-    description: "Dominio Cursos (Tema 02). Consumido por llm-service (propuesto). Key: courseId."
+    description: >
+      Dominio Cursos (Tema 02). Consumido por llm-service. Key: courseCohortId (ordena
+      los eventos de una cohorte). De acá entran COURSE_MATERIAL_UPLOADED, _UPDATED y
+      _REMOVED, que disparan la ingesta asíncrona de material (archivo, enlace o video).
     messages:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
+      materialUploaded: { $ref: '#/components/messages/CourseMaterialUploaded' }
+      materialUpdated: { $ref: '#/components/messages/CourseMaterialUpdated' }
+      materialRemoved: { $ref: '#/components/messages/CourseMaterialRemoved' }
   administration.events:
     address: administration.events
     x-topic-status: available
@@ -80,6 +87,10 @@ operations:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: proposed
+  consumeCourseMaterial:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -130,6 +141,10 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishMaterialIngestionFailed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
 components:
   messages:
     AttemptClosed:
@@ -165,6 +180,18 @@ components:
     MessageUnblocked:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MessageUnblockedEvent' }
+    CourseMaterialUploaded:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialEvent' }
+    CourseMaterialUpdated:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialEvent' }
+    CourseMaterialRemoved:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialRemovedEvent' }
+    MaterialIngestionFailed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/MaterialIngestionFailedEvent' }
   schemas:
     MessageHeaders:
       type: object
@@ -277,7 +304,7 @@ components:
       description: >
         PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05. Se publica cuando el
         intento no se pudo evaluar ahora; `retryFrom` es el instante ISO-8601 desde el cual se reintenta.
-        Desde v5.2.0 (US #369) llm-service reintenta solo: guarda el intento y lo vuelve a evaluar con
+        Desde v6.1.0 (US #369) llm-service reintenta solo: guarda el intento y lo vuelve a evaluar con
         backoff exponencial acotado, y cada reintento fallido publica otro SCORE_DEFERRED. Al agotar los
         reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED. Reenviar ATTEMPT_CLOSED con un `eventId` nuevo
         sigue aceptado y nunca duplica el puntaje.
@@ -376,10 +403,111 @@ components:
                 resolvedBy: { type: string }
                 resolution: { type: string, const: REVERSED }
                 resolutionReason: { type: string }
+CourseMaterialEvent:
+      description: >
+        PROVISORIO — contrato de entrada propuesto por Tema 02 (courses.events). Un tipo
+        de material nuevo (FILE, LINK o VIDEO) o su nueva versión. `type=FILE` trae
+        `downloadUrl`; `type=LINK`/`VIDEO` traen `url`; un VIDEO puede traer `transcriptUrl`.
+        El `type` mapea a SourceType; `version` mayor reemplaza el índice anterior.
+        `downloadUrl` y `transcriptUrl` son rutas RELATIVAS al API Gateway bajo el
+        prefijo de contenido `/api/courses/` (ej. `/api/courses/contents/{id}/download`):
+        se consumen con el token de servicio M2M, así que llm-service rechaza de
+        forma permanente cualquier valor absoluto (`https://otro-host/x`),
+        protocolo-relativo (`//otro-host/x`), con `..` o con escapes codificados
+        (`%2e`, `%2f`, `%5c`), y cualquier ruta fuera de ese prefijo para que el token
+        de servicio no alcance endpoints que no son de contenido.
+        `url` de LINK/VIDEO sí es absoluta, pero debe ser http/https pública.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { type: string, enum: [COURSE_MATERIAL_UPLOADED, COURSE_MATERIAL_UPDATED] }
+            payload:
+              type: object
+              required: [courseCohortId, contentId, type, version]
+              properties:
+                courseCohortId: { type: string, format: uuid }
+                contentId: { type: string }
+                type: { type: string, enum: [FILE, LINK, VIDEO] }
+                title: { type: string }
+                filename: { type: string }
+                contentType: { type: string }
+                size: { type: integer }
+                downloadUrl:
+                  type: string
+                  pattern: '^/[^/].*'
+                  description: >
+                    Ruta RELATIVA al Gateway (FILE). Sin esquema, sin host y sin `..`.
+                url:
+                  type: string
+                  description: >
+                    URL externa (LINK) o del video (VIDEO). Debe ser http/https que
+                    resuelva a una dirección pública: loopback, redes privadas,
+                    link-local y 100.64.0.0/10 se rechazan como error permanente.
+                transcriptUrl:
+                  type: string
+                  pattern: '^/[^/].*'
+                  description: Ruta RELATIVA al Gateway (VIDEO), con las mismas reglas que `downloadUrl`.
+                version: { type: integer, minimum: 1 }
+    CourseMaterialRemovedEvent:
+      description: "PROVISORIO — baja lógica de un material (courses.events). Deja de participar de la búsqueda."
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: COURSE_MATERIAL_REMOVED }
+            payload:
+              type: object
+              required: [courseCohortId, contentId]
+              properties:
+                courseCohortId: { type: string, format: uuid }
+                contentId: { type: string }
+    MaterialIngestionFailedEvent:
+      description: >
+        Emitido por llm-service cuando la ingesta de un material falla de forma permanente
+        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Tema 02 lo consume
+        para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente.
+        `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
+        excepción, que se quedan solo en la columna interna `last_error` de la cola.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: COURSE_MATERIAL_INGESTION_FAILED }
+            payload:
+              type: object
+              required: [courseCohortId, contentId, reason, details]
+              properties:
+                courseCohortId: { type: string, format: uuid }
+                contentId: { type: string }
+                reason: { type: string, const: PERMANENT_ERROR }
+                details:
+                  type: string
+                  enum:
+                    - INVALID_SOURCE
+                    - TRANSCRIPT_UNAVAILABLE
+                    - SOURCE_UNREACHABLE
+                    - SOURCE_REJECTED
+                    - GATEWAY_UNREACHABLE
+                    - GATEWAY_REJECTED
+                    - VIDEO_DISABLED
+                    - PROCESSING_ERROR
 
-# # Historial de versiones
+# Historial de versiones
 #
-# - **v5.2.0 (2026-10-03):** US #369 — llm-service reintenta solo las evaluaciones diferidas. Se agregan,
+# - **v6.0.0 (2026-10-03):** HU4477 (endurecimiento de seguridad y confiabilidad). Breaking change
+#   en `COURSE_MATERIAL_INGESTION_FAILED.payload.details`: deja de ser texto libre con el mensaje de la
+#   excepción y pasa a ser un enum cerrado (`INVALID_SOURCE`, `TRANSCRIPT_UNAVAILABLE`,
+#   `SOURCE_UNREACHABLE`, `SOURCE_REJECTED`, `GATEWAY_UNREACHABLE`, `GATEWAY_REJECTED`,
+#   LINK/VIDEO sigue siendo absoluta pero debe resolver a una dirección pública. **Coordinar con
+#   Tema 02: no publicar aún mensajes con `details` libre; este es el contrato vigente.**
+#
+# - **v5.2.0 (2026-10-03):** HU 4477. Se registra el consumo implementado de `courses.events`
+#   (`COURSE_MATERIAL_UPLOADED`/`_UPDATED`/`_REMOVED`, Key `courseCohortId`) y la publicación
+#   implementada de `COURSE_MATERIAL_INGESTION_FAILED` en `llm.events` (fallo permanente de la
+#   ingesta de material). Aditivo: no cambia payloads ni keys existentes.
+#
+# - **v6.1.0 (2026-10-04):** US #369 — llm-service reintenta solo las evaluaciones diferidas. Se agregan,
 #   todos en `llm.events` y aditivos (los consumidores que filtran por `eventType` no se ven afectados):
 #   `SCORE_DEFERRED_RETRY_EXHAUSTED` (key `attemptId`), `EVALUATOR_UNAVAILABLE` y `EVALUATOR_RECOVERED`
 #   (key `incidentId`). `SCORE_DEFERRED` no cambia de payload; ahora puede repetirse una vez por reintento
@@ -388,6 +516,7 @@ components:
 #   El campo `dimensions` pasa de un objeto con 5 propiedades fijas a un mapa dinámico con `minProperties: 1`
 #   y `additionalProperties: { type: integer, minimum: 0, maximum: 100 }`. Se añade el campo obligatorio `rubricKind`
 #   (`DEFAULT_INSTITUTIONAL` | `MODULAR_CUSTOM`) a nivel raíz del payload de `ScoreCalculatedEvent`.
+
 # - **Estado del broker (2026-09-28), sin cambio de versión:** `llm.events` y `llm.events.DLT` existen en el
 #   broker compartido (`x-topic-status: available`). Se agrega el servidor `mesh`
 #   (`tpi-plataforma.tail767776.ts.net:9092`), la dirección del bus desde la mesh de la plataforma; `event-bus:29092` solo

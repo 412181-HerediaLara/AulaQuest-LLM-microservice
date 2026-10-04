@@ -7,6 +7,7 @@ import com.pgvector.PGvector;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,14 @@ import org.springframework.stereotype.Repository;
  * `docs/estado-implementacion/ep-09/`). */
 @Repository
 public class PgVectorStoreAdapter implements VectorStorePort {
+  /** Modelo de embeddings activo, {@code "proveedor:modelo"} del despliegue
+   * asignado a la función embedding (#3949): solo esos vectores son
+   * comparables con el de la consulta. */
+  static final String ACTIVE_EMBEDDING_MODEL =
+      "(select dep.provider_key || ':' || dep.model_id from llm.function_model_config f"
+          + " join llm.model_deployments dep on dep.id = f.model_deployment_id"
+          + " where f.function = 'embedding' and f.enabled)";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -36,6 +45,21 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public void indexChunks(
       UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings) {
+    indexChunks(documentId, chunks, embeddings, Set.of());
+  }
+
+  /** Reemplaza los fragmentos de un documento guardando la marca de patrones
+   * de instrucción (#3960).
+   * @param documentId documento cuyos fragmentos se reemplazan.
+   * @param chunks fragmentos a indexar.
+   * @param embeddings embeddings por fragmento (por posición), o {@code null}
+   * @param instructionSuspectIds ids de los fragmentos marcados */
+  @Override
+  public void indexChunks(
+      UUID documentId,
+      List<DocumentChunk> chunks,
+      List<EmbeddingResult> embeddings,
+      Set<UUID> instructionSuspectIds) {
     jdbc.update("delete from llm.rag_chunks where document_id = ?", documentId);
 
     List<Object[]> batchArgs = new ArrayList<>(chunks.size());
@@ -51,12 +75,15 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             chunk.pageNumber(),
             chunk.chunkIndex(),
             chunk.contentText(),
-            toPgVector(embedding)
+            toPgVector(embedding),
+            instructionSuspectIds.contains(chunk.id()),
+            modelKey(embedding)
           });
     }
     jdbc.batchUpdate(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding) values (?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, instruction_suspect, embedding_model)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         batchArgs);
   }
 
@@ -67,14 +94,15 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
     jdbc.update(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding) values (?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, embedding_model) values (?, ?, ?, ?, ?, ?, ?, ?)",
         chunk.id(),
         chunk.documentId(),
         chunk.documentName(),
         chunk.pageNumber(),
         chunk.chunkIndex(),
         chunk.contentText(),
-        toPgVector(embedding));
+        toPgVector(embedding),
+        modelKey(embedding));
   }
 
   /** Busca los fragmentos más similares al vector de consulta, restringidos.
@@ -86,6 +114,27 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+    return search(courseCohortId, documentIds, queryVector, topK, false);
+  }
+
+  /** Excluye los marcados (#3960) en la consulta, antes del LIMIT.
+   * @param courseCohortId cohorte a la que deben pertenecer los documentos.
+   * @param documentIds documentos a los que restringir la búsqueda.
+   * @param queryVector vector de la consulta.
+   * @param topK cantidad máxima de fragmentos a devolver.
+   * @return los fragmentos más similares, ordenados por similitud */
+  @Override
+  public List<DocumentChunk> searchTopKExcludingSuspects(
+      UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+    return search(courseCohortId, documentIds, queryVector, topK, true);
+  }
+
+  private List<DocumentChunk> search(
+      UUID courseCohortId,
+      List<UUID> documentIds,
+      float[] queryVector,
+      int topK,
+      boolean excludeInstructionSuspect) {
     if (courseCohortId == null
         || documentIds == null
         || documentIds.isEmpty()
@@ -107,6 +156,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + " d.course_cohort_id = ? where c.document_id in ("
             + inSql
             + ") and c.embedding is not null "
+            + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
+            + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
+            + ACTIVE_EMBEDDING_MODEL + ") "
             + "order by c.embedding OPERATOR(llm.<=>) ? limit ?";
 
     List<Object> params = new ArrayList<>();
@@ -155,6 +207,15 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public void deleteChunks(UUID documentId) {
     jdbc.update("delete from llm.rag_chunks where document_id = ?", documentId);
+  }
+
+  /** @param embedding resultado cuyo modelo se guarda junto al vector
+   * @return el modelo que generó el vector, o {@code null} si el fragmento
+   *     quedó sin vector (pendiente de embedding) */
+  private static String modelKey(EmbeddingResult embedding) {
+    return embedding != null && embedding.vector() != null && embedding.vector().length > 0
+        ? embedding.modelKey()
+        : null;
   }
 
   /** Un vector nulo o vacío (texto que no se pudo vectorizar, tolerado por

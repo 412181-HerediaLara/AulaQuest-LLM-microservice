@@ -291,15 +291,18 @@ Cuerpo `application/problem+json` (RFC 7807), con `requestId`:
 
 | Código | Cuándo |
 |---|---|
+| `400` | Falta el header obligatorio `Idempotency-Key` o el cuerpo no es JSON válido |
 | `401` | Servicio distinto de `practical-challenge-service` o falta el scope `llm.tutor.interact` |
-| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learnerId` (el Gateway no lo manda) |
-| `409` | Repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso |
+| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learnerId` |
+| `404` | El `conversacionId` indicado no existe o pertenece a otro alumno (respuesta unificada anti-enumeración) |
+| `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso |
 | `422` | Campo obligatorio ausente, `message` en blanco, `riskLevel` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
+| `429` | El alumno agotó su cuota diaria de consultas al tutor o alcanzó el tope de 15 mensajes en este desafío (incluye cabecera `Retry-After` con segundos hasta el reinicio) |
 
 **Que el modelo no pueda responder no es un error HTTP:** sea por demora, respuesta inválida, proveedor
-caído o presupuesto agotado, el resultado es siempre `200` con `state: unavailable`. No hay cuota por
-alumno hoy. Cualquier otro `4xx`/`5xx` que aparezca (por ejemplo `429` si se agrega una cuota) trátenlo
-como fallo.
+caído o presupuesto agotado, el resultado es siempre `200` con `state: unavailable`. Si el alumno supera su cuota
+diaria o el tope de 15 mensajes por desafío, responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`)
+con cabecera `Retry-After` indicando el tiempo de espera hasta la medianoche UTC.
 
 ### Comportamiento que pueden usar
 
@@ -748,6 +751,13 @@ paths:
                 "$ref": "#/components/schemas/Problem"
         '403':
           description: X-Delegated-User presente pero inválido o distinto de learnerId.
+          content:
+            application/problem+json:
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        '404':
+          description: El conversacionId indicado no existe o pertenece a otro alumno
+            (respuesta unificada anti-enumeración).
           content:
             application/problem+json:
               schema:
