@@ -291,15 +291,18 @@ Cuerpo `application/problem+json` (RFC 7807), con `requestId`:
 
 | Código | Cuándo |
 |---|---|
+| `400` | Falta el header obligatorio `Idempotency-Key` o el cuerpo no es JSON válido |
 | `401` | Servicio distinto de `practical-challenge-service` o falta el scope `llm.tutor.interact` |
-| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learnerId` (el Gateway no lo manda) |
-| `409` | Repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso |
+| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learnerId` |
+| `404` | El `conversacionId` indicado no existe o pertenece a otro alumno (respuesta unificada anti-enumeración) |
+| `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso |
 | `422` | Campo obligatorio ausente, `message` en blanco, `riskLevel` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
+| `429` | El alumno agotó su cuota diaria de consultas al tutor o alcanzó el tope de 15 mensajes en este desafío (incluye cabecera `Retry-After` con segundos hasta el reinicio) |
 
 **Que el modelo no pueda responder no es un error HTTP:** sea por demora, respuesta inválida, proveedor
-caído o presupuesto agotado, el resultado es siempre `200` con `state: unavailable`. No hay cuota por
-alumno hoy. Cualquier otro `4xx`/`5xx` que aparezca (por ejemplo `429` si se agrega una cuota) trátenlo
-como fallo.
+caído o presupuesto agotado, el resultado es siempre `200` con `state: unavailable`. Si el alumno supera su cuota
+diaria o el tope de 15 mensajes por desafío, responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`)
+con cabecera `Retry-After` indicando el tiempo de espera hasta la medianoche UTC.
 
 ### Comportamiento que pueden usar
 
@@ -404,8 +407,9 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 |---|---|---|
 | `attemptId`, `courseCohortId`, `learnerId` | UUID | Los del evento de entrada |
 | `rubricVersionId` | UUID | Rúbrica con la que se evaluó |
+| `rubricKind` | string | `DEFAULT_INSTITUTIONAL` o `MODULAR_CUSTOM` (US #368) |
 | `score` | entero 0-100 | Agregado ponderado con los pesos de la rúbrica, calculado por código (no por el modelo) |
-| `dimensions` | objeto | `autonomy`, `clarity`, `progression`, `compliance`, `efficiency`: enteros 0-100 |
+| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100. **Hoy siempre las 5 claves institucionales**: las rúbricas modulares están apagadas (`llm.evaluation.modular-rubrics.enabled=false`) hasta que acepten el mapa libre |
 | `evaluator` | `{provider, model}` | Texto opaco |
 
 ```json
@@ -420,6 +424,7 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
     "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
     "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
     "rubricVersionId": "10000000-0000-0000-0000-000000000002",
+    "rubricKind": "DEFAULT_INSTITUTIONAL",
     "score": 76,
     "dimensions": { "autonomy": 80, "clarity": 71, "progression": 68, "compliance": 90, "efficiency": 74 },
     "evaluator": { "provider": "fake", "model": "fake-evaluator-v1" }
@@ -441,7 +446,7 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 | Falta o es inválido `eventId`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `eventId`: corríjanlo y reenvíenlo con el mismo `eventId` |
 | Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
-| Reevaluar un intento | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Hoy **no reintentamos solos** un diferido |
+| Reevaluar un intento diferido | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Si el intento ya tiene nota, no se publica un segundo score (una sola nota por intento). Hoy **no reintentamos solos** un diferido |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además
 como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`eventVersion` va
@@ -664,7 +669,7 @@ descrito en este documento**.
 | Script | Casos que comprueba |
 |---|---|
 | `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacionId`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`200`, como llama el Gateway); delegado distinto de `learnerId` (`403`); JSON inválido (`400`); `riskLevel` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
-| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array, sin `eventVersion`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar el intento con un `eventId` nuevo produce un segundo score |
+| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array, sin `eventVersion`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar un intento ya evaluado con un `eventId` nuevo no produce un segundo score (una sola nota por intento) |
 
 Los scripts no cubren `state: unavailable` ni `SCORE_DEFERRED`: el bot no los produce solo y hay que forzar el
 fallo.
@@ -746,6 +751,13 @@ paths:
                 "$ref": "#/components/schemas/Problem"
         '403':
           description: X-Delegated-User presente pero inválido o distinto de learnerId.
+          content:
+            application/problem+json:
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        '404':
+          description: El conversacionId indicado no existe o pertenece a otro alumno
+            (respuesta unificada anti-enumeración).
           content:
             application/problem+json:
               schema:

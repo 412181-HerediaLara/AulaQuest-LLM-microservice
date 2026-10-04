@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Persistencia JDBC de la fila única de {@code rag_support_settings} (V51):
+/** Persistencia JDBC de la fila única de {@code rag_support_settings} (V56):
  * los parámetros de la política de respaldo del chat RAG que edita el ADMIN. */
 @Repository
 public class RagSupportSettingsRepository implements SupportPolicyPort, RagSupportSettingsPort {
@@ -28,14 +28,14 @@ public class RagSupportSettingsRepository implements SupportPolicyPort, RagSuppo
   }
 
   /** @return la política vigente, leída en cada llamada (sin caché).
-   * @throws IllegalStateException si la fila sembrada por V51 no existe */
+   * @throws IllegalStateException si la fila sembrada por V56 no existe */
   @Override
   public SupportPolicy current() {
     return settings().policy();
   }
 
   /** @return la política vigente junto con quién y cuándo la cambió.
-   * @throws IllegalStateException si la fila sembrada por V51 no existe */
+   * @throws IllegalStateException si la fila sembrada por V56 no existe */
   @Override
   public RagSupportSettings settings() {
     return jdbc.query(SELECT, (rs, row) ->
@@ -48,7 +48,7 @@ public class RagSupportSettingsRepository implements SupportPolicyPort, RagSuppo
         .stream()
         .findFirst()
         .orElseThrow(
-            () -> new IllegalStateException("Falta la configuración de respaldo del RAG (V51)"));
+            () -> new IllegalStateException("Falta la configuración de respaldo del RAG (V56)"));
   }
 
   /** @return si los fragmentos marcados quedan fuera del contexto (#3960) */

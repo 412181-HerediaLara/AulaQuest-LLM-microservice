@@ -8,10 +8,11 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /** Con el proveedor fake, los embeddings de textos distintos dan similitud
- * cercana a 0: el umbral real de V51 haría que el laboratorio y los tests se
- * abstengan siempre. En dev/test baja el umbral a -1 (todo fragmento recuperado
- * cuenta) solo si ningún ADMIN editó la configuración: nunca pisa un valor
- * elegido a mano, mismo criterio que {@link FakeFunctionDefaultsSeed}. */
+ * cercana a 0: cualquier umbral calibrado haría que el laboratorio y los tests
+ * se abstengan siempre. En dev/test asegura el umbral -1 (todo fragmento
+ * recuperado cuenta) solo si ningún ADMIN editó la configuración: nunca pisa un
+ * valor elegido a mano, mismo criterio que {@link FakeFunctionDefaultsSeed}.
+ * Hoy coincide con el default de V56; protege el lab si ese default cambia. */
 @Component
 @Profile({"dev", "test"})
 @ConditionalOnProperty(prefix = "llm.provider.fake", name = "enabled", havingValue = "true")
