@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
@@ -11,7 +12,7 @@ import org.springframework.stereotype.Repository;
 
 /** Adaptador JDBC de candidatos ordenados. Nunca expone material de credenciales. */
 @Repository
-public class FunctionModelCandidateRepository implements ModelCandidateChainPort {
+public class FunctionModelCandidateRepository implements ModelCandidateChainPort, ModelAssignmentCandidatePort {
   /** Result-set column one. */
   private static final int ONE = 1;
   /** Result-set column two. */
@@ -70,6 +71,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   }
 
   /** @param function target function. */
+  @Override
   public void lock(ModelFunction function) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))", rs -> { },
         "llm:model-assignment:" + function.name());
@@ -77,6 +79,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
 
   /** @param ids deployment ids.
    * @return locked state in UUID order. */
+  @Override
   public List<AdminDeployment> lockDeployments(List<UUID> ids) {
     if (ids.isEmpty()) {
       return List.of();
@@ -90,6 +93,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   }
 
   /** @param function target function. */
+  @Override
   public void deleteBackups(ModelFunction function) {
     jdbc.update("delete from llm.function_model_backups where function=?", key(function));
   }
@@ -97,6 +101,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   /** @param function target function.
    * @param priority backup priority.
    * @param deploymentId deployment identifier. */
+  @Override
   public void insertBackup(ModelFunction function, int priority, UUID deploymentId) {
     jdbc.update("insert into llm.function_model_backups(function,priority,model_deployment_id) values(?,?,?)",
         key(function), priority, deploymentId);
@@ -108,6 +113,4 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
 
   private record Row(boolean enabled, ModelCandidate candidate) { }
 
-  public record AdminDeployment(UUID id, String deploymentState, UUID credentialId, String providerKey,
-                                String credentialState, String credentialProviderKey) { }
 }

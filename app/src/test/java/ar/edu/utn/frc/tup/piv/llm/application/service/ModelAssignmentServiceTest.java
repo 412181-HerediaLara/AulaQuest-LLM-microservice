@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -10,14 +11,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidateRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -25,10 +25,11 @@ import org.mockito.ArgumentCaptor;
 class ModelAssignmentServiceTest {
   @Test
   void legacyReplacementKeepsNonTutorAssignmentsOutsideCandidateEligibility() {
-    var configs = mock(FunctionModelConfigRepository.class);
-    var candidates = mock(FunctionModelCandidateRepository.class);
-    var providers = mock(ProviderRegistry.class);
-    var service = new ModelAssignmentService(configs, candidates, providers);
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var candidates = mock(ModelAssignmentCandidatePort.class);
+    var chains = mock(ModelCandidateChainPort.class);
+    var providers = mock(ProviderAvailabilityPort.class);
+    var service = new ModelAssignmentService(configs, candidates, chains, providers);
     var deploymentId = UUID.randomUUID();
     var actor = new CallerIdentity("admin-service", null, "request-1", null);
 
@@ -116,8 +117,7 @@ class ModelAssignmentServiceTest {
     UUID principal = UUID.randomUUID();
     when(fixture.candidates().lockDeployments(anyList())).thenReturn(
         List.of(deployment(principal, "missing", "ENABLED", "ACTIVE")));
-    when(fixture.providers().required("missing")).thenThrow(
-        new ProviderException("PROVIDER_NOT_INSTALLED", "missing"));
+    when(fixture.providers().isInstalled("missing")).thenReturn(false);
 
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal, List.of(), actor()))
@@ -135,8 +135,7 @@ class ModelAssignmentServiceTest {
         List.of(deployment(principal, "fake", "ENABLED", "ACTIVE"),
             deployment(firstBackup, "openai", "ENABLED", "ACTIVE"),
             deployment(secondBackup, "anthropic", "ENABLED", "ACTIVE")));
-    when(fixture.configs().find(ModelFunction.TUTOR)).thenReturn(
-        Optional.of(new FunctionModelConfigRepository.Config(principal, false)));
+    when(fixture.configs().enabled(ModelFunction.TUTOR)).thenReturn(false);
 
     var result = fixture.service().replaceCandidates(ModelFunction.TUTOR, principal,
         List.of(new ModelAssignmentService.Backup(secondBackup, 2),
@@ -154,16 +153,18 @@ class ModelAssignmentServiceTest {
   }
 
   private static Fixture fixture() {
-    var configs = mock(FunctionModelConfigRepository.class);
-    var candidates = mock(FunctionModelCandidateRepository.class);
-    var providers = mock(ProviderRegistry.class);
-    return new Fixture(configs, candidates, providers,
-        new ModelAssignmentService(configs, candidates, providers));
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var candidates = mock(ModelAssignmentCandidatePort.class);
+    var chains = mock(ModelCandidateChainPort.class);
+    var providers = mock(ProviderAvailabilityPort.class);
+    when(providers.isInstalled(anyString())).thenReturn(true);
+    return new Fixture(configs, candidates, chains, providers,
+        new ModelAssignmentService(configs, candidates, chains, providers));
   }
 
-  private static FunctionModelCandidateRepository.AdminDeployment deployment(
+  private static ModelAssignmentCandidatePort.AdminDeployment deployment(
       UUID id, String provider, String deploymentState, String credentialState) {
-    return new FunctionModelCandidateRepository.AdminDeployment(id, deploymentState, UUID.randomUUID(), provider,
+    return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, UUID.randomUUID(), provider,
         credentialState, provider);
   }
 
@@ -172,8 +173,9 @@ class ModelAssignmentServiceTest {
   }
 
   private record Fixture(
-      FunctionModelConfigRepository configs,
-      FunctionModelCandidateRepository candidates,
-      ProviderRegistry providers,
+      FunctionModelAssignmentPort configs,
+      ModelAssignmentCandidatePort candidates,
+      ModelCandidateChainPort chains,
+      ProviderAvailabilityPort providers,
       ModelAssignmentService service) { }
 }

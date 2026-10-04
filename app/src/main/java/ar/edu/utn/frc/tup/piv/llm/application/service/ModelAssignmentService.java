@@ -1,11 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidateRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -14,24 +15,30 @@ import java.util.Locale;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataAccessException;
 
 /** Reemplazo administrativo atómico de la cadena de candidatos de una función. */
 @Service
 public class ModelAssignmentService {
   /** Repositorio de asignaciones principales. */
-  private final FunctionModelConfigRepository configs;
+  private final FunctionModelAssignmentPort configs;
   /** Repositorio de candidatos y dueño del lock. */
-  private final FunctionModelCandidateRepository candidates;
+  private final ModelAssignmentCandidatePort candidates;
+  /** Puerto de lectura de cadena. */
+  private final ModelCandidateChainPort chains;
   /** Registro de providers instalados. */
-  private final ProviderRegistry providers;
+  private final ProviderAvailabilityPort providers;
 
   /** @param configsParam assignment repository.
    * @param candidatesParam candidate repository.
+   * @param chainsParam candidate chain repository.
    * @param providersParam provider registry. */
-  public ModelAssignmentService(FunctionModelConfigRepository configsParam,
-      FunctionModelCandidateRepository candidatesParam, ProviderRegistry providersParam) {
+  public ModelAssignmentService(FunctionModelAssignmentPort configsParam,
+      ModelAssignmentCandidatePort candidatesParam, ModelCandidateChainPort chainsParam,
+      ProviderAvailabilityPort providersParam) {
     this.configs = configsParam;
     this.candidates = candidatesParam;
+    this.chains = chainsParam;
     this.providers = providersParam;
   }
 
@@ -41,9 +48,24 @@ public class ModelAssignmentService {
    * @param actor caller. */
   @Transactional
   public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
-    candidates.lock(function);
-    configs.upsert(function, principalId, actor);
-    candidates.deleteBackups(function);
+    try {
+      candidates.lock(function);
+      configs.upsert(function, principalId, actor);
+      candidates.deleteBackups(function);
+    } catch (DataAccessException exception) {
+      throw new ModelAssignmentPersistenceException(exception);
+    }
+  }
+
+  /** Carga la cadena administrativa sin exponer la causa JDBC al controlador.
+   * @param function función consultada.
+   * @return cadena configurada. */
+  public ModelCandidateChainPort.RuntimeChain load(ModelFunction function) {
+    try {
+      return chains.loadRuntime(function);
+    } catch (DataAccessException exception) {
+      throw new ModelAssignmentPersistenceException(exception);
+    }
   }
 
   /** Reemplaza atómicamente la cadena de TUTOR.
@@ -61,18 +83,20 @@ public class ModelAssignmentService {
     }
     var orderedBackups = backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList();
     validateIds(principalId, orderedBackups);
-    candidates.lock(function);
-    var ids = new ArrayList<UUID>();
-    ids.add(principalId);
-    orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
-    validateDeployments(ids);
-    configs.upsertPreservingEnabled(function, principalId, actor);
-    candidates.deleteBackups(function);
-    orderedBackups
-        .forEach(backup -> candidates.insertBackup(function, backup.priority(), backup.modelDeploymentId()));
-    boolean enabled = configs.find(function).orElseThrow().enabled();
-    return new CandidateConfiguration(function, enabled, principalId,
-        orderedBackups);
+    try {
+      candidates.lock(function);
+      var ids = new ArrayList<UUID>();
+      ids.add(principalId);
+      orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
+      validateDeployments(ids);
+      configs.upsertPreservingEnabled(function, principalId, actor);
+      candidates.deleteBackups(function);
+      orderedBackups.forEach(
+          backup -> candidates.insertBackup(function, backup.priority(), backup.modelDeploymentId()));
+      return new CandidateConfiguration(function, configs.enabled(function), principalId, orderedBackups);
+    } catch (DataAccessException exception) {
+      throw new ModelAssignmentPersistenceException(exception);
+    }
   }
 
   private void validateTutor(ModelFunction function) {
@@ -110,10 +134,8 @@ public class ModelAssignmentService {
           || !same(deployment.providerKey(), deployment.credentialProviderKey())) {
         throw new IllegalArgumentException("El deployment no es elegible");
       }
-      try {
-        providers.required(deployment.providerKey());
-      } catch (ProviderException exception) {
-        throw new IllegalArgumentException("El provider del deployment no está instalado", exception);
+      if (!providers.isInstalled(deployment.providerKey())) {
+        throw new IllegalArgumentException("El provider del deployment no está instalado");
       }
       if (!providerKeys.add(deployment.providerKey().toLowerCase(Locale.ROOT))) {
         throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");

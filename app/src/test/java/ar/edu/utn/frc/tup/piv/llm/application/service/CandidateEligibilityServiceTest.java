@@ -3,11 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -48,15 +48,15 @@ class CandidateEligibilityServiceTest {
     var fixture = fixture();
     var candidate = candidate();
     when(fixture.chains().readLive(candidate.deployment().id())).thenReturn(live(candidate));
-    when(fixture.providers().required("fake")).thenThrow(
-        new ProviderException("PROVIDER_NOT_INSTALLED", "fake"));
+    when(fixture.providers().isInstalled("fake")).thenReturn(false);
 
     assertThat(fixture.service().isEligible(candidate)).isFalse();
   }
 
   private static Fixture fixture() {
     var chains = mock(ModelCandidateChainPort.class);
-    var providers = mock(ProviderRegistry.class);
+    var providers = mock(ProviderAvailabilityPort.class);
+    when(providers.isInstalled(anyString())).thenReturn(true);
     return new Fixture(chains, providers, new CandidateEligibilityService(chains, providers));
   }
 
@@ -73,6 +73,6 @@ class CandidateEligibilityServiceTest {
 
   private record Fixture(
       ModelCandidateChainPort chains,
-      ProviderRegistry providers,
+      ProviderAvailabilityPort providers,
       CandidateEligibilityService service) { }
 }

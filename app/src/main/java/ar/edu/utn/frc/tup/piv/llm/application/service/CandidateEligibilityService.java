@@ -1,8 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import java.util.Locale;
 import org.springframework.stereotype.Service;
 
@@ -12,11 +11,11 @@ public class CandidateEligibilityService {
   /** Puerto de estado de candidatos. */
   private final ModelCandidateChainPort chains;
   /** Providers instalados. */
-  private final ProviderRegistry providers;
+  private final ProviderAvailabilityPort providers;
 
   /** @param chainsParam candidate state port.
    * @param providersParam installed providers. */
-  public CandidateEligibilityService(ModelCandidateChainPort chainsParam, ProviderRegistry providersParam) {
+  public CandidateEligibilityService(ModelCandidateChainPort chainsParam, ProviderAvailabilityPort providersParam) {
     this.chains = chainsParam;
     this.providers = providersParam;
   }
@@ -35,12 +34,7 @@ public class CandidateEligibilityService {
         || !same(live.providerKey(), live.credentialProviderKey())) {
       return false;
     }
-    try {
-      providers.required(live.providerKey());
-      return true;
-    } catch (ProviderException exception) {
-      return false;
-    }
+    return providers.isInstalled(live.providerKey());
   }
 
   private static boolean same(String left, String right) {
