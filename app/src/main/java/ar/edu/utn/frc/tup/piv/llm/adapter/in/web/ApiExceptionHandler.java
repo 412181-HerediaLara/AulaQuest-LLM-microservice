@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -396,6 +397,19 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(IllegalStateException.class)
   ProblemDetail conflict(IllegalStateException exception, HttpServletRequest request) {
     return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+  }
+
+  /** Falla de almacenamiento limitada a model assignments: 503 sin causa JDBC.
+   * @param exception falla de persistencia administrativa.
+   * @param request petición HTTP en curso.
+   * @return problema RFC 7807 seguro. */
+  @ExceptionHandler(ModelAssignmentPersistenceException.class)
+  ProblemDetail modelAssignmentPersistence(
+      ModelAssignmentPersistenceException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(
+        HttpStatus.SERVICE_UNAVAILABLE, "No se pudo administrar la configuración de modelos", request);
+    p.setProperty(PROP_ERROR, "model_assignment_unavailable");
+    return p;
   }
 
   @ExceptionHandler(DataIntegrityViolationException.class)
