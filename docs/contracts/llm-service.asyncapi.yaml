@@ -202,6 +202,9 @@ components:
       description: >
         Publicado cuando un intento cerrado es evaluado con éxito por el modelo y ponderado con la rúbrica.
         Soporta tanto la rúbrica institucional estándar de 5 dimensiones como rúbricas modulares de N dimensiones (US #368).
+        Las rúbricas modulares están detrás de `llm.evaluation.modular-rubrics.enabled`, apagada por defecto hasta el OK
+        de Tema 05: mientras esté apagada, `dimensions` sale solo con las 5 claves institucionales y un intento con
+        rúbrica modular se difiere (`SCORE_DEFERRED`, `RUBRIC_UNAVAILABLE`).
         El campo `score` lo calcula el servicio con los pesos de la rúbrica, no el modelo (RF-IA-15).
       allOf:
         - $ref: '#/components/schemas/Envelope'
