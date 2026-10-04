@@ -131,6 +131,11 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
+    # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
+    # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
+    modular-rubrics:
+      enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact

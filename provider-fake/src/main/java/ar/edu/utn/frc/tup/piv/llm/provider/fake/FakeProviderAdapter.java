@@ -10,11 +10,13 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Adapter sin llamadas de red ni credenciales, para integrar y probar el
@@ -73,6 +75,9 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * alumno (por ejemplo {@code <mensaje_alumno>}); no son parte de la
    * pregunta y no se citan. */
   private static final Pattern DELIMITER_TAG = Pattern.compile("</?[\\p{L}_]+>");
+
+  /** Patrón para extraer claves de dimensión del prompt del evaluador. */
+  private static final Pattern DIMENSION_LINE = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):");
 
   /** Puntaje mínimo (inclusive) que puede devolver el evaluador fake. */
   private static final int SCORE_MIN = 55;
@@ -206,15 +211,25 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * [{@value #SCORE_MIN}, {@value #SCORE_MIN} + {@value #SCORE_SPAN} - 1] con
    * una pequeña variación por dimensión; no evalúa nada real.
    * @param prompt contexto del desafío y transcripción a "evaluar".
-   * @return el JSON con las cinco dimensiones, listo para {@code
+   * @return el JSON con una clave por dimensión del prompt, listo para {@code
    *     EvaluatorPrompt.scoresFrom}. */
   private String evaluatorReply(String prompt) {
     int base = SCORE_MIN + Math.floorMod(prompt.hashCode(), SCORE_SPAN);
     Map<String, Integer> scores = new LinkedHashMap<>();
-    for (int index = 0; index < DIMENSIONS.size(); index++) {
+
+    List<String> keys = new ArrayList<>();
+    Matcher m = DIMENSION_LINE.matcher(prompt);
+    while (m.find()) {
+      keys.add(m.group(1));
+    }
+    if (keys.isEmpty()) {
+      keys = DIMENSIONS;
+    }
+
+    for (int index = 0; index < keys.size(); index++) {
       int spread = Math.floorMod(prompt.hashCode() + index * DIMENSION_SPREAD, DIMENSION_SPREAD + 1);
       int value = Math.min(SCORE_MIN + SCORE_SPAN - 1, Math.max(SCORE_MIN, base - DIMENSION_SPREAD / 2 + spread));
-      scores.put(DIMENSIONS.get(index), value);
+      scores.put(keys.get(index), value);
     }
     try {
       return json.writeValueAsString(scores);
