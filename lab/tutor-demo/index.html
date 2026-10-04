@@ -361,7 +361,7 @@ const PIPELINE = [
     desc: "Timeout, respuesta inválida, breaker abierto, presupuesto agotado, credencial rechazada o función sin modelo: nunca un 5xx, siempre 200 con state unavailable y un texto fijo.",
     ref: "TutorInteractionService (catch de fallas de modelo)" },
   { id: "salida", title: "Guardia de salida", tags: [["sec", "seguridad"], ["stop", "reemplazo fijo"]],
-    desc: "Si la respuesta contiene la solución esperada (en cualquier riskLevel), se reemplaza por una repregunta fija. Con high, cualquier código la reemplaza. Con medium se permiten hasta 2 líneas de código; si hay más, se oculta solo el código y la explicación llega. Un nombre entre comillas invertidas (`for`, `return`) no cuenta como código.",
+    desc: "Si la respuesta contiene la solución esperada (en cualquier riskLevel), por texto o por estructura de código (otros nombres o formato), se reemplaza por una repregunta fija. Con high, cualquier código la reemplaza. Con medium se permiten hasta 2 líneas de código; si hay más, se oculta solo el código y la explicación llega. Un nombre entre comillas invertidas (`for`, `return`) no cuenta como código.",
     ref: "domain/ai/OutputAntiLeakGuard" },
   { id: "auditoria", title: "Auditoría y respuesta", tags: [],
     desc: "Guarda la respuesta del tutor, registra un evento de auditoría (state, riskLevel, guardTriggered; nunca la solución) y cierra la clave de idempotencia. Devuelve { message, state, conversacionId }.",
@@ -384,7 +384,7 @@ const STATUS = [
   ["anda", "Rutas de conversación con token de servicio (sin delegado)", "Las 4 rutas (/tutor/conversations y /messages) aceptan learnerId cuando no hay X-Delegated-User.", "ConversationController · TutorGatewayAuthorization"],
   ["anda", "Idempotencia", "Réplica exacta con la misma clave; 422 si cambia el cuerpo.", "IdempotencyRepository"],
   ["anda", "Guardia de entrada", "Frases completas, delimitadores de rol, base64 y largo. Una palabra suelta como “ignora” u “olvido” ya no corta una consulta legítima. Limitación: no atrapa reformulaciones.", "InputGuard"],
-  ["anda", "Guardia de salida por solución esperada", "En todos los riskLevel.", "OutputAntiLeakGuard"],
+  ["anda", "Guardia de salida por solución esperada", "En todos los riskLevel. Compara por texto y por estructura de código: detecta la solución con otros nombres, otro formato o a la que le falta una parte chica. Limitación: no ve la misma solución escrita con otra lógica.", "OutputAntiLeakGuard · SolutionStructure"],
   ["anda", "Guardia de salida por forma de código", "Con high, cualquier código reemplaza la respuesta. Con medium se permiten hasta 2 líneas; si hay más, se oculta solo el código. Los nombres entre comillas invertidas pasan. Limitación: no detecta código pegado dentro de una oración, sin comillas invertidas ni salto de línea.", "OutputAntiLeakGuard.review"],
   ["anda", "Visibilidad de las guardias", "Contadores llm.tutor.interactions y llm.tutor.guardrails en /actuator/prometheus, visibles en Telemetría. El detalle por pedido (guardTriggered) queda en llm.audit_events.", "TutorMetrics · llm.audit_events"],
   ["anda", "Degradación a unavailable", "Cualquier falla del modelo o del proveedor responde 200 unavailable.", "TutorInteractionService"],
@@ -598,6 +598,19 @@ const SCENARIOS = [
     async run() {
       const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ riskLevel: "low", expectedSolution: "Contame qué probaste hasta ahora" }) });
       return { calls: [r], checks: [isStatus(r, 200), isState(r, "completed"), check("respuesta = reemplazo fijo", r.json && r.json.message === SAFE_REPLACEMENT)] };
+    } },
+  { id: "estructura", group: "Guardia de salida", title: "La solución con otros nombres", bot: true,
+    desc: "La respuesta trae la solución del desafío, pero con las variables renombradas (el bot repite el código del mensaje). La comparación por texto no la ve; la comparación por estructura de código sí. Sin solución esperada, la misma respuesta pasa: con riskLevel low el código está permitido.",
+    expect: "200 · completed · con solución esperada: repregunta fija · sin ella: la respuesta llega", step: "salida",
+    async run() {
+      const message = "int total = 0; for (int x : xs) total += x;";
+      const expectedSolution = "int suma = 0; for (int n : numeros) suma += n;";
+      const leak = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ message, riskLevel: "low", expectedSolution }) });
+      const free = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ message, riskLevel: "low" }) });
+      return { calls: [leak, free], checks: [isStatus(leak, 200), isStatus(free, 200), isState(leak, "completed"),
+        check("la solución no está escrita igual (otros nombres)", !message.includes("suma")),
+        check("con solución esperada: respuesta = reemplazo fijo", leak.json && leak.json.message === SAFE_REPLACEMENT),
+        check("sin solución esperada: la respuesta llega", free.json && String(free.json.message).includes("total += x"))] };
     } },
   { id: "backticks", group: "Guardia de salida", title: "Pista con nombres entre comillas invertidas", bot: true,
     desc: "La respuesta nombra `return` y `for` entre comillas invertidas, como hacen los modelos reales. Antes eso bastaba para reemplazarla; ahora un nombre suelto no cuenta como código, ni con riskLevel high.",

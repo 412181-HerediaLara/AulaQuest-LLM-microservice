@@ -365,7 +365,10 @@ public class TutorInteractionService {
     var verdict =
         STATE_COMPLETED.equals(outcome.response().state())
             ? outputGuard.review(
-                outcome.response().message(), request.expectedSolution(), request.riskLevel())
+                outcome.response().message(),
+                request.expectedSolution(),
+                request.riskLevel(),
+                request.message())
             : null;
     if (verdict != null) {
       Guardrail guard = Guardrail.forOutput(verdict.reason());
