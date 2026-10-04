@@ -52,7 +52,11 @@ class PgVectorRequiredIT {
       flyway.migrate();
       flyway.validate();
 
-      assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("53");
+      var all = flyway.info().all();
+      assertThat(flyway.info().pending()).as("no quedan migraciones sin aplicar").isEmpty();
+      assertThat(flyway.info().current().getVersion())
+          .as("la base quedó en la última migración del classpath")
+          .isEqualTo(all[all.length - 1].getVersion());
     }
   }
 
