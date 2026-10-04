@@ -1,7 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionResponse;
@@ -24,8 +29,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 @DisplayName("LLM-S18-H02 — Suite de Protección contra Bucles y Menciones No Válidas")
 class MentionLoopProtectionTest {
@@ -439,6 +447,110 @@ class MentionLoopProtectionTest {
       circuitBreaker.resetAll();
       assertFalse(circuitBreaker.isCircuitOpen(threadA));
       assertFalse(circuitBreaker.isCircuitOpen(threadB));
+    }
+  }
+
+  @Nested
+  @DisplayName("T4: Payloads maliciosos y atributos faltantes por HTTP real (#4057)")
+  class HttpPayloadTests {
+
+    private static final String URL = "/api/llm/v1/agent/mentions";
+
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUpMvc() {
+      mvc =
+          MockMvcBuilders.standaloneSetup(controller)
+              .setControllerAdvice(new ApiExceptionHandler())
+              .build();
+    }
+
+    private String body(String threadId, String role, String text) {
+      StringBuilder json = new StringBuilder("{\"message_id\":\"msg-x\",\"cohort_id\":\"c-1\"");
+      if (threadId != null) {
+        json.append(",\"thread_id\":\"").append(threadId).append('"');
+      }
+      if (role != null) {
+        json.append(",\"sender_role\":\"").append(role).append('"');
+      }
+      json.append(",\"student_id\":\"st-1\"");
+      if (text != null) {
+        json.append(",\"text\":\"").append(text).append('"');
+      }
+      return json.append('}').toString();
+    }
+
+    @Test
+    @DisplayName("Sin thread_id o sin text responde 400 ProblemDetail y no consume el disyuntor")
+    void missingThreadOrTextIsRejectedWith400() throws Exception {
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body(null, "student", "@agente hola")))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-notext", "student", null)))
+          .andExpect(status().isBadRequest());
+
+      assertEquals(0, circuitBreaker.getRecentMentionCount("th-notext"));
+    }
+
+    @Test
+    @DisplayName("JSON malformado responde 400 sin procesar la mención")
+    void malformedJsonIsRejected() throws Exception {
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{\"thread_id\":"))
+          .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Roles disfrazados o combinados se descartan con 204 sin asumir ningún rol")
+    void disguisedRolesAreSilentlyDropped() throws Exception {
+      String[] disguised = {
+        "student,teacher", "student-bot", "bot student", "student\\u200B", "ROLE_STUDENT", "admin"
+      };
+      for (String role : disguised) {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                .content(body("th-disguised", role, "@agente hola")))
+            .andExpect(status().isNoContent());
+      }
+      // Los descartes no cuentan para el disyuntor del hilo
+      assertEquals(0, circuitBreaker.getRecentMentionCount("th-disguised"));
+    }
+
+    @Test
+    @DisplayName("Un rol válido con espacios y mayúsculas mezcladas se acepta")
+    void validRoleWithOddCasingIsAccepted() throws Exception {
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-casing", "  StUdEnT ", "pregunta")))
+          .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Un texto con muchas automenciones y variantes Unicode sale neutralizado")
+    void textFullOfSelfMentionsIsNeutralized() throws Exception {
+      String text = "@agente ".repeat(500) + "\\uFF20agente @\\u200Bagent";
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-flood", "student", text)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.replyText", org.hamcrest.Matchers.not(
+              org.hamcrest.Matchers.containsString("@agent"))))
+          .andExpect(jsonPath("$.replyText", org.hamcrest.Matchers.not(
+              org.hamcrest.Matchers.containsString("\uFF20"))));
+    }
+
+    @Test
+    @DisplayName("Una ráfaga por HTTP en el mismo hilo corta en la cuarta con 429 LOOP_SUSPECTED")
+    void burstOverHttpTripsWith429() throws Exception {
+      for (int i = 0; i < 3; i++) {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                .content(body("th-http-burst", "teacher", "@agente " + i)))
+            .andExpect(status().isOk());
+      }
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-http-burst", "teacher", "@agente 4")))
+          .andExpect(status().isTooManyRequests())
+          .andExpect(jsonPath("$.code").value("LOOP_SUSPECTED"))
+          .andExpect(jsonPath("$.thread_id").value("th-http-burst"));
     }
   }
 
