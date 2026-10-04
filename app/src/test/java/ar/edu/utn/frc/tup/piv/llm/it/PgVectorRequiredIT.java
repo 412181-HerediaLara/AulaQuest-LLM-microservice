@@ -57,7 +57,6 @@ class PgVectorRequiredIT {
       assertThat(flyway.info().current().getVersion())
           .as("la base quedó en la última migración del classpath")
           .isEqualTo(all[all.length - 1].getVersion());
-
     }
   }
 
