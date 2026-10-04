@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.DraftReviewService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedTextScreen;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
@@ -45,6 +46,9 @@ import org.springframework.web.server.ResponseStatusException;
     "${app.api.private-path}/v1/courses/{courseCohortId}/generation-requests"
         + "/{generationRequestId}/draft")
 public class GenerationDraftController {
+  /** Filtro de texto no confiable, usado para marcar fragmentos del material. */
+  private static final UntrustedTextScreen TEXT_SCREEN = new UntrustedTextScreen();
+
   /** Casos de uso de la revisión del borrador. */
   private final DraftReviewService service;
   /** Resuelve la identidad autenticada a partir de los headers del Gateway. */
@@ -300,12 +304,20 @@ public class GenerationDraftController {
   // Fragmento fuente de la pregunta, en snake_case (ver DraftQuestion.source).
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record SourceResponse(
-      UUID documentId, String documentName, int pageNumber, String text) {
+      UUID documentId,
+      String documentName,
+      int pageNumber,
+      String text,
+      boolean instructionSuspect) {
 
     static SourceResponse of(ReviewedQuestion question) {
       var source = question.source();
       return new SourceResponse(
-          source.documentId(), source.documentName(), source.pageNumber(), source.text());
+          source.documentId(),
+          source.documentName(),
+          source.pageNumber(),
+          source.text(),
+          TEXT_SCREEN.hasEmbeddedInstructions(source.text()));
     }
   }
 }
