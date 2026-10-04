@@ -40,8 +40,9 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
     var request = invocation.request();
     var deployment =
-        deployments
-            .forId(invocation.deployment().id())
+        (request.function() == ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR
+            ? deployments.runtimeDeployment(invocation.deployment().id())
+            : deployments.forId(invocation.deployment().id()))
             .orElseThrow(
                 () -> new IllegalStateException("El deployment resuelto no está disponible"));
     var credential =

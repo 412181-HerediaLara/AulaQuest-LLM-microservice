@@ -88,7 +88,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
   public void markDone(long id) {
     jdbc.update(
         "UPDATE llm.moderation_remoderation_queue SET status = 'DONE', " + FORGET_TEXT
-            + " WHERE id = ?",
+            + " WHERE id = ? AND status = 'PENDING'",
         id);
   }
 
@@ -98,7 +98,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
   public void markFailed(long id) {
     jdbc.update(
         "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
-            + " WHERE id = ?",
+            + " WHERE id = ? AND status = 'PENDING'",
         id);
   }
 
@@ -114,7 +114,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         """
         UPDATE llm.moderation_remoderation_queue
         SET attempts = attempts + 1, next_attempt_at = now() + make_interval(secs => ?)
-        WHERE id = ?
+        WHERE id = ? AND status = 'PENDING'
         """,
         delayMillis / MILLIS_PER_SECOND,
         id);
