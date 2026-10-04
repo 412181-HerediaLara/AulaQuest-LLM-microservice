@@ -248,6 +248,7 @@ o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
 | Hasta 2 líneas de código en **toda** la respuesta (bloques, líneas sueltas e instrucciones entre backticks) | Pasa | Se reemplaza |
 | 3 o más líneas de código en toda la respuesta, aunque estén repartidas en bloques chicos o en instrucciones entre backticks | Se oculta todo el código | Se reemplaza |
 | 3 o más líneas seguidas con forma de código fuera de un bloque (las líneas en blanco no cortan la racha) | Se oculta ese código | Se reemplaza |
+| Código pegado dentro de una oración, sin backticks ni salto de línea (`Recorré con for (int x : lista)`, `hacé suma += n`, `return suma;`) | Pasa (no cuenta) | Se reemplaza |
 
 "Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá
 escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se reemplaza toda la

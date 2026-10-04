@@ -169,6 +169,55 @@ class OutputAntiLeakGuardCoverageTest {
   }
 
   @Test
+  void highRejectsCodeWrittenInsideASentence() {
+    String[] leaks = {
+      "Para resolver \"int suma = 0; for (int i = 0; i < n;\" pensá primero el patrón.",
+      "Recorré con for (int x : lista) y acumulá los que cumplan.",
+      "Fijate que if (n % 2 == 0) te dice cuáles son los pares.",
+      "Mientras while (i < n) siga, seguís recorriendo.",
+      "Te falta hacer suma += n en cada vuelta.",
+      "Avanzá con i++; en cada vuelta del ciclo.",
+      "Al final hacé return suma; y listo.",
+      "La clave es return n * f(n - 1) en el caso general.",
+      "Agregá el elemento con lista.add(x); al final.",
+      "Antes del ciclo poné total = a + b; nada más."
+    };
+
+    for (String leak : leaks) {
+      assertThat(guard.looksLikeCode(leak, true)).as(leak).isTrue();
+      assertThat(guard.review(leak, null, "high").message())
+          .isEqualTo(OutputAntiLeakGuard.SAFE_REPLACEMENT);
+    }
+  }
+
+  @Test
+  void highKeepsSentencesThatOnlyLookABitLikeCode() {
+    String[] hints = {
+      "Usá un for (o un while) para recorrer la lista.",
+      "Un if (cuando la condición es verdadera) ejecuta su bloque.",
+      "Pensá en el caso base (n = 0); después seguí con el resto.",
+      "Revisá el return de tu método; ¿qué devuelve cuando la lista está vacía?",
+      "En C++ y en Java el ciclo se escribe parecido.",
+      "El resultado = suma de los pares; pensá cómo acumularla.",
+      "¿Qué pasa si la lista está vacía (o tiene un solo elemento)?"
+    };
+
+    for (String hint : hints) {
+      assertThat(guard.looksLikeCode(hint, true)).as(hint).isFalse();
+      assertThat(guard.review(hint, null, "high")).as(hint).isNull();
+    }
+  }
+
+  @Test
+  void codeInsideASentenceDoesNotChangeTheMediumRule() {
+    String response = "Te falta hacer suma += n en cada vuelta.";
+
+    assertThat(guard.looksLikeCode(response, false)).isFalse();
+    assertThat(guard.review(response, null, "medium")).isNull();
+    assertThat(guard.review(response, null, "low")).isNull();
+  }
+
+  @Test
   void matchesTheExpectedSolutionNormalizingCaseAndWhitespace() {
     assertThat(guard.containsLeak("la clave es\n  USAR UN HASHMAP", "usar un hashmap")).isTrue();
   }
