@@ -114,6 +114,31 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void tutorCandidatesRejectRepeatedProvidersAndIneligibleDeployments() throws Exception {
+    String tutor = fakeDeployment("tutor").toString();
+    String evaluator = fakeDeployment("evaluator").toString();
+    String candidates = "/api/llm/model-assignments/TUTOR/candidates";
+
+    mvc.perform(
+            asAdmin(put(candidates))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .content("{\"principalModelDeploymentId\":\"" + tutor + "\",\"backups\":[{\"modelDeploymentId\":\""
+                    + evaluator + "\",\"priority\":1}]}"))
+        .andExpect(status().isUnprocessableEntity());
+
+    jdbc.update("update llm.model_deployments set state='DISABLED' where id=?", fakeDeployment("tutor"));
+    try {
+      mvc.perform(
+              asAdmin(put(candidates))
+                  .header("Idempotency-Key", UUID.randomUUID().toString())
+                  .content("{\"principalModelDeploymentId\":\"" + tutor + "\",\"backups\":[]}"))
+          .andExpect(status().isUnprocessableEntity());
+    } finally {
+      jdbc.update("update llm.model_deployments set state='ENABLED' where id=?", fakeDeployment("tutor"));
+    }
+  }
+
+  @Test
   void institutionalCalibrationRequiresProfileAndTarget() throws Exception {
     UUID c = UUID.randomUUID();
     // El perfil institucional es global; se parte de un estado conocido para que el caso sea

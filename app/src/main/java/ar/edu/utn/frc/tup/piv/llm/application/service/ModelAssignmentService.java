@@ -15,14 +15,14 @@ import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 
-/** Atomic administrative replacement of one function's candidate chain. */
+/** Reemplazo administrativo atómico de la cadena de candidatos de una función. */
 @Service
 public class ModelAssignmentService {
-  /** Principal assignment repository. */
+  /** Repositorio de asignaciones principales. */
   private final FunctionModelConfigRepository configs;
-  /** Candidate repository and lock owner. */
+  /** Repositorio de candidatos y dueño del lock. */
   private final FunctionModelCandidateRepository candidates;
-  /** Installed provider registry. */
+  /** Registro de providers instalados. */
   private final ProviderRegistry providers;
 
   /** @param configsParam assignment repository.
@@ -35,7 +35,7 @@ public class ModelAssignmentService {
     this.providers = providersParam;
   }
 
-  /** Replaces the legacy principal and removes optional backups.
+  /** Reemplaza el principal legacy y elimina los respaldos opcionales.
    * @param function target function.
    * @param principalId deployment id.
    * @param actor caller. */
@@ -46,7 +46,7 @@ public class ModelAssignmentService {
     candidates.deleteBackups(function);
   }
 
-  /** Replaces the TUTOR chain atomically.
+  /** Reemplaza atómicamente la cadena de TUTOR.
    * @param function target function.
    * @param principalId principal id.
    * @param backups ordered backups.

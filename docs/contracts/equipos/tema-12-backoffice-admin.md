@@ -101,7 +101,7 @@ incompatible con el estado actual devuelve `409`.
 | Calibración institucional | `GET/POST /admin/institutional-calibration/profile`; `GET/POST /admin/institutional-calibration/runs`. |
 | Evaluadores | `GET /admin/evaluator-models`; `GET .../active`; `GET .../calibration-target`; `GET .../events`. |
 | Candidato | `POST .../{deploymentId}/chat`; `POST .../chat/stream`; `POST .../activate`; `POST .../select-for-calibration`; `GET .../usage`; `GET/DELETE .../{deploymentId}`. |
-| Asignación | `GET/PUT /model-assignments/{function}`. Para TUTOR, `GET/PUT /model-assignments/TUTOR/candidates` administra principal y hasta dos respaldos ordenados. La configuración A/B/C no activa failover productivo hasta #4932. |
+| Asignación | `GET/PUT /model-assignments/{function}`. El `PUT` legacy reemplaza el principal, habilita la función y elimina los respaldos TUTOR existentes. Para TUTOR, `GET/PUT /model-assignments/TUTOR/candidates` administra principal y hasta dos respaldos ordenados. La configuración A/B/C no activa failover productivo hasta #4932. |
 
 **Ejemplo — registrar una credencial** (`secrets` es `writeOnly`, nunca vuelve en la respuesta):
 

@@ -6,12 +6,12 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.Locale;
 import org.springframework.stereotype.Service;
 
-/** Revalidates one snapshot candidate immediately before a future TUTOR attempt. */
+/** Revalida un candidato del snapshot antes de un futuro intento de TUTOR. */
 @Service
 public class CandidateEligibilityService {
-  /** Candidate state port. */
+  /** Puerto de estado de candidatos. */
   private final ModelCandidateChainPort chains;
-  /** Installed providers. */
+  /** Providers instalados. */
   private final ProviderRegistry providers;
 
   /** @param chainsParam candidate state port.

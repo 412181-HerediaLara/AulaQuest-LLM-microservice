@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** JDBC adapter for ordered candidates. It never exposes credential material. */
+/** Adaptador JDBC de candidatos ordenados. Nunca expone material de credenciales. */
 @Repository
 public class FunctionModelCandidateRepository implements ModelCandidateChainPort {
   /** Result-set column one. */
@@ -36,7 +36,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
     this.jdbc = jdbcParam;
   }
 
-  /** Loads the principal and optional backups in priority order. */
+  /** Carga el principal y los respaldos opcionales por prioridad. */
   @Override
   public RuntimeChain loadRuntime(ModelFunction function) {
     var rows = jdbc.query(
@@ -57,7 +57,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
     return new RuntimeChain(function, rows.getFirst().enabled(), rows.stream().map(Row::candidate).toList());
   }
 
-  /** Reads mutable deployment and credential state. */
+  /** Lee el estado mutable del deployment y su credencial. */
   @Override
   public LiveCandidateState readLive(UUID deploymentId) {
     return jdbc.query(

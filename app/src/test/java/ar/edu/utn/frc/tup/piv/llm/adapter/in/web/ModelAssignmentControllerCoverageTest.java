@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.server.ResponseStatusException;
 
 class ModelAssignmentControllerCoverageTest {
   @AfterEach
@@ -71,6 +73,28 @@ class ModelAssignmentControllerCoverageTest {
         org.mockito.ArgumentMatchers.any(CallerIdentity.class));
   }
 
+  @Test
+  void legacyOperationsRejectAnAdminWithoutTheRequiredScope() {
+    authenticate(Set.of(), Set.of("ADMIN"));
+
+    ResponseStatusException exception = catchThrowableOfType(
+        () -> controller(mock(FunctionModelCandidateRepository.class), mock(ModelAssignmentService.class)).get("TUTOR"),
+        ResponseStatusException.class);
+
+    assertThat(exception.getStatusCode().value()).isEqualTo(401);
+  }
+
+  @Test
+  void candidateOperationsRejectAServiceWithoutTheAdminRole() {
+    authenticate(Set.of("llm.model-assignment.manage"), Set.of("TEACHER"));
+
+    ResponseStatusException exception = catchThrowableOfType(
+        () -> controller(mock(FunctionModelCandidateRepository.class), mock(ModelAssignmentService.class)).candidates("TUTOR"),
+        ResponseStatusException.class);
+
+    assertThat(exception.getStatusCode().value()).isEqualTo(403);
+  }
+
   private static ModelAssignmentController controller(FunctionModelCandidateRepository candidates,
       ModelAssignmentService assignments) {
     return new ModelAssignmentController(candidates, assignments, "admin-service", "llm.model-assignment.manage");
@@ -83,10 +107,14 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   private static void authenticate() {
+    authenticate(Set.of("llm.model-assignment.manage"), Set.of("ADMIN"));
+  }
+
+  private static void authenticate(Set<String> scopes, Set<String> roles) {
     UUID actor = UUID.randomUUID();
     var auth = new UsernamePasswordAuthenticationToken("admin-service", "n/a",
-        List.of(new SimpleGrantedAuthority("llm.model-assignment.manage")));
-    auth.setDetails(new GatewayCallerDetails(actor.toString(), "request", "trace", Set.of(), Set.of("ADMIN")));
+        scopes.stream().map(SimpleGrantedAuthority::new).toList());
+    auth.setDetails(new GatewayCallerDetails(actor.toString(), "request", "trace", Set.of(), roles));
     SecurityContextHolder.getContext().setAuthentication(auth);
   }
 }
