@@ -246,17 +246,17 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
   }
 
   private String interaccionTutor(UUID learner, int n) {
-    return "{\"attemptId\":\""
+    return "{\"attempt_id\":\""
         + UUID.randomUUID()
-        + "\",\"challengeId\":\""
+        + "\",\"challenge_id\":\""
         + UUID.randomUUID()
-        + "\",\"courseCohortId\":\""
+        + "\",\"course_cohort_id\":\""
         + cohort
-        + "\",\"learnerId\":\""
+        + "\",\"learner_id\":\""
         + learner
         + "\",\"message\":\"¿Cómo sigo con el paso "
         + n
-        + "?\",\"riskLevel\":\"low\"}";
+        + "?\",\"risk_level\":\"low\"}";
   }
 
   /** Identidad M2M de practice-service; un usuario delegado por llamada evita el anti-flood. */

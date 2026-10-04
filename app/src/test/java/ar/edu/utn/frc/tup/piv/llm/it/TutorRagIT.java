@@ -61,11 +61,11 @@ class TutorRagIT extends AbstractIntegrationIT {
                     practiceAs(learner, post("/api/llm/tutor/conversations"))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .content(
-                            "{\"courseCohortId\":\""
+                            "{\"course_cohort_id\":\""
                                 + cohort
-                                + "\",\"learnerId\":\""
+                                + "\",\"learner_id\":\""
                                 + learner
-                                + "\",\"challengeId\":\""
+                                + "\",\"challenge_id\":\""
                                 + challenge
                                 + "\",\"titulo\":\"Duda\"}"))
                 .andExpect(status().isCreated()))
@@ -74,21 +74,21 @@ class TutorRagIT extends AbstractIntegrationIT {
     assertThat(
             body(mvc.perform(
                         practiceAs(learner, get("/api/llm/tutor/conversations"))
-                            .param("learnerId", learner.toString()))
+                            .param("learner_id", learner.toString()))
                     .andExpect(status().isOk()))
                 .size())
         .isEqualTo(1);
 
     String interaction =
-        "{\"attemptId\":\""
+        "{\"attempt_id\":\""
             + UUID.randomUUID()
-            + "\",\"challengeId\":\""
+            + "\",\"challenge_id\":\""
             + challenge
-            + "\",\"courseCohortId\":\""
+            + "\",\"course_cohort_id\":\""
             + cohort
-            + "\",\"learnerId\":\""
+            + "\",\"learner_id\":\""
             + learner
-            + "\",\"message\":\"¿Cómo empiezo?\",\"riskLevel\":\"low\",\"conversacionId\":\""
+            + "\",\"message\":\"¿Cómo empiezo?\",\"risk_level\":\"low\",\"conversacion_id\":\""
             + convId
             + "\"}";
     String key = UUID.randomUUID().toString();
@@ -123,21 +123,21 @@ class TutorRagIT extends AbstractIntegrationIT {
     mvc.perform(
             practice(post("/api/llm/tutor/interactions"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .content("{\"message\":\"x\",\"riskLevel\":\"nope\"}"))
+                .content("{\"message\":\"x\",\"risk_level\":\"nope\"}"))
         .andExpect(status().isUnprocessableEntity());
     mvc.perform(
             practice(post("/api/llm/tutor/interactions"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .content(
-                    "{\"attemptId\":\""
+                    "{\"attempt_id\":\""
                         + UUID.randomUUID()
-                        + "\",\"challengeId\":\""
+                        + "\",\"challenge_id\":\""
                         + UUID.randomUUID()
-                        + "\",\"courseCohortId\":\""
+                        + "\",\"course_cohort_id\":\""
                         + UUID.randomUUID()
-                        + "\",\"learnerId\":\""
+                        + "\",\"learner_id\":\""
                         + TEACHER
-                        + "\",\"message\":\"\",\"riskLevel\":\"low\"}"))
+                        + "\",\"message\":\"\",\"risk_level\":\"low\"}"))
         .andExpect(status().isUnprocessableEntity());
     mvc.perform(
             post("/api/llm/tutor/interactions")

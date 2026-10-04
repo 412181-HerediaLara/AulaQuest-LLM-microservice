@@ -113,7 +113,7 @@ class TutorInteractionHttpTest {
     mvc.perform(
             gateway(TRUSTED, "MS,llm.tutor.interact")
                 .header("X-Request-Id", "req-400")
-                .content("{\"attemptId\":"))
+                .content("{\"attempt_id\":"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.status").value(400))
@@ -189,6 +189,40 @@ class TutorInteractionHttpTest {
         .andExpect(jsonPath("$.detail").value("Tope por desafío alcanzado"));
   }
 
+  @Test
+  void respondsWithExactlyTheSnakeCaseTutorResponseKeys() throws Exception {
+    UUID conversationId = UUID.randomUUID();
+    when(service.respond(any(), any(), any()))
+        .thenReturn(new TutorInteractionService.Response("Pensá.", "completed", conversationId));
+
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(interaction(learner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.message").value("Pensá."))
+        .andExpect(jsonPath("$.state").value("completed"))
+        .andExpect(jsonPath("$.conversacion_id").value(conversationId.toString()))
+        .andExpect(jsonPath("$.conversacionId").doesNotExist());
+  }
+
+  @Test
+  void rejectsACamelCaseBodyBecauseOnlySnakeCaseIsAccepted() throws Exception {
+    String camelCase =
+        "{\"attemptId\":\""
+            + UUID.randomUUID()
+            + "\",\"challengeId\":\""
+            + UUID.randomUUID()
+            + "\",\"courseCohortId\":\""
+            + UUID.randomUUID()
+            + "\",\"learnerId\":\""
+            + learner
+            + "\",\"message\":\"hola\",\"riskLevel\":\"low\"}";
+
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(camelCase))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+    verify(service, never()).respond(any(), any(), any());
+  }
+
   private static MockHttpServletRequestBuilder gateway(String serviceId, String scopes) {
     return post(PATH)
         .header("X-Principal-Type", "service")
@@ -199,14 +233,14 @@ class TutorInteractionHttpTest {
   }
 
   private static String interaction(UUID learnerId) {
-    return "{\"attemptId\":\""
+    return "{\"attempt_id\":\""
         + UUID.randomUUID()
-        + "\",\"challengeId\":\""
+        + "\",\"challenge_id\":\""
         + UUID.randomUUID()
-        + "\",\"courseCohortId\":\""
+        + "\",\"course_cohort_id\":\""
         + UUID.randomUUID()
-        + "\",\"learnerId\":\""
+        + "\",\"learner_id\":\""
         + learnerId
-        + "\",\"message\":\"¿Cómo empiezo?\",\"riskLevel\":\"low\"}";
+        + "\",\"message\":\"¿Cómo empiezo?\",\"risk_level\":\"low\"}";
   }
 }
