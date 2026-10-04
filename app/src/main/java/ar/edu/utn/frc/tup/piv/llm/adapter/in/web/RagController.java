@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +47,9 @@ public class RagController {
   /** Verifica que el llamador sea docente del curso propietario. */
   private final CourseAuthorization courseAuthorization;
 
+  /** Fragmentos pendientes de reindexar por documento (#3948). */
+  private final RagReindexService reindex;
+
   /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
    * @param chatParam servicio de chat RAG.
    * @param authorizationParam resolución de identidad del llamador.
@@ -54,21 +59,42 @@ public class RagController {
       RagChatService chatParam,
       RagGatewayAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam) {
+    this(ingestionParam, chatParam, authorizationParam, courseAuthorizationParam, null);
+  }
+
+  /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
+   * @param chatParam servicio de chat RAG.
+   * @param authorizationParam resolución de identidad del llamador.
+   * @param courseAuthorizationParam autorización de rol docente sobre la cohorte.
+   * @param reindexParam fragmentos pendientes de reindexar, o {@code null} si no
+   *     se informan */
+  @org.springframework.beans.factory.annotation.Autowired
+  public RagController(
+      RagIngestionService ingestionParam,
+      RagChatService chatParam,
+      RagGatewayAuthorization authorizationParam,
+      CourseAuthorization courseAuthorizationParam,
+      RagReindexService reindexParam) {
     this.ingestion = ingestionParam;
     this.chatService = chatParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
+    this.reindex = reindexParam;
   }
 
   /** Lista los documentos RAG indexados para una cohorte de curso.
    * @param courseCohortId cohorte a consultar.
    * @return documentos de la cohorte. */
   @GetMapping("/documents")
-  public List<RagDocument> listDocuments(
+  public List<RagDocumentView> listDocuments(
       @RequestParam UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     courseAuthorization.requireTeacher(courseCohortId, actor);
-    return ingestion.list(courseCohortId);
+    List<RagDocument> documents = ingestion.list(courseCohortId);
+    Map<UUID, Integer> pending = pending(documents.stream().map(RagDocument::id).toList());
+    return documents.stream()
+        .map(document -> new RagDocumentView(document, pending.getOrDefault(document.id(), 0)))
+        .toList();
   }
 
   /** @param courseCohortId cohorte propietaria del documento.
@@ -77,7 +103,7 @@ public class RagController {
    * @return 201 Created con el documento registrado.
    * @throws IOException si no se puede leer el contenido del archivo. */
   @PostMapping("/documents")
-  public ResponseEntity<RagDocument> uploadDocument(
+  public ResponseEntity<RagDocumentView> uploadDocument(
       @RequestParam UUID courseCohortId,
       @RequestParam("file") MultipartFile file,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
@@ -89,7 +115,10 @@ public class RagController {
     RagDocument document =
         ingestion.upload(
             courseCohortId, file.getOriginalFilename(), file.getBytes(), idempotencyKey, actor);
-    return ResponseEntity.status(HttpStatus.CREATED).body(document);
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .body(
+            new RagDocumentView(
+                document, pending(List.of(document.id())).getOrDefault(document.id(), 0)));
   }
 
   /** Sube un documento de muestra, para probar el flujo sin adjuntar un PDF.
@@ -237,4 +266,16 @@ public class RagController {
       List<UUID> documentIds,
       String pregunta,
       UUID conversacionId) { }
+
+  private Map<UUID, Integer> pending(List<UUID> documentIds) {
+    return reindex == null ? Map.of() : reindex.pendingByDocument(documentIds);
+  }
+
+  /** Documento RAG más el avance de su indexación (#3948): los campos del
+   * documento van al mismo nivel que siempre; {@code pendingChunks} se agrega.
+   * @param document el documento
+   * @param pendingChunks fragmentos todavía sin vector del modelo activo (0 = completo) */
+  public record RagDocumentView(
+      @com.fasterxml.jackson.annotation.JsonUnwrapped RagDocument document, int pendingChunks) { }
+
 }

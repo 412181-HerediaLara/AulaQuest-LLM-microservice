@@ -49,7 +49,9 @@ class RagControllerTest {
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
-    List<RagDocument> result = controller.listDocuments(courseCohortId);
+    List<RagDocument> result =
+        controller.listDocuments(courseCohortId).stream()
+            .map(RagController.RagDocumentView::document).toList();
 
     assertThat(result).isEqualTo(expected);
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
@@ -79,11 +81,11 @@ class RagControllerTest {
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
-    ResponseEntity<RagDocument> response =
+    ResponseEntity<RagController.RagDocumentView> response =
         controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(expected);
+    assertThat(response.getBody().document()).isEqualTo(expected);
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
     order.verify(authorization).require();
     order.verify(courses).requireTeacher(courseCohortId, actor);
@@ -146,11 +148,11 @@ class RagControllerTest {
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses);
 
-    ResponseEntity<RagDocument> response =
+    ResponseEntity<RagController.RagDocumentView> response =
         controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    RagDocument body = response.getBody();
+    RagDocument body = response.getBody().document();
     assertThat(body).isNotNull();
     assertThat(body.courseCohortId()).isEqualTo(courseCohortId);
     assertThat(body.fileName()).isEqualTo("docker.pdf");
