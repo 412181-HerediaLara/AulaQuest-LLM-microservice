@@ -113,7 +113,7 @@ public final class OutputAntiLeakGuard {
    * devolvamos la solución del desafío. Decidido en la integración main↔dev.
    * @param response respuesta del modelo a evaluar
    * @param expectedSolution solución esperada del desafío
-   * @return {@code true} si la respuesta normalizada contiene la solución */
+   * @return {@code true} si la contiene, por texto o por estructura */
   public boolean revealsExpectedSolution(String response, String expectedSolution) {
     if (response == null || response.isBlank()) {
       return false;
@@ -121,7 +121,8 @@ public final class OutputAntiLeakGuard {
     if (expectedSolution == null || expectedSolution.isBlank()) {
       return false;
     }
-    return normalized(response).contains(normalized(expectedSolution));
+    return normalized(response).contains(normalized(expectedSolution))
+        || SolutionStructure.reveals(response, expectedSolution);
   }
 
   /** Forma de código (no se usa en `low`). `medium` deja pasar nombres y hasta
