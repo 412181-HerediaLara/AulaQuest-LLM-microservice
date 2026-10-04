@@ -53,22 +53,8 @@ public class RagController {
   /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
    * @param chatParam servicio de chat RAG.
    * @param authorizationParam resolución de identidad del llamador.
-   * @param courseAuthorizationParam autorización de rol docente sobre */
-  public RagController(
-      RagIngestionService ingestionParam,
-      RagChatService chatParam,
-      RagGatewayAuthorization authorizationParam,
-      CourseAuthorization courseAuthorizationParam) {
-    this(ingestionParam, chatParam, authorizationParam, courseAuthorizationParam, null);
-  }
-
-  /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
-   * @param chatParam servicio de chat RAG.
-   * @param authorizationParam resolución de identidad del llamador.
    * @param courseAuthorizationParam autorización de rol docente sobre la cohorte.
-   * @param reindexParam fragmentos pendientes de reindexar, o {@code null} si no
-   *     se informan */
-  @org.springframework.beans.factory.annotation.Autowired
+   * @param reindexParam fragmentos pendientes de reindexar por documento */
   public RagController(
       RagIngestionService ingestionParam,
       RagChatService chatParam,
@@ -268,7 +254,7 @@ public class RagController {
       UUID conversacionId) { }
 
   private Map<UUID, Integer> pending(List<UUID> documentIds) {
-    return reindex == null ? Map.of() : reindex.pendingByDocument(documentIds);
+    return reindex.pendingByDocument(documentIds);
   }
 
   /** Documento RAG más el avance de su indexación (#3948): los campos del
