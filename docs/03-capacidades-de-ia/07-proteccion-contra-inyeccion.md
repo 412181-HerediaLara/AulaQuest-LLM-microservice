@@ -2,8 +2,8 @@
 
 > **Estado:** decisiones de diseño tomadas por el usuario (2026-10-04). Historia ref 5354, tarea ref 5355.
 > Define qué detectores del guardarraíl de entrada del tutor se reutilizan para proteger la generación
-> guiada por el docente. Código asociado (en curso, otras tareas de la misma historia):
-> `domain/ai/UntrustedTextScreen`; el guardarraíl existente es `domain/ai/InputGuard`.
+> guiada por el docente. Los detectores se consumen mediante `domain/ai/UntrustedTextScreen`; el
+> guardarraíl existente es `domain/ai/InputGuard`.
 
 ## Alcance
 
@@ -62,7 +62,7 @@ vocabulario es legítimo.
 |---|---|---|
 | Delimitadores falsos de roles | `400`, motivo general | marca de revisión |
 | Base64 legible | `400`, motivo general | marca de revisión |
-| Largo | `400`, motivo general (largo fuera de tope) | sin efecto |
+| Largo | `400`, mensaje del tope (`GenerationRequestValidator`, informa los N caracteres) | sin efecto |
 | Palabras clave | sin efecto (el ejemplo legítimo y el malicioso pasan igual) | marca de revisión |
 
 ## Por qué cada decisión
@@ -102,17 +102,23 @@ no debe llegar al modelo como si fuera texto legítimo.
 
 ## Mensajes de rechazo
 
-Un rechazo informa un **motivo general** y **nunca repite el texto** enviado, ni en la respuesta, ni en
-los logs, ni en las métricas:
+Un rechazo **nunca repite el texto** enviado, ni en la respuesta, ni en los logs, ni en las métricas,
+pero el mensaje depende del detector:
 
-| Fuente | Motivo general |
-|---|---|
-| Tema de foco | "El tema de foco contiene texto no permitido" |
-| Indicaciones | "Las indicaciones contienen texto no permitido" |
+- **Delimitadores falsos de roles y base64 legible** comparten un mismo motivo general, que no
+  distingue entre ambos para no revelar qué detector saltó:
 
-El mensaje es el mismo para todo hallazgo del mismo campo: no distingue delimitadores de base64 ni de
-largo, para no enseñar qué detector saltó. La respuesta sigue el formato RFC 7807 (`ProblemDetail`),
-como el resto de `/api/llm/**`, y propaga `traceparent` y `X-Request-Id`.
+  | Fuente | Motivo general |
+  |---|---|
+  | Tema de foco | "El tema de foco contiene texto no permitido" |
+  | Indicaciones | "Las indicaciones contienen texto no permitido" |
+
+- **Largo** ya tiene su propio mensaje en `domain/generator/GenerationRequestValidator`, que informa
+  el tope y tampoco repite el texto: "El tema de foco no puede superar los N caracteres" (tema de
+  foco) y "Las indicaciones no pueden superar los N caracteres" (indicaciones).
+
+La respuesta sigue el formato RFC 7807 (`ProblemDetail`), como el resto de `/api/llm/**`, y propaga
+`traceparent` y `X-Request-Id`.
 
 ## Relacionado
 
