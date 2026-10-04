@@ -10,8 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
-import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -120,14 +119,13 @@ public class GenerationRequestController {
   }
 
   // Cuerpo del pedido en snake_case (ver 05-pedido-de-generacion.md).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record Body(
       GenerationKind kind,
-      Integer totalQuestions,
-      Map<QuestionType, Integer> typePercent,
-      Map<Difficulty, Integer> difficultyPercent,
+      @JsonProperty("total_questions") Integer totalQuestions,
+      @JsonProperty("type_percent") Map<QuestionType, Integer> typePercent,
+      @JsonProperty("difficulty_percent") Map<Difficulty, Integer> difficultyPercent,
       List<DocumentItem> documents,
-      String focusTopic,
+      @JsonProperty("focus_topic") String focusTopic,
       String instructions) {
 
     GenerationRequestService.Command toCommand() {
@@ -139,8 +137,10 @@ public class GenerationRequestController {
   }
 
   // Documento del pedido, con claves snake_case.
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record DocumentItem(UUID documentId, Integer pageFrom, Integer pageTo) {
+  public record DocumentItem(
+      @JsonProperty("document_id") UUID documentId,
+      @JsonProperty("page_from") Integer pageFrom,
+      @JsonProperty("page_to") Integer pageTo) {
 
     // Un elemento nulo pasa como nulo para que lo rechace el validador.
     static DocumentRange toRange(DocumentItem item) {
@@ -149,18 +149,17 @@ public class GenerationRequestController {
   }
 
   // Estado del pedido en snake_case, sin indicaciones libres.
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record Status(
       UUID id,
       GenerationKind kind,
       String status,
-      int totalQuestions,
-      Instant createdAt,
-      Instant startedAt,
-      Instant finishedAt,
+      @JsonProperty("total_questions") int totalQuestions,
+      @JsonProperty("created_at") Instant createdAt,
+      @JsonProperty("started_at") Instant startedAt,
+      @JsonProperty("finished_at") Instant finishedAt,
       int attempts,
-      String failureCode,
-      String failureDetail) {
+      @JsonProperty("failure_code") String failureCode,
+      @JsonProperty("failure_detail") String failureDetail) {
 
     static Status of(GenerationRequest request) {
       var state = request.state();
