@@ -279,7 +279,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
                 .header("X-User-Roles", "TEACHER")
                 .header("X-Teacher-Course-Ids", cohortId.toString())
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .param("courseCohortId", cohortId.toString()))
+                .param("course_cohort_id", cohortId.toString()))
         .andExpect(status().isCreated());
   }
 
