@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSummary;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.Map;
@@ -14,20 +13,4 @@ public record CredentialSummaryResponse(
     Map<String, String> configuration,
     String mask,
     String state,
-    @JsonProperty("created_at") Instant createdAt) {
-
-  /**
-   * @param summary resumen de credencial persistida, sin exponer secretos.
-   * @return el DTO de frontera con los nombres de cable en snake_case.
-   */
-  public static CredentialSummaryResponse from(CredentialSummary summary) {
-    return new CredentialSummaryResponse(
-        summary.id(),
-        summary.providerKey(),
-        summary.displayName(),
-        summary.configuration(),
-        summary.mask(),
-        summary.state(),
-        summary.createdAt());
-  }
-}
+    @JsonProperty("created_at") Instant createdAt) { }

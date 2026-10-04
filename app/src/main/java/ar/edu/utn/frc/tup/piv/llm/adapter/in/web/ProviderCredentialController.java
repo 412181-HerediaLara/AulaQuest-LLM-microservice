@@ -180,7 +180,7 @@ public class ProviderCredentialController {
   public CredentialPage credentials() {
     authorization.require();
     return new CredentialPage(
-        repository.list().stream().map(CredentialSummaryResponse::from).toList());
+        repository.list().stream().map(ProviderCredentialController::toSummary).toList());
   }
 
   /** Crea una nueva credencial de proveedor, validándola contra el adaptador
@@ -297,7 +297,7 @@ public class ProviderCredentialController {
             null,
             adapter.descriptor().capabilities(),
             Map.of());
-    return DeploymentResponse.from(repository.createCandidate(id, model, request.slot()));
+    return toDeployment(repository.createCandidate(id, model, request.slot()));
   }
 
   /** Lista todos los modelos candidatos (deployments) registrados.
@@ -306,7 +306,7 @@ public class ProviderCredentialController {
   public DeploymentPage deployments() {
     authorization.require();
     return new DeploymentPage(
-        repository.deployments().stream().map(DeploymentResponse::from).toList());
+        repository.deployments().stream().map(ProviderCredentialController::toDeployment).toList());
   }
 
   /** Obtiene el modelo actualmente activo como evaluador.
@@ -314,7 +314,8 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
     authorization.require();
-    return ResponseEntity.ok(repository.active().map(DeploymentResponse::from).orElse(null));
+    return ResponseEntity.ok(
+        repository.active().map(ProviderCredentialController::toDeployment).orElse(null));
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
@@ -322,7 +323,8 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.require();
-    return ResponseEntity.ok(repository.calibrationTarget().map(DeploymentResponse::from).orElse(null));
+    return ResponseEntity.ok(
+        repository.calibrationTarget().map(ProviderCredentialController::toDeployment).orElse(null));
   }
 
   /** Se suscribe a los eventos de cambio de modelo activo, vía Server-Sent
@@ -423,7 +425,7 @@ public class ProviderCredentialController {
     authorization.require();
     repository.activate(id);
     var active = repository.deployment(id).orElseThrow();
-    DeploymentResponse response = DeploymentResponse.from(active);
+    DeploymentResponse response = toDeployment(active);
     events.activeModelChanged(response);
     return response;
   }
@@ -445,7 +447,7 @@ public class ProviderCredentialController {
       @PathVariable UUID id) {
     authorization.require();
     repository.selectForCalibration(id);
-    return DeploymentResponse.from(repository.deployment(id).orElseThrow());
+    return toDeployment(repository.deployment(id).orElseThrow());
   }
 
   /** Consulta el consumo de tokens acumulado de un modelo candidato.
@@ -455,7 +457,39 @@ public class ProviderCredentialController {
   public UsageResponse usage(
       @PathVariable UUID id) {
     authorization.require();
-    return UsageResponse.from(repository.usage(id));
+    return toUsage(repository.usage(id));
+  }
+
+  private static CredentialSummaryResponse toSummary(
+      ProviderCredentialRepository.CredentialSummary summary) {
+    return new CredentialSummaryResponse(
+        summary.id(),
+        summary.providerKey(),
+        summary.displayName(),
+        summary.configuration(),
+        summary.mask(),
+        summary.state(),
+        summary.createdAt());
+  }
+
+  private static DeploymentResponse toDeployment(
+      ProviderCredentialRepository.Deployment deployment) {
+    return new DeploymentResponse(
+        deployment.id(),
+        deployment.credentialId(),
+        deployment.providerKey(),
+        deployment.credentialName(),
+        deployment.modelId(),
+        deployment.state(),
+        deployment.createdAt(),
+        deployment.candidateSlot(),
+        deployment.chatVerifiedAt(),
+        deployment.capabilities());
+  }
+
+  private static UsageResponse toUsage(ProviderCredentialRepository.Usage usage) {
+    return new UsageResponse(
+        usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
   }
 
   private ProviderCredentialRepository.Credential credential(UUID id) {

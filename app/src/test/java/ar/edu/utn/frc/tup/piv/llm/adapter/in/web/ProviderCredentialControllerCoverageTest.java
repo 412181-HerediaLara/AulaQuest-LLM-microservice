@@ -115,6 +115,20 @@ class ProviderCredentialControllerCoverageTest {
         new DeploymentStatus("ACTIVE", Instant.now(), 1, Instant.now(), Map.of("x", "y")));
   }
 
+  private static DeploymentResponse expectedDeployment(Deployment deployment) {
+    return new DeploymentResponse(
+        deployment.id(),
+        deployment.credentialId(),
+        deployment.providerKey(),
+        deployment.credentialName(),
+        deployment.modelId(),
+        deployment.state(),
+        deployment.createdAt(),
+        deployment.candidateSlot(),
+        deployment.chatVerifiedAt(),
+        deployment.capabilities());
+  }
+
   @Test
   void providersReturnsRegistryDescriptors() {
     var h = Harness.build();
@@ -321,9 +335,9 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().active()).thenReturn(Optional.of(deployment));
     when(h.repository().calibrationTarget()).thenReturn(Optional.of(deployment));
 
-    assertThat(h.controller().active().getBody()).isEqualTo(DeploymentResponse.from(deployment));
+    assertThat(h.controller().active().getBody()).isEqualTo(expectedDeployment(deployment));
     assertThat(h.controller().calibrationTarget().getBody())
-        .isEqualTo(DeploymentResponse.from(deployment));
+        .isEqualTo(expectedDeployment(deployment));
   }
 
   @Test
@@ -415,9 +429,9 @@ class ProviderCredentialControllerCoverageTest {
 
     var result = h.controller().activate(id);
 
-    assertThat(result).isEqualTo(DeploymentResponse.from(deployment));
+    assertThat(result).isEqualTo(expectedDeployment(deployment));
     verify(h.repository()).activate(id);
-    verify(h.events()).activeModelChanged(DeploymentResponse.from(deployment));
+    verify(h.events()).activeModelChanged(expectedDeployment(deployment));
   }
 
   @Test
@@ -481,7 +495,7 @@ class ProviderCredentialControllerCoverageTest {
 
     var result = h.controller().selectForCalibration(id);
 
-    assertThat(result).isEqualTo(DeploymentResponse.from(deployment));
+    assertThat(result).isEqualTo(expectedDeployment(deployment));
     verify(h.repository()).selectForCalibration(id);
   }
 
