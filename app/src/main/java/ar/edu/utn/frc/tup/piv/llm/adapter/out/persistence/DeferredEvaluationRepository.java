@@ -6,8 +6,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -140,17 +142,47 @@ public class DeferredEvaluationRepository {
         .orElse(false);
   }
 
-  /** Marca el intento como evaluado y descarta su transcripción.
-   * No hace nada si el intento nunca se difirió.
-   * @param attemptId intento evaluado */
-  public void markCompleted(UUID attemptId) {
-    jdbc.update(
+  /** Recupera las filas {@code RUNNING} que un worker no cerró (murió entre el
+   * claim y el reintento): vuelven a {@code DEFERRED}, o a {@code RETRY_EXHAUSTED}
+   * si ya no les quedaban reintentos.
+   * @param lease tiempo máximo que una fila puede estar {@code RUNNING}
+   * @return las filas recuperadas, con su estado nuevo */
+  public List<DeferredEvaluationEntry> releaseStaleRunning(Duration lease) {
+    return jdbc.query(
         """
         update llm.deferred_evaluations
-        set state = 'COMPLETED', transcript = null, next_retry_at = null, updated_at = now()
-        where attempt_id = ? and state <> 'COMPLETED'
+        set state = case when retry_count >= max_retries then 'RETRY_EXHAUSTED'
+                         else 'DEFERRED' end,
+            transcript = case when retry_count >= max_retries then null
+                              else transcript end,
+            next_retry_at = case when retry_count >= max_retries then null else now() end,
+            updated_at = now()
+        where state = 'RUNNING' and updated_at < now() - make_interval(secs => cast(? as double precision))
+        returning attempt_id, course_cohort_id, learner_id, transcript, retry_count,
+                  max_retries, state, last_reason, last_attempt_at, next_retry_at, incident_id
         """,
-        attemptId);
+        (rs, row) -> mapEntry(rs),
+        lease.toSeconds());
+  }
+
+  /** Marca el intento como evaluado y descarta su transcripción.
+   * No hace nada si el intento nunca se difirió.
+   * @param attemptId intento evaluado
+   * @return el incidente de la fila que se cerró, si tenía uno */
+  public Optional<UUID> markCompleted(UUID attemptId) {
+    return jdbc
+        .query(
+            """
+            update llm.deferred_evaluations
+            set state = 'COMPLETED', transcript = null, next_retry_at = null, updated_at = now()
+            where attempt_id = ? and state <> 'COMPLETED'
+            returning incident_id
+            """,
+            (rs, row) -> rs.getObject("incident_id", UUID.class),
+            attemptId)
+        .stream()
+        .filter(Objects::nonNull)
+        .findFirst();
   }
 
   /** @param attemptId intento a buscar

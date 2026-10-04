@@ -14,9 +14,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class EvaluatorIncidentRepository {
 
-  /** Clave del bloqueo consultivo que serializa la apertura de incidentes. */
-  private static final long INCIDENT_LOCK_KEY = 4711L;
-
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -25,30 +22,28 @@ public class EvaluatorIncidentRepository {
     this.jdbc = jdbcParam;
   }
 
-  /** Abre un incidente solo si no hay otro abierto.
-   * El bloqueo consultivo serializa dos diferimientos concurrentes; se libera
-   * al terminar la transacción del que llama.
+  /** Abre un incidente solo si no hay otro abierto: el índice único parcial lo
+   * garantiza y {@code ON CONFLICT DO NOTHING} descarta al concurrente.
    * @param reasonCode código ciego del motivo, nunca el mensaje del proveedor
-   * @param deploymentId despliegue del evaluador, si se conoce
+   * @param deploymentId despliegue del evaluador; hoy siempre {@code null}
    * @return el incidente recién creado, o vacío si ya había uno abierto */
   public Optional<EvaluatorIncident> openIncidentIfNone(String reasonCode, UUID deploymentId) {
-    // La función devuelve void: pedirla como escalar falla, por eso queryForList.
-    jdbc.queryForList("select pg_advisory_xact_lock(?)", INCIDENT_LOCK_KEY);
-    if (findOpenIncident().isPresent()) {
-      return Optional.empty();
-    }
     UUID incidentId = UUID.randomUUID();
     Instant openedAt = Instant.now();
-    jdbc.update(
-        """
-        insert into llm.evaluator_incidents (id, status, reason_code, deployment_id, opened_at)
-        values (?, 'OPEN', ?, ?, ?)
-        """,
-        incidentId,
-        reasonCode,
-        deploymentId,
-        Timestamp.from(openedAt));
-    return Optional.of(new EvaluatorIncident(incidentId, "OPEN", reasonCode, deploymentId, openedAt));
+    int inserted =
+        jdbc.update(
+            """
+            insert into llm.evaluator_incidents (id, status, reason_code, deployment_id, opened_at)
+            values (?, 'OPEN', ?, ?, ?)
+            on conflict do nothing
+            """,
+            incidentId,
+            reasonCode,
+            deploymentId,
+            Timestamp.from(openedAt));
+    return inserted == 1
+        ? Optional.of(new EvaluatorIncident(incidentId, "OPEN", reasonCode, deploymentId, openedAt))
+        : Optional.empty();
   }
 
   /** @param incidentId incidente a resolver

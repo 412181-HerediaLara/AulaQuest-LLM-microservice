@@ -144,6 +144,9 @@ llm:
       initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
       batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
       max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
+      # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
+      # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
+      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
     # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
     # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.

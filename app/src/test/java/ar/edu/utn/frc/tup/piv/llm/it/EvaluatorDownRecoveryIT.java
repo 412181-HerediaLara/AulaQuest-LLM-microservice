@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -168,7 +169,132 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
     assertThat(outboxCount("SCORE_DEFERRED_RETRY_EXHAUSTED", attempt.attemptId().toString()))
         .isEqualTo(1);
     assertThat(publishedCount(attempt)).isZero();
-    assertThat(openIncidents()).as("el evaluador sigue caído").isEqualTo(1);
+    assertThat(openIncidents()).as("sin intentos por reintentar el incidente se cierra").isZero();
+    assertThat(eventCount("EVALUATOR_RECOVERED"))
+        .as("cerrar por agotamiento no es una recuperación")
+        .isZero();
+  }
+
+  @Test
+  void whenEveryRowExhaustsTheIncidentClosesAndTheNextOutageIsAnnouncedAgain() {
+    evaluatorDown();
+    ClosedAttempt first = attempt();
+    ClosedAttempt second = attempt();
+    evaluateAsConsumer(first);
+    evaluateAsConsumer(second);
+    jdbc.update("UPDATE llm.deferred_evaluations SET max_retries = 1");
+    makeDue(first, second);
+
+    worker.retryDue();
+    makeDue(first, second);
+    worker.retryDue();
+
+    assertThat(eventCount("SCORE_DEFERRED_RETRY_EXHAUSTED")).isEqualTo(2);
+    assertThat(openIncidents()).isZero();
+    assertThat(eventCount("EVALUATOR_RECOVERED")).isZero();
+
+    evaluateAsConsumer(attempt());
+
+    assertThat(openIncidents()).isEqualTo(1);
+    assertThat(eventCount("EVALUATOR_UNAVAILABLE"))
+        .as("una caída nueva no se une en silencio a la vieja")
+        .isEqualTo(2);
+  }
+
+  @Test
+  void aRunningRowAbandonedByADeadWorkerIsRecoveredAndRetried() {
+    evaluatorDown();
+    ClosedAttempt attempt = attempt();
+    evaluateAsConsumer(attempt);
+    UUID incidentId = deferred.findByAttemptId(attempt.attemptId()).orElseThrow().attempt().incidentId();
+    abandonAsRunning(attempt, 1);
+
+    evaluatorUp();
+    worker.retryDue();
+
+    DeferredEvaluationEntry row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
+    assertThat(row.state()).isEqualTo("COMPLETED");
+    assertThat(row.retryCount()).as("el reintento abandonado cuenta").isEqualTo(2);
+    assertThat(publishedCount(attempt)).isEqualTo(1);
+    assertThat(incidentStatus(incidentId)).isEqualTo("RESOLVED");
+    assertThat(eventCount("EVALUATOR_RECOVERED")).isEqualTo(1);
+  }
+
+  @Test
+  void anAbandonedRunningRowWithNoRetriesLeftIsExhaustedInsteadOfStuck() {
+    evaluatorDown();
+    ClosedAttempt attempt = attempt();
+    evaluateAsConsumer(attempt);
+    abandonAsRunning(attempt, 5);
+
+    worker.retryDue();
+
+    DeferredEvaluationEntry row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
+    assertThat(row.state()).isEqualTo("RETRY_EXHAUSTED");
+    assertThat(row.attempt().transcript()).isNull();
+    assertThat(outboxCount("SCORE_DEFERRED_RETRY_EXHAUSTED", attempt.attemptId().toString()))
+        .isEqualTo(1);
+    assertThat(openIncidents()).isZero();
+  }
+
+  @Test
+  void aRunningRowStillInsideItsLeaseIsLeftAlone() {
+    evaluatorDown();
+    ClosedAttempt attempt = attempt();
+    evaluateAsConsumer(attempt);
+    abandonAsRunning(attempt, 1);
+    jdbc.update(
+        "UPDATE llm.deferred_evaluations SET updated_at = now() WHERE attempt_id = ?",
+        attempt.attemptId());
+
+    worker.retryDue();
+
+    assertThat(deferred.findByAttemptId(attempt.attemptId()).orElseThrow().state())
+        .isEqualTo("RUNNING");
+  }
+
+  @Test
+  void aResendWhileTheRowIsRunningWithTheEvaluatorDownKeepsOneRowAndOneIncident() {
+    evaluatorDown();
+    ClosedAttempt attempt = attempt();
+    evaluateAsConsumer(attempt);
+    abandonAsRunning(attempt, 1);
+    jdbc.update(
+        "UPDATE llm.deferred_evaluations SET updated_at = now() WHERE attempt_id = ?",
+        attempt.attemptId());
+
+    assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
+
+    DeferredEvaluationEntry row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
+    assertThat(row.state()).as("el reenvío la devuelve a la cola").isEqualTo("DEFERRED");
+    assertThat(row.retryCount()).as("sin reiniciar el presupuesto").isEqualTo(1);
+    assertThat(deferred.recordRetryFailure(attempt.attemptId(), null, Instant.now().plusSeconds(60)))
+        .as("el reintento en vuelo que termina después no rompe nada")
+        .isFalse();
+    assertThat(rowCount(attempt)).isEqualTo(1);
+    assertThat(openIncidents()).isEqualTo(1);
+    assertThat(eventCount("EVALUATOR_UNAVAILABLE")).isEqualTo(1);
+  }
+
+  @Test
+  void aResendEvaluatedByTheNormalPathWhileRunningResolvesTheIncident() {
+    evaluatorDown();
+    ClosedAttempt attempt = attempt();
+    evaluateAsConsumer(attempt);
+    UUID incidentId = deferred.findByAttemptId(attempt.attemptId()).orElseThrow().attempt().incidentId();
+    abandonAsRunning(attempt, 1);
+    jdbc.update(
+        "UPDATE llm.deferred_evaluations SET updated_at = now() WHERE attempt_id = ?",
+        attempt.attemptId());
+
+    evaluatorUp();
+    assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+
+    assertThat(deferred.findByAttemptId(attempt.attemptId()).orElseThrow().state())
+        .isEqualTo("COMPLETED");
+    assertThat(publishedCount(attempt)).isEqualTo(1);
+    assertThat(incidentStatus(incidentId)).isEqualTo("RESOLVED");
+    assertThat(eventCount("EVALUATOR_RECOVERED")).isEqualTo(1);
   }
 
   @Test
@@ -232,6 +358,27 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
               + " WHERE attempt_id = ?",
           attempt.attemptId());
     }
+  }
+
+  /** Deja la fila como la dejaría un worker que murió entre el claim y el reintento. */
+  private void abandonAsRunning(ClosedAttempt attempt, int retryCount) {
+    jdbc.update(
+        "UPDATE llm.deferred_evaluations SET state = 'RUNNING', retry_count = ?,"
+            + " updated_at = now() - interval '1 hour' WHERE attempt_id = ?",
+        retryCount,
+        attempt.attemptId());
+  }
+
+  private String incidentStatus(UUID incidentId) {
+    return jdbc.queryForObject(
+        "SELECT status FROM llm.evaluator_incidents WHERE id = ?", String.class, incidentId);
+  }
+
+  private int rowCount(ClosedAttempt attempt) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM llm.deferred_evaluations WHERE attempt_id = ?",
+        Integer.class,
+        attempt.attemptId());
   }
 
   private String deferredReason(ClosedAttempt attempt) {

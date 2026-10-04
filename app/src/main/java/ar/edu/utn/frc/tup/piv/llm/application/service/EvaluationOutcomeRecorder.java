@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository.EvaluatorIncident;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
@@ -21,6 +22,10 @@ import org.springframework.stereotype.Service;
 public class EvaluationOutcomeRecorder {
   /** Tipo de evento publicado al abrirse un incidente de evaluador caído. */
   public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
+  /** Evento publicado cuando un intento agota sus reintentos. */
+  public static final String SCORE_DEFERRED_RETRY_EXHAUSTED = "SCORE_DEFERRED_RETRY_EXHAUSTED";
+  /** Evento publicado cuando se resuelve un incidente de evaluador caído. */
+  public static final String EVALUATOR_RECOVERED = "EVALUATOR_RECOVERED";
 
   /** Outbox transaccional de eventos. */
   private final KafkaEventProducer events;
@@ -49,13 +54,49 @@ public class EvaluationOutcomeRecorder {
         score.attemptId().toString(),
         AttemptEvaluationService.SCORE_CALCULATED,
         score);
-    deferred.markCompleted(score.attemptId());
+    deferred.markCompleted(score.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, true));
   }
 
   /** Cierra la fila diferida de un intento que ya tenía su evaluación.
    * @param attemptId intento ya evaluado */
   public void recordAlreadyScored(UUID attemptId) {
-    deferred.markCompleted(attemptId);
+    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, true));
+  }
+
+  /** Anuncia que un intento agotó sus reintentos y, si era el último abierto
+   * de su incidente, lo cierra sin anunciar una recuperación que no ocurrió.
+   * @param entry fila diferida que acaba de agotarse */
+  public void recordRetryExhausted(DeferredEvaluationEntry entry) {
+    DeferredAttempt attempt = entry.attempt();
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        attempt.attemptId().toString(),
+        SCORE_DEFERRED_RETRY_EXHAUSTED,
+        new RetryExhausted(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            entry.retryCount(),
+            Instant.now().toString()));
+    closeIncidentIfDrained(attempt.incidentId(), false);
+  }
+
+  /** Cierra el incidente cuando ya no le queda ningún intento por reintentar.
+   * Solo quien lo cierra publica la recuperación, y únicamente si el cierre
+   * se debe a que el evaluador volvió a responder.
+   * @param incidentId incidente de la fila que terminó, o {@code null}
+   * @param recovered {@code true} si terminó porque se evaluó el intento */
+  private void closeIncidentIfDrained(UUID incidentId, boolean recovered) {
+    if (incidentId == null || deferred.countOpenByIncident(incidentId) > 0) {
+      return;
+    }
+    if (incidents.resolveIncident(incidentId) && recovered) {
+      events.enqueue(
+          KafkaTopics.LLM_EVENTS,
+          incidentId.toString(),
+          EVALUATOR_RECOVERED,
+          new EvaluatorRecovered(incidentId, Instant.now().toString()));
+    }
   }
 
   /** Publica `SCORE_DEFERRED`, deja el intento en la cola diferida y, si el
@@ -106,6 +147,18 @@ public class EvaluationOutcomeRecorder {
             courseCohortId,
             deferred.countOpenByIncident(incident.id())));
   }
+
+  /** @param attemptId intento que agotó sus reintentos
+   * @param courseCohortId cohorte del intento
+   * @param learnerId alumno del intento
+   * @param attemptCount reintentos hechos
+   * @param occurredAt momento en que se agotaron */
+  public record RetryExhausted(
+      UUID attemptId, UUID courseCohortId, UUID learnerId, int attemptCount, String occurredAt) { }
+
+  /** @param incidentId incidente resuelto
+   * @param occurredAt momento de la recuperación */
+  public record EvaluatorRecovered(UUID incidentId, String occurredAt) { }
 
   /** @param incidentId incidente de evaluador caído
    * @param deploymentId despliegue afectado, si se conoce

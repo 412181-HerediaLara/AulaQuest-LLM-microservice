@@ -3,13 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -24,13 +22,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Reintenta los intentos diferidos (US #369): cada reintento corre en su
  * propia transacción, con backoff exponencial acotado y un límite de
- * reintentos. Al agotarlo, la fila queda como "pendiente prolongada". */
+ * reintentos. Al agotarlo, la fila queda como "pendiente prolongada". Antes
+ * de cada pasada recupera las filas que quedaron {@code RUNNING} más allá del
+ * lease, para que un proceso que murió a mitad de un reintento no las pierda. */
 @Component
 public class DeferredEvaluationRetryWorker {
-  /** Evento publicado cuando un intento agota sus reintentos. */
-  public static final String SCORE_DEFERRED_RETRY_EXHAUSTED = "SCORE_DEFERRED_RETRY_EXHAUSTED";
-  /** Evento publicado cuando se resuelve un incidente de evaluador caído. */
-  public static final String EVALUATOR_RECOVERED = "EVALUATOR_RECOVERED";
   /** Motivo ciego de un reintento que falló por un error inesperado. */
   static final String RETRY_FAILED = "RETRY_FAILED";
   /** Exponente máximo del backoff, para no desbordar el desplazamiento. */
@@ -42,46 +38,57 @@ public class DeferredEvaluationRetryWorker {
   private final DeferredEvaluationRepository deferred;
   /** Evaluador de intentos. */
   private final AttemptEvaluationService evaluation;
-  /** Incidentes de evaluador caído. */
-  private final EvaluatorIncidentRepository incidents;
-  /** Outbox transaccional de eventos. */
-  private final KafkaEventProducer events;
+  /** Eventos de salida e incidentes del evaluador. */
+  private final EvaluationOutcomeRecorder recorder;
   /** Una transacción por reclamo y por reintento. */
   private final TransactionTemplate transactions;
-  /** Lote, backoff base y tope del backoff. */
+  /** Lote, backoff base, tope del backoff y lease. */
   private final RetryPolicy policy;
 
   /** @param deferredParam cola de intentos diferidos
    * @param evaluationParam evaluador de intentos
-   * @param incidentsParam incidentes de evaluador caído
-   * @param eventsParam outbox transaccional de eventos
+   * @param recorderParam eventos de salida e incidentes del evaluador
    * @param transactionManager administrador de transacciones del datasource
-   * @param policyParam lote y backoff de los reintentos */
+   * @param policyParam lote, backoff y lease de los reintentos */
   public DeferredEvaluationRetryWorker(
       DeferredEvaluationRepository deferredParam,
       AttemptEvaluationService evaluationParam,
-      EvaluatorIncidentRepository incidentsParam,
-      KafkaEventProducer eventsParam,
+      EvaluationOutcomeRecorder recorderParam,
       PlatformTransactionManager transactionManager,
       RetryPolicy policyParam) {
     this.deferred = deferredParam;
     this.evaluation = evaluationParam;
-    this.incidents = incidentsParam;
-    this.events = eventsParam;
+    this.recorder = recorderParam;
     this.transactions = new TransactionTemplate(transactionManager);
     this.policy = policyParam;
   }
 
-  /** Toma los intentos vencidos y los reintenta uno por uno. El
-   * {@code initialDelay} evita que corra apenas arranca el servicio. */
+  /** Recupera las filas vencidas, toma los intentos que toca reintentar y los
+   * reintenta uno por uno. El {@code initialDelay} evita que corra apenas
+   * arranca el servicio. */
   @Scheduled(
       fixedDelayString = "${llm.evaluation.deferred-retry.delay-ms:60000}",
       initialDelayString = "${llm.evaluation.deferred-retry.initial-delay-ms:60000}")
   public void retryDue() {
+    transactions.executeWithoutResult(status -> releaseStale());
     List<DeferredEvaluationEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize()));
     if (due != null) {
       due.forEach(this::retry);
+    }
+  }
+
+  /** Una fila {@code RUNNING} vieja vuelve a la cola; si ya no le quedaban
+   * reintentos, se anuncia como agotada. */
+  private void releaseStale() {
+    for (DeferredEvaluationEntry released : deferred.releaseStaleRunning(policy.lease())) {
+      LOG.warn(
+          "El intento {} quedó RUNNING más allá del lease y se recuperó [estado={}]",
+          released.attempt().attemptId(),
+          released.state());
+      if (DeferredEvaluationRepository.RETRY_EXHAUSTED.equals(released.state())) {
+        announceExhausted(released);
+      }
     }
   }
 
@@ -104,6 +111,9 @@ public class DeferredEvaluationRetryWorker {
     }
   }
 
+  /** Si el intento se evalúa, el recorder ya cerró su fila y, si correspondía,
+   * el incidente; acá solo queda el camino del diferimiento.
+   * @param entry fila diferida tomada por el claim */
   private void retryInTransaction(DeferredEvaluationEntry entry) {
     DeferredAttempt attempt = entry.attempt();
     EvaluationOutcome outcome =
@@ -116,53 +126,30 @@ public class DeferredEvaluationRetryWorker {
     if (outcome == EvaluationOutcome.DEFERRED) {
       // evaluate ya registró el motivo: se conserva.
       afterFailure(entry, null);
-    } else {
-      resolveIncidentIfDrained(attempt.incidentId());
     }
   }
 
   private void afterFailure(DeferredEvaluationEntry entry, String reason) {
-    DeferredAttempt attempt = entry.attempt();
     Instant nextRetryAt = Instant.now().plus(policy.delayAfter(entry.retryCount()));
-    if (deferred.recordRetryFailure(attempt.attemptId(), reason, nextRetryAt)) {
-      LOG.error(
-          "ALERTA: el intento {} agotó sus {} reintentos [cohorte={}]",
-          attempt.attemptId(),
-          entry.retryCount(),
-          attempt.courseCohortId());
-      events.enqueue(
-          KafkaTopics.LLM_EVENTS,
-          attempt.attemptId().toString(),
-          SCORE_DEFERRED_RETRY_EXHAUSTED,
-          new RetryExhausted(
-              attempt.attemptId(),
-              attempt.courseCohortId(),
-              attempt.learnerId(),
-              entry.retryCount(),
-              Instant.now().toString()));
+    if (deferred.recordRetryFailure(entry.attempt().attemptId(), reason, nextRetryAt)) {
+      announceExhausted(entry);
     }
   }
 
-  /** El incidente se resuelve recién cuando no le queda ningún intento por
-   * reintentar; solo quien lo resuelve publica la recuperación.
-   * @param incidentId incidente del intento que terminó evaluado */
-  private void resolveIncidentIfDrained(UUID incidentId) {
-    if (incidentId == null || deferred.countOpenByIncident(incidentId) > 0) {
-      return;
-    }
-    if (incidents.resolveIncident(incidentId)) {
-      events.enqueue(
-          KafkaTopics.LLM_EVENTS,
-          incidentId.toString(),
-          EVALUATOR_RECOVERED,
-          new EvaluatorRecovered(incidentId, Instant.now().toString()));
-    }
+  private void announceExhausted(DeferredEvaluationEntry entry) {
+    LOG.error(
+        "ALERTA: el intento {} agotó sus {} reintentos [cohorte={}]",
+        entry.attempt().attemptId(),
+        entry.retryCount(),
+        entry.attempt().courseCohortId());
+    recorder.recordRetryExhausted(entry);
   }
 
   /** @param batchSize intentos que toma cada pasada
    * @param baseDelay espera tras el primer reintento fallido
-   * @param maxDelay tope de la espera entre reintentos */
-  public record RetryPolicy(int batchSize, Duration baseDelay, Duration maxDelay) {
+   * @param maxDelay tope de la espera entre reintentos
+   * @param lease cuánto puede estar una fila {@code RUNNING} antes de recuperarla */
+  public record RetryPolicy(int batchSize, Duration baseDelay, Duration maxDelay, Duration lease) {
 
     /** Backoff exponencial acotado: {@code base * 2^n}, con tope.
      * @param retryCount reintentos ya hechos
@@ -173,16 +160,4 @@ public class DeferredEvaluationRetryWorker {
       return delay.compareTo(maxDelay) > 0 ? maxDelay : delay;
     }
   }
-
-  /** @param attemptId intento que agotó sus reintentos
-   * @param courseCohortId cohorte del intento
-   * @param learnerId alumno del intento
-   * @param attemptCount reintentos hechos
-   * @param occurredAt momento en que se agotaron */
-  public record RetryExhausted(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, int attemptCount, String occurredAt) { }
-
-  /** @param incidentId incidente resuelto
-   * @param occurredAt momento de la recuperación */
-  public record EvaluatorRecovered(UUID incidentId, String occurredAt) { }
 }

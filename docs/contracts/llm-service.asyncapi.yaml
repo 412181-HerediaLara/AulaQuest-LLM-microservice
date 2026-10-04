@@ -307,7 +307,9 @@ components:
         Desde v6.1.0 (US #369) llm-service reintenta solo: guarda el intento y lo vuelve a evaluar con
         backoff exponencial acotado, y cada reintento fallido publica otro SCORE_DEFERRED. Al agotar los
         reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED. Reenviar ATTEMPT_CLOSED con un `eventId` nuevo
-        sigue aceptado y nunca duplica el puntaje.
+        sigue aceptado y nunca duplica el puntaje. Mientras el intento espera, su transcripción queda
+        guardada en la cola de reintentos de llm-service; se borra al evaluarse o al agotar los reintentos.
+        Si el servicio dejara de correr, la transcripción permanece hasta que vuelva a correr.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -354,13 +356,16 @@ components:
               required: [incidentId, reasonCode, occurredAt, courseCohortId, affectedAttemptCount]
               properties:
                 incidentId: { type: string, format: uuid }
-                deploymentId: { type: string, format: uuid, nullable: true }
+                deploymentId: { type: string, format: uuid, nullable: true, description: "Reservado: hoy siempre null; ninguna historia lo completa todavía." }
                 reasonCode: { type: string }
                 occurredAt: { type: string, format: date-time }
                 courseCohortId: { type: string, format: uuid, description: "Cohorte del intento que abrió el incidente." }
                 affectedAttemptCount: { type: integer, minimum: 0 }
     EvaluatorRecoveredEvent:
-      description: "Se resolvió el incidente de evaluador caído: no le queda ningún intento por reintentar (US #369)."
+      description: >
+        El evaluador volvió a responder: se evaluó el último intento que le quedaba al incidente (US #369).
+        Si el incidente se cierra porque sus intentos agotaron los reintentos, NO se publica este evento
+        (no hubo recuperación) y la siguiente caída abre un incidente nuevo con su EVALUATOR_UNAVAILABLE.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -511,7 +516,9 @@ CourseMaterialEvent:
 #   todos en `llm.events` y aditivos (los consumidores que filtran por `eventType` no se ven afectados):
 #   `SCORE_DEFERRED_RETRY_EXHAUSTED` (key `attemptId`), `EVALUATOR_UNAVAILABLE` y `EVALUATOR_RECOVERED`
 #   (key `incidentId`). `SCORE_DEFERRED` no cambia de payload; ahora puede repetirse una vez por reintento
-#   fallido. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado.
+#   fallido. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado. `EVALUATOR_RECOVERED` solo
+#   se publica si el incidente se cierra porque se evaluó su último intento; si se cierra porque todos
+#   agotaron los reintentos no hay evento de recuperación y la próxima caída abre un incidente nuevo.
 # - **v5.1.0 (2026-10-02):** US #368 — Soporte de rúbricas modulares de N dimensiones en `SCORE_CALCULATED`.
 #   El campo `dimensions` pasa de un objeto con 5 propiedades fijas a un mapa dinámico con `minProperties: 1`
 #   y `additionalProperties: { type: integer, minimum: 0, maximum: 100 }`. Se añade el campo obligatorio `rubricKind`
