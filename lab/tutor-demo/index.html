@@ -388,6 +388,7 @@ const STATUS = [
   ["anda", "Guardia de salida por forma de código", "Con high, cualquier código reemplaza la respuesta. Con medium se permiten hasta 2 líneas; si hay más, se oculta solo el código. Los nombres entre comillas invertidas pasan. Limitación: no detecta código pegado dentro de una oración, sin comillas invertidas ni salto de línea.", "OutputAntiLeakGuard.review"],
   ["anda", "Visibilidad de las guardias", "Contadores llm.tutor.interactions y llm.tutor.guardrails en /actuator/prometheus, visibles en Telemetría. El detalle por pedido (guardTriggered) queda en llm.audit_events.", "TutorMetrics · llm.audit_events"],
   ["anda", "Degradación a unavailable", "Cualquier falla del modelo o del proveedor responde 200 unavailable.", "TutorInteractionService"],
+  ["anda", "Cuota diaria y tope por desafío", "Hasta 60 consultas diarias por alumno y 15 por desafío; responde 429 RFC 7807 con Retry-After y aislamiento por alumno.", "TutorQuotaPolicy · QuotaRegistry · ApiExceptionHandler"],
   ["parcial", "Modelo real", "Medido en local con Groq: se recomienda gpt-oss-120b, con gpt-oss-20b de respaldo. Esta página indica quién está respondiendo. Falta cargar la credencial y asignar el modelo en producción.", "docs/…/ep-05/medicion-modelo-real.md"],
   ["parcial", "Respuestas del proveedor fake", "El bot siempre responde la misma plantilla citando las primeras 12 palabras del mensaje del alumno, sin razonar sobre él. Sirve para probar el flujo, no la calidad pedagógica.", "provider-fake/FakeProviderAdapter"],
   ["parcial", "riskLevel", "Solo cambia la guardia de salida (con low solo se compara la solución esperada; con medium se oculta el código de más de 2 líneas; con high cualquier código reemplaza la respuesta); no cambia el prompt ni el tono del tutor.", "TutorInteractionService"],
@@ -785,15 +786,34 @@ const SCENARIOS = [
         check("asignación original restaurada", after.json && after.json.modelDeploymentId === original)] };
     } },
   { id: "quota-tutor", group: "Datos", title: "Aviso claro de cuota diaria / tope por desafío (429)",
-    desc: "Verifica que el tutor aplique control de cuota por alumno (RF-IA-22) y responda con aviso claro y cabecera Retry-After cuando se agota.",
-    expect: "HTTP 200 dentro de cuota · o 429 con ProblemDetail y Retry-After si se agota", step: "cuota",
+    desc: "Simula el agotamiento del tope de 15 consultas por desafío para un alumno hasta recibir 429 Too Many Requests con ProblemDetail, y comprueba que un segundo alumno mantiene su cupo independiente.",
+    expect: "15 consultas dentro de cuota (HTTP 200) · 16ª responde 429 RFC 7807 · segundo alumno responde HTTP 200", step: "cuota",
     async run() {
-      const learnerId = uuid();
-      const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId }) });
-      return { main: r, calls: [r], checks: [
-        check("comunicación con endpoint tutor (HTTP 200 o 429)", r.status === 200 || r.status === 429),
-        check("aislamiento por alumno correcto", r.json && (r.status === 200 ? r.json.state === "completed" : r.status === 429))
-      ] };
+      const learner1 = uuid();
+      const challengeId = uuid();
+      const calls = [];
+      let limitHit = null;
+      for (let i = 0; i < 16; i++) {
+        const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId: learner1, challengeId }) });
+        calls.push(r);
+        if (r.status === 429) {
+          limitHit = r;
+          break;
+        }
+      }
+      const learner2 = uuid();
+      const otherRes = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId: learner2, challengeId }) });
+      calls.push(otherRes);
+      const is429 = limitHit && limitHit.status === 429;
+      return {
+        main: limitHit || calls[0],
+        calls,
+        checks: [
+          check("tope de consultas alcanzado con HTTP 429", is429),
+          check("cuerpo RFC 7807 (quota_exceeded)", is429 && limitHit.json && (limitHit.json.type === "urn:tpi:llm:problem:quota-exceeded" || limitHit.json.error === "quota_exceeded")),
+          check("aislamiento: segundo alumno no se bloquea (HTTP 200)", otherRes.status === 200 && otherRes.json && otherRes.json.state === "completed")
+        ]
+      };
     } }
 ];
 
