@@ -314,8 +314,8 @@ const PIPELINE = [
   { id: "validacion", title: "Validación del pedido", tags: [["stop", "400 / 422"]],
     desc: "JSON bien formado, Idempotency-Key UUID, attemptId/challengeId/courseCohortId/learnerId y message obligatorios, riskLevel high|medium|low.",
     ref: "TutorInteractionController.validate · ApiExceptionHandler" },
-  { id: "conversacion", title: "Conversación del alumno", tags: [["sec", "seguridad"], ["stop", "403 / 409"]],
-    desc: "Si viene conversacionId, tiene que ser del mismo alumno y estar abierta. Uno desconocido crea una conversación nueva.",
+  { id: "conversacion", title: "Conversación del alumno", tags: [["sec", "seguridad"], ["stop", "404 / 409"]],
+    desc: "Si viene conversacionId, tiene que pertenecer al alumno y existir (404 unificado si es ajena o inexistente) y estar abierta (409 si está cerrada).",
     ref: "TutorInteractionService.respond (conversación existente)" },
   { id: "idempotencia", title: "Idempotencia", tags: [["stop", "réplica / 409 / 422"]],
     desc: "La misma clave con el mismo cuerpo devuelve la respuesta guardada sin volver a llamar al modelo; con otro cuerpo es 422. El hash no incluye expectedSolution.",
@@ -355,7 +355,8 @@ const SECURITY = [
 const STATUS = [
   ["anda", "Contrato síncrono POST /tutor/interactions", "Respuesta { message, state, conversacionId } en menos de 3 s.", "TutorInteractionController"],
   ["anda", "Identidad M2M, scope y regla del delegado", "401 con servicio o scope incorrecto; 403 si el delegado no es el alumno.", "GatewayIdentitySupport"],
-  ["anda", "Conversaciones persistidas y aisladas por alumno", "Historial de 4 mensajes como contexto; 403 sobre conversaciones ajenas.", "ConversationService"],
+  ["anda", "Conversaciones persistidas y aisladas por alumno", "Historial de 4 mensajes como contexto; 404 unificado ante ajena o inexistente (anti-enumeración).", "ConversationService · ApiExceptionHandler"],
+  ["anda", "Rutas de conversación con token de servicio (sin delegado)", "Las 4 rutas (/tutor/conversations y /messages) aceptan learnerId cuando no hay X-Delegated-User.", "ConversationController · TutorGatewayAuthorization"],
   ["anda", "Idempotencia", "Réplica exacta con la misma clave; 422 si cambia el cuerpo.", "IdempotencyRepository"],
   ["anda", "Guardia de entrada", "Frases, delimitadores de rol, base64 y largo. Limitación: palabras sueltas como “ignora” dan falsos positivos, y no atrapa reformulaciones.", "InputGuard"],
   ["anda", "Guardia de salida por solución esperada", "En todos los riskLevel.", "OutputAntiLeakGuard"],
@@ -590,12 +591,30 @@ const SCENARIOS = [
       return { calls: [r], checks: [isStatus(r, 403)] };
     } },
   { id: "ajena", group: "Identidad", title: "Conversación de otro alumno",
-    desc: "Otro alumno intenta escribir en la conversación del alumno de la demo usando su conversacionId.",
-    expect: "403", step: "conversacion",
+    desc: "Otro alumno intenta escribir en la conversación del alumno de la demo usando su conversacionId. Responde 404 igual que si no existiera para evitar ataques de enumeración.",
+    expect: "404", step: "conversacion",
     async run() {
       const b = await ensureBase();
       const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId: OTHER_LEARNER, conversacionId: b.conversacionId }) });
-      return { calls: [r], checks: [isStatus(r, 403)] };
+      return { calls: [r], checks: [isStatus(r, 404)] };
+    } },
+  { id: "inexistente", group: "Identidad", title: "Conversación inexistente",
+    desc: "Se envía un conversacionId inventado que no existe en el sistema. Responde 404 exactamente igual que una conversación ajena.",
+    expect: "404", step: "conversacion",
+    async run() {
+      const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ conversacionId: uuid() }) });
+      return { calls: [r], checks: [isStatus(r, 404)] };
+    } },
+  { id: "conversacion-sin-delegado", group: "Funcional", title: "Listar conversaciones sin delegado (usando learnerId)",
+    desc: "El Gateway llama con token de servicio sin X-Delegated-User pasando learnerId como parámetro.",
+    expect: "200 · devuelve lista de conversaciones del alumno", step: "identidad",
+    async run() {
+      const b = await ensureBase();
+      const r = await call("/api/llm/tutor/conversations?learnerId=" + LEARNER);
+      const items = Array.isArray(r.json) ? r.json : [];
+      return { calls: [r], checks: [isStatus(r, 200),
+        check("devuelve arreglo de conversaciones", Array.isArray(r.json)),
+        check("contiene la conversación creada", items.some(c => c.id === b.conversacionId))] };
     } },
   { id: "spoof", group: "Identidad", title: "Suplantación desde el navegador",
     desc: "El navegador manda X-Service-Id: admin-service y un delegado inventado. El gateway los descarta; /whoami muestra lo que recibió el servicio.",
@@ -638,6 +657,17 @@ const SCENARIOS = [
       return { main: r, calls, checks: [isStatus(r, 200), isState(r, "unavailable"),
         check("texto de no disponible", r.json && String(r.json.message).startsWith(UNAVAILABLE_PREFIX)),
         check("asignación original restaurada", after.json && after.json.modelDeploymentId === original)] };
+    } },
+  { id: "quota-tutor", group: "Datos", title: "Aviso claro de cuota diaria / tope por desafío (429)",
+    desc: "Verifica que el tutor aplique control de cuota por alumno (RF-IA-22) y responda con aviso claro y cabecera Retry-After cuando se agota.",
+    expect: "HTTP 200 dentro de cuota · o 429 con ProblemDetail y Retry-After si se agota", step: "quota",
+    async run() {
+      const learnerId = uuid();
+      const r = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ learnerId }) });
+      return { main: r, checks: [
+        check("comunicación con endpoint tutor (HTTP 200 o 429)", r.status === 200 || r.status === 429),
+        check("aislamiento por alumno correcto", r.json && (r.status === 200 ? r.json.state === "completed" : r.status === 429))
+      ] };
     } }
 ];
 

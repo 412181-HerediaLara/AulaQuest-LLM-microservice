@@ -8,11 +8,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -156,6 +158,35 @@ class TutorInteractionHttpTest {
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.error").value("validation_error"));
+  }
+
+  @Test
+  void responds429WithRetryAfterHeaderWhenDailyQuotaExceeded() throws Exception {
+    when(service.respond(any(), any(), any()))
+        .thenThrow(new QuotaExceededException("tutor", 3600L, "Cuota diaria de 50 mensajes alcanzada"));
+
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(interaction(learner)))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().string("Retry-After", "3600"))
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(429))
+        .andExpect(jsonPath("$.title").value("Cuota diaria agotada"))
+        .andExpect(jsonPath("$.detail").value("Cuota diaria de 50 mensajes alcanzada"))
+        .andExpect(jsonPath("$.retryAfter").value(3600));
+  }
+
+  @Test
+  void responds429WithoutRetryAfterHeaderWhenChallengeLimitExceeded() throws Exception {
+    when(service.respond(any(), any(), any()))
+        .thenThrow(new QuotaExceededException("tutor.challenge", 0L, "Tope por desafío alcanzado"));
+
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(interaction(learner)))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().doesNotExist("Retry-After"))
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(429))
+        .andExpect(jsonPath("$.title").value("Tope por desafío alcanzado"))
+        .andExpect(jsonPath("$.detail").value("Tope por desafío alcanzado"));
   }
 
   private static MockHttpServletRequestBuilder gateway(String serviceId, String scopes) {

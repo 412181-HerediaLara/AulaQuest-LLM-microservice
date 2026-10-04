@@ -123,18 +123,7 @@ class CalibrationEvaluationRunnerTest {
     when(runs.findById(runId))
         .thenReturn(
             Optional.of(
-                new CalibrationRun(
-                    runId,
-                    "RUNNING",
-                    0,
-                    rubricVersionId,
-                    goldenSetVersionId,
-                    UUID.randomUUID(),
-                    null,
-                    null,
-                    "MANUAL",
-                    null,
-                    null)));
+                new CalibrationRun(runId, "RUNNING", 0, rubricVersionId, goldenSetVersionId, UUID.randomUUID(), 0.0, 1, "mock", java.time.Instant.now(), java.time.Instant.now())));
 
     var rubrics = mock(RubricVersionRepository.class);
     when(rubrics.weightsAndPrompts(rubricVersionId))
@@ -181,5 +170,34 @@ class CalibrationEvaluationRunnerTest {
             new RubricDraftService.Anchor("medio", 60, "ejemplo medio"),
             new RubricDraftService.Anchor("alto", 90, "ejemplo alto")),
         BigDecimal.valueOf(weight));
+  }
+  @Test
+  void aModularCustomRubricFailsFastWithAClearMessage() {
+    var rubrics = mock(RubricVersionRepository.class);
+    when(rubrics.rubricKindOf(any())).thenReturn("MODULAR_CUSTOM");
+    var runs = mock(CalibrationRunRepository.class);
+    when(runs.findById(runId))
+        .thenReturn(
+            Optional.of(
+                new CalibrationRun(runId, "RUNNING", 0, rubricVersionId, goldenSetVersionId, UUID.randomUUID(), 0.0, 1, "mock", java.time.Instant.now(), java.time.Instant.now())));
+
+    var models = mock(ModelInvocationService.class);
+    var workflow = mock(CalibrationWorkflowService.class);
+
+    var runner = new CalibrationEvaluationRunner(
+            new CalibrationEvaluationRunner.Repositories(
+                runs,
+                mock(CalibrationCaseResultRepository.class),
+                rubrics,
+                mock(CourseGoldenSetRepository.class)),
+            models,
+            workflow,
+            mapper,
+            1000);
+
+    runner.run(runId);
+
+    verify(workflow).finish(runId, false);
+    verify(models, never()).invoke(any(), anyString(), anyString(), any());
   }
 }

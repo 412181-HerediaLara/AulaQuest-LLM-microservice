@@ -1,0 +1,311 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.generator.DraftReviewService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * EP-11·H03: el docente consulta, edita, descarta, regenera y aprueba las
+ * preguntas del borrador. Lo revisa cualquier docente del curso-cohorte: quien
+ * no lo es recibe el mismo 404 que ante un borrador inexistente, sin datos del
+ * borrador. Los cuerpos y respuestas van en snake_case.
+ */
+@RestController
+@GenerationJobsEnabled
+@RequestMapping(
+    "${app.api.private-path}/v1/courses/{courseCohortId}/generation-requests"
+        + "/{generationRequestId}/draft")
+public class GenerationDraftController {
+  /** Casos de uso de la revisión del borrador. */
+  private final DraftReviewService service;
+  /** Resuelve la identidad autenticada a partir de los headers del Gateway. */
+  private final GeneratorGatewayAuthorization authorization;
+  /** Verifica que el actor sea docente del curso-cohorte. */
+  private final CourseAuthorization courses;
+  /** Prefijo de las rutas privadas, para armar el {@code Location}. */
+  private final String privatePath;
+
+  /**
+   * Crea el controller.
+   *
+   * @param serviceParam casos de uso de la revisión
+   * @param authorizationParam resolución de identidad desde los headers
+   * @param coursesParam verificación de rol docente sobre el curso-cohorte
+   * @param privatePathParam prefijo de las rutas privadas
+   */
+  public GenerationDraftController(
+      DraftReviewService serviceParam,
+      GeneratorGatewayAuthorization authorizationParam,
+      CourseAuthorization coursesParam,
+      @Value("${app.api.private-path}") String privatePathParam) {
+    this.service = serviceParam;
+    this.authorization = authorizationParam;
+    this.courses = coursesParam;
+    this.privatePath = privatePathParam;
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param version versión pedida, opcional
+   * @return el borrador con sus preguntas */
+  @GetMapping
+  public DraftResponse get(
+      @PathVariable UUID courseCohortId,
+      @PathVariable UUID generationRequestId,
+      @RequestParam(name = "version", required = false) Integer version) {
+    authorize(courseCohortId);
+    return DraftResponse.of(service.getDraft(courseCohortId, generationRequestId, version));
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param questionId pregunta a editar
+   * @param body nuevo contenido
+   * @return la pregunta editada */
+  @PatchMapping("/questions/{questionId}")
+  public QuestionResponse edit(
+      @PathVariable UUID courseCohortId,
+      @PathVariable UUID generationRequestId,
+      @PathVariable UUID questionId,
+      @RequestBody EditBody body) {
+    CallerIdentity actor = authorize(courseCohortId);
+    return QuestionResponse.of(
+        service.editQuestion(
+            courseCohortId, generationRequestId, questionId, body.toCommand(), actor));
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param questionId pregunta a marcar
+   * @param body nuevo estado de revisión
+   * @return la pregunta actualizada */
+  @PutMapping("/questions/{questionId}/review")
+  public QuestionResponse review(
+      @PathVariable UUID courseCohortId,
+      @PathVariable UUID generationRequestId,
+      @PathVariable UUID questionId,
+      @RequestBody ReviewBody body) {
+    CallerIdentity actor = authorize(courseCohortId);
+    return QuestionResponse.of(
+        service.reviewQuestion(
+            courseCohortId, generationRequestId, questionId, body.reviewStatus(), actor));
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param questionId pregunta a regenerar
+   * @return la pregunta regenerada */
+  @PostMapping("/questions/{questionId}/regeneration")
+  public QuestionResponse regenerate(
+      @PathVariable UUID courseCohortId,
+      @PathVariable UUID generationRequestId,
+      @PathVariable UUID questionId) {
+    CallerIdentity actor = authorize(courseCohortId);
+    return QuestionResponse.of(
+        service.regenerateQuestion(courseCohortId, generationRequestId, questionId, actor));
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @param body opciones de aprobación, opcional
+   * @return el borrador aprobado */
+  @PostMapping("/approval")
+  public DraftResponse approve(
+      @PathVariable UUID courseCohortId,
+      @PathVariable UUID generationRequestId,
+      @RequestBody(required = false) ApproveBody body) {
+    CallerIdentity actor = authorize(courseCohortId);
+    boolean ack = body != null && Boolean.TRUE.equals(body.acknowledgeRetiredSources());
+    return DraftResponse.of(
+        service.approve(courseCohortId, generationRequestId, ack, actor));
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param generationRequestId pedido de generación
+   * @return 201 con la versión nueva y su {@code Location} */
+  @PostMapping("/versions")
+  public ResponseEntity<DraftResponse> createVersion(
+      @PathVariable UUID courseCohortId, @PathVariable UUID generationRequestId) {
+    CallerIdentity actor = authorize(courseCohortId);
+    ReviewDraft created = service.createVersion(courseCohortId, generationRequestId, actor);
+    URI location =
+        URI.create(
+            privatePath
+                + "/v1/courses/"
+                + courseCohortId
+                + "/generation-requests/"
+                + generationRequestId
+                + "/draft?version="
+                + created.version());
+    return ResponseEntity.created(location).body(DraftResponse.of(created));
+  }
+
+  private CallerIdentity authorize(UUID courseCohortId) {
+    CallerIdentity actor = authorization.require();
+    try {
+      courses.requireTeacher(courseCohortId, actor);
+    } catch (ResponseStatusException exception) {
+      if (exception.getStatusCode() == HttpStatus.FORBIDDEN) {
+        throw notFoundWithCause(exception);
+      }
+      throw exception;
+    }
+    return actor;
+  }
+
+  // Mismo 404 que un borrador inexistente: el 403 de la autorización no se filtra.
+  private static ResourceNotFoundException notFoundWithCause(Throwable cause) {
+    ResourceNotFoundException notFound =
+        new ResourceNotFoundException(DraftReviewService.NOT_FOUND_MESSAGE);
+    notFound.initCause(cause);
+    return notFound;
+  }
+
+  // Cuerpo de la edición manual, en snake_case (ver EditDraftQuestion).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record EditBody(
+      String statement,
+      List<String> options,
+      Integer correctOptionIndex,
+      Boolean correctAnswer,
+      String expectedAnswer) {
+
+    DraftReviewService.EditCommand toCommand() {
+      return new DraftReviewService.EditCommand(
+          statement, options, correctOptionIndex, correctAnswer, expectedAnswer);
+    }
+  }
+
+  // Cuerpo del dictamen de revisión, en snake_case (ver ReviewDraftQuestion).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record ReviewBody(ReviewStatus reviewStatus) { }
+
+  // Cuerpo de la aprobación del conjunto, en snake_case (ver ApproveDraft).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record ApproveBody(Boolean acknowledgeRetiredSources) { }
+
+  // Borrador completo, en snake_case (ver GenerationDraft).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record DraftResponse(
+      UUID generationRequestId,
+      int version,
+      DraftStatus status,
+      List<QuestionResponse> questions,
+      Counts counts,
+      Instant createdAt,
+      UUID approvedBy,
+      Instant approvedAt) {
+
+    static DraftResponse of(ReviewDraft draft) {
+      return new DraftResponse(
+          draft.generationRequestId(),
+          draft.version(),
+          draft.status(),
+          draft.questions().stream().map(QuestionResponse::of).toList(),
+          new Counts(draft.pendingCount(), draft.approvedCount(), draft.discardedCount()),
+          draft.createdAt(),
+          draft.approvedBy(),
+          draft.approvedAt());
+    }
+  }
+
+  // Conteos por estado de revisión (ver GenerationDraft.counts).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record Counts(int pending, int approved, int discarded) { }
+
+  // Pregunta individual del borrador, en snake_case (ver DraftQuestion).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record QuestionResponse(
+      UUID id,
+      int position,
+      QuestionType type,
+      Difficulty difficulty,
+      String statement,
+      List<String> options,
+      Integer correctOptionIndex,
+      Boolean correctAnswer,
+      String expectedAnswer,
+      ReviewStatus reviewStatus,
+      boolean edited,
+      int regenerationsUsed,
+      int regenerationsLeft,
+      boolean generationFailed,
+      List<String> failureReasons,
+      SourceResponse source) {
+
+    static QuestionResponse of(ReviewedQuestion question) {
+      List<String> options = null;
+      Integer correctOptionIndex = null;
+      Boolean correctAnswer = null;
+      String expectedAnswer = null;
+      if (question.answer() instanceof QuestionAnswer.Choice choice) {
+        options = choice.options();
+        correctOptionIndex = choice.correctIndex();
+      } else if (question.answer() instanceof QuestionAnswer.TrueFalse trueFalse) {
+        correctAnswer = trueFalse.correct();
+      } else if (question.answer() instanceof QuestionAnswer.SingleWord word) {
+        expectedAnswer = word.key();
+      } else if (question.answer() instanceof QuestionAnswer.Essay essay) {
+        expectedAnswer = essay.expectedAnswer();
+      }
+      return new QuestionResponse(
+          question.id(),
+          question.position(),
+          question.type(),
+          question.difficulty(),
+          question.statement(),
+          options,
+          correctOptionIndex,
+          correctAnswer,
+          expectedAnswer,
+          question.reviewStatus(),
+          question.edited(),
+          question.regenerationsUsed(),
+          question.regenerationsLeft(),
+          question.failed(),
+          question.failureReasons(),
+          SourceResponse.of(question));
+    }
+  }
+
+  // Fragmento fuente de la pregunta, en snake_case (ver DraftQuestion.source).
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record SourceResponse(
+      UUID documentId, String documentName, int pageNumber, String text) {
+
+    static SourceResponse of(ReviewedQuestion question) {
+      var source = question.source();
+      return new SourceResponse(
+          source.documentId(), source.documentName(), source.pageNumber(), source.text());
+    }
+  }
+}

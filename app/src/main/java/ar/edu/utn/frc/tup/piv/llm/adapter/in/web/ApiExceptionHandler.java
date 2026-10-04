@@ -37,8 +37,8 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(ConversationOwnershipException.class)
   ProblemDetail conversationOwnership(
       ConversationOwnershipException exception, HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.FORBIDDEN, exception.getMessage(), request);
-    p.setProperty(PROP_ERROR, "forbidden");
+    ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "not_found");
     return p;
   }
 
@@ -53,6 +53,101 @@ public final class ApiExceptionHandler {
     ProblemDetail p = problem(HttpStatus.BAD_REQUEST, "El pedido de generación no es válido", request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
     p.setProperty("violations", exception.violations());
+    return p;
+  }
+
+  /** Edición o regeneración que no cumple el esquema: 400 con las violaciones.
+   * @param exception errores de esquema de la pregunta.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400 y las violaciones. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException.class)
+  ProblemDetail invalidQuestion(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, "La pregunta no cumple el esquema", request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty("violations", exception.errors());
+    return p;
+  }
+
+  /** Escritura sobre una versión aprobada e inmutable: 409.
+   * @param exception rechazo de escritura.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409 y el código {@code draft_not_editable}. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException.class)
+  ProblemDetail draftNotEditable(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "draft_not_editable");
+    return p;
+  }
+
+  /** Tope de regeneraciones alcanzado: 409 con el límite alcanzado.
+   * @param exception tope alcanzado.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409, el código y el límite. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException.class)
+  ProblemDetail regenerationLimit(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "regeneration_limit_reached");
+    p.setProperty("limit", exception.limit());
+    return p;
+  }
+
+  /** Consulta de un borrador de un pedido que todavía no está listo: 409.
+   * @param exception pedido no listo.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409 y el código {@code request_not_ready}. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException.class)
+  ProblemDetail draftNotReady(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "request_not_ready");
+    return p;
+  }
+
+  /** Aprobación con preguntas pendientes: 409 con sus identificadores.
+   * @param exception pendientes que bloquean la aprobación.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409 y la lista de pendientes. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException.class)
+  ProblemDetail pendingQuestions(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "pending_questions");
+    p.setProperty("pending_question_ids", exception.pendingQuestionIds());
+    return p;
+  }
+
+  /** Aprobación con fuentes retiradas sin confirmar: 409 con las preguntas afectadas.
+   * @param exception preguntas que dependen de fuentes retiradas.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409 y la lista de afectadas. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException.class)
+  ProblemDetail retiredSources(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "retired_sources");
+    p.setProperty("affected_question_ids", exception.affectedQuestionIds());
+    return p;
+  }
+
+  /** Apertura de versión con otra ya en revisión: 409.
+   * @param exception versión en revisión existente.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema 409 con el código de la versión en revisión. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException.class)
+  ProblemDetail versionInReview(
+      ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "version_in_review_exists");
     return p;
   }
 
@@ -118,16 +213,22 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getReason(), request);
     p.setType(QUOTA_EXCEEDED_TYPE);
-    p.setTitle("Cuota diaria agotada");
+    p.setTitle(
+        exception.getRetryAfterSeconds() > 0
+            ? "Cuota diaria agotada"
+            : "Tope por desafío alcanzado");
     p.setProperty(PROP_ERROR, "quota_exceeded");
     p.setProperty("function", exception.getFunctionKey());
-    p.setProperty("retryAfter", exception.getRetryAfterSeconds());
-    return org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-        .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
-        .header(
-            org.springframework.http.HttpHeaders.RETRY_AFTER,
-            String.valueOf(exception.getRetryAfterSeconds()))
-        .body(p);
+    var response =
+        org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON);
+    if (exception.getRetryAfterSeconds() > 0) {
+      p.setProperty("retryAfter", exception.getRetryAfterSeconds());
+      response.header(
+          org.springframework.http.HttpHeaders.RETRY_AFTER,
+          String.valueOf(exception.getRetryAfterSeconds()));
+    }
+    return response.body(p);
   }
 
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException.class)
