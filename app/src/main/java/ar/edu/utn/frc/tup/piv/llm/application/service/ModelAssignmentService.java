@@ -41,9 +41,7 @@ public class ModelAssignmentService {
    * @param actor caller. */
   @Transactional
   public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
-    validateIds(principalId, List.of());
     candidates.lock(function);
-    validateDeployments(List.of(principalId));
     configs.upsert(function, principalId, actor);
     candidates.deleteBackups(function);
   }
@@ -58,19 +56,23 @@ public class ModelAssignmentService {
   public CandidateConfiguration replaceCandidates(
       ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {
     validateTutor(function);
-    validateIds(principalId, backups);
+    if (backups == null || backups.stream().anyMatch(java.util.Objects::isNull)) {
+      throw new IllegalArgumentException("La cadena debe tener entre uno y tres candidatos");
+    }
+    var orderedBackups = backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList();
+    validateIds(principalId, orderedBackups);
     candidates.lock(function);
     var ids = new ArrayList<UUID>();
     ids.add(principalId);
-    backups.stream().sorted(Comparator.comparingInt(Backup::priority)).map(Backup::modelDeploymentId).forEach(ids::add);
+    orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
     validateDeployments(ids);
     configs.upsertPreservingEnabled(function, principalId, actor);
     candidates.deleteBackups(function);
-    backups.stream().sorted(Comparator.comparingInt(Backup::priority))
+    orderedBackups
         .forEach(backup -> candidates.insertBackup(function, backup.priority(), backup.modelDeploymentId()));
     boolean enabled = configs.find(function).orElseThrow().enabled();
     return new CandidateConfiguration(function, enabled, principalId,
-        backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList());
+        orderedBackups);
   }
 
   private void validateTutor(ModelFunction function) {

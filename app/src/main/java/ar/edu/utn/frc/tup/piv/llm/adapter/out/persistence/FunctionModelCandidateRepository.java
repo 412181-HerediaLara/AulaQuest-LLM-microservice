@@ -40,18 +40,18 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   @Override
   public RuntimeChain loadRuntime(ModelFunction function) {
     var rows = jdbc.query(
-        "select f.enabled,0 as priority,d.id,c.provider_key,d.model_id,d.model_version,d.state::text,"
+        "select f.enabled,0 as priority,d.id,d.provider_key,d.model_id,d.model_version,d.state::text,"
             + "d.credential_id from llm.function_model_config f join llm.model_deployments d"
-            + " on d.id=f.model_deployment_id join llm.provider_credentials c on c.id=d.credential_id"
-            + " where f.function=? union all select f.enabled,b.priority,d.id,c.provider_key,d.model_id,"
+            + " on d.id=f.model_deployment_id"
+            + " where f.function=? union all select f.enabled,b.priority,d.id,d.provider_key,d.model_id,"
             + "d.model_version,d.state::text,d.credential_id from llm.function_model_config f"
             + " join llm.function_model_backups b on b.function=f.function join llm.model_deployments d"
-            + " on d.id=b.model_deployment_id join llm.provider_credentials c on c.id=d.credential_id"
+            + " on d.id=b.model_deployment_id"
             + " where f.function=? order by priority",
         (rs, row) -> new Row(rs.getBoolean(ONE), new ModelCandidate(rs.getInt(TWO),
             new ModelDeploymentSummary(rs.getObject(THREE, UUID.class), rs.getString(FOUR), rs.getString(FIVE),
                 rs.getString(SIX), rs.getString(SEVEN)), rs.getObject(EIGHT, UUID.class))), key(function), key(function));
-    if (rows.isEmpty()) {
+    if (rows.isEmpty() || rows.getFirst().candidate().priority() != 0) {
       throw new IllegalStateException("La función no tiene modelo asignado");
     }
     return new RuntimeChain(function, rows.getFirst().enabled(), rows.stream().map(Row::candidate).toList());
