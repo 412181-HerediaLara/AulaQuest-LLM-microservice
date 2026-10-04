@@ -86,6 +86,12 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   /** Patrón para extraer claves de dimensión del prompt del evaluador. */
   private static final Pattern DIMENSION_LINE = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):");
 
+  /** Marca del prompt de producción que pide la nota explicada (US #4423). */
+  private static final String EXPLAINED_MARKER = "\"justification\"";
+
+  /** Confianza fija con que responde el evaluador fake. */
+  private static final double FAKE_CONFIDENCE = 0.8;
+
   /** Puntaje mínimo (inclusive) que puede devolver el evaluador fake. */
   private static final int SCORE_MIN = 55;
 
@@ -230,7 +236,7 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    *     EvaluatorPrompt.scoresFrom}. */
   private String evaluatorReply(String prompt) {
     int base = SCORE_MIN + Math.floorMod(prompt.hashCode(), SCORE_SPAN);
-    Map<String, Integer> scores = new LinkedHashMap<>();
+    Map<String, Object> scores = new LinkedHashMap<>();
 
     List<String> keys = new ArrayList<>();
     Matcher m = DIMENSION_LINE.matcher(prompt);
@@ -245,6 +251,12 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
       int spread = Math.floorMod(prompt.hashCode() + index * DIMENSION_SPREAD, DIMENSION_SPREAD + 1);
       int value = Math.min(SCORE_MIN + SCORE_SPAN - 1, Math.max(SCORE_MIN, base - DIMENSION_SPREAD / 2 + spread));
       scores.put(keys.get(index), value);
+    }
+    if (prompt.contains(EXPLAINED_MARKER)) {
+      Map<String, String> justifications = new LinkedHashMap<>();
+      keys.forEach(key -> justifications.put(key, "Justificación fake de " + key + "."));
+      scores.put("justification", justifications);
+      scores.put("confidence", FAKE_CONFIDENCE);
     }
     try {
       return json.writeValueAsString(scores);

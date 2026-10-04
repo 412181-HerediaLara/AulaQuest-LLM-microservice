@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.time.Instant;
 import java.util.List;
@@ -102,6 +103,26 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
             "SELECT message_key FROM llm.event_outbox WHERE event_type = 'EVALUATOR_RECOVERED'",
             String.class))
         .isEqualTo(incidentId.toString());
+  }
+
+  @Test
+  void aRetriedEvaluationIsStoredWithTheCompleteTraceOfTheRetry() {
+    evaluatorDown();
+    ClosedAttempt attempt = attempt();
+    evaluateAsConsumer(attempt);
+
+    evaluatorUp();
+    makeDue(attempt);
+    worker.retryDue();
+
+    Map<String, Object> stored =
+        jdbc.queryForMap(
+            "SELECT request_id, traceparent FROM llm.published_evaluations WHERE attempt_id = ?",
+            attempt.attemptId());
+    assertThat(TraceContext.isValidRequestId((String) stored.get("request_id"))).isTrue();
+    assertThat(TraceContext.isValidTraceparent((String) stored.get("traceparent")))
+        .as("el reintento guarda el traceparent, no solo el request id")
+        .isTrue();
   }
 
   @Test
