@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 /** Adaptador de persistencia JDBC para auditoría inmutable e idempotencia de
- * decisiones de moderación. Desde V51 es append-only: una clave puede tener un
+ * decisiones de moderación. Desde V54 es append-only: una clave puede tener un
  * {@code PENDING} y su decisión final, que lo reemplaza con {@code supersedes_id}
  * (H02-02). */
 @Repository
@@ -80,7 +80,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
     this.jdbcTemplate = jdbcTemplateParam;
   }
 
-  /** Desde V51 una clave puede tener un PENDING y su decisión final: devuelve la
+  /** Desde V54 una clave puede tener un PENDING y su decisión final: devuelve la
    * vigente. No pensado para extensión.
    * @param messageId identificador del mensaje evaluado
    * @return la decisión vigente, si existe */
@@ -125,7 +125,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
         decision.getDegradationReason());
   }
 
-  /** E-7: nunca guarda texto; ON CONFLICT (V51) evita duplicar la clave.
+  /** E-7: nunca guarda texto; ON CONFLICT (V54) evita duplicar la clave.
    * @param decision decisión a insertar
    * @param courseId id de curso/cohorte del mensaje evaluado
    * @param senderRole rol del emisor del mensaje
