@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 6.2.0
+  version: 6.3.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -303,6 +303,12 @@ components:
                     type: integer
                     minimum: 0
                     maximum: 100
+                justifications:
+                  type: object
+                  description: >
+                    Desde v6.3.0 (US #4423): justificación breve (máx. 280 caracteres) para cada clave de
+                    `dimensions`. No lleva la confianza del evaluador, la transcripción ni el prompt (CA6).
+                  additionalProperties: { type: string, minLength: 1, maxLength: 280 }
                 evaluator:
                   type: object
                   required: [provider, model]
@@ -526,6 +532,10 @@ components:
                     - PROCESSING_ERROR
 
 # Historial de versiones
+#
+# - **v6.3.0 (2026-10-04):** US #4423 — `SCORE_CALCULATED` agrega `justifications` (opcional en el schema,
+#   aditivo): una justificación breve por dimensión. No incluye la confianza del evaluador, que queda solo en
+#   llm-service. (v6.1.0 es la US #369, que agrega los eventos de evaluador caído.)
 #
 # - **v6.2.0 (2026-10-04):** se agrega `MODERATION_DECISION_RESOLVED` en `llm.events` (EP-08, veredicto
 #   diferido de moderación, Key `messageId`). Cambio aditivo: no toca canales, keys ni payloads existentes.

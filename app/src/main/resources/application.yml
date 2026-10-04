@@ -139,6 +139,10 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # US #4423: el alumno consulta su nota por practice-service; el scope lo habilita el API Gateway.
+    read:
+      trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
+      required-scope: ${LLM_EVALUATION_READ_REQUIRED_SCOPE:llm.evaluation.read}
     # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
     deferred-retry:
       delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}

@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.PromptLeakCheck;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,6 +26,13 @@ public final class QuestionGenerationService {
 
   /** Regeneraciones automáticas por pregunta tras el primer intento. */
   public static final int MAX_REGENERATIONS = 3;
+
+  /**
+   * Motivo fijo cuando la respuesta del modelo reproduce el prompt de sistema.
+   * No cita el prompt: solo describe la causa del rechazo.
+   */
+  static final String PROMPT_LEAK_ERROR =
+      "La respuesta no debe repetir las instrucciones del sistema";
 
   /** Elección de fragmentos. */
   private final FragmentSelectionService selection;
@@ -109,6 +117,9 @@ public final class QuestionGenerationService {
   }
 
   private Verdict judge(String json, QuestionAssignment assignment) {
+    if (PromptLeakCheck.leaks(json, QuestionPrompt.system())) {
+      return new Verdict(null, List.of(PROMPT_LEAK_ERROR));
+    }
     try {
       GeneratedQuestion question = reader.read(json, assignment.slot(), assignment.fragment());
       return new Verdict(question, AnswerGrounding.errorsOf(question));

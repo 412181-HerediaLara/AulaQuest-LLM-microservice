@@ -27,6 +27,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +40,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @GenerationJobsEnabled
 public class GenerationRequestService {
+
+  /** Logger del servicio. */
+  private static final Logger LOG = LoggerFactory.getLogger(GenerationRequestService.class);
 
   /** Persistencia de pedidos. */
   private final GenerationRequestStore store;
@@ -51,26 +56,25 @@ public class GenerationRequestService {
   private final DailyQuota quota;
   /** Reloj, para el día del cupo. */
   private final Clock clock;
+  /** Métricas de pedidos rechazados por motivo. */
+  private final GeneratorRequestMetrics metrics;
 
-  /** @param storeParam persistencia de pedidos
-   * @param materialParam lectura del material
-   * @param validatorParam validador del pedido
-   * @param seedsParam fuente de semillas
-   * @param quotaParam cupo diario
-   * @param clockParam reloj del servicio */
-  public GenerationRequestService(
+  // Constructor de paquete: lo usan Spring y los tests del paquete.
+  GenerationRequestService(
       GenerationRequestStore storeParam,
       GeneratorMaterialPort materialParam,
       GenerationRequestValidator validatorParam,
       RandomGenerator seedsParam,
       DailyQuota quotaParam,
-      Clock clockParam) {
+      Clock clockParam,
+      GeneratorRequestMetrics metricsParam) {
     this.store = storeParam;
     this.material = materialParam;
     this.validator = validatorParam;
     this.seeds = seedsParam;
     this.quota = quotaParam;
     this.clock = clockParam;
+    this.metrics = metricsParam;
   }
 
   // Datos del pedido tal como llegan.
@@ -102,7 +106,7 @@ public class GenerationRequestService {
   @Transactional
   public Accepted request(
       UUID courseCohortId, Command command, UUID idempotencyKey, CallerIdentity actor) {
-    GenerationSpec spec = validated(command);
+    GenerationSpec spec = validatedOrRejected(courseCohortId, command, actor);
     String hash = spec.fingerprint();
     UUID teacher = actor.delegatedUserId();
     store.lockOwner(courseCohortId, teacher);
@@ -110,7 +114,7 @@ public class GenerationRequestService {
     if (existing.isPresent()) {
       return replay(existing.get(), hash);
     }
-    checkMaterial(courseCohortId, spec.scope());
+    checkMaterialOrRejected(courseCohortId, spec.scope(), actor);
     checkQuota(courseCohortId, teacher);
     var saved =
         store.saveIfAbsent(
@@ -122,6 +126,50 @@ public class GenerationRequestService {
                 hash,
                 new GenerationRequest.Trace(actor.requestId(), actor.traceparent())));
     return saved.created() ? new Accepted(saved.request(), true) : replay(saved, hash);
+  }
+
+  // Valida el pedido y, si lo rechaza, registra el motivo sin exponer el texto.
+  private GenerationSpec validatedOrRejected(
+      UUID courseCohortId, Command command, CallerIdentity actor) {
+    try {
+      return validated(command);
+    } catch (InvalidGenerationRequestException e) {
+      recordRejection(courseCohortId, actor, e);
+      throw e;
+    }
+  }
+
+  // Chequea el material y, si lo rechaza, registra el motivo.
+  private void checkMaterialOrRejected(
+      UUID courseCohortId, MaterialScope scope, CallerIdentity actor) {
+    try {
+      checkMaterial(courseCohortId, scope);
+    } catch (InvalidGenerationRequestException e) {
+      recordRejection(courseCohortId, actor, e);
+      throw e;
+    }
+  }
+
+  // Log y métrica del rechazo: motivo, curso-cohorte y traza, nunca el texto.
+  private void recordRejection(
+      UUID courseCohortId, CallerIdentity actor, InvalidGenerationRequestException exception) {
+    String reason = reasonOf(exception);
+    LOG.warn(
+        "Pedido de generación rechazado: motivo={} courseCohortId={} requestId={} traceparent={}",
+        reason,
+        courseCohortId,
+        actor.requestId(),
+        actor.traceparent());
+    metrics.recordRejection(reason);
+  }
+
+  // El motivo es untrusted_text solo si alguna violación es de texto no permitido.
+  private static String reasonOf(InvalidGenerationRequestException exception) {
+    List<String> violations = exception.violations();
+    boolean untrusted =
+        violations.contains(GenerationRequestValidator.FOCUS_TOPIC_NOT_ALLOWED)
+            || violations.contains(GenerationRequestValidator.INSTRUCTIONS_NOT_ALLOWED);
+    return untrusted ? GeneratorRequestMetrics.UNTRUSTED_TEXT : GeneratorRequestMetrics.VALIDATION;
   }
 
   /**

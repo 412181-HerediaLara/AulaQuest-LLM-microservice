@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 2.1.0
+  version: 2.2.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
 servers:
@@ -474,6 +474,22 @@ paths:
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Cuerpo inválido (campo obligatorio ausente, riskLevel fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
         '429': { description: Cuota diaria del alumno agotada (con cabecera Retry-After) o tope de consultas por desafío alcanzado (sin Retry-After), content: { application/problem+json: { schema: { type: object } } } }
+  /attempts/{attemptId}/evaluation:
+    get:
+      summary: Nota explicada del intento, para su alumno (US #4423)
+      description: >
+        Devuelve la transcripción evaluada, el puntaje total y el desglose por dimensión con su justificación
+        breve. Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope
+        `llm.evaluation.read` (propuesto: lo habilita el equipo del API Gateway). Nunca devuelve la confianza
+        del evaluador, el prompt, los criterios ni las anclas de la rúbrica. Un intento inexistente y uno de
+        otro alumno responden el mismo 404.
+      operationId: getAttemptEvaluation
+      parameters:
+        - { name: attemptId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Nota del intento, content: { application/json: { schema: { $ref: '#/components/schemas/LearnerEvaluation' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
   /tutor/conversations:
     get:
       summary: List tutor conversations for a learner
@@ -660,7 +676,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/GenerationRequest' }
         '400':
-          description: Pedido inválido, sin `Idempotency-Key` o con un valor que no se puede leer (tipo desconocido, JSON roto). No se crea nada. `violations` lista todas las reglas incumplidas.
+          description: Pedido inválido, sin `Idempotency-Key` o con un valor que no se puede leer (tipo desconocido, JSON roto). No se crea nada. `violations` lista todas las reglas incumplidas. Si `focus_topic` o `instructions` traen delimitadores falsos de roles o contenido codificado legible, `violations` incluye el motivo general `El tema de foco contiene texto no permitido` o `Las indicaciones contienen texto no permitido` (EP-11 · H09); nunca repite el texto recibido ni consume cupo.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
@@ -749,6 +765,7 @@ paths:
                       document_name: 'Unidad 1 - BD.pdf'
                       page_number: 4
                       text: 'La clave primaria identifica de forma unívoca cada tupla.'
+                      instruction_suspect: false
         '403': { $ref: '#/components/responses/GenerationForbidden' }
         '404':
           description: Pedido o borrador no encontrado o no pertenece al docente/curso.
@@ -1346,6 +1363,28 @@ components:
         contenido: {type: string, minLength: 1}
         learnerId: {type: string, format: uuid, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User (opcional si se envía por query param).}
         attemptId: {type: string, format: uuid, description: Identificador del intento del alumno asociado al mensaje.}
+    LearnerEvaluation:
+      type: object
+      required: [attemptId, courseCohortId, score, rubricVersionId, evaluatedAt, dimensions]
+      properties:
+        attemptId: { type: string, format: uuid }
+        courseCohortId: { type: string, format: uuid }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        rubricVersionId: { type: string, format: uuid }
+        evaluatedAt: { type: string, format: date-time }
+        transcript: { description: "Transcripción evaluada; null en evaluaciones previas a la US #4423." }
+        dimensions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [key, label, weight, score]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              weight: { type: number, minimum: 0, maximum: 100 }
+              score: { type: integer, minimum: 0, maximum: 100 }
+              justification: { type: [string, 'null'], maxLength: 280 }
     Conversation:
       type: object
       required: [id, courseCohortId, learnerId, challengeId, titulo]
@@ -1480,6 +1519,9 @@ components:
             document_name: { type: string }
             page_number: { type: integer, minimum: 1 }
             text: { type: string }
+            instruction_suspect:
+              type: boolean
+              description: "Advertencia para la revisión: el fragmento trae posibles instrucciones embebidas o delimitadores falsos. Marca el fragmento, no bloquea la generación."
     EditDraftQuestion:
       type: object
       required: [statement]
