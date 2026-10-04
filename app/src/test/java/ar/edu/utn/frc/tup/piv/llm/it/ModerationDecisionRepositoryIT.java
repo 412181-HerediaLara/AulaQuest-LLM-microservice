@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * EP-08 / H02-03 — the append-only decision repository (H02-02) against a real Postgres with every Flyway
- * migration (V54 included): idempotency, PENDING replacement, immutability, restart and "no student text".
+ * migration (V60 included): idempotency, PENDING replacement, immutability, restart and "no student text".
  */
 class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
 
@@ -155,7 +155,7 @@ class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
         });
     }
 
-    // The v1.1 path the endpoint still uses must keep working on the V54 schema.
+    // The v1.1 path the endpoint still uses must keep working on the V60 schema.
     @Test
     void legacySaveStillWorksOnTheV43Schema() {
         String key = "it-h0203-legacy-" + UUID.randomUUID();

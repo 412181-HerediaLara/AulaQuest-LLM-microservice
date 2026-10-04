@@ -9,37 +9,36 @@ El contrato está en
 
 ## 1. Migraciones y orden de merge
 
-`develop` llega hasta `V53`. Este PR agrega `V54` y `V55`, que no pisan a ninguna migración de `develop`.
-Flyway no admite versiones fuera de orden: si una rama entra después con un número menor a un `V55` ya
-aplicado, el arranque falla. Por eso **este PR debe mergearse antes** que los que siguen.
+`develop` llega hasta `V59` y tiene un hueco en `V60` y `V61`. Una versión menor a la última aplicada no se
+puede agregar después: Flyway no admite versiones fuera de orden y el arranque falla en toda base que ya
+corrió `V59`. Por eso este PR usa **`V60` y `V61`**, las primeras libres por encima de lo que hay en `develop`.
+Las versiones anteriores de este PR usaron `V44/V45`, `V51/V52` y `V54/V55`.
 
 | Migración | Archivo | Dueño | Estado |
 |---|---|---|---|
-| `V54` | `V54__moderation_decision_severity_and_superseding.sql` | este PR | libre en `develop` |
-| `V55` | `V55__moderation_remoderation_queue.sql` | este PR | libre en `develop` |
-| `V53` | usada por #49 | #49 | ya tomada por `develop`: renumerar |
-| `V51` | usada por #59 | #59 | ya tomada por `develop`: renumerar |
-| `V56`, `V57` | usadas por #56 y #60 | #56 / #60 | chocan entre sí: coordinar |
+| `V60` | `V60__moderation_decision_severity_and_superseding.sql` | este PR | libre en `develop` |
+| `V61` | `V61__moderation_remoderation_queue.sql` | este PR | libre en `develop` |
+| `V56`–`V59` | RAG | #49, #56, #60 | ya en `develop` |
 
-Regla para los demás PRs: **reservar `V56` en adelante** y renumerar los que ya chocan.
+Regla para los demás PRs: **reservar `V62` en adelante** y renumerar los que ya choquen. Si algún PR abierto
+todavía usa un número menor a `V59`, tiene que renumerar antes de mergear.
 
-Texto para pegar en #49, #59, #56 y #60:
+Texto para pegar en los PRs abiertos con migraciones:
 
-> `develop` llega a `V53` y el PR #53 (moderación) va a entrar con `V54` y `V55`. Esta migración
-> necesita un número `V56` o mayor y distinto al de los otros PRs abiertos. Flyway falla si una versión
-> menor entra después de otra ya aplicada.
+> `develop` llega a `V59` y el PR #53 (moderación) va a entrar con `V60` y `V61`. Esta migración necesita
+> un número `V62` o mayor. Flyway falla si una versión menor entra después de otra ya aplicada.
 
-## 2. `DROP CONSTRAINT` en `V54`
+## 2. `DROP CONSTRAINT` en `V60`
 
-`V54` borra la restricción `UNIQUE (message_id)` que `V30` creó en `llm.moderation_decisions`. Hace falta
+`V60` borra la restricción `UNIQUE (message_id)` que `V30` creó en `llm.moderation_decisions`. Hace falta
 porque las decisiones son append-only: una decisión `PENDING` y la final que la reemplaza (`supersedes_id`)
 comparten `message_id`. El reemplazo es el índice único `(message_id, supersedes_id) NULLS NOT DISTINCT`,
 que sigue impidiendo dos «primeras decisiones» para la misma clave.
 
 - La restricción se busca por columna en `pg_constraint` y no por el nombre autogenerado. Si no existe,
   la migración falla; antes un `IF EXISTS` la habría ignorado en silencio.
-- `V54` no está en `develop`, así que no hay bases compartidas con una versión anterior aplicada. Quien
-  haya corrido la `V54` anterior en su base local debe recrearla o usar `flyway repair`.
+- `V60` no está en `develop`, así que no hay bases compartidas con una versión anterior aplicada. Quien
+  haya corrido la `V60` anterior en su base local debe recrearla o usar `flyway repair`.
 - Aprobación: la autora la dejó por escrito. Si el equipo pide un segundo visto bueno, falta el del
   Tech Lead.
 

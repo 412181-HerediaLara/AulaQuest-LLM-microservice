@@ -18,7 +18,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ModerationRemoderationQueueJdbcRepository implements ModerationRemoderationQueuePort {
 
-  /** E-7 + V55: el texto vive solo mientras el trabajo espera (NOT NULL). */
+  /** E-7 + V61: el texto vive solo mientras el trabajo espera (NOT NULL). */
   private static final String FORGET_TEXT = "candidate = '', context_json = NULL";
   /** Milisegundos por segundo, para el intervalo de Postgres. */
   private static final double MILLIS_PER_SECOND = 1000.0;
