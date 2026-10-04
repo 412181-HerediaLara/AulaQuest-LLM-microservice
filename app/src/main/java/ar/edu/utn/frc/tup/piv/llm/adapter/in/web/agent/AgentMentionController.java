@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
@@ -39,20 +40,41 @@ public class AgentMentionController {
   /** Limpia auto-menciones del texto antes de devolverlo. */
   private final AgentSelfMentionSanitizer sanitizer;
 
+  /** Contrasta el rol declarado con la identidad del Gateway; {@code null}
+   * en los constructores de prueba sin contexto de seguridad. */
+  private final AgentGatewayAuthorization gatewayAuthorization;
+
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
-   * @param sanitizerParam limpia auto-menciones del texto antes */
+   * @param sanitizerParam limpia auto-menciones del texto antes
+   * @param gatewayAuthorizationParam contrasta el rol con la identidad del
+   *     Gateway (#4060) */
   @Autowired
   public AgentMentionController(
       AgentMentionService serviceParam,
       MentionSenderValidator senderValidatorParam,
       MentionLoopCircuitBreaker circuitBreakerParam,
-      AgentSelfMentionSanitizer sanitizerParam) {
+      AgentSelfMentionSanitizer sanitizerParam,
+      AgentGatewayAuthorization gatewayAuthorizationParam) {
     this.service = serviceParam;
     this.senderValidator = senderValidatorParam;
     this.circuitBreaker = circuitBreakerParam;
     this.sanitizer = sanitizerParam;
+    this.gatewayAuthorization = gatewayAuthorizationParam;
+  }
+
+  /** Construye el controlador sin contraste de identidad del Gateway.
+   * @param serviceParam servicio que resuelve la mención (RAG + citas)
+   * @param senderValidatorParam valida que el rol del remitente pueda
+   * @param circuitBreakerParam corta el hilo si detecta un posible bucle
+   * @param sanitizerParam limpia auto-menciones del texto antes */
+  public AgentMentionController(
+      AgentMentionService serviceParam,
+      MentionSenderValidator senderValidatorParam,
+      MentionLoopCircuitBreaker circuitBreakerParam,
+      AgentSelfMentionSanitizer sanitizerParam) {
+    this(serviceParam, senderValidatorParam, circuitBreakerParam, sanitizerParam, null);
   }
 
   /** Construye el controlador con validador, circuit breaker y sanitizador por
@@ -91,6 +113,13 @@ public class AgentMentionController {
 
     // 1. Validación de rol de remitente (LLM-S18-H02 CA2/CA5)
     if (!senderValidator.isAuthorized(request.senderRole())) {
+      return ResponseEntity.noContent().build();
+    }
+
+    // 1b. El rol declarado debe coincidir con el usuario real del Gateway (#4060)
+    if (gatewayAuthorization != null
+        && gatewayAuthorization.check(request.senderRole())
+            == AgentGatewayAuthorization.Decision.DROP) {
       return ResponseEntity.noContent().build();
     }
 
@@ -182,23 +211,26 @@ public class AgentMentionController {
     return handleMention(request, null);
   }
 
-  /** Arma la identidad del llamador, con {@code studentId} como respaldo.
-   * Se invoca en tests sin pasar por {@code GatewayIdentityFilter}, por eso
-   * envuelve {@code headers} case-insensitive en vez de leer SecurityContext.
+  /** Arma la identidad del llamador. El servicio y el usuario real salen de la
+   * identidad del Gateway ({@code X-Service-Id}, {@code X-Delegated-User});
+   * sin ella (tests sin {@code GatewayIdentityFilter}) se usa
+   * {@code X-User-Id} y, por último, {@code studentId}.
    * @param headers cabeceras HTTP, o {@code null} si no se propagaron
    * @param studentId id del estudiante remitente, usado como fallback
    * @return identidad resuelta del llamador. */
   private CallerIdentity extractActor(MultiValueMap<String, String> headers, String studentId) {
-    if (headers == null) {
-      return new CallerIdentity("chat-service", safeUuid(studentId), null, null);
-    }
-    MultiValueMap<String, String> caseInsensitive = new org.springframework.http.HttpHeaders();
-    caseInsensitive.addAll(headers);
-    String serviceId = caseInsensitive.getFirst("X-Caller-Service-Id");
+    String serviceId = gatewayAuthorization != null ? gatewayAuthorization.callerServiceId() : null;
     if (serviceId == null || serviceId.isBlank()) {
       serviceId = "chat-service";
     }
-    String userId = caseInsensitive.getFirst(IdentityHeaders.USER_ID);
+    String delegated = gatewayAuthorization != null ? gatewayAuthorization.delegatedUser() : null;
+    if (headers == null) {
+      return new CallerIdentity(
+          serviceId, safeUuid(delegated != null ? delegated : studentId), null, null);
+    }
+    MultiValueMap<String, String> caseInsensitive = new org.springframework.http.HttpHeaders();
+    caseInsensitive.addAll(headers);
+    String userId = delegated != null ? delegated : caseInsensitive.getFirst(IdentityHeaders.USER_ID);
     if (userId == null || userId.isBlank()) {
       userId = studentId;
     }
