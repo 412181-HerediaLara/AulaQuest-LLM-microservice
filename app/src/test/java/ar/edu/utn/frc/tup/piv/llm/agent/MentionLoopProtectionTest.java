@@ -1,7 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.agent;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionResponse;
@@ -24,8 +29,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 @DisplayName("LLM-S18-H02 — Suite de Protección contra Bucles y Menciones No Válidas")
 class MentionLoopProtectionTest {
@@ -72,6 +80,7 @@ class MentionLoopProtectionTest {
     void testTeacherRoleAuthorized() {
       assertTrue(senderValidator.isAuthorized("teacher"));
       assertTrue(senderValidator.isAuthorized("Teacher"));
+      assertTrue(senderValidator.isValidSender("teacher"));
       assertTrue(senderValidator.validate("teacher").isEmpty());
 
       AgentMentionRequest request =
@@ -299,6 +308,93 @@ class MentionLoopProtectionTest {
     }
 
     @Test
+    @DisplayName("El circuito abierto se cierra solo tras el enfriamiento sin menciones (#4056)")
+    void testOpenCircuitClosesAfterCooldown() {
+      TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+      MentionLoopCircuitBreaker cb =
+          new MentionLoopCircuitBreaker(
+              virtualClock, 3, Duration.ofSeconds(10), Duration.ofMinutes(10));
+      String threadId = "thread-cooldown";
+
+      for (int i = 0; i < 3; i++) {
+        assertTrue(cb.allowMention(threadId));
+      }
+      assertTrue(cb.evaluateMention(threadId).loopSuspected());
+
+      // Pasan 9 minutos: el hilo sigue pausado
+      virtualClock.advance(Duration.ofMinutes(9));
+      assertFalse(cb.allowMention(threadId));
+
+      // 10 minutos desde la última mención (la rechazada también cuenta): se reabre
+      virtualClock.advance(Duration.ofMinutes(10));
+      MentionLoopCircuitBreaker.EvaluationResult reopened = cb.evaluateMention(threadId);
+      assertTrue(reopened.allowed());
+      assertFalse(reopened.circuitOpen());
+      assertEquals(1, reopened.mentionsInWindow());
+      assertFalse(cb.isCircuitOpen(threadId));
+    }
+
+    @Test
+    @DisplayName("Un bucle que sigue disparando mantiene el hilo pausado (#4056)")
+    void testPersistentLoopKeepsThreadPaused() {
+      TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+      MentionLoopCircuitBreaker cb =
+          new MentionLoopCircuitBreaker(
+              virtualClock, 3, Duration.ofSeconds(10), Duration.ofMinutes(10));
+      String threadId = "thread-bot-loop";
+      for (int i = 0; i < 4; i++) {
+        cb.allowMention(threadId);
+      }
+
+      // El bot insiste cada 5 minutos durante una hora: nunca pasan 10 minutos de silencio
+      for (int i = 0; i < 12; i++) {
+        virtualClock.advance(Duration.ofMinutes(5));
+        assertFalse(cb.allowMention(threadId));
+      }
+      assertTrue(cb.isCircuitOpen(threadId));
+    }
+
+    @Test
+    @DisplayName("Los hilos inactivos se liberan de memoria (#4056)")
+    void testIdleThreadsAreEvicted() {
+      TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+      MentionLoopCircuitBreaker cb =
+          new MentionLoopCircuitBreaker(
+              virtualClock, 3, Duration.ofSeconds(10), Duration.ofMinutes(10));
+      for (int i = 0; i < 50; i++) {
+        cb.allowMention("thread-old-" + i);
+      }
+      for (int i = 0; i < 4; i++) {
+        cb.allowMention("thread-old-paused");
+      }
+      assertEquals(51, cb.trackedThreadCount());
+
+      virtualClock.advance(Duration.ofMinutes(11));
+      assertTrue(cb.allowMention("thread-new"));
+
+      assertEquals(1, cb.trackedThreadCount());
+      assertFalse(cb.isCircuitOpen("thread-old-paused"));
+      assertEquals(0, cb.getRecentMentionCount("thread-old-0"));
+    }
+
+    @Test
+    @DisplayName("Un enfriamiento nulo, cero o negativo usa el valor por defecto de 10 minutos")
+    void testInvalidCooldownFallsBackToDefault() {
+      for (Duration invalid : new Duration[] {null, Duration.ZERO, Duration.ofSeconds(-5)}) {
+        TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+        MentionLoopCircuitBreaker cb =
+            new MentionLoopCircuitBreaker(virtualClock, 3, Duration.ofSeconds(10), invalid);
+        for (int i = 0; i < 4; i++) {
+          cb.allowMention("thread-default");
+        }
+        virtualClock.advance(MentionLoopCircuitBreaker.DEFAULT_OPEN_COOLDOWN.minusSeconds(1));
+        assertFalse(cb.allowMention("thread-default"));
+        virtualClock.advance(MentionLoopCircuitBreaker.DEFAULT_OPEN_COOLDOWN);
+        assertTrue(cb.allowMention("thread-default"));
+      }
+    }
+
+    @Test
     @DisplayName("Hilos distintos son independientes y no interfieren entre sí")
     void testDifferentThreadsAreIndependent() {
       String threadA = "thread-A";
@@ -329,6 +425,110 @@ class MentionLoopProtectionTest {
       circuitBreaker.resetAll();
       assertFalse(circuitBreaker.isCircuitOpen(threadA));
       assertFalse(circuitBreaker.isCircuitOpen(threadB));
+    }
+  }
+
+  @Nested
+  @DisplayName("T4: Payloads maliciosos y atributos faltantes por HTTP real (#4057)")
+  class HttpPayloadTests {
+
+    private static final String URL = "/api/llm/v1/agent/mentions";
+
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUpMvc() {
+      mvc =
+          MockMvcBuilders.standaloneSetup(controller)
+              .setControllerAdvice(new ApiExceptionHandler())
+              .build();
+    }
+
+    private String body(String threadId, String role, String text) {
+      StringBuilder json = new StringBuilder("{\"message_id\":\"msg-x\",\"cohort_id\":\"c-1\"");
+      if (threadId != null) {
+        json.append(",\"thread_id\":\"").append(threadId).append('"');
+      }
+      if (role != null) {
+        json.append(",\"sender_role\":\"").append(role).append('"');
+      }
+      json.append(",\"student_id\":\"st-1\"");
+      if (text != null) {
+        json.append(",\"text\":\"").append(text).append('"');
+      }
+      return json.append('}').toString();
+    }
+
+    @Test
+    @DisplayName("Sin thread_id o sin text responde 400 ProblemDetail y no consume el disyuntor")
+    void missingThreadOrTextIsRejectedWith400() throws Exception {
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body(null, "student", "@agente hola")))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-notext", "student", null)))
+          .andExpect(status().isBadRequest());
+
+      assertEquals(0, circuitBreaker.getRecentMentionCount("th-notext"));
+    }
+
+    @Test
+    @DisplayName("JSON malformado responde 400 sin procesar la mención")
+    void malformedJsonIsRejected() throws Exception {
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{\"thread_id\":"))
+          .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Roles disfrazados o combinados se descartan con 204 sin asumir ningún rol")
+    void disguisedRolesAreSilentlyDropped() throws Exception {
+      String[] disguised = {
+        "student,teacher", "student-bot", "bot student", "student\\u200B", "ROLE_STUDENT", "admin"
+      };
+      for (String role : disguised) {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                .content(body("th-disguised", role, "@agente hola")))
+            .andExpect(status().isNoContent());
+      }
+      // Los descartes no cuentan para el disyuntor del hilo
+      assertEquals(0, circuitBreaker.getRecentMentionCount("th-disguised"));
+    }
+
+    @Test
+    @DisplayName("Un rol válido con espacios y mayúsculas mezcladas se acepta")
+    void validRoleWithOddCasingIsAccepted() throws Exception {
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-casing", "  StUdEnT ", "pregunta")))
+          .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Un texto con muchas automenciones y variantes Unicode sale neutralizado")
+    void textFullOfSelfMentionsIsNeutralized() throws Exception {
+      String text = "@agente ".repeat(500) + "\\uFF20agente @\\u200Bagent";
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-flood", "student", text)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.replyText", org.hamcrest.Matchers.not(
+              org.hamcrest.Matchers.containsString("@agent"))))
+          .andExpect(jsonPath("$.replyText", org.hamcrest.Matchers.not(
+              org.hamcrest.Matchers.containsString("\uFF20"))));
+    }
+
+    @Test
+    @DisplayName("Una ráfaga por HTTP en el mismo hilo corta en la cuarta con 429 LOOP_SUSPECTED")
+    void burstOverHttpTripsWith429() throws Exception {
+      for (int i = 0; i < 3; i++) {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                .content(body("th-http-burst", "teacher", "@agente " + i)))
+            .andExpect(status().isOk());
+      }
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+              .content(body("th-http-burst", "teacher", "@agente 4")))
+          .andExpect(status().isTooManyRequests())
+          .andExpect(jsonPath("$.code").value("LOOP_SUSPECTED"))
+          .andExpect(jsonPath("$.thread_id").value("th-http-burst"));
     }
   }
 

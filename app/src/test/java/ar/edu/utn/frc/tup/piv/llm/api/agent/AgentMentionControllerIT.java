@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorRagContextService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.RagQueryService;
@@ -37,6 +38,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
@@ -54,6 +56,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,6 +81,9 @@ class AgentMentionControllerIT {
   private ObjectMapper mapper;
 
   private SimulatedRagDocumentRepository ragDocumentRepository;
+  /** Política de respaldo vigente, editable por test como la edita el ADMIN (#4044). */
+  private final AtomicReference<SupportPolicy> supportPolicy =
+      new AtomicReference<>(new SupportPolicy(0.30, 4, 1));
   private SimulatedVectorStore vectorStore;
   private TrackingModelAdapter modelAdapter;
   private StubModerationUseCase moderationUseCase;
@@ -136,7 +142,8 @@ class AgentMentionControllerIT {
 
     agentMentionService =
         new AgentMentionService(
-            ragQueryService,
+            new AgentMentionService.Retrieval(
+                ragQueryService, new TutorRagContextService(ragQueryService, supportPolicy::get)),
             modelService,
             moderationUseCase,
             new AgentMentionService.UsageTracking(quotaRegistry, auditRepository),
@@ -224,6 +231,39 @@ class AgentMentionControllerIT {
 
     // 0 llamadas al modelo generador (0 tokens consumidos)
     assertThat(modelAdapter.getInvocationCount()).isZero();
+    // La abstención no gasta cuota (#4044)
+    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_AGENT, "student-42")).isEqualTo(20);
+  }
+
+  /**
+   * #4044: con material en la cohorte pero por debajo de la SupportPolicy vigente (la misma del tutor
+   * y del chat RAG), el agente se abstiene sin invocar al modelo ni gastar cuota.
+   */
+  @Test
+  @DisplayName("#4044: material insuficiente según la SupportPolicy → abstención, 0 tokens, sin cuota")
+  void insufficientSupportAbstainsWithoutTokensOrQuota() throws Exception {
+    supportPolicy.set(new SupportPolicy(0.90, 4, 1));
+
+    AgentMentionRequest request =
+        new AgentMentionRequest(
+            "msg-weak",
+            COHORT_SISTEMAS.toString(),
+            "thread-weak",
+            "student",
+            "student-43",
+            "@agente ¿qué es un puntero en C?");
+
+    mvc.perform(
+            post("/api/llm/v1/agent/mentions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(request)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status", is(AgentMentionService.STATUS_BLOCKED_NO_SOURCE)))
+        .andExpect(jsonPath("$.replyText", is(AgentMentionService.ABSTENTION_MESSAGE)))
+        .andExpect(jsonPath("$.citations", empty()));
+
+    assertThat(modelAdapter.getInvocationCount()).isZero();
+    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_AGENT, "student-43")).isEqualTo(20);
   }
 
   /**
@@ -260,6 +300,46 @@ class AgentMentionControllerIT {
     // La respuesta original NUNCA llega al cliente
     assertThat(modelAdapter.getInvocationCount()).isEqualTo(1);
     assertThat(auditRepository.hasAction("agent.mention.moderation.blocked")).isTrue();
+  }
+
+  /**
+   * #4045: si la moderación no puede decidir (PENDING por timeout, PENDING_REVIEW en modo degradado)
+   * el contrato prohíbe publicar: la respuesta del modelo se retiene y queda auditada.
+   */
+  @Test
+  @DisplayName("#4045: moderación PENDING o PENDING_REVIEW retiene la respuesta sin publicarla")
+  void pendingModerationHoldsTheAgentResponse() throws Exception {
+    String generated = "Respuesta que la moderación no llegó a aprobar.";
+    modelAdapter.setResponse(generated);
+    Map<ModerationDecisionEnum, String> cases =
+        Map.of(
+            ModerationDecisionEnum.PENDING, ModerationReasonCode.ENGINE_UNAVAILABLE,
+            ModerationDecisionEnum.PENDING_REVIEW, ModerationReasonCode.NEEDS_REVIEW);
+
+    int i = 0;
+    for (Map.Entry<ModerationDecisionEnum, String> pending : cases.entrySet()) {
+      moderationUseCase.setNextDecision(pending.getKey(), pending.getValue());
+      AgentMentionRequest request =
+          new AgentMentionRequest(
+              "msg-pending-" + i,
+              COHORT_SISTEMAS.toString(),
+              "thread-pending-" + i,
+              "student",
+              "student-pending-" + i,
+              "@agente ¿qué es un puntero en C? (caso " + i++ + ")");
+
+      mvc.perform(
+              post("/api/llm/v1/agent/mentions")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(mapper.writeValueAsString(request)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status", is(AgentMentionService.STATUS_BLOCKED)))
+          .andExpect(jsonPath("$.replyText", is(AgentMentionService.MODERATION_HELD_MESSAGE)))
+          .andExpect(jsonPath("$.citations", empty()));
+    }
+
+    assertThat(auditRepository.hasAction("agent.mention.moderation.held")).isTrue();
+    assertThat(auditRepository.hasAction("agent.mention.answered")).isFalse();
   }
 
   /**
@@ -363,6 +443,35 @@ class AgentMentionControllerIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(botRequest)))
         .andExpect(status().isNoContent());
+
+    assertThat(modelAdapter.getInvocationCount()).isZero();
+  }
+
+  /**
+   * LLM-S18-H02 CA5 por HTTP: sin {@code sender_role} (ausente o en blanco) la mención se descarta
+   * con 204, no con 400, y no se asume ningún rol.
+   */
+  @Test
+  @DisplayName("LLM-S18-H02: Mención sin sender_role por HTTP se descarta con 204, no con 400")
+  void testMissingSenderRoleOverHttpSilentlyDroppedWith204() throws Exception {
+    String sinRol =
+        """
+        {"message_id":"msg-norole","cohort_id":"%s","thread_id":"thread-norole",
+         "student_id":"student-42","text":"@agente hola"}"""
+            .formatted(COHORT_SISTEMAS);
+    String rolEnBlanco =
+        """
+        {"message_id":"msg-blank","cohort_id":"%s","thread_id":"thread-blank",
+         "sender_role":"   ","student_id":"student-42","text":"@agente hola"}"""
+            .formatted(COHORT_SISTEMAS);
+
+    for (String body : List.of(sinRol, rolEnBlanco)) {
+      mvc.perform(
+              post("/api/llm/v1/agent/mentions")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body))
+          .andExpect(status().isNoContent());
+    }
 
     assertThat(modelAdapter.getInvocationCount()).isZero();
   }
@@ -525,7 +634,16 @@ class AgentMentionControllerIT {
             "hash",
             UUID.randomUUID());
       }
-      return ModerationDecision.allow(command.messageId(), reasonCode, "stub", 10L, "hash");
+      if (decision == ModerationDecisionEnum.ALLOW) {
+        return ModerationDecision.allow(command.messageId(), reasonCode, "stub", 10L, "hash");
+      }
+      // PENDING / PENDING_REVIEW: la moderación no pudo decidir (timeout o modo degradado)
+      return new ModerationDecision(
+          command.messageId(),
+          decision,
+          new ModerationDecision.ClassifierRun(reasonCode, "fallback", 801L),
+          UUID.randomUUID(),
+          "hash");
     }
 
     @Override

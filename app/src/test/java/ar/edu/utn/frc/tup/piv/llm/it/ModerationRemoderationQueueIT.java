@@ -156,4 +156,19 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEmpty();
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");
   }
+
+  /** A job already closed (FAILED) must stay closed: late markers from a slow worker change nothing. */
+  @Test
+  void aClosedJobIsNotReopenedNorRecountedByLateMarkers() {
+    String key = "it-closed-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto", List.of(), 0));
+    long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
+    repository.markFailed(id);
+
+    repository.markDone(id);
+    repository.scheduleRetry(id, 0);
+
+    assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id)).isEqualTo("FAILED");
+    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id)).isZero();
+  }
 }
