@@ -10,7 +10,7 @@
 | Contrato | Versión | Consumidor principal | Rutas que cubre |
 |---|---|---|---|
 | [`llm-service.openapi.yaml`](llm-service.openapi.yaml) | 2.0.0 (OpenAPI 3.1.0) | `admin-service`, equipos de integración | Golden set, calibración, rúbrica, proveedores, shadow, credenciales |
-| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 1.2.1 (OpenAPI 3.0.3) | `chat-service` | Decisiones (veredicto + severidad); apelación, incidentes y retención pasaron a chat (EP-08) y solo existen como plan B (`llm.moderation.human-loop.enabled=true`) |
+| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 1.2.0 (OpenAPI 3.0.3) | `chat-service` | Decisiones (veredicto + severidad); apelación, incidentes y retención pasaron a chat (EP-08) y solo existen como plan B (`llm.moderation.human-loop.enabled=true`) |
 | [`llm-service.asyncapi.yaml`](llm-service.asyncapi.yaml) | AsyncAPI 3.0.0 | `practice-service`, `notifications-service` | Eventos Kafka (productor/consumidor) |
 
 ---

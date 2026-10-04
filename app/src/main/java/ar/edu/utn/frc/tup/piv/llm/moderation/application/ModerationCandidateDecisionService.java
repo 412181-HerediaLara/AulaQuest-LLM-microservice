@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionC
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
@@ -14,10 +15,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import jakarta.annotation.PreDestroy;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -156,7 +153,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             key,
             provider,
             latency,
-            hash(command.candidate()),
+            ContentHash.sha256(command.candidate()),
             severityClassifier.severity(classification));
     LOG.info(
         "Candidato '{}' {} severidad={} provider={} latency={} ms",
@@ -232,7 +229,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   private static void rejectDifferentCandidate(
       ModerationDecision previous, ModerationDecisionCommand command) {
     String stored = previous.getContentHash();
-    if (stored != null && stored.matches("[0-9a-f]{64}") && !stored.equals(hash(command.candidate()))) {
+    if (ContentHash.isSha256(stored) && !stored.equals(ContentHash.sha256(command.candidate()))) {
       throw new IdempotencyKeyReusedException();
     }
   }
@@ -250,7 +247,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             key,
             new ModerationDecision.ClassifierRun(
                 ModerationReasonCode.ENGINE_UNAVAILABLE, "none", latency),
-            hash(command.candidate()),
+            ContentHash.sha256(command.candidate()),
             ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
     return transaction.execute(
         txStatus -> {
@@ -284,20 +281,5 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   @PreDestroy
   public void shutdown() {
     classifications.shutdownNow();
-  }
-
-  /** @param text texto a resumir
-   * @return SHA-256 en hexadecimal (64 caracteres) del texto, nunca el texto */
-  private static String hash(String text) {
-    if (text == null) {
-      return "";
-    }
-    try {
-      return HexFormat.of()
-          .formatHex(
-              MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException("SHA-256 no disponible en la JVM", e);
-    }
   }
 }

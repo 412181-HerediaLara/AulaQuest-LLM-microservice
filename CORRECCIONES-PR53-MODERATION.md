@@ -87,3 +87,35 @@ Aprobaciones explicitas dadas en la sesion: editar V52 y quitar columnas de V51 
 - Principio: contrato minimo y estable, servicio defensivo, datos minimos, nunca ALLOW por omision.
 - Se reutilizo `IdempotencyKeyReusedException` (422) en lugar de un 409 nuevo, por consistencia con el resto del servicio.
 - Se agruparon los campos de origen en un record con `@JsonUnwrapped` porque Checkstyle exige un `@param` por componente del record y PMD limita el comentario a 6 lineas; el JSON del contrato sigue plano.
+
+## 7. Revisión de estas correcciones (segunda pasada, 2026-10-03 noche)
+
+Se revisó el 4º commit (`ed8c8`) contra el contexto del moderador (contrato 1.2.0 en borrador, adenda, agenda de G02, `PENDIENTES-EP08.md`) y contra el worker, los tests y la consola demo de las PR 4 a 6 (rama `feature/EP08-DiscaJuli-develop`). **Los cambios quedan sin commitear** en el working tree de esta rama. Gate sobre el estado final: `./mvnw clean verify` BUILD SUCCESS (1968 unitarios + 206 IT, 0 fallas, Checkstyle 0, PMD sin fallas, cobertura 96,4 %).
+
+### 7.1 Correcciones de Chachagua que se dejaron tal cual
+Cola idempotente (índice único parcial + CHECK de `status`, solo se encola si la decisión sigue PENDING), clasificación fuera de la transacción, cancelación al vencer los 800 ms con causas separadas, campos de origen opcionales, validación del contexto (null y posición repetida), interceptor de scope (401 antes de 400), SHA-256 + 422 ante clave repetida con otro candidato, reclasificación de veredictos 1.1 (`replaceLatest`), TTL de 24 h con borrado del texto, `LogSafe`, columnas de texto quitadas de V51, `catch (SQLException)` en el rowMapper, y los tests agregados. Las migraciones editadas son correctas porque V51/V52 todavía no están en `develop`.
+
+### 7.2 Lo que se cambió, y por qué
+
+| # | Cambio | Motivo |
+|---|---|---|
+| 1 | **Se sacó el tope fijo de 5 intentos de `scheduleRetry`** (repositorio de la cola). El IT que lo probaba ahora prueba lo contrario (cuenta el intento y el trabajo sigue PENDING con su texto). | El worker de la PR 4 ya tiene su tope configurable (`llm.moderation.queue.max-attempts`) y marca `markFailed` con métrica y log. Con el tope fijo duplicado, un valor distinto de 5 hacía pasar el trabajo a FAILED en silencio y borraba el texto. El respaldo ante un worker colgado es el TTL. |
+| 2 | **`ContentHash`** (`moderation/domain`): una sola función SHA-256 y `isSha256`. El servicio la usa. | La PR 4 reclasifica con su propio `hash()` de 32 bits. Sin una función compartida, la decisión final queda con otro hash y la protección del 422 se pierde justo después del veredicto diferido. La PR 4 debe usar `ContentHash.sha256` (anotado en `PENDIENTES-EP08.md`). |
+| 3 | **Propiedades de la cola bajo `llm.moderation.queue.*`**: `queue-ttl` → `queue.ttl`, `queue-expiry-delay-ms` → `queue.expiry-delay-ms`. El worker de vencimiento espera la primera hora antes de correr. | El worker de la PR 4 usa `llm.moderation.queue.*`; había dos prefijos distintos. |
+| 4 | **El vencimiento por TTL cuenta en `llm.moderation.queue.failed`** (misma métrica, sin tags, misma descripción que el worker de la PR 4). Test nuevo que falla si no cuenta. | Si no, la alerta de FAILED (H06-02) no ve los trabajos vencidos y borrados. |
+| 5 | **El contrato vuelve a 1.2.0** (OpenAPI, `COBERTURA-DE-CONTRATOS.md`, adenda, javadoc). Los campos de origen quedan como propuesta opcional dentro del borrador. | No hay clientes que lo hayan integrado, el resto de la documentación (agenda, `MOCK.md`, código) dice 1.2.0 y el plan de versiones es 1.2.0 → 1.3.0 (agenda, puntos 8, 10 y 11). Una 1.2.1 aparecía solo en este commit. **Si preferís 1.2.1, es un cambio de 6 líneas.** |
+| 6 | **OpenAPI**: respuesta `422` con esquema `Problem` y ejemplo (componente `IdempotencyKeyReused`); textos del contexto alineados con el código (el candidato puede ser de los primeros mensajes, así que `-2` y `-1` van "si existen"; resuelve el pendiente B6). | El `422` no tenía cuerpo documentado; el texto "siempre presentes" contradecía lo que acepta el código. |
+| 7 | **Agenda de G02, punto 8b**: origen del mensaje (¿curso o cohorte?, rol). | La pregunta estaba solo en la adenda y nunca llegó a la agenda. |
+| 8 | Test de `ContentHash` y del contador del worker de vencimiento. | Cobertura de lo nuevo. |
+
+### 7.3 Lo que queda y no se tocó (con motivo)
+- **B1 (sobrecargas y `@Deprecated` v1.1)**, **B2 (`clientSeverity` como `Object`)**, **B4 (`id=0L`)**: ya estaban en tu lista, se cierran con H03-09 / INT-06. No rompen nada.
+- **B3 (`claimNext` sin contar intentos)**: ahora lo acota el TTL de 24 h.
+- **B5 (`decision_id` cambia entre PENDING y final)**: es propio del append-only; quedó documentado en el contrato. Falta que chat lo confirme.
+- **B7 (rowMapper tolera columnas ausentes)**: lo fija un test existente.
+- **La cola no guarda `sender_role`**: el worker clasifica con rol null. Hoy no cambia nada (el clasificador no usa el rol).
+- **Cancelar al vencer los 800 ms** corta al hilo que espera, pero la llamada HTTP que ya salió hacia el proveedor sigue hasta su propio límite de 300 ms: es acotado, no se paga dos veces la cuota completa. Si se quiere cortar de verdad habría que pasar un deadline al adapter (no es de esta PR).
+- **Pendientes que no son de código** (de la sección 5): chat debe confirmar los campos opcionales, `idempotency_key` = id del mensaje y el 422; notificaciones debe firmar `+1`; INT-01.
+
+### 7.4 Para las PR 4 a 6
+Está en `PENDIENTES-EP08.md` (archivo local, sección "Qué tienen que respetar las PR 4 a 6"): usar `ContentHash`, no poner tope de intentos en el repositorio, mantener la métrica `failed` sin tags, prefijo `llm.moderation.queue.*`, los fakes en memoria necesitan `replaceLatest` y `expireOlderThan`, y la limpieza de `V44`/`V45` y de `candidate_text` en la rama EP08 cuando se mergee esta PR.

@@ -26,6 +26,7 @@ devolvemos **pasa / no pasa / esperá** + **qué tan grave**. Todo lo demás (av
 | 6 | **Id del mensaje** | `idempotency_key` = su `mensaje_id` (UUID). El evento lo devuelve como `messageId` | ☐ |
 | 7 | **Contexto** (D-7) | `context` con posiciones `-2`, `-1` y `+1` (el `+1` es opcional), máximo 512 caracteres por mensaje | ☐ |
 | 8 | **Idiomas** | Campo opcional `language`: `es` \| `en` \| `pt` (por defecto `es`). Lo probamos y calibramos para los tres. "Encuestas" (`origen`) queda para más adelante | ☐ |
+| 8b | **Origen del mensaje** | Campos **opcionales** `course_id`, `sender_id` y `sender_role`. La cola de re-moderación los necesita para particionar por curso (`curso_cohorte_id`, regla de plataforma) y auditar. ¿Nos mandan el id del **curso** o el de la **cohorte**? ¿Pueden mandar el rol en cada pedido? Sin ellos guardamos NULL y todo sigue andando | ☐ |
 
 ## 3. La respuesta
 

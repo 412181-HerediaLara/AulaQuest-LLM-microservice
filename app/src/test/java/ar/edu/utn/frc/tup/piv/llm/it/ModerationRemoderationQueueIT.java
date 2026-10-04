@@ -112,20 +112,26 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(countFor(key)).isEqualTo(2);
   }
 
-  /** Superados los reintentos el trabajo pasa a FAILED y olvida el texto (E-7). */
+  /**
+   * The attempt cap is the worker's (llm.moderation.queue.max-attempts), not the repository's: a hard-coded cap here
+   * would fail a job silently (no metric) when the configured value is higher. The TTL is the backstop.
+   */
   @Test
-  void retriesAreCappedAndTheJobEndsFailedWithoutText() {
+  void scheduleRetryOnlyCountsTheAttemptAndKeepsTheJobPendingWithItsText() {
     String key = "it-cap-" + System.nanoTime();
     repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "cuidate", List.of(), 0));
     long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 7; i++) {
       repository.scheduleRetry(id, 0);
     }
 
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
-        .isEqualTo("FAILED");
-    assertTextForgotten(id);
+        .isEqualTo("PENDING");
+    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id))
+        .isEqualTo(7);
+    assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
+        .isEqualTo("cuidate");
   }
 
   private long countFor(String key) {

@@ -18,7 +18,7 @@ import java.util.Set;
 /** @param idempotencyKey id del mensaje y clave de idempotencia
  * @param candidate mensaje sospechoso que se juzga
  * @param context hasta 3 mensajes de contexto
- * @param origin curso, emisor y rol, opcionales (1.2.1)
+ * @param origin curso, emisor y rol, opcionales
  * @param clientSeverity descartada y logueada */
 public record ModerationDecisionRequest(
     @NotBlank(message = "idempotency_key is required")
@@ -43,7 +43,7 @@ public record ModerationDecisionRequest(
   /** Cantidad máxima de mensajes de contexto. */
   static final int MAX_CONTEXT_MESSAGES = 3;
 
-  /** Origen opcional del mensaje (1.2.1), plano en el JSON.
+  /** Origen opcional del mensaje, plano en el JSON.
    * @param courseId curso del mensaje
    * @param senderId emisor del candidato
    * @param senderRole rol del emisor */

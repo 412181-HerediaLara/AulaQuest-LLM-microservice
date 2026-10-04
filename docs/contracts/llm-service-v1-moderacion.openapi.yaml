@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: llm-service — Moderación de chat (EP-08)
-  version: 1.2.1
+  version: 1.2.0
   description: |
     Contrato del API de moderación implementado en `llm-service` (EP-08). Reemplaza al borrador
     `llm-service-v1-moderacion-borrador.yaml` (que describía `/ai/moderador`, ya inexistente).
@@ -19,11 +19,13 @@ info:
     (MEDIA), o retiene y avisa al docente (ALTA). La apelación y la revisión docente son de chat (E-7),
     no de `llm-service`. `PENDING` = el mensaje NO se publica hasta el veredicto diferido.
 
-    **Cambio v1.2.1 (aditivo, compatible):** el request admite `course_id`, `sender_id` y `sender_role`,
-    **opcionales**, para que la cola de re-moderación pueda particionar y auditar por curso. Un cliente
-    1.2.0 que no los envía sigue funcionando. `idempotency_key` **es el id del mensaje de chat**: el
-    evento `MODERATION_DECISION_RESOLVED` lo lleva como `messageId`. El `decision_id` puede cambiar entre
-    el `PENDING` y el veredicto final: se correlacionan por `idempotency_key`.
+    **Origen del mensaje (propuesta, pendiente de confirmar con chat en `INT-01`):** el request admite
+    `course_id`, `sender_id` y `sender_role`, **opcionales**, para que la cola de re-moderación pueda
+    particionar y auditar por curso. Un cliente que no los envía sigue funcionando (se guarda NULL).
+    `idempotency_key` **es el id del mensaje de chat**: el evento `MODERATION_DECISION_RESOLVED` lo lleva
+    como `messageId`. El `decision_id` puede cambiar entre el `PENDING` y el veredicto final: se
+    correlacionan por `idempotency_key`. El contrato sigue siendo el borrador 1.2.0: no hay clientes
+    que lo hayan integrado, así que no se publica una versión nueva.
 
     **Seguridad:** principal de **servicio** con scope `moderation:decide`; sin identidad → `401`.
     `llm-service` NO guarda el texto del candidato ni el historial en la decisión: solo la decisión
@@ -116,8 +118,8 @@ paths:
                   summary: Every provider down or 800 ms exceeded -> PENDING (chat holds it until MODERATION_DECISION_RESOLVED)
                   value: { decision: PENDING, severity: null, decision_id: 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9, classifier_used: null, latency_ms: 801 }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '422': { description: 'idempotency_key_reused — la misma idempotency_key llegó con otro candidate; no se hereda el veredicto del texto anterior y no se llama al proveedor.' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
   /moderation/v1/decisions/{message_id}:
     delete:
       tags: [Decisiones]
@@ -165,12 +167,18 @@ components:
           examples:
             sinHeaders: { value: { type: 'https://tpi.utn.frc/errors/no-autenticado', title: No autenticado, status: 401, detail: El request no trae headers de identidad validados. } }
             scopeFaltante: { value: { type: about:blank, title: Unauthorized, status: 401, detail: 'Missing scope: moderation:decide' } }
+    IdempotencyKeyReused:
+      description: 'La misma idempotency_key llegó con otro candidate: no se hereda el veredicto del texto anterior y no se llama al proveedor.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { type: about:blank, title: Unprocessable Entity, status: 422, error: idempotency_key_reused }
   schemas:
     ContextMessage:
       type: object
       required: [position, sender_id, text]
       properties:
-        position: { type: integer, enum: [-2, -1, 1], description: 'Posición relativa al candidato. -2 y -1 obligatorios; +1 opcional.' }
+        position: { type: integer, enum: [-2, -1, 1], description: 'Posición relativa al candidato: -2 y -1 van antes; +1 va después y es opcional.' }
         sender_id: { type: string, maxLength: 255, description: 'Id del usuario que escribió el mensaje de contexto.' }
         text: { type: string, minLength: 1, maxLength: 512, description: 'Texto del mensaje de contexto.' }
     ModerationDecisionRequest:
@@ -178,9 +186,9 @@ components:
       required: [idempotency_key, candidate]
       properties:
         idempotency_key: { type: string, minLength: 1, maxLength: 255, description: 'Id del mensaje de chat y clave de idempotencia: reenviarla devuelve la última decisión sin llamar al proveedor.' }
-        course_id: { type: string, maxLength: 255, description: 'Opcional (1.2.1). Curso o cohorte del mensaje.' }
-        sender_id: { type: string, maxLength: 255, description: 'Opcional (1.2.1). Id seudónimo del emisor del candidato.' }
-        sender_role: { type: string, maxLength: 255, description: 'Opcional (1.2.1). Rol del emisor del candidato.' }
+        course_id: { type: string, maxLength: 255, description: 'Opcional. Curso o cohorte del mensaje (AGENTS exige curso_cohorte_id como clave de la cola: a confirmar con chat cuál de los dos manda).' }
+        sender_id: { type: string, maxLength: 255, description: 'Opcional. Id seudónimo del emisor del candidato.' }
+        sender_role: { type: string, maxLength: 255, description: 'Opcional. Rol del emisor del candidato.' }
         candidate:
           type: string
           minLength: 1
@@ -188,7 +196,7 @@ components:
           description: 'El mensaje sospechoso (candidato) a verificar. Lo marcó la lista de disparadores de chat.'
         context:
           type: array
-          description: 'Contexto del chat. Posiciones -2 y -1 siempre presentes; +1 es opcional (solo existe si el mensaje pasó por la cola de re-moderación).'
+          description: 'Contexto del chat: los mensajes -2 y -1 que preceden al candidato (si existen: el candidato puede ser de los primeros de la conversación) y, opcional, el +1 (solo existe si el mensaje pasó por la cola de re-moderación). Máximo 3 y una posición no se repite.'
           maxItems: 3
           items: { $ref: '#/components/schemas/ContextMessage' }
     ModerationDecisionResponse:
