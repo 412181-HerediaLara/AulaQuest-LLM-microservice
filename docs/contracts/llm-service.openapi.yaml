@@ -648,7 +648,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/GenerationRequest' }
         '400':
-          description: Pedido inválido, sin `Idempotency-Key` o con un valor que no se puede leer (tipo desconocido, JSON roto). No se crea nada. `violations` lista todas las reglas incumplidas.
+          description: Pedido inválido, sin `Idempotency-Key` o con un valor que no se puede leer (tipo desconocido, JSON roto). No se crea nada. `violations` lista todas las reglas incumplidas. Si `focus_topic` o `instructions` traen delimitadores falsos de roles o contenido codificado legible, `violations` incluye el motivo general `El tema de foco contiene texto no permitido` o `Las indicaciones contienen texto no permitido` (EP-11 · H09); nunca repite el texto recibido ni consume cupo.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
