@@ -227,7 +227,7 @@ class AdminControllersCoverageTest {
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
 
-    Profile profile = controller.profile();
+    var profile = controller.profile();
 
     assertThat(profile.goldenSetVersionId()).isNotNull();
   }
@@ -605,7 +605,7 @@ class AdminControllersCoverageTest {
 
     var page = controller.list(UUID.randomUUID());
     var groups = controller.groups(UUID.randomUUID());
-    Run fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
+    var fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
     assertThat(groups.items()).hasSize(1);

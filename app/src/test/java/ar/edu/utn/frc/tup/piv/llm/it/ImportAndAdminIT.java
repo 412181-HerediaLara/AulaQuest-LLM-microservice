@@ -151,9 +151,9 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     mvc.perform(
             asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
                 .content(
-                    "{\"goldenSetVersionId\":\""
+                    "{\"golden_set_version_id\":\""
                         + draft(c)
-                        + "\",\"rubricVersionId\":\"10000000-0000-0000-0000-000000000002\"}"))
+                        + "\",\"rubric_version_id\":\"10000000-0000-0000-0000-000000000002\"}"))
         .andExpect(status().isConflict());
     mvc.perform(asAdmin(get("/api/llm/admin/institutional-calibration/runs")))
         .andExpect(status().isOk());

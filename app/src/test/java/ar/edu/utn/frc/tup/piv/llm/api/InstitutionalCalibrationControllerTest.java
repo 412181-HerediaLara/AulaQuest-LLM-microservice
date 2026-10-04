@@ -8,12 +8,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.InstitutionalCalibrationController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -39,7 +47,8 @@ class InstitutionalCalibrationControllerTest {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
     when(runs.profile()).thenReturn(Optional.of(p));
-    assertThat(controller.profile()).isSameAs(p);
+    assertThat(controller.profile().goldenSetVersionId()).isEqualTo(p.goldenSetVersionId());
+    assertThat(controller.profile().rubricVersionId()).isEqualTo(p.rubricVersionId());
   }
 
   @Test
@@ -62,7 +71,7 @@ class InstitutionalCalibrationControllerTest {
   void listReturnsPlatformRuns() {
     var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 0);
     when(runs.listPlatform()).thenReturn(List.of(run));
-    assertThat(controller.list().items()).containsExactly(run);
+    assertThat(controller.list().items()).extracting("id").containsExactly(run.id());
   }
 
   @Test
@@ -85,7 +94,7 @@ class InstitutionalCalibrationControllerTest {
 
     var res = controller.create(key);
     assertThat(res.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-    assertThat(res.getBody()).isSameAs(run);
+    assertThat(res.getBody().id()).isEqualTo(run.id());
   }
 
   @Test
@@ -122,7 +131,35 @@ class InstitutionalCalibrationControllerTest {
             java.math.BigDecimal.TEN);
     when(runs.dimensionErrors(runId)).thenReturn(errors);
     var detail = controller.get(runId);
-    assertThat(detail.run()).isSameAs(run);
+    assertThat(detail.run().id()).isEqualTo(run.id());
     assertThat(detail.dimensionErrors()).isEqualTo(errors);
+  }
+
+  @Test
+  void runDetailAndItsDimensionErrorsUseExactlyTheSnakeCaseKeys() {
+    var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 100);
+    var detail =
+        new InstitutionalCalibrationController.RunDetail(
+            CalibrationRunResponse.from(run), Map.of(Dimension.AUTONOMY, BigDecimal.TEN));
+    JsonNode node = new ObjectMapper().registerModule(new JavaTimeModule()).valueToTree(detail);
+
+    assertThat(wireKeys(node)).containsExactlyInAnyOrder("run", "dimension_errors");
+    assertThat(wireKeys(node.path("run")))
+        .containsExactlyInAnyOrder(
+            "id", "course_id", "stage", "state", "progress", "rubric_version_id",
+            "golden_set_version_id", "model_deployment_id", "mae_final",
+            "max_individual_error", "reason", "created_at", "finished_at",
+            "failure_code", "failure_detail", "expiration_reason")
+        .doesNotContain(
+            "courseId", "rubricVersionId", "goldenSetVersionId", "modelDeploymentId",
+            "maeFinal", "maxIndividualError", "createdAt", "finishedAt",
+            "failureCode", "failureDetail", "expirationReason");
+    assertThat(wireKeys(node.path("dimension_errors"))).containsExactly("AUTONOMY");
+  }
+
+  private static List<String> wireKeys(JsonNode node) {
+    List<String> keys = new ArrayList<>();
+    node.fieldNames().forEachRemaining(keys::add);
+    return keys;
   }
 }
