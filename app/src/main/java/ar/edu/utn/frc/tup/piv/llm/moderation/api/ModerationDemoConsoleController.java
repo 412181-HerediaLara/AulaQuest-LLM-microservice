@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 @Profile("demo")
 public class ModerationDemoConsoleController {
 
+  // X-Request-Id y traceparent: los toma RequestCorrelationFilter (MDC).
+
   /** Validador de scope M2M, igual que el endpoint de decisiones. */
   private final ModerationGatewayAuthorization authorization;
   /** Interruptor de caída y contador de llamadas de los proveedores falsos. */

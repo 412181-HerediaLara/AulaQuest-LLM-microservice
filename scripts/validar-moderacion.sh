@@ -4,6 +4,7 @@
 # Usage:                     scripts/validar-moderacion.sh        (GATEWAY=http://host:port to point elsewhere)
 # Only curl + grep: no jq. Exits 1 if any check fails.
 set -uo pipefail
+# -e omitido a propósito: el script sigue para mostrar todos los fallos juntos.
 
 GATEWAY="${GATEWAY:-http://localhost:8080}"
 API="$GATEWAY/api/llm/moderation"
