@@ -304,6 +304,12 @@ components:
                     type: integer
                     minimum: 0
                     maximum: 100
+                justifications:
+                  type: object
+                  description: >
+                    Desde v6.3.0 (US #4423): justificación breve (máx. 280 caracteres) para cada clave de
+                    `dimensions`. No lleva la confianza del evaluador, ni la transcripción ni el prompt (CA6).
+                  additionalProperties: { type: string, minLength: 1, maxLength: 280 }
                 evaluator:
                   type: object
                   required: [provider, model]
@@ -505,34 +511,34 @@ components:
         excepción, que se quedan solo en la columna interna `last_error` de la cola.
         La message key es `courseCohortId`: es la clave de partición obligatoria de plataforma
         (AGENTS.md §2), de modo que todos los fallos de una cohorte llegan en orden.
-    allOf:
-      - $ref: '#/components/schemas/Envelope'
-      - type: object
-        properties:
-          eventType: { const: COURSE_MATERIAL_INGESTION_FAILED }
-          payload:
-            type: object
-            required: [courseCohortId, contentId, reason, details]
-            properties:
-              courseCohortId: { type: string, format: uuid }
-              contentId: { type: string }
-              reason: { type: string, const: PERMANENT_ERROR }
-              details:
-                type: string
-                enum:
-                  - INVALID_SOURCE
-                  - TRANSCRIPT_UNAVAILABLE
-                  - SOURCE_UNREACHABLE
-                  - SOURCE_REJECTED
-                  - GATEWAY_UNREACHABLE
-                  - GATEWAY_REJECTED
-                  - VIDEO_DISABLED
-                  - PROCESSING_ERROR
-                  - RETRIES_EXHAUSTED
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: COURSE_MATERIAL_INGESTION_FAILED }
+            payload:
+              type: object
+              required: [courseCohortId, contentId, reason, details]
+              properties:
+                courseCohortId: { type: string, format: uuid }
+                contentId: { type: string }
+                reason: { type: string, const: PERMANENT_ERROR }
+                details:
+                  type: string
+                  enum:
+                    - INVALID_SOURCE
+                    - TRANSCRIPT_UNAVAILABLE
+                    - SOURCE_UNREACHABLE
+                    - SOURCE_REJECTED
+                    - GATEWAY_UNREACHABLE
+                    - GATEWAY_REJECTED
+                    - VIDEO_DISABLED
+                    - PROCESSING_ERROR
+                    - RETRIES_EXHAUSTED
 
 # Historial de versiones
 #
-# - **v7.0.0 (2026-10-03):** US #4446 (idempotencia y confiabilidad de la ingesta). La message key de
+# - **v7.0.0 (2026-10-04):** US #4446 (idempotencia y confiabilidad de la ingesta). La message key de
 #   `COURSE_MATERIAL_INGESTION_FAILED` pasa de `contentId` a `courseCohortId`, con
 #   `x-message-key` explícito en la operación: es la clave de partición obligatoria de plataforma
 #   (AGENTS.md §2). Breaking change **solo para el orden**, no para el payload: un consumidor que
@@ -543,6 +549,11 @@ components:
 #   Sin cambios en `eventType`, `payload` ni topics. `details` suma el valor aditivo
 #   `RETRIES_EXHAUSTED`: distingue "el origen se agotó de reintentos" de "fallo no reconocido",
 #   para que Tema 02 no reporte como error de plataforma lo que fue un agotamiento de intentos.
+#
+# - **v6.3.0 (2026-10-04):** US #4423 — `SCORE_CALCULATED` agrega `justifications` (opcional en el schema,
+#   aditivo): una justificación breve por dimensión. No incluye la confianza del evaluador, que queda solo en
+#   llm-service. (v6.1.0 es la US #369, que agrega los eventos de evaluador caído.)
+#
 # - **v6.2.0 (2026-10-04):** se agrega `MODERATION_DECISION_RESOLVED` en `llm.events` (EP-08, veredicto
 #   diferido de moderación, Key `messageId`). Cambio aditivo: no toca canales, keys ni payloads existentes.
 #
@@ -577,9 +588,9 @@ components:
 #   devolvió `SCORE_CALCULATED` con el mismo `X-Request-Id` y trace-id. Canales, payloads y keys no cambian.
 # - **v5.0.1 (2026-09-27):** el consumer group de llm-service pasa de `llm-service` a
 #   `tema-07-llm-service-group` (contratos-kafka v2 §9). No afecta a productores ni a otros consumidores.
-# - **v5.0.0 (2026-09-27):** sincronización con el contrato de plataforma de Notificaciones (skill
-#   `contratos-kafka` v2). Breaking change: todo el dominio LLM pasa a `llm.events` (antes `practice.events`,
-#   `evaluation.events`, `system.moderation.events`, `calibration.events`); practice-service publica ATTEMPT_CLOSED ahí. Keys por
+# - **v5.0.0 (2026-09-27):** sincronización con `contratos-kafka` v2 (un dominio = un tópico). Breaking change:
+#   todo el dominio LLM pasa a `llm.events` (antes `practice.events`, `evaluation.events`,
+#   `system.moderation.events`, `calibration.events`); practice-service publica ATTEMPT_CLOSED ahí. Keys por
 #   agregado: `attemptId` (antes `courseCohortId`) y `messageId` (antes `courseId`). `producer` pasa a
 #   `tema-07-llm-service`. `eventVersion` debe ser exactamente 1. Los consumos propuestos pasan a
 #   `courses.events` y `administration.events`. Los payloads no cambian.

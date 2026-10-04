@@ -44,6 +44,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class RagIngestionJobWorkerTest {
   /** Instante fijo: hace determinista el cálculo del próximo intento. */
@@ -189,6 +191,35 @@ class RagIngestionJobWorkerTest {
 
     verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aDatabaseFailureWhileIndexingIsRequeuedInsteadOfGoingToTheDeadLetterQueueOnTheFirstAttempt() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList()))
+        .thenThrow(new CannotAcquireLockException("deadlock al indexar"));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aStructuralDatabaseFailureStillSpendsTheRetryBudgetBeforeTheDeadLetterQueue() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList()))
+        .thenThrow(new DataIntegrityViolationException("restricción violada"));
+
+    worker.processNext();
+
+    // Decisión deliberada: la cola acota el daño (cuatro intentos y después DLQ con
+    // su evento) a cambio de no llevar el detalle del error de JDBC al dominio.
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
   }
 
   @Test

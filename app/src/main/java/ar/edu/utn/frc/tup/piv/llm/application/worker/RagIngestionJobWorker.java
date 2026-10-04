@@ -29,6 +29,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -291,7 +292,7 @@ public class RagIngestionJobWorker {
     int attempts = job.attempts() + 1;
     String reason =
         failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
-    boolean transientFailure = classifier.isTransient(failure);
+    boolean transientFailure = isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
       Duration wait = backoffFor(attempts);
       LOG.warn(
@@ -304,6 +305,23 @@ public class RagIngestionJobWorker {
       discardPermanently(
           job, attempts, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
     }
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si conviene reintentar; {@code false} si va a DLQ */
+  private boolean isTransient(RuntimeException failure) {
+    // Los fallos de persistencia se deciden acá y no en RagErrorClassifier: Spring
+    // traduce los errores de JDBC a sus propias excepciones y el dominio no puede
+    // importarlas (AGENTS.md §4.B). Un deadlock, un lock agotado o un pool
+    // saturado se curan solos; uno estructural (una restricción violada) consume
+    // los cuatro intentos y cae igual a DLQ con su evento, así que darle el
+    // presupuesto de reintentos a cualquiera no pierde nada.
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof DataAccessException) {
+        return true;
+      }
+    }
+    return classifier.isTransient(failure);
   }
 
   /** @param attempts intentos ya consumidos, incluyendo este

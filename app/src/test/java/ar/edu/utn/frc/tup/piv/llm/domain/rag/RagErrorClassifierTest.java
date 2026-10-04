@@ -2,7 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
@@ -58,6 +62,25 @@ class RagErrorClassifierTest {
   void embeddingTimeoutIsTransient() {
     assertThat(classifier.isTransient(new EmbeddingTimeoutException("el proveedor no responde")))
         .isTrue();
+  }
+
+  @Test
+  void providerUnavailableAndModelTimeoutAreTransient() {
+    // Son las que lanza el AI Gateway cuando el proveedor se cayó o no respondió a
+    // tiempo: ProviderException es final y no las envuelve, así que sin tipificarlas
+    // iban al default y el material terminaba en DLQ en el primer intento.
+    assertThat(classifier.isTransient(new ProviderUnavailableException("HTTP 503"))).isTrue();
+    assertThat(classifier.isTransient(new ModelTimeoutException("se agotó el plazo"))).isTrue();
+  }
+
+  @Test
+  void anExhaustedBudgetIsPermanentBecauseItOnlyResetsTheNextDay() {
+    // El presupuesto de GatewayBudget es diario: los cuatro intentos caben en
+    // minutos, así que reintentar no puede cambiar el resultado.
+    assertThat(
+            classifier.isTransient(
+                new BudgetExceededException(ModelFunction.EMBEDDING, "presupuesto agotado")))
+        .isFalse();
   }
 
   @Test

@@ -55,6 +55,12 @@ public class RagIngestionJobRepository {
   /** Encola el trabajo salvo que el material ya tenga uno pendiente o en curso
    * en esa cohorte y para esa versión. El {@code NOT EXISTS} no es atómico
    * entre transacciones concurrentes: se serializa con un advisory lock.
+   *
+   * <p>Solo deduplica contra {@code QUEUED} y {@code RUNNING}: un material que
+   * terminó {@code SUCCEEDED} o cayó en {@code DEAD_LETTER} se reencola, y es
+   * deliberado — republicar un material debe reindexarlo, y reindexar un material
+   * con chunks viejos exige volver a processarlo. Reintentar la ingesta no reusa
+   * el trabajo anterior, así que el contenido nuevo es el que termina indexado.
    * @param courseCohortId cohorte propietaria
    * @param source datos del material a procesar
    * @return el trabajo encolado, o vacío si ya había uno pendiente */

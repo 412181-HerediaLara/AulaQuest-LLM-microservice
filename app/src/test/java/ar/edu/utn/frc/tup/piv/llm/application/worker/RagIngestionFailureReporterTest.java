@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -179,6 +181,41 @@ class RagIngestionFailureReporterTest {
     // El material puede estar bien: avisar "reintentos agotados" induciría a
     // Tema 02 a pedir al docente que re-suba un archivo correcto.
     assertThat(capturedPayload().details()).isEqualTo(RagIngestionJobWorker.PROCESSING_ERROR);
+  }
+
+  @Test
+  void aFailedOutboxWriteRollsBackTheDeadLetterSoTema02StillGetsTheEvent() {
+    // Si el reporter se tragara el fallo del outbox, el UPDATE a DEAD_LETTER
+    // confirmaría y el material se perdería sin aviso. Propagar la excepción es
+    // lo que hace que la transacción revierta ambas escrituras.
+    doThrow(new IllegalStateException("outbox caído"))
+        .when(eventProducer)
+        .enqueue(any(), any(), any(), any());
+
+    assertThatThrownBy(() -> reporter.discardAndReport(aJob(), 4, "causa", "SOURCE_REJECTED"))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void oneFailedEventDoesNotStopTheRecoveryOfTheRestOfTheBatch() {
+    RagIngestionJob orphan = aJob();
+    RagIngestionJob legacy = aJobWithoutCorrelation();
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan, legacy));
+    doThrow(new IllegalStateException("outbox caído"))
+        .when(eventProducer)
+        .enqueue(any(), any(), any(), any());
+
+    assertThatThrownBy(
+            () ->
+                reporter.recoverAndReport(
+                    OffsetDateTime.now().minusMinutes(15),
+                    4,
+                    RETRY_DELAY,
+                    RagIngestionJobWorker.PROCESSING_ERROR))
+        .isInstanceOf(IllegalStateException.class);
+
+    // La transacción ya salió entera: el outbox queda sin ninguno de los dos.
+    verify(eventProducer, times(1)).enqueue(any(), any(), any(), any());
   }
 
   private MaterialIngestionFailedPayload capturedPayload() {

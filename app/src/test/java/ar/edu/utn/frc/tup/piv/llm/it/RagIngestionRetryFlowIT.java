@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * Flujo completo de la US #4446 contra Postgres real: la cola de ingesta reintenta un fallo
@@ -56,6 +59,9 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   @Autowired private RagIngestionJobWorker worker;
 
   @MockitoBean private UrlExtractionPort urlExtraction;
+  /** Espía, no mock: el outbox real escribe en la transacción del reporter y lo que
+   *  se quiere probar es que un fallo suyo la revierte entera. */
+  @MockitoSpyBean private KafkaEventProducer eventProducer;
 
   private UUID cohortId;
   private String contentId;
@@ -235,12 +241,52 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
 
   @Test
   void theSameMaterialCanBeQueuedAgainAfterItFinished() {
+    // Deliberado: republicar un material debe reindexarlo, así que un trabajo
+    // terminado no bloquea la cola.
     RagIngestionJob job = enqueued();
     jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', updated_at = now() where id = ?",
         job.id());
 
     assertThat(enqueue()).isPresent();
+  }
+
+  @Test
+  void aMaterialThatEndedInTheDeadLetterQueueCanBeQueuedAgain() {
+    // El docente corrigió o resubió el archivo: si el trabajo muerto bloqueara la
+    // deduplicación, no habría forma de reprocesarlo.
+    RagIngestionJob job = enqueued();
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', updated_at = now() where id = ?",
+        job.id());
+
+    assertThat(enqueue()).isPresent();
+  }
+
+  @Test
+  void aFailedOutboxWriteDoesNotLeaveTheJobInTheDeadLetterQueue() {
+    // El spy es el único modo de romper el outbox en un IT: la fila y el UPDATE a
+    // DEAD_LETTER comparten transacción, así que si el reporter se tragara el
+    // error el material quedaría descartado y Tema 02 nunca se enteraría.
+    RagIngestionJob job = enqueued();
+    // Fallo permanente: es el único camino que llega al reporter. Un transitorio
+    // solo reencola y ni toca el outbox.
+    doThrow(new TranscriptNotFoundException("https://x"))
+        .when(urlExtraction)
+        .extractMainText(any());
+    doThrow(new IllegalStateException("outbox caído"))
+        .when(eventProducer)
+        .enqueue(any(), any(), any(), any());
+
+    assertThatThrownBy(tick).isInstanceOf(IllegalStateException.class);
+
+    // La transacción revirtió el UPDATE a DEAD_LETTER: el trabajo sigue RUNNING (el
+    // claim sí estaba confirmado) y lo recupera el barrido de huérfanos, en vez de
+    // quedar descartado sin que Tema 02 se entere. Y el outbox, vacío.
+    RagIngestionJob notDiscarded = jobs.findById(job.id()).orElseThrow();
+    assertThat(notDiscarded.state()).isEqualTo(RagJobState.RUNNING);
+    assertThat(outboxCount()).isZero();
+    assertThat(deadLetterRows()).isEmpty();
   }
 
   private static RuntimeException transientTimeout() {
