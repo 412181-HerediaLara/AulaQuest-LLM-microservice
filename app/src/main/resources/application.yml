@@ -135,6 +135,11 @@ llm:
     read:
       trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
       required-scope: ${LLM_EVALUATION_READ_REQUIRED_SCOPE:llm.evaluation.read}
+    # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
+    # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
+    # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
+    modular-rubrics:
+      enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact

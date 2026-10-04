@@ -40,6 +40,7 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
   @AfterEach
   void restoreRubric() {
     ReflectionTestUtils.setField(evaluation, "rubricVersionId", originalRubricId);
+    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", false);
   }
 
   @Test
@@ -142,6 +143,8 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
           versionId, "dim" + i, "Dim " + i, "criterio " + i, weights[i]);
     }
     ReflectionTestUtils.setField(evaluation, "rubricVersionId", versionId);
+    // Las rúbricas modulares están apagadas por defecto hasta el OK de Tema 05.
+    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", true);
 
     ClosedAttempt attempt = evaluate();
 

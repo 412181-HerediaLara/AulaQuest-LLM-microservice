@@ -406,7 +406,7 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 | `rubricVersionId` | UUID | Rúbrica con la que se evaluó |
 | `rubricKind` | string | `DEFAULT_INSTITUTIONAL` o `MODULAR_CUSTOM` (US #368) |
 | `score` | entero 0-100 | Agregado ponderado con los pesos de la rúbrica, calculado por código (no por el modelo) |
-| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100 |
+| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100. **Hoy siempre las 5 claves institucionales**: las rúbricas modulares están apagadas (`llm.evaluation.modular-rubrics.enabled=false`) hasta que acepten el mapa libre |
 | `justifications` | objeto | Mismas claves que `dimensions`: una justificación breve (hasta 280 caracteres) por dimensión (US #4423). No incluye la confianza del evaluador |
 | `evaluator` | `{provider, model}` | Texto opaco |
 
@@ -457,7 +457,7 @@ inexistente y uno de otro alumno dan el mismo `404`.
 | Falta o es inválido `eventId`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `eventId`: corríjanlo y reenvíenlo con el mismo `eventId` |
 | Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
-| Reevaluar un intento | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Hoy **no reintentamos solos** un diferido |
+| Reevaluar un intento diferido | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Si el intento ya tiene nota, no se publica un segundo score (una sola nota por intento). Hoy **no reintentamos solos** un diferido |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además
 como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`eventVersion` va
