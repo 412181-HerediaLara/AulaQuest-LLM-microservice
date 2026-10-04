@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,12 +26,15 @@ public class AgentMentionServiceConfig {
    * @param auditRepository repositorio de auditoría, o {@code null} si no
    *     está disponible en el contexto
    * @param metrics métricas de resultado de las menciones (#4051)
-   * @return cuotas, auditoría y métricas agrupadas en {@code UsageTracking} */
+   * @param mentionLog registro persistente de menciones (#4049)
+   * @return cuotas, auditoría, métricas y registro en {@code UsageTracking} */
   @Bean
   public AgentMentionService.UsageTracking agentMentionUsageTracking(
       QuotaRegistry quotaRegistry,
       @Autowired(required = false) AuditRepository auditRepository,
-      AgentMentionMetrics metrics) {
-    return new AgentMentionService.UsageTracking(quotaRegistry, auditRepository, metrics);
+      AgentMentionMetrics metrics,
+      AgentMentionLogPort mentionLog) {
+    return new AgentMentionService.UsageTracking(
+        quotaRegistry, auditRepository, metrics, mentionLog);
   }
 }

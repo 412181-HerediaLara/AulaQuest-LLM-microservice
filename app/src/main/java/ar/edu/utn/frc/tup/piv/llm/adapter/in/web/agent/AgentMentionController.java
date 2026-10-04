@@ -174,28 +174,25 @@ public class AgentMentionController {
 
     // 1. Validación de rol de remitente (LLM-S18-H02 CA2/CA5)
     if (!senderValidator.isAuthorized(request.senderRole())) {
-      metrics.recordOutcome(AgentMentionMetrics.Outcome.DROPPED_ROLE, request.cohortId());
-      return ResponseEntity.noContent().build();
+      return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request, headers);
     }
 
     // 1b. El rol declarado debe coincidir con el usuario real del Gateway (#4060)
     if (gatewayAuthorization != null
         && gatewayAuthorization.check(request.senderRole())
             == AgentGatewayAuthorization.Decision.DROP) {
-      metrics.recordOutcome(AgentMentionMetrics.Outcome.DROPPED_ROLE, request.cohortId());
-      return ResponseEntity.noContent().build();
+      return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request, headers);
     }
 
     // 1c. Curso sin el agente habilitado: se ignora sin RAG ni modelo (#4050)
     if (enablement != null && !enablement.isEnabled(request.cohortUuid())) {
-      metrics.recordOutcome(AgentMentionMetrics.Outcome.COURSE_DISABLED, request.cohortId());
-      return ResponseEntity.noContent().build();
+      return discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request, headers);
     }
 
     // 2. Control de bucle por hilo (LLM-S18-H02 CA4)
     var loopResult = circuitBreaker.evaluateMention(request.threadId());
     if (!loopResult.allowed()) {
-      recordLoop(loopResult, request.cohortId());
+      recordLoop(loopResult, request, headers);
       ProblemDetail p = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
       p.setDetail("Posible bucle detectado en el hilo");
       p.setProperty("code", MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED);
@@ -209,17 +206,8 @@ public class AgentMentionController {
     }
 
     CallerIdentity actor = extractActor(headers, request.studentId());
-    AgentMentionService.Request serviceRequest =
-        new AgentMentionService.Request(
-            request.messageId(),
-            request.cohortId(),
-            request.threadId(),
-            request.senderRole(),
-            request.studentId(),
-            request.text());
-
     Optional<AgentMentionService.Response> serviceResponse =
-        service != null ? service.processMention(serviceRequest, actor) : Optional.empty();
+        service.processMention(toServiceRequest(request), actor);
 
     return serviceResponse
         .map(
@@ -243,12 +231,52 @@ public class AgentMentionController {
     return handleMention(request, null);
   }
 
-  private void recordLoop(MentionLoopCircuitBreaker.EvaluationResult loopResult, String cohortId) {
+  private void recordLoop(
+      MentionLoopCircuitBreaker.EvaluationResult loopResult,
+      AgentMentionRequest request,
+      MultiValueMap<String, String> headers) {
     if (loopResult.loopSuspected()) {
-      metrics.recordLoopSuspected(cohortId);
+      metrics.recordLoopSuspected(request.cohortId());
+      // Solo la mención que abre el circuito se registra (#4049): las que
+      // siguen en un hilo pausado son el mismo bucle y llenarían la tabla.
+      logDiscarded(AgentMentionMetrics.Outcome.LOOP_SUSPECTED, request, headers);
     } else {
-      metrics.recordLoopRejected(cohortId);
+      metrics.recordLoopRejected(request.cohortId());
     }
+  }
+
+  /** Descarta la mención con 204: la cuenta y la registra (#4049, #4051).
+   * @param outcome motivo del descarte
+   * @param request mención descartada
+   * @param headers cabeceras HTTP, o {@code null}
+   * @return 204 sin cuerpo */
+  private ResponseEntity<?> discard(
+      AgentMentionMetrics.Outcome outcome,
+      AgentMentionRequest request,
+      MultiValueMap<String, String> headers) {
+    metrics.recordOutcome(outcome, request.cohortId());
+    logDiscarded(outcome, request, headers);
+    return ResponseEntity.noContent().build();
+  }
+
+  private void logDiscarded(
+      AgentMentionMetrics.Outcome outcome,
+      AgentMentionRequest request,
+      MultiValueMap<String, String> headers) {
+    if (service != null) {
+      service.logDiscarded(
+          toServiceRequest(request), extractActor(headers, request.studentId()), outcome);
+    }
+  }
+
+  private static AgentMentionService.Request toServiceRequest(AgentMentionRequest request) {
+    return new AgentMentionService.Request(
+        request.messageId(),
+        request.cohortId(),
+        request.threadId(),
+        request.senderRole(),
+        request.studentId(),
+        request.text());
   }
 
   /** Identidad del llamador: servicio y usuario real del Gateway; sin ella,

@@ -93,7 +93,10 @@ public final class AgentMentionMetrics {
     /** Descartada por rol del remitente (bot, system, desconocido). */
     DROPPED_ROLE,
     /** Ignorada porque el curso no tiene el agente habilitado (#4050). */
-    COURSE_DISABLED;
+    COURSE_DISABLED,
+    /** Abrió el disyuntor anti-bucle (solo para el registro, #4049; el
+     * contador propio es {@code llm.agent.loop.suspected}). */
+    LOOP_SUSPECTED;
 
     /** @return valor de la etiqueta {@code outcome} */
     String tag() {
