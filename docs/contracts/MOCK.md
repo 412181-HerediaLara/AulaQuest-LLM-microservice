@@ -113,3 +113,37 @@ curl -s -X POST http://localhost:4010/api/llm/courses/${COURSE_ID}/golden-sets/$
 | **Idempotencia** | No verifica unicidad de `Idempotency-Key` | Valida clave y rechaza duplicados |
 | **Autorización** | Acepta cualquier Bearer token sintético | Valida JWT M2M con scopes y tenancy en Gateway |
 | **Calibración** | Retorna estado QUEUED/RUNNING de ejemplo | Ejecuta runner asíncrono con métricas PAR-14 |
+
+---
+
+## 5. Moderation mock (EP-08, contract 1.2.0)
+
+Mock of [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) so notifications/chat
+(and our simulated chat, `H07-01`) can build against it without the real service. From the repo root:
+
+```bash
+npx --yes @stoplight/prism-cli@5 mock docs/contracts/llm-service-v1-moderacion.openapi.yaml --port 4011
+```
+
+Like the service, the mock requires the Gateway identity headers. Pick one of the four verdicts with the
+`Prefer: example=<name>` header (`allow`, `blockMedia`, `blockAlta`, `pending`); without it you get `allow`.
+Prism cannot choose the answer from the message text, so the header is how you select the case.
+
+```bash
+curl -s -X POST http://localhost:4011/moderation/v1/decisions \
+  -H 'Content-Type: application/json' -H 'X-Principal-Type: service' \
+  -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' \
+  -H 'Prefer: example=pending' \
+  -d '{"idempotency_key":"msg-002","candidate":"sos un pelotudo","context":[{"position":-1,"sender_id":"alumno-1","text":"y vos que sabes"}]}'
+```
+
+| Case | Answer |
+|---|---|
+| `allow` | `200` · `ALLOW` / `BAJA` |
+| `blockMedia` | `200` · `BLOCK` / `MEDIA` |
+| `blockAlta` | `200` · `BLOCK` / `ALTA` |
+| `pending` | `200` · `PENDING` / `severity: null` (the final verdict would arrive as `MODERATION_DECISION_RESOLVED`) |
+| no `idempotency_key` | `400` · `validation_error` |
+| no identity headers | `401` |
+
+Verified 2026-09-25 with Prism 5: all six rows answer as in the table.
