@@ -80,6 +80,7 @@ class MentionLoopProtectionTest {
     void testTeacherRoleAuthorized() {
       assertTrue(senderValidator.isAuthorized("teacher"));
       assertTrue(senderValidator.isAuthorized("Teacher"));
+      assertTrue(senderValidator.isValidSender("teacher"));
       assertTrue(senderValidator.validate("teacher").isEmpty());
 
       AgentMentionRequest request =
@@ -161,29 +162,6 @@ class MentionLoopProtectionTest {
       assertEquals(
           HttpStatus.NO_CONTENT,
           senderValidator.validate((AgentMentionRequest) null).get().getStatusCode());
-    }
-
-    @Test
-    @DisplayName("El DTO legacy aplica las mismas reglas de rol que el DTO actual")
-    void testLegacyDtoFollowsTheSameRoleRules() {
-      var legacyStudent =
-          new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest(
-              "msg-l1", "cohort-01", "th-l1", "student", "st-01", "@agente pregunta");
-      var legacyBot =
-          new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest(
-              "msg-l2", "cohort-01", "th-l2", "bot", "bot-01", "@agente pregunta");
-
-      assertTrue(senderValidator.isValidSender("teacher"));
-      assertTrue(senderValidator.validate(legacyStudent).isEmpty());
-      assertEquals(
-          HttpStatus.NO_CONTENT, senderValidator.validate(legacyBot).get().getStatusCode());
-      assertEquals(
-          HttpStatus.NO_CONTENT,
-          senderValidator
-              .validate((ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest) null)
-              .get()
-              .getStatusCode());
-      assertEquals(HttpStatus.NO_CONTENT, controller.handleMention(legacyBot).getStatusCode());
     }
   }
 

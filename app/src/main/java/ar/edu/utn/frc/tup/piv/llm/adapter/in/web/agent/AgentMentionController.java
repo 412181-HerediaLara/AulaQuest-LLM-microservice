@@ -201,45 +201,6 @@ public class AgentMentionController {
     return handleMention(request, null);
   }
 
-  /** Sobrecarga para compatibilidad con la suite de pruebas LLM-S18-H02
-   * el DTO legacy {@code agent.dto.AgentMentionRequest} en vez del DTO actual
-   * del paquete {@code agent}.
-   * @param req mención en formato DTO legacy.
-   * @return 200 con la respuesta traducida al DTO legacy, o 204/429 según */
-  public ResponseEntity<?> handleMention(
-      ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest req) {
-    if (req == null) {
-      return ResponseEntity.noContent().build();
-    }
-    if (!senderValidator.isAuthorized(req.senderRole())) {
-      return ResponseEntity.noContent().build();
-    }
-    var loopResult = circuitBreaker.evaluateMention(req.threadId());
-    if (!loopResult.allowed()) {
-      recordLoop(loopResult, req.cohortId());
-      ProblemDetail p = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
-      p.setDetail("Posible bucle detectado en el hilo");
-      p.setProperty("code", MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED);
-      p.setProperty("thread_id", req.threadId());
-      return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(p);
-    }
-    if (service == null) {
-      String clean = sanitizer.sanitizeText(req.text());
-      return ResponseEntity.ok(
-          new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionResponse(
-              req.messageId(), clean, false, Collections.emptyMap()));
-    }
-    AgentMentionRequest request =
-        new AgentMentionRequest(
-            req.messageId(),
-            req.cohortId(),
-            req.threadId(),
-            req.senderRole(),
-            req.studentId(),
-            req.text());
-    return handleMention(request, null);
-  }
-
   private void recordLoop(MentionLoopCircuitBreaker.EvaluationResult loopResult, String cohortId) {
     if (loopResult.loopSuspected()) {
       loopMetrics.recordLoopSuspected(cohortId);
