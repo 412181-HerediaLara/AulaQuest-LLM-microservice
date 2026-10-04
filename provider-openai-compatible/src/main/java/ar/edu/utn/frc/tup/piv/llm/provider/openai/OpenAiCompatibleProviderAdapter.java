@@ -46,8 +46,6 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       new ProviderCapabilities(true, true, true, true, true, true, false, true);
   /** Timeout de conexión para todas las llamadas HTTP al proveedor. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
-  /** Tope de transporte de una llamada de embeddings (el plazo real lo pone el Gateway). */
-  private static final int EMBEDDINGS_TIMEOUT_SECONDS = 30;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */
   private static final int MODEL_DISCOVERY_TIMEOUT_SECONDS = 20;
   /** Límite inferior (inclusive) del rango de códigos HTTP considerados éxito. */
@@ -60,8 +58,12 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
+  /** Embeddings por HTTP (#3952). */
+  private final OpenAiEmbeddingsClient embeddings;
+
   OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam) {
     this.json = jsonParam;
+    this.embeddings = new OpenAiEmbeddingsClient(jsonParam, http);
   }
 
   @Override
@@ -176,9 +178,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     }
   }
 
-  /** Embeddings por la API compatible con OpenAI ({@code POST /v1/embeddings},
-   * LLM-EP09-H03, #3952). El timeout total lo aplica el AI Gateway; acá solo
-   * hay un tope de transporte. La API key va solo en el header.
+  /** Embeddings por la API compatible con OpenAI (LLM-EP09-H03, #3952).
    * @param credential credencial con baseUrl y apiKey
    * @param request modelo y textos
    * @return un vector por texto, en el orden pedido, con los tokens informados */
@@ -189,66 +189,9 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     if (request.texts().isEmpty()) {
       return new ProviderEmbeddings(List.of(), 0);
     }
-    try {
-      String body =
-          json.writeValueAsString(Map.of("model", request.modelId(), "input", request.texts()));
-      HttpRequest httpRequest =
-          HttpRequest.newBuilder(URI.create(baseUrl(credential) + "/embeddings"))
-              .timeout(Duration.ofSeconds(EMBEDDINGS_TIMEOUT_SECONDS))
-              .header("Authorization", "Bearer " + credential.secret(API_KEY_FIELD))
-              .header("Content-Type", "application/json")
-              .POST(HttpRequest.BodyPublishers.ofString(body))
-              .build();
-      HttpResponse<String> response = http.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-      if (response.statusCode() < HTTP_SUCCESS_LOWER_BOUND
-          || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
-        throw new ProviderException(
-            "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor de embeddings respondió HTTP " + response.statusCode(),
-            null,
-            ProviderFailure.http(response.statusCode()));
-      }
-      return embeddingsFrom(json.readTree(response.body()), request.texts().size());
-    } catch (java.io.IOException exception) {
-      throw new ProviderException(
-          "PROVIDER_CONNECTION_FAILED", "No se pudo conectar con el proveedor de embeddings",
-          exception, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
-    } catch (InterruptedException exception) {
-      Thread.currentThread().interrupt();
-      throw new ProviderException(
-          "PROVIDER_CONNECTION_FAILED", "No se pudo conectar con el proveedor de embeddings",
-          exception, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
-    }
+    return embeddings.embed(baseUrl(credential), credential.secret(API_KEY_FIELD), request);
   }
 
-  private static ProviderEmbeddings embeddingsFrom(JsonNode root, int expected) {
-    float[][] vectors = new float[expected][];
-    for (JsonNode item : root.path("data")) {
-      int index = item.path("index").asInt(-1);
-      if (index < 0 || index >= expected) {
-        throw invalidEmbeddingsResponse();
-      }
-      JsonNode values = item.path("embedding");
-      float[] vector = new float[values.size()];
-      for (int i = 0; i < vector.length; i++) {
-        vector[i] = (float) values.get(i).asDouble();
-      }
-      vectors[index] = vector;
-    }
-    for (float[] vector : vectors) {
-      if (vector == null) {
-        throw invalidEmbeddingsResponse();
-      }
-    }
-    return new ProviderEmbeddings(
-        java.util.Arrays.asList(vectors), root.path("usage").path("prompt_tokens").asInt(0));
-  }
-
-  private static ProviderException invalidEmbeddingsResponse() {
-    return new ProviderException(
-        "INVALID_PROVIDER_RESPONSE", "La respuesta de embeddings no trae un vector por texto", null,
-        ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
-  }
 
   private static ProviderFailure sdkSignal(Throwable cause) {
     return switch (cause) {
