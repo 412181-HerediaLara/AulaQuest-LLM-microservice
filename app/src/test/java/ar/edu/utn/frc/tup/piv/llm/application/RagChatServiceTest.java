@@ -228,7 +228,7 @@ class RagChatServiceTest {
                 "Otro curso", Conversation.ESTADO_ABIERTA, OffsetDateTime.now()));
     when(conversations.findById(convId)).thenReturn(Optional.of(otherCourseConversation));
     var vectorStore = mock(VectorStorePort.class);
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     var embeddings = mock(EmbeddingInvocationService.class);
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
@@ -307,7 +307,7 @@ class RagChatServiceTest {
     when(messages.findByConversationId(any())).thenReturn(List.of());
     var vectorStore = mock(VectorStorePort.class);
     when(vectorStore.searchTopK(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt()))
-        .thenReturn(List.of());
+        .thenReturn(unFragmentoConRespaldo());
     var embeddings = mock(EmbeddingInvocationService.class);
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
@@ -708,7 +708,8 @@ class RagChatServiceTest {
             new RagChatService.RagRetrieval(
                 mock(EmbeddingInvocationService.class),
                 mock(VectorStorePort.class),
-                mock(RagDocumentRepository.class)),
+                mock(RagDocumentRepository.class),
+                () -> new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(-1, 8, 1)),
             new TutorInteractionService.ConversationStore(
                 mock(ConversationRepository.class), mock(MessageRepository.class)),
             new RagQueryGuardrail(),
@@ -780,10 +781,21 @@ class RagChatServiceTest {
     when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
     return new RagChatService(
         models,
-        new RagChatService.RagRetrieval(embeddings, vectorStore, documents),
+        new RagChatService.RagRetrieval(
+            embeddings, vectorStore, documents,
+            () -> new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(-1, 8, 1)),
         new TutorInteractionService.ConversationStore(conversations, messages),
         new RagQueryGuardrail(),
         new RagChatService.Bookkeeping(mock(AuditRepository.class), idempotency, mapper),
         new RagChatService.Timeouts(1000, 1000));
+  }
+
+  /** Desde LLM-EP09-H04 una búsqueda vacía se abstiene antes del modelo; los tests que prueban otra
+   * cosa (timeout, títulos, conversación, anti-flood) necesitan al menos un fragmento con respaldo. */
+  private static List<ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk> unFragmentoConRespaldo() {
+    return List.of(
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+                UUID.randomUUID(), UUID.randomUUID(), "material.pdf", 1, 0, "contenido del material")
+            .conSimilitud(0.9));
   }
 }

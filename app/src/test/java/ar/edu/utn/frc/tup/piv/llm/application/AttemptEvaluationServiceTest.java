@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.E
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -34,6 +35,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -60,18 +62,20 @@ class AttemptEvaluationServiceTest {
   private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository published = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.class);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           rubrics,
           models,
           events,
+          published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30)));
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true));
 
   @Test
   void aValidEvaluationPublishesTheScoreKeyedByCohortWithTheWeightedAggregate() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
                 "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}",
@@ -91,15 +95,47 @@ class AttemptEvaluationServiceTest {
     assertThat(score.attemptId()).isEqualTo(attempt.attemptId());
     assertThat(score.learnerId()).isEqualTo(attempt.learnerId());
     assertThat(score.rubricVersionId()).isEqualTo(rubricVersionId);
+    assertThat(score.rubricKind()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind.DEFAULT_INSTITUTIONAL);
     assertThat(score.score()).isEqualTo(64);
     assertThat(score.dimensions()).containsEntry("autonomy", 80).containsEntry("efficiency", 20);
     assertThat(score.evaluator().provider()).isEqualTo("fake");
   }
 
   @Test
+  void aModularCustomRubricWithNDimensionsEvaluatesCorrectly() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(
+            List.of(
+                new DimensionCustomInput("design", "Diseño", "arquitectura clara", null, BigDecimal.valueOf(50)),
+                new DimensionCustomInput("tests", "Testing", "cobertura adecuada", null, BigDecimal.valueOf(30)),
+                new DimensionCustomInput("syntax", "Sintaxis", "convenciones de estilo", null, BigDecimal.valueOf(20))));
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(
+            new ModelInvocationResult(
+                "{\"design\":90,\"tests\":80,\"syntax\":70}",
+                "fake",
+                "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attempt.attemptId().toString()),
+            eq("SCORE_CALCULATED"),
+            payload.capture());
+    var score = (ScoreCalculated) payload.getValue();
+    assertThat(score.rubricKind()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind.MODULAR_CUSTOM);
+    assertThat(score.score()).isEqualTo(83); // 90*0.5 + 80*0.3 + 70*0.2 = 45 + 24 + 14 = 83
+    assertThat(score.dimensions()).containsEntry("design", 90).containsEntry("tests", 80).containsEntry("syntax", 70);
+  }
+
+  @Test
   void theTranscriptReachesTheModelUntruncated() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
                 "{\"autonomy\":1,\"clarity\":1,\"progression\":1,\"compliance\":1,\"efficiency\":1}",
@@ -109,14 +145,14 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     var userPrompt = ArgumentCaptor.forClass(String.class);
-    verify(models).invoke(eq(ModelFunction.EVALUATOR), anyString(), userPrompt.capture(), any());
+    verify(models).invoke(eq(ModelFunction.EVALUATOR), anyString(), userPrompt.capture(), any(), any());
     assertThat(userPrompt.getValue()).contains("no entiendo mi recursión");
   }
 
   @Test
   void aModelThatIsDownDefersTheAttemptInsteadOfFailingTheConsumer() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenThrow(new ProviderUnavailableException("groq caído"));
 
     service.evaluate(attempt);
@@ -127,7 +163,7 @@ class AttemptEvaluationServiceTest {
   @Test
   void aResponseThatIsNotJsonIsDeferredAsInvalid() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("no soy json", "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
@@ -138,7 +174,7 @@ class AttemptEvaluationServiceTest {
   @Test
   void aResponseMissingADimensionIsDeferredAsInvalid() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("{\"autonomy\":80}", "fake", "fake-evaluator-v1"));
 
     service.evaluate(attempt);
@@ -147,13 +183,13 @@ class AttemptEvaluationServiceTest {
   }
 
   @Test
-  void aRubricWithoutTheFiveDimensionsIsDeferredWithoutCallingTheModel() {
+  void aRubricWithoutDimensionsIsDeferredWithoutCallingTheModel() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(List.of());
 
     service.evaluate(attempt);
 
     assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -179,8 +215,9 @@ class AttemptEvaluationServiceTest {
             rubrics,
             new ModelInvocationService(configs, deployments, new FakeModelAdapter()),
             events,
+            published,
             mapper,
-            new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30)));
+            new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true));
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
 
     withFake.evaluate(attempt);
@@ -255,5 +292,230 @@ class AttemptEvaluationServiceTest {
         .when(deployments)
         .byId(deploymentId);
     return new FunctionModelConfigRepository.Config(deploymentId, enabled);
+  }
+  @Test
+  void aSuccessfulEvaluationIsPersistedAsAHeaderRowPlusOneRowPerDimension() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
+    verify(published).append(evaluationCaptor.capture());
+    var row = evaluationCaptor.getValue();
+
+    assertThat(row.attemptId()).isEqualTo(attempt.attemptId());
+    assertThat(row.courseCohortId()).isEqualTo(attempt.courseCohortId());
+    assertThat(row.learnerId()).isEqualTo(attempt.learnerId());
+    assertThat(row.rubricVersionId()).isEqualTo(rubricVersionId);
+    assertThat(row.rubricKind()).isEqualTo("DEFAULT_INSTITUTIONAL");
+    assertThat(row.provider()).isEqualTo("fake");
+    assertThat(row.modelVersionId()).isEqualTo("fake-evaluator-v1");
+    assertThat(row.score()).isEqualTo(64);
+    assertThat(row.dimensions()).hasSize(5);
+  }
+
+  @Test
+  void theDimensionRowsCarryTheDisplayOrderOneToNInRubricOrder() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+                new DimensionCustomInput("design", "Diseño", "arquitectura", null, BigDecimal.valueOf(50)),
+                new DimensionCustomInput("tests", "Testing", "cobertura", null, BigDecimal.valueOf(30)),
+                new DimensionCustomInput("syntax", "Sintaxis", "estilo", null, BigDecimal.valueOf(20))));
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"design\":90,\"tests\":80,\"syntax\":70}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
+    verify(published).append(evaluationCaptor.capture());
+    var row = evaluationCaptor.getValue();
+
+    assertThat(row.dimensions().get(0).displayOrder()).isEqualTo(1);
+    assertThat(row.dimensions().get(0).dimensionKey()).isEqualTo("design");
+    assertThat(row.dimensions().get(1).displayOrder()).isEqualTo(2);
+    assertThat(row.dimensions().get(1).dimensionKey()).isEqualTo("tests");
+    assertThat(row.dimensions().get(2).displayOrder()).isEqualTo(3);
+    assertThat(row.dimensions().get(2).dimensionKey()).isEqualTo("syntax");
+  }
+
+  @Test
+  void thePersistedEvaluationCarriesTheSha256OfTheTranscript() throws Exception {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
+    verify(published).append(evaluationCaptor.capture());
+    var row = evaluationCaptor.getValue();
+
+    String expectedHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(attempt.transcript().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    assertThat(row.evaluatedContentHash()).isEqualTo(expectedHash);
+  }
+
+  @Test
+  void aPersistedEvaluationKeepsTheDecimalWeightsOfTheRubric() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+                new DimensionCustomInput("design", "Diseño", "arquitectura", null, new BigDecimal("33.33")),
+                new DimensionCustomInput("tests", "Testing", "cobertura", null, new BigDecimal("33.33")),
+                new DimensionCustomInput("syntax", "Sintaxis", "estilo", null, new BigDecimal("33.34"))));
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"design\":90,\"tests\":80,\"syntax\":70}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
+    verify(published).append(evaluationCaptor.capture());
+    var row = evaluationCaptor.getValue();
+
+    assertThat(row.dimensions().get(0).weight()).isEqualByComparingTo(new BigDecimal("33.33"));
+    assertThat(row.dimensions().get(1).weight()).isEqualByComparingTo(new BigDecimal("33.33"));
+    assertThat(row.dimensions().get(2).weight()).isEqualByComparingTo(new BigDecimal("33.34"));
+  }
+
+  @Test
+  void aDuplicateAttemptDoesNotInvokeTheModelAgain() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(published.findByAttempt(attempt.attemptId())).thenReturn(java.util.Optional.of(mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class)));
+
+    service.evaluate(attempt);
+
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void aDeferredAttemptPersistsNothing() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(new DimensionCustomInput("design", "Diseño", "arquitectura", null, new BigDecimal("10.00"))));
+
+    service.evaluate(attempt);
+
+    verify(published, never()).append(any());
+  }
+
+  @Test
+  void theEvaluationIsPersistedBeforeTheScoreIsEnqueued() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    var order = org.mockito.Mockito.inOrder(published, events);
+    order.verify(published).append(any());
+    order.verify(events).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+  }
+
+  @BeforeEach
+  void appendInsertsByDefault() {
+    when(published.append(any())).thenReturn(Optional.of(UUID.randomUUID()));
+  }
+
+  @Test
+  void aConcurrentConsumerThatAlreadyStoredTheEvaluationPublishesNoSecondScore() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+    when(published.append(any())).thenReturn(Optional.empty());
+
+    service.evaluate(attempt);
+
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void rubricKeysWithUpperCaseAreNormalizedSoTheModelAnswerIsAccepted() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("Claridad", "Claridad", "se entiende", null, BigDecimal.valueOf(60)),
+            new DimensionCustomInput("Diseño", "Diseño", "arquitectura", null, BigDecimal.valueOf(40))));
+    var userPrompt = ArgumentCaptor.forClass(String.class);
+    var systemPrompt = ArgumentCaptor.forClass(String.class);
+    when(models.invoke(eq(ModelFunction.EVALUATOR), systemPrompt.capture(), userPrompt.capture(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"claridad\":80,\"diseño\":60}", "fake", "fake-evaluator-v1"));
+
+    service.evaluate(attempt);
+
+    assertThat(systemPrompt.getValue()).contains("claridad, diseño").doesNotContain("Claridad,");
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    assertThat(((ScoreCalculated) payload.getValue()).dimensions()).containsOnlyKeys("claridad", "diseño");
+  }
+
+  @Test
+  void aRubricKeyWithSpacesIsDeferredAsRubricUnavailable() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("buen diseño", "Diseño", "arquitectura", null, BigDecimal.valueOf(100))));
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+  }
+
+  @Test
+  void weightsWithMoreThanTwoDecimalsAreDeferredAsRubricUnavailable() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("design", "Diseño", "a", null, new BigDecimal("33.333")),
+            new DimensionCustomInput("tests", "Testing", "b", null, new BigDecimal("33.333")),
+            new DimensionCustomInput("syntax", "Sintaxis", "c", null, new BigDecimal("33.334"))));
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
+    verify(published, never()).append(any());
+  }
+
+  private AttemptEvaluationService serviceWithModularRubricsDisabled() {
+    return new AttemptEvaluationService(
+        rubrics,
+        models,
+        events,
+        published,
+        mapper,
+        new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), false));
+  }
+
+  @Test
+  void withModularRubricsDisabledAModularRubricIsDeferredAndNoScoreIsPublished() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("design", "Diseño", "a", null, BigDecimal.valueOf(60)),
+            new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
+
+    serviceWithModularRubricsDisabled().evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+    verify(published, never()).append(any());
+  }
+
+  @Test
+  void withModularRubricsDisabledTheInstitutionalRubricStillPublishesItsFiveKeys() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+
+    serviceWithModularRubricsDisabled().evaluate(attempt);
+
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    assertThat(((ScoreCalculated) payload.getValue()).dimensions())
+        .containsOnlyKeys("autonomy", "clarity", "progression", "compliance", "efficiency");
   }
 }

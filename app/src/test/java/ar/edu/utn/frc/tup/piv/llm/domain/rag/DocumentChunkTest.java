@@ -28,11 +28,38 @@ class DocumentChunkTest {
   @Test
   void testIdentityNullValues() {
     assertThatThrownBy(() -> new DocumentChunk.Identity(null, UUID.randomUUID(), UUID.randomUUID()))
-        .isInstanceOf(NullPointerException.class);
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("id");
     assertThatThrownBy(() -> new DocumentChunk.Identity(UUID.randomUUID(), null, UUID.randomUUID()))
-        .isInstanceOf(NullPointerException.class);
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("courseCohortId");
     assertThatThrownBy(() -> new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), null))
-        .isInstanceOf(NullPointerException.class);
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("documentId");
+  }
+
+  @Test
+  void nuevoRejectsNullCohortAndNullDocument() {
+    assertThatThrownBy(
+            () -> DocumentChunk.nuevo(null, UUID.randomUUID(), "doc.pdf", 1, 0, "contenido"))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("courseCohortId");
+    assertThatThrownBy(
+            () -> DocumentChunk.nuevo(UUID.randomUUID(), null, "doc.pdf", 1, 0, "contenido"))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("documentId");
+  }
+
+  @Test
+  void ofRejectsNullIdentity() {
+    assertThatThrownBy(
+            () ->
+                DocumentChunk.of(
+                    null,
+                    new DocumentChunk.Location("doc.pdf", 1, 0),
+                    new DocumentChunk.Content("contenido", 0.0)))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("identity");
   }
 
   @Test

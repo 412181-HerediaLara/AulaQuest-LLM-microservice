@@ -68,7 +68,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
   @Override
   public EmbeddingResult embedQuery(ModelDeploymentSummary deployment, String text) {
     if (FAKE_PROVIDER.equals(deployment.provider())) {
-      return fake().embed(text);
+      return asDeployment(fake().embed(text), deployment);
     }
     return viaProvider(deployment, List.of(text), EmbeddingInputType.QUERY).get(0);
   }
@@ -80,7 +80,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
   public List<EmbeddingResult> embedDocuments(
       ModelDeploymentSummary deployment, List<String> texts) {
     if (FAKE_PROVIDER.equals(deployment.provider())) {
-      return fake().embedBatch(texts);
+      return fake().embedBatch(texts).stream().map(result -> asDeployment(result, deployment)).toList();
     }
     return viaProvider(deployment, texts, EmbeddingInputType.DOCUMENT);
   }
@@ -121,9 +121,29 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
               + texts.size()
               + " textos");
     }
-    return reply.vectors().stream()
-        .map(vector -> new EmbeddingResult(vector, deployment.providerKey(), deployment.modelId()))
-        .toList();
+    // Los tokens que informa el proveedor son del lote entero: van en el primer
+    // resultado para que el registro de uso los cuente una sola vez (#3951).
+    List<EmbeddingResult> results = new java.util.ArrayList<>(reply.vectors().size());
+    for (int i = 0; i < reply.vectors().size(); i++) {
+      results.add(
+          new EmbeddingResult(
+              reply.vectors().get(i),
+              deployment.providerKey(),
+              deployment.modelId(),
+              i == 0 ? reply.inputTokens() : 0));
+    }
+    return results;
+  }
+
+  /** El vector fake se etiqueta con el despliegue asignado, como los de un
+   * proveedor real: así el modelo guardado por fragmento coincide con el
+   * modelo activo (#3949).
+   * @param result vector generado por el proveedor fake
+   * @param deployment despliegue de embeddings asignado
+   * @return el mismo vector etiquetado con el proveedor y modelo del despliegue */
+  private static EmbeddingResult asDeployment(
+      EmbeddingResult result, ModelDeploymentSummary deployment) {
+    return new EmbeddingResult(result.vector(), deployment.provider(), deployment.modelId());
   }
 
   private FakeEmbeddingAdapter fake() {

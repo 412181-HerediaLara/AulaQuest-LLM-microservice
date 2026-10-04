@@ -73,10 +73,17 @@ llm:
     # EP-11·H01: identidad que el Gateway debe enviar para pedir y consultar generaciones.
     trusted-service: ${LLM_GENERATOR_TRUSTED_SERVICE:admin-service}
     required-scope: ${LLM_GENERATOR_REQUIRED_SCOPE:llm.generator.manage}
+    # EP-11·H03-T0c: material en memoria para la demo local del generador. Vacío por defecto: sin la
+    # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
+    demo-material:
+      path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
       enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
+      # EP-11·H03-T0a: productor de contenido. `simulated` (por defecto) deja todo igual que la H01;
+      # `real` genera el borrador con el modelo y lo guarda (la demo usa real).
+      producer: ${LLM_GENERATOR_JOBS_PRODUCER:simulated}
       # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
       # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
       daily-quota: ${LLM_GENERATOR_JOBS_DAILY_QUOTA:3}
@@ -132,12 +139,20 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
+    # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
+    # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
+    modular-rubrics:
+      enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
     # El API Gateway corta a los 3 s: el tutor responde antes, con un solo intento
     # (ver ModelInvocationService).
     invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:2500}
+    daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
+    max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
+    quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN}
@@ -145,7 +160,23 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
+    reindex:
+      enabled: ${LLM_RAG_REINDEX_ENABLED:true}
+      batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
+      poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
     max-upload-bytes: 26214400
+    # HU 4492: parámetros de fragmentación (chunking) configurables sin recompilar.
+    chunking:
+      size: ${LLM_RAG_CHUNKING_SIZE:1000}
+      overlap: ${LLM_RAG_CHUNKING_OVERLAP:200}
+      min-size: ${LLM_RAG_CHUNKING_MIN_SIZE:100}
+    # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
+    extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
+    video:
+      # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
+      enabled: ${LLM_RAG_VIDEO_ENABLED:true}
+    worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
   moderation:
     trusted-service: chat-service
     required-scope: moderation:decide

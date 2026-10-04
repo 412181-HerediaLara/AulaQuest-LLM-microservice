@@ -145,9 +145,9 @@ done
 echo "$dlt" | grep -q "$EV_OTRO" && fail "2  el otro eventType fue a dead-letter (deberia ignorarse)" || ok "2  el otro eventType se ignora (no va a dead-letter)"
 echo "$dlt" | grep -q "$EV_OK" && fail "2  el evento valido repetido fue a dead-letter" || ok "2  el eventId repetido no va a dead-letter"
 
-echo "-- 3. reevaluar el mismo intento con un eventId nuevo"
+echo "-- 3. reenviar un intento ya evaluado con un eventId nuevo (una sola nota por intento)"
 publicar "$EV_NUEVO" ATTEMPT_CLOSED "$P_OK"
-esperar_scores 2 && ok "3  llego un segundo SCORE_CALCULATED" || fail "3  no llego el segundo score"
+esperar_scores 2 && fail "3  llego un segundo SCORE_CALCULATED (debe haber una sola nota por intento)" || ok "3  no se publica un segundo score"
 
 echo
 if [ "$fallos" -eq 0 ]; then echo "Evaluador con el bot: todos los casos OK"; else echo "Evaluador con el bot: $fallos caso(s) fallaron"; exit 1; fi

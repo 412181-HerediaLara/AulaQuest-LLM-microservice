@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 2.0.0
+  version: 2.1.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
 servers:
@@ -458,7 +458,9 @@ paths:
       description: |
         Requiere scope `llm.tutor.interact` (M2M, `aud=llm-service`); el alumno es el `learnerId`. Cualquier fallo del
         modelo (timeout, proveedor caído, presupuesto agotado, función sin modelo) responde `200` con
-        `state: unavailable`; no hay 429 ni 503 en este endpoint. Un mismo `Idempotency-Key` con el mismo
+        `state: unavailable`. Si el alumno agota su cuota diaria responde `429` con cabecera `Retry-After`
+        (segundos restantes hasta medianoche UTC); si supera el tope de mensajes por desafío responde `429`
+        sin cabecera `Retry-After`. Un mismo `Idempotency-Key` con el mismo
         payload devuelve la respuesta original.
       operationId: createTutorInteraction
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
@@ -468,18 +470,21 @@ paths:
         '400': { description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: { application/problem+json: { schema: { type: object } } } }
         '401': { description: Servicio o scope incorrecto, content: { application/problem+json: { schema: { type: object } } } }
         '403': { description: X-Delegated-User presente pero inválido o distinto de learnerId, content: { application/problem+json: { schema: { type: object } } } }
+        '404': { description: Conversación especificada en conversacionId inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Cuerpo inválido (campo obligatorio ausente, riskLevel fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
+        '429': { description: Cuota diaria del alumno agotada (con cabecera Retry-After) o tope de consultas por desafío alcanzado (sin Retry-After), content: { application/problem+json: { schema: { type: object } } } }
   /tutor/conversations:
     get:
       summary: List tutor conversations for a learner
       operationId: listTutorConversations
       parameters:
-        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid }, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User }
         - { name: courseCohortId, in: query, required: false, schema: { type: string, format: uuid } }
         - { name: challengeId, in: query, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Conversaciones del alumno, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Conversation' } } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
     post:
@@ -489,6 +494,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateConversationRequest' } } } }
       responses:
         '201': { description: Conversación creada, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
   /tutor/conversations/{conversationId}/messages:
@@ -497,23 +503,28 @@ paths:
       operationId: listTutorConversationMessages
       parameters:
         - { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid }, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User }
       responses:
         '200': { description: Mensajes de la conversación, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Message' } } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
+        '404': { description: Conversación inexistente o ajena al alumno (respuesta unificada), content: { application/problem+json: { schema: { type: object } } } }
     post:
       summary: Append a message to a conversation
       operationId: appendTutorConversationMessage
       parameters:
         - { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: learnerId, in: query, required: false, schema: { type: string, format: uuid }, description: Identificador del alumno (puede enviarse en query o en body si no hay X-Delegated-User) }
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AppendMessageRequest' } } } }
       responses:
         '201': { description: Mensaje agregado, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
+        '404': { description: Conversación inexistente o ajena al alumno (respuesta unificada), content: { application/problem+json: { schema: { type: object } } } }
+        '409': { description: Conversación cerrada, content: { application/problem+json: { schema: { type: object } } } }
   /evaluation-presets:
     get:
       tags: [Evaluation presets]
@@ -693,6 +704,254 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft:
+    get:
+      tags: [Generation]
+      summary: Consulta el borrador de evaluación generado (EP-11 · H03)
+      description: Devuelve la última versión o la versión indicada en version. Solo docentes del curso-cohorte. Un pedido ajeno o inexistente devuelve 404.
+      operationId: getGenerationDraft
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: version
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+          description: Versión específica a consultar. Por defecto la última.
+      responses:
+        '200':
+          description: Borrador de evaluación con sus preguntas.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationDraft' }
+              example:
+                generation_request_id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                version: 1
+                status: IN_REVIEW
+                counts: { pending: 1, approved: 0, discarded: 0 }
+                created_at: '2026-10-03T10:15:00Z'
+                questions:
+                  - id: 11111111-2222-3333-4444-555555555555
+                    position: 1
+                    type: MULTIPLE_CHOICE
+                    difficulty: MEDIUM
+                    statement: '¿Cuál es la función principal de la clave primaria?'
+                    options: ['Identificar tuplas unívocamente', 'Permitir valores nulos', 'Ordenar el archivo físico']
+                    correct_option_index: 0
+                    review_status: PENDING
+                    edited: false
+                    regenerations_used: 0
+                    regenerations_left: 3
+                    generation_failed: false
+                    source:
+                      document_id: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                      document_name: 'Unidad 1 - BD.pdf'
+                      page_number: 4
+                      text: 'La clave primaria identifica de forma unívoca cada tupla.'
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pedido o borrador no encontrado o no pertenece al docente/curso.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: El pedido no se encuentra en estado READY.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: El pedido de generación aún no está listo, error: request_not_ready, requestId: req-1 }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}:
+    patch:
+      tags: [Generation]
+      summary: Edita manualmente una pregunta del borrador (EP-11 · H03)
+      description: Modifica enunciado y respuesta. Tipo, dificultad y fragmento fuente no se modifican. La pregunta vuelve a PENDING.
+      operationId: editDraftQuestion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: questionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditDraftQuestion' }
+            example:
+              statement: '¿Cuál es la función primordial de la clave primaria?'
+              options: ['Identificar tuplas unívocamente sin admitir nulos', 'Permitir duplicados', 'Ordenar el disco']
+              correct_option_index: 0
+      responses:
+        '200':
+          description: Pregunta editada correctamente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftQuestion' }
+        '400':
+          description: Datos de edición inválidos.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pregunta o borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: La versión del borrador ya está aprobada y es inmutable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: La versión aprobada no puede modificarse, error: draft_not_editable, requestId: req-1 }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}/review:
+    put:
+      tags: [Generation]
+      summary: Marca el veredicto de revisión de una pregunta (EP-11 · H03)
+      description: Asigna review_status a APPROVED, DISCARDED o PENDING. Preguntas fallidas no pueden aprobarse.
+      operationId: reviewDraftQuestion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: questionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewDraftQuestion' }
+            example: { review_status: APPROVED }
+      responses:
+        '200':
+          description: Estado de revisión actualizado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftQuestion' }
+        '400':
+          description: Estado inválido o intento de aprobar una pregunta fallida.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pregunta o borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: La versión del borrador ya está aprobada.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}/regeneration:
+    post:
+      tags: [Generation]
+      summary: Solicita la regeneración con IA de una pregunta puntual (EP-11 · H03)
+      description: Regenera la pregunta usando el mismo fragmento fuente. Hasta un máximo de 3 regeneraciones por pregunta.
+      operationId: regenerateDraftQuestion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+        - name: questionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Pregunta regenerada exitosamente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftQuestion' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Pregunta o borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: Límite de 3 regeneraciones alcanzado para esta pregunta.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: La pregunta alcanzó el tope de 3 regeneraciones, error: regeneration_limit_reached, limit: 3, requestId: req-1 }
+        '429':
+          description: Cuota del generador agotada.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '503':
+          description: Proveedor del modelo caído.
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/approval:
+    post:
+      tags: [Generation]
+      summary: Aprueba el conjunto de preguntas del borrador (EP-11 · H03)
+      description: Valida completitud (sin PENDING) y al menos una APPROVED. Fuentes retiradas devuelven 409 salvo acknowledge_retired_sources.
+      operationId: approveDraft
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApproveDraft' }
+            example: { acknowledge_retired_sources: false }
+      responses:
+        '200':
+          description: Borrador aprobado con éxito.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationDraft' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: Hay preguntas pendientes o fuentes retiradas no confirmadas.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: Quedan preguntas pendientes de revisión, error: pending_questions, pending_question_ids: [11111111-2222-3333-4444-555555555555], requestId: req-1 }
+  /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/versions:
+    post:
+      tags: [Generation]
+      summary: Crea una nueva versión a partir de la aprobada (EP-11 · H03)
+      description: Abre una nueva versión en revisión copiando las preguntas con su estado y contador. Solo si la última versión está APPROVED.
+      operationId: createDraftVersion
+      security: [{ serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/GenerationRequestId'
+      responses:
+        '201':
+          description: Versión creada. Retorna Location hacia el borrador.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerationDraft' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '404':
+          description: Borrador no encontrado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '409':
+          description: Ya existe una versión en revisión.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/GenerationProblem' }
+              example: { title: Conflict, status: 409, detail: Ya existe una versión en revisión para este pedido, error: version_in_review_exists, requestId: req-1 }
   /evaluator-skills:
     get:
       summary: List the evaluator skills catalog
@@ -724,6 +983,63 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /rag/chat:
+    post:
+      summary: Ask the course material (RAG) with source citations or an explicit abstention
+      description: |
+        Requiere scope `llm.rag.query` del servicio confiable (`llm.rag.trusted-service`) e identidad delegada
+        autorizada sobre `courseCohortId`. La búsqueda queda restringida a los documentos activos de esa cohorte
+        aunque se pidan ids ajenos. Las abstenciones y bloqueos responden `200` con un `estado` distinto de `OK`
+        y `fuentes` vacía; `tokensGastados` es 0 salvo cuando el modelo ya se invocó (`ABSTAINED_INVALID_CITATION`,
+        o `BLOCKED_INJECTION` cuando la respuesta reproducía el prompt de sistema):
+        - `BLOCKED_NO_SOURCE`: no se eligió ninguna fuente autorizada.
+        - `ABSTAINED_INSUFFICIENT_SUPPORT`: los fragmentos recuperados no alcanzan según la política de respaldo
+          vigente (`/admin/rag/support-policy`); no se invoca al modelo.
+        - `ABSTAINED_INVALID_CITATION`: la respuesta del modelo citaba una fuente o página que no estaba entre
+          los fragmentos recuperados; se descarta.
+        - `BLOCKED_INJECTION`: consulta con patrones de inyección, o respuesta del modelo que reproducía el prompt
+          de sistema; se reemplaza por una redirección segura.
+        - `BLOCKED_*` restantes: guardarraíles de la consulta.
+        `UNAVAILABLE` no es una abstención: falló el embedding (sin fuentes) o el modelo (con las fuentes recuperadas).
+        Un mismo `Idempotency-Key` con el mismo payload devuelve la respuesta original.
+      operationId: askRagChat
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagChatRequest'}}}}
+      responses:
+        '200':
+          description: Respuesta con citas, o abstención explícita
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RagChatResponse'}
+              examples:
+                conRespaldo:
+                  value: {respuesta: "Un árbol AVL se rebalancea con rotaciones...", estado: OK, mensajeValidacion: "Respuesta generada a partir de 1 fuente(s) seleccionada(s).", tokensGastados: 412, cached: false, rolTutor: Profesor Tutor Pedagógico, fuentes: [{documentId: 9b1e2c3a-0000-4000-8000-000000000301, documentName: apunte-avl.pdf, pageNumber: 3, chunkIndex: 0, score: 0.84, textoExtracto: "Un árbol AVL mantiene la diferencia de alturas..."}], conversacionId: 9b1e2c3a-0000-4000-8000-000000000401}
+                sinRespaldo:
+                  value: {respuesta: "El material seleccionado no alcanza para responder esta pregunta con respaldo. Probá reformularla o elegí otra fuente del curso.", estado: ABSTAINED_INSUFFICIENT_SUPPORT, mensajeValidacion: "Fragmentos con respaldo suficiente: 0 de 1 requeridos.", tokensGastados: 0, cached: false, rolTutor: Profesor Tutor Pedagógico, fuentes: []}
+        '400': {description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacionId de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
+        '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
+  /admin/rag/support-policy:
+    get:
+      summary: Get the RAG support policy (similarity threshold, top-k, minimum chunks)
+      description: Requiere rol ADMIN además del servicio y scope de la configuración global de IA.
+      operationId: getRagSupportPolicy
+      responses:
+        '200': {description: Política vigente, content: {application/json: {schema: {$ref: '#/components/schemas/RagSupportPolicy'}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+    put:
+      summary: Replace the RAG support policy; applies to the next question without redeploy
+      description: Requiere rol ADMIN. Valores fuera de rango responden 422 sin modificar la política vigente.
+      operationId: putRagSupportPolicy
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagSupportPolicyInput'}}}}
+      responses:
+        '200': {description: Política aplicada, content: {application/json: {schema: {$ref: '#/components/schemas/RagSupportPolicy'}}}}
+        '400': {description: Falta un campo o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '422': {description: 'minScore fuera de [-1, 1], topK < 1 o minChunks fuera de [1, topK]', content: {application/problem+json: {schema: {type: object}}}}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -785,6 +1101,56 @@ components:
     ApiPage: {description: Página de recursos cuyo detalle se mantiene en el controller, content: {application/json: {schema: {$ref: '#/components/schemas/ApiPage'}}}}
     ApiObject: {description: Recurso administrativo; sus campos concretos se describen en la operación y en el consumidor de referencia, content: {application/json: {schema: {$ref: '#/components/schemas/ApiObject'}}}}
   schemas:
+    RagChatRequest:
+      type: object
+      required: [courseCohortId, learnerId, pregunta]
+      properties:
+        courseCohortId: {type: string, format: uuid}
+        learnerId: {type: string, format: uuid}
+        documentIds: {type: array, items: {type: string, format: uuid}, description: 'Fuentes elegidas; vacía o ausente responde BLOCKED_NO_SOURCE'}
+        pregunta: {type: string}
+        conversacionId: {type: string, format: uuid, description: 'Conversación existente de la misma cohorte; si no existe se crea una nueva'}
+    RagChatResponse:
+      type: object
+      required: [respuesta, estado, tokensGastados, cached, rolTutor, fuentes]
+      properties:
+        respuesta: {type: string}
+        estado:
+          type: string
+          description: 'Valores conocidos a 2.1.0. Los consumidores deben tratar cualquier valor desconocido distinto de OK como abstención.'
+          enum: [OK, UNAVAILABLE, BLOCKED_NO_SOURCE, ABSTAINED_INSUFFICIENT_SUPPORT, ABSTAINED_INVALID_CITATION, BLOCKED_EMPTY, BLOCKED_TOO_SHORT, BLOCKED_TOO_LONG, BLOCKED_PROFANITY, BLOCKED_SPAM, BLOCKED_INJECTION, BLOCKED_RATE_LIMIT]
+        mensajeValidacion: {type: string, description: 'Detalle para la UI; se omite cuando no hay'}
+        tokensGastados: {type: integer, minimum: 0}
+        cached: {type: boolean}
+        rolTutor: {type: string}
+        fuentes: {type: array, items: {$ref: '#/components/schemas/RagSourceCitation'}, description: 'Siempre salen de la búsqueda, nunca del texto del modelo; vacía en abstenciones y bloqueos'}
+        conversacionId: {type: string, format: uuid, description: 'Se omite en abstenciones sin conversación'}
+    RagSourceCitation:
+      type: object
+      required: [documentId, documentName, pageNumber, chunkIndex, score, textoExtracto]
+      properties:
+        documentId: {type: string, format: uuid}
+        documentName: {type: string}
+        pageNumber: {type: integer, minimum: 1}
+        chunkIndex: {type: integer, minimum: 0}
+        score: {type: number, description: 'Similitud coseno con la pregunta'}
+        textoExtracto: {type: string, maxLength: 183}
+    RagSupportPolicyInput:
+      type: object
+      required: [minScore, topK, minChunks]
+      properties:
+        minScore: {type: number, minimum: -1, maximum: 1, description: 'Similitud coseno mínima para que un fragmento cuente como respaldo'}
+        topK: {type: integer, minimum: 1, description: 'Fragmentos mejor puntuados que se consideran'}
+        minChunks: {type: integer, minimum: 1, description: 'Fragmentos sobre el umbral que hacen falta (no mayor que topK)'}
+        excludeSuspectChunks: {type: boolean, description: 'Excluir del contexto los fragmentos marcados con patrones de instrucción en la ingesta. Opcional en el PUT: si falta se conserva el valor vigente (por defecto false)'}
+    RagSupportPolicy:
+      allOf:
+        - $ref: '#/components/schemas/RagSupportPolicyInput'
+        - type: object
+          required: [excludeSuspectChunks, updatedAt]
+          properties:
+            updatedAt: {type: string, format: date-time}
+            updatedBy: {type: string, format: uuid, description: 'ADMIN del último cambio; se omite si son los valores iniciales'}
     Dimensions:
       type: object
       required: [AUTONOMY, CLARITY, PROGRESSION, COMPLIANCE, EFFICIENCY]
@@ -972,6 +1338,8 @@ components:
       required: [contenido]
       properties:
         contenido: {type: string, minLength: 1}
+        learnerId: {type: string, format: uuid, description: Identificador del alumno cuando el Gateway usa token de servicio sin X-Delegated-User (opcional si se envía por query param).}
+        attemptId: {type: string, format: uuid, description: Identificador del intento del alumno asociado al mensaje.}
     Conversation:
       type: object
       required: [id, courseCohortId, learnerId, challengeId, titulo]
@@ -984,13 +1352,20 @@ components:
         createdAt: {type: string, format: date-time}
     Message:
       type: object
-      required: [id, conversationId, role, content]
+      required: [id, conversationId, rol, contenido]
       properties:
         id: {type: string, format: uuid}
         conversationId: {type: string, format: uuid}
-        role: {type: string, enum: [STUDENT, TUTOR]}
-        content: {type: string, minLength: 1}
-        createdAt: {type: string, format: date-time}
+        rol: {type: string, enum: [alumno, tutor]}
+        contenido: {type: string, minLength: 1}
+        timestamp: {type: string, format: date-time}
+        attemptId: {type: string, format: uuid, description: Identificador del intento del alumno}
+        traceId: {type: string, maxLength: 100, description: Identificador de traza o correlación}
+        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable], description: Origen de la respuesta}
+        modelo: {type: string, description: Identificador del modelo que generó la respuesta}
+        promptVersion: {type: string, description: Versión de la plantilla de prompt}
+        latenciaMs: {type: integer, format: int64, description: Tiempo de respuesta del modelo en milisegundos}
+        motivoIncidente: {type: string, description: Motivo de incidente o bloqueo (jailbreak, fuga_solucion, codigo_oculto, provider_unavailable)}
     CreateGenerationRequest:
       type: object
       required: [kind, total_questions, type_percent, difficulty_percent, documents]
@@ -1020,7 +1395,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [THEORY, PRACTICAL] }
-        status: { type: string, enum: [PENDING, GENERATING, READY, FAILED], description: "PENDING también entre reintentos; READY no implica preguntas generadas en la primera entrega (generador simulado)." }
+        status: { type: string, enum: [PENDING, GENERATING, READY, FAILED], description: "PENDING también entre reintentos; READY indica finalización del pedido y borrador de preguntas disponible para revisión cuando se utiliza el productor real." }
         total_questions: { type: integer }
         created_at: { type: string, format: date-time }
         started_at: { type: string, format: date-time, description: Inicio del intento en curso o del último. }
@@ -1036,11 +1411,96 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, description: "Código corto: validation_error, forbidden, not_found, idempotency_key_reused, quota_exceeded." }
-        violations: { type: array, items: { type: string }, description: Solo en 400 de validación del pedido. }
+        error: { type: string, description: "Código corto: validation_error, forbidden, not_found, idempotency_key_reused, quota_exceeded, pending_questions, retired_sources, regeneration_limit_reached, draft_not_editable." }
+        violations: { type: array, items: { type: string }, description: Solo en 400 de validación del pedido o edición. }
         function: { type: string, description: Solo en 429; vale generator. }
         retryAfter: { type: integer, description: Solo en 429; segundos hasta la renovación del cupo. }
         requestId: { type: string }
+        pending_question_ids: { type: array, items: { type: string, format: uuid }, description: "Solo en 409 de aprobación con preguntas pendientes." }
+        affected_question_ids: { type: array, items: { type: string, format: uuid }, description: "Solo en 409 de aprobación con fuentes retiradas no confirmadas." }
+        limit: { type: integer, description: "Solo en 409 de tope de regeneraciones alcanzado (tope: 3)." }
+    GenerationDraft:
+      type: object
+      required: [generation_request_id, version, status, questions, counts, created_at]
+      description: "Borrador de preguntas generado para revisión docente (EP-11 · H03)."
+      properties:
+        generation_request_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [IN_REVIEW, APPROVED] }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/DraftQuestion' }
+        counts:
+          type: object
+          required: [pending, approved, discarded]
+          properties:
+            pending: { type: integer, minimum: 0 }
+            approved: { type: integer, minimum: 0 }
+            discarded: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        approved_by: { type: string, format: uuid, description: "Docente que aprobó la versión; solo presente en estado APPROVED." }
+        approved_at: { type: string, format: date-time, description: "Fecha y hora de aprobación; solo presente en estado APPROVED." }
+    DraftQuestion:
+      type: object
+      required: [id, position, type, difficulty, review_status, edited, regenerations_used, regenerations_left, generation_failed, source]
+      description: "Pregunta individual dentro de un borrador de evaluación."
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, minimum: 1 }
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY] }
+        difficulty: { type: string, enum: [EASY, MEDIUM, HARD] }
+        statement: { type: string, description: "Enunciado de la pregunta. Puede ser nulo si generation_failed es true." }
+        options:
+          type: array
+          items: { type: string }
+          description: "Opciones posibles para MULTIPLE_CHOICE."
+        correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
+        correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
+        expected_answer: { type: string, description: "Respuesta esperada para SINGLE_WORD o guía esperada para ESSAY." }
+        review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
+        edited: { type: boolean, description: "Indica si la pregunta fue modificada manualmente por el docente." }
+        regenerations_used: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones consumidas por esta pregunta." }
+        regenerations_left: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones restantes disponibles (máximo 3)." }
+        generation_failed: { type: boolean, description: "Indica si falló la generación de la pregunta por parte del modelo." }
+        failure_reasons:
+          type: array
+          items: { type: string }
+          description: "Motivos de fallo en la generación si generation_failed es true."
+        source:
+          type: object
+          required: [document_id, document_name, page_number, text]
+          properties:
+            document_id: { type: string, format: uuid }
+            document_name: { type: string }
+            page_number: { type: integer, minimum: 1 }
+            text: { type: string }
+    EditDraftQuestion:
+      type: object
+      required: [statement]
+      description: "Cuerpo para editar manualmente el enunciado y la respuesta de una pregunta. Tipo, dificultad y fragmento fuente no se modifican."
+      properties:
+        statement: { type: string, minLength: 1 }
+        options:
+          type: array
+          items: { type: string }
+          description: "Opciones para MULTIPLE_CHOICE."
+        correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
+        correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
+        expected_answer: { type: string, description: "Respuesta esperada para SINGLE_WORD o guía para ESSAY." }
+    ReviewDraftQuestion:
+      type: object
+      required: [review_status]
+      description: "Acción de revisión individual sobre una pregunta."
+      properties:
+        review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
+    ApproveDraft:
+      type: object
+      description: "Parámetros para la aprobación del conjunto de preguntas del borrador."
+      properties:
+        acknowledge_retired_sources:
+          type: boolean
+          default: false
+          description: "Si es true, permite aprobar el conjunto aun cuando algún fragmento fuente pertenezca a un documento retirado."
     CreateShadowRunRequest:
       type: object
       required: [candidateRubricVersionId, source]

@@ -85,6 +85,9 @@ abstract class AbstractGenerationIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void clean() {
+    jdbc.update("delete from llm.generation_review_events");
+    jdbc.update("delete from llm.generation_draft_questions");
+    jdbc.update("delete from llm.generation_drafts");
     jdbc.update("delete from llm.generation_requests");
     producer.reset();
   }

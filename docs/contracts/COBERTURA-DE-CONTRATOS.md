@@ -10,7 +10,7 @@
 | Contrato | Versión | Consumidor principal | Rutas que cubre |
 |---|---|---|---|
 | [`llm-service.openapi.yaml`](llm-service.openapi.yaml) | 2.0.0 (OpenAPI 3.1.0) | `admin-service`, equipos de integración | Golden set, calibración, rúbrica, proveedores, shadow, credenciales |
-| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 1.1.0 (OpenAPI 3.0.3) | `chat-service`, moderadores | Decisiones; apelaciones, incidentes y retención solo con el plan B (`llm.moderation.human-loop.enabled=true`) |
+| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 1.2.0 (OpenAPI 3.0.3) | `chat-service` | Decisiones (veredicto + severidad); apelación, incidentes y retención pasaron a chat (EP-08) y solo existen como plan B (`llm.moderation.human-loop.enabled=true`) |
 | [`llm-service.asyncapi.yaml`](llm-service.asyncapi.yaml) | AsyncAPI 3.0.0 | `practice-service`, `notifications-service` | Eventos Kafka (productor/consumidor) |
 
 ---
@@ -27,7 +27,7 @@ Resultado del 2026-09-23: `OpenApiContractTest` reportó 41 rutas en código que
 Desde `H01-06` la moderación responde solo bajo `/api/llm` (se quitaron las variantes sin prefijo). Desde
 `TEC-01` apelaciones, incidentes y política de retención pasaron a chat: siguen en el código como plan B pero
 solo se registran con `llm.moderation.human-loop.enabled=true`, y el test (que respeta ese flag) ya no las
-cuenta. La vista HTML `/moderation/ui/incidents` se borró. Quedan:
+cuenta. La vista HTML `/moderation/ui/incidents` se borró. Las dos rutas que quedan están en el contrato 1.2.0:
 
 ```
 DELETE /api/llm/moderation/v1/decisions/{}
@@ -38,6 +38,8 @@ POST   /api/llm/moderation/v1/decisions
 
 Estas rutas están construidas en el código pero su contrato con los equipos consumidores (`chat-service`, frontend) está pendiente de redacción y acuerdo formal. Se documentarán en el sprint que cierre EP-09.
 
+> **2026-10-03 (HU #3953, #3957):** `POST /api/llm/rag/chat` y `GET`/`PUT /api/llm/admin/rag/support-policy` pasaron al contrato (OpenAPI 2.1.0), con los estados de abstención `ABSTAINED_INSUFFICIENT_SUPPORT` y `ABSTAINED_INVALID_CITATION`.
+
 ```
 DELETE /api/llm/rag/documents/{}
 GET    /api/llm/rag/documents
@@ -45,7 +47,6 @@ GET    /api/llm/rag/documents/{}/chunks
 GET    /api/llm/rag/documents/{}/images
 GET    /api/llm/tutor/conversations
 GET    /api/llm/tutor/conversations/{}/messages
-POST   /api/llm/rag/chat
 POST   /api/llm/rag/documents
 POST   /api/llm/rag/documents/sample
 POST   /api/llm/rag/documents/{}/diagrams

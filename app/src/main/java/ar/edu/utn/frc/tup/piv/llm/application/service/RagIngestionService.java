@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -31,7 +32,11 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +49,12 @@ import org.springframework.web.server.ResponseStatusException;
  * la extracción/decodificación (puertos hacia `infrastructure`). */
 @Service
 public class RagIngestionService {
+  /** Registro de fragmentos marcados en la ingesta (sin su contenido). */
+  private static final Logger LOG = LoggerFactory.getLogger(RagIngestionService.class);
+  /** Fragmentos por llamada de embeddings: un lote fallido deja pendientes solo
+   * esos fragmentos, no el documento entero (#3947). */
+  static final int EMBEDDING_LOT_SIZE = 16;
+
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
   /** Nombre de operación usado para idempotencia. */
@@ -59,6 +70,9 @@ public class RagIngestionService {
   private final DiagramDetectionPort diagramDetector;
   /** Almacén vectorial donde se indexan los chunks del documento. */
   private final VectorStorePort vectorStore;
+  /** Mismas reglas que la consulta del alumno, aplicadas al material para
+   * marcar fragmentos con patrones de instrucción (#3960). */
+  private final InputGuard inputGuard = new InputGuard();
   /** Repositorio de documentos RAG. */
   private final RagDocumentRepository documents;
   /** Vectorización de los chunks del documento. */
@@ -174,7 +188,7 @@ public class RagIngestionService {
             : extracted.fullText();
 
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    List<EmbeddingResult> chunkEmbeddings = embeddings.embedBatch(chunkTexts, embeddingTimeout);
+    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
 
     RagDocument document =
         new RagDocument(
@@ -190,8 +204,21 @@ public class RagIngestionService {
     // El documento se guarda primero: rag_chunks.document_id tiene FK
     // contra rag_documents.
     RagDocument saved = documents.save(document, bytes);
+    Set<UUID> suspects = instructionSuspects(chunks);
     try {
-      vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+      if (suspects.isEmpty()) {
+        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+      } else {
+        LOG.warn(
+            "Material con patrones de instrucción [documentId={}, courseCohortId={},"
+                + " fragmentosMarcados={}, traceparent={}, requestId={}]",
+            documentId,
+            courseCohortId,
+            suspects.size(),
+            actor.traceparent(),
+            actor.requestId());
+        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
+      }
     } catch (RuntimeException failure) {
       documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
@@ -207,6 +234,58 @@ public class RagIngestionService {
       throw new IllegalStateException(
           "No se pudo leer la respuesta idempotente de la fuente", exception);
     }
+  }
+
+  /** Vectoriza por lotes; si uno falla pese a la resiliencia del Gateway, sus
+   * fragmentos quedan sin vector y la ingesta sigue (#3947).
+   * @param texts textos de los fragmentos, en orden
+   * @param documentId documento que se está indexando
+   * @param actor identidad de quien sube, para correlacionar el log
+   * @return un resultado por texto; {@code null} si quedó pendiente */
+  private List<EmbeddingResult> embedInLots(
+      List<String> texts, UUID documentId, CallerIdentity actor) {
+    List<EmbeddingResult> results = new ArrayList<>(texts.size());
+    int pending = 0;
+    for (int from = 0; from < texts.size(); from += EMBEDDING_LOT_SIZE) {
+      List<String> lot = texts.subList(from, Math.min(from + EMBEDDING_LOT_SIZE, texts.size()));
+      try {
+        List<EmbeddingResult> embedded = embeddings.embedBatch(lot, embeddingTimeout);
+        for (int i = 0; i < lot.size(); i++) {
+          results.add(i < embedded.size() ? embedded.get(i) : null);
+        }
+      } catch (RuntimeException failure) {
+        pending += lot.size();
+        LOG.warn(
+            "Lote de embeddings fallido, fragmentos pendientes [documentId={}, desde={}, hasta={},"
+                + " motivo={}, traceparent={}, requestId={}]",
+            documentId,
+            from,
+            from + lot.size(),
+            failure.getClass().getSimpleName(),
+            actor.traceparent(),
+            actor.requestId());
+        results.addAll(java.util.Collections.nCopies(lot.size(), null));
+      }
+    }
+    if (pending > 0) {
+      LOG.warn(
+          "Ingesta parcial [documentId={}, fragmentosPendientes={}, total={}]",
+          documentId, pending, texts.size());
+    }
+    return results;
+  }
+
+  /** Fragmentos con patrones de instrucción según {@link InputGuard} (sin
+   * duplicar sus reglas): solo se marcan; excluirlos del contexto depende de un
+   * parámetro del ADMIN (#3960).
+   *
+   * @param chunks fragmentos recién extraídos de la fuente
+   * @return ids de los fragmentos sospechosos */
+  private Set<UUID> instructionSuspects(List<DocumentChunk> chunks) {
+    return chunks.stream()
+        .filter(chunk -> inputGuard.isSuspicious(chunk.contentText()))
+        .map(DocumentChunk::id)
+        .collect(Collectors.toSet());
   }
 
   private String hash(UUID courseCohortId, String fileName, byte[] bytes) {

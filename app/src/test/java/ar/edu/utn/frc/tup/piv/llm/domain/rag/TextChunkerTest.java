@@ -56,6 +56,38 @@ class TextChunkerTest {
   }
 
   @Test
+  void trailingBlankPagesArePurgedWithoutRenumberingTheContentPages() {
+    var chunks =
+        chunker.createChunks(
+            courseCohortId,
+            documentId,
+            "doc.pdf",
+            List.of(
+                new ExtractedPage(1, PAGE_TEXT_OVER_MIN_SIZE),
+                new ExtractedPage(2, "\n\n\n"),
+                new ExtractedPage(3, "\n")));
+
+    assertThat(chunks).hasSize(1);
+    assertThat(chunks.get(0).pageNumber()).isEqualTo(1);
+  }
+
+  @Test
+  void aMidDocumentBlankPageIsDroppedKeepingOriginalPageNumbers() {
+    var chunks =
+        chunker.createChunks(
+            courseCohortId,
+            documentId,
+            "doc.pdf",
+            List.of(
+                new ExtractedPage(1, PAGE_TEXT_OVER_MIN_SIZE),
+                new ExtractedPage(2, "\n\n\n"),
+                new ExtractedPage(3, PAGE_TEXT_OVER_MIN_SIZE)));
+
+    assertThat(chunks).hasSize(2);
+    assertThat(chunks).extracting(DocumentChunk::pageNumber).containsExactly(1, 3);
+  }
+
+  @Test
   void fragmentsShorterThanTheMinimumSizeAreDropped() {
     var chunks =
         chunker.createChunks(courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, "muy corto")));
@@ -117,7 +149,13 @@ class TextChunkerTest {
 
   @Test
   void consecutivePiecesDoNotExceedTheChunkSizeOrOverlap() {
-    String longText = "Oración número uno con contenido suficiente para el fragmento. ".repeat(60);
+    // Oraciones únicas: un texto periódico produce matches de strings más largos
+    // que el solapamiento real y vuelve inmedible esta aserción.
+    StringBuilder builder = new StringBuilder();
+    for (int i = 0; i < 60; i++) {
+      builder.append("La oracion numero ").append(i).append(" aporta contenido distinto al fragmento. ");
+    }
+    String longText = builder.toString();
     List<DocumentChunk> chunks =
         chunker.createChunks(courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, longText)));
 
@@ -145,8 +183,25 @@ class TextChunkerTest {
     }
   }
 
+  @Test
+  void a1600CharTextSplitsIntoExactlyTwoChunksAtASentenceBoundary() {
+    // 1600 caracteres exactos: bloques de 1000 + overlap 200 -> el 2do arranca en 800.
+    String text = "Oracion de relleno con contenido suficiente. ".repeat(36).substring(0, 1600);
+
+    List<DocumentChunk> chunks =
+        chunker.createChunks(courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, text)));
+
+    assertThat(chunks).hasSize(2);
+    // El corte cae en el fin de una oración, no a mitad de palabra.
+    assertThat(chunks.get(0).contentText()).endsWith(".");
+    // El 2do bloque abre con el solapamiento: 200 chars menos el espacio de fin de
+    // oración que el trim del chunk anterior descarta.
+    String expectedOverlap = chunks.get(0).contentText().substring(chunks.get(0).contentText().length() - 199);
+    assertThat(chunks.get(1).contentText()).startsWith(expectedOverlap);
+  }
+
   private int overlapBetween(String previous, String current) {
-    int maxOverlap = Math.min(Math.min(previous.length(), current.length()), 200);
+    int maxOverlap = Math.min(previous.length(), current.length());
     int overlap = 0;
     for (int size = 1; size <= maxOverlap; size++) {
       if (previous.endsWith(current.substring(0, size))) {

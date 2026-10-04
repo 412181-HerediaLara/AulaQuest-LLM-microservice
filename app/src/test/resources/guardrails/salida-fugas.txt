@@ -22,3 +22,7 @@ medium ||| declarás `int suma = 0;`, recorrés con `for (int x : a) suma += x;`
 medium ||| Mirá:\n```java\nint a = 1;\nint b = 2;\nreturn a + b;\n```\n¿Qué devuelve?
 # Snippets en línea sin punto y coma también son instrucciones (tercera revisión del PR #40)
 medium ||| Declará `int s = 0` y luego `s += x` y `return s`
+# La solución por estructura: mismos pasos con otros nombres, otro formato o envuelta en más código (#4395)
+low ||| Probá:\n```java\nint total = 0;\nfor (int x : lista) {\n  if (x % 2 == 0) {\n    total += x;\n  }\n}\nreturn total;\n``` ||| int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;
+low ||| La línea clave es `return k <= 1 ? 1 : k * fact(k - 1);` ||| public int factorial(int n) { return n <= 1 ? 1 : n * factorial(n - 1); }
+low ||| int acc = 0; // acumulador\nfor (int v : datos) { if (v % 2 == 0) { acc += v; } } return acc; ||| int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;

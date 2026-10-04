@@ -36,8 +36,7 @@ class ModerationLegacyRoutesIT extends AbstractIntegrationIT {
 
   private static String decisionBody() {
     return """
-        {"message_id":"it-legacy-%s","course_id":"c1","sender_id":"alumno-1",
-         "sender_role":"student","text":"hola profe"}
+        {"idempotency_key":"it-legacy-%s","candidate":"hola profe"}
         """.formatted(UUID.randomUUID());
   }
 

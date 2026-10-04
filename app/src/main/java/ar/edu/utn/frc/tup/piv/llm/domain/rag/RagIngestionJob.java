@@ -1,0 +1,103 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.rag;
+
+import java.util.UUID;
+
+/** Trabajo de ingesta asíncrona de un material del curso (HU 4477).
+ * @param identity identidad y cohorte del trabajo
+ * @param source datos del material a procesar
+ * @param progress estado y resultado del trabajo */
+public record RagIngestionJob(Identity identity, Source source, Progress progress) {
+
+  /** @param id identificador del trabajo
+   * @param courseCohortId cohorte propietaria (clave de partición) */
+  public record Identity(UUID id, UUID courseCohortId) { }
+
+  /** @param traceparent contexto de traza propagado, o {@code null}
+   * @param requestId identificador de la petición que originó el trabajo */
+  public record Correlation(String traceparent, String requestId) { }
+
+  /** @param contentId identidad del material en Tema 02
+   * @param sourceType tipo de origen (FILE, LINK o VIDEO)
+   * @param url fuente a descargar (downloadUrl o URL del video)
+   * @param transcriptUrl transcripción de Cursos para un VIDEO
+   * @param version versión del material en Tema 02
+   * @param correlation trazabilidad del trabajo asíncrono */
+  public record Source(
+      String contentId,
+      SourceType sourceType,
+      String url,
+      String transcriptUrl,
+      int version,
+      Correlation correlation) { }
+
+  /** @param state estado actual del trabajo
+   * @param attempts intentos consumidos hasta el momento
+   * @param documentId documento indexado cuando el trabajo terminó bien
+   * @param lastError último error registrado, si lo hubo */
+  public record Progress(RagJobState state, int attempts, UUID documentId, String lastError) { }
+
+  /** @return identificador del trabajo */
+  public UUID id() {
+    return identity.id();
+  }
+
+  /** @return cohorte propietaria */
+  public UUID courseCohortId() {
+    return identity.courseCohortId();
+  }
+
+  /** @return identidad del material en Tema 02 */
+  public String contentId() {
+    return source.contentId();
+  }
+
+  /** @return tipo de origen del material */
+  public SourceType sourceType() {
+    return source.sourceType();
+  }
+
+  /** @return URL externa a procesar */
+  public String url() {
+    return source.url();
+  }
+
+  /** @return transcripción de Cursos para un VIDEO, o {@code null} */
+  public String transcriptUrl() {
+    return source.transcriptUrl();
+  }
+
+  /** @return versión del material en Tema 02 */
+  public int version() {
+    return source.version();
+  }
+
+  /** @return contexto de traza propagado al trabajo, o {@code null} */
+  public String traceparent() {
+    return source.correlation() == null ? null : source.correlation().traceparent();
+  }
+
+  /** @return identificador de la petición que originó el trabajo, o {@code null} */
+  public String requestId() {
+    return source.correlation() == null ? null : source.correlation().requestId();
+  }
+
+  /** @return estado actual del trabajo */
+  public RagJobState state() {
+    return progress.state();
+  }
+
+  /** @return intentos consumidos */
+  public int attempts() {
+    return progress.attempts();
+  }
+
+  /** @return documento indexado, si el trabajo terminó bien */
+  public UUID documentId() {
+    return progress.documentId();
+  }
+
+  /** @return último error registrado, si lo hubo */
+  public String lastError() {
+    return progress.lastError();
+  }
+}

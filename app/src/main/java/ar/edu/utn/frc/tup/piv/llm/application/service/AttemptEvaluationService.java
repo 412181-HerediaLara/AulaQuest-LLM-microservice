@@ -1,7 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluatedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationVersions;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
-import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -11,9 +15,15 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -55,12 +65,16 @@ public class AttemptEvaluationService {
   /** Mapper Jackson usado para leer la respuesta del evaluador y armar el
    * prompt. */
   private final ObjectMapper mapper;
+  /** Repositorio de persistencia. */
+  private final PublishedEvaluationRepository published;
   /** Versión de rúbrica configurada a usar (fixture provisorio, ver clase). */
   private final UUID rubricVersionId;
   /** Timeout aplicado a la invocación del modelo evaluador. */
   private final Duration timeout;
   /** Tiempo sugerido de reintento informado en `SCORE_DEFERRED`. */
   private final Duration retryAfter;
+  /** Si se evalúa con rúbricas modulares (apagado hasta el OK de Tema 05). */
+  private final boolean modularRubricsEnabled;
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja tal cual
    * llegó, sin truncar.
@@ -83,11 +97,13 @@ public class AttemptEvaluationService {
 
   /** Resultado de la evaluación publicada.
    * @param rubricVersionId versión de rúbrica aplicada
+   * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
    * @param score puntaje resultante
    * @param dimensions puntajes por dimensión
    * @param evaluator proveedor y modelo evaluadores */
   public record ScoreDetails(
       UUID rubricVersionId,
+      RubricKind rubricKind,
       int score,
       Map<String, Integer> dimensions,
       EvaluatorInfo evaluator) { }
@@ -118,6 +134,11 @@ public class AttemptEvaluationService {
       return details.rubricVersionId();
     }
 
+    /** @return clase de rúbrica aplicada */
+    public RubricKind rubricKind() {
+      return details.rubricKind();
+    }
+
     /** @return puntaje resultante */
     public int score() {
       return details.score();
@@ -142,32 +163,36 @@ public class AttemptEvaluationService {
   public record ScoreDeferred(
       UUID attemptId, UUID courseCohortId, UUID learnerId, String reason, String retryFrom) { }
 
-  /** Parámetros configurables de la evaluación (fixture provisorio, ver
-   * clase), agrupados para no superar el máximo de parámetros del
-   * constructor.
-   * @param rubricVersionId versión de rúbrica configurada a usar
+  /** @param rubricVersionId versión de rúbrica configurada a usar
    * @param timeout timeout de invocación al modelo evaluador
-   * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED` */
-  public record EvaluationConfig(UUID rubricVersionId, Duration timeout, Duration retryAfter) { }
+   * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED`
+   * @param modularRubricsEnabled si se evalúa con rúbricas modulares; apagado,
+   *     una rúbrica modular se difiere y el evento conserva las 5 claves */
+  public record EvaluationConfig(
+      UUID rubricVersionId, Duration timeout, Duration retryAfter, boolean modularRubricsEnabled) { }
 
   /** @param rubricsParam repositorio de rúbricas
    * @param modelsParam invocación al modelo evaluador
-   * @param eventsParam productor Kafka para los eventos de evaluación
+   * @param eventsParam productor Kafka
+   * @param publishedParam repositorio de persistencia para los eventos de evaluación
    * @param mapperParam mapper Jackson para prompt/respuesta
    * @param config versión de rúbrica, timeout y tiempo de reintento */
   public AttemptEvaluationService(
       RubricVersionRepository rubricsParam,
       ModelInvocationService modelsParam,
       KafkaEventProducer eventsParam,
+      PublishedEvaluationRepository publishedParam,
       ObjectMapper mapperParam,
       EvaluationConfig config) {
     this.rubrics = rubricsParam;
     this.models = modelsParam;
     this.events = eventsParam;
+    this.published = publishedParam;
     this.mapper = mapperParam;
     this.rubricVersionId = config.rubricVersionId();
     this.timeout = config.timeout();
     this.retryAfter = config.retryAfter();
+    this.modularRubricsEnabled = config.modularRubricsEnabled();
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED` o, si algo impide
@@ -175,15 +200,20 @@ public class AttemptEvaluationService {
    * del consumidor del evento.
    * @param attempt intento cerrado a evaluar */
   public void evaluate(ClosedAttempt attempt) {
-    var rubric = EvaluatorPrompt.render(rubrics.weightsAndPrompts(rubricVersionId));
+    if (published.findByAttempt(attempt.attemptId()).isPresent()) {
+      LOG.warn("Intento {} ya fue evaluado, suprimiendo evento duplicado", attempt.attemptId());
+      return;
+    }
     try {
-      if (rubric.weights().size() != Dimension.values().length) {
-        throw new Deferral(
-            RUBRIC_UNAVAILABLE,
-            "la rúbrica " + rubricVersionId + " no define las cinco dimensiones");
+      EffectiveRubric effectiveRubric;
+      try {
+        effectiveRubric = resolveEffectiveRubric(rubricVersionId);
+      } catch (RuntimeException e) {
+        throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
+      var rubric = EvaluatorPrompt.renderEffective(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);
-      publishScore(attempt, result, scoreFrom(result, rubric));
+      publishScore(attempt, result, scoreFrom(result, rubric), effectiveRubric);
     } catch (Deferral deferral) {
       LOG.warn(
           "Intento {} diferido [reason={}]: {}",
@@ -203,11 +233,55 @@ public class AttemptEvaluationService {
     }
   }
 
+  private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
+    String kindStr = rubrics.rubricKindOf(versionId);
+    RubricKind kind = RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(kindStr)
+        ? RubricKind.MODULAR_CUSTOM
+        : RubricKind.DEFAULT_INSTITUTIONAL;
+    if (kind == RubricKind.MODULAR_CUSTOM && !modularRubricsEnabled) {
+      // Hasta que Tema 05 acepte `dimensions` como mapa libre, el evento no sale
+      // con claves que su schema no espera: el intento se difiere.
+      throw new IllegalStateException(
+          "las rúbricas modulares están deshabilitadas (llm.evaluation.modular-rubrics.enabled)");
+    }
+    var rawDimensions = rubrics.effectiveDimensions(versionId);
+    if (rawDimensions == null || rawDimensions.isEmpty()) {
+      var institutional = rubrics.weightsAndPrompts(versionId);
+      if (institutional != null && !institutional.isEmpty()) {
+        rawDimensions = institutional.stream()
+            .map(d -> new RubricDraftService.DimensionCustomInput(
+                d.key().name().toLowerCase(Locale.ROOT),
+                d.label(),
+                d.criterion(),
+                d.anchors(),
+                d.weight()))
+            .toList();
+      }
+    }
+    if (rawDimensions == null || rawDimensions.isEmpty()) {
+      throw new IllegalArgumentException("La rúbrica no define dimensiones");
+    }
+    var dimensions = rawDimensions.stream()
+        .map(d -> new EffectiveRubricResolver.EffectiveDimension(
+            d.key(),
+            d.label(),
+            d.criterion(),
+            d.anchors(),
+            d.weight(),
+            kind == RubricKind.MODULAR_CUSTOM
+                ? EffectiveRubricResolver.EffectiveDimension.Origin.OVERLAY
+                : EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL))
+        .toList();
+    return new EffectiveRubric(versionId, kind, dimensions);
+  }
+
   private ModelInvocationResult invokeModel(
       EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt) {
     var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), attempt.transcript());
+    var expectedKeys = rubric.keys().stream().toList();
     try {
-      return models.invoke(ModelFunction.EVALUATOR, rubric.systemPrompt(), userPrompt, timeout);
+      return models.invoke(
+          ModelFunction.EVALUATOR, rubric.systemPrompt(), userPrompt, timeout, expectedKeys);
     } catch (InvalidModelResponseException invalid) {
       throw new Deferral(INVALID_MODEL_RESPONSE, invalid.getMessage(), invalid);
     } catch (RuntimeException unavailable) {
@@ -218,20 +292,31 @@ public class AttemptEvaluationService {
   private AttemptScore scoreFrom(ModelInvocationResult result, EvaluatorPrompt.Rendered rubric) {
     try {
       return AttemptScore.of(
-          EvaluatorPrompt.scoresFrom(mapper.readTree(result.text())), rubric.weights());
+          EvaluatorPrompt.scoresFrom(mapper.readTree(result.text()), rubric.keys()),
+          rubric.weights());
     } catch (Exception invalid) {
       throw new Deferral(
           INVALID_MODEL_RESPONSE,
-          "la respuesta del evaluador no tiene las cinco dimensiones: " + invalid.getMessage(),
+          "la respuesta del evaluador no tiene las dimensiones esperadas: " + invalid.getMessage(),
           invalid);
     }
   }
 
   private void publishScore(
-      ClosedAttempt attempt, ModelInvocationResult result, AttemptScore score) {
+      ClosedAttempt attempt,
+      ModelInvocationResult result,
+      AttemptScore score,
+      EffectiveRubric rubric) {
+    // Se persiste antes de encolar: si la persistencia difiere el intento, el
+    // outbox no debe quedar con un SCORE_CALCULATED y un SCORE_DEFERRED a la vez.
+    if (!persistPublishedEvaluation(attempt, result, score, rubric)) {
+      // Otro consumidor guardó la evaluación entre el chequeo inicial y el insert.
+      LOG.warn("Intento {} ya fue evaluado en paralelo, suprimiendo evento duplicado", attempt.attemptId());
+      return;
+    }
     Map<String, Integer> dimensions = new LinkedHashMap<>();
-    for (Dimension dimension : Dimension.values()) {
-      dimensions.put(dimension.name().toLowerCase(Locale.ROOT), score.dimensions().get(dimension));
+    for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
+      dimensions.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
     }
     events.enqueue(
         KafkaTopics.LLM_EVENTS,
@@ -241,14 +326,72 @@ public class AttemptEvaluationService {
             new AttemptIdentity(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId()),
             new ScoreDetails(
                 rubricVersionId,
+                rubric.rubricKind(),
                 score.overall(),
                 dimensions,
                 new EvaluatorInfo(result.provider(), result.model()))));
     LOG.info(
-        "Intento {} evaluado [score={}, proveedor={}]",
+        "Intento {} evaluado [score={}, proveedor={}, rubricKind={}]",
         attempt.attemptId(),
         score.overall(),
-        result.provider());
+        result.provider(),
+        rubric.rubricKind());
+  }
+
+  private boolean persistPublishedEvaluation(
+      ClosedAttempt attempt, ModelInvocationResult result, AttemptScore score, EffectiveRubric rubric) {
+    Map<String, Integer> scoresByKey = new LinkedHashMap<>();
+    for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
+      scoresByKey.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
+    }
+
+    List<DimensionRow> dimRows = new ArrayList<>();
+    short displayOrder = 1;
+    for (var dim : rubric.dimensions()) {
+      Integer dimScore = scoresByKey.get(dim.key().toLowerCase(Locale.ROOT));
+      if (dimScore == null) {
+        throw new Deferral(INVALID_MODEL_RESPONSE, "Falta puntaje para " + dim.key());
+      }
+      dimRows.add(new DimensionRow(null, dim.key().toLowerCase(Locale.ROOT), dim.label(), dim.weight(), displayOrder++, dimScore));
+    }
+
+    String hash = sha256(contentHashOf(attempt));
+    EvaluationRow row = new EvaluationRow(
+        null,
+        new EvaluatedAttempt(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), hash),
+        new EvaluationVersions(
+            rubric.rubricVersionId(),
+            rubric.rubricKind().name(),
+            result.provider(),
+            result.model(),
+            "",
+            ""),
+        score.overall(),
+        Instant.now(),
+        dimRows);
+
+    return published.append(row).isPresent();
+  }
+
+  /** Se hashea la serialización compacta de Jackson, no los bytes originales:
+   * el mismo JSON con distinto espaciado da la misma huella.
+   * @param attempt intento evaluado
+   * @return la transcripción serializada, o vacío si no hay */
+  private String contentHashOf(ClosedAttempt attempt) {
+    return attempt.transcript() == null ? "" : attempt.transcript().toString();
+  }
+
+  private String sha256(String text) {
+    if (text == null || text.isEmpty()) {
+      return "";
+    }
+    try {
+      MessageDigest md = MessageDigest.getInstance("SHA-256");
+      byte[] hash = md.digest(text.getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(hash);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 no disponible", e);
+    }
   }
 
   /** Motivo por el que el intento no se pudo evaluar ahora; se traduce en

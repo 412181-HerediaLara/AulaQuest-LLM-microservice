@@ -233,7 +233,9 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
     var service =
         new RagChatService(
             models,
-            new RagChatService.RagRetrieval(embeddings, vectorStore, documents),
+            new RagChatService.RagRetrieval(
+            embeddings, vectorStore, documents,
+            () -> new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(-1, 8, 1)),
             new TutorInteractionService.ConversationStore(conversations, messages),
             new RagQueryGuardrail(),
             new RagChatService.Bookkeeping(

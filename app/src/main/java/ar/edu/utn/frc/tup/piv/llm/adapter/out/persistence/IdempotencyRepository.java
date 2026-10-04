@@ -95,4 +95,21 @@ public class IdempotencyRepository {
         actor.delegatedUserId(),
         key);
   }
+
+  /** Libera una clave de idempotencia reservada si no llegó a completarse.
+   * @param operation nombre de la operación
+   * @param actor identidad del llamador
+   * @param key clave de idempotencia */
+  public void release(String operation, CallerIdentity actor, UUID key) {
+    if (key == null || actor == null) {
+      return;
+    }
+    jdbc.update(
+        "delete from llm.idempotency_requests where operation = ? and caller_service = ? and"
+            + " delegated_user_id = ? and idempotency_key = ? and response_body is null",
+        operation,
+        actor.serviceId(),
+        actor.delegatedUserId(),
+        key);
+  }
 }

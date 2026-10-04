@@ -42,6 +42,8 @@
     <dependency><groupId>org.apache.commons</groupId><artifactId>commons-compress</artifactId><version>1.28.0</version></dependency>
     <!-- EP-09 (RAG): binding tipado para la columna vector(768) de pgvector. -->
     <dependency><groupId>com.pgvector</groupId><artifactId>pgvector</artifactId><version>0.1.6</version></dependency>
+    <!-- EP-09 (RAG, HU 4477): parseo del DOM para extraer el texto principal de enlaces web. -->
+    <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.18.3</version></dependency>
     <!-- EP-08 (H02): moderación determinista en memoria (Aho-Corasick y diccionarios con pesos). -->
     <dependency><groupId>org.ahocorasick</groupId><artifactId>ahocorasick</artifactId><version>0.6.3</version></dependency>
     <dependency><groupId>com.modernmt.text</groupId><artifactId>profanity-filter</artifactId><version>1.0.1</version></dependency>
