@@ -406,7 +406,7 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 | `rubricVersionId` | UUID | Rúbrica con la que se evaluó |
 | `rubricKind` | string | `DEFAULT_INSTITUTIONAL` o `MODULAR_CUSTOM` (US #368) |
 | `score` | entero 0-100 | Agregado ponderado con los pesos de la rúbrica, calculado por código (no por el modelo) |
-| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100 |
+| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100. **Hoy siempre las 5 claves institucionales**: las rúbricas modulares están apagadas (`llm.evaluation.modular-rubrics.enabled=false`) hasta que acepten el mapa libre |
 | `evaluator` | `{provider, model}` | Texto opaco |
 
 ```json
@@ -666,7 +666,7 @@ descrito en este documento**.
 | Script | Casos que comprueba |
 |---|---|
 | `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacionId`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`200`, como llama el Gateway); delegado distinto de `learnerId` (`403`); JSON inválido (`400`); `riskLevel` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
-| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array, sin `eventVersion`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar el intento con un `eventId` nuevo produce un segundo score |
+| `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array, sin `eventVersion`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar un intento ya evaluado con un `eventId` nuevo no produce un segundo score (una sola nota por intento) |
 
 Los scripts no cubren `state: unavailable` ni `SCORE_DEFERRED`: el bot no los produce solo y hay que forzar el
 fallo.

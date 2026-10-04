@@ -137,6 +137,11 @@ llm:
       initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
       batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
       max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
+    # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
+    # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
+    # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
+    modular-rubrics:
+      enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact

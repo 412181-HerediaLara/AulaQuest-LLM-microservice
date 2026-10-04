@@ -70,6 +70,8 @@ public class AttemptEvaluationService {
   private final Duration retryAfter;
   /** Publica el resultado y mantiene la cola diferida y los incidentes. */
   private final EvaluationOutcomeRecorder outcomes;
+  /** Si se evalúa con rúbricas modulares (apagado hasta el OK de Tema 05). */
+  private final boolean modularRubricsEnabled;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -167,13 +169,13 @@ public class AttemptEvaluationService {
   public record ScoreDeferred(
       UUID attemptId, UUID courseCohortId, UUID learnerId, String reason, String retryFrom) { }
 
-  /** Parámetros configurables de la evaluación (fixture provisorio, ver
-   * clase), agrupados para no superar el máximo de parámetros del
-   * constructor.
-   * @param rubricVersionId versión de rúbrica configurada a usar
+  /** @param rubricVersionId versión de rúbrica configurada a usar
    * @param timeout timeout de invocación al modelo evaluador
-   * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED` */
-  public record EvaluationConfig(UUID rubricVersionId, Duration timeout, Duration retryAfter) { }
+   * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED`
+   * @param modularRubricsEnabled si se evalúa con rúbricas modulares; apagado,
+   *     una rúbrica modular se difiere y el evento conserva las 5 claves */
+  public record EvaluationConfig(
+      UUID rubricVersionId, Duration timeout, Duration retryAfter, boolean modularRubricsEnabled) { }
 
   /** @param rubricsParam repositorio de rúbricas
    * @param modelsParam invocación al modelo evaluador
@@ -196,6 +198,7 @@ public class AttemptEvaluationService {
     this.timeout = config.timeout();
     this.retryAfter = config.retryAfter();
     this.outcomes = outcomesParam;
+    this.modularRubricsEnabled = config.modularRubricsEnabled();
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED` o, si algo impide
@@ -234,6 +237,12 @@ public class AttemptEvaluationService {
     RubricKind kind = RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(kindStr)
         ? RubricKind.MODULAR_CUSTOM
         : RubricKind.DEFAULT_INSTITUTIONAL;
+    if (kind == RubricKind.MODULAR_CUSTOM && !modularRubricsEnabled) {
+      // Hasta que Tema 05 acepte `dimensions` como mapa libre, el evento no sale
+      // con claves que su schema no espera: el intento se difiere.
+      throw new IllegalStateException(
+          "las rúbricas modulares están deshabilitadas (llm.evaluation.modular-rubrics.enabled)");
+    }
     var rawDimensions = rubrics.effectiveDimensions(versionId);
     if (rawDimensions == null || rawDimensions.isEmpty()) {
       var institutional = rubrics.weightsAndPrompts(versionId);

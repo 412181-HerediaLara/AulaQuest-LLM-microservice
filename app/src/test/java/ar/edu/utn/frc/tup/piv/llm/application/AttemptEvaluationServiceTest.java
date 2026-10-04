@@ -77,7 +77,7 @@ class AttemptEvaluationServiceTest {
           models,
           published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30)),
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true),
           outcomes);
 
   @Test
@@ -224,7 +224,7 @@ class AttemptEvaluationServiceTest {
             new ModelInvocationService(configs, deployments, new FakeModelAdapter()),
             published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30)),
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true),
           outcomes);
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
 
@@ -561,5 +561,45 @@ class AttemptEvaluationServiceTest {
     assertThat(deferred().reason()).isEqualTo("MODEL_UNAVAILABLE");
     verify(deferredQueue).enqueue(any(), eq("MODEL_UNAVAILABLE"), any());
     verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+  }
+
+  private AttemptEvaluationService serviceWithModularRubricsDisabled() {
+    return new AttemptEvaluationService(
+        rubrics,
+        models,
+        published,
+        mapper,
+        new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), false),
+        outcomes);
+  }
+
+  @Test
+  void withModularRubricsDisabledAModularRubricIsDeferredAndNoScoreIsPublished() {
+    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
+    when(rubrics.effectiveDimensions(rubricVersionId))
+        .thenReturn(List.of(
+            new DimensionCustomInput("design", "Diseño", "a", null, BigDecimal.valueOf(60)),
+            new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
+
+    serviceWithModularRubricsDisabled().evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+    verify(published, never()).append(any());
+  }
+
+  @Test
+  void withModularRubricsDisabledTheInstitutionalRubricStillPublishesItsFiveKeys() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}", "fake", "fake-evaluator-v1"));
+
+    serviceWithModularRubricsDisabled().evaluate(attempt);
+
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    assertThat(((ScoreCalculated) payload.getValue()).dimensions())
+        .containsOnlyKeys("autonomy", "clarity", "progression", "compliance", "efficiency");
   }
 }
