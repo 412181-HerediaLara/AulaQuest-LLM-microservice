@@ -313,6 +313,7 @@ public class ModelInvocationService {
   private record CandidateFailure(
       RuntimeException exception, GatewayExecutor.FailureObservation observation) { }
 
+  /** Conserva el estado necesario para decidir el avance entre candidatos TUTOR. */
   private final class TutorFailures {
     /** Último fallo de candidato que habilitó avanzar. */
     private RuntimeException failure;
@@ -320,6 +321,10 @@ public class ModelInvocationService {
     private InvocationFailurePolicy.Decision decision;
     /** Acceso asociado al último fallo de candidato. */
     private InvocationFailurePolicy.Access access;
+
+    /** Crea un acumulador vacío para la operación TUTOR actual. */
+    private TutorFailures() {
+    }
 
     private boolean present() {
       return failure != null;
