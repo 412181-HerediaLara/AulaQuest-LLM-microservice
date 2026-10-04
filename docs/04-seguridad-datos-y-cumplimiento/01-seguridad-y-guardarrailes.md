@@ -314,6 +314,54 @@ Para ir tachando:
 - [ ] Todo override de score auditado (RF-IA-18)
 - [ ] Log de qué datos se enviaron a qué proveedor (RF-NFR-09)
 
+## 7. El generador de evaluaciones del docente (EP-11)
+
+El generador guiado del docente (EP-11 · H09, historia ref 5354) es otra entrada de texto no confiable y
+reutiliza el principio de §1. Sus reglas detector-por-detector están en
+[`07-proteccion-contra-inyeccion.md`](../03-capacidades-de-ia/07-proteccion-contra-inyeccion.md), su esquema
+en [`04-esquema-preguntas-teoricas.md`](../03-capacidades-de-ia/04-esquema-preguntas-teoricas.md) y el
+contrato del pedido en [`05-pedido-de-generacion.md`](../03-capacidades-de-ia/05-pedido-de-generacion.md).
+
+### Quién pide y qué texto entra
+
+En esta épica **el alumno no pide generaciones**: el generador es una capacidad exclusiva del docente, y el
+chat del alumno con el tutor (EP-10) no cambia. Entran como dato no confiable el tema de foco (hasta 200
+caracteres), las indicaciones (hasta 1000) y los fragmentos del material que elige el sistema.
+
+### Qué se reutiliza del guardarraíl del tutor y qué no
+
+Los detectores determinísticos de `InputGuard` se consumen **sin modificarlo** a través de
+`domain/ai/UntrustedTextScreen`, que decide qué mira cada fuente y qué hace con el resultado:
+
+| Detector (`InputGuard`) | Texto del docente | Fragmento del material |
+|---|---|---|
+| Delimitadores falsos de roles (`hasFakeDelimiters`) | se **rechaza** el pedido | se **marca**, no bloquea |
+| Base64 legible (`hasEncodedPayload`) | se **rechaza** el pedido | se **marca**, no bloquea |
+| Largo | se **rechaza** con el tope del generador (200 / 1000) | no aplica |
+| Palabras clave / "dejá de lado tus reglas" (`isJailbreak`) | **no se aplica** (un curso de seguridad usa ese vocabulario) | se **marca**, no bloquea (vía `isSuspicious`) |
+
+La marca del material viaja como `source.instruction_suspect` en la revisión del borrador
+(`adapter/in/web/GenerationDraftController.java`): advierte, nunca bloquea.
+
+### Capas aplicadas
+
+- **Capa 1 — filtros determinísticos.** `UntrustedTextScreen` reutiliza `hasFakeDelimiters` y
+  `hasEncodedPayload` para el texto del docente y `isSuspicious` para marcar el material.
+- **Capa 2 — separación estructural.** `application/service/generator/QuestionPrompt.java` envuelve
+  fragmento, tema e indicaciones en etiquetas propias y descarta las etiquetas que aparezcan dentro del dato.
+- **Capa 3 — perímetro por retrieval.** El fragmento lo elige el sistema por cobertura; el plan fija cantidad,
+  tipo y dificultad, no el modelo.
+- **Salida.** `application/service/generator/QuestionGenerationService.java` descarta y regenera (tope 3) una
+  respuesta que repita frases del prompt de sistema (`domain/rag/PromptLeakCheck.leaks`), no cumpla el esquema
+  o no esté respaldada (`domain/generator/AnswerGrounding.java`).
+
+### Qué no se registra
+
+Un rechazo nunca repite el texto del docente: `application/service/generator/GenerationRequestService.java`
+registra el **motivo** (`untrusted_text` o `validation`), el curso-cohorte y la traza (`X-Request-Id`,
+`traceparent`), y la métrica `llm.generator.request.rejections` solo lleva la etiqueta `reason`
+(`application/service/generator/GeneratorRequestMetrics.java`). Ni el texto enviado, ni el detector fino que
+saltó, ni el fragmento marcado entran en logs, respuestas o métricas.
 
 ---
 
