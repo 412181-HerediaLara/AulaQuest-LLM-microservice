@@ -1,0 +1,121 @@
+package ar.edu.utn.frc.tup.piv.llm.moderation.api;
+
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.DemoModerationClassifiers.DemoProviderState;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationDecisionHistoryQuery;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.util.List;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** EP-08 / H07-03 + H07-04: backend de la consola de validación
+ * {@code /moderacion}. Existe solo con el perfil {@code demo}, así que no es
+ * parte del contrato 1.2.0 y nunca llega a producción: simula la caída de los
+ * proveedores (falsos), expone el panel del Round Robin y el historial de
+ * decisiones sin texto. Misma identidad que {@code POST /decisions} (scope
+ * {@code moderation:decide}). */
+@RestController
+@Profile("demo")
+public class ModerationDemoConsoleController {
+
+  /** Validador de scope M2M, igual que el endpoint de decisiones. */
+  private final ModerationGatewayAuthorization authorization;
+  /** Interruptor de caída y contador de llamadas de los proveedores falsos. */
+  private final DemoProviderState providers;
+  /** Resiliencia por proveedor, de donde sale el estado de cada breaker. */
+  private final ModerationProviderResilience resilience;
+  /** Cola de re-moderación, para contar los trabajos pendientes. */
+  private final ModerationRemoderationQueuePort queue;
+  /** Consulta del historial de decisiones sin texto. */
+  private final ModerationDecisionHistoryQuery history;
+
+  /** @param authorizationParam validador de scope M2M
+   * @param providersParam estado de los proveedores falsos
+   * @param resilienceParam resiliencia por proveedor
+   * @param queueParam cola de re-moderación
+   * @param historyParam consulta del historial de decisiones */
+  public ModerationDemoConsoleController(
+      ModerationGatewayAuthorization authorizationParam,
+      DemoProviderState providersParam,
+      ModerationProviderResilience resilienceParam,
+      ModerationRemoderationQueuePort queueParam,
+      ModerationDecisionHistoryQuery historyParam) {
+    this.authorization = authorizationParam;
+    this.providers = providersParam;
+    this.resilience = resilienceParam;
+    this.queue = queueParam;
+    this.history = historyParam;
+  }
+
+  /** Panel del Round Robin (CA4) más los trabajos esperando en la cola (CA3). No
+   * pensado para extensión.
+   * @return estado de cada proveedor y de la cola */
+  @GetMapping("${app.api.private-path:/api/llm}/moderation/demo/state")
+  public ConsoleState state() {
+    authorization.requireScope();
+    return currentState();
+  }
+
+  /** Prende o apaga la caída simulada de un proveedor, o de todos si no viene
+   * {@code provider} (casos 6 y 7 de §2.3, CA3); los breakers se abren o se
+   * recuperan solos. Proveedor desconocido: 422. No pensado para extensión.
+   * @param request si la caída se prende y de qué proveedor
+   * @return estado de cada proveedor y de la cola */
+  @PutMapping("${app.api.private-path:/api/llm}/moderation/demo/outage")
+  public ConsoleState outage(@Valid @RequestBody OutageRequest request) {
+    authorization.requireScope();
+    providers.setOutage(request.provider(), request.enabled());
+    return currentState();
+  }
+
+  /** Últimas decisiones guardadas, la más nueva primero, sin texto de alumnos
+   * (CA5). No pensado para extensión.
+   * @param limit cantidad máxima de filas
+   * @return filas del historial */
+  @GetMapping("${app.api.private-path:/api/llm}/moderation/demo/decisions")
+  public List<ModerationDecisionHistoryQuery.Row> decisions(
+      @RequestParam(defaultValue = "20") int limit) {
+    authorization.requireScope();
+    return history.recent(limit);
+  }
+
+  /** @return estado actual de proveedores y cola */
+  private ConsoleState currentState() {
+    List<ProviderState> panel =
+        providers.providers().stream()
+            .map(
+                p ->
+                    new ProviderState(
+                        p, providers.isDown(p), providers.calls(p), resilience.stateOf(p).name()))
+            .toList();
+    return new ConsoleState(queue.pendingCount(), panel);
+  }
+
+  /** @param enabled si la caída simulada se prende
+   * @param provider id del proveedor, o {@code null} para todos */
+  public record OutageRequest(
+      @NotNull(message = "enabled es obligatorio") Boolean enabled, String provider) { }
+
+  /** @param provider id del proveedor
+   * @param down si su caída simulada está prendida
+   * @param calls llamadas que le llegaron
+   * @param breaker estado de su circuit breaker */
+  public record ProviderState(
+      @JsonProperty("provider") String provider,
+      @JsonProperty("down") boolean down,
+      @JsonProperty("calls") long calls,
+      @JsonProperty("breaker") String breaker) { }
+
+  /** @param queuePending trabajos esperando en la cola de re-moderación
+   * @param providers estado de cada proveedor */
+  public record ConsoleState(
+      @JsonProperty("queue_pending") long queuePending,
+      @JsonProperty("providers") List<ProviderState> providers) { }
+}
