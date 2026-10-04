@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
@@ -48,12 +49,17 @@ public class AgentMentionController {
   /** Métricas de menciones por resultado y del disyuntor, por curso. */
   private final AgentMentionMetrics metrics;
 
+  /** Habilitación del agente por curso (#4050); {@code null} en los
+   * constructores de prueba, que atienden todos los cursos. */
+  private final AgentEnablementService enablement;
+
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
    * @param gatewayAuthorizationParam contrasta el rol con el Gateway (#4060)
-   * @param metricsParam métricas de menciones y del disyuntor (#4051, #4058) */
+   * @param metricsParam métricas de menciones y del disyuntor (#4051, #4058)
+   * @param enablementParam habilitación del agente por curso (#4050) */
   @Autowired
   public AgentMentionController(
       AgentMentionService serviceParam,
@@ -61,13 +67,39 @@ public class AgentMentionController {
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam,
       AgentGatewayAuthorization gatewayAuthorizationParam,
-      AgentMentionMetrics metricsParam) {
+      AgentMentionMetrics metricsParam,
+      AgentEnablementService enablementParam) {
     this.service = serviceParam;
     this.senderValidator = senderValidatorParam;
     this.circuitBreaker = circuitBreakerParam;
     this.sanitizer = sanitizerParam;
     this.gatewayAuthorization = gatewayAuthorizationParam;
     this.metrics = metricsParam != null ? metricsParam : new AgentMentionMetrics();
+    this.enablement = enablementParam;
+  }
+
+  /** Construye el controlador sin habilitación por curso.
+   * @param serviceParam servicio que resuelve la mención (RAG + citas)
+   * @param senderValidatorParam valida que el rol del remitente pueda
+   * @param circuitBreakerParam corta el hilo si detecta un posible bucle
+   * @param sanitizerParam limpia auto-menciones del texto antes
+   * @param gatewayAuthorizationParam contrasta el rol, o {@code null}
+   * @param metricsParam métricas de menciones, o {@code null} */
+  public AgentMentionController(
+      AgentMentionService serviceParam,
+      MentionSenderValidator senderValidatorParam,
+      MentionLoopCircuitBreaker circuitBreakerParam,
+      AgentSelfMentionSanitizer sanitizerParam,
+      AgentGatewayAuthorization gatewayAuthorizationParam,
+      AgentMentionMetrics metricsParam) {
+    this(
+        serviceParam,
+        senderValidatorParam,
+        circuitBreakerParam,
+        sanitizerParam,
+        gatewayAuthorizationParam,
+        metricsParam,
+        null);
   }
 
   /** Construye el controlador sin métricas.
@@ -151,6 +183,12 @@ public class AgentMentionController {
         && gatewayAuthorization.check(request.senderRole())
             == AgentGatewayAuthorization.Decision.DROP) {
       metrics.recordOutcome(AgentMentionMetrics.Outcome.DROPPED_ROLE, request.cohortId());
+      return ResponseEntity.noContent().build();
+    }
+
+    // 1c. Curso sin el agente habilitado: se ignora sin RAG ni modelo (#4050)
+    if (enablement != null && !enablement.isEnabled(request.cohortUuid())) {
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.COURSE_DISABLED, request.cohortId());
       return ResponseEntity.noContent().build();
     }
 

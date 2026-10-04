@@ -91,7 +91,9 @@ public final class AgentMentionMetrics {
     /** Un guardarraíl de entrada cortó la mención (400). */
     GUARDRAIL_BLOCKED,
     /** Descartada por rol del remitente (bot, system, desconocido). */
-    DROPPED_ROLE;
+    DROPPED_ROLE,
+    /** Ignorada porque el curso no tiene el agente habilitado (#4050). */
+    COURSE_DISABLED;
 
     /** @return valor de la etiqueta {@code outcome} */
     String tag() {
