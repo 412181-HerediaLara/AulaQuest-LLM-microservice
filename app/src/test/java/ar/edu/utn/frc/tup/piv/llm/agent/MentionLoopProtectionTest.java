@@ -322,6 +322,93 @@ class MentionLoopProtectionTest {
     }
 
     @Test
+    @DisplayName("El circuito abierto se cierra solo tras el enfriamiento sin menciones (#4056)")
+    void testOpenCircuitClosesAfterCooldown() {
+      TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+      MentionLoopCircuitBreaker cb =
+          new MentionLoopCircuitBreaker(
+              virtualClock, 3, Duration.ofSeconds(10), Duration.ofMinutes(10));
+      String threadId = "thread-cooldown";
+
+      for (int i = 0; i < 3; i++) {
+        assertTrue(cb.allowMention(threadId));
+      }
+      assertTrue(cb.evaluateMention(threadId).loopSuspected());
+
+      // Pasan 9 minutos: el hilo sigue pausado
+      virtualClock.advance(Duration.ofMinutes(9));
+      assertFalse(cb.allowMention(threadId));
+
+      // 10 minutos desde la última mención (la rechazada también cuenta): se reabre
+      virtualClock.advance(Duration.ofMinutes(10));
+      MentionLoopCircuitBreaker.EvaluationResult reopened = cb.evaluateMention(threadId);
+      assertTrue(reopened.allowed());
+      assertFalse(reopened.circuitOpen());
+      assertEquals(1, reopened.mentionsInWindow());
+      assertFalse(cb.isCircuitOpen(threadId));
+    }
+
+    @Test
+    @DisplayName("Un bucle que sigue disparando mantiene el hilo pausado (#4056)")
+    void testPersistentLoopKeepsThreadPaused() {
+      TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+      MentionLoopCircuitBreaker cb =
+          new MentionLoopCircuitBreaker(
+              virtualClock, 3, Duration.ofSeconds(10), Duration.ofMinutes(10));
+      String threadId = "thread-bot-loop";
+      for (int i = 0; i < 4; i++) {
+        cb.allowMention(threadId);
+      }
+
+      // El bot insiste cada 5 minutos durante una hora: nunca pasan 10 minutos de silencio
+      for (int i = 0; i < 12; i++) {
+        virtualClock.advance(Duration.ofMinutes(5));
+        assertFalse(cb.allowMention(threadId));
+      }
+      assertTrue(cb.isCircuitOpen(threadId));
+    }
+
+    @Test
+    @DisplayName("Los hilos inactivos se liberan de memoria (#4056)")
+    void testIdleThreadsAreEvicted() {
+      TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+      MentionLoopCircuitBreaker cb =
+          new MentionLoopCircuitBreaker(
+              virtualClock, 3, Duration.ofSeconds(10), Duration.ofMinutes(10));
+      for (int i = 0; i < 50; i++) {
+        cb.allowMention("thread-old-" + i);
+      }
+      for (int i = 0; i < 4; i++) {
+        cb.allowMention("thread-old-paused");
+      }
+      assertEquals(51, cb.trackedThreadCount());
+
+      virtualClock.advance(Duration.ofMinutes(11));
+      assertTrue(cb.allowMention("thread-new"));
+
+      assertEquals(1, cb.trackedThreadCount());
+      assertFalse(cb.isCircuitOpen("thread-old-paused"));
+      assertEquals(0, cb.getRecentMentionCount("thread-old-0"));
+    }
+
+    @Test
+    @DisplayName("Un enfriamiento nulo, cero o negativo usa el valor por defecto de 10 minutos")
+    void testInvalidCooldownFallsBackToDefault() {
+      for (Duration invalid : new Duration[] {null, Duration.ZERO, Duration.ofSeconds(-5)}) {
+        TestClock virtualClock = new TestClock(Instant.parse("2026-10-04T10:00:00Z"));
+        MentionLoopCircuitBreaker cb =
+            new MentionLoopCircuitBreaker(virtualClock, 3, Duration.ofSeconds(10), invalid);
+        for (int i = 0; i < 4; i++) {
+          cb.allowMention("thread-default");
+        }
+        virtualClock.advance(MentionLoopCircuitBreaker.DEFAULT_OPEN_COOLDOWN.minusSeconds(1));
+        assertFalse(cb.allowMention("thread-default"));
+        virtualClock.advance(MentionLoopCircuitBreaker.DEFAULT_OPEN_COOLDOWN);
+        assertTrue(cb.allowMention("thread-default"));
+      }
+    }
+
+    @Test
     @DisplayName("Hilos distintos son independientes y no interfieren entre sí")
     void testDifferentThreadsAreIndependent() {
       String threadA = "thread-A";
