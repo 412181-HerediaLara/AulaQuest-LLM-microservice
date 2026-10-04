@@ -1,8 +1,21 @@
 # EP-10 · Personalización y agente (F3) — estado
 
-> **2026-10-04 — HU #4053 (LLM-S18-H02, "El agente no responde a bots").** Este archivo arranca con
-> la protección anti-bucle del @agente. La mención con citas (LLM-S18-H01) y la generación de
-> desafíos (LLM-S17-H01/H02) se suman cuando se audite cada una.
+> **2026-10-04 — HU #4053 (LLM-S18-H02) y HU #4041 (LLM-S18-H01).** Protección anti-bucle y mención
+> con citas del @agente. La generación de desafíos (LLM-S17-H01/H02) se suma cuando se audite.
+
+## Mención con citas (LLM-S18-H01)
+
+| Tarea | Código | Estado | Nota |
+|---|---|---|---|
+| #4042 DTOs | `AgentMentionRequest`/`Response`, `MentionCitationDto` | 🟢 | Se borró el juego duplicado de `agent/dto/` (código muerto). El endpoint sigue sin publicarse en el OpenAPI (grupo B, depende de la adenda #4048). |
+| #4043 RAG por cohorte | `RagQueryService`, `PgVectorStoreAdapter` | 🟢 | IT con pgvector real (`AgentCohortIsolationIT`). Falta saber que la cohorte del cuerpo es la del usuario: adenda, A-5. |
+| #4044 Abstención | `AgentMentionService` + `TutorRagContextPort` | 🟢 | Misma `SupportPolicy` que tutor y chat RAG; 0 tokens y sin gastar cuota. |
+| #4045 Moderación de salida | `AgentMentionService` | 🟢 | `BLOCK` reemplaza la respuesta; `PENDING`/`PENDING_REVIEW` la retienen (nunca se publica sin `ALLOW`). |
+| #4046 Cuota y guardarraíles | `QuotaRegistry`, `RagQueryGuardrail` | 🟡 | 429 con `Retry-After` y jailbreak antes del RAG. La cuota vive en memoria por instancia y se cuenta por el `studentId` del cuerpo. |
+| #4047 Suite | `AgentMentionControllerIT` + ITs con Postgres | 🟢 | Los 3 escenarios BDD más abstención por política, moderación `PENDING`, cohorte ajena, habilitación y registro. |
+| #4049 Registro | `llm.agent_mentions` (V65), `AgentMentionRetentionWorker` | 🟢 | Un registro por mención con su resultado; retención de 30 días (`LLM_AGENT_MENTIONS_RETENTION_DAYS`). |
+| #4050 Habilitación por curso | `llm.course_agent_settings` (V64) | 🟡 | Construido; `LLM_AGENT_ENABLEMENT_MODE=all` por defecto. Falta definir quién habilita (endpoint = contrato). |
+| #4051 Métricas | `AgentMentionMetrics` | 🟢 | `llm_agent_mentions_received_total` y `llm_agent_mentions_total{outcome}` por curso. |
 
 ## Protección anti-bucle (LLM-S18-H02)
 
