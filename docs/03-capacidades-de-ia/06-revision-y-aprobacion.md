@@ -2,7 +2,7 @@
 
 > **Estado:** contrato y migración aprobados (2026-10-03). Historia ref 4616, tareas ref 4630 a 4636 y 5324.
 > Código asociado: `GenerationDraftController`, `DraftReviewService`, `JdbcGenerationDraftStore`;
-> tablas `generation_drafts`, `generation_draft_questions`, `generation_review_events` (migración V51).
+> tablas `generation_drafts`, `generation_draft_questions`, `generation_review_events` (migración V52).
 > Esquemas publicados en `docs/contracts/llm-service.openapi.yaml`.
 
 ## Qué resuelve

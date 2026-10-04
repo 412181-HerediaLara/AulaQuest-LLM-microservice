@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * EP-11·H03 / T2: verifica la aplicación de la migración V51 y las restricciones de integridad
+ * EP-11·H03 / T2: verifica la aplicación de la migración V52 y las restricciones de integridad
  * en PostgreSQL para borradores, preguntas por versión y auditoría de revisiones.
  */
 class GenerationDraftMigrationIT extends AbstractGenerationIT {
@@ -39,7 +39,7 @@ class GenerationDraftMigrationIT extends AbstractGenerationIT {
   }
 
   @Test
-  @DisplayName("V51: permite una única versión en estado IN_REVIEW por pedido")
+  @DisplayName("V52: permite una única versión en estado IN_REVIEW por pedido")
   void allowsOnlyOneInReviewVersionPerRequest() {
     UUID requestId = insertReadyRequest(UUID.randomUUID());
     UUID draft1 = UUID.randomUUID();
@@ -72,7 +72,7 @@ class GenerationDraftMigrationIT extends AbstractGenerationIT {
   }
 
   @Test
-  @DisplayName("V51: previene duplicar la misma versión para un pedido (UNIQUE version)")
+  @DisplayName("V52: previene duplicar la misma versión para un pedido (UNIQUE version)")
   void uniqueRequestVersionConstraint() {
     UUID requestId = insertReadyRequest(UUID.randomUUID());
     UUID draft1 = UUID.randomUUID();
@@ -105,7 +105,7 @@ class GenerationDraftMigrationIT extends AbstractGenerationIT {
   }
 
   @Test
-  @DisplayName("V51: check constraint de aprobación exige coherencia en approved_at")
+  @DisplayName("V52: check constraint de aprobación exige coherencia en approved_at")
   void approvedStatusCheckConstraint() {
     UUID requestId = insertReadyRequest(UUID.randomUUID());
 
@@ -141,7 +141,7 @@ class GenerationDraftMigrationIT extends AbstractGenerationIT {
   }
 
   @Test
-  @DisplayName("V51: restricciones de preguntas (tope de 3 regeneraciones, statement no nulo en APPROVED)")
+  @DisplayName("V52: restricciones de preguntas (tope de 3 regeneraciones, statement no nulo en APPROVED)")
   void draftQuestionConstraints() {
     UUID requestId = insertReadyRequest(UUID.randomUUID());
     UUID draftId = UUID.randomUUID();
@@ -250,7 +250,7 @@ class GenerationDraftMigrationIT extends AbstractGenerationIT {
   }
 
   @Test
-  @DisplayName("V51: permite nueva versión tras aprobación sin alterar la versión previa")
+  @DisplayName("V52: permite nueva versión tras aprobación sin alterar la versión previa")
   void createsNewVersionAfterApprovalWithoutModifyingPrevious() {
     UUID requestId = insertReadyRequest(UUID.randomUUID());
     UUID draft1 = UUID.randomUUID();

@@ -28,7 +28,7 @@ esquema de las preguntas, en
 ## Qué es real y qué es simulado
 
 - **Real y probado contra PostgreSQL:** el borrador y sus preguntas (`generation_drafts`,
-  `generation_draft_questions`, migración V51), el registro de revisión
+  `generation_draft_questions`, migración V52), el registro de revisión
   (`generation_review_events`), editar, descartar, regenerar con tope, aprobar, versiones, el `404`
   único de autorización y los conteos de la aprobación. La regla de autorización es la de la
   historia: revisa **cualquier docente del curso-cohorte**, no solo quien pidió (D1).
@@ -75,7 +75,7 @@ El usuario aceptó las 18 decisiones el 2026-10-03. Son las que rigen el comport
    tenga un controller detrás, así que las seis rutas de revisión **no** entraron al contrato en la
    tarea del documento (T1). Cada ruta entra en el mismo commit que su controller: cuatro con el
    controller de editar, descartar y regenerar (T3) y dos con el de aprobar y versiones (T4).
-2. **Defaults y `CHECK` en la migración V51.** Se conservan `DEFAULT gen_random_uuid()` /
+2. **Defaults y `CHECK` en la migración V52.** Se conservan `DEFAULT gen_random_uuid()` /
    `DEFAULT now()` y los `CHECK` de valores permitidos en `status`, `review_status` y `action`, al
    estilo de la V50.
 
@@ -185,7 +185,7 @@ del PR se informa en la descripción del PR.
 
 - Las rutas de revisión entran al OpenAPI en el mismo commit que su controller (`OpenApiContractTest`
   exige que toda operación publicada tenga un controller detrás).
-- La migración V51 conserva `DEFAULT` y `CHECK` al estilo de la V50.
+- La migración V52 conserva `DEFAULT` y `CHECK` al estilo de la V50.
 - `PgVectorRequiredIT` pasa a esperar la versión 51 como la última migración.
 - La prueba del `404` único se hace contra un **borrador real**, en las seis rutas, no solo con
   identificadores inexistentes.
@@ -211,4 +211,4 @@ plausibles.
 - Plan aprobado por el usuario el 2026-10-03 (`docs/plan-h03.md`, archivo sin seguimiento en el
   repo) y las decisiones D1 a D18.
 - Contrato: `docs/contracts/llm-service.openapi.yaml`.
-- Migración: `app/src/main/resources/db/migration/V51__generation_drafts_and_reviews.sql`.
+- Migración: `app/src/main/resources/db/migration/V52__generation_drafts_and_reviews.sql`.
