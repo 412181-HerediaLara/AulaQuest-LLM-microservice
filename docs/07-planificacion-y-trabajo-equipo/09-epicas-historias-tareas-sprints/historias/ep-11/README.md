@@ -18,9 +18,10 @@
 | [LLM-EP11-H06](h06.md) | Revisar el desafío práctico generado y aprobarlo | HU de valor | ref 4619 | Must | 3 | 19 | [`ep-11/h06.md`](../../tareas/ep-11/h06.md) | ⚪ Borrador |
 | [LLM-EP11-H07](h07.md) | Entregar la evaluación aprobada al servicio dueño sin duplicarla | HU de valor | ref 4620 | Could | 5 | 22 | [`ep-11/h07.md`](../../tareas/ep-11/h07.md) | ⚪ Borrador |
 | [LLM-EP11-H08](h08.md) | Ver cuánto cuesta y cuánto sirve la generación | HU de valor | ref 4621 | Should | 3 | 16 | [`ep-11/h08.md`](../../tareas/ep-11/h08.md) | ⚪ Borrador |
-| **Total EP-11** | | | | | **39** | **223** | **48 tareas** | |
+| [LLM-EP11-H09](h09.md) | Proteger la generación guiada contra instrucciones inyectadas | HU de valor | ref 5354 | Should | 3 | 24 | [`ep-11/h09.md`](../../tareas/ep-11/h09.md) | 🟡 En curso |
+| **Total EP-11** | | | | | **42** | **247** | **55 tareas** | |
 
-> **Total horas estimadas EP-11:** 223 h, sin sprint asignado (backlog). Desglose en tareas SMART en [`tareas/ep-11/`](../../tareas/ep-11/README.md).
+> **Total horas estimadas EP-11:** 247 h, sin sprint asignado (backlog). Desglose en tareas SMART en [`tareas/ep-11/`](../../tareas/ep-11/README.md).
 
 **Orden de construcción sugerido:** H01, H02, H03, H04, H05, H06, H08 y H07 al final, porque depende de contratos con otros equipos.
 
