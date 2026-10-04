@@ -71,7 +71,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
 
   /** @param function target function. */
   public void lock(ModelFunction function) {
-    jdbc.queryForObject("select pg_advisory_xact_lock(hashtextextended(?,0))", Long.class,
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))", rs -> { },
         "llm:model-assignment:" + function.name());
   }
 
