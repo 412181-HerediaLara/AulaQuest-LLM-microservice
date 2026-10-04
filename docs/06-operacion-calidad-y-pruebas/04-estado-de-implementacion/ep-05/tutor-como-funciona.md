@@ -294,7 +294,7 @@ delegado). Ninguno valida el estado del desafío.
 | `GET /tutor/conversations/{id}/messages` | Historial completo con metadatos de auditoría (`origen`, `modelo`, `promptVersion`, `latenciaMs`, `motivoIncidente`) | Alumno dueño o docente asignado al curso de la cohorte. Conversación inexistente o ajena: **404 Not Found unificado (anti-enumeración)** |
 | `POST /tutor/conversations/{id}/messages` | Agrega un mensaje del alumno (no genera respuesta del tutor) | Conversación inexistente o ajena: **404 Not Found unificado**. Conversación cerrada: 409, validado antes de reservar la `Idempotency-Key` |
 
-*Nota sobre almacenamiento y auditoría (G03 / V52):*
+*Nota sobre almacenamiento y auditoría (G03 / V53):*
 - **Persistencia durable**: se conserva en PostgreSQL (`llm.conversations` y `llm.messages`) por **5 años sin purga automática** para evidencia académica. No se utiliza Redis para conversaciones (Redis se limita a colas de brokers transitorios).
 - **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
 - **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion`; el texto original del modelo jamás se guarda ni se entrega.
