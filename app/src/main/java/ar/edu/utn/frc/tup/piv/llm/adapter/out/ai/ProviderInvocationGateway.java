@@ -98,10 +98,8 @@ public class ProviderInvocationGateway {
     }
   }
 
-  /** Un proveedor (o su librería HTTP) puede meter la credencial en el mensaje
-   * o en la causa de su error. Acá es el único lugar donde está descifrada: el
-   * error sale con los secretos reemplazados por {@code ****}, sin la causa
-   * original (solo su tipo) y con el mismo código y categoría (#3946).
+  /** El proveedor puede meter la credencial en su error (#3946): sale con los
+   * secretos en {@code ****}, sin la causa (solo su tipo) y con igual código.
    * @param failure error del proveedor
    * @param material credencial descifrada de la invocación
    * @return el error equivalente, sin valores secretos */

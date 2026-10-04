@@ -257,10 +257,10 @@ public class RagController {
     return reindex.pendingByDocument(documentIds);
   }
 
-  /** Documento RAG más el avance de su indexación (#3948): los campos del
-   * documento van al mismo nivel que siempre; {@code pendingChunks} se agrega.
+  /** Documento RAG más el avance de su indexación (#3948); los campos del
+   * documento van al mismo nivel que siempre.
    * @param document el documento
-   * @param pendingChunks fragmentos todavía sin vector del modelo activo (0 = completo) */
+   * @param pendingChunks fragmentos sin vector del modelo activo (0 = ok) */
   public record RagDocumentView(
       @com.fasterxml.jackson.annotation.JsonUnwrapped RagDocument document, int pendingChunks) { }
 

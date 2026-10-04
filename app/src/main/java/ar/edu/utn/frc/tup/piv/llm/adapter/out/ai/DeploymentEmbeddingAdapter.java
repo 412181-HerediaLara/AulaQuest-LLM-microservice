@@ -137,7 +137,10 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
 
   /** El vector fake se etiqueta con el despliegue asignado, como los de un
    * proveedor real: así el modelo guardado por fragmento coincide con el
-   * modelo activo (#3949). */
+   * modelo activo (#3949).
+   * @param result vector generado por el proveedor fake
+   * @param deployment despliegue de embeddings asignado
+   * @return el mismo vector etiquetado con el proveedor y modelo del despliegue */
   private static EmbeddingResult asDeployment(
       EmbeddingResult result, ModelDeploymentSummary deployment) {
     return new EmbeddingResult(result.vector(), deployment.provider(), deployment.modelId());

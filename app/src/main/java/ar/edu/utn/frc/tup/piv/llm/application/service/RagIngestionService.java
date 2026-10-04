@@ -236,14 +236,12 @@ public class RagIngestionService {
     }
   }
 
-  /** Vectoriza por lotes. Cada lote ya pasa por la resiliencia del AI Gateway
-   * (timeout, reintentos, circuit breaker); si igual falla, sus fragmentos se
-   * indexan sin vector, pendientes de embedding, y la ingesta sigue (#3947). El
-   * worker de reindexado los completa después.
+  /** Vectoriza por lotes; si uno falla pese a la resiliencia del Gateway, sus
+   * fragmentos quedan sin vector y la ingesta sigue (#3947).
    * @param texts textos de los fragmentos, en orden
    * @param documentId documento que se está indexando
    * @param actor identidad de quien sube, para correlacionar el log
-   * @return un resultado por texto, en el mismo orden; {@code null} si quedó pendiente */
+   * @return un resultado por texto; {@code null} si quedó pendiente */
   private List<EmbeddingResult> embedInLots(
       List<String> texts, UUID documentId, CallerIdentity actor) {
     List<EmbeddingResult> results = new ArrayList<>(texts.size());
@@ -266,9 +264,7 @@ public class RagIngestionService {
             failure.getClass().getSimpleName(),
             actor.traceparent(),
             actor.requestId());
-        for (int i = 0; i < lot.size(); i++) {
-          results.add(null);
-        }
+        results.addAll(java.util.Collections.nCopies(lot.size(), null));
       }
     }
     if (pending > 0) {

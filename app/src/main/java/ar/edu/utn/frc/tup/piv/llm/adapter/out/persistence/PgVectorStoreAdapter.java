@@ -209,7 +209,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     jdbc.update("delete from llm.rag_chunks where document_id = ?", documentId);
   }
 
-  /** @return el modelo que generó el vector, o {@code null} si el fragmento
+  /** @param embedding resultado cuyo modelo se guarda junto al vector
+   * @return el modelo que generó el vector, o {@code null} si el fragmento
    *     quedó sin vector (pendiente de embedding) */
   private static String modelKey(EmbeddingResult embedding) {
     return embedding != null && embedding.vector() != null && embedding.vector().length > 0

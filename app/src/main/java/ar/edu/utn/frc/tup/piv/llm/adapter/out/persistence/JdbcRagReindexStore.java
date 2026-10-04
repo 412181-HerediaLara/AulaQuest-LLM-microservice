@@ -33,6 +33,7 @@ public class JdbcRagReindexStore implements RagReindexStore {
     this.jdbc = jdbcParam;
   }
 
+  /** {@inheritDoc}. */
   @Override
   public List<PendingChunk> claimBatch(int limit) {
     return jdbc.query(
@@ -41,6 +42,7 @@ public class JdbcRagReindexStore implements RagReindexStore {
         limit);
   }
 
+  /** {@inheritDoc}. */
   @Override
   public void update(List<EmbeddedChunk> embedded) {
     jdbc.batchUpdate(
@@ -51,6 +53,7 @@ public class JdbcRagReindexStore implements RagReindexStore {
             .toList());
   }
 
+  /** {@inheritDoc}. */
   @Override
   public Map<UUID, Integer> pendingByDocument(Collection<UUID> documentIds) {
     if (documentIds == null || documentIds.isEmpty()) {

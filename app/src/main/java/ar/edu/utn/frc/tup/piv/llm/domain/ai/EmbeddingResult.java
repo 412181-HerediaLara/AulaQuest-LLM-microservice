@@ -8,11 +8,11 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
  *     llamada (en un lote, el total va en el primer resultado); 0 si no informa */
 public record EmbeddingResult(float[] vector, String provider, String model, int inputTokens) {
   /** Resultado sin conteo de tokens informado por el proveedor.
-   * @param vector vector denso
-   * @param provider proveedor que generó el vector
-   * @param model modelo de embeddings usado */
-  public EmbeddingResult(float[] vector, String provider, String model) {
-    this(vector, provider, model, 0);
+   * @param vectorParam vector denso
+   * @param providerParam proveedor que generó el vector
+   * @param modelParam modelo de embeddings usado */
+  public EmbeddingResult(float[] vectorParam, String providerParam, String modelParam) {
+    this(vectorParam, providerParam, modelParam, 0);
   }
 
   /** @return identificador del modelo que generó el vector,
