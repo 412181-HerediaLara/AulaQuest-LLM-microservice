@@ -65,6 +65,11 @@ public class AgentMentionService {
       "El contenido generado por el asistente fue bloqueado por las políticas de moderación de la"
           + " cátedra.";
 
+  /** Mensaje cuando la moderación no pudo decidir (PENDING/PENDING_REVIEW): el
+   * contrato prohíbe publicar sin un ALLOW. */
+  public static final String MODERATION_HELD_MESSAGE =
+      "La respuesta del asistente quedó retenida para revisión de moderación.";
+
   /** Recuperación de contexto RAG aislada por cohorte. */
   private final RagQueryService ragQueryService;
   /** Contexto con la SupportPolicy compartida con tutor y chat RAG (#4044);
@@ -258,6 +263,16 @@ public class AgentMentionService {
       recordAuditIfAvailable(
           "agent.mention.moderation.blocked", request, actor, decision.getReasonCode());
       return Optional.of(new Response(MODERATION_BLOCKED_MESSAGE, List.of(), STATUS_BLOCKED));
+    }
+    if (decision.getDecision() != ModerationDecisionEnum.ALLOW) {
+      // PENDING / PENDING_REVIEW: sin un ALLOW no se publica (contrato de moderación, #4045)
+      LOG.warn(
+          "Respuesta del agente RETENIDA: la moderación devolvió {} para el mensaje '{}'.",
+          decision.getDecision(),
+          request.messageId());
+      recordAuditIfAvailable(
+          "agent.mention.moderation.held", request, actor, decision.getReasonCode());
+      return Optional.of(new Response(MODERATION_HELD_MESSAGE, List.of(), STATUS_BLOCKED));
     }
 
     recordAuditIfAvailable("agent.mention.answered", request, actor, "OK");

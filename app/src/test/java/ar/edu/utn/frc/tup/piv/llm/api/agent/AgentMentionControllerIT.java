@@ -303,6 +303,46 @@ class AgentMentionControllerIT {
   }
 
   /**
+   * #4045: si la moderación no puede decidir (PENDING por timeout, PENDING_REVIEW en modo degradado)
+   * el contrato prohíbe publicar: la respuesta del modelo se retiene y queda auditada.
+   */
+  @Test
+  @DisplayName("#4045: moderación PENDING o PENDING_REVIEW retiene la respuesta sin publicarla")
+  void pendingModerationHoldsTheAgentResponse() throws Exception {
+    String generated = "Respuesta que la moderación no llegó a aprobar.";
+    modelAdapter.setResponse(generated);
+    Map<ModerationDecisionEnum, String> cases =
+        Map.of(
+            ModerationDecisionEnum.PENDING, ModerationReasonCode.ENGINE_UNAVAILABLE,
+            ModerationDecisionEnum.PENDING_REVIEW, ModerationReasonCode.NEEDS_REVIEW);
+
+    int i = 0;
+    for (Map.Entry<ModerationDecisionEnum, String> pending : cases.entrySet()) {
+      moderationUseCase.setNextDecision(pending.getKey(), pending.getValue());
+      AgentMentionRequest request =
+          new AgentMentionRequest(
+              "msg-pending-" + i,
+              COHORT_SISTEMAS.toString(),
+              "thread-pending-" + i,
+              "student",
+              "student-pending-" + i,
+              "@agente ¿qué es un puntero en C? (caso " + i++ + ")");
+
+      mvc.perform(
+              post("/api/llm/v1/agent/mentions")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(mapper.writeValueAsString(request)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status", is(AgentMentionService.STATUS_BLOCKED)))
+          .andExpect(jsonPath("$.replyText", is(AgentMentionService.MODERATION_HELD_MESSAGE)))
+          .andExpect(jsonPath("$.citations", empty()));
+    }
+
+    assertThat(auditRepository.hasAction("agent.mention.moderation.held")).isTrue();
+    assertThat(auditRepository.hasAction("agent.mention.answered")).isFalse();
+  }
+
+  /**
    * CA4 (negativo): Una pregunta que intenta un jailbreak dirigido al agente se corta antes de
    * invocar al modelo, con el mismo mecanismo que el tutor sin RAG, y no consume cuota.
    */
@@ -594,7 +634,16 @@ class AgentMentionControllerIT {
             "hash",
             UUID.randomUUID());
       }
-      return ModerationDecision.allow(command.messageId(), reasonCode, "stub", 10L, "hash");
+      if (decision == ModerationDecisionEnum.ALLOW) {
+        return ModerationDecision.allow(command.messageId(), reasonCode, "stub", 10L, "hash");
+      }
+      // PENDING / PENDING_REVIEW: la moderación no pudo decidir (timeout o modo degradado)
+      return new ModerationDecision(
+          command.messageId(),
+          decision,
+          new ModerationDecision.ClassifierRun(reasonCode, "fallback", 801L),
+          UUID.randomUUID(),
+          "hash");
     }
 
     @Override
