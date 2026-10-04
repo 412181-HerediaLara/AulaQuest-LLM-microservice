@@ -22,11 +22,14 @@ public final class QuotaExceededException extends ResponseStatusException {
     this.retryAfterSeconds = retryAfterSecondsParam;
   }
 
-  /** @return cabeceras HTTP con Retry-After seteado según los segundos */
+  /** @return cabeceras HTTP con Retry-After si los segundos son positivos */
   @Override
   public org.springframework.http.HttpHeaders getHeaders() {
     var headers = new org.springframework.http.HttpHeaders();
-    headers.set(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
+    if (retryAfterSeconds > 0) {
+      headers.set(
+          org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
+    }
     return headers;
   }
 
