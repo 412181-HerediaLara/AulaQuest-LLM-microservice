@@ -25,8 +25,9 @@ public record AgentMentionRequest(
         @JsonProperty("threadId")
         @JsonAlias("thread_id")
         String threadId,
-    @NotBlank(message = "senderRole no puede estar vacío")
-        @JsonProperty("senderRole")
+    // Sin @NotBlank: un rol ausente se descarta con 204 en MentionSenderValidator
+    // (LLM-S18-H02 CA5), no con 400, para no tratar al remitente como error.
+    @JsonProperty("senderRole")
         @JsonAlias("sender_role")
         String senderRole,
     @NotBlank(message = "studentId no puede estar vacío")

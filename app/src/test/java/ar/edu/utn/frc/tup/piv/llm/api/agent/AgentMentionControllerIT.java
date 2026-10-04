@@ -367,6 +367,35 @@ class AgentMentionControllerIT {
     assertThat(modelAdapter.getInvocationCount()).isZero();
   }
 
+  /**
+   * LLM-S18-H02 CA5 por HTTP: sin {@code sender_role} (ausente o en blanco) la mención se descarta
+   * con 204, no con 400, y no se asume ningún rol.
+   */
+  @Test
+  @DisplayName("LLM-S18-H02: Mención sin sender_role por HTTP se descarta con 204, no con 400")
+  void testMissingSenderRoleOverHttpSilentlyDroppedWith204() throws Exception {
+    String sinRol =
+        """
+        {"message_id":"msg-norole","cohort_id":"%s","thread_id":"thread-norole",
+         "student_id":"student-42","text":"@agente hola"}"""
+            .formatted(COHORT_SISTEMAS);
+    String rolEnBlanco =
+        """
+        {"message_id":"msg-blank","cohort_id":"%s","thread_id":"thread-blank",
+         "sender_role":"   ","student_id":"student-42","text":"@agente hola"}"""
+            .formatted(COHORT_SISTEMAS);
+
+    for (String body : List.of(sinRol, rolEnBlanco)) {
+      mvc.perform(
+              post("/api/llm/v1/agent/mentions")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body))
+          .andExpect(status().isNoContent());
+    }
+
+    assertThat(modelAdapter.getInvocationCount()).isZero();
+  }
+
   // =========================================================================
   // ADAPTADORES SIMULADOS PARA TEST DE INTEGRACIÓN
   // =========================================================================
