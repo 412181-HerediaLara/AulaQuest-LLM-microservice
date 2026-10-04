@@ -111,18 +111,49 @@ services:
       timeout: 5s
       retries: 12
 
-  # minio:
-  #   # Almacenamiento de objetos para los PDF originales — "solo si nadie más los
-  #   # tiene" (docs/03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md). Hoy el PDF
-  #   # se guarda como BYTEA en rag_documents, decisión explícita
-  #   # (docs/06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/ingesta.md, "Qué NO se portó").
-  #   image: minio/minio:latest
-  #   command: server /data --console-address ":9001"
-  #   environment:
-  #     MINIO_ROOT_USER: llm
-  #     MINIO_ROOT_PASSWORD: llm12345
-  #   volumes:
-  #     - llm-minio-data:/data
+  minio:
+    # Almacenamiento de objetos del LABORATORIO (Taiga #3966): simula el MinIO compartido de plataforma
+    # donde Tema 02 guarda el material del curso; llm-service solo lee por referencia + hash (adenda
+    # docs/contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md). Todavía no lo usa el código: el
+    # adaptador que lee el objeto es #3969. Imagen: las oficiales minio/minio y quay.io/minio dejaron de
+    # estar disponibles públicamente; bitnamilegacy/minio es MinIO (misma API y `mc`), sin
+    # actualizaciones: sirve para el lab, no para producción (a confirmar con plataforma).
+    image: bitnamilegacy/minio:2025.5.24
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-llm-lab-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-llm-lab-admin-secret}
+    volumes:
+      - llm-minio-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # Sin "ports" (ADR-015). Para inspeccionarlo: `docker compose run --rm minio-init` o un contenedor
+    # `mc` en la red llm-default (docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md).
+
+  minio-init:
+    # Corre una vez por `up` y termina: bucket con versionado, PDF de ejemplo con su SHA-256 en la
+    # metadata y un usuario de SOLO LECTURA para llm-service (lab/minio/init.sh, idempotente).
+    image: bitnamilegacy/minio-client:2025.5.21
+    entrypoint: ["/bin/sh", "/seed/init.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-llm-lab-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-llm-lab-admin-secret}
+      MATERIAL_BUCKET: ${LLM_MATERIAL_BUCKET:-courses-material}
+      LLM_MATERIAL_READONLY_ACCESS_KEY: ${LLM_MATERIAL_READONLY_ACCESS_KEY:-llm-service-readonly}
+      LLM_MATERIAL_READONLY_SECRET_KEY: ${LLM_MATERIAL_READONLY_SECRET_KEY:-llm-service-readonly-secret}
+      # UUIDs de ejemplo del laboratorio (no existen en Tema 02).
+      LAB_MATERIAL_TEMPLATE_ID: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+      LAB_MATERIAL_ID: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+    volumes:
+      - ./lab/minio/init.sh:/seed/init.sh:ro
+      - ./lab/minio/llm-readonly-policy.json:/seed/llm-readonly-policy.json:ro
+      - ./app/src/main/resources/fuentes/PRD-Plataforma-Gamificada-TP.pdf:/seed/sample.pdf:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
 
   # Eureka y API Gateway NO están acá, ni siquiera comentados:
   # docs/06-operacion-calidad-y-pruebas/03-matriz-de-pruebas-de-infraestructura.md registra que "no
@@ -137,7 +168,8 @@ volumes:
   # `docker compose down --volumes`.
   llm-postgres-data:
   # llm-redis-data:   # descomentar junto con el servicio `redis` de más arriba
-  # llm-minio-data:   # descomentar junto con el servicio `minio` de más arriba
+  # Objetos del MinIO del laboratorio (#3966).
+  llm-minio-data:
 
 # Redes: llm-default para comunicación interna con PostgreSQL y tpi-platform para integración
 # con el stack de plataforma (Eureka, Gateway y otros microservicios del Topic 01).
