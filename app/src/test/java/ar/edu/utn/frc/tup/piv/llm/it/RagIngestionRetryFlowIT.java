@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -16,6 +17,7 @@ import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +41,16 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "llm.rag.worker-delay-ms=3600000"
     })
 class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
+
+  /** Traceparent W3C del material que encoló el trabajo (versión-traceid-parentid-flags).
+   *  Con un valor no válido como {@code tp}, TraceContext cae en newRoot() y el
+   *  test pasaría sin comprobar nunca el linaje real de la traza. */
+  private static final String TRACEPARENT =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+  private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+  private static final String PARENT_ID = "00f067aa0ba902b7";
 
   @Autowired private RagIngestionJobRepository jobs;
   @Autowired private RagIngestionJobWorker worker;
@@ -105,10 +117,54 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
         .contains("RETRIES_EXHAUSTED")
         .doesNotContain("https://x");
     assertThat(outbox.get("event_id")).isNotNull();
+    // El worker corre en el scheduler, sin MDC: el evento sale como hijo de la
+    // traza del trabajo que lo originó, no con una raíz nueva (AGENTS.md §2).
+    String publishedTraceparent = String.valueOf(outbox.get("traceparent"));
+    String[] published = publishedTraceparent.split("-");
+    assertThat(published).as("version-traceid-parentid-flags").hasSize(4);
+    assertThat(published[1]).as("mismo trace-id que el trabajo").isEqualTo(TRACE_ID);
+    assertThat(published[2]).as("span propio, no el del trabajo").isNotEqualTo(PARENT_ID);
+    assertThat(published[3]).as("flags heredados").isEqualTo("01");
+    assertThat(TraceContext.isValidTraceparent(publishedTraceparent)).isTrue();
+    assertThat(outbox).containsEntry("request_id", "req");
     // El detalle crudo sí queda en la columna interna, para soporte.
     assertThat(jobs.findById(job.id()).orElseThrow().lastError()).contains("timeout");
     // Un solo evento por trabajo: el agotamiento no publica en cada reintento.
     assertThat(outboxCount()).isEqualTo(1);
+  }
+
+  @Test
+  void theDiscardedJobIsAlsoTracedInTheDeadLetterTable() {
+    RagIngestionJob job = enqueued();
+
+    for (int attempt = 0; attempt < 4; attempt++) {
+      tick();
+      skipBackoff();
+    }
+
+    // CA2: el estado DEAD_LETTER solo no dice qué material se cayó ni por qué, y
+    // `event_dead_letter` es de solo escritura: se consulta por SQL.
+    assertThat(deadLetterRows()).hasSize(1);
+    Map<String, Object> row = deadLetterRows().get(0);
+    assertThat(row).containsEntry("source_topic", "courses.events");
+    // El payload es JSONB: se consulta por campo, no parseando raw_value como texto.
+    assertThat(row).containsEntry("job_id", job.id().toString());
+    assertThat(row).containsEntry("content_id", contentId);
+    assertThat(row).containsEntry("course_cohort_id", cohortId.toString());
+    assertThat(row).containsEntry("attempts", "4");
+    assertThat(String.valueOf(row.get("reason"))).contains("timeout");
+  }
+
+  @Test
+  void aPermanentFailureIsAlsoTracedInTheDeadLetterTableOnItsFirstAttempt() {
+    enqueued();
+    doThrow(new TranscriptNotFoundException("https://x"))
+        .when(urlExtraction)
+        .extractMainText(any());
+
+    tick();
+
+    assertThat(deadLetterRows()).hasSize(1);
   }
 
   @Test
@@ -125,6 +181,48 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
     assertThat(finished.attempts()).isEqualTo(1);
     assertThat(String.valueOf(outboxRow().get("payload"))).contains("TRANSCRIPT_UNAVAILABLE");
     assertThat(outboxCount()).isEqualTo(1);
+  }
+
+  @Test
+  void anOrphanedJobThatExhaustedItsAttemptsIsDiscardedAndReportedOnce() {
+    RagIngestionJob job = enqueued();
+    // Simula un worker que murió con el trabajo tomado: RUNNING y más viejo que
+    // el umbral de 15 min del worker, con los cuatro intentos ya consumidos.
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'RUNNING', attempts = 4,"
+            + " updated_at = now() - interval '2 hours' where id = ?",
+        job.id());
+
+    tick();
+
+    assertThat(jobs.findById(job.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.DEAD_LETTER);
+    assertThat(deadLetterRows()).hasSize(1);
+    // PROCESSING_ERROR y no RETRIES_EXHAUSTED: el material puede estar bien, lo
+    // que se agotó fue el worker que lo tenía tomado.
+    assertThat(String.valueOf(outboxRow().get("payload"))).contains("PROCESSING_ERROR");
+    assertThat(outboxCount()).isEqualTo(1);
+  }
+
+  @Test
+  void anOrphanedJobWithAttemptsLeftGoesBackToTheQueueWithoutAnyEvent() {
+    RagIngestionJob job = enqueued();
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'RUNNING', attempts = 1,"
+            + " updated_at = now() - interval '2 hours' where id = ?",
+        job.id());
+
+    tick();
+
+    RagIngestionJob recovered = jobs.findById(job.id()).orElseThrow();
+    assertThat(recovered.state()).isEqualTo(RagJobState.QUEUED);
+    // Vale 2 y no 3: la recuperación reencoló una sola vez. Antes valía 3 porque el
+    // reencolado usaba next_attempt_at = now(), el mismo tick lo volvía a reclamar
+    // y la recuperación consumía un intento sin que el backoff sirviera de nada.
+    assertThat(recovered.attempts()).isEqualTo(2);
+    // Reencolar no es fallar: avisar a Tema 02 sería ruido.
+    assertThat(outboxCount()).isZero();
+    assertThat(deadLetterRows()).isEmpty();
   }
 
   @Test
@@ -158,7 +256,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
             "https://x",
             null,
             1,
-            new RagIngestionJob.Correlation("tp", "req")));
+            new RagIngestionJob.Correlation(TRACEPARENT, "req")));
   }
 
   private RagIngestionJob enqueued() {
@@ -198,8 +296,23 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
 
   private Map<String, Object> outboxRow() {
     return jdbc.queryForMap(
-        "select event_id, topic, message_key, event_type, payload from llm.event_outbox where"
+        "select event_id, topic, message_key, event_type, payload, traceparent, request_id"
+            + " from llm.event_outbox where"
             + " event_type = 'COURSE_MATERIAL_INGESTION_FAILED' and message_key = ?",
+        cohortId.toString());
+  }
+
+  /** `event_dead_letter` es append-only (V38): se filtra por la cohorte del test en vez de
+   * limpiarse, así que las filas de otros ITs no interfieren. */
+  private List<Map<String, Object>> deadLetterRows() {
+    // Los campos salen extraídos por Postgres: `payload` es jsonb y el driver lo
+    // devuelve como PGobject, no como Map.
+    return jdbc.queryForList(
+        "select source_topic, payload ->> 'job_id' as job_id,"
+            + " payload ->> 'content_id' as content_id,"
+            + " payload ->> 'course_cohort_id' as course_cohort_id,"
+            + " payload ->> 'attempts' as attempts, reason from llm.event_dead_letter"
+            + " where message_key = ?",
         cohortId.toString());
   }
 

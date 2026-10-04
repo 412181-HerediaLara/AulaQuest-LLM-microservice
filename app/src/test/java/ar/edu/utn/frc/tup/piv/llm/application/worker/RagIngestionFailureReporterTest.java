@@ -1,0 +1,210 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker.MaterialIngestionFailedPayload;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
+
+/** El reporter es el que junta el descarte y el aviso en una sola transacción, así
+ * que su contrato a probar es doble: que el evento salga con la correlación del
+ * trabajo y que no contamine el MDC del hilo que lo llama. */
+class RagIngestionFailureReporterTest {
+
+  private static final String TRACEPARENT =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+  private static final String REQUEST_ID = "req-1";
+  private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
+
+  private final UUID cohort = UUID.randomUUID();
+  private RagIngestionJobRepository jobs;
+  private KafkaEventProducer eventProducer;
+  private RagIngestionFailureReporter reporter;
+  private List<String> traceparentsSeenByTheOutbox;
+  private List<String> requestIdsSeenByTheOutbox;
+
+  @BeforeEach
+  void setUp() {
+    jobs = mock(RagIngestionJobRepository.class);
+    eventProducer = mock(KafkaEventProducer.class);
+    reporter = new RagIngestionFailureReporter(jobs, eventProducer);
+    traceparentsSeenByTheOutbox = new ArrayList<>();
+    requestIdsSeenByTheOutbox = new ArrayList<>();
+    // El productor real de 4 argumentos lee el MDC para la correlación: es lo que
+    // se observa, en vez del traceparent que el reporter no pasa explícito.
+    when(eventProducer.enqueue(any(), any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              traceparentsSeenByTheOutbox.add(MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
+              requestIdsSeenByTheOutbox.add(MDC.get(TraceContext.REQUEST_ID_MDC_KEY));
+              return null;
+            });
+  }
+
+  @AfterEach
+  void clearMdc() {
+    MDC.clear();
+  }
+
+  @Test
+  void discardsTheJobAndWarnsTema02InTheSameCall() {
+    RagIngestionJob job = aJob();
+
+    reporter.discardAndReport(job, 4, "el origen respondió 404", "SOURCE_REJECTED");
+
+    verify(jobs).markDeadLetter(job.id(), 4, "el origen respondió 404");
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(cohort.toString()),
+            eq(RagIngestionJobWorker.INGESTION_FAILED),
+            any());
+  }
+
+  @Test
+  void publishesTheCohortAsPartitionKeySoOneCohortsFailuresStayOrdered() {
+    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+
+    verify(eventProducer)
+        .enqueue(eq(KafkaTopics.LLM_EVENTS), eq(cohort.toString()), any(), any());
+  }
+
+  @Test
+  void theEventCarriesTheContentAndAStableReasonButNeverTheRawMessage() {
+    RagIngestionJob job = aJob();
+
+    reporter.discardAndReport(
+        job, 1, "https://x fallo con detalle", "TRANSCRIPT_UNAVAILABLE");
+
+    MaterialIngestionFailedPayload payload = capturedPayload();
+    assertThat(payload.courseCohortId()).isEqualTo(cohort);
+    assertThat(payload.contentId()).isEqualTo(job.contentId());
+    assertThat(payload.reason()).isEqualTo(RagIngestionJobWorker.PERMANENT_ERROR);
+    assertThat(payload.details()).isEqualTo("TRANSCRIPT_UNAVAILABLE");
+    assertThat(payload.details())
+        .doesNotContain("https://x")
+        .doesNotContain("fallo con detalle");
+  }
+
+  @Test
+  void theEventInheritsTheJobsCorrelationAndNotTheCallers() {
+    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+
+    assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT);
+    assertThat(requestIdsSeenByTheOutbox).containsExactly(REQUEST_ID);
+  }
+
+  @Test
+  void restoresTheCallersCorrelationSoTheNextJobIsNotMisreported() {
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "00-del-hilo-0000000000000001-0000000000000001-01");
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "req-del-hilo");
+
+    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+
+    assertThat(MDC.get(TraceContext.REQUEST_ID_MDC_KEY)).isEqualTo("req-del-hilo");
+    assertThat(MDC.get(TraceContext.TRACEPARENT_MDC_KEY))
+        .isEqualTo("00-del-hilo-0000000000000001-0000000000000001-01");
+    assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT);
+  }
+
+  @Test
+  void leavesTheMdcCleanWhenTheCallerHadNoCorrelation() {
+    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+
+    assertThat(MDC.get(TraceContext.REQUEST_ID_MDC_KEY)).isNull();
+    assertThat(MDC.get(TraceContext.TRACEPARENT_MDC_KEY)).isNull();
+  }
+
+  @Test
+  void aRecoveredJobWithoutCorrelationDoesNotFailTheWholeBatch() {
+    RagIngestionJob orphan = aJob();
+    RagIngestionJob legacy = aJobWithoutCorrelation();
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan, legacy));
+
+    List<RagIngestionJob> discarded =
+        reporter.recoverAndReport(
+            OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, RagIngestionJobWorker.PROCESSING_ERROR);
+
+    assertThat(discarded).containsExactly(orphan, legacy);
+    verify(eventProducer, times(2))
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(cohort.toString()),
+            eq(RagIngestionJobWorker.INGESTION_FAILED),
+            any());
+    assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT, null);
+  }
+
+  @Test
+  void recoveringReportsOnlyTheJobsThatTheRepositoryActuallyDiscarded() {
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of());
+
+    assertThat(
+            reporter.recoverAndReport(
+                OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, "PROCESSING_ERROR"))
+        .isEmpty();
+    verify(eventProducer, times(0)).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
+  void anOrphanIsReportedAsAProcessingErrorNotAsExhaustedRetries() {
+    RagIngestionJob orphan = aJob();
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan));
+
+    reporter.recoverAndReport(
+        OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, RagIngestionJobWorker.PROCESSING_ERROR);
+
+    // El material puede estar bien: avisar "reintentos agotados" induciría a
+    // Tema 02 a pedir al docente que re-suba un archivo correcto.
+    assertThat(capturedPayload().details()).isEqualTo(RagIngestionJobWorker.PROCESSING_ERROR);
+  }
+
+  private MaterialIngestionFailedPayload capturedPayload() {
+    ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+    verify(eventProducer).enqueue(any(), any(), any(), captor.capture());
+    return (MaterialIngestionFailedPayload) captor.getValue();
+  }
+
+  private RagIngestionJob aJob() {
+    return aJobWith(new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID));
+  }
+
+  private RagIngestionJob aJobWithoutCorrelation() {
+    return aJobWith(new RagIngestionJob.Correlation(null, null));
+  }
+
+  private RagIngestionJob aJobWith(RagIngestionJob.Correlation correlation) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            "c-1",
+            SourceType.VIDEO,
+            "https://v",
+            null,
+            1,
+            correlation),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 3, null, null));
+  }
+}
