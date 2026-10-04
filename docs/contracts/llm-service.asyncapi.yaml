@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 6.1.0
+  version: 6.2.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -45,7 +45,8 @@ channels:
       filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
       demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_* (incluido
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incidentId` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
-      `messageId` para MESSAGE_UNBLOCKED, `rubricVersionId` para CALIBRATION_*. Dead Letter Topic oficial:
+      `messageId` para MESSAGE_UNBLOCKED y MODERATION_DECISION_RESOLVED, `rubricVersionId` para CALIBRATION_*.
+      Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
     messages:
@@ -59,6 +60,7 @@ channels:
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       messageUnblocked: { $ref: '#/components/messages/MessageUnblocked' }
+      moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
   courses.events:
     address: courses.events
@@ -141,6 +143,10 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishModerationDecisionResolved:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
   publishMaterialIngestionFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -180,6 +186,9 @@ components:
     MessageUnblocked:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MessageUnblockedEvent' }
+    ModerationDecisionResolved:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModerationDecisionResolvedEvent' }
     CourseMaterialUploaded:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialEvent' }
@@ -408,7 +417,25 @@ components:
                 resolvedBy: { type: string }
                 resolution: { type: string, const: REVERSED }
                 resolutionReason: { type: string }
-CourseMaterialEvent:
+    ModerationDecisionResolvedEvent:
+      description: >
+        EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (moderación 1.2.0). Lo lee
+        chat/notifications para publicar o dejar bloqueado el mensaje retenido. Nunca lleva el texto del candidato.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: MODERATION_DECISION_RESOLVED }
+            payload:
+              type: object
+              required: [messageId, decision, severity, decisionId, resolvedAt]
+              properties:
+                messageId: { type: string, description: 'idempotency_key del POST /decisions (adenda 1.2.0, punto abierto 1).' }
+                decision: { type: string, enum: [ALLOW, BLOCK], description: 'Nunca PENDING.' }
+                severity: { type: string, enum: [BAJA, MEDIA, ALTA], description: 'BAJA con ALLOW; MEDIA o ALTA con BLOCK.' }
+                decisionId: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
+                resolvedAt: { type: string, format: date-time }
+    CourseMaterialEvent:
       description: >
         PROVISORIO — contrato de entrada propuesto por Tema 02 (courses.events). Un tipo
         de material nuevo (FILE, LINK o VIDEO) o su nueva versión. `type=FILE` trae
@@ -499,6 +526,9 @@ CourseMaterialEvent:
                     - PROCESSING_ERROR
 
 # Historial de versiones
+#
+# - **v6.2.0 (2026-10-04):** se agrega `MODERATION_DECISION_RESOLVED` en `llm.events` (EP-08, veredicto
+#   diferido de moderación, Key `messageId`). Cambio aditivo: no toca canales, keys ni payloads existentes.
 #
 # - **v6.0.0 (2026-10-03):** HU4477 (endurecimiento de seguridad y confiabilidad). Breaking change
 #   en `COURSE_MATERIAL_INGESTION_FAILED.payload.details`: deja de ser texto libre con el mensaje de la
