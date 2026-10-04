@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +52,10 @@ public class ModelInvocationService {
   private final ModelInvocationPort adapter;
   /** Decorador de presupuesto/breaker/timeout/reintentos/uso del AI Gateway. */
   private final GatewayExecutor executor;
+  /** Cadena administrativa inmutable durante una operación TUTOR. */
+  private final ModelCandidateChainPort candidateChains;
+  /** Revalidación viva inmediatamente antes de cada inferencia TUTOR. */
+  private final CandidateEligibilityService candidateEligibility;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -60,11 +66,24 @@ public class ModelInvocationService {
       FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam,
       List<ModelInvocationPort> adaptersParam,
-      GatewayExecutor executorParam) {
+      GatewayExecutor executorParam,
+      ModelCandidateChainPort candidateChainsParam,
+      CandidateEligibilityService candidateEligibilityParam) {
     this.configs = configsParam;
     this.deployments = deploymentsParam;
     this.adapter = singleRuntimeAdapter(adaptersParam);
     this.executor = executorParam;
+    this.candidateChains = candidateChainsParam;
+    this.candidateEligibility = candidateEligibilityParam;
+  }
+
+  /** Constructor compatible para pruebas sin cadena administrativa. */
+  public ModelInvocationService(
+      FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam,
+      List<ModelInvocationPort> adaptersParam,
+      GatewayExecutor executorParam) {
+    this(configsParam, deploymentsParam, adaptersParam, executorParam, null, null);
   }
 
   /** @param configsParam configuración de qué modelo atiende cada función
@@ -80,7 +99,8 @@ public class ModelInvocationService {
       GatewayPolicy policy,
       GatewayBudget budget,
       GatewayUsageLog usageLog) {
-    this(configsParam, deploymentsParam, adaptersParam, new GatewayExecutor(policy, budget, usageLog));
+    this(configsParam, deploymentsParam, adaptersParam, new GatewayExecutor(policy, budget, usageLog),
+        null, null);
   }
 
   /** Sin reintentos, breaker ni presupuesto: comportamiento previo a EP-02·H03.
@@ -91,7 +111,7 @@ public class ModelInvocationService {
       FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam,
       List<ModelInvocationPort> adaptersParam) {
-    this(configsParam, deploymentsParam, adaptersParam, GatewayExecutor.disabled());
+    this(configsParam, deploymentsParam, adaptersParam, GatewayExecutor.disabled(), null, null);
   }
 
   /** Constructor de conveniencia con un único adaptador (para tests).
@@ -119,6 +139,8 @@ public class ModelInvocationService {
     this.deployments = deploymentsParam;
     this.adapter = adapterParam;
     this.executor = executorParam;
+    this.candidateChains = null;
+    this.candidateEligibility = null;
   }
 
   /** @param function función de IA
@@ -144,8 +166,10 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       List<String> expectedScoreKeys) {
-    TutorOperation operation = function == ModelFunction.TUTOR
-        ? executor.startTutorOperation(timeout) : null;
+    if (function == ModelFunction.TUTOR && candidateChains != null) {
+      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys);
+    }
+    TutorOperation operation = function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
     var config =
         configs
             .find(function)
@@ -217,6 +241,97 @@ public class ModelInvocationService {
         ? executor.runTutor(spec, operation,
             observation -> recordTutorFailure(deployment.id(), observation))
         : executor.run(spec);
+  }
+
+  private ModelInvocationResult invokeTutor(
+      String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys) {
+    TutorOperation operation = executor.startTutorOperation(timeout);
+    var chain = candidateChains.loadRuntime(ModelFunction.TUTOR);
+    if (!chain.enabled()) {
+      throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
+    }
+    RuntimeException pendingFailure = null;
+    InvocationFailurePolicy.Decision pendingDecision = null;
+    InvocationFailurePolicy.Access failedAccess = null;
+    for (var candidate : chain.candidates()) {
+      if (pendingFailure != null && !operation.canAttempt()) {
+        throw pendingFailure;
+      }
+      if (!operation.examineCandidate()) {
+        throw deadlineExhausted(candidate, operation);
+      }
+      if (!candidateEligibility.isEligible(candidate)) {
+        continue;
+      }
+      var candidateAccess = new InvocationFailurePolicy.Access(
+          candidate.deployment().provider(), candidate.credentialId());
+      if (pendingDecision != null
+          && !pendingDecision.allowsNext(failedAccess, candidateAccess, operation.canAttempt())) {
+        throw pendingFailure;
+      }
+      var observation = new AtomicReference<GatewayExecutor.FailureObservation>();
+      try {
+        return invokeTutorCandidate(candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys,
+            operation, observation);
+      } catch (RuntimeException failure) {
+        var failureObservation = observation.get();
+        if (failureObservation == null) {
+          throw failure;
+        }
+        recordTutorFailure(candidate.deployment().id(), failureObservation);
+        if (failureObservation.decision().action() == Action.STOP) {
+          throw failure;
+        }
+        pendingFailure = failure;
+        pendingDecision = failureObservation.decision();
+        failedAccess = candidateAccess;
+      }
+    }
+    if (pendingFailure != null) {
+      throw pendingFailure;
+    }
+    throw configurationFailure(ModelFunction.TUTOR, "La función tutor no tiene candidato invocable");
+  }
+
+  private ModelTimeoutException deadlineExhausted(
+      ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation) {
+    var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
+    var decision = new InvocationFailurePolicy().decide(ModelFunction.TUTOR, facts.signal(), facts.failure());
+    recordTutorFailure(candidate.deployment().id(),
+        new GatewayExecutor.FailureObservation(facts, decision, operation.attempts()));
+    executor.recordTutorDeadlineBeforeCandidate(candidate.deployment().provider(), candidate.deployment().modelId());
+    return new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
+  }
+
+  private ModelInvocationResult invokeTutorCandidate(
+      ModelCandidateChainPort.ModelCandidate candidate,
+      String systemPrompt,
+      String userPrompt,
+      Duration timeout,
+      List<String> expectedScoreKeys,
+      TutorOperation operation,
+      AtomicReference<GatewayExecutor.FailureObservation> observation) {
+    var deployment = candidate.deployment();
+    var schema = expectedScoreKeys == null ? new ModelResponseSchema() : new ModelResponseSchema(expectedScoreKeys);
+    int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
+    Function<Duration, ModelInvocationResult> timedCall = effectiveTimeout -> normalized(ModelFunction.TUTOR,
+        adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt,
+            userPrompt, effectiveTimeout, deployment.modelId(), false), deployment, operation)), schema);
+    var spec = new GatewayExecutor.Spec<>(
+        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId()),
+        new GatewayExecutor.Execution<>(estimatedIn, timeout,
+            new GatewayExecutor.Callbacks<>(
+                () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
+                    new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt, userPrompt, timeout,
+                        deployment.modelId()), deployment)), schema),
+                result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
+                    result.outputTokens() != null ? result.outputTokens()
+                        : GatewayUsageLog.estimateTokens(result.text())},
+                result -> schema.validate(ModelFunction.TUTOR, result.text())), timedCall),
+        new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
+            + timeout.toMillis() + "ms", "Fallo al invocar el modelo de tutor",
+            ModelTimeoutException::new, false));
+    return executor.runTutor(spec, operation, observation::set);
   }
 
   private IllegalStateException configurationFailure(ModelFunction function, String message) {
