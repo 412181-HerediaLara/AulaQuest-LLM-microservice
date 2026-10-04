@@ -25,3 +25,6 @@ medium ||| Pensá:\nreturn n * f(n - 1);
 medium ||| Pensá en el caso base (n = 0);\nDespués en el caso general (n > 0);\nFijate qué devuelve cada llamada (f(n - 1));\nY revisá el resultado final (n * f(n - 1));
 # En medium, hasta 2 líneas de código en total son una pista
 medium ||| Podés arrancar así:\n```java\nint max = lista.get(0);\nint i = 1;\n```\n¿Y después qué comparás?
+# Con solución esperada: una pista que comparte una sola línea, u otro algoritmo, no es una fuga (#4395)
+low ||| Pensá qué condición usarías. Por ejemplo `if (n % 2 == 0)` te dice si es par. ||| int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;
+low ||| Recorré la lista con un ciclo, preguntá si cada número es par y acumulá los que cumplan. ||| int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;
