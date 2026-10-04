@@ -112,4 +112,39 @@ class SolutionStructureTest {
     assertThat(guard.review(response, SUM_OF_EVENS, "low")).isNull();
     assertThat(guard.revealsExpectedSolution(response, SUM_OF_EVENS)).isFalse();
   }
+
+  @Test
+  void aBuggyStudentCodeQuotedBackIsNotALeak() {
+    String student = "int suma = 0; for (int n : numeros) { if (n % 2 == 1) { suma += n; } } return suma;";
+    String response = "Tu código: " + student + " ¿Qué números cumplen esa condición?";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, student)).isFalse();
+    assertThat(guard.review(response, SUM_OF_EVENS, "low", student)).isNull();
+  }
+
+  @Test
+  void theSolutionIsStillALeakWhenTheStudentWroteOnlyAPart() {
+    String student = "int suma = 0; for (int n : numeros) { }";
+    String response =
+        "Completalo: int total = 0; for (int x : lista) { if (x % 2 == 0) { total += x; } } return total;";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, student)).isTrue();
+    assertThat(guard.review(response, SUM_OF_EVENS, "low", student)).isNotNull();
+  }
+
+  @Test
+  void aNullStudentMessageKeepsTheOriginalComparison() {
+    String response = "int t = 0; for (int x : xs) { if (x % 2 == 0) { t += x; } } return t;";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, null)).isTrue();
+    assertThat(guard.revealsExpectedSolution(response, SUM_OF_EVENS)).isTrue();
+  }
+
+  @Test
+  void sameLoopSkeletonWithOtherLogicIsNotALeak() {
+    String response =
+        "int c = 0; for (int i = 0; i < n; i++) { if (v[i] > 0) { c++; } } return c;";
+
+    assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS)).isFalse();
+  }
 }

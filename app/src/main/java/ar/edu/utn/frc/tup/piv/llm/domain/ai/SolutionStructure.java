@@ -55,6 +55,15 @@ final class SolutionStructure {
    * @return {@code true} si la respuesta contiene la mayor parte de la
    *     estructura de la solución, aunque cambien nombres o formato */
   static boolean reveals(String response, String expectedSolution) {
+    return reveals(response, expectedSolution, null);
+  }
+
+  /** Como {@link #reveals(String, String)}, sin contar lo que el alumno ya escribió.
+   * @param response respuesta del modelo
+   * @param expectedSolution solución esperada del desafío
+   * @param studentMessage mensaje del alumno, puede ser null
+   * @return {@code true} si la respuesta trae la mayor parte de la solución */
+  static boolean reveals(String response, String expectedSolution, String studentMessage) {
     List<String> solution = tokens(expectedSolution);
     if (solution.size() < MIN_TOKENS || codeSymbols(solution) < MIN_CODE_SYMBOLS) {
       return false;
@@ -64,6 +73,9 @@ final class SolutionStructure {
     // El modelo puede citar el código entre comillas ("int x = 0; ..."): ahí
     // todo el código sería un solo texto, así que también se lee sin ellas.
     found.addAll(fragments(tokens(QUOTE.matcher(response).replaceAll(" "))));
+    if (studentMessage != null) {
+      found.removeAll(fragments(tokens(studentMessage)));
+    }
     long shared = wanted.stream().filter(found::contains).count();
     return !wanted.isEmpty() && shared >= Math.ceil(wanted.size() * LEAK_RATIO);
   }
