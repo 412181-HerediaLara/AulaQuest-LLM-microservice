@@ -275,6 +275,10 @@ En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca e
 
 Límites:
 
+- La comparación por estructura no depende del lenguaje de programación: trabaja con símbolos y con una
+  lista corta de palabras reservadas comunes (Java, Python, JavaScript). Una solución en otro lenguaje
+  con símbolos de código se compara igual. Una con pocos símbolos (por ejemplo una consulta SQL) no
+  llega al mínimo y se compara solo por texto: renombrada no se detecta, tal cual sí.
 - La comparación por estructura no usa un AST (no se agregó ninguna librería): compara secuencias de
   tokens. No ve la misma solución escrita con otra lógica (un `for` cambiado por un `while`, otro
   tipo de dato) ni una solución explicada con palabras. El umbral es la mitad de la solución, no el

@@ -167,6 +167,31 @@ class SolutionStructureTest {
   }
 
   @Test
+  void aSolutionInAnotherLanguageWithCodeSymbolsIsComparedTheSameWay() {
+    String python =
+        "def sumar_pares(numeros):\n    total = 0\n    for n in numeros:\n        if n % 2 == 0:\n"
+            + "            total += n\n    return total";
+    String renamed =
+        "Probá así:\ndef f(xs):\n    acc = 0\n    for x in xs:\n        if x % 2 == 0:\n"
+            + "            acc += x\n    return acc";
+
+    assertThat(SolutionStructure.reveals(renamed, python)).isTrue();
+    assertThat(SolutionStructure.reveals("Recorré la lista y acumulá los pares.", python)).isFalse();
+  }
+
+  @Test
+  void aLanguageWithFewCodeSymbolsFallsBackToTheTextComparison() {
+    String sql = "SELECT nombre FROM alumnos WHERE nota >= 6 ORDER BY nombre;";
+    String renamed = "Sería: SELECT apellido FROM inscriptos WHERE promedio >= 6 ORDER BY apellido;";
+
+    // Sin palabras reservadas conocidas ni símbolos suficientes no hay estructura que comparar:
+    // la solución renombrada no se detecta, pero la solución tal cual se sigue cortando por texto.
+    assertThat(SolutionStructure.reveals(renamed, sql)).isFalse();
+    assertThat(guard.revealsExpectedSolution(renamed, sql)).isFalse();
+    assertThat(guard.revealsExpectedSolution("La consulta es " + sql, sql)).isTrue();
+  }
+
+  @Test
   void aNullStudentMessageKeepsTheOriginalComparison() {
     String response = "int t = 0; for (int x : xs) { if (x % 2 == 0) { t += x; } } return t;";
 
