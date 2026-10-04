@@ -256,14 +256,14 @@ public class ModelInvocationService {
     if (!chain.enabled()) {
       throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
     }
-    var failures = new TutorFailures();
+    var failures = new TutorFailures(operation);
     for (var candidate : chain.candidates()) {
       guardCandidate(candidate, operation, failures);
       if (!candidateEligibility.isEligible(candidate)) {
         continue;
       }
       var access = access(candidate);
-      failures.allow(access, operation);
+      failures.allow(access);
       var attempt = attemptCandidate(candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys, operation);
       if (attempt.result() != null) {
         return attempt.result();
@@ -315,6 +315,8 @@ public class ModelInvocationService {
 
   /** Conserva el estado necesario para decidir el avance entre candidatos TUTOR. */
   private final class TutorFailures {
+    /** Operación compartida por todos los candidatos del recorrido. */
+    private final TutorOperation operation;
     /** Último fallo de candidato que habilitó avanzar. */
     private RuntimeException failure;
     /** Decisión obtenida para el último fallo de candidato. */
@@ -322,15 +324,16 @@ public class ModelInvocationService {
     /** Acceso asociado al último fallo de candidato. */
     private InvocationFailurePolicy.Access access;
 
-    /** Crea un acumulador vacío para la operación TUTOR actual. */
-    private TutorFailures() {
+    /** Crea el acumulador para una única operación TUTOR. */
+    private TutorFailures(TutorOperation operationParam) {
+      operation = operationParam;
     }
 
     private boolean present() {
       return failure != null;
     }
 
-    private void allow(InvocationFailurePolicy.Access candidate, TutorOperation operation) {
+    private void allow(InvocationFailurePolicy.Access candidate) {
       if (decision != null && !decision.allowsNext(access, candidate, operation.canAttempt())) {
         throw failure;
       }
