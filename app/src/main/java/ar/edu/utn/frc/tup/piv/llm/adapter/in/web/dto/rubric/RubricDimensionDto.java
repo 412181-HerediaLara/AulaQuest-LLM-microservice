@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import java.math.BigDecimal;
 
-// Dimensión institucional de una rúbrica (clave del enum) con nombres de cable snake_case.
+// Dimensión institucional de una rúbrica (clave del enum) en snake_case.
 public record RubricDimensionDto(
     Dimension key,
     String label,

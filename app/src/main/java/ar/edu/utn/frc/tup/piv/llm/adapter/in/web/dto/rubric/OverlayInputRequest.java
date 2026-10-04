@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayServ
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
-// Cuerpo de entrada de autosave de un overlay de rúbrica con nombres de cable snake_case.
+// Entrada de autosave de un overlay de rúbrica en snake_case.
 public record OverlayInputRequest(
     String name,
     @JsonProperty("user_prompt") String userPrompt,

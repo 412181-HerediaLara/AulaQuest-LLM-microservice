@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 
-// Conjunto de anclas baja/media/alta de una dimensión con nombres de cable snake_case.
+// Anclas baja/media/alta de una dimensión en snake_case.
 public record RubricAnchorsDto(
     RubricAnchorDto low,
     RubricAnchorDto medium,

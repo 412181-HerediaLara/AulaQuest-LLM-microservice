@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import java.math.BigDecimal;
 
-// Dimensión custom (clave libre) de una rúbrica modular con nombres de cable snake_case.
+// Dimensión custom (clave libre) de una rúbrica en snake_case.
 public record RubricCustomDimensionDto(
     String key,
     String label,
