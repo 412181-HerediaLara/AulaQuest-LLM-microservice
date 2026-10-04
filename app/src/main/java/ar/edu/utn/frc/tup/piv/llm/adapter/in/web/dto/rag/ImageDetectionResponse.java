@@ -3,8 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Frontera HTTP en snake_case de una imagen candidata a diagrama detectada en
- * el PDF de un documento. */
+// Imagen candidata a diagrama detectada en el PDF, en snake_case.
 public record ImageDetectionResponse(
     @JsonProperty("image_index") int imageIndex,
     @JsonProperty("page_number") int pageNumber,
@@ -25,6 +24,6 @@ public record ImageDetectionResponse(
         detection.titleHint());
   }
 
-  /** Ancho y alto de la imagen en píxeles. */
+  // Ancho y alto de la imagen en píxeles.
   public record Size(int width, int height) { }
 }

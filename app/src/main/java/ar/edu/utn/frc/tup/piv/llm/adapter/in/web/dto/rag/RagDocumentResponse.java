@@ -5,8 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case del documento RAG devuelto por
- * {@code POST /rag/documents/sample} (sin {@code pending_chunks}). */
+// Documento RAG en snake_case devuelto por POST /rag/documents/sample.
 public record RagDocumentResponse(
     UUID id,
     @JsonProperty("course_cohort_id") UUID courseCohortId,

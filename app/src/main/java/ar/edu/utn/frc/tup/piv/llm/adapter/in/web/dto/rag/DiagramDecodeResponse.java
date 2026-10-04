@@ -4,8 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
-/** Frontera HTTP en snake_case del resultado de decodificar una imagen a una
- * descripción textual de diagrama. */
+// Resultado HTTP snake_case de decodificar un diagrama a texto.
 public record DiagramDecodeResponse(
     @JsonProperty("image_index") int imageIndex,
     @JsonProperty("page_number") int pageNumber,
@@ -30,7 +29,7 @@ public record DiagramDecodeResponse(
         result.elementosEncontrados());
   }
 
-  /** Título inferido y tipo de diagrama detectado. */
+  // Título inferido y tipo de diagrama detectado.
   public record Classification(
       @JsonProperty("titulo_detectado") String tituloDetectado,
       @JsonProperty("tipo_diagrama") String tipoDiagrama) { }

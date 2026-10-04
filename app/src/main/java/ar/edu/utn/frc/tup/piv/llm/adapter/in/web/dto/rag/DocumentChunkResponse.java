@@ -4,9 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de un fragmento indexado de un documento RAG.
- * Aplana los grupos {@code Identity}/{@code Location}/{@code Content} de
- * {@link DocumentChunk}; el texto se expone como {@code content}. */
+// Fragmento indexado de un documento RAG expuesto en snake_case.
 public record DocumentChunkResponse(
     UUID id,
     @JsonProperty("course_cohort_id") UUID courseCohortId,

@@ -4,9 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotNull;
 
-/** Frontera HTTP de entrada en snake_case para reemplazar la política de
- * respaldo; espejo de {@code RagSupportPolicyInput}. {@code excludeSuspectChunks}
- * es opcional: si falta, se conserva el valor vigente. */
+// Entrada HTTP snake_case para reemplazar la política de respaldo RAG.
 public record RagSupportPolicyRequest(
     @NotNull @JsonProperty("min_score") Double minScore,
     @NotNull @JsonProperty("top_k") Integer topK,

@@ -5,9 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case del documento RAG listado/subido, con el avance
- * de su indexación ({@code #3948}). Aplana {@link RagDocument} (mismos campos
- * al mismo nivel que siempre) sin exponer el tipo de dominio. */
+// Documento RAG listado/subido con su avance de indexación, en snake_case.
 public record RagDocumentViewResponse(
     UUID id,
     @JsonProperty("course_cohort_id") UUID courseCohortId,

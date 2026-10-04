@@ -39,6 +39,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("${app.api.private-path}/rag")
 public class RagController {
+  /** Nombre de cable del parámetro {@code course_cohort_id}. */
+  private static final String COURSE_COHORT_ID_PARAM = "course_cohort_id";
+
   /** Orquesta la ingesta, indexado y consulta de documentos RAG. */
   private final RagIngestionService ingestion;
 
@@ -77,7 +80,7 @@ public class RagController {
    * @return documentos de la cohorte. */
   @GetMapping("/documents")
   public List<RagDocumentViewResponse> listDocuments(
-      @RequestParam("course_cohort_id") UUID courseCohortId) {
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     courseAuthorization.requireTeacher(courseCohortId, actor);
     List<RagDocument> documents = ingestion.list(courseCohortId);
@@ -95,7 +98,7 @@ public class RagController {
    * @throws IOException si no se puede leer el contenido del archivo. */
   @PostMapping("/documents")
   public ResponseEntity<RagDocumentViewResponse> uploadDocument(
-      @RequestParam("course_cohort_id") UUID courseCohortId,
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @RequestParam("file") MultipartFile file,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
@@ -119,7 +122,7 @@ public class RagController {
    * @throws IOException si no se puede leer el contenido de la muestra. */
   @PostMapping("/documents/sample")
   public ResponseEntity<RagDocumentResponse> uploadSample(
-      @RequestParam("course_cohort_id") UUID courseCohortId,
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
     CallerIdentity actor = authorization.require();
@@ -252,7 +255,7 @@ public class RagController {
    * @param pregunta pregunta del usuario.
    * @param conversacionId conversación a la que se asocia el intercambio */
   public record ChatRequest(
-      @com.fasterxml.jackson.annotation.JsonProperty("course_cohort_id") UUID courseCohortId,
+      @com.fasterxml.jackson.annotation.JsonProperty(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @com.fasterxml.jackson.annotation.JsonProperty("learner_id") UUID learnerId,
       @com.fasterxml.jackson.annotation.JsonProperty("document_ids") List<UUID> documentIds,
       String pregunta,

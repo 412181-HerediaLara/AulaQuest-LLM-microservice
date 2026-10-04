@@ -6,9 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de la política de respaldo RAG. Espejo de
- * {@code RagSupportPolicy} del contrato v1; no expone {@link SupportPolicy} ni
- * {@link RagSupportSettings} al cable. */
+// Política de respaldo RAG expuesta en snake_case.
 public record RagSupportPolicyResponse(
     @JsonProperty("min_score") double minScore,
     @JsonProperty("top_k") int topK,

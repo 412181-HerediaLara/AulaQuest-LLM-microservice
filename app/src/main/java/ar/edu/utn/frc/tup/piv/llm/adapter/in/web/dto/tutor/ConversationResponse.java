@@ -6,15 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-/** DTO de frontera HTTP para {@link Conversation}: expone el cable en snake_case
- * sin filtrar el tipo de {@code domain}.
- * @param id identificador de la conversación
- * @param courseCohortId cohorte propietaria
- * @param learnerId alumno participante
- * @param challengeId desafío asociado
- * @param titulo título visible
- * @param estado estado actual de la conversación
- * @param createdAt instante de creación */
+// DTO de frontera HTTP de Conversation; cable snake_case sin exponer domain.
 public record ConversationResponse(
     UUID id,
     @JsonProperty("course_cohort_id") UUID courseCohortId,

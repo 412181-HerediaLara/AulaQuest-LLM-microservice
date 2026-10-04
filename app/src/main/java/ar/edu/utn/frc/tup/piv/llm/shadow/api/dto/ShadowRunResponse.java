@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Corrida shadow expuesta en el contrato HTTP con los accessors planos del dominio. */
+// Corrida shadow en el contrato HTTP; accessors planos en snake_case.
 public record ShadowRunResponse(
     UUID id,
     @JsonProperty("course_id") UUID courseId,

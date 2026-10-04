@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowMetrics;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
-/** Resumen de comparación candidata vs. baseline expuesto en el contrato HTTP. */
+// Resumen de comparación candidata vs. baseline en el contrato HTTP.
 public record ShadowSummaryResponse(
     @JsonProperty("total_cases") int totalCases,
     @JsonProperty("compared_cases") int comparedCases,
@@ -19,7 +19,7 @@ public record ShadowSummaryResponse(
     ShadowMetrics.Recommendation recommendation) {
 
   /** @param summary resumen de dominio a exponer
-   * @return el DTO de frontera con nombres de cable snake_case, o {@code null} si no hay resumen */
+   * @return el DTO de frontera en snake_case, o {@code null} si no hay resumen */
   public static ShadowSummaryResponse from(ShadowMetrics.Summary summary) {
     if (summary == null) {
       return null;

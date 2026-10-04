@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.shadow.api.dto;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowMetrics;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Caso más divergente de una corrida shadow expuesto en el contrato HTTP. */
+// Caso más divergente de una corrida shadow en el contrato HTTP.
 public record ShadowCaseDeltaResponse(
     @JsonProperty("source_ref") String sourceRef,
     @JsonProperty("baseline_final") double baselineFinal,

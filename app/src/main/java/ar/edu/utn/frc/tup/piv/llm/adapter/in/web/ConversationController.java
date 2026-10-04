@@ -35,6 +35,9 @@ public class ConversationController {
   /** Mensaje de validación cuando falta el identificador de alumno. */
   private static final String LEARNER_ID_REQUIRED = "learnerId es obligatorio";
 
+  /** Nombre de cable del parámetro/atributo {@code learner_id}. */
+  private static final String LEARNER_ID_PARAM = "learner_id";
+
   /** Orquesta la creación, listado y mensajería de conversaciones del tutor. */
   private final ConversationService service;
 
@@ -81,7 +84,7 @@ public class ConversationController {
    * @return conversaciones filtradas */
   @GetMapping
   public List<ConversationResponse> list(
-      @RequestParam(name = "learner_id", required = false) UUID learnerId,
+      @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId,
       @RequestParam(name = "course_cohort_id", required = false) UUID courseCohortId,
       @RequestParam(name = "challenge_id", required = false) UUID challengeId) {
     var actor = authorization.requireLearner(learnerId);
@@ -100,7 +103,7 @@ public class ConversationController {
   @GetMapping("/{id}/messages")
   public List<MessageResponse> messages(
       @PathVariable UUID id,
-      @RequestParam(name = "learner_id", required = false) UUID learnerId) {
+      @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId) {
     boolean isTeacher = authorization.isTeacher();
     Set<String> teacherCourseIds = authorization.teacherCourseIds();
     if (isTeacher && learnerId == null) {
@@ -130,7 +133,7 @@ public class ConversationController {
   public ResponseEntity<MessageResponse> appendMessage(
       @PathVariable UUID id,
       @RequestBody AppendMessageRequest body,
-      @RequestParam(name = "learner_id", required = false) UUID learnerId,
+      @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
     UUID targetLearnerId = learnerId != null ? learnerId : body.learnerId();
     var actor = authorization.requireLearner(targetLearnerId);
@@ -156,7 +159,7 @@ public class ConversationController {
    * @param titulo título de la conversación */
   public record CreateRequest(
       @JsonProperty("course_cohort_id") UUID courseCohortId,
-      @JsonProperty("learner_id") UUID learnerId,
+      @JsonProperty(LEARNER_ID_PARAM) UUID learnerId,
       @JsonProperty("challenge_id") UUID challengeId,
       String titulo) { }
 
@@ -165,7 +168,7 @@ public class ConversationController {
    * @param attemptId intento asociado */
   public record AppendMessageRequest(
       String contenido,
-      @JsonProperty("learner_id") UUID learnerId,
+      @JsonProperty(LEARNER_ID_PARAM) UUID learnerId,
       @JsonProperty("attempt_id") UUID attemptId) {
     /** Constructor de compatibilidad con solo contenido.
      * @param texto texto del mensaje */

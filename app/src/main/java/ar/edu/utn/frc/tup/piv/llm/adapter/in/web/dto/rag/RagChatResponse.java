@@ -5,10 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 
-/** Frontera HTTP en snake_case de la respuesta de {@code POST /rag/chat}.
- * Espejo de {@code RagChatResponse} del contrato v1: aplana los grupos
- * {@code Answer}/{@code Usage}/{@code Sources} de {@link RagChatService.Response}
- * sin exponer el tipo de aplicación. */
+// Respuesta HTTP snake_case de POST /rag/chat (respuesta y fuentes).
 public record RagChatResponse(
     String respuesta,
     String estado,
@@ -35,7 +32,7 @@ public record RagChatResponse(
         response.conversacionId());
   }
 
-  /** Cita de una fuente recuperada; espejo de {@code RagSourceCitation}. */
+  // Cita de una fuente recuperada; espejo de RagSourceCitation.
   public record Citation(
       @JsonProperty("document_id") UUID documentId,
       @JsonProperty("document_name") String documentName,

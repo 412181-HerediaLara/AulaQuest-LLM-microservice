@@ -6,21 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-/** DTO de frontera HTTP para {@link Message}: mantiene el mismo cable aplanado
- * que el dominio exponía (core + auditoría + ejecución) pero en snake_case, sin
- * filtrar el tipo de {@code domain}.
- * @param id identificador del mensaje
- * @param conversationId conversación a la que pertenece
- * @param rol emisor del turno
- * @param contenido texto del mensaje
- * @param timestamp instante del turno
- * @param attemptId intento asociado
- * @param traceId identificador de traza
- * @param origen origen de la respuesta
- * @param modelo modelo que generó la respuesta
- * @param promptVersion versión de la plantilla de prompt
- * @param latenciaMs latencia del modelo en milisegundos
- * @param motivoIncidente motivo del incidente o bloqueo */
+// DTO de frontera HTTP de Message; cable aplanado en snake_case.
 public record MessageResponse(
     UUID id,
     @JsonProperty("conversation_id") UUID conversationId,
