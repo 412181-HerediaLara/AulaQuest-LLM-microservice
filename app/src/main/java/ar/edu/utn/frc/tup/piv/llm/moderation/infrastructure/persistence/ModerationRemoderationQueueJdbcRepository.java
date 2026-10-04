@@ -55,9 +55,9 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         toJson(item.context()));
   }
 
-  /** SKIP LOCKED + lease de 60 s: si el proceso muere, el trabajo vuelve al
-   * vencer. El intento se cuenta acá, al reclamar, así un trabajo que mata al
-   * proceso igual suma. No pensado para extensión.
+  /** SKIP LOCKED protege solo durante la sentencia, así que el UPDATE corre el
+   * intento un lease (60 s) hacia adelante; si el proceso muere, vuelve a estar
+   * disponible al vencer. No pensado para extensión.
    * @param limit cantidad máxima de trabajos
    * @return los trabajos reclamados */
   @Override
@@ -66,7 +66,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
     return jdbc.query(
         """
         UPDATE llm.moderation_remoderation_queue q
-        SET next_attempt_at = now() + interval '60 seconds', attempts = q.attempts + 1
+        SET next_attempt_at = now() + interval '60 seconds'
         FROM (
             SELECT id FROM llm.moderation_remoderation_queue
             WHERE status = 'PENDING' AND next_attempt_at <= now()
@@ -102,8 +102,10 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         id);
   }
 
-  /** Difiere el próximo intento (ya contado al reclamar). El tope lo decide
-   * el worker; solo actúa sobre PENDING. No pensado para extensión.
+  /** Cuenta el intento y difiere el próximo. El tope de intentos NO vive acá:
+   * lo decide el worker (llm.moderation.queue.max-attempts) y marca FAILED con
+   * {@code markFailed}; y el TTL de la cola ({@code expireOlderThan}) corta lo
+   * que quede colgado. No pensado para extensión.
    * @param id id del trabajo
    * @param delayMillis espera antes del próximo intento, en ms */
   @Override
@@ -111,33 +113,22 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
     jdbc.update(
         """
         UPDATE llm.moderation_remoderation_queue
-        SET next_attempt_at = now() + make_interval(secs => ?)
+        SET attempts = attempts + 1, next_attempt_at = now() + make_interval(secs => ?)
         WHERE id = ? AND status = 'PENDING'
         """,
         delayMillis / MILLIS_PER_SECOND,
         id);
   }
 
-  /** PENDING más viejos que el TTL y sin lease vigente. No cambia su estado:
-   * quien llama lo cierra tras darle veredicto. No pensado para extensión.
+  /** No pensado para extensión.
    * @param ttl antigüedad máxima de un trabajo pendiente
-   * @param limit cantidad máxima de trabajos
-   * @return los trabajos vencidos, del más viejo al más nuevo */
+   * @return cantidad de trabajos vencidos */
   @Override
-  public List<RemoderationWorkItem> findExpired(java.time.Duration ttl, int limit) {
-    return jdbc.query(
-        """
-        SELECT id, message_id, course_id, sender_id, candidate, context_json, attempts, enqueued_at
-        FROM llm.moderation_remoderation_queue
-        WHERE status = 'PENDING'
-          AND next_attempt_at <= now()
-          AND enqueued_at < now() - make_interval(secs => ?)
-        ORDER BY enqueued_at
-        LIMIT ?
-        """,
-        (rs, row) -> toItem(rs),
-        (double) ttl.toSeconds(),
-        limit);
+  public int expireOlderThan(java.time.Duration ttl) {
+    return jdbc.update(
+        "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
+            + " WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)",
+        (double) ttl.toSeconds());
   }
 
   /** No pensado para extensión.

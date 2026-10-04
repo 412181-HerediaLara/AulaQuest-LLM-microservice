@@ -31,16 +31,4 @@ class ModerationDecisionResolvedEventTest {
         assertThatThrownBy(() -> new ModerationDecisionResolvedEvent("m", "BLOCK", " ", UUID.randomUUID(), null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
-
-    @Test
-    void failClosedDecisionIsADefaultBlockDistinguishableFromAContentBlock() {
-        ModerationDecision block = ModerationDecision.failClosed("m", "h");
-
-        assertThat(block.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
-        assertThat(block.getSeverity()).isEqualTo("MEDIA");
-        assertThat(block.getReasonCode()).isEqualTo(ModerationReasonCode.ENGINE_UNAVAILABLE);
-        assertThat(block.getClassifierUsed()).isEqualTo("none");
-        assertThat(block.getDegradationReason()).isEqualTo(ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
-        assertThat(block.getIncidentId()).isNotNull();
-    }
 }

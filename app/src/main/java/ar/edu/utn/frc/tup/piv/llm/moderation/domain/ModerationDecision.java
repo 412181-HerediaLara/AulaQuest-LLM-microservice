@@ -198,23 +198,6 @@ public final class ModerationDecision {
         messageId, new ClassifierRun(reasonCode, classifierUsed, latencyMs), contentHash, null);
   }
 
-  /** BLOCK por defecto (fail-closed): la re-moderación agotó reintentos o TTL.
-   * Se distingue de un bloqueo por contenido por {@code ENGINE_UNAVAILABLE},
-   * clasificador {@code none} y degradación {@code CONTEXTUAL_UNAVAILABLE}.
-   * @param messageId id del mensaje evaluado
-   * @param contentHash hash del PENDING que reemplaza
-   * @return una decisión BLOCK con severidad MEDIA */
-  public static ModerationDecision failClosed(String messageId, String contentHash) {
-    return new ModerationDecision(
-        messageId,
-        ModerationDecisionEnum.BLOCK,
-        new ClassifierRun(ModerationReasonCode.ENGINE_UNAVAILABLE, "none", 0),
-        UUID.randomUUID(),
-        contentHash,
-        ModerationReasonCode.CONTEXTUAL_UNAVAILABLE,
-        ModerationSeverity.MEDIA.name());
-  }
-
   /** @param messageId id del mensaje evaluado
    * @param run detector, motivo y latencia de la clasificación
    * @param contentHash hash del contenido del mensaje evaluado

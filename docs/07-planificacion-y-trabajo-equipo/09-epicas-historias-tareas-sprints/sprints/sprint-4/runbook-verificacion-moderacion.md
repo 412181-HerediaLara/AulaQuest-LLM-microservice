@@ -166,49 +166,44 @@ curl -s -X POST $B/incidents/$ID/resolve "${DOC[@]}" -d '{"resolution":"REVERSED
 
 Mensajes disparadores (motor determinista, sin OpenAI): spam = ≥ 3 URLs; ofuscación = Base64 de código; ofensivo = insultos del diccionario; modo degradado = texto con palabras como `amenaza`/`dudoso` (dispara el clasificador contextual; sin API key responde `PENDING_REVIEW` con `degradation_reason: CONTEXTUAL_UNAVAILABLE`, nunca `ALLOW`).
 
-## 5. Re-moderación de los `PENDING` (EP-08, H06): reintentos, cierre fail-closed y alertas
+## 5. Re-moderación de los `PENDING` (EP-08, H06): reintentos, `FAILED` y alertas
 
 Cuando el clasificador no responde, la API devuelve `PENDING` y el candidato queda en la cola
-`llm.moderation_remoderation_queue`. `ModerationRemoderationWorker` la procesa en segundo plano y publica el
-veredicto diferido `MODERATION_DECISION_RESOLVED` en `llm.events` (Key = `messageId`).
+`llm.moderation_remoderation_queue`. `ModerationRemoderationWorker` la procesa en segundo plano: al volver el
+proveedor inserta la decisión final (`supersedes_id`) y publica el veredicto diferido `MODERATION_DECISION_RESOLVED`
+en `llm.events` (Key = `messageId`), todo en una transacción junto con el cierre del trabajo (`DONE`).
 
-### Qué pasa si el proveedor sigue caído (cierre fail-closed)
+### Qué pasa si el proveedor sigue caído
 
-Un mensaje retenido no puede quedar `PENDING` para siempre. Si la re-moderación agota los intentos
-(`max-attempts`) o el trabajo supera el TTL (`ttl`, 24 h), **el mensaje se cierra con un `BLOCK` por defecto**:
+El estado seguro ante una falla es `PENDING`: el mensaje **no se publica y nunca se asume `ALLOW`**.
 
-- `decision = BLOCK`, `severity = MEDIA`, y se emite `MODERATION_DECISION_RESOLVED` con ese veredicto.
-- Se distingue de un bloqueo por contenido por `reason_code = ENGINE_UNAVAILABLE`, `classifier_used = none` y
-  `degradation_reason = CONTEXTUAL_UNAVAILABLE` en la fila final (append-only, apunta al `PENDING` con `supersedes_id`).
-- **Impacto:** un corte largo del proveedor puede bloquear mensajes legítimos. Es la opción segura (sin veredicto de
-  un proveedor no se publica). Cómo se revierte un bloqueo así desde chat/docente **no está verificado**: confirmarlo con chat-service.
-- El trabajo queda `FAILED`, sin texto del alumno (E-7), y suma a `llm.moderation.queue.failed`.
+- Cada intento fallido se reprograma con backoff exponencial (`retry-delay-ms`, tope `max-retry-delay-ms`).
+- Al agotar `max-attempts`, o si el trabajo supera el `ttl` (24 h), el trabajo pasa a `FAILED` y se borra el texto
+  del alumno (E-7). **No se inserta ningún veredicto ni se emite evento**: el mensaje sigue `PENDING` y queda
+  **visible** en la métrica `llm.moderation.queue.failed` (CA7) para que una persona actúe.
+- Si el proveedor tarda más de lo que cubren los intentos (con los valores por defecto, unos 75 s), el mensaje
+  queda `PENDING` hasta que alguien lo resuelva. Un reintento del cliente con la misma `idempotency_key` devuelve
+  ese `PENDING`; no vuelve a encolar.
 - Sin proveedores configurados el worker no reclama la cola (loguea una vez); esos trabajos se cierran por TTL.
-  Ojo en dev/staging sin claves: **todo candidato `PENDING` termina `BLOCK` a las 24 h** y emite el evento.
-- El vencimiento por TTL corre en lotes (`expiry-batch-size`) y **una transacción por trabajo**: uno que falla
-  (por ejemplo el outbox) queda `PENDING` y se reintenta en la pasada siguiente sin frenar a los demás. No toca los
-  trabajos con lease vigente (alguien los está procesando).
-- Si el mensaje ya tenía veredicto (docente u otro worker), el trabajo se cierra `DONE`: no inserta nada y no suma a
-  `llm.moderation.queue.failed`. Esa métrica cuenta solo mensajes que realmente quedaron en `BLOCK` por defecto.
-- Un veredicto real que llega justo en el borde del TTL puede perder contra el `BLOCK` por defecto ya insertado.
+- Un trabajo ya cerrado (`DONE`/`FAILED`) no se reabre: `markDone`, `markFailed` y `scheduleRetry` solo actúan sobre
+  filas `PENDING`.
+
+**Propuesta pendiente (no implementada):** cerrar automáticamente los `FAILED` con un veredicto por defecto, o con un
+evento propio de falla. Cambia lo que ve chat y exige acordarlo con G02 junto con la firma del contrato 1.2.0
+(agenda, punto 14); por eso no está en este PR.
 
 ### Propiedades (`llm.moderation.queue.*`)
 
 | Propiedad | Defecto | Efecto |
 |---|---|---|
 | `batch-size` | 10 | Trabajos reclamados por pasada |
-| `max-attempts` | 288 | Intentos antes del cierre fail-closed (≈ 24 h con backoff acotado, igual que el TTL) |
+| `max-attempts` | 5 | Intentos antes de `FAILED` |
 | `retry-delay-ms` | 5000 | Primera espera; se duplica en cada intento |
-| `max-retry-delay-ms` | 300000 | Tope de la espera (5, 10, 20, 40, 80, 160 s y luego 300 s) |
+| `max-retry-delay-ms` | 300000 | Tope de la espera |
 | `poll-delay-ms` | 2000 | Pausa entre pasadas (también la primera) |
 | `ttl` | PT24H | Antigüedad máxima de un trabajo `PENDING` |
 | `expiry-delay-ms` | 3600000 | Pausa entre pasadas del vencimiento por TTL |
-| `expiry-batch-size` | 100 | Trabajos vencidos por consulta (la pasada sigue hasta vaciar el atraso) |
 
-El intento se cuenta al **reclamar** el trabajo (no al reprogramarlo): un trabajo que mata el proceso también suma.
-Limitación conocida: `max-attempts` cubre por igual un proveedor caído y un error del propio código; un trabajo roto
-por un bug se reintenta hasta el tope (el log pasa a `WARN` desde el segundo intento). Separar ambos casos requiere una
-columna nueva en la cola (por ejemplo `error_attempts`), pendiente de aprobación de cambio de base.
 Los ITs fijan `poll-delay-ms` en 1 h (`AbstractIntegrationIT`) para que el worker de fondo no le robe la cola a los
 tests que la manejan a mano.
 
@@ -219,10 +214,11 @@ Las alertas son **sugerencias a validar con quien opera el servicio** (los umbra
 | Métrica | Alerta sugerida |
 |---|---|
 | `llm.moderation.queue.pending` (gauge) | Que no baje de 0 mientras el proveedor está sano: el worker no avanza |
-| `llm.moderation.queue.failed` (counter) | Cualquier incremento: hubo mensajes cerrados con BLOCK por defecto; revisar el proveedor |
+| `llm.moderation.queue.failed` (counter) | Cualquier incremento: hay mensajes `PENDING` sin resolver que requieren una persona |
 
-### Limitación conocida (trazabilidad)
+### Limitaciones conocidas
 
-El evento diferido lo publica un worker sin contexto de request, así que sus headers Kafka `traceparent` y
-`X-Request-Id` son nuevos y **no** los de la request original (`KAFKA_EVENT_STANDARD.md §9`). Reutilizar los originales
-exige guardarlos en la cola (columnas nuevas): queda pendiente de aprobación de cambio de base.
+- **Trazabilidad:** el evento diferido lo publica un worker sin contexto de request, así que sus headers Kafka
+  `traceparent` y `X-Request-Id` son nuevos y **no** los de la request original (`KAFKA_EVENT_STANDARD.md §9`).
+  Reutilizar los originales exige guardarlos en la cola (columnas nuevas): pendiente de aprobación de cambio de base.
+- Un trabajo que mata el proceso no suma intento hasta que el TTL lo cierra.

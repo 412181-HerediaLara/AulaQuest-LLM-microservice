@@ -47,8 +47,7 @@ class ModerationRemoderationWorkerTest {
                             org.springframework.transaction.support.TransactionOperations.withoutTransaction()),
                     eventPublisher,
                     new ModerationRemoderationWorker.Classifiers(router, severity),
-                    new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000), meters,
-                    new ModerationFailClosedResolver(decisionRepository, eventPublisher));
+                    new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000), meters);
 
     @BeforeEach
     void routerHasProviders() {
@@ -91,7 +90,7 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void schedulesRetryWhenNoProviderResolves() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 1)));
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
 
@@ -103,11 +102,9 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void marksFailedWhenAttemptsExhausted() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 5)));
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
-        when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
-                .thenAnswer(inv -> inv.getArgument(1));
 
         worker.processQueue();
 
@@ -198,8 +195,7 @@ class ModerationRemoderationWorkerTest {
         ModerationRemoderationWorker transactional = new ModerationRemoderationWorker(
                 new ModerationRemoderationWorker.Storage(queue, decisionRepository, tx), eventPublisher,
                 new ModerationRemoderationWorker.Classifiers(router, severity),
-                new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000), new SimpleMeterRegistry(),
-                new ModerationFailClosedResolver(decisionRepository, eventPublisher));
+                new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000), new SimpleMeterRegistry());
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
@@ -224,7 +220,7 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void retryDelayDoublesOnEveryAttempt() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 1), item(2, 2), item(3, 3)));
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0), item(2, 1), item(3, 2)));
         when(decisionRepository.findLatestByKey(any())).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
 
@@ -244,11 +240,9 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void failedJobsAreCounted() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 5), item(2, 5)));
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4), item(2, 4)));
         when(decisionRepository.findLatestByKey(any())).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
-        when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
-                .thenAnswer(inv -> inv.getArgument(1));
 
         worker.processQueue();
 
@@ -265,7 +259,7 @@ class ModerationRemoderationWorkerTest {
     /** An unexpected error in one job counts as an attempt and the rest of the batch still runs. */
     @Test
     void unexpectedErrorCountsAsAttemptAndDoesNotStopTheBatch() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 1), item(2, 1)));
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0), item(2, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenThrow(new IllegalStateException("db down"));
         when(decisionRepository.findLatestByKey("msg-2")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
@@ -296,51 +290,6 @@ class ModerationRemoderationWorkerTest {
         verify(queue).markDone(1);
     }
 
-    /** Out of attempts: the held message is closed with a default BLOCK/MEDIA, not left PENDING forever. */
-    @Test
-    void exhaustedAttemptsCloseTheMessageWithADefaultBlockAndTheVerdictEvent() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 5)));
-        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(
-                ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 5, "hash-1")));
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
-        var stored = org.mockito.ArgumentCaptor.forClass(ModerationDecision.class);
-        when(decisionRepository.insertSuperseding(any(), stored.capture(), any(), any(), any()))
-                .thenAnswer(inv -> inv.getArgument(1));
-
-        worker.processQueue();
-
-        assertThat(stored.getValue().getDecision())
-                .isEqualTo(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum.BLOCK);
-        assertThat(stored.getValue().getSeverity()).isEqualTo("MEDIA");
-        assertThat(stored.getValue().getContentHash()).isEqualTo("hash-1");
-        assertThat(stored.getValue().getDegradationReason()).isEqualTo("CONTEXTUAL_UNAVAILABLE");
-        var event = org.mockito.ArgumentCaptor.forClass(ModerationDecisionResolvedEvent.class);
-        verify(eventPublisher).publishDecisionResolved(event.capture());
-        assertThat(event.getValue().decision()).isEqualTo("BLOCK");
-        assertThat(event.getValue().severity()).isEqualTo("MEDIA");
-        verify(queue).markFailed(1);
-    }
-
-    /** The retry budget outlives the old 75 s window: the 5th attempt is still retried, with the doubled delay. */
-    @Test
-    void keepsRetryingPastTheOldSeventyFiveSecondWindow() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 5)));
-        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
-        ModerationRemoderationWorker generous = new ModerationRemoderationWorker(
-                new ModerationRemoderationWorker.Storage(queue, decisionRepository,
-                        org.springframework.transaction.support.TransactionOperations.withoutTransaction()),
-                eventPublisher, new ModerationRemoderationWorker.Classifiers(router, severity),
-                new ModerationRemoderationWorker.QueueSettings(10, 288, 5000, 300000), new SimpleMeterRegistry(),
-                new ModerationFailClosedResolver(decisionRepository, eventPublisher));
-
-        generous.processQueue();
-
-        verify(queue).scheduleRetry(1, 80000);
-        verify(queue, never()).markFailed(1);
-        verify(eventPublisher, never()).publishDecisionResolved(any());
-    }
-
     /** No provider configured: nothing to re-moderate with, so the queue is not even claimed. */
     @Test
     void doesNotClaimWhenNoProviderIsConfigured() {
@@ -355,7 +304,7 @@ class ModerationRemoderationWorkerTest {
     /** A database failure while recording the failure must not abort the rest of the batch. */
     @Test
     void aFailureWhileRecordingTheFailureDoesNotStopTheBatch() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 1), item(2, 1)));
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0), item(2, 0)));
         when(decisionRepository.findLatestByKey(any())).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
         org.mockito.Mockito.doThrow(new IllegalStateException("db down")).when(queue).scheduleRetry(1, 5000);
@@ -368,26 +317,11 @@ class ModerationRemoderationWorkerTest {
     /** Each failed job is recorded exactly once, even when the job itself threw. */
     @Test
     void aJobThatThrowsIsRecordedAsFailedOnlyOnce() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 1)));
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenThrow(new IllegalStateException("db down"));
 
         worker.processQueue();
 
         verify(queue, org.mockito.Mockito.times(1)).scheduleRetry(1, 5000);
-    }
-
-    /** Must fail if a message that already had a verdict is counted as FAILED: the alert metric would lie. */
-    @Test
-    void exhaustedAttemptsOnAnAlreadyResolvedMessageCloseDoneAndAreNotCounted() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 5)));
-        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(
-                ModerationDecision.allow("msg-1", new ModerationDecision.ClassifierRun("CLEAN", "omni", 3), "h", "BAJA")));
-
-        worker.processQueue();
-
-        verify(queue).markDone(1);
-        verify(queue, never()).markFailed(1);
-        verify(eventPublisher, never()).publishDecisionResolved(any());
-        assertThat(meters.get("llm.moderation.queue.failed").counter().count()).isZero();
     }
 }

@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationCandidateDecisionService;
-import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationFailClosedResolver;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
@@ -187,109 +186,6 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         assertThat(events).isEmpty();
     }
 
-    /** Outage longer than the retries: the held message is closed with a default BLOCK and the verdict is emitted. */
-    @Test
-    void exhaustedAttemptsCloseTheMessageWithADefaultBlockAndTheVerdict() {
-        String key = key("exhausted");
-        providerUp.set(false);
-        decide(key);
-        ModerationRemoderationWorker worker = worker(queue, decisions, router(), recordingPublisher(),
-                new ModerationRemoderationWorker.QueueSettings(50, 2, 5, 5));
-
-        worker.processQueue();
-        assertThat(queuedStatus(key)).as("first failure is only retried").isEqualTo("PENDING");
-        makeDue(key);
-        worker.processQueue();
-
-        assertThat(decisions.findLatestByKey(key)).get().satisfies(d -> {
-            assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
-            assertThat(d.getSeverity()).isEqualTo("MEDIA");
-            assertThat(d.getDegradationReason()).isEqualTo(ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
-        });
-        assertThat(rows(key)).isEqualTo(2);
-        assertThat(supersedesThePending(key)).isTrue();
-        assertThat(queuedStatus(key)).isEqualTo("FAILED");
-        assertThat(events).singleElement().satisfies(e -> assertThat(e.decision()).isEqualTo("BLOCK"));
-    }
-
-    /** The TTL expiry gives the same final answer, in one transaction with the queue state. */
-    @Test
-    void ttlExpiryClosesTheMessageWithADefaultBlockToo() {
-        String key = key("ttl");
-        providerUp.set(false);
-        decide(key);
-        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", key);
-        ModerationEventPublisherPort publisher = recordingPublisher();
-        var expiry = new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
-                queue, java.time.Duration.ofHours(24), new SimpleMeterRegistry(),
-                new ModerationFailClosedResolver(decisions, publisher), tx, 100);
-
-        expiry.expire();
-
-        assertThat(decisions.findLatestByKey(key)).get()
-                .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK));
-        assertThat(queuedStatus(key)).isEqualTo("FAILED");
-        assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, key)).isEmpty();
-        assertThat(events).singleElement().satisfies(e -> assertThat(e.decision()).isEqualTo("BLOCK"));
-    }
-
-    /** One job that cannot be closed (outbox down for it) stays PENDING and the rest still expire. */
-    @Test
-    void aBrokenExpiredJobDoesNotBlockTheOthers() {
-        String broken = key("ttl-broken");
-        String fine = key("ttl-fine");
-        providerUp.set(false);
-        decide(broken);
-        decide(fine);
-        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id IN (?, ?)", broken, fine);
-        ModerationEventPublisherPort flaky = new ModerationEventPublisherPort() {
-            @Override
-            public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
-            }
-
-            @Override
-            public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
-                if (event.messageId().equals(broken)) {
-                    throw new IllegalStateException("outbox down");
-                }
-                events.add(event);
-            }
-        };
-        var expiry = new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
-                queue, java.time.Duration.ofHours(24), new SimpleMeterRegistry(),
-                new ModerationFailClosedResolver(decisions, flaky), tx, 100);
-
-        expiry.expire();
-
-        assertThat(queuedStatus(fine)).isEqualTo("FAILED");
-        assertThat(decisions.findLatestByKey(fine)).get()
-                .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK));
-        assertThat(queuedStatus(broken)).as("rolled back: it is retried on the next pass").isEqualTo("PENDING");
-        assertThat(rows(broken)).isEqualTo(1);
-        assertThat(events).extracting(ModerationDecisionResolvedEvent::messageId).containsExactly(fine);
-    }
-
-    /** The default BLOCK never overrides a verdict the message already got by another way. */
-    @Test
-    void expiryClosesDoneAMessageThatAlreadyHasAVerdict() {
-        String key = key("ttl-resolved");
-        pendingAndQueued(key);
-        decisions.insertSuperseding(key, ModerationDecision.allow(key, new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "fake", 5), "h", "BAJA"),
-                COURSE, null, null);
-        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", key);
-        var expiry = new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
-                queue, java.time.Duration.ofHours(24), new SimpleMeterRegistry(),
-                new ModerationFailClosedResolver(decisions, recordingPublisher()), tx, 100);
-
-        expiry.expire();
-
-        assertThat(queuedStatus(key)).isEqualTo("DONE");
-        assertThat(decisions.findLatestByKey(key)).get()
-                .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW));
-        assertThat(rows(key)).isEqualTo(2);
-        assertThat(events).isEmpty();
-    }
-
     /** The core guarantee of the PR against the real database: the verdict row and the outbox row commit together. */
     @Test
     void finalDecisionAndOutboxEventCommitTogether() {
@@ -309,11 +205,11 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                 "SELECT payload->>'messageId' AS message_id, payload->>'decision' AS decision, payload->>'severity' AS severity,"
                         + " payload->>'decisionId' AS decision_id, payload->>'resolvedAt' AS resolved_at"
                         + " FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_RESOLVED' AND message_key = ?", key);
+        var stored = decisions.findLatestByKey(key).orElseThrow();
         assertThat(payload.get("message_id")).isEqualTo(key);
-        assertThat(payload.get("decision")).isEqualTo(decisions.findLatestByKey(key).orElseThrow().getDecision().name());
-        assertThat(payload.get("severity")).isEqualTo("MEDIA");
-        assertThat(java.util.UUID.fromString((String) payload.get("decision_id")))
-                .isEqualTo(decisions.findLatestByKey(key).orElseThrow().getIncidentId());
+        assertThat(payload.get("decision")).isEqualTo(stored.getDecision().name());
+        assertThat(payload.get("severity")).isEqualTo(stored.getSeverity());
+        assertThat(java.util.UUID.fromString((String) payload.get("decision_id"))).isEqualTo(stored.getIncidentId());
         assertThat(java.time.OffsetDateTime.parse((String) payload.get("resolved_at"))).isNotNull();
     }
 
@@ -362,6 +258,28 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                 Boolean.class, key)).isTrue();
     }
 
+    /** Out of attempts the job ends FAILED (visible in the metric) and the message stays PENDING: no verdict is invented. */
+    @Test
+    void exhaustedAttemptsLeaveTheJobFailedAndTheMessagePending() {
+        String key = key("exhausted");
+        providerUp.set(false);
+        decide(key);
+        ModerationRemoderationWorker worker = worker(queue, decisions, router(), recordingPublisher(),
+                new ModerationRemoderationWorker.QueueSettings(50, 2, 5, 5));
+
+        worker.processQueue();
+        assertThat(queuedStatus(key)).as("first failure is only retried").isEqualTo("PENDING");
+        makeDue(key);
+        worker.processQueue();
+
+        assertThat(queuedStatus(key)).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, key)).isEmpty();
+        assertThat(decisions.findLatestByKey(key)).get()
+                .satisfies(d -> assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING));
+        assertThat(rows(key)).isEqualTo(1);
+        assertThat(events).isEmpty();
+    }
+
     // ---- helpers ----
 
     private static String key(String name) {
@@ -397,8 +315,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                                                 RoundRobinModerationRouter router, ModerationEventPublisherPort publisher,
                                                 ModerationRemoderationWorker.QueueSettings settings) {
         return new ModerationRemoderationWorker(new ModerationRemoderationWorker.Storage(q, d, tx), publisher,
-                new ModerationRemoderationWorker.Classifiers(router, severity()), settings, new SimpleMeterRegistry(),
-                new ModerationFailClosedResolver(d, publisher));
+                new ModerationRemoderationWorker.Classifiers(router, severity()), settings, new SimpleMeterRegistry());
     }
 
     private static SeverityClassifier severity() {
