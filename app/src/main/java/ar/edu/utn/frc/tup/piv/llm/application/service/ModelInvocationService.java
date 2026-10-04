@@ -324,7 +324,11 @@ public class ModelInvocationService {
     /** Acceso asociado al último fallo de candidato. */
     private InvocationFailurePolicy.Access access;
 
-    /** Crea el acumulador para una única operación TUTOR. */
+    /**
+     * Crea el acumulador para una única operación TUTOR.
+     *
+     * @param operationParam operación compartida por el recorrido
+     */
     private TutorFailures(TutorOperation operationParam) {
       operation = operationParam;
     }
