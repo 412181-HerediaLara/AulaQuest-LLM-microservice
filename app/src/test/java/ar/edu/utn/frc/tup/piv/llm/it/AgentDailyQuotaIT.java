@@ -229,11 +229,11 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
     String body =
         json.writeValueAsString(
             java.util.Map.of(
-                "messageId", "msg-" + UUID.randomUUID(),
-                "cohortId", cohort.toString(),
-                "threadId", "thread-" + UUID.randomUUID(),
-                "senderRole", "student",
-                "studentId", student,
+                "message_id", "msg-" + UUID.randomUUID(),
+                "cohort_id", cohort.toString(),
+                "thread_id", "thread-" + UUID.randomUUID(),
+                "sender_role", "student",
+                "student_id", student,
                 "text", "@agente ¿de qué trata el documento?"));
     return mvc.perform(
         post(MENTIONS)

@@ -13,13 +13,17 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -474,6 +478,40 @@ class MentionLoopProtectionTest {
     }
 
     @Test
+    @DisplayName("El nombre camelCase viejo ya no se acepta: messageId ausente -> 400")
+    void legacyCamelCaseFieldIsNoLongerAccepted() throws Exception {
+      // Todos los campos en snake_case salvo messageId, que es el nombre viejo.
+      String legacy =
+          """
+          {"messageId":"msg-legacy","cohort_id":"c-1","thread_id":"th-legacy",
+           "sender_role":"student","student_id":"st-1","text":"@agente hola"}""";
+
+      mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(legacy))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+      // Un 400 de validación no consume el disyuntor del hilo
+      assertEquals(0, circuitBreaker.getRecentMentionCount("th-legacy"));
+    }
+
+    @Test
+    @DisplayName("La respuesta 200 expone solo las claves reply_text, citations y status")
+    void responseWireExposesOnlySnakeCaseKeys() throws Exception {
+      var result =
+          mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                  .content(body("th-keys", "student", "@agente hola")))
+              .andExpect(status().isOk())
+              .andReturn();
+
+      JsonNode payload = new ObjectMapper().readTree(result.getResponse().getContentAsString());
+      Set<String> keys = new HashSet<>();
+      payload.fieldNames().forEachRemaining(keys::add);
+
+      assertEquals(Set.of("reply_text", "citations", "status"), keys);
+      assertFalse(keys.contains("replyText"));
+    }
+
+    @Test
     @DisplayName("JSON malformado responde 400 sin procesar la mención")
     void malformedJsonIsRejected() throws Exception {
       mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{\"thread_id\":"))
@@ -510,9 +548,9 @@ class MentionLoopProtectionTest {
       mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
               .content(body("th-flood", "student", text)))
           .andExpect(status().isOk())
-          .andExpect(jsonPath("$.replyText", org.hamcrest.Matchers.not(
+          .andExpect(jsonPath("$.reply_text", org.hamcrest.Matchers.not(
               org.hamcrest.Matchers.containsString("@agent"))))
-          .andExpect(jsonPath("$.replyText", org.hamcrest.Matchers.not(
+          .andExpect(jsonPath("$.reply_text", org.hamcrest.Matchers.not(
               org.hamcrest.Matchers.containsString("\uFF20"))));
     }
 

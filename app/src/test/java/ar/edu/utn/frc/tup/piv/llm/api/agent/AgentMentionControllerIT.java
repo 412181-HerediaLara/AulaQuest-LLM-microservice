@@ -191,12 +191,15 @@ class AgentMentionControllerIT {
         .andExpect(jsonPath("$.status", is("OK")))
         .andExpect(
             jsonPath(
-                "$.replyText",
+                "$.reply_text",
                 is("Un puntero es una variable que almacena una direccion de memoria.")))
         .andExpect(jsonPath("$.citations", hasSize(1)))
-        .andExpect(jsonPath("$.citations[0].documentName", is("Apunte de Sistemas")))
-        .andExpect(jsonPath("$.citations[0].pageNumber", is(47)))
-        .andExpect(jsonPath("$.citations[0].excerpt", notNullValue()));
+        .andExpect(jsonPath("$.citations[0].document_name", is("Apunte de Sistemas")))
+        .andExpect(jsonPath("$.citations[0].page_number", is(47)))
+        .andExpect(jsonPath("$.citations[0].excerpt", notNullValue()))
+        .andExpect(jsonPath("$.replyText").doesNotExist())
+        .andExpect(jsonPath("$.citations[0].documentName").doesNotExist())
+        .andExpect(jsonPath("$.citations[0].pageNumber").doesNotExist());
 
     assertThat(modelAdapter.getInvocationCount()).isEqualTo(1);
     assertThat(auditRepository.hasAction("agent.mention.answered")).isTrue();
@@ -226,7 +229,7 @@ class AgentMentionControllerIT {
                 .content(mapper.writeValueAsString(request)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status", is("BLOCKED_NO_SOURCE")))
-        .andExpect(jsonPath("$.replyText", is(AgentMentionService.ABSTENTION_MESSAGE)))
+        .andExpect(jsonPath("$.reply_text", is(AgentMentionService.ABSTENTION_MESSAGE)))
         .andExpect(jsonPath("$.citations", empty()));
 
     // 0 llamadas al modelo generador (0 tokens consumidos)
@@ -259,7 +262,7 @@ class AgentMentionControllerIT {
                 .content(mapper.writeValueAsString(request)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status", is(AgentMentionService.STATUS_BLOCKED_NO_SOURCE)))
-        .andExpect(jsonPath("$.replyText", is(AgentMentionService.ABSTENTION_MESSAGE)))
+        .andExpect(jsonPath("$.reply_text", is(AgentMentionService.ABSTENTION_MESSAGE)))
         .andExpect(jsonPath("$.citations", empty()));
 
     assertThat(modelAdapter.getInvocationCount()).isZero();
@@ -294,7 +297,7 @@ class AgentMentionControllerIT {
                 .content(mapper.writeValueAsString(request)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status", is("BLOCKED")))
-        .andExpect(jsonPath("$.replyText", is(AgentMentionService.MODERATION_BLOCKED_MESSAGE)))
+        .andExpect(jsonPath("$.reply_text", is(AgentMentionService.MODERATION_BLOCKED_MESSAGE)))
         .andExpect(jsonPath("$.citations", empty()));
 
     // La respuesta original NUNCA llega al cliente
@@ -334,7 +337,7 @@ class AgentMentionControllerIT {
                   .content(mapper.writeValueAsString(request)))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.status", is(AgentMentionService.STATUS_BLOCKED)))
-          .andExpect(jsonPath("$.replyText", is(AgentMentionService.MODERATION_HELD_MESSAGE)))
+          .andExpect(jsonPath("$.reply_text", is(AgentMentionService.MODERATION_HELD_MESSAGE)))
           .andExpect(jsonPath("$.citations", empty()));
     }
 

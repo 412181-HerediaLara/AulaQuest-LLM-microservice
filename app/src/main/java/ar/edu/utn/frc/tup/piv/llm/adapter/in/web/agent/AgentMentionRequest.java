@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
-import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import java.nio.charset.StandardCharsets;
@@ -14,25 +13,20 @@ import java.util.UUID;
  * @param text texto del mensaje que contiene la mención. */
 public record AgentMentionRequest(
     @NotBlank(message = "messageId no puede estar vacío")
-        @JsonProperty("messageId")
-        @JsonAlias("message_id")
+        @JsonProperty("message_id")
         String messageId,
     @NotBlank(message = "cohortId no puede estar vacío")
-        @JsonProperty("cohortId")
-        @JsonAlias("cohort_id")
+        @JsonProperty("cohort_id")
         String cohortId,
     @NotBlank(message = "threadId no puede estar vacío")
-        @JsonProperty("threadId")
-        @JsonAlias("thread_id")
+        @JsonProperty("thread_id")
         String threadId,
     // Sin @NotBlank: un rol ausente se descarta con 204 en MentionSenderValidator
     // (LLM-S18-H02 CA5), no con 400, para no tratar al remitente como error.
-    @JsonProperty("senderRole")
-        @JsonAlias("sender_role")
-        String senderRole,
+    @JsonProperty("sender_role")
+    String senderRole,
     @NotBlank(message = "studentId no puede estar vacío")
-        @JsonProperty("studentId")
-        @JsonAlias("student_id")
+        @JsonProperty("student_id")
         String studentId,
     @NotBlank(message = "text no puede estar vacío") @JsonProperty("text") String text) {
 

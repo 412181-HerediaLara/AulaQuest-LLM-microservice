@@ -47,11 +47,11 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
     String body =
         json.writeValueAsString(
             Map.of(
-                "messageId", messageId,
-                "cohortId", cohort.toString(),
-                "threadId", thread,
-                "senderRole", role,
-                "studentId", student,
+                "message_id", messageId,
+                "cohort_id", cohort.toString(),
+                "thread_id", thread,
+                "sender_role", role,
+                "student_id", student,
                 "text", text));
     return mvc.perform(
         post(MENTIONS)
