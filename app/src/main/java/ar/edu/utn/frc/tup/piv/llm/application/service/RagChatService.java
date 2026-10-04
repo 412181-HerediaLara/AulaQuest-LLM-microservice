@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
@@ -341,7 +342,7 @@ public class RagChatService {
           review.review(result.text(), systemPrompt, contextChunks, consulta(request, actor));
       respuestaTexto = verdict.texto();
       estado = verdict.estado();
-    } catch (ModelTimeoutException | InvalidModelResponseException exception) {
+    } catch (ModelTimeoutException | InvalidModelResponseException | ProviderUnavailableException exception) {
       respuestaTexto =
           "El tutor no está disponible en este momento. Podés reintentar tu consulta en unos"
               + " segundos.";

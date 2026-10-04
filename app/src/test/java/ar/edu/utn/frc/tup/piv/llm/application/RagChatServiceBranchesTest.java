@@ -29,6 +29,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -156,6 +157,18 @@ class RagChatServiceBranchesTest {
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenThrow(new InvalidModelResponseException("x"));
+    assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
+        .isEqualTo("UNAVAILABLE");
+  }
+
+  @Test
+  void exhaustedTutorCandidatesYieldUnavailable() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables"));
+
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
         .isEqualTo("UNAVAILABLE");
   }
