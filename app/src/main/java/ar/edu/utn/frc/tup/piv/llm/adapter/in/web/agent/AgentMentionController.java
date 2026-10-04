@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentLoopMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
@@ -44,24 +45,52 @@ public class AgentMentionController {
    * en los constructores de prueba sin contexto de seguridad. */
   private final AgentGatewayAuthorization gatewayAuthorization;
 
+  /** Cuenta los bucles detectados y las menciones rechazadas, por curso. */
+  private final AgentLoopMetrics loopMetrics;
+
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
    * @param gatewayAuthorizationParam contrasta el rol con la identidad del
-   *     Gateway (#4060) */
+   *     Gateway (#4060)
+   * @param loopMetricsParam métricas del disyuntor por curso (#4058) */
   @Autowired
   public AgentMentionController(
       AgentMentionService serviceParam,
       MentionSenderValidator senderValidatorParam,
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam,
-      AgentGatewayAuthorization gatewayAuthorizationParam) {
+      AgentGatewayAuthorization gatewayAuthorizationParam,
+      AgentLoopMetrics loopMetricsParam) {
     this.service = serviceParam;
     this.senderValidator = senderValidatorParam;
     this.circuitBreaker = circuitBreakerParam;
     this.sanitizer = sanitizerParam;
     this.gatewayAuthorization = gatewayAuthorizationParam;
+    this.loopMetrics = loopMetricsParam != null ? loopMetricsParam : new AgentLoopMetrics();
+  }
+
+  /** Construye el controlador sin métricas.
+   * @param serviceParam servicio que resuelve la mención (RAG + citas)
+   * @param senderValidatorParam valida que el rol del remitente pueda
+   * @param circuitBreakerParam corta el hilo si detecta un posible bucle
+   * @param sanitizerParam limpia auto-menciones del texto antes
+   * @param gatewayAuthorizationParam contrasta el rol con la identidad del
+   *     Gateway, o {@code null} para no contrastarlo */
+  public AgentMentionController(
+      AgentMentionService serviceParam,
+      MentionSenderValidator senderValidatorParam,
+      MentionLoopCircuitBreaker circuitBreakerParam,
+      AgentSelfMentionSanitizer sanitizerParam,
+      AgentGatewayAuthorization gatewayAuthorizationParam) {
+    this(
+        serviceParam,
+        senderValidatorParam,
+        circuitBreakerParam,
+        sanitizerParam,
+        gatewayAuthorizationParam,
+        null);
   }
 
   /** Construye el controlador sin contraste de identidad del Gateway.
@@ -74,7 +103,7 @@ public class AgentMentionController {
       MentionSenderValidator senderValidatorParam,
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam) {
-    this(serviceParam, senderValidatorParam, circuitBreakerParam, sanitizerParam, null);
+    this(serviceParam, senderValidatorParam, circuitBreakerParam, sanitizerParam, null, null);
   }
 
   /** Construye el controlador con validador, circuit breaker y sanitizador por
@@ -126,6 +155,7 @@ public class AgentMentionController {
     // 2. Control de bucle por hilo (LLM-S18-H02 CA4)
     var loopResult = circuitBreaker.evaluateMention(request.threadId());
     if (!loopResult.allowed()) {
+      recordLoop(loopResult, request.cohortId());
       ProblemDetail p = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
       p.setDetail("Posible bucle detectado en el hilo");
       p.setProperty("code", MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED);
@@ -188,6 +218,7 @@ public class AgentMentionController {
     }
     var loopResult = circuitBreaker.evaluateMention(req.threadId());
     if (!loopResult.allowed()) {
+      recordLoop(loopResult, req.cohortId());
       ProblemDetail p = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
       p.setDetail("Posible bucle detectado en el hilo");
       p.setProperty("code", MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED);
@@ -209,6 +240,14 @@ public class AgentMentionController {
             req.studentId(),
             req.text());
     return handleMention(request, null);
+  }
+
+  private void recordLoop(MentionLoopCircuitBreaker.EvaluationResult loopResult, String cohortId) {
+    if (loopResult.loopSuspected()) {
+      loopMetrics.recordLoopSuspected(cohortId);
+    } else {
+      loopMetrics.recordLoopRejected(cohortId);
+    }
   }
 
   /** Arma la identidad del llamador. El servicio y el usuario real salen de la

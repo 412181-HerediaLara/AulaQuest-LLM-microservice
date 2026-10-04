@@ -1,0 +1,90 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
+import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
+import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+
+@DisplayName("LLM-S18-H02 #4058 — Métrica LOOP_SUSPECTED por curso")
+class AgentLoopMetricsTest {
+
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+  private final AgentMentionController controller =
+      new AgentMentionController(
+          null,
+          new MentionSenderValidator(),
+          new MentionLoopCircuitBreaker(),
+          new AgentSelfMentionSanitizer(),
+          null,
+          new AgentLoopMetrics(registry));
+
+  private double count(String name, String course) {
+    var counter =
+        registry.find(name).tag(AgentLoopMetrics.COURSE_TAG, course).counter();
+    return counter == null ? 0 : counter.count();
+  }
+
+  private HttpStatus mention(String course, String thread, String role) {
+    return (HttpStatus)
+        controller
+            .handleMention(new AgentMentionRequest("m", course, thread, role, "st", "@agente"))
+            .getStatusCode();
+  }
+
+  @Test
+  @DisplayName("Abrir el circuito cuenta un LOOP_SUSPECTED del curso; las siguientes, rechazos")
+  void tripAndRejectionsAreCountedByCourse() {
+    for (int i = 0; i < 3; i++) {
+      assertThat(mention("curso-a", "th-1", "student")).isEqualTo(HttpStatus.OK);
+    }
+    assertThat(mention("curso-a", "th-1", "student")).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    assertThat(mention("curso-a", "th-1", "student")).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    assertThat(mention("curso-a", "th-1", "student")).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, "curso-a")).isEqualTo(1);
+    assertThat(count(AgentLoopMetrics.LOOP_REJECTED, "curso-a")).isEqualTo(2);
+    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, "curso-b")).isZero();
+  }
+
+  @Test
+  @DisplayName("La etiqueta es el curso, nunca el hilo")
+  void tagIsTheCourseNotTheThread() {
+    for (int i = 0; i < 4; i++) {
+      mention("curso-c", "th-secreto", "teacher");
+    }
+    assertThat(registry.find(AgentLoopMetrics.LOOP_SUSPECTED).counter().getId().getTags())
+        .extracting(tag -> tag.getKey())
+        .containsExactly(AgentLoopMetrics.COURSE_TAG);
+    assertThat(registry.find(AgentLoopMetrics.LOOP_SUSPECTED).tag("thread_id", "th-secreto").counter())
+        .isNull();
+  }
+
+  @Test
+  @DisplayName("Los descartes por rol no cuentan como bucle")
+  void silentDropsAreNotCounted() {
+    for (int i = 0; i < 10; i++) {
+      assertThat(mention("curso-d", "th-bot", "bot")).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+    assertThat(registry.find(AgentLoopMetrics.LOOP_SUSPECTED).counters()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Sin curso usa 'unknown'; sin registro no falla")
+  void missingCourseAndMissingRegistry() {
+    AgentLoopMetrics metrics = new AgentLoopMetrics(registry);
+    metrics.recordLoopSuspected(null);
+    metrics.recordLoopRejected("  ");
+    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, AgentLoopMetrics.UNKNOWN_COURSE)).isEqualTo(1);
+    assertThat(count(AgentLoopMetrics.LOOP_REJECTED, AgentLoopMetrics.UNKNOWN_COURSE)).isEqualTo(1);
+
+    new AgentLoopMetrics().recordLoopSuspected("curso-e");
+    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, "curso-e")).isZero();
+  }
+}
