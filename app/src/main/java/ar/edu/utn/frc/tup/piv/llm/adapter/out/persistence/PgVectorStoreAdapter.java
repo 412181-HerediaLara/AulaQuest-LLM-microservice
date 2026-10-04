@@ -20,6 +20,14 @@ import org.springframework.stereotype.Repository;
  * `docs/estado-implementacion/ep-09/`). */
 @Repository
 public class PgVectorStoreAdapter implements VectorStorePort {
+  /** Modelo de embeddings activo, {@code "proveedor:modelo"} del despliegue
+   * asignado a la función embedding (#3949): solo esos vectores son
+   * comparables con el de la consulta. */
+  static final String ACTIVE_EMBEDDING_MODEL =
+      "(select dep.provider_key || ':' || dep.model_id from llm.function_model_config f"
+          + " join llm.model_deployments dep on dep.id = f.model_deployment_id"
+          + " where f.function = 'embedding' and f.enabled)";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -68,12 +76,14 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             chunk.chunkIndex(),
             chunk.contentText(),
             toPgVector(embedding),
-            instructionSuspectIds.contains(chunk.id())
+            instructionSuspectIds.contains(chunk.id()),
+            modelKey(embedding)
           });
     }
     jdbc.batchUpdate(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding, instruction_suspect) values (?, ?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, instruction_suspect, embedding_model)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         batchArgs);
   }
 
@@ -84,14 +94,15 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
     jdbc.update(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding) values (?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, embedding_model) values (?, ?, ?, ?, ?, ?, ?, ?)",
         chunk.id(),
         chunk.documentId(),
         chunk.documentName(),
         chunk.pageNumber(),
         chunk.chunkIndex(),
         chunk.contentText(),
-        toPgVector(embedding));
+        toPgVector(embedding),
+        modelKey(embedding));
   }
 
   /** Busca los fragmentos más similares al vector de consulta, restringidos.
@@ -143,6 +154,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + inSql
             + ") and c.embedding is not null "
             + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
+            + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
+            + ACTIVE_EMBEDDING_MODEL + ") "
             + "order by c.embedding OPERATOR(llm.<=>) ? limit ?";
 
     List<Object> params = new ArrayList<>();
@@ -198,6 +211,14 @@ public class PgVectorStoreAdapter implements VectorStorePort {
    * pgvector rechaza un vector de 0 dimensiones y abortaría el lote entero.
    * @param embedding resultado cuyo vector se traduce a {@code embedding}.
    * @return el vector de pgvector, o {@code null} si no tiene dimensiones. */
+  /** @return el modelo que generó el vector, o {@code null} si el fragmento
+   *     quedó sin vector (pendiente de embedding) */
+  private static String modelKey(EmbeddingResult embedding) {
+    return embedding != null && embedding.vector() != null && embedding.vector().length > 0
+        ? embedding.modelKey()
+        : null;
+  }
+
   private PGvector toPgVector(EmbeddingResult embedding) {
     return (embedding != null && embedding.vector() != null && embedding.vector().length > 0)
         ? new PGvector(embedding.vector())
