@@ -89,6 +89,16 @@ public record Conversation(
     return ESTADO_ABIERTA.equalsIgnoreCase(estado());
   }
 
+  /** Una conversación no se continúa desde otro desafío ni otro curso: se
+   * mezclarían historiales. Un dato sin cargar en la conversación no restringe.
+   * @param cohortId curso-cohorte del pedido
+   * @param challenge desafío del pedido
+   * @return {@code true} si el pedido es del mismo desafío y curso */
+  public boolean esDelMismoDesafio(UUID cohortId, UUID challenge) {
+    return (courseCohortId() == null || courseCohortId().equals(cohortId))
+        && (challengeId() == null || challengeId().equals(challenge));
+  }
+
   /** @return una copia de esta conversación con estado {@link #ESTADO_CERRADA} */
   public Conversation cerrar() {
     return new Conversation(

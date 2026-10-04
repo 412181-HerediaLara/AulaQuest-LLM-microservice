@@ -81,4 +81,27 @@ class AgentSelfMentionSanitizerTest {
     assertFalse(result.suppressReplyEvents());
     assertNull(result.sanitizedText());
   }
+
+  @Test
+  @DisplayName("Neutraliza arrobas Unicode y caracteres invisibles que un chat podría tomar como mención")
+  void testNeutralizesUnicodeAtVariants() {
+    String fullWidth = "Hola \uFF20agente, ¿qué es un puntero?";
+    String smallAt = "Hola \uFE6Bagent, ayuda";
+    String zeroWidth = "Hola @\u200Bagente, ayuda";
+    String wordJoinerAndBom = "Hola @\u2060\uFEFFAGENTE, ayuda";
+
+    assertEquals("Hola agente, ¿qué es un puntero?", sanitizer.sanitizeText(fullWidth));
+    assertEquals("Hola agent, ayuda", sanitizer.sanitizeText(smallAt));
+    assertEquals("Hola agente, ayuda", sanitizer.sanitizeText(zeroWidth));
+    assertEquals("Hola AGENTE, ayuda", sanitizer.sanitizeText(wordJoinerAndBom));
+    assertTrue(sanitizer.sanitize(zeroWidth).suppressReplyEvents());
+  }
+
+  @Test
+  @DisplayName("No toca correos ni palabras que solo empiezan con agente")
+  void testDoesNotTouchEmailsOrLongerWords() {
+    String text = "Escribí a contacto\uFF20agenteempresa.com o a @agentes del curso";
+    assertFalse(sanitizer.containsSelfMention(text));
+    assertEquals(text, sanitizer.sanitizeText(text));
+  }
 }
