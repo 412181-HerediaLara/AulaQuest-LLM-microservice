@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentLoopMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
@@ -45,15 +45,15 @@ public class AgentMentionController {
    * en los constructores de prueba sin contexto de seguridad. */
   private final AgentGatewayAuthorization gatewayAuthorization;
 
-  /** Cuenta los bucles detectados y las menciones rechazadas, por curso. */
-  private final AgentLoopMetrics loopMetrics;
+  /** Métricas de menciones por resultado y del disyuntor, por curso. */
+  private final AgentMentionMetrics metrics;
 
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
    * @param gatewayAuthorizationParam contrasta el rol con el Gateway (#4060)
-   * @param loopMetricsParam métricas del disyuntor por curso (#4058) */
+   * @param metricsParam métricas de menciones y del disyuntor (#4051, #4058) */
   @Autowired
   public AgentMentionController(
       AgentMentionService serviceParam,
@@ -61,13 +61,13 @@ public class AgentMentionController {
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam,
       AgentGatewayAuthorization gatewayAuthorizationParam,
-      AgentLoopMetrics loopMetricsParam) {
+      AgentMentionMetrics metricsParam) {
     this.service = serviceParam;
     this.senderValidator = senderValidatorParam;
     this.circuitBreaker = circuitBreakerParam;
     this.sanitizer = sanitizerParam;
     this.gatewayAuthorization = gatewayAuthorizationParam;
-    this.loopMetrics = loopMetricsParam != null ? loopMetricsParam : new AgentLoopMetrics();
+    this.metrics = metricsParam != null ? metricsParam : new AgentMentionMetrics();
   }
 
   /** Construye el controlador sin métricas.
@@ -138,8 +138,11 @@ public class AgentMentionController {
       @Valid @RequestBody AgentMentionRequest request,
       @RequestHeader(required = false) MultiValueMap<String, String> headers) {
 
+    metrics.recordReceived(request.cohortId());
+
     // 1. Validación de rol de remitente (LLM-S18-H02 CA2/CA5)
     if (!senderValidator.isAuthorized(request.senderRole())) {
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.DROPPED_ROLE, request.cohortId());
       return ResponseEntity.noContent().build();
     }
 
@@ -147,6 +150,7 @@ public class AgentMentionController {
     if (gatewayAuthorization != null
         && gatewayAuthorization.check(request.senderRole())
             == AgentGatewayAuthorization.Decision.DROP) {
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.DROPPED_ROLE, request.cohortId());
       return ResponseEntity.noContent().build();
     }
 
@@ -203,9 +207,9 @@ public class AgentMentionController {
 
   private void recordLoop(MentionLoopCircuitBreaker.EvaluationResult loopResult, String cohortId) {
     if (loopResult.loopSuspected()) {
-      loopMetrics.recordLoopSuspected(cohortId);
+      metrics.recordLoopSuspected(cohortId);
     } else {
-      loopMetrics.recordLoopRejected(cohortId);
+      metrics.recordLoopRejected(cohortId);
     }
   }
 

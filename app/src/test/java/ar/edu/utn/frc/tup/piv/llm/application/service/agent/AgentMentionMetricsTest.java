@@ -12,8 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
-@DisplayName("LLM-S18-H02 #4058 — Métrica LOOP_SUSPECTED por curso")
-class AgentLoopMetricsTest {
+@DisplayName("LLM-S18-H01/H02 #4051, #4058 — Métricas del agente por curso")
+class AgentMentionMetricsTest {
 
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final AgentMentionController controller =
@@ -23,11 +23,11 @@ class AgentLoopMetricsTest {
           new MentionLoopCircuitBreaker(),
           new AgentSelfMentionSanitizer(),
           null,
-          new AgentLoopMetrics(registry));
+          new AgentMentionMetrics(registry));
 
   private double count(String name, String course) {
     var counter =
-        registry.find(name).tag(AgentLoopMetrics.COURSE_TAG, course).counter();
+        registry.find(name).tag(AgentMentionMetrics.COURSE_TAG, course).counter();
     return counter == null ? 0 : counter.count();
   }
 
@@ -48,9 +48,9 @@ class AgentLoopMetricsTest {
     assertThat(mention("curso-a", "th-1", "student")).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
     assertThat(mention("curso-a", "th-1", "student")).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
 
-    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, "curso-a")).isEqualTo(1);
-    assertThat(count(AgentLoopMetrics.LOOP_REJECTED, "curso-a")).isEqualTo(2);
-    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, "curso-b")).isZero();
+    assertThat(count(AgentMentionMetrics.LOOP_SUSPECTED, "curso-a")).isEqualTo(1);
+    assertThat(count(AgentMentionMetrics.LOOP_REJECTED, "curso-a")).isEqualTo(2);
+    assertThat(count(AgentMentionMetrics.LOOP_SUSPECTED, "curso-b")).isZero();
   }
 
   @Test
@@ -59,10 +59,10 @@ class AgentLoopMetricsTest {
     for (int i = 0; i < 4; i++) {
       mention("curso-c", "th-secreto", "teacher");
     }
-    assertThat(registry.find(AgentLoopMetrics.LOOP_SUSPECTED).counter().getId().getTags())
+    assertThat(registry.find(AgentMentionMetrics.LOOP_SUSPECTED).counter().getId().getTags())
         .extracting(tag -> tag.getKey())
-        .containsExactly(AgentLoopMetrics.COURSE_TAG);
-    assertThat(registry.find(AgentLoopMetrics.LOOP_SUSPECTED).tag("thread_id", "th-secreto").counter())
+        .containsExactly(AgentMentionMetrics.COURSE_TAG);
+    assertThat(registry.find(AgentMentionMetrics.LOOP_SUSPECTED).tag("thread_id", "th-secreto").counter())
         .isNull();
   }
 
@@ -72,19 +72,41 @@ class AgentLoopMetricsTest {
     for (int i = 0; i < 10; i++) {
       assertThat(mention("curso-d", "th-bot", "bot")).isEqualTo(HttpStatus.NO_CONTENT);
     }
-    assertThat(registry.find(AgentLoopMetrics.LOOP_SUSPECTED).counters()).isEmpty();
+    assertThat(registry.find(AgentMentionMetrics.LOOP_SUSPECTED).counters()).isEmpty();
   }
 
   @Test
   @DisplayName("Sin curso usa 'unknown'; sin registro no falla")
   void missingCourseAndMissingRegistry() {
-    AgentLoopMetrics metrics = new AgentLoopMetrics(registry);
+    AgentMentionMetrics metrics = new AgentMentionMetrics(registry);
     metrics.recordLoopSuspected(null);
     metrics.recordLoopRejected("  ");
-    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, AgentLoopMetrics.UNKNOWN_COURSE)).isEqualTo(1);
-    assertThat(count(AgentLoopMetrics.LOOP_REJECTED, AgentLoopMetrics.UNKNOWN_COURSE)).isEqualTo(1);
+    assertThat(count(AgentMentionMetrics.LOOP_SUSPECTED, AgentMentionMetrics.UNKNOWN_COURSE)).isEqualTo(1);
+    assertThat(count(AgentMentionMetrics.LOOP_REJECTED, AgentMentionMetrics.UNKNOWN_COURSE)).isEqualTo(1);
 
-    new AgentLoopMetrics().recordLoopSuspected("curso-e");
-    assertThat(count(AgentLoopMetrics.LOOP_SUSPECTED, "curso-e")).isZero();
+    new AgentMentionMetrics().recordLoopSuspected("curso-e");
+    assertThat(count(AgentMentionMetrics.LOOP_SUSPECTED, "curso-e")).isZero();
+  }
+
+  @Test
+  @DisplayName("#4051: cada resultado se cuenta con su etiqueta outcome y el curso")
+  void outcomesAreCountedByOutcomeAndCourse() {
+    AgentMentionMetrics metrics = new AgentMentionMetrics(registry);
+    metrics.recordReceived("curso-f");
+    for (AgentMentionMetrics.Outcome outcome : AgentMentionMetrics.Outcome.values()) {
+      metrics.recordOutcome(outcome, "curso-f");
+    }
+
+    assertThat(count(AgentMentionMetrics.RECEIVED, "curso-f")).isEqualTo(1);
+    assertThat(
+            registry.find(AgentMentionMetrics.OUTCOMES).tag(AgentMentionMetrics.COURSE_TAG, "curso-f")
+                .counters())
+        .extracting(counter -> counter.getId().getTag(AgentMentionMetrics.OUTCOME_TAG))
+        .containsExactlyInAnyOrder(
+            "answered", "abstained", "moderation_blocked", "moderation_held",
+            "quota_exceeded", "guardrail_blocked", "dropped_role");
+    new AgentMentionMetrics().recordOutcome(AgentMentionMetrics.Outcome.ANSWERED, "curso-g");
+    assertThat(registry.find(AgentMentionMetrics.OUTCOMES).tag(AgentMentionMetrics.COURSE_TAG, "curso-g")
+        .counters()).isEmpty();
   }
 }

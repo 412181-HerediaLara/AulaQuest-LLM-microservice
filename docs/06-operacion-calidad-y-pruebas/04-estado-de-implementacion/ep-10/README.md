@@ -12,7 +12,7 @@
 | #4055 Sin automenciones | `AgentSelfMentionSanitizer` | 🟢 | También neutraliza arroba Unicode (U+FF20, U+FE6B) y caracteres invisibles; falta confirmar con chat-service qué parsea como mención (adenda, M-1). |
 | #4056 Disyuntor por hilo | `MentionLoopCircuitBreaker` | 🟡 | Más de 3 menciones en 10 s → 429 `LOOP_SUSPECTED`. Se cierra solo tras 10 min sin menciones y libera hilos inactivos. **En memoria por instancia** (ver riesgo abajo). |
 | #4057 Suite | `MentionLoopProtectionTest` | 🟢 | Incluye casos por HTTP real: roles disfrazados, atributos faltantes, JSON malformado, ráfagas. |
-| #4058 Métrica y alerta | `AgentLoopMetrics` | 🟡 | Métricas construidas; la alerta es una propuesta (abajo), sin regla desplegada. |
+| #4058 Métrica y alerta | `AgentMentionMetrics` | 🟡 | Métricas construidas; la alerta es una propuesta (abajo), sin regla desplegada. |
 | #4059 Multi-instancia | — | ⚪ | **No construido, a propósito**: hoy hay una sola réplica (ver riesgo). |
 | #4060 Identidad del Gateway | `AgentGatewayAuthorization` | 🟡 | Construido en **modo observación** (`LLM_AGENT_ENFORCE_GATEWAY_IDENTITY=false`): solo loguea. Encenderlo requiere la [adenda con chat-service](../../../contracts/equipos/tema-11-adenda-agente-borrador.md) (#4048). |
 
@@ -22,6 +22,8 @@ En `/actuator/prometheus`, etiquetadas por curso (`course_cohort_id`), nunca por
 
 | Métrica | Qué cuenta |
 |---|---|
+| `llm_agent_mentions_received_total` | Menciones con cuerpo válido (#4051). |
+| `llm_agent_mentions_total{outcome}` | Resultado de cada mención: `answered`, `abstained`, `moderation_blocked`, `moderation_held`, `quota_exceeded`, `guardrail_blocked`, `dropped_role` (#4051). |
 | `llm_agent_loop_suspected_total` | Hilos que abrieron el circuito por posible bucle. |
 | `llm_agent_loop_rejected_total` | Menciones rechazadas porque el hilo ya estaba pausado. |
 

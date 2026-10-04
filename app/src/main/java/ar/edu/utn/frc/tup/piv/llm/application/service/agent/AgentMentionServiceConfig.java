@@ -24,11 +24,13 @@ public class AgentMentionServiceConfig {
   /** @param quotaRegistry control de cuotas diarias por alumno y función
    * @param auditRepository repositorio de auditoría, o {@code null} si no
    *     está disponible en el contexto
-   * @return cuotas y auditoría agrupadas en {@code UsageTracking} */
+   * @param metrics métricas de resultado de las menciones (#4051)
+   * @return cuotas, auditoría y métricas agrupadas en {@code UsageTracking} */
   @Bean
   public AgentMentionService.UsageTracking agentMentionUsageTracking(
       QuotaRegistry quotaRegistry,
-      @Autowired(required = false) AuditRepository auditRepository) {
-    return new AgentMentionService.UsageTracking(quotaRegistry, auditRepository);
+      @Autowired(required = false) AuditRepository auditRepository,
+      AgentMentionMetrics metrics) {
+    return new AgentMentionService.UsageTracking(quotaRegistry, auditRepository, metrics);
   }
 }

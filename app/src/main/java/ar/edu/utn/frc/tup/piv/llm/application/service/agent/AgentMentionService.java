@@ -94,6 +94,8 @@ public class AgentMentionService {
   private final AuditRepository auditRepository;
   /** Timeout aplicado a la invocación del modelo. */
   private final Duration modelTimeout;
+  /** Métricas de resultado de cada mención, por curso (#4051). */
+  private final AgentMentionMetrics metrics;
 
   /** Guardarraíles previos a invocar el modelo: auto-mención y validación de la
    * consulta RAG.
@@ -102,11 +104,24 @@ public class AgentMentionService {
   public record Guardrails(
       AgentSelfMentionSanitizer selfMentionSanitizer, RagQueryGuardrail ragQueryGuardrail) { }
 
-  /** Control de cuotas y auditoría opcional: siempre se usan juntos al cerrar
-   * una mención.
+  /** Control de cuotas, auditoría opcional y métricas: se usan juntos al
+   * cerrar una mención.
    * @param quotaRegistry control de cuotas diarias por alumno y función
-   * @param auditRepository repositorio de auditoría, o {@code null} */
-  public record UsageTracking(QuotaRegistry quotaRegistry, AuditRepository auditRepository) { }
+   * @param auditRepository repositorio de auditoría, o {@code null}
+   * @param metrics métricas de resultado por curso (#4051) */
+  public record UsageTracking(
+      QuotaRegistry quotaRegistry, AuditRepository auditRepository, AgentMentionMetrics metrics) {
+    /** Sin registro de métricas: cuenta en un registro nulo. */
+    public UsageTracking {
+      metrics = metrics != null ? metrics : new AgentMentionMetrics();
+    }
+
+    /** @param quotaRegistry control de cuotas diarias por alumno y función
+     * @param auditRepository repositorio de auditoría, o {@code null} */
+    public UsageTracking(QuotaRegistry quotaRegistry, AuditRepository auditRepository) {
+      this(quotaRegistry, auditRepository, null);
+    }
+  }
 
   /** @param ragQueryServiceParam recuperación de contexto RAG aislada
    * @param modelInvocationServiceParam invocación al modelo vía AI Gateway
@@ -132,6 +147,7 @@ public class AgentMentionService {
     this.selfMentionSanitizer = guardrails.selfMentionSanitizer();
     this.ragQueryGuardrail = guardrails.ragQueryGuardrail();
     this.auditRepository = usageTracking.auditRepository();
+    this.metrics = usageTracking.metrics();
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
   }
 
@@ -194,6 +210,7 @@ public class AgentMentionService {
       LOG.warn(
           "Jailbreak detectado en mención de alumno '{}': abortando antes de RAG/LLM.",
           request.studentId());
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.GUARDRAIL_BLOCKED, request.cohortId());
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "Intento de manipulación bloqueado");
     }
@@ -202,13 +219,14 @@ public class AgentMentionService {
       var guardrailResult = ragQueryGuardrail.validate(request.text(), request.studentId());
       if (!guardrailResult.valid()) {
         LOG.warn("Guardarraíl RAG activado en mención: status='{}'", guardrailResult.status());
+        metrics.recordOutcome(AgentMentionMetrics.Outcome.GUARDRAIL_BLOCKED, request.cohortId());
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, guardrailResult.userMessage());
       }
     }
 
     // 2. Cuota diaria (CA5, T5): se verifica antes del RAG y se descuenta solo
     //    si se va a invocar al modelo; una abstención no gasta cuota (#4044)
-    quotaRegistry.ensureAvailable(QuotaRegistry.FUNCTION_AGENT, request.studentId());
+    consumeQuota(request, false);
 
     // 3. Recuperación RAG aislada estrictamente por cohorte (CA1, T2)
     List<DocumentChunk> chunks = supportingChunks(request);
@@ -219,9 +237,10 @@ public class AgentMentionService {
           "Abstención explícita (BLOCKED_NO_SOURCE) para consulta en cohorte '{}': 0 tokens LLM"
               + " consumidos.",
           request.cohortId());
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.ABSTAINED, request.cohortId());
       return Optional.of(new Response(ABSTENTION_MESSAGE, List.of(), STATUS_BLOCKED_NO_SOURCE));
     }
-    quotaRegistry.consume(QuotaRegistry.FUNCTION_AGENT, request.studentId());
+    consumeQuota(request, true);
 
     // 5. Extracción de citas (documento, página, extracto)
     List<Citation> citations = new ArrayList<>();
@@ -262,6 +281,7 @@ public class AgentMentionService {
           request.messageId());
       recordAuditIfAvailable(
           "agent.mention.moderation.blocked", request, actor, decision.getReasonCode());
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.MODERATION_BLOCKED, request.cohortId());
       return Optional.of(new Response(MODERATION_BLOCKED_MESSAGE, List.of(), STATUS_BLOCKED));
     }
     if (decision.getDecision() != ModerationDecisionEnum.ALLOW) {
@@ -272,12 +292,31 @@ public class AgentMentionService {
           request.messageId());
       recordAuditIfAvailable(
           "agent.mention.moderation.held", request, actor, decision.getReasonCode());
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.MODERATION_HELD, request.cohortId());
       return Optional.of(new Response(MODERATION_HELD_MESSAGE, List.of(), STATUS_BLOCKED));
     }
 
     recordAuditIfAvailable("agent.mention.answered", request, actor, "OK");
+    metrics.recordOutcome(AgentMentionMetrics.Outcome.ANSWERED, request.cohortId());
 
     return Optional.of(new Response(sanitizedReply, citations, STATUS_OK));
+  }
+
+  /** Verifica (sin descontar) o descuenta la cuota diaria del agente, y cuenta
+   * el corte por cuota en las métricas.
+   * @param request mención con el alumno y la cohorte
+   * @param consume {@code true} para descontar, {@code false} para verificar */
+  private void consumeQuota(Request request, boolean consume) {
+    try {
+      if (consume) {
+        quotaRegistry.consume(QuotaRegistry.FUNCTION_AGENT, request.studentId());
+      } else {
+        quotaRegistry.ensureAvailable(QuotaRegistry.FUNCTION_AGENT, request.studentId());
+      }
+    } catch (QuotaExceededException exceeded) {
+      metrics.recordOutcome(AgentMentionMetrics.Outcome.QUOTA_EXCEEDED, request.cohortId());
+      throw exceeded;
+    }
   }
 
   /** Fragmentos que respaldan la respuesta según la SupportPolicy compartida
