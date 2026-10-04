@@ -14,8 +14,6 @@ import org.springframework.stereotype.Component;
  * homoglifos cirílicos comunes. - Colapso de caracteres repetidos (ej.
  * 'holaaaa' -> 'hola'). - Unión de letras separadas por puntuación. */
 @Component
-// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
-@Deprecated(since = "EP-08")
 public class TextNormalizationPipeline implements TextNormalizerPort {
 
   /** Patrones de normalización aplicados por esta instancia. */

@@ -43,18 +43,13 @@ que sigue impidiendo dos «primeras decisiones» para la misma clave.
 - Aprobación: la autora la dejó por escrito. Si el equipo pide un segundo visto bueno, falta el del
   Tech Lead.
 
-## 3. `@Deprecated` en código fuera de `POST /decisions`
+## 3. Flujo determinista anterior: sin `@Deprecated` en este PR
 
-Con el contrato 1.2.0, el flujo determinista anterior quedó fuera de `POST /decisions`. Se marcó con
-`@Deprecated(since = "EP-08")` y el comentario «se borra en H03-09». Las anotaciones no cambian el
-comportamiento. Archivos alcanzados:
-
-- Puertos: `DeterministicModerationPort`, `ModerationDetectorPort`, `TextNormalizerPort`.
-- Detectores y motores: `CodeObfuscationDetector`, `CompositeModerationDetector`,
-  `DeterministicModerationEngine`, `ProfanityDetector`, `SpamDetector`, `TextNormalizationPipeline`.
-- Servicio: `ModerationDegradationService`.
-
-**Pendiente:** el visto bueno de quien mantiene esos archivos.
+Con el contrato 1.2.0, el flujo determinista anterior (detectores, normalizador y motor compuesto) quedó
+fuera de `POST /decisions`. Una versión previa de este PR lo marcaba con `@Deprecated(since = "EP-08")`,
+pero ese código puede ser de otros equipos. Por eso **este PR no modifica esos 10 archivos**: quedan
+iguales que en `develop`. El marcado como deprecated y su borrado (H03-08 y H03-09) se coordinan con
+quien los mantiene.
 
 ## 4. Deuda declarada fuera del PR
 

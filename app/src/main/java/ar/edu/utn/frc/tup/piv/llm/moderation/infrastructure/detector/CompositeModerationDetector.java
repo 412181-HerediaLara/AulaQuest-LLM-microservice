@@ -19,8 +19,6 @@ import org.springframework.stereotype.Component;
  * la evaluación y genera la decisión BLOCK correspondiente. - Confidencialidad
  * estricta de reglas (CA5 / CA_negativo_1): la decisión resultante nunca. */
 @Component
-// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
-@Deprecated(since = "EP-08")
 public class CompositeModerationDetector implements DeterministicModerationPort {
 
   /** Logger de la clase. */

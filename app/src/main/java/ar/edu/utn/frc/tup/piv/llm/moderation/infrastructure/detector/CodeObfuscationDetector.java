@@ -23,8 +23,6 @@ import org.springframework.stereotype.Component;
  * programación. - Emite FAIL con reason_code: CODE_OBFUSCATION si contiene
  * código fuente camuflado. - No bloquea texto educativo legítimo ("Base64. */
 @Component
-// EP-08 H03-08: fuera de todo POST /decisions; se borra en H03-09.
-@Deprecated(since = "EP-08")
 public class CodeObfuscationDetector implements ModerationDetectorPort {
 
   /** Logger de la clase. */
