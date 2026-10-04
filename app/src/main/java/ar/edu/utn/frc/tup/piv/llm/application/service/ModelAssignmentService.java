@@ -1,0 +1,154 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Service;
+import org.springframework.dao.DataAccessException;
+
+/** Reemplazo administrativo atómico de la cadena de candidatos de una función. */
+@Service
+public class ModelAssignmentService {
+  /** Repositorio de asignaciones principales. */
+  private final FunctionModelAssignmentPort configs;
+  /** Repositorio de candidatos y dueño del lock. */
+  private final ModelAssignmentCandidatePort candidates;
+  /** Puerto de lectura de cadena. */
+  private final ModelCandidateChainPort chains;
+  /** Registro de providers instalados. */
+  private final ProviderAvailabilityPort providers;
+
+  /** @param configsParam assignment repository.
+   * @param candidatesParam candidate repository.
+   * @param chainsParam candidate chain repository.
+   * @param providersParam provider registry. */
+  public ModelAssignmentService(FunctionModelAssignmentPort configsParam,
+      ModelAssignmentCandidatePort candidatesParam, ModelCandidateChainPort chainsParam,
+      ProviderAvailabilityPort providersParam) {
+    this.configs = configsParam;
+    this.candidates = candidatesParam;
+    this.chains = chainsParam;
+    this.providers = providersParam;
+  }
+
+  /** Reemplaza el principal legacy y elimina los respaldos opcionales.
+   * @param function target function.
+   * @param principalId deployment id.
+   * @param actor caller. */
+  @Transactional
+  public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
+    try {
+      candidates.lock(function);
+      configs.upsert(function, principalId, actor);
+      candidates.deleteBackups(function);
+    } catch (DataAccessException exception) {
+      throw new ModelAssignmentPersistenceException(exception);
+    }
+  }
+
+  /** Carga la cadena administrativa sin exponer la causa JDBC al controlador.
+   * @param function función consultada.
+   * @return cadena configurada. */
+  public ModelCandidateChainPort.RuntimeChain load(ModelFunction function) {
+    try {
+      return chains.loadRuntime(function);
+    } catch (DataAccessException exception) {
+      throw new ModelAssignmentPersistenceException(exception);
+    }
+  }
+
+  /** Reemplaza atómicamente la cadena de TUTOR.
+   * @param function target function.
+   * @param principalId principal id.
+   * @param backups ordered backups.
+   * @param actor caller.
+   * @return persisted configuration. */
+  @Transactional
+  public CandidateConfiguration replaceCandidates(
+      ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {
+    validateTutor(function);
+    if (backups == null || backups.stream().anyMatch(java.util.Objects::isNull)) {
+      throw new IllegalArgumentException("La cadena debe tener entre uno y tres candidatos");
+    }
+    var orderedBackups = backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList();
+    validateIds(principalId, orderedBackups);
+    try {
+      candidates.lock(function);
+      var ids = new ArrayList<UUID>();
+      ids.add(principalId);
+      orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
+      validateDeployments(ids);
+      configs.upsertPreservingEnabled(function, principalId, actor);
+      candidates.deleteBackups(function);
+      orderedBackups.forEach(
+          backup -> candidates.insertBackup(function, backup.priority(), backup.modelDeploymentId()));
+      return new CandidateConfiguration(function, configs.enabled(function), principalId, orderedBackups);
+    } catch (DataAccessException exception) {
+      throw new ModelAssignmentPersistenceException(exception);
+    }
+  }
+
+  private void validateTutor(ModelFunction function) {
+    if (function != ModelFunction.TUTOR) {
+      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+    }
+  }
+
+  private static void validateIds(UUID principalId, List<Backup> backups) {
+    if (principalId == null || backups == null || backups.size() > 2) {
+      throw new IllegalArgumentException("La cadena debe tener entre uno y tres candidatos");
+    }
+    var ids = new HashSet<UUID>();
+    if (!ids.add(principalId)) {
+      throw new IllegalArgumentException("El deployment no puede repetirse");
+    }
+    for (int index = 0; index < backups.size(); index++) {
+      Backup backup = backups.get(index);
+      if (backup == null || backup.modelDeploymentId() == null || backup.priority() != index + 1
+          || !ids.add(backup.modelDeploymentId())) {
+        throw new IllegalArgumentException("Los backups deben usar prioridades contiguas y deployments únicos");
+      }
+    }
+  }
+
+  private void validateDeployments(List<UUID> ids) {
+    var sorted = ids.stream().sorted().toList();
+    var deployments = candidates.lockDeployments(sorted);
+    if (deployments.size() != sorted.size()) {
+      throw new IllegalArgumentException("El deployment no existe");
+    }
+    var providerKeys = new HashSet<String>();
+    for (var deployment : deployments) {
+      if (!"ENABLED".equals(deployment.deploymentState()) || !"ACTIVE".equals(deployment.credentialState())
+          || !same(deployment.providerKey(), deployment.credentialProviderKey())) {
+        throw new IllegalArgumentException("El deployment no es elegible");
+      }
+      if (!providers.isInstalled(deployment.providerKey())) {
+        throw new IllegalArgumentException("El provider del deployment no está instalado");
+      }
+      if (!providerKeys.add(deployment.providerKey().toLowerCase(Locale.ROOT))) {
+        throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
+      }
+    }
+  }
+
+  private static boolean same(String left, String right) {
+    return left != null && right != null && left.equalsIgnoreCase(right);
+  }
+
+  public record Backup(UUID modelDeploymentId, int priority) { }
+
+  public record CandidateConfiguration(ModelFunction function, boolean enabled, UUID principalModelDeploymentId,
+                                       List<Backup> backups) { }
+}

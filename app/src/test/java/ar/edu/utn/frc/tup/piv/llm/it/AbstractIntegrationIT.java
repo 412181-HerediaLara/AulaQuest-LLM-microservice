@@ -160,7 +160,7 @@ public abstract class AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "admin-service")
-        .header("X-Service-Scopes", "llm.institutional-calibration.manage")
+        .header("X-Service-Scopes", "llm.institutional-calibration.manage llm.model-assignment.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "ADMIN")
