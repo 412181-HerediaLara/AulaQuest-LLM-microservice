@@ -70,6 +70,19 @@ public class QuotaRegistry {
     defaultLimits.put(function.toLowerCase(java.util.Locale.ROOT), defaultDailyLimit);
   }
 
+  /** Verifica que al alumno le quede cuota, sin descontarla: corta antes de
+   * gastar en RAG cuando ya está agotada.
+   * @param function función a verificar
+   * @param studentId id del alumno
+   * @throws QuotaExceededException si el alumno ya alcanzó su límite diario */
+  public synchronized void ensureAvailable(String function, String studentId) {
+    if (getRemaining(function, studentId) == 0) {
+      long retryAfter = calculateSecondsUntilMidnightUtc();
+      String fn = function.toLowerCase(java.util.Locale.ROOT);
+      throw new QuotaExceededException(fn, retryAfter, exceededMessage(fn, retryAfter));
+    }
+  }
+
   /** Consume una unidad de cuota diaria del alumno para la función dada.
    * @param function función que consume cuota
    * @param studentId id del alumno

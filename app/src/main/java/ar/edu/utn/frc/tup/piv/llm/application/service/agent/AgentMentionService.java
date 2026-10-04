@@ -2,11 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecisionUseCase;
@@ -65,6 +67,10 @@ public class AgentMentionService {
 
   /** Recuperación de contexto RAG aislada por cohorte. */
   private final RagQueryService ragQueryService;
+  /** Contexto con la SupportPolicy compartida con tutor y chat RAG (#4044);
+   * {@code null} solo en los constructores de prueba, que usan el umbral
+   * propio de {@link RagQueryService}. */
+  private final TutorRagContextPort ragContext;
   /** Invocación al modelo, pasando siempre por el AI Gateway (M1). */
   private final ModelInvocationService modelInvocationService;
   /** Moderación previa síncrona de la respuesta generada. */
@@ -102,7 +108,8 @@ public class AgentMentionService {
    * @param moderationDecisionUseCaseParam moderación previa síncrona
    * @param usageTracking control de cuotas y repositorio de auditoría opcional
    * @param guardrails guardarraíles de auto-mención y validación de consulta
-   * @param modelTimeoutMs timeout de invocación al modelo, en milisegundos */
+   * @param modelTimeoutMs timeout de invocación al modelo, en milisegundos
+   * @param ragContextParam contexto con la SupportPolicy compartida (#4044) */
   @Autowired
   public AgentMentionService(
       RagQueryService ragQueryServiceParam,
@@ -110,8 +117,10 @@ public class AgentMentionService {
       ModerationDecisionUseCase moderationDecisionUseCaseParam,
       UsageTracking usageTracking,
       Guardrails guardrails,
-      @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs) {
+      @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs,
+      TutorRagContextPort ragContextParam) {
     this.ragQueryService = ragQueryServiceParam;
+    this.ragContext = ragContextParam;
     this.modelInvocationService = modelInvocationServiceParam;
     this.moderationDecisionUseCase = moderationDecisionUseCaseParam;
     this.quotaRegistry = usageTracking.quotaRegistry();
@@ -119,6 +128,30 @@ public class AgentMentionService {
     this.ragQueryGuardrail = guardrails.ragQueryGuardrail();
     this.auditRepository = usageTracking.auditRepository();
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
+  }
+
+  /** Sin SupportPolicy: usa el umbral propio de {@link RagQueryService}.
+   * @param ragQueryServiceParam recuperación de contexto RAG aislada
+   * @param modelInvocationServiceParam invocación al modelo vía AI Gateway
+   * @param moderationDecisionUseCaseParam moderación previa síncrona
+   * @param usageTracking control de cuotas y repositorio de auditoría opcional
+   * @param guardrails guardarraíles de auto-mención y validación de consulta
+   * @param modelTimeoutMs timeout de invocación al modelo, en milisegundos */
+  public AgentMentionService(
+      RagQueryService ragQueryServiceParam,
+      ModelInvocationService modelInvocationServiceParam,
+      ModerationDecisionUseCase moderationDecisionUseCaseParam,
+      UsageTracking usageTracking,
+      Guardrails guardrails,
+      long modelTimeoutMs) {
+    this(
+        ragQueryServiceParam,
+        modelInvocationServiceParam,
+        moderationDecisionUseCaseParam,
+        usageTracking,
+        guardrails,
+        modelTimeoutMs,
+        null);
   }
 
   /** @param ragQueryServiceParam recuperación RAG
@@ -168,13 +201,12 @@ public class AgentMentionService {
       }
     }
 
-    // 2. Control de cuota diaria por alumno (CA5, T5)
-    quotaRegistry.consume(QuotaRegistry.FUNCTION_AGENT, request.studentId());
+    // 2. Cuota diaria (CA5, T5): se verifica antes del RAG y se descuenta solo
+    //    si se va a invocar al modelo; una abstención no gasta cuota (#4044)
+    quotaRegistry.ensureAvailable(QuotaRegistry.FUNCTION_AGENT, request.studentId());
 
     // 3. Recuperación RAG aislada estrictamente por cohorte (CA1, T2)
-    UUID cohortUuid = request.cohortUuid();
-    List<DocumentChunk> chunks =
-        ragQueryService.queryCohortContext(cohortUuid, request.text(), RAG_TOP_K);
+    List<DocumentChunk> chunks = supportingChunks(request);
 
     // 4. Abstención explícita si no hay respaldo suficiente (CA2, Escenario 2, T3)
     if (chunks.isEmpty()) {
@@ -184,6 +216,7 @@ public class AgentMentionService {
           request.cohortId());
       return Optional.of(new Response(ABSTENTION_MESSAGE, List.of(), STATUS_BLOCKED_NO_SOURCE));
     }
+    quotaRegistry.consume(QuotaRegistry.FUNCTION_AGENT, request.studentId());
 
     // 5. Extracción de citas (documento, página, extracto)
     List<Citation> citations = new ArrayList<>();
@@ -230,6 +263,28 @@ public class AgentMentionService {
     recordAuditIfAvailable("agent.mention.answered", request, actor, "OK");
 
     return Optional.of(new Response(sanitizedReply, citations, STATUS_OK));
+  }
+
+  /** Fragmentos que respaldan la respuesta según la SupportPolicy compartida
+   * con tutor y chat RAG; vacía si corresponde abstenerse.
+   * @param request mención con la cohorte y la pregunta
+   * @return evidencia de mayor a menor puntaje, o vacía */
+  private List<DocumentChunk> supportingChunks(Request request) {
+    UUID cohortUuid = request.cohortUuid();
+    if (ragContext == null) {
+      return ragQueryService.queryCohortContext(cohortUuid, request.text(), RAG_TOP_K);
+    }
+    TutorRagContextPort.RagContext context = ragContext.contextFor(cohortUuid, request.text());
+    return switch (context.support()) {
+      case SupportAssessment.Supported supported -> supported.evidence();
+      case SupportAssessment.InsufficientSupport insufficient -> {
+        LOG.info(
+            "Respaldo insuficiente para la mención: {} de {} fragmentos requeridos.",
+            insufficient.supportingChunks(),
+            insufficient.requiredChunks());
+        yield List.of();
+      }
+    };
   }
 
   private String buildPromptWithContext(List<Citation> citations, String question) {

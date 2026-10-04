@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorRagContextService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.RagQueryService;
@@ -37,6 +38,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
@@ -54,6 +56,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,6 +81,9 @@ class AgentMentionControllerIT {
   private ObjectMapper mapper;
 
   private SimulatedRagDocumentRepository ragDocumentRepository;
+  /** Política de respaldo vigente, editable por test como la edita el ADMIN (#4044). */
+  private final AtomicReference<SupportPolicy> supportPolicy =
+      new AtomicReference<>(new SupportPolicy(0.30, 4, 1));
   private SimulatedVectorStore vectorStore;
   private TrackingModelAdapter modelAdapter;
   private StubModerationUseCase moderationUseCase;
@@ -141,7 +147,8 @@ class AgentMentionControllerIT {
             moderationUseCase,
             new AgentMentionService.UsageTracking(quotaRegistry, auditRepository),
             new AgentMentionService.Guardrails(sanitizer, ragQueryGuardrail),
-            5000L);
+            5000L,
+            new TutorRagContextService(ragQueryService, supportPolicy::get));
 
     controller =
         new AgentMentionController(agentMentionService, senderValidator, circuitBreaker, sanitizer);
@@ -224,6 +231,39 @@ class AgentMentionControllerIT {
 
     // 0 llamadas al modelo generador (0 tokens consumidos)
     assertThat(modelAdapter.getInvocationCount()).isZero();
+    // La abstención no gasta cuota (#4044)
+    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_AGENT, "student-42")).isEqualTo(20);
+  }
+
+  /**
+   * #4044: con material en la cohorte pero por debajo de la SupportPolicy vigente (la misma del tutor
+   * y del chat RAG), el agente se abstiene sin invocar al modelo ni gastar cuota.
+   */
+  @Test
+  @DisplayName("#4044: material insuficiente según la SupportPolicy → abstención, 0 tokens, sin cuota")
+  void insufficientSupportAbstainsWithoutTokensOrQuota() throws Exception {
+    supportPolicy.set(new SupportPolicy(0.90, 4, 1));
+
+    AgentMentionRequest request =
+        new AgentMentionRequest(
+            "msg-weak",
+            COHORT_SISTEMAS.toString(),
+            "thread-weak",
+            "student",
+            "student-43",
+            "@agente ¿qué es un puntero en C?");
+
+    mvc.perform(
+            post("/api/llm/v1/agent/mentions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(request)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status", is(AgentMentionService.STATUS_BLOCKED_NO_SOURCE)))
+        .andExpect(jsonPath("$.replyText", is(AgentMentionService.ABSTENTION_MESSAGE)))
+        .andExpect(jsonPath("$.citations", empty()));
+
+    assertThat(modelAdapter.getInvocationCount()).isZero();
+    assertThat(quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_AGENT, "student-43")).isEqualTo(20);
   }
 
   /**
