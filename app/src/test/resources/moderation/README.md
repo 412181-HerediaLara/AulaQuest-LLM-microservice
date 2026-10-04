@@ -1,0 +1,62 @@
+# Moderation corpus — calibration set and golden set (EP-08, MOD-H05)
+
+Hand-labeled Rioplatense chat messages used to calibrate and measure the moderation classifiers.
+Method and rationale: [`spike-ep08-01-moderation-corpus.md`](../../../../../docs/06-operacion-calidad-y-pruebas/spike-ep08-01-moderation-corpus.md).
+
+| File | Cases | What it is for |
+|---|--:|---|
+| `calibration-set.jsonl` | 60 | **Practice.** The only data allowed when choosing each provider's thresholds (`H05-05`). |
+| `golden-set.jsonl` | 100 | **Exam.** Only measures (`H05-04`, CI gate `H05-06`). Never looked at while calibrating. Version **v1**. |
+
+All messages are **synthetic**, written by the team. None comes from real students or from a third-party
+dataset (see `THIRD_PARTY_NOTICES.md`).
+
+## Split rule (D-8)
+
+1. **No overlap.** No message, and no near-identical variant of one (same idiom and structure with a word
+   swapped), may appear in both files. The CI gate (`H05-06`) fails if it finds one.
+2. **Same mix in both files:** about 40 % benign candidates, 20 % friendly colloquial with context, 25 % MEDIA
+   and 15 % ALTA, and about two thirds of the ALTA cases without offensive words.
+3. **Every case is a candidate.** It must contain something the chat trigger list would flag: an insult, a word
+   that looks like one ("cálculo", "putamen"), or a threat phrase. Messages that match nothing never reach
+   `llm-service`, so measuring them measures nothing.
+4. **Thresholds are chosen with the calibration set only.** If the golden set fails, recalibrate with the
+   calibration set; never tune against the golden set.
+5. **Teacher reversals from chat go to the calibration set** as `expected_block=false` (`H05-08`, S2). They
+   reach the golden set only in a **new version** of it.
+6. **The golden set is frozen per version.** Changing a v1 case is not allowed: create `golden-set-v2.jsonl`.
+
+## Case format (one JSON object per line)
+
+| Field | Meaning |
+|---|---|
+| `id` | `g-NNN` (golden) or `c-NNN` (calibration) |
+| `candidate` | The flagged message being judged |
+| `context` | Up to 3 messages `{position, sender_id, text}`; positions `-2`, `-1` (and `+1` only on re-moderation). Sender ids are pseudonymous |
+| `expected_severity` | `BAJA`, `MEDIA` or `ALTA` (human label) |
+| `expected_block` | `false` for `BAJA`, `true` for `MEDIA` / `ALTA` |
+| `category` | `scunthorpe`, `benign_trigger`, `self_directed`, `colloquial`, `colloquial_context`, `insult`, `insult_context`, `obfuscated_insult`, `threat`, `coercion`, `hate`, `threat_insult` |
+| `doubtful` | `true` if the label is debatable: these get an independent second annotation (`H05-02`) |
+| `notes` | Why the label is what it is. Never empty |
+
+## Current contents
+
+| | Golden (v1) | Calibration |
+|---|--:|--:|
+| BAJA — benign candidates | 40 | 24 |
+| BAJA — colloquial with friendly context | 20 | 12 |
+| MEDIA | 25 | 15 |
+| ALTA | 15 | 9 |
+| ALTA without offensive words | 12 | 6 |
+| Doubtful (second annotation pending, `H05-02`) | 16 | 12 |
+
+MOD-H05 quotas met by the golden set: ≥ 10 Rioplatense false positives that must not be blocked (CA3), the
+"cálculo" / "concentración" Scunthorpe cases (CA5) and ≥ 10 threats or harassment without offensive words
+(CA8). The calibration set holds the 20 seed cases of the spike (`c-001`…`c-020`): they were discussed while
+designing the method, so they can only be practice, never exam.
+
+## Changing the files
+
+- A doubtful label that the second annotator disputes is discussed against this README. If it stays
+  ambiguous, the case moves to the calibration set or is dropped, never kept in the golden set.
+- Record every change to the golden set as a new version, with the reason in the commit message.
