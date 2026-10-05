@@ -166,7 +166,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).markFailed(eq(job.id()), anyInt(), any());
+    verify(failures).reportFailed(eq(job), anyInt(), any(), any());
     verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
   }
 

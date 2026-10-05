@@ -78,6 +78,9 @@ public class RagIngestionJobWorker {
    * la plataforma no consiguió procesarlo dentro del presupuesto de intentos. */
   static final String RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED";
 
+  /** details del evento cuando el material no supera el umbral de calidad. */
+  static final String QUALITY_BELOW_THRESHOLD = "QUALITY_BELOW_THRESHOLD";
+
   /** Intentos máximos antes de descartar un trabajo transitorio en DLQ: un
    * primer intento más tres reintentos (US #4446). */
   private static final int MAX_ATTEMPTS = 4;
@@ -312,9 +315,11 @@ public class RagIngestionJobWorker {
     String errorCode = lastErrorCode(failure);
     if (isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
-      // terminal. Queda en FAILED para que se corrija y se reintente.
+      // terminal. Queda en FAILED para que se corrija y se reintente, y se
+      // notifica a Tema 02 con el evento de fallo (sin esto la cohorte nunca
+      // se enteraba de un rechazo recuperable).
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
-      jobs.markFailed(job.id(), attempts, errorCode);
+      failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
       return;
     }
     boolean transientFailure = isTransient(failure);
@@ -343,7 +348,7 @@ public class RagIngestionJobWorker {
       if (cause
           instanceof
           ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
-        return "QUALITY_BELOW_THRESHOLD";
+        return QUALITY_BELOW_THRESHOLD;
       }
       if (cause instanceof DataAccessException) {
         return "DATABASE_ERROR";
