@@ -208,6 +208,7 @@ public class RagIngestionService {
             documentProcessing.tableExtraction(),
             documentProcessing.ocr(),
             documentProcessing.objectStorage(),
+            this.chunker,
             this.embeddingTimeout);
   }
 
