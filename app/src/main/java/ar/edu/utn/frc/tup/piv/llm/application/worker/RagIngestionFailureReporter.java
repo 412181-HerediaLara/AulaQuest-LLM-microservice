@@ -1,14 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,13 +26,28 @@ public class RagIngestionFailureReporter {
   private final RagIngestionJobRepository jobs;
   /** Productor de eventos (escribe en el outbox de la misma transacción). */
   private final KafkaEventProducer eventProducer;
+  /** Métricas de observabilidad RAG. */
+  private final RagMetrics metrics;
 
   /** @param jobsParam cola interna de trabajos
+   * @param eventProducerParam productor de eventos (outbox)
+   * @param metricsParam métricas de observabilidad RAG */
+  @Autowired
+  public RagIngestionFailureReporter(
+      RagIngestionJobRepository jobsParam,
+      KafkaEventProducer eventProducerParam,
+      RagMetrics metricsParam) {
+    this.jobs = jobsParam;
+    this.eventProducer = eventProducerParam;
+    this.metrics = metricsParam;
+  }
+
+  /** Compatibilidad sin métricas explícitas.
+   * @param jobsParam cola interna de trabajos
    * @param eventProducerParam productor de eventos (outbox) */
   public RagIngestionFailureReporter(
       RagIngestionJobRepository jobsParam, KafkaEventProducer eventProducerParam) {
-    this.jobs = jobsParam;
-    this.eventProducer = eventProducerParam;
+    this(jobsParam, eventProducerParam, new RagMetrics());
   }
 
   /** Descarta un trabajo sin más reintentos y notifica el fallo a Tema 02.
@@ -41,6 +59,22 @@ public class RagIngestionFailureReporter {
   public void discardAndReport(
       RagIngestionJob job, int attempts, String reason, String details) {
     jobs.markDeadLetter(job.id(), attempts, reason);
+    metrics.recordIngestionFailure(job.sourceType().name(), details);
+    metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
+    publish(job, details);
+  }
+
+  /** Marca un trabajo como FAILED (recuperable) y emite métrica y evento.
+   * @param job trabajo a marcar
+   * @param attempts intentos consumidos
+   * @param reason causa legible
+   * @param details código estable de fallo */
+  @Transactional
+  public void reportFailed(
+      RagIngestionJob job, int attempts, String reason, String details) {
+    jobs.markFailed(job.id(), attempts, reason);
+    metrics.recordIngestionFailure(job.sourceType().name(), details);
+    metrics.recordJobStateTransition(RagJobState.FAILED);
     publish(job, details);
   }
 
@@ -56,6 +90,8 @@ public class RagIngestionFailureReporter {
     List<RagIngestionJob> discarded =
         jobs.recoverStaleRunning(staleBefore, maxAttempts, retryDelay);
     for (RagIngestionJob job : discarded) {
+      metrics.recordIngestionFailure(job.sourceType().name(), details);
+      metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
       publish(job, details);
     }
     return discarded;

@@ -174,6 +174,28 @@ public class RagDocumentRepository {
     jdbc.update("update llm.rag_documents set active = true where id = ?", newDocumentId);
   }
 
+  /** Activa una versión de documento en la cohorte; si posee content_id reemplaza la
+   * versión anterior activa (Shadow Indexing, HU #4008).
+   * @param courseCohortId cohorte propietaria
+   * @param documentId identificador del documento a activar */
+  @Transactional
+  public void activate(UUID courseCohortId, UUID documentId) {
+    String contentId =
+        jdbc.query(
+            "select content_id from llm.rag_documents where id = ? and course_cohort_id = ?",
+            rs -> rs.next() ? rs.getString("content_id") : null,
+            documentId,
+            courseCohortId);
+    if (contentId != null && !contentId.isBlank()) {
+      replaceActiveMaterial(courseCohortId, contentId, documentId);
+    } else {
+      jdbc.update(
+          "update llm.rag_documents set active = true where id = ? and course_cohort_id = ?",
+          documentId,
+          courseCohortId);
+    }
+  }
+
   private static RagDocument mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
     return new RagDocument(
         new RagDocument.Identity(

@@ -278,6 +278,18 @@ public class RagIngestionJobRepository {
         contentId);
   }
 
+  /** Lista los trabajos de ingesta asociados a una cohorte de curso (HU #4008).
+   * @param courseCohortId cohorte propietaria
+   * @return los trabajos ordenados por fecha de creación decreciente */
+  public List<RagIngestionJob> findByCourseCohortId(UUID courseCohortId) {
+    return jdbc.query(
+        "select " + COLUMNS
+            + " from llm.rag_ingestion_jobs where course_cohort_id = ?"
+            + " order by created_at desc",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
+  }
+
   /** Confirma que el trabajo sigue {@code RUNNING} y bloquea su fila hasta el
    * commit, así la baja espera a que termine la indexación.
    *

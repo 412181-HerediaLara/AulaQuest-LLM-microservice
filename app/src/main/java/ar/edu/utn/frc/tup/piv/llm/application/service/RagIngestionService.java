@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
@@ -92,6 +93,8 @@ public class RagIngestionService {
   private final PageClassificationService pageClassification;
   /** Evalúa y persiste la calidad de la ingesta (HU #3989). */
   private final RagQualityService quality;
+  /** Métricas de observabilidad RAG (#4009). */
+  private final RagMetrics metrics;
   /** Tamaño máximo permitido del documento, en bytes. */
   private final long maxUploadBytes;
   /** Timeout aplicado a la generación de embeddings de los chunks. */
@@ -154,11 +157,23 @@ public class RagIngestionService {
     }
   }
 
-  /** Post-proceso del material tras indexarlo (HU #3989).
+  /** Post-proceso del material tras indexarlo (HU #3989, #4008).
    * @param pageClassification clasifica y persiste las páginas
-   * @param quality evalúa y persiste la calidad */
+   * @param quality evalúa y persiste la calidad
+   * @param metrics métricas de observabilidad RAG */
   public record PostProcessing(
-      PageClassificationService pageClassification, RagQualityService quality) { }
+      PageClassificationService pageClassification,
+      RagQualityService quality,
+      RagMetrics metrics) {
+
+    /** Compatibilidad sin métricas explícitas.
+     * @param pageClassification clasifica y persiste las páginas
+     * @param quality evalúa y persiste la calidad */
+    public PostProcessing(
+        PageClassificationService pageClassification, RagQualityService quality) {
+      this(pageClassification, quality, new RagMetrics());
+    }
+  }
 
   /** @param documentProcessing extracción de texto y detección de diagramas
    * @param indexing colaboradores de indexación de fragmentos
@@ -179,6 +194,7 @@ public class RagIngestionService {
     this.chunker = indexing.chunker();
     this.pageClassification = indexing.postProcessing().pageClassification();
     this.quality = indexing.postProcessing().quality();
+    this.metrics = indexing.postProcessing().metrics();
     this.maxUploadBytes = limits.maxUploadBytes();
     this.uploadValidator = new DocumentUploadValidator(limits.maxUploadBytes());
     this.embeddingTimeout = Duration.ofMillis(limits.embeddingTimeoutMs());
@@ -215,10 +231,13 @@ public class RagIngestionService {
     }
 
     UUID documentId = UUID.randomUUID();
+    long start = System.nanoTime();
     ExtractedDocument extracted;
     try {
       extracted = textExtractor.extractTextWithPages(bytes);
     } catch (IOException exception) {
+      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), "file", "failure");
+      metrics.recordIngestionFailure("file", "extraction_error");
       // Una IOException del extractor se rechaza con 422 y no deja ninguna
       // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
       // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
@@ -281,9 +300,14 @@ public class RagIngestionService {
         vectorStore.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
       }
     } catch (RuntimeException failure) {
+      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), "file", "failure");
+      metrics.recordIngestionFailure("file", "index_error");
       documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
     }
+    metrics.recordPagesExtracted(extracted.totalPages(), "file", "text");
+    metrics.recordChunksCreated(chunks.size(), "file");
+    metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), "file", "success");
     idempotency.complete(OPERATION, actor, idempotencyKey, saved.id(), mapper.valueToTree(saved));
     return saved;
   }
@@ -402,6 +426,20 @@ public class RagIngestionService {
       documents.deactivate(id);
     }
     return retired;
+  }
+
+  /** Obtiene el último reporte de calidad de un documento (HU #4008).
+   * @param documentId identificador del documento
+   * @return el reporte de calidad, si existe */
+  public Optional<QualityReport> getQualityReport(UUID documentId) {
+    return quality.latest(documentId);
+  }
+
+  /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
+   * @param documentId identificador del documento a activar
+   * @param courseCohortId cohorte propietaria */
+  public void activate(UUID documentId, UUID courseCohortId) {
+    documents.activate(courseCohortId, documentId);
   }
 
   /** @param id id del documento

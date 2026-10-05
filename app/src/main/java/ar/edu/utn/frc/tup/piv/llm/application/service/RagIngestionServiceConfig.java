@@ -63,11 +63,15 @@ public class RagIngestionServiceConfig {
 
   /** @param pageClassification clasifica y persiste las páginas
    * @param quality evalúa y persiste la calidad
+   * @param metrics métricas de observabilidad RAG
    * @return post-proceso del material agrupado */
   @Bean
   public RagIngestionService.PostProcessing ragIngestionPostProcessing(
-      PageClassificationService pageClassification, RagQualityService quality) {
-    return new RagIngestionService.PostProcessing(pageClassification, quality);
+      PageClassificationService pageClassification,
+      RagQualityService quality,
+      @org.springframework.beans.factory.annotation.Autowired(required = false) RagMetrics metrics) {
+    return new RagIngestionService.PostProcessing(
+        pageClassification, quality, metrics != null ? metrics : new RagMetrics());
   }
 
   /** @param vectorStoreParam almacén vectorial de indexación

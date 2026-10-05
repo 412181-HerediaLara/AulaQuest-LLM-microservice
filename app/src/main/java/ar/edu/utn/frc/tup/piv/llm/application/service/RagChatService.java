@@ -108,6 +108,8 @@ public class RagChatService {
   private final IdempotencyRepository idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
+  /** Métricas de consulta y retrieval RAG (#4010). */
+  private final RagMetrics metrics;
   /** Revisión de la respuesta del modelo y registro de abstenciones. */
   private final RagAnswerReview review;
   /** Timeout aplicado a la invocación del modelo tutor. */
@@ -184,6 +186,7 @@ public class RagChatService {
     this.audit = bookkeeping.audit();
     this.idempotency = bookkeeping.idempotency();
     this.mapper = bookkeeping.mapper();
+    this.metrics = bookkeeping.metrics();
     this.review = new RagAnswerReview(bookkeeping.metrics());
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
@@ -211,16 +214,26 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    long startTime = System.nanoTime();
     String hash = hash(request);
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
     if (replay.isPresent()) {
       return parse(replay.get());
     }
 
-    Response response = doRespond(request, actor);
-    idempotency.complete(
-        OPERATION, actor, idempotencyKey, UUID.randomUUID(), mapper.valueToTree(response));
-    return response;
+    Response response;
+    try {
+      response = doRespond(request, actor);
+      idempotency.complete(
+          OPERATION, actor, idempotencyKey, UUID.randomUUID(), mapper.valueToTree(response));
+      String outcome = "OK".equals(response.estado()) ? "answered"
+          : ("UNAVAILABLE".equals(response.estado()) ? "error" : "abstained");
+      metrics.recordQueryDuration(Duration.ofNanos(System.nanoTime() - startTime), outcome);
+      return response;
+    } catch (RuntimeException ex) {
+      metrics.recordQueryDuration(Duration.ofNanos(System.nanoTime() - startTime), "error");
+      throw ex;
+    }
   }
 
   private Response doRespond(Request request, CallerIdentity actor) {
@@ -290,12 +303,27 @@ public class RagChatService {
     }
 
     SupportPolicy policy = supportPolicies.current();
-    List<DocumentChunk> retrieved =
-        supportPolicies.excludeSuspectChunks()
-            ? vectorStore.searchTopKExcludingSuspects(
-                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK())
-            : vectorStore.searchTopK(
-                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
+    long retrievalStart = System.nanoTime();
+    List<DocumentChunk> retrieved;
+    try {
+      retrieved =
+          supportPolicies.excludeSuspectChunks()
+              ? vectorStore.searchTopKExcludingSuspects(
+                  request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK())
+              : vectorStore.searchTopK(
+                  request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
+      metrics.recordRetrievalDuration(
+          Duration.ofNanos(System.nanoTime() - retrievalStart),
+          retrieved.isEmpty() ? "empty" : "success");
+    } catch (RuntimeException ex) {
+      metrics.recordRetrievalDuration(
+          Duration.ofNanos(System.nanoTime() - retrievalStart), "error");
+      throw ex;
+    }
+    metrics.recordChunksRetrieved(retrieved.size());
+    for (DocumentChunk chunk : retrieved) {
+      metrics.recordSimilarityScore(chunk.similarityScore());
+    }
     return switch (policy.evaluate(retrieved)) {
       case SupportAssessment.Supported supported ->
           answerWithEvidence(new Answering(request, actor, authorizedDocIds, docKey),
