@@ -9,6 +9,7 @@
 #   workbench   + compose.workbench.yaml (frontend Angular con hot reload, gateway-mock, courses-mock)
 #   debug       + compose.debug.yaml (publica 5432/8086/8087 al host)
 #   groq        + compose.groq.yaml (reenvía GROQ_API_KEY: usa el proveedor real, no el fake)
+#   moderacion  + compose.moderacion.yaml (EP-08: perfil demo sin API keys + gateway-mock en :8080 para la consola /moderacion)
 #   tutor-demo  + compose.tutor-demo.yaml (demo del tutor en http://localhost:8090)
 #   evaluador-demo  + compose.evaluador-demo.yaml (demo del evaluador en http://localhost:8091)
 #   generador-demo  + compose.generador-demo.yaml (demo del generador en http://localhost:8092)
@@ -30,7 +31,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; }
 
 if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then
   usage
@@ -70,6 +71,10 @@ for p in "${profiles[@]}"; do
       has_local=true
       local_files+=("compose.debug.yaml")
       ;;
+    moderacion)
+      has_local=true
+      local_files+=("compose.moderacion.yaml")
+      ;;
     groq)
       has_local=true
       local_files+=("compose.groq.yaml")
@@ -102,7 +107,7 @@ for p in "${profiles[@]}"; do
 done
 
 if $has_local && [[ -n "$mesh_profile" ]]; then
-  echo "Error: los perfiles locales (local/workbench/debug/groq/tutor-demo/evaluador-demo/generador-demo) no se combinan con '$mesh_profile'." >&2
+  echo "Error: los perfiles locales (local/workbench/debug/groq/moderacion/tutor-demo/evaluador-demo/generador-demo) no se combinan con '$mesh_profile'." >&2
   exit 1
 fi
 

@@ -53,6 +53,7 @@ final class LegacyGatewayExecution {
       } catch (NonTransient failure) {
         RuntimeException cause = failure.getCause();
         cause.addSuppressed(failure);
+        releasePermission(ctx);
         executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
             Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt);
         throw cause;
@@ -78,6 +79,12 @@ final class LegacyGatewayExecution {
       return spec.timeoutFactory().apply(spec.timeoutMessage());
     }
     return new IllegalStateException(spec.failureMessage(), last);
+  }
+
+  private void releasePermission(CallContext ctx) {
+    if (ctx.breaker() != null) {
+      ctx.breaker().releasePermission();
+    }
   }
 
   private void pause() {

@@ -1,8 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -12,7 +9,9 @@ import org.springframework.stereotype.Repository;
 
 /** EP-08 / H07-04: últimas decisiones para la consola (solo perfil demo). Una
  * fila por decisión guardada: un PENDING resuelto aparece dos veces, la final
- * apuntando al PENDING con supersedes_id. Nunca lee el texto del alumno (E-7). */
+ * apuntando al PENDING con supersedes_id; a igual fecha, la final va primero.
+ * Expone message_id como idempotency_key (así lo llama el contrato 1.2.0). Sin
+ * filtro por curso (lo define G02). Nunca lee el texto del alumno (E-7). */
 @Repository
 @Profile("demo")
 public class ModerationDecisionHistoryQuery {
@@ -25,7 +24,7 @@ public class ModerationDecisionHistoryQuery {
       """
       SELECT id, message_id, decision, severity, classifier_used, latency_ms, supersedes_id, created_at
       FROM llm.moderation_decisions
-      ORDER BY created_at DESC, id
+      ORDER BY created_at DESC, (supersedes_id IS NOT NULL) DESC, id
       LIMIT ?
       """;
 
@@ -61,23 +60,21 @@ public class ModerationDecisionHistoryQuery {
    * @param severity BAJA/MEDIA/ALTA, o null
    * @param classifierUsed proveedor que decidió
    * @param latencyMs latencia, en ms */
-  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Verdict(
-      @JsonProperty("decision") String decision,
-      @JsonProperty("severity") String severity,
-      @JsonProperty("classifier_used") String classifierUsed,
-      @JsonProperty("latency_ms") long latencyMs) { }
+      String decision,
+      String severity,
+      String classifierUsed,
+      long latencyMs) { }
 
   /** @param id id de la fila
    * @param idempotencyKey clave de idempotencia del mensaje
    * @param verdict decisión, severidad, proveedor y latencia
    * @param supersedesId id del PENDING que reemplaza, o null
    * @param createdAt momento en que se guardó */
-  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Row(
-      @JsonProperty("id") UUID id,
-      @JsonProperty("idempotency_key") String idempotencyKey,
-      @JsonUnwrapped Verdict verdict,
-      @JsonProperty("supersedes_id") UUID supersedesId,
-      @JsonProperty("created_at") Instant createdAt) { }
+      UUID id,
+      String idempotencyKey,
+      Verdict verdict,
+      UUID supersedesId,
+      Instant createdAt) { }
 }

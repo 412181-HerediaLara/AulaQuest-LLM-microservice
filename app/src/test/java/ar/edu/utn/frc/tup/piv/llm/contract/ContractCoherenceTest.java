@@ -70,6 +70,7 @@ class ContractCoherenceTest {
       "at",
       "avg_latency_ms",
       "base64_data",
+      "breaker",
       "budgets",
       "by_function",
       "calls",
@@ -85,6 +86,7 @@ class ContractCoherenceTest {
       "credential_fields",
       "credential_id",
       "credential_name",
+      "down",
       "elementos_encontrados",
       "errors",
       "evaluations",
@@ -115,7 +117,9 @@ class ContractCoherenceTest {
       "period",
       "preview_text",
       "provider_fingerprint",
+      "providers",
       "purged_at",
+      "queue_pending",
       "reason_code",
       "required",
       "resolution",
@@ -132,6 +136,7 @@ class ContractCoherenceTest {
       "streaming",
       "structured_json",
       "student_id",
+      "supersedes_id",
       "temperature",
       "template_origin_version_id",
       "thread_id",
@@ -143,6 +148,7 @@ class ContractCoherenceTest {
       "total_pages",
       "uploaded_at",
       "user_id",
+      "verdict",
       "width");
 
   @Test
