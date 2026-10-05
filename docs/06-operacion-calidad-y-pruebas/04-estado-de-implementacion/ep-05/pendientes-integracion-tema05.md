@@ -35,6 +35,28 @@ Hecho en la rama `fix/tutor-trusted-service` y desplegado en prod el 2026-09-28:
 | E | Confirmar con Tema 11 el uso de la tabla `event_dead_letter` en lugar de publicar en `llm.events.DLT` | Tarea de coordinación en la historia del evaluador | `contratos-kafka` espera el DLT. Si no lo aceptan, hay que implementar la publicación |
 | F | Actualizar [`tutor-como-funciona.md`](tutor-como-funciona.md) | Tarea de H03 | Todavía dice que sin `X-Delegated-User` el tutor responde `403` y que la identidad está "a confirmar" |
 
+## Decisiones abiertas con Tema 05 (2026-10-04)
+
+Ninguna está cerrada con Tema 05. Se anota cómo lo pensamos de este lado (Tema 07) para no depender de los
+chats. Lo que se dice de Tema 05 sale de leer su repositorio (`develop` al 2026-10-03) y de lo conversado con
+ellos; hay que confirmarlo antes de darlo por acordado. Ninguna cambió todavía el contrato: si alguna lo
+cambia, se consulta antes y los campos nuevos van en `snake_case`.
+
+| # | Tema | Cómo está hoy | Cómo lo pensamos de este lado | De quién depende |
+|---|---|---|---|---|
+| G | Solución esperada (`expectedSolution`) | Es opcional en el contrato. Tema 05 no la manda y en su documentación la lista como dato privado que no comparte. Si llega, se usa solo en memoria: no va al modelo, no se guarda, no se loguea ni se devuelve | Recomendamos que la manden, sobre todo en `low`. Sin ella: en `high` no pasa código, en `medium` pasan hasta 2 líneas y en `low` no se revisa la respuesta. Con ella se corta la solución en cualquier nivel, también con otros nombres o formato (#4395) | Tema 05 |
+| H | Qué hacer en `low` sin solución esperada | `low` lo usan en hackathon cronometrado y en revisión de código entre pares, donde hay muchas soluciones válidas. En `low` el guardarraíl de salida no revisa nada | Dejar `low` libre en revisión de código (el tutor necesita citar código) y mandar `medium` en hackathon (ahí el alumno tiene que escribir el programa). Es el nivel que elige Tema 05: no cambia nada de este lado. Alternativa que sí sería un cambio nuestro: un tope de código propio para `low` | Tema 05 y producto (el PRD pone los dos tipos en nivel bajo) |
+| I | `conversationId` en vez de `transcript` en `ATTEMPT_CLOSED` (pendiente D) | Tema 05 manda la conversación completa. El evaluador usa esa copia y no lee nuestra base | Por ahora no. La copia de Tema 05 es lo que el alumno vio; la nuestra puede tener respuestas que llegaron después del corte del Gateway. Desde #4414 cada mensaje guarda su intento y su origen, así que técnicamente ya se puede. Si se acepta: lo sigue publicando Tema 05, se aceptan los dos formatos durante la transición y hay que definir qué se manda cuando el alumno no usó el tutor | Tema 07 y Tema 05 |
+| J | Contexto del desafío solo al crear la conversación (pendiente D) | Cada pedido manda intento, desafío, curso, alumno y nivel | A favor, sin romper lo actual: si llega el `conversacionId`, el resto pasa a ser opcional. Desde #4391 el pedido tiene que ser del mismo desafío y curso que la conversación | Tema 07 y Tema 05 |
+| K | Alumno que no usó el tutor | Tema 05 publica `ATTEMPT_CLOSED` con `transcript` vacío. El evaluador lo puntúa igual: con el bot da una nota arbitraria y con un modelo real el resultado no está definido | Hace falta una regla. Opciones: no llamar al modelo y publicar un resultado fijo; marcar el puntaje como "sin uso del tutor" (campo nuevo, cambio aditivo de contrato); o que Tema 05 no tome nuestra nota en ese caso | Evaluador (Tema 07) y Tema 05 |
+| L | Campo `confidence` en `SCORE_CALCULATED` | La documentación de Tema 05 dice que lo reciben y lo conservan (`LOW`, `MEDIUM`, `HIGH`). Nuestro contrato y nuestro código no lo tienen | Aclararlo con ellos: o no lo esperan, o hay que definirlo y agregarlo | Evaluador (Tema 07) y Tema 05 |
+| M | Qué ve el alumno cuando el tutor no está disponible (#4401) | Respondemos `200` con `state: unavailable` y un texto fijo. Ese resultado queda guardado bajo la `Idempotency-Key`: repetir el pedido con la misma clave devuelve el mismo aviso. Tema 05 ya usa una clave nueva en cada llamada, no guarda ese intercambio en su transcripción y, si la llamada falla o el Gateway corta a los 3 s, le muestra al alumno un error de tutor no disponible | Proponerles dejarlo así y registrar el acuerdo en la guía: texto actual, y reintento siempre con clave nueva | Tema 05 (falta su confirmación) |
+| N | Textos de la guía que quedaron atrás a propósito | La guía dice que el guardarraíl corta si la respuesta "contiene literalmente" la solución, y que el `404` es para una conversación inexistente o de otro alumno | Desde #4395 también corta por estructura de código, y desde #4391 el `404` vale también para otro desafío u otro curso. Tema 05 no tiene que cambiar nada (guardan una conversación por intento). Se actualiza la guía cuando se cierre el punto G con ellos | Tema 07 |
+
+Dato de contexto, sin decisión pendiente: Tema 05 ya manda el `riskLevel` según el tipo de desafío (`high` en
+completar código y encontrar el bug; `medium` en algoritmos, refactor y modelado; `low` en hackathon y revisión
+de código entre pares).
+
 ## Cuando Tema 05 empiece a probar
 
 - **Mirar juntos su primera llamada al tutor por el Gateway, con un token real.** Nunca se probó: sin token, el
