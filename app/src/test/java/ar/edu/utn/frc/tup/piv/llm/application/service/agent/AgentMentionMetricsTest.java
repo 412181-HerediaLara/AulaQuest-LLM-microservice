@@ -174,9 +174,41 @@ class AgentMentionMetricsTest {
   @Test
   @DisplayName("#6685: solo el formato canónico 8-4-4-4-12 cuenta como UUID")
   void onlyTheCanonicalUuidFormatIsAccepted() {
-    assertThat(AgentMentionMetrics.course("1-1-1-1-1")).isEqualTo("unknown");
-    assertThat(AgentMentionMetrics.course("6685000z-0000-4000-8000-000000000000")).isEqualTo("unknown");
-    assertThat(AgentMentionMetrics.course(COURSE_A + "0")).isEqualTo("unknown");
-    assertThat(AgentMentionMetrics.course(COURSE_A)).isEqualTo(COURSE_A);
+    assertThat(new AgentMentionMetrics().course("1-1-1-1-1")).isEqualTo("unknown");
+    assertThat(new AgentMentionMetrics().course("6685000z-0000-4000-8000-000000000000")).isEqualTo("unknown");
+    assertThat(new AgentMentionMetrics().course(COURSE_A + "0")).isEqualTo("unknown");
+    assertThat(new AgentMentionMetrics().course(COURSE_A)).isEqualTo(COURSE_A);
+  }
+
+  @Test
+  @DisplayName("#6685: UUIDs válidos inventados no abren series sin tope: superado el tope van a 'other'")
+  void validButInventedCohortsAreCappedIntoOther() {
+    AgentMentionMetrics metrics = new AgentMentionMetrics(registry, 10);
+    for (int i = 0; i < 100; i++) {
+      metrics.recordReceived(UUID.randomUUID().toString());
+    }
+
+    assertThat(registry.find(AgentMentionMetrics.RECEIVED).counters()).hasSize(11);
+    assertThat(count(AgentMentionMetrics.RECEIVED, AgentMentionMetrics.OTHER_COURSE)).isEqualTo(90);
+  }
+
+  @Test
+  @DisplayName("#6685: un curso que ya tiene serie la conserva aunque se llegue al tope")
+  void aCourseAdmittedBeforeTheCapKeepsItsSeries() {
+    AgentMentionMetrics metrics = new AgentMentionMetrics(registry, 1);
+    metrics.recordReceived(COURSE_A);
+    metrics.recordReceived(COURSE_B);
+    metrics.recordLoopSuspected(COURSE_A);
+
+    assertThat(count(AgentMentionMetrics.RECEIVED, COURSE_A)).isEqualTo(1);
+    assertThat(count(AgentMentionMetrics.RECEIVED, AgentMentionMetrics.OTHER_COURSE)).isEqualTo(1);
+    assertThat(count(AgentMentionMetrics.LOOP_SUSPECTED, COURSE_A)).isEqualTo(1);
+  }
+
+  @Test
+  void aNonPositiveCapIsRejectedAtStartup() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new AgentMentionMetrics(registry, 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("max-courses");
   }
 }

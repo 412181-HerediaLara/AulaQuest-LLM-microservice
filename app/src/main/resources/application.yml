@@ -172,6 +172,10 @@ llm:
       retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
       # #6684: tope de mention_text guardado (caracteres); el resto se descarta al registrar.
       mention-text-max-chars: ${LLM_AGENT_MENTIONS_MENTION_TEXT_MAX_CHARS:2000}
+    # #6685: máximo de cursos distintos con serie propia en llm.agent.mentions* y llm.agent.loop.*
+    # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
+    metrics:
+      max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
