@@ -18,10 +18,21 @@ class TutorIdempotencyIT extends AbstractIntegrationIT {
     UUID cohort = UUID.randomUUID();
     UUID owner = UUID.randomUUID();
     UUID intruder = UUID.randomUUID();
-    String convId = body(mvc.perform(practiceAs(owner, post("/api/llm/tutor/conversations"))
-        .header("Idempotency-Key", UUID.randomUUID().toString())
-        .content("{\"courseCohortId\":\"" + cohort + "\",\"learnerId\":\"" + owner + "\",\"challengeId\":\""
-            + UUID.randomUUID() + "\",\"titulo\":\"Duda\"}")).andExpect(status().isCreated())).path("id").asText();
+    String convId =
+        body(
+                mvc.perform(practiceAs(owner, post("/api/llm/tutor/conversations"))
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .content(
+                        "{\"course_cohort_id\":\""
+                            + cohort
+                            + "\",\"learner_id\":\""
+                            + owner
+                            + "\",\"challenge_id\":\""
+                            + UUID.randomUUID()
+                            + "\",\"titulo\":\"Duda\"}"))
+            .andExpect(status().isCreated()))
+        .path("id")
+        .asText();
     String interaction = interaction(cohort, UUID.randomUUID(), intruder, convId);
     String key = UUID.randomUUID().toString();
 
@@ -37,10 +48,21 @@ class TutorIdempotencyIT extends AbstractIntegrationIT {
   @Test
   void aClosedConversationDoesNotLockTheAppendMessageIdempotencyKey() throws Exception {
     UUID learner = UUID.randomUUID();
-    String convId = body(mvc.perform(practiceAs(learner, post("/api/llm/tutor/conversations"))
-        .header("Idempotency-Key", UUID.randomUUID().toString())
-        .content("{\"courseCohortId\":\"" + UUID.randomUUID() + "\",\"learnerId\":\"" + learner + "\",\"challengeId\":\""
-            + UUID.randomUUID() + "\",\"titulo\":\"Duda\"}")).andExpect(status().isCreated())).path("id").asText();
+    String convId =
+        body(
+                mvc.perform(practiceAs(learner, post("/api/llm/tutor/conversations"))
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .content(
+                        "{\"course_cohort_id\":\""
+                            + UUID.randomUUID()
+                            + "\",\"learner_id\":\""
+                            + learner
+                            + "\",\"challenge_id\":\""
+                            + UUID.randomUUID()
+                            + "\",\"titulo\":\"Duda\"}"))
+            .andExpect(status().isCreated()))
+        .path("id")
+        .asText();
     jdbc.update("update llm.conversations set estado = 'CERRADA' where id = ?::uuid", convId);
     String key = UUID.randomUUID().toString();
     String message = "{\"contenido\":\"¿Sigo?\"}";
@@ -58,9 +80,9 @@ class TutorIdempotencyIT extends AbstractIntegrationIT {
   }
 
   private static String interaction(UUID cohort, UUID challengeId, UUID learner, String conversacionId) {
-    return "{\"attemptId\":\"" + UUID.randomUUID() + "\",\"challengeId\":\"" + challengeId
-        + "\",\"courseCohortId\":\"" + cohort + "\",\"learnerId\":\"" + learner
-        + "\",\"message\":\"¿Cómo empiezo?\",\"riskLevel\":\"low\""
-        + (conversacionId == null ? "" : ",\"conversacionId\":\"" + conversacionId + "\"") + "}";
+    return "{\"attempt_id\":\"" + UUID.randomUUID() + "\",\"challenge_id\":\"" + challengeId
+        + "\",\"course_cohort_id\":\"" + cohort + "\",\"learner_id\":\"" + learner
+        + "\",\"message\":\"¿Cómo empiezo?\",\"risk_level\":\"low\""
+        + (conversacionId == null ? "" : ",\"conversacion_id\":\"" + conversacionId + "\"") + "}";
   }
 }

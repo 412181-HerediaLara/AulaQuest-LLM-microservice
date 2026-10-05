@@ -51,6 +51,19 @@ class JwksStatusControllerTest {
     assertThat(res.get("result")).isEqualTo("ok");
     assertThat(res.get("keys")).isEqualTo(1);
     assertThat(res.get("kids")).isEqualTo(java.util.List.of("a"));
-    assertThat(res.get("updatedAt")).isNotNull();
+    assertThat(res.get("updated_at")).isNotNull();
+  }
+
+  @Test
+  void statusUsesExactlyTheSnakeCaseKeys() {
+    var job = new JwksRefreshJob(RestClient.builder(), url);
+    job.refrescar();
+    var controller = new JwksStatusController(job);
+
+    Map<String, Object> res = controller.status();
+
+    assertThat(res.keySet())
+        .containsExactlyInAnyOrder("service", "result", "keys", "kids", "updated_at")
+        .doesNotContain("updatedAt");
   }
 }

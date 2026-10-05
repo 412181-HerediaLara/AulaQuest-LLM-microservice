@@ -60,11 +60,11 @@ class AgentCourseEnablementIT extends AbstractIntegrationIT {
     String body =
         json.writeValueAsString(
             Map.of(
-                "messageId", "msg-" + UUID.randomUUID(),
-                "cohortId", cohort.toString(),
-                "threadId", "thread-" + UUID.randomUUID(),
-                "senderRole", "student",
-                "studentId", "alumno-" + UUID.randomUUID(),
+                "message_id", "msg-" + UUID.randomUUID(),
+                "cohort_id", cohort.toString(),
+                "thread_id", "thread-" + UUID.randomUUID(),
+                "sender_role", "student",
+                "student_id", "alumno-" + UUID.randomUUID(),
                 "text", "@agente ¿qué es un puntero?"));
     return perCourse.perform(
         post("/api/llm/v1/agent/mentions").contentType(MediaType.APPLICATION_JSON).content(body));

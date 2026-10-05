@@ -31,14 +31,15 @@ La política es configurable sin tocar código: `llm.gateway.resilience.*` (`max
 | Muchos `TIMEOUT` en `/calls` | Proveedor lento | Subir `llm.tutor.invocation-timeout-ms` o cambiar de modelo |
 | `INVALID_RESPONSE` | El modelo no cumple el formato | No se reintenta; revisar el prompt o cambiar de modelo |
 
-## Perfil TUTOR — normalización y política inicial (#4937 / #4938)
+## Perfil TUTOR — selector, normalización y recuperación (#4937 / #4938 / #4920 / #4923)
 
 Este perfil aplica a Tutor, generación de RAG chat y menciones/agentes cuando usan
 `ModelFunction.TUTOR`. EVALUATOR y los demás consumidores conservan el perfil legacy.
 La clasificación del SPI describe el fallo; `InvocationFailurePolicy` decide su tratamiento.
-La configuración productiva todavía contiene un solo deployment por función: una decisión
-`NEXT_CANDIDATE` termina como cadena agotada y conserva el error/degradación actual. No busca
-respaldos en el catálogo ni ejecuta todavía el recorrido A/B/C (#4932).
+La cadena administrativa de TUTOR se carga una vez por operación y se recorre en su orden
+canónico A→B→C: el principal conserva siempre prioridad 0 y los respaldos sus prioridades
+administrativas. Una contingencia no cambia prioridades, asignaciones ni estado en base de datos;
+el selector no convierte un respaldo en principal.
 
 ### Disponibilidad y circuit breaker
 
@@ -53,8 +54,38 @@ El perfil TUTOR cambia deliberadamente qué fallos contabiliza en el breaker exi
 | Respuesta inválida según el schema | `STOP` | Registra que el provider respondió |
 
 Budget agotado impide adquirir permiso. Si el breaker rechaza permiso, la política produce
-`NEXT_CANDIDATE` sin invocar al provider. Cada permiso adquirido se finaliza una sola vez.
+`NEXT_CANDIDATE` sin invocar al provider ni consumir un intento Gateway. Cada permiso adquirido se finaliza una sola vez.
 Budget, schema y cancelación no pueden evadirse cambiando de modelo.
+
+### Recuperación natural del principal
+
+El breaker existente es la única señal de disponibilidad: no hay health polling, scheduler,
+request sintética ni estado de recuperación persistido. Mientras A está `OPEN`, una operación real
+lo rechaza rápido y el selector considera B según `NEXT_CANDIDATE`. Al terminar
+`breaker-open-wait-s`, la siguiente operación real que llegue a A adquiere el único permiso
+`HALF_OPEN`: es la probe. Si A responde, el breaker vuelve a `CLOSED`; como A nunca perdió
+prioridad 0, las operaciones posteriores vuelven a elegirlo primero. Si esa probe falla, el breaker
+vuelve a `OPEN` y esa misma operación puede continuar con B si conserva policy, plazo e intentos.
+No existe sondeo infinito.
+
+La conmutación y recuperación del principal solo aplican a TUTOR. EVALUATOR conserva un único
+deployment y no hace failover ni recovery entre deployments. El límite de una sola sonda
+`HALF_OPEN` pertenece al breaker compartido por provider y también ordena las llamadas legacy de
+ese provider; si una sonda no finaliza, el breaker vuelve a `OPEN` al vencer la misma ventana de
+recuperación.
+
+### Granularidad y réplicas
+
+El breaker está indexado por `providerKey`, no por deployment. Dos deployments del mismo provider
+comparten breaker dentro del mismo proceso, por lo que un provider `OPEN` afecta ambos y un respaldo
+útil requiere otro provider. La configuración administrativa TUTOR exige providers distintos entre
+principal y respaldos; esa validación se conserva y complementa esta granularidad técnica, no la
+reemplaza.
+
+El estado es in-memory y local a cada `GatewayExecutor`/réplica. Con tres réplicas, una puede tener
+A `OPEN` mientras otra conserva A `CLOSED`; por eso failover y recovery pueden verse en momentos
+distintos según la réplica que atienda la request. Esta falta de coordinación distribuida (sin Redis,
+BD, Kafka ni sincronización) está aceptada para Sprint 2.
 
 `CAPACITY_LIMITED` (por ejemplo, HTTP 429) no distingue cuota agotada de rate limit temporal.
 No abre este breaker de disponibilidad ni implementa cooldown: operaciones posteriores pueden
@@ -63,13 +94,12 @@ atribuye una caída general a esa señal. `UNKNOWN` tampoco aporta evidencia suf
 una `IOException` genérica permanece desconocida si no hay otra causa estructurada reconocible.
 No se inspeccionan mensajes para adivinar transporte ni causas específicas de 401/403/404.
 
-### Contratos preparados, todavía sin recorrido ni límite global
+### Contratos del selector y límite global
 
 - `RETRY_SAME` está reservado para perfiles futuros; TUTOR nunca lo produce y sigue con `retry=false`.
-- La administración puede persistir para TUTOR un principal y hasta dos respaldos, ordenados y de providers distintos. La existencia de la cadena no habilita el recorrido A→B→C: ese comportamiento sigue pendiente de #4932.
-- `Access` y `Decision.allowsNext` son contratos para #4932. Hoy no hay un selector que los consuma.
-  `ACCESS_DENIED` sí produce `INDEPENDENT_ACCESS` en runtime: exige provider distinto y referencias
-  de credencial distintas/no nulas. Esta restricción se observa, pero todavía no enruta una llamada.
+- La administración persiste para TUTOR un principal y hasta dos respaldos, ordenados y de providers distintos.
+- `Access` y `Decision.allowsNext` gobiernan el selector productivo. `ACCESS_DENIED` produce
+  `INDEPENDENT_ACCESS`: exige provider distinto y referencias de credencial distintas/no nulas.
 - `DEADLINE_EXHAUSTED` indica que terminó el plazo monotónico de la operación TUTOR.
   El plazo actual es 2500 ms totales, sin reservar tiempo para respaldos.
 - `GUARDRAIL` expresa que nunca debe evadirse un guardarraíl; su tratamiento actual no cambia y
@@ -77,9 +107,8 @@ No se inspeccionan mensajes para adivinar transporte ni causas específicas de 4
 
 Las invocaciones TUTOR desactivan los retries internos de LangChain4j con `maxRetries(0)`; el
 Gateway conserva la autoridad sobre los intentos y el backoff dentro del deadline. EVALUATOR y
-los perfiles legacy conservan el default SDK. La granularidad del breaker por provider y su estado
-local a cada instancia siguen pendientes (#4943–#4946). No hay recuperación nueva,
-persistencia de candidatos, auditoría durable ni cambio de contratos en este bloque.
+los perfiles legacy conservan el default SDK. No hay persistencia de candidatos, auditoría durable
+ni cambio de contratos en este bloque.
 
 ## Política del límite total TUTOR (US #4922 / #4939)
 
@@ -103,11 +132,9 @@ completo en el saldo antes de esperar y volver a comprobar el plazo después. La
 actual nunca emite `RETRY_SAME`: no se activan retries Gateway por esta política. EVALUATOR y los
 perfiles legacy mantienen sus límites y retries actuales.
 
-Los tests de #4942 podrán simular A→B→C con un contexto compartido. La verificación final del
-recorrido productivo queda pendiente de #4932; este límite no crea el selector ni persistencia de
-candidatos. Actualmente `ModelInvocationService.invoke` crea un contexto por invocación y resuelve
-un solo deployment: los topes de tres candidatos y tres intentos son límites preparados para el
-recorrido futuro, no una cadena A→B→C alcanzable en producción.
+El selector productivo comparte un contexto por operación y recorre deployments A→B→C. Los topes
+de tres candidatos y tres intentos son límites efectivos del recorrido, no una persistencia ni una
+segunda política de salud.
 
 Si el provider responde después de vencer el plazo global, el Gateway devuelve timeout para
 respetar el límite de la operación. Conserva los tokens y el costo observados, y cuenta la
@@ -130,7 +157,8 @@ siguen sin depender de excepciones concretas del SDK. Los tests de normalizació
 `TutorDeadlineCandidatesTest` comparte un contexto monotónico entre candidatos A/B/C simulados.
 Comprueba el tiempo restante que recibe B, el corte antes de B al vencer el plazo, el límite de
 tres candidatos y de tres intentos Gateway, rechazos del breaker sin intento de inferencia,
-budget, retry/backoff sintético y cancelación. Los tests de los tres adapters comprueban
-`maxRetries(0)` para TUTOR y el default SDK para las invocaciones legacy. Estos doubles no
-implementan selección productiva: #4942 conserva pendiente la verificación final con #4932,
-incluidas elegibilidad, orden y recorrido real de deployments.
+budget, retry/backoff sintético y cancelación. `ModelInvocationFailoverSelectorTest` cubre el
+recorrido productivo y `ModelInvocationRecoverySelectorTest` controla determinísticamente la
+transición existente a `HALF_OPEN` para cubrir OPEN→probe→CLOSED y probe fallida→OPEN sin sleeps.
+Los tests de los tres adapters
+comprueban `maxRetries(0)` para TUTOR y el default SDK para las invocaciones legacy.

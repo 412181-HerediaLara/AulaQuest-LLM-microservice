@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.model.ModelDeploymentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderCapabilitiesResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
@@ -47,12 +49,13 @@ class ModelDeploymentControllerCoverageTest {
 
     assertThat(page.items()).hasSize(2);
     assertThat(page.items().get(0).deployments())
-        .extracting(ModelDeploymentSummary::modelId)
+        .extracting(ModelDeploymentResponse::modelId)
         .containsExactly("gpt-4o-mini");
     assertThat(page.items().get(1).deployments())
-        .extracting(ModelDeploymentSummary::modelId)
+        .extracting(ModelDeploymentResponse::modelId)
         .containsExactly("claude-3-5-sonnet");
-    assertThat(page.items().get(0).capabilities()).isEqualTo(caps());
+    assertThat(page.items().get(0).capabilities())
+        .isEqualTo(ProviderCapabilitiesResponse.from(caps()));
   }
 
   private static ProviderCapabilities caps() {

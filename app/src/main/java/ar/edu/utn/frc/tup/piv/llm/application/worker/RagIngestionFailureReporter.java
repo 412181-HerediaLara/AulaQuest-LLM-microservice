@@ -12,11 +12,11 @@ import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Mueve un trabajo a Dead-Letter y publica {@code COURSE_MATERIAL_INGESTION_FAILED}
- * por el outbox en una sola transacción: separadas, una caída entre el UPDATE y el
- * insert dejaba el material en DLQ sin que Tema 02 se enterara. La transacción es
- * corta a propósito: no envuelve la extracción ni las llamadas al AI Gateway.
- */
+/** Mueve un trabajo a Dead-Letter y publica
+ * {@code COURSE_MATERIAL_INGESTION_FAILED} por el outbox en una sola
+ * transacción: separadas, una caída entre el UPDATE y el insert dejaba el
+ * material en DLQ sin que Tema 02 se enterara. La transacción es corta a
+ * propósito: no envuelve la extracción ni las llamadas al AI Gateway. */
 @Component
 public class RagIngestionFailureReporter {
   /** Cola interna de trabajos. */

@@ -40,3 +40,4 @@ Product Owner.
 | 2026-10-03 | [generador-revision-y-aprobacion](2026-10-03-generador-revision-y-aprobacion.md) | H03: el docente edita, descarta, regenera (tope 3) y aprueba el conjunto; versión aprobada inmutable, registro de auditoría, `fake-generator` en la demo y productor real seleccionable |
 | 2026-10-04 | [moderacion-decision-1-2-0](2026-10-04-moderacion-decision-1-2-0.md) | PR #53: orden de merge y numeración Flyway (V60/V61), `DROP` de la unique de `message_id`, sin `@Deprecated` sobre código ajeno y deuda declarada |
 | 2026-10-04 | [generador-proteccion-inyeccion](2026-10-04-generador-proteccion-inyeccion.md) | H09: se documentan las reglas del texto del docente y del material no confiable en el generador |
+| 2026-10-04 | [snake-case-wire-http](2026-10-04-snake-case-wire-http.md) | Todo el cable HTTP de `llm-service` pasa a `snake_case` con `@JsonProperty` explícito; eventos Kafka quedan pendientes |

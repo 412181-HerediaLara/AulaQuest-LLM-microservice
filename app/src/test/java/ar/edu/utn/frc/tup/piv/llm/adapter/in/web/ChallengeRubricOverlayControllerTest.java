@@ -6,12 +6,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.OverlayInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService.ChallengeOverlayVersion;
-import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService.OverlayInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
 import java.math.BigDecimal;
 import java.util.List;
@@ -101,7 +101,7 @@ class ChallengeRubricOverlayControllerTest {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     when(identityAuthorization.require()).thenReturn(actor);
-    var input = new OverlayInput("Overlay", "Guía", List.of());
+    var input = new OverlayInputRequest("Overlay", "Guía", List.of());
     var saved =
         new ChallengeOverlayVersion(
             version,

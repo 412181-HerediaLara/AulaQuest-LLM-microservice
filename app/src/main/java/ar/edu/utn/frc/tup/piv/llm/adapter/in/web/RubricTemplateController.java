@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricTemplateService;
 import java.net.URI;
 import java.util.List;
@@ -40,28 +41,29 @@ public class RubricTemplateController {
   @GetMapping
   public TemplatePage list() {
     authorization.requireTemplateManager();
-    return new TemplatePage(templates.list());
+    return new TemplatePage(
+        templates.list().stream().map(RubricVersionResponse::from).toList());
   }
 
   /** Obtiene una plantilla de rúbrica puntual.
    * @param id plantilla a consultar.
    * @return la plantilla solicitada. */
   @GetMapping("/{id}")
-  public RubricDraftService.RubricVersion get(
+  public RubricVersionResponse get(
       @PathVariable UUID id) {
     authorization.requireTemplateManager();
-    return templates.get(id);
+    return RubricVersionResponse.from(templates.get(id));
   }
 
   /** Crea una nueva plantilla de rúbrica institucional.
    * @param input contenido de la plantilla.
    * @return 201 Created con la plantilla creada. */
   @PostMapping
-  public ResponseEntity<RubricDraftService.RubricVersion> create(
-      @RequestBody RubricDraftService.RubricInput input) {
-    var created = templates.create(input, authorization.requireTemplateManager());
+  public ResponseEntity<RubricVersionResponse> create(
+      @RequestBody RubricInputRequest input) {
+    var created = templates.create(input.toCommand(), authorization.requireTemplateManager());
     return ResponseEntity.created(URI.create("/api/llm/admin/rubric-templates/" + created.id()))
-        .body(created);
+        .body(RubricVersionResponse.from(created));
   }
 
   /** Actualiza una plantilla de rúbrica en borrador, validando la revisión.
@@ -70,12 +72,12 @@ public class RubricTemplateController {
    * @param input contenido actualizado de la plantilla.
    * @return la plantilla actualizada. */
   @PatchMapping("/{id}")
-  public RubricDraftService.RubricVersion update(
+  public RubricVersionResponse update(
       @PathVariable UUID id,
       @RequestHeader("If-Match") long revision,
-      @RequestBody RubricDraftService.RubricInput input) {
+      @RequestBody RubricInputRequest input) {
     authorization.requireTemplateManager();
-    return templates.update(id, revision, input);
+    return RubricVersionResponse.from(templates.update(id, revision, input.toCommand()));
   }
 
   /** Publica una plantilla de rúbrica como vigente.
@@ -91,13 +93,13 @@ public class RubricTemplateController {
    * @param id plantilla publicada de la que se parte.
    * @return 201 Created con la nueva versión. */
   @PostMapping("/{id}/next-version")
-  public ResponseEntity<RubricDraftService.RubricVersion> next(
+  public ResponseEntity<RubricVersionResponse> next(
       @PathVariable UUID id) {
     var created = templates.next(id, authorization.requireTemplateManager());
     return ResponseEntity.created(URI.create("/api/llm/admin/rubric-templates/" + created.id()))
-        .body(created);
+        .body(RubricVersionResponse.from(created));
   }
 
   /** @param items plantillas de rúbrica. */
-  public record TemplatePage(List<RubricDraftService.RubricVersion> items) { }
+  public record TemplatePage(List<RubricVersionResponse> items) { }
 }

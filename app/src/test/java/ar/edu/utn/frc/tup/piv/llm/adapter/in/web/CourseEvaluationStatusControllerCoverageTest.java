@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.ChallengeAssignmentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.PendingEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -36,7 +38,7 @@ class CourseEvaluationStatusControllerCoverageTest {
 
     var page = controller.assignments(courseId);
 
-    assertThat(page.items()).containsExactly(assignment);
+    assertThat(page.items()).containsExactly(ChallengeAssignmentResponse.from(assignment));
   }
 
   @Test
@@ -60,7 +62,7 @@ class CourseEvaluationStatusControllerCoverageTest {
 
     var page = controller.pendingEvaluations(courseId);
 
-    assertThat(page.items()).containsExactly(pending);
+    assertThat(page.items()).containsExactly(PendingEvaluationResponse.from(pending));
   }
 
   @Test

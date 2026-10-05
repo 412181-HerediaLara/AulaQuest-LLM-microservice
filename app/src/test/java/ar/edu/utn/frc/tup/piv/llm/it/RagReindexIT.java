@@ -181,13 +181,13 @@ class RagReindexIT extends AbstractIntegrationIT {
             mvc.perform(
                     TutorRagIT.cohortTeacher(
                             TutorRagIT.practice(get("/api/llm/rag/documents")), cohort)
-                        .param("courseCohortId", cohort.toString()))
+                        .param("course_cohort_id", cohort.toString()))
                 .andExpect(status().isOk()));
 
     assertThat(list).hasSize(1);
     assertThat(list.get(0).path("id").asText()).isEqualTo(doc.toString());
-    assertThat(list.get(0).path("chunkCount").asInt()).isEqualTo(3);
-    assertThat(list.get(0).path("pendingChunks").asInt()).isEqualTo(2);
+    assertThat(list.get(0).path("chunk_count").asInt()).isEqualTo(3);
+    assertThat(list.get(0).path("pending_chunks").asInt()).isEqualTo(2);
   }
 
   @Test
