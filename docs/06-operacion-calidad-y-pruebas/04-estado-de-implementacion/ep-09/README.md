@@ -14,6 +14,7 @@
 |---|---|---|---|
 | [Ingesta e indexado](ingesta.md) | `RagController` (`/documents`), `RagIngestionService` | 🟡 | Sin embeddings reales; PDF en `BYTEA`, no filesystem ni referencia externa |
 | [Chat con citas](chat.md) | `RagController` (`/chat`), `RagChatService`, `RagQueryGuardrail` | 🟡 | Sin proveedor real de LLM; `state=blocked` heredado sin usar |
+| [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
 
 ## Qué se portó de `demoLLMSpringAi` y qué no
 
