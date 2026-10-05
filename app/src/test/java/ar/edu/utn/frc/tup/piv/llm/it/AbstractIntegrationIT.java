@@ -25,7 +25,8 @@ import org.testcontainers.utility.DockerImageName;
       // El reintento de intentos diferidos (US #369) lo maneja a mano su IT.
       "llm.evaluation.deferred-retry.delay-ms=3600000",
       "llm.evaluation.deferred-retry.initial-delay-ms=3600000",
-      // El shadow (E-31) también lo maneja a mano su IT.
+      // El shadow (E-31) también lo maneja a mano su IT; fixedDelay no evita su primera ejecución.
+      "llm.shadow.enabled=false",
       "llm.shadow.dispatch-delay-ms=3600000",
       // El worker de ingesta RAG tampoco debe levantar los jobs que cada IT arma a mano.
       "llm.rag.worker-delay-ms=3600000",
