@@ -16,6 +16,7 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,9 @@ public final class PdfBoxTableExtractionAdapter implements TableExtractionPort {
   private static final float AXIS_TOLERANCE = 1.5f;
   /** Longitud mínima de un segmento para contarlo como línea de grilla. */
   private static final float MIN_SEGMENT = 4.0f;
+  /** Distancia máxima entre dos bandas para fusionarlas: bordes dibujados como
+   * rectángulos finos dejan dos líneas separadas por el grosor del trazo. */
+  private static final float BAND_TOLERANCE = 3.0f;
   /** Índice del primer punto final de una curva Bézier (`c`). */
   private static final int CURVE_END_X = 4;
   /** Índice del segundo punto final de una curva Bézier (`c`). */
@@ -87,8 +91,9 @@ public final class PdfBoxTableExtractionAdapter implements TableExtractionPort {
 
   private List<List<String>> gridRows(
       PDDocument document, PDPage page, int pageNumber, List<Segment> segments) throws IOException {
-    List<Float> yBands = yBands(segments, page.getMediaBox().getHeight());
-    List<Float> xBands = xBands(segments);
+    PDRectangle box = page.getCropBox();
+    List<Float> yBands = yBands(segments, box.getUpperRightY());
+    List<Float> xBands = xBands(segments, box.getLowerLeftX());
     if (yBands.size() < 2 || xBands.size() < 2) {
       return List.of();
     }
@@ -100,24 +105,41 @@ public final class PdfBoxTableExtractionAdapter implements TableExtractionPort {
     return rows;
   }
 
-  private List<Float> yBands(List<Segment> segments, float pageHeight) {
+  private List<Float> yBands(List<Segment> segments, float topY) {
     SortedSet<Float> ys = new TreeSet<>();
     for (Segment segment : segments) {
       if (segment.isHorizontal()) {
-        ys.add(pageHeight - segment.y1());
+        ys.add(topY - segment.y1());
       }
     }
-    return new ArrayList<>(ys);
+    return mergeBands(ys);
   }
 
-  private List<Float> xBands(List<Segment> segments) {
+  private List<Float> xBands(List<Segment> segments, float leftX) {
     SortedSet<Float> xs = new TreeSet<>();
     for (Segment segment : segments) {
       if (segment.isVertical()) {
-        xs.add(segment.x1());
+        xs.add(segment.x1() - leftX);
       }
     }
-    return new ArrayList<>(xs);
+    return mergeBands(xs);
+  }
+
+  /** Agrupa bandas casi idénticas para no generar filas o columnas fantasma:
+   * un borde dibujado como rectángulo fino aporta dos líneas a una distancia
+   * menor que {@link #BAND_TOLERANCE}, que deben contar como una sola.
+   * @param values coordenadas ordenadas de los bordes
+   * @return las bandas fusionadas, en orden ascendente */
+  private List<Float> mergeBands(SortedSet<Float> values) {
+    List<Float> merged = new ArrayList<>();
+    Float previous = null;
+    for (Float value : values) {
+      if (previous == null || value - previous > BAND_TOLERANCE) {
+        merged.add(value);
+        previous = value;
+      }
+    }
+    return merged;
   }
 
   private String[][] assignCells(
