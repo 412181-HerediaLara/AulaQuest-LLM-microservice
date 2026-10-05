@@ -435,7 +435,7 @@ public class RagIngestionService {
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     RagDocument retired = document.retire();
     if (document.active()) {
-      documents.deactivate(id);
+      documents.retire(id);
     }
     return retired;
   }

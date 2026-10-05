@@ -100,6 +100,15 @@ public class RagDocumentRepository {
     jdbc.update("update llm.rag_documents set active = false where id = ?", id);
   }
 
+  /** Retiro explícito del material (#4008): además de desactivarlo, lo marca
+   * como retirado para que {@link #activate} no pueda resucitarlo — a diferencia
+   * de {@link #deactivate}, que sí es reversible (Shadow Indexing).
+   * @param id documento a retirar. */
+  public void retire(UUID id) {
+    jdbc.update(
+        "update llm.rag_documents set active = false, retired_at = now() where id = ?", id);
+  }
+
   /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477) y
    * con el hash del contenido indexado (HU #3989, tarea 3994).
    * @param document metadata del documento
@@ -185,16 +194,23 @@ public class RagDocumentRepository {
   public void activate(UUID courseCohortId, UUID documentId) {
     var target =
         jdbc.query(
-            "select content_id, version, chunk_count from llm.rag_documents where id = ? and"
-                + " course_cohort_id = ?",
+            "select content_id, version, chunk_count, retired_at from llm.rag_documents where id = ?"
+                + " and course_cohort_id = ?",
             rs ->
                 rs.next()
-                    ? new Target(rs.getString("content_id"), rs.getInt("version"), rs.getInt("chunk_count"))
+                    ? new Target(
+                        rs.getString("content_id"),
+                        rs.getInt("version"),
+                        rs.getInt("chunk_count"),
+                        rs.getTimestamp("retired_at") != null)
                     : null,
             documentId,
             courseCohortId);
     if (target == null) {
       throw new RagDocumentNotFoundException(documentId);
+    }
+    if (target.retired()) {
+      throw new RagDocumentActivationException("El material fue retirado y no puede reactivarse");
     }
     if (target.chunkCount() <= 0) {
       throw new RagDocumentActivationException(
@@ -217,7 +233,7 @@ public class RagDocumentRepository {
   }
 
   /** Identidad mínima de una versión a activar. */
-  private record Target(String contentId, int version, int chunkCount) { }
+  private record Target(String contentId, int version, int chunkCount, boolean retired) { }
 
   private static RagDocument mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
     return new RagDocument(

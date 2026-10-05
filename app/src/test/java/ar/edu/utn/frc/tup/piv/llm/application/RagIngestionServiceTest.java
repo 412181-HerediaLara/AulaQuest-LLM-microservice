@@ -606,7 +606,7 @@ class RagIngestionServiceTest {
 
     assertThat(result.active()).isFalse();
     assertThat(result.id()).isEqualTo(id);
-    verify(documents).deactivate(id);
+    verify(documents).retire(id);
     verify(vectorStore, never()).deleteChunks(any());
   }
 
