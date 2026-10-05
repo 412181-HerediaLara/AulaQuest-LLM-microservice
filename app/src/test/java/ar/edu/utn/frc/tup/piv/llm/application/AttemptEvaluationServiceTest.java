@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.S
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
@@ -72,7 +73,7 @@ class AttemptEvaluationServiceTest {
   private final EvaluationOutcomeRecorder outcomes =
       new EvaluationOutcomeRecorder(
           events, deferredQueue, incidents,
-          new ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics(null));
+          new EvaluationMetrics(null));
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           rubrics,

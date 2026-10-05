@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.S
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder.EvaluatorRecovered;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder.EvaluatorUnavailable;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder.RetryExhausted;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -37,7 +38,7 @@ class EvaluationOutcomeRecorderTest {
   private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
   private final EvaluationOutcomeRecorder recorder =
       new EvaluationOutcomeRecorder(
-          events, deferred, incidents, new ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics(null));
+          events, deferred, incidents, new EvaluationMetrics(null));
 
   private final ClosedAttempt attempt =
       new ClosedAttempt(

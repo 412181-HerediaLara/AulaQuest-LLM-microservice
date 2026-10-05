@@ -67,6 +67,19 @@ class GatewayUsageLogMetricsTest {
   }
 
   @Test
+  void costCounterHasProviderAndModelTags() {
+    log.record(outcome("openai-compatible", "gpt-4o", 1000, 0, Outcome.OK));
+    assertThat(
+            registry.getMeters().stream()
+                .filter(m -> m.getId().getName().equals("llm.gateway.cost.usd"))
+                .anyMatch(
+                    m ->
+                        "openai-compatible".equals(m.getId().getTag("provider"))
+                            && "gpt-4o".equals(m.getId().getTag("model"))))
+        .isTrue();
+  }
+
+  @Test
   void zeroTokensDoNotPublishCounter() {
     log.record(outcome("groq", "llama3", 0, 0, Outcome.OK));
     assertThat(

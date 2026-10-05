@@ -71,6 +71,16 @@ class EvaluationMetricsTest {
   }
 
   @Test
+  void latencyTimerPublishesHistogramBuckets() {
+    io.micrometer.prometheusmetrics.PrometheusMeterRegistry promRegistry =
+        new io.micrometer.prometheusmetrics.PrometheusMeterRegistry(
+            io.micrometer.prometheusmetrics.PrometheusConfig.DEFAULT);
+    EvaluationMetrics m = new EvaluationMetrics(promRegistry);
+    m.recordScored(Instant.now().minusSeconds(1));
+    assertThat(promRegistry.scrape()).contains("llm_evaluator_score_latency_seconds_bucket");
+  }
+
+  @Test
   void updateQueueCountsDefaultsMissingStatesToZero() {
     metrics.updateQueueCounts(Map.of("DEFERRED", 5L));
     assertThat(

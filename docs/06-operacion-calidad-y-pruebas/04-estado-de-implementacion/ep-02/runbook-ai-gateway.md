@@ -19,7 +19,7 @@ La política es configurable sin tocar código: `llm.gateway.resilience.*` (`max
 ## Ver consumo
 - `GET {private-path}/admin/gateway/usage` — resumen por función y estado del presupuesto.
 - `GET {private-path}/admin/gateway/calls?limit=50` — últimas llamadas (sin contenido).
-- Métricas: `llm.gateway.calls{function,outcome}`, `llm.gateway.latency`, `llm.gateway.cost.usd`.
+- Métricas: `llm.gateway.calls{function,outcome}`, `llm.gateway.latency{function}`, `llm.gateway.cost.usd{function,provider,model}`, `llm.gateway.tokens{function,provider,model,direction}`.
 - Los datos viven en memoria: se pierden al reiniciar.
 
 ## Qué hacer si…
