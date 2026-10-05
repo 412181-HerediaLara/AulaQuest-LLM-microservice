@@ -33,28 +33,36 @@ public class EvaluationOutcomeRecorder {
   private final DeferredEvaluationRepository deferred;
   /** Incidentes de evaluador caído. */
   private final EvaluatorIncidentRepository incidents;
+  /** Métricas Micrometer del evaluador. */
+  private final EvaluationMetrics metrics;
 
   /** @param eventsParam outbox transaccional de eventos
    * @param deferredParam cola de intentos diferidos
-   * @param incidentsParam incidentes de evaluador caído */
+   * @param incidentsParam incidentes de evaluador caído
+   * @param metricsParam métricas Micrometer del evaluador */
   public EvaluationOutcomeRecorder(
       KafkaEventProducer eventsParam,
       DeferredEvaluationRepository deferredParam,
-      EvaluatorIncidentRepository incidentsParam) {
+      EvaluatorIncidentRepository incidentsParam,
+      EvaluationMetrics metricsParam) {
     this.events = eventsParam;
     this.deferred = deferredParam;
     this.incidents = incidentsParam;
+    this.metrics = metricsParam;
   }
 
-  /** Publica el puntaje y cierra la fila diferida del intento, si la había.
-   * @param score evento con el puntaje calculado */
-  public void recordScored(ScoreCalculated score) {
+  /** Publica el puntaje, cierra la fila diferida del intento (si la había) y
+   * registra la métrica de latencia.
+   * @param score evento con el puntaje calculado
+   * @param start instante en que comenzó la evaluación del intento */
+  public void recordScored(ScoreCalculated score, Instant start) {
     events.enqueue(
         KafkaTopics.LLM_EVENTS,
         score.attemptId().toString(),
         AttemptEvaluationService.SCORE_CALCULATED,
         score);
     deferred.markCompleted(score.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, true));
+    metrics.recordScored(start);
   }
 
   /** Cierra la fila diferida de un intento que ya tenía su evaluación.
@@ -100,11 +108,13 @@ public class EvaluationOutcomeRecorder {
   }
 
   /** Publica `SCORE_DEFERRED`, deja el intento en la cola diferida y, si el
-   * evaluador se cayó, abre un único incidente y lo anuncia.
+   * evaluador se cayó, abre un único incidente y lo anuncia. Registra la
+   * métrica de diferimiento por motivo.
    * @param attempt intento que no se pudo evaluar
    * @param reason motivo ciego del diferimiento
    * @param retryFrom momento desde el cual se puede reintentar */
   public void recordDeferred(ClosedAttempt attempt, String reason, Instant retryFrom) {
+    metrics.recordDeferred(reason);
     events.enqueue(
         KafkaTopics.LLM_EVENTS,
         attempt.attemptId().toString(),

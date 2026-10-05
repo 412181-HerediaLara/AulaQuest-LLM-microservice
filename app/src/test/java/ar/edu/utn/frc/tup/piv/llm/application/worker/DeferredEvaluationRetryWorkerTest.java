@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker.RetryPolicy;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -40,6 +41,7 @@ class DeferredEvaluationRetryWorkerTest {
   private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final RetryPolicy policy =
       new RetryPolicy(10, Duration.ofMinutes(30), Duration.ofMinutes(240), Duration.ofMinutes(10));
+  private final EvaluationMetrics metrics = new EvaluationMetrics(null);
   private final DeferredEvaluationRetryWorker worker;
 
   private final UUID incidentId = UUID.randomUUID();
@@ -48,7 +50,9 @@ class DeferredEvaluationRetryWorkerTest {
   DeferredEvaluationRetryWorkerTest() {
     when(transactions.getTransaction(any(TransactionDefinition.class)))
         .thenReturn(new SimpleTransactionStatus());
-    worker = new DeferredEvaluationRetryWorker(deferred, evaluation, recorder, transactions, policy);
+    when(deferred.countsByState()).thenReturn(java.util.Map.of());
+    worker =
+        new DeferredEvaluationRetryWorker(deferred, evaluation, recorder, transactions, policy, metrics);
     when(deferred.claimDueRetries(10)).thenReturn(List.of(entry));
     when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of());
   }

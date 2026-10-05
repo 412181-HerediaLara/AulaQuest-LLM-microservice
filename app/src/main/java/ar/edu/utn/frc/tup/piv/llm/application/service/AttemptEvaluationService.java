@@ -221,6 +221,7 @@ public class AttemptEvaluationService {
    * @param attempt intento cerrado a evaluar
    * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
+    Instant start = Instant.now();
     if (published.findByAttempt(attempt.attemptId()).isPresent()) {
       LOG.warn("Intento {} ya fue evaluado, suprimiendo evento duplicado", attempt.attemptId());
       outcomes.recordAlreadyScored(attempt.attemptId());
@@ -235,7 +236,7 @@ public class AttemptEvaluationService {
       }
       var rubric = ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);
-      publishScore(attempt, evaluationFrom(result, rubric), effectiveRubric);
+      publishScore(attempt, evaluationFrom(result, rubric), effectiveRubric, start);
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
       LOG.warn("Intento {} diferido [reason={}]", attempt.attemptId(), deferral.reason);
@@ -321,7 +322,7 @@ public class AttemptEvaluationService {
   }
 
   private void publishScore(
-      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric) {
+      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric, Instant start) {
     ModelInvocationResult result = evaluation.result();
     AttemptScore score = evaluation.score();
     // Se persiste antes de encolar: si la persistencia difiere el intento, el
@@ -345,7 +346,8 @@ public class AttemptEvaluationService {
                 score.overall(),
                 dimensions,
                 justificationsInRubricOrder(evaluation, rubric),
-                new EvaluatorInfo(result.provider(), result.model()))));
+                new EvaluatorInfo(result.provider(), result.model()))),
+        start);
     LOG.info(
         "Intento {} evaluado [score={}, proveedor={}, rubricKind={}]",
         attempt.attemptId(),

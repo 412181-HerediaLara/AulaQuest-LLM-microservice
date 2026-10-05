@@ -8,7 +8,9 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -183,6 +185,24 @@ public class DeferredEvaluationRepository {
         .stream()
         .filter(Objects::nonNull)
         .findFirst();
+  }
+
+  /** @return cantidad de filas activas por estado, excluyendo COMPLETED */
+  public Map<String, Long> countsByState() {
+    return jdbc.query(
+        """
+        select state, count(*) as n
+        from llm.deferred_evaluations
+        where state <> 'COMPLETED'
+        group by state
+        """,
+        rs -> {
+          Map<String, Long> result = new HashMap<>();
+          while (rs.next()) {
+            result.put(rs.getString("state"), rs.getLong("n"));
+          }
+          return result;
+        });
   }
 
   /** @param attemptId intento a buscar
