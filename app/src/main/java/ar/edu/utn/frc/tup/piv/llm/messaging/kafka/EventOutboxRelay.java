@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.KafkaHeaders;
@@ -38,26 +39,50 @@ public class EventOutboxRelay {
   private final KafkaTemplate<String, String> kafkaTemplate;
   /** Usado para serializar el envelope del evento a JSON. */
   private final ObjectMapper mapper;
+  /** Días que se retienen las filas publicadas antes de purgarlas. */
+  private final int outboxRetentionDays;
 
   /** @param outboxRepositoryParam repositorio de eventos por publicar
    * @param kafkaTemplateParam cliente Kafka a usar para publicar
-   * @param mapperParam serializador JSON del envelope */
+   * @param mapperParam serializador JSON del envelope
+   * @param retentionDaysParam días que se conservan las filas publicadas */
   public EventOutboxRelay(
       EventOutboxRepository outboxRepositoryParam,
       KafkaTemplate<String, String> kafkaTemplateParam,
-      ObjectMapper mapperParam) {
+      ObjectMapper mapperParam,
+      @Value("${llm.kafka.outbox-retention-days:30}") int retentionDaysParam) {
     this.outboxRepository = outboxRepositoryParam;
     this.kafkaTemplate = kafkaTemplateParam;
     this.mapper = mapperParam;
+    this.outboxRetentionDays = retentionDaysParam;
   }
 
   /** Toma hasta {@link #BATCH_SIZE} eventos pendientes del outbox y los publica
-   * en Kafka. No hay puntos de extensión pensados para subclases. */
+   * en Kafka. Una fila con payload JSON inválido registra el intento fallido
+   * (CA3 de #367) y no detiene el procesamiento de las filas siguientes. */
   @Scheduled(fixedDelayString = "${llm.kafka.outbox-poll-ms:2000}")
   public void publishPending() {
     List<EventOutboxRepository.OutboxRow> pending = outboxRepository.findUnpublished(BATCH_SIZE);
     for (EventOutboxRepository.OutboxRow row : pending) {
-      publishOne(row);
+      try {
+        publishOne(row);
+      } catch (IllegalStateException corrupt) {
+        outboxRepository.recordAttemptFailure(row.eventId());
+        LOG.warn(
+            "Fila del outbox con payload inválido [eventId={}], se registra el intento fallido",
+            row.eventId(),
+            corrupt);
+      }
+    }
+  }
+
+  /** Elimina filas publicadas más antiguas que {@link #outboxRetentionDays} días. */
+  @Scheduled(fixedDelayString = "${llm.kafka.outbox-purge-delay-ms:86400000}")
+  public void purgePublished() {
+    int deleted = outboxRepository.purgePublished(outboxRetentionDays);
+    if (deleted > 0) {
+      LOG.info(
+          "Purga del outbox: {} filas eliminadas (retención {} días)", deleted, outboxRetentionDays);
     }
   }
 

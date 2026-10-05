@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -301,6 +302,20 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(evaluation, times(1)).evaluate(any());
+  }
+
+  @Test
+  void anUnexpectedExceptionFromEvaluationGoesToDeadLetterAndDoesNotRethrow() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    doThrow(new RuntimeException("DB error")).when(evaluation).evaluate(any());
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation).evaluate(any());
+    var reasonCaptor = ArgumentCaptor.forClass(String.class);
+    verify(deadLetter)
+        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reasonCaptor.capture());
+    assertThat(reasonCaptor.getValue()).startsWith("Excepción inesperada al evaluar");
   }
 
 }

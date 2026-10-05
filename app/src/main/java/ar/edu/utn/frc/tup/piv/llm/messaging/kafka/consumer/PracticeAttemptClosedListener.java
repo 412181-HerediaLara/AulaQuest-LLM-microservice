@@ -135,6 +135,19 @@ public class PracticeAttemptClosedListener {
           eventId,
           eventType,
           attempt.attemptId());
+    } catch (RuntimeException evalError) {
+      // Una excepción inesperada en la evaluación no debe revertir la reserva
+      // del eventId (CA3 #367): el evento va a dead-letter para no perderse.
+      LOG.error(
+          "Excepción inesperada al evaluar [eventId={}, attemptId={}]",
+          eventId,
+          attempt.attemptId(),
+          evalError);
+      deadLetterPublisher.send(
+          KafkaTopics.LLM_EVENTS,
+          key,
+          rawValue,
+          "Excepción inesperada al evaluar: " + evalError.getMessage());
     } finally {
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
       MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);

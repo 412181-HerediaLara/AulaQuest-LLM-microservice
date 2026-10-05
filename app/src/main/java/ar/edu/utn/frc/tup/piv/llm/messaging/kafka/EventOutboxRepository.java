@@ -88,6 +88,17 @@ public class EventOutboxRepository {
     jdbc.update("update llm.event_outbox set attempts = attempts + 1 where event_id = ?", eventId);
   }
 
+  /** Elimina filas publicadas más antiguas que el período de retención.
+   * @param retentionDays días que se conservan las filas publicadas
+   * @return cantidad de filas eliminadas */
+  public int purgePublished(int retentionDays) {
+    return jdbc.update(
+        "delete from llm.event_outbox"
+            + " where published_at is not null"
+            + " and published_at < now() - (? * interval '1 day')",
+        retentionDays);
+  }
+
   private String toJson(Object payload) {
     try {
       return mapper.writeValueAsString(payload);
