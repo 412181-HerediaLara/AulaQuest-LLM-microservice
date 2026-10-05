@@ -381,6 +381,15 @@ public final class ApiExceptionHandler {
     return problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
   }
 
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException.class)
+  ProblemDetail ragDocumentCannotBeActivated(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "document_cannot_be_activated");
+    return p;
+  }
+
   @ExceptionHandler(EvaluatorSkillsController.UnknownSkillKeyException.class)
   ProblemDetail unknownSkillKey(
       EvaluatorSkillsController.UnknownSkillKeyException exception, HttpServletRequest request) {
