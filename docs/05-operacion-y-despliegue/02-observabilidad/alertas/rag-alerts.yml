@@ -1,0 +1,54 @@
+# Reglas de alerta Prometheus del pipeline RAG (HU #4008, tarea #4010).
+# Las métricas provienen de Micrometer (`RagMetrics`): los `.` se convierten en `_`
+# y los counters/timers agregan el sufijo `_total` / `_seconds`.
+groups:
+  - name: rag-ingestion
+    rules:
+      # > 5% de fallos sobre el total de trabajos procesados durante 5 minutos.
+      - alert: RagHighIngestionFailureRate
+        expr: |
+          (
+            sum(rate(llm_rag_ingestion_failures_total[5m]))
+            /
+            clamp_min(sum(rate(llm_rag_ingestion_jobs_total[5m])), 1)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Tasa de fallos de ingesta elevada"
+          description: >
+            La proporción de fallos de ingesta supera el 5% del total procesado
+            en los últimos 5 minutos.
+
+      # p95 de la búsqueda vectorial por encima de 1.5s durante 5 minutos.
+      - alert: RagRetrievalHighLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(llm_rag_retrieval_duration_seconds_bucket[5m])) by (le)
+          ) > 1.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latencia de recuperación vectorial elevada"
+          description: >
+            El percentil 95 de la búsqueda en pgvector supera 1.5s de forma
+            sostenida.
+
+      # Trabajos RUNNING sin progreso. Requiere que el worker exponga el gauge de
+      # cardinalidad cerrada `llm_rag_ingestion_running` (1 = hay trabajo RUNNING),
+      # actualizado al reclamar (claimNextQueued) y al cerrar (SUCCEEDED/FAILED/
+      # DEAD_LETTER). Sin ese gauge el stall no es expresable en PromQL porque el
+      # estado RUNNING vive en PostgreSQL, no en una serie temporal.
+      - alert: RagWorkerStalled
+        expr: llm_rag_ingestion_running == 1
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Trabajos de ingesta RUNNING sin progreso"
+          description: >
+            Hay al menos un trabajo en estado RUNNING por más de 30 minutos sin
+            transición. Revisar el worker (`RagIngestionJobWorker`) y la cola.
