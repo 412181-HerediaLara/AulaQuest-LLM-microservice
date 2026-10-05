@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.ImportBatchResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -31,7 +33,11 @@ class GoldenSetImportControllerTest {
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", actorId, null, null);
     when(identity.require()).thenReturn(actor);
-    var row = JsonNodeFactory.instance.objectNode().put("author", "Docente");
+    var row =
+        JsonNodeFactory.instance
+            .objectNode()
+            .put("reference_scores", 80)
+            .put("score_justifications", "ok");
     var request = new GoldenSetImportController.ImportRequest(version, "JSON", List.of(row));
     var expected = new ImportBatch(UUID.randomUUID(), version, "JSON", "DRAFT", 1);
     when(service.create(any(GoldenSetImportService.CreateRequest.class))).thenReturn(expected);
@@ -39,7 +45,15 @@ class GoldenSetImportControllerTest {
     var response = controller.create(course, request, key);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(expected);
+    assertThat(response.getBody()).isEqualTo(ImportBatchResponse.from(expected));
+    var captor =
+        org.mockito.ArgumentCaptor.forClass(GoldenSetImportService.CreateRequest.class);
+    verify(service).create(captor.capture());
+    var internalRow = captor.getValue().rows().get(0);
+    assertThat(internalRow.has("referenceScores")).isTrue();
+    assertThat(internalRow.has("reference_scores")).isFalse();
+    assertThat(internalRow.has("scoreJustifications")).isTrue();
+    assertThat(internalRow.has("score_justifications")).isFalse();
     verify(identity).require();
     verify(courses).requireTeacher(course, actor);
   }
@@ -71,11 +85,14 @@ class GoldenSetImportControllerTest {
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     when(identity.require()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
-    var payload = JsonNodeFactory.instance.objectNode().put("author", "Nuevo autor");
+    var payload = JsonNodeFactory.instance.objectNode().put("reference_scores", 80);
 
     controller.replace(course, batch, 1, payload);
 
-    verify(service).replaceRow(course, batch, 1, payload);
+    var captor = org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+    verify(service).replaceRow(eq(course), eq(batch), eq(1), captor.capture());
+    assertThat(captor.getValue().has("referenceScores")).isTrue();
+    assertThat(captor.getValue().has("reference_scores")).isFalse();
   }
 
   @Test

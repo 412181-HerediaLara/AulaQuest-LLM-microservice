@@ -134,7 +134,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
     mvc.perform(
             asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
                 .content(
-                    "{\"rubricVersionId\":\"" + rid + "\",\"goldenSetVersionId\":\"" + gid + "\"}"))
+                    "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}"))
         .andExpect(status().isOk());
 
     UUID key = UUID.randomUUID();
@@ -153,7 +153,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
             mvc.perform(asAdmin(get("/api/llm/admin/institutional-calibration/runs/" + runId)))
                 .andExpect(status().isOk()));
     assertThat(detail.path("run").path("state").asText()).isEqualTo("PASSED");
-    assertThat(detail.path("dimensionErrors").isEmpty()).isFalse();
+    assertThat(detail.path("dimension_errors").isEmpty()).isFalse();
 
     var runsList =
         body(
@@ -187,7 +187,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
     mvc.perform(
             asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
                 .content(
-                    "{\"rubricVersionId\":\"" + rid + "\",\"goldenSetVersionId\":\"" + gid + "\"}"))
+                    "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}"))
         .andExpect(status().isOk());
 
     UUID key = UUID.randomUUID();
@@ -209,7 +209,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
                 .andExpect(status().isOk()));
     // Fuera de tolerancia → FAILED, con el desvío expuesto por dimensión.
     assertThat(detail.path("run").path("state").asText()).isEqualTo("FAILED");
-    assertThat(detail.path("dimensionErrors")).hasSize(5);
+    assertThat(detail.path("dimension_errors")).hasSize(5);
 
     // El modelo FAILED deja de ser candidato: no queda en el target global de calibración y no
     // puede elegirse en una calibración posterior (ni de plataforma ni de curso). `provider()`

@@ -54,6 +54,8 @@ class TutorInteractionControllerCoverageTest {
     var service = mock(TutorInteractionService.class);
     var authorization = mock(TutorGatewayAuthorization.class);
     when(authorization.requireLearner(any())).thenReturn(actor);
+    when(service.respond(any(), any(), any()))
+        .thenReturn(new TutorInteractionService.Response("ok", "completed", null));
     var controller = new TutorInteractionController(service, authorization);
     UUID attemptId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();

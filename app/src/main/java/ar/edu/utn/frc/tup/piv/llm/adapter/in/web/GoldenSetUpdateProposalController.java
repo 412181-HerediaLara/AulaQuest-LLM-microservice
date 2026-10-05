@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetUpdateProposalResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetUpdateProposalService;
-import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetUpdateProposal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,10 +42,12 @@ public class GoldenSetUpdateProposalController {
    * @param courseId curso a consultar.
    * @return propuestas pendientes del curso. */
   @GetMapping
-  public List<GoldenSetUpdateProposal> pending(
+  public List<GoldenSetUpdateProposalResponse> pending(
       @PathVariable UUID courseId) {
     var actor = authorization.require();
     courseAuthorization.requireTeacher(courseId, actor);
-    return service.pendingForCourse(courseId);
+    return service.pendingForCourse(courseId).stream()
+        .map(GoldenSetUpdateProposalResponse::from)
+        .toList();
   }
 }

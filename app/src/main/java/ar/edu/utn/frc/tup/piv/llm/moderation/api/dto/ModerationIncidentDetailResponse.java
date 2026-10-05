@@ -18,24 +18,33 @@ public final class ModerationIncidentDetailResponse {
   /** Identidad y pertenencia.
    * @param incidentId identificador único
    * @param courseId curso/cohorte propietario */
-  public record Identity(UUID incidentId, String courseId) { }
+  public record Identity(
+      @JsonProperty("incident_id") UUID incidentId, @JsonProperty("course_id") String courseId) { }
 
   /** Clasificación y resolución.
    * @param reasonCode código de motivo
    * @param resolution resolución aplicada
    * @param status estado del incidente */
-  public record Classification(String reasonCode, String resolution, String status) { }
+  public record Classification(
+      @JsonProperty("reason_code") String reasonCode,
+      String resolution,
+      String status) { }
 
   /** Contenido y marcas temporales.
    * @param createdAt momento de creación
    * @param content texto o {@code PURGED}
    * @param purgedAt momento de purga */
-  public record Content(OffsetDateTime createdAt, String content, OffsetDateTime purgedAt) { }
+  public record Content(
+      @JsonProperty("created_at") OffsetDateTime createdAt,
+      String content,
+      @JsonProperty("purged_at") OffsetDateTime purgedAt) { }
 
   /** Estado de la apelación.
    * @param hasAppeal indica si existe apelación
    * @param appealReason motivo de la apelación */
-  public record Appeal(boolean hasAppeal, String appealReason) { }
+  public record Appeal(
+      @JsonProperty("has_appeal") boolean hasAppeal,
+      @JsonProperty("appeal_reason") String appealReason) { }
 
   /** Construye el detalle agrupando sus datos semánticos.
    * @param identityParam identidad y curso

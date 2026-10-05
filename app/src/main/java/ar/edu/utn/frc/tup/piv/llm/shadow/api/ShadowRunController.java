@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.shadow.api;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.shadow.api.dto.ShadowRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.shadow.application.ShadowRunService;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -46,7 +48,7 @@ public class ShadowRunController {
   @GetMapping
   public Page list(@PathVariable UUID courseId) {
     auth(courseId);
-    return new Page(service.list(courseId));
+    return new Page(service.list(courseId).stream().map(ShadowRunResponse::from).toList());
   }
 
   /** Encola una corrida de shadow para el curso. Requiere ser docente.
@@ -55,23 +57,24 @@ public class ShadowRunController {
    * @param key clave de idempotencia del pedido
    * @return 202 Accepted con la corrida encolada (o la existente */
   @PostMapping
-  public ResponseEntity<ShadowRun> create(
+  public ResponseEntity<ShadowRunResponse> create(
       @PathVariable UUID courseId,
       @RequestBody Request request,
       @RequestHeader("Idempotency-Key") UUID key) {
     var actor = auth(courseId);
     return ResponseEntity.accepted()
         .body(
-            service.enqueue(
-                courseId,
-                new ShadowRunService.Command(
-                    request.candidateRubricVersionId(),
-                    request.source(),
-                    request.goldenSetVersionId(),
-                    request.sampleSize(),
-                    request.divergenceThreshold()),
-                key,
-                actor));
+            ShadowRunResponse.from(
+                service.enqueue(
+                    courseId,
+                    new ShadowRunService.Command(
+                        request.candidateRubricVersionId(),
+                        request.source(),
+                        request.goldenSetVersionId(),
+                        request.sampleSize(),
+                        request.divergenceThreshold()),
+                    key,
+                    actor)));
   }
 
   /** Consulta una corrida de shadow del curso. Requiere ser docente del curso.
@@ -80,10 +83,10 @@ public class ShadowRunController {
    * @param runId identificador de la corrida
    * @return la corrida */
   @GetMapping("/{runId}")
-  public ShadowRun get(
+  public ShadowRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
     auth(courseId);
-    return service.get(courseId, runId);
+    return ShadowRunResponse.from(service.get(courseId, runId));
   }
 
   private CallerIdentity auth(UUID courseId) {
@@ -93,11 +96,11 @@ public class ShadowRunController {
   }
 
   public record Request(
-      UUID candidateRubricVersionId,
+      @JsonProperty("candidate_rubric_version_id") UUID candidateRubricVersionId,
       ShadowRun.Source source,
-      UUID goldenSetVersionId,
-      Integer sampleSize,
-      Double divergenceThreshold) { }
+      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
+      @JsonProperty("sample_size") Integer sampleSize,
+      @JsonProperty("divergence_threshold") Double divergenceThreshold) { }
 
-  public record Page(List<ShadowRun> items) { }
+  public record Page(List<ShadowRunResponse> items) { }
 }

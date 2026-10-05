@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.SyntheticProposalResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.SyntheticGoldenSetProposalService;
@@ -42,14 +43,14 @@ public class SyntheticGoldenSetController {
    * @param request cantidad de casos a proponer (2 si no se especifica)
    * @return 202 Accepted con el resultado de la propuesta. */
   @PostMapping
-  public ResponseEntity<SyntheticGoldenSetProposalService.SyntheticProposalResult> propose(
+  public ResponseEntity<SyntheticProposalResponse> propose(
       @PathVariable UUID courseId,
       @RequestBody(required = false) ProposeRequest request) {
     var actor = authorization.require();
     courseAuthorization.requireTeacher(courseId, actor);
     int count = request != null && request.count() != null ? request.count() : 2;
     var result = service.propose(courseId, count);
-    return ResponseEntity.accepted().body(result);
+    return ResponseEntity.accepted().body(SyntheticProposalResponse.from(result));
   }
 
   /** @param count cantidad de casos sintéticos a proponer, o {@code null} */

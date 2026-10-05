@@ -14,8 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
-import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -195,13 +194,12 @@ public class GenerationDraftController {
   }
 
   // Cuerpo de la edición manual, en snake_case (ver EditDraftQuestion).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record EditBody(
       String statement,
       List<String> options,
-      Integer correctOptionIndex,
-      Boolean correctAnswer,
-      String expectedAnswer) {
+      @JsonProperty("correct_option_index") Integer correctOptionIndex,
+      @JsonProperty("correct_answer") Boolean correctAnswer,
+      @JsonProperty("expected_answer") String expectedAnswer) {
 
     DraftReviewService.EditCommand toCommand() {
       return new DraftReviewService.EditCommand(
@@ -210,24 +208,22 @@ public class GenerationDraftController {
   }
 
   // Cuerpo del dictamen de revisión, en snake_case (ver ReviewDraftQuestion).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record ReviewBody(ReviewStatus reviewStatus) { }
+  public record ReviewBody(@JsonProperty("review_status") ReviewStatus reviewStatus) { }
 
   // Cuerpo de la aprobación del conjunto, en snake_case (ver ApproveDraft).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record ApproveBody(Boolean acknowledgeRetiredSources) { }
+  public record ApproveBody(
+      @JsonProperty("acknowledge_retired_sources") Boolean acknowledgeRetiredSources) { }
 
   // Borrador completo, en snake_case (ver GenerationDraft).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record DraftResponse(
-      UUID generationRequestId,
+      @JsonProperty("generation_request_id") UUID generationRequestId,
       int version,
       DraftStatus status,
       List<QuestionResponse> questions,
       Counts counts,
-      Instant createdAt,
-      UUID approvedBy,
-      Instant approvedAt) {
+      @JsonProperty("created_at") Instant createdAt,
+      @JsonProperty("approved_by") UUID approvedBy,
+      @JsonProperty("approved_at") Instant approvedAt) {
 
     static DraftResponse of(ReviewDraft draft) {
       return new DraftResponse(
@@ -243,11 +239,9 @@ public class GenerationDraftController {
   }
 
   // Conteos por estado de revisión (ver GenerationDraft.counts).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record Counts(int pending, int approved, int discarded) { }
 
   // Pregunta individual del borrador, en snake_case (ver DraftQuestion).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record QuestionResponse(
       UUID id,
       int position,
@@ -255,15 +249,15 @@ public class GenerationDraftController {
       Difficulty difficulty,
       String statement,
       List<String> options,
-      Integer correctOptionIndex,
-      Boolean correctAnswer,
-      String expectedAnswer,
-      ReviewStatus reviewStatus,
+      @JsonProperty("correct_option_index") Integer correctOptionIndex,
+      @JsonProperty("correct_answer") Boolean correctAnswer,
+      @JsonProperty("expected_answer") String expectedAnswer,
+      @JsonProperty("review_status") ReviewStatus reviewStatus,
       boolean edited,
-      int regenerationsUsed,
-      int regenerationsLeft,
-      boolean generationFailed,
-      List<String> failureReasons,
+      @JsonProperty("regenerations_used") int regenerationsUsed,
+      @JsonProperty("regenerations_left") int regenerationsLeft,
+      @JsonProperty("generation_failed") boolean generationFailed,
+      @JsonProperty("failure_reasons") List<String> failureReasons,
       SourceResponse source) {
 
     static QuestionResponse of(ReviewedQuestion question) {
@@ -302,13 +296,12 @@ public class GenerationDraftController {
   }
 
   // Fragmento fuente de la pregunta, en snake_case (ver DraftQuestion.source).
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record SourceResponse(
-      UUID documentId,
-      String documentName,
-      int pageNumber,
+      @JsonProperty("document_id") UUID documentId,
+      @JsonProperty("document_name") String documentName,
+      @JsonProperty("page_number") int pageNumber,
       String text,
-      boolean instructionSuspect) {
+      @JsonProperty("instruction_suspect") boolean instructionSuspect) {
 
     static SourceResponse of(ReviewedQuestion question) {
       var source = question.source();

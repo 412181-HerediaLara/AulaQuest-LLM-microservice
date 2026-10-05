@@ -61,11 +61,11 @@ class AgentMentionMetricsIT {
     headers.set("X-Request-Id", UUID.randomUUID().toString());
     Map<String, String> body =
         Map.of(
-            "messageId", "msg-" + UUID.randomUUID(),
-            "cohortId", cohortId,
-            "threadId", "thread-" + UUID.randomUUID(),
-            "senderRole", senderRole,
-            "studentId", "alumno-" + UUID.randomUUID(),
+            "message_id", "msg-" + UUID.randomUUID(),
+            "cohort_id", cohortId,
+            "thread_id", "thread-" + UUID.randomUUID(),
+            "sender_role", senderRole,
+            "student_id", "alumno-" + UUID.randomUUID(),
             "text", "@agente ¿qué es un puntero?");
     return HttpStatus.valueOf(
         restTemplate

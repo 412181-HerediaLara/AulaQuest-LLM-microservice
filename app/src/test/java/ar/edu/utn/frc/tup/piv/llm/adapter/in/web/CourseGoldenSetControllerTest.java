@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.CourseGoldenSetVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -88,7 +89,7 @@ class CourseGoldenSetControllerTest {
     var response = controller.createNextVersion(course, version);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(next);
+    assertThat(response.getBody()).isEqualTo(CourseGoldenSetVersionResponse.from(next));
     verify(courses).requireTeacher(course, actor);
     verify(service).createNextVersion(course, version, actor);
   }

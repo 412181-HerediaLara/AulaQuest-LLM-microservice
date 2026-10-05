@@ -32,7 +32,7 @@ public class JwksStatusController {
     r.put("result", e.resultado());
     r.put("keys", e.cantidad());
     r.put("kids", e.kids());
-    r.put("updatedAt", e.actualizadoEn());
+    r.put("updated_at", e.actualizadoEn());
     return r;
   }
 }

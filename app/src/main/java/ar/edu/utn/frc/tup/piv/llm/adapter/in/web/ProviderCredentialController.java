@@ -1,5 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.DeploymentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.UsageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
@@ -12,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -164,7 +170,8 @@ public class ProviderCredentialController {
   @GetMapping("/providers")
   public ProviderPage providers() {
     authorization.require();
-    return new ProviderPage(registry.descriptors());
+    return new ProviderPage(
+        registry.descriptors().stream().map(ProviderDescriptorResponse::from).toList());
   }
 
   /** Lista las credenciales de proveedor configuradas.
@@ -172,7 +179,8 @@ public class ProviderCredentialController {
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
     authorization.require();
-    return new CredentialPage(repository.list());
+    return new CredentialPage(
+        repository.list().stream().map(ProviderCredentialController::toSummary).toList());
   }
 
   /** Crea una nueva credencial de proveedor, validándola contra el adaptador
@@ -181,7 +189,7 @@ public class ProviderCredentialController {
    * @return la credencial creada (sin exponer los secretos).
    * @throws IllegalArgumentException si los secretos no se pueden */
   @PostMapping("/provider-credentials")
-  public ProviderCredentialRepository.CredentialSummary create(
+  public CredentialSummaryResponse create(
       @Valid @RequestBody CreateCredential request) {
     var actor = authorization.require();
     var adapter = registry.required(request.providerKey());
@@ -208,10 +216,14 @@ public class ProviderCredentialController {
                 crypto.encrypt(encrypted),
                 "•••• configurada"),
             actor.delegatedUserId());
-    return new ProviderCredentialRepository.CredentialSummary(
-        new ProviderCredentialRepository.CredentialIdentity(saved.id(), saved.providerKey(), saved.displayName()),
-        new ProviderCredentialRepository.CredentialSummaryDetails(
-            saved.configuration(), saved.mask(), saved.state(), saved.createdAt()));
+    return new CredentialSummaryResponse(
+        saved.id(),
+        saved.providerKey(),
+        saved.displayName(),
+        saved.configuration(),
+        saved.mask(),
+        saved.state(),
+        saved.createdAt());
   }
 
   /** Deshabilita una credencial de proveedor.
@@ -232,7 +244,10 @@ public class ProviderCredentialController {
     authorization.require();
     var credential = credential(id);
     return new ModelPage(
-        registry.required(credential.providerKey()).discoverModels(gateway.material(credential)));
+        registry.required(credential.providerKey()).discoverModels(gateway.material(credential))
+            .stream()
+            .map(ModelDescriptorResponse::from)
+            .toList());
   }
 
   /** Prueba la conexión con un modelo candidato enviándole un mensaje fijo.
@@ -269,7 +284,7 @@ public class ProviderCredentialController {
    * @return el candidato registrado.
    * @throws IllegalStateException si la credencial no está activa. */
   @PostMapping("/provider-credentials/{id}/deployments")
-  public ProviderCredentialRepository.Deployment deployment(
+  public DeploymentResponse deployment(
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
     authorization.require();
@@ -282,7 +297,7 @@ public class ProviderCredentialController {
             null,
             adapter.descriptor().capabilities(),
             Map.of());
-    return repository.createCandidate(id, model, request.slot());
+    return toDeployment(repository.createCandidate(id, model, request.slot()));
   }
 
   /** Lista todos los modelos candidatos (deployments) registrados.
@@ -290,23 +305,26 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models")
   public DeploymentPage deployments() {
     authorization.require();
-    return new DeploymentPage(repository.deployments());
+    return new DeploymentPage(
+        repository.deployments().stream().map(ProviderCredentialController::toDeployment).toList());
   }
 
   /** Obtiene el modelo actualmente activo como evaluador.
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/active")
-  public ResponseEntity<ProviderCredentialRepository.Deployment> active() {
+  public ResponseEntity<DeploymentResponse> active() {
     authorization.require();
-    return ResponseEntity.ok(repository.active().orElse(null));
+    return ResponseEntity.ok(
+        repository.active().map(ProviderCredentialController::toDeployment).orElse(null));
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/calibration-target")
-  public ResponseEntity<ProviderCredentialRepository.Deployment> calibrationTarget() {
+  public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.require();
-    return ResponseEntity.ok(repository.calibrationTarget().orElse(null));
+    return ResponseEntity.ok(
+        repository.calibrationTarget().map(ProviderCredentialController::toDeployment).orElse(null));
   }
 
   /** Se suscribe a los eventos de cambio de modelo activo, vía Server-Sent
@@ -402,13 +420,14 @@ public class ProviderCredentialController {
    * @param id modelo candidato a activar.
    * @return el modelo activado. */
   @PostMapping("/evaluator-models/{id}/activate")
-  public ProviderCredentialRepository.Deployment activate(
+  public DeploymentResponse activate(
       @PathVariable UUID id) {
     authorization.require();
     repository.activate(id);
     var active = repository.deployment(id).orElseThrow();
-    events.activeModelChanged(active);
-    return active;
+    DeploymentResponse response = toDeployment(active);
+    events.activeModelChanged(response);
+    return response;
   }
 
   /** Archiva un modelo candidato, liberando su slot.
@@ -424,21 +443,53 @@ public class ProviderCredentialController {
    * @param id modelo candidato a seleccionar.
    * @return el modelo seleccionado. */
   @PostMapping("/evaluator-models/{id}/select-for-calibration")
-  public ProviderCredentialRepository.Deployment selectForCalibration(
+  public DeploymentResponse selectForCalibration(
       @PathVariable UUID id) {
     authorization.require();
     repository.selectForCalibration(id);
-    return repository.deployment(id).orElseThrow();
+    return toDeployment(repository.deployment(id).orElseThrow());
   }
 
   /** Consulta el consumo de tokens acumulado de un modelo candidato.
    * @param id modelo candidato a consultar.
    * @return el consumo acumulado del modelo. */
   @GetMapping("/evaluator-models/{id}/usage")
-  public ProviderCredentialRepository.Usage usage(
+  public UsageResponse usage(
       @PathVariable UUID id) {
     authorization.require();
-    return repository.usage(id);
+    return toUsage(repository.usage(id));
+  }
+
+  private static CredentialSummaryResponse toSummary(
+      ProviderCredentialRepository.CredentialSummary summary) {
+    return new CredentialSummaryResponse(
+        summary.id(),
+        summary.providerKey(),
+        summary.displayName(),
+        summary.configuration(),
+        summary.mask(),
+        summary.state(),
+        summary.createdAt());
+  }
+
+  private static DeploymentResponse toDeployment(
+      ProviderCredentialRepository.Deployment deployment) {
+    return new DeploymentResponse(
+        deployment.id(),
+        deployment.credentialId(),
+        deployment.providerKey(),
+        deployment.credentialName(),
+        deployment.modelId(),
+        deployment.state(),
+        deployment.createdAt(),
+        deployment.candidateSlot(),
+        deployment.chatVerifiedAt(),
+        deployment.capabilities());
+  }
+
+  private static UsageResponse toUsage(ProviderCredentialRepository.Usage usage) {
+    return new UsageResponse(
+        usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
   }
 
   private ProviderCredentialRepository.Credential credential(UUID id) {
@@ -462,13 +513,13 @@ public class ProviderCredentialController {
   }
 
   public record CreateCredential(
-      @NotBlank String providerKey,
-      @NotBlank String displayName,
+      @NotBlank @JsonProperty("provider_key") String providerKey,
+      @NotBlank @JsonProperty("display_name") String displayName,
       Map<String, String> configuration,
       Map<String, String> secrets) { }
 
   public record CreateDeployment(
-      @NotBlank String modelId,
+      @NotBlank @JsonProperty("model_id") String modelId,
       @jakarta.validation.constraints.Min(1)
           @jakarta.validation.constraints.Max(MAX_DEPLOYMENT_SLOT)
           Integer slot) {
@@ -481,14 +532,16 @@ public class ProviderCredentialController {
 
   public record ChatRequest(@NotBlank String message) { }
 
-  public record ChatResponse(String text, int inputTokens, int outputTokens) { }
+  public record ChatResponse(
+      String text,
+      @JsonProperty("input_tokens") int inputTokens,
+      @JsonProperty("output_tokens") int outputTokens) { }
 
-  public record ProviderPage(
-      List<ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor> items) { }
+  public record ProviderPage(List<ProviderDescriptorResponse> items) { }
 
-  public record CredentialPage(List<ProviderCredentialRepository.CredentialSummary> items) { }
+  public record CredentialPage(List<CredentialSummaryResponse> items) { }
 
-  public record ModelPage(List<ModelDescriptor> items) { }
+  public record ModelPage(List<ModelDescriptorResponse> items) { }
 
-  public record DeploymentPage(List<ProviderCredentialRepository.Deployment> items) { }
+  public record DeploymentPage(List<DeploymentResponse> items) { }
 }
