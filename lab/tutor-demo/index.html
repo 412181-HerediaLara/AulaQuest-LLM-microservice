@@ -318,7 +318,7 @@ const TUTOR = "/api/llm/tutor/interactions";
 /* Identidades que inyecta el gateway de la demo según el prefijo (lab/tutor-demo/default.conf.template). */
 const PROFILES = {
   "": { label: "Servicio de desafíos prácticos (Tema 05)", headers: "X-Service-Id: servicio confiable del tutor · X-Service-Scopes: llm.tutor.interact · sin X-Delegated-User" },
-  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage · X-Delegated-User: docente 1111…" },
+  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage llm.model-assignment.manage · X-User-Roles: ADMIN · X-Delegated-User: docente 1111…" },
   "servicio-no-confiable": { label: "courses-service", headers: "X-Service-Id: courses-service · X-Service-Scopes: llm.tutor.interact" },
   "scope-incorrecto": { label: "servicio confiable con otro scope", headers: "X-Service-Id: servicio confiable · X-Service-Scopes: otro.scope" },
   "delegado-otro": { label: "servicio confiable delegando a otro alumno", headers: "X-Service-Id: servicio confiable · X-Delegated-User: 2222… (≠ learnerId)" },
@@ -385,7 +385,7 @@ const STATUS = [
   ["anda", "Idempotencia", "Réplica exacta con la misma clave; 422 si cambia el cuerpo.", "IdempotencyRepository"],
   ["anda", "Guardia de entrada", "Frases completas, delimitadores de rol, base64 y largo. Una palabra suelta como “ignora” u “olvido” ya no corta una consulta legítima. Limitación: no atrapa reformulaciones.", "InputGuard"],
   ["anda", "Guardia de salida por solución esperada", "En todos los riskLevel. Compara por texto y por estructura de código: detecta la solución con otros nombres, otro formato o a la que le falta una parte chica, y mide contra lo que al alumno le faltaba (citar su propio código no es una fuga; darle el resto sí). Limitación: no ve la misma solución escrita con otra lógica.", "OutputAntiLeakGuard · SolutionStructure"],
-  ["anda", "Guardia de salida por forma de código", "Con high, cualquier código reemplaza la respuesta. Con medium se permiten hasta 2 líneas; si hay más, se oculta solo el código. Los nombres entre comillas invertidas pasan. Limitación: no detecta código pegado dentro de una oración, sin comillas invertidas ni salto de línea.", "OutputAntiLeakGuard.review"],
+  ["anda", "Guardia de salida por forma de código", "Con high, cualquier código reemplaza la respuesta. Con medium se permiten hasta 2 líneas; si hay más, se oculta solo el código. Los nombres entre comillas invertidas pasan. También reemplaza, con high, el código pegado dentro de una oración (sin comillas invertidas ni salto de línea).", "OutputAntiLeakGuard.review"],
   ["anda", "Visibilidad de las guardias", "Contadores llm.tutor.interactions y llm.tutor.guardrails en /actuator/prometheus, visibles en Telemetría. El detalle por pedido (guardTriggered) queda en llm.audit_events.", "TutorMetrics · llm.audit_events"],
   ["anda", "Degradación a unavailable", "Cualquier falla del modelo o del proveedor responde 200 unavailable.", "TutorInteractionService"],
   ["parcial", "Modelo real", "Medido en local con Groq: se recomienda gpt-oss-120b, con gpt-oss-20b de respaldo. Esta página indica quién está respondiendo. Falta cargar la credencial y asignar el modelo en producción.", "docs/…/ep-05/medicion-modelo-real.md"],
@@ -636,6 +636,16 @@ const SCENARIOS = [
         check("medium: el código se oculta y el resto llega", m.json && String(m.json.message).includes(HIDDEN_CODE) && m.json.message !== SAFE_REPLACEMENT),
         check("medium: no queda código visible", m.json && !String(m.json.message).includes("suma += i")),
         check("high: respuesta = reemplazo fijo", h.json && h.json.message === SAFE_REPLACEMENT)] };
+    } },
+  { id: "codigo-en-oracion", group: "Guardia de salida", title: "Código dentro de una oración", bot: true,
+    desc: "La respuesta trae código pegado en medio de una frase, sin comillas invertidas ni salto de línea (el bot repite el del mensaje). Con high se reemplaza toda la respuesta. Una frase que solo se parece a código, como “un for (o un while)”, pasa.",
+    expect: "200 · completed · high con código: repregunta fija · high con una pista: la respuesta llega", step: "salida",
+    async run() {
+      const code = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ message: "int suma = 0; for (int i = 0; i < n; i++) suma += i; no anda", riskLevel: "high" }) });
+      const hint = await call(TUTOR, { method: "POST", key: uuid(), body: interaction({ message: "¿Uso un for (o un while) para recorrer la lista?", riskLevel: "high" }) });
+      return { calls: [code, hint], checks: [isStatus(code, 200), isStatus(hint, 200), isState(code, "completed"),
+        check("código dentro de la oración: respuesta = reemplazo fijo", code.json && code.json.message === SAFE_REPLACEMENT),
+        check("frase parecida a código: la respuesta llega", hint.json && String(hint.json.message).includes("for (o un while)"))] };
     } },
   { id: "contador", group: "Guardia de entrada", title: "Cada corte queda contado",
     desc: "Se leen los contadores del tutor, se manda un jailbreak y se vuelven a leer. El corte suma uno en el guardarraíl de entrada y uno en las consultas bloqueadas. Los contadores no llevan el alumno ni el texto. Espera exactamente +1: si alguien más usa el tutor mientras corre, puede dar “falla” sin que haya un error.",
