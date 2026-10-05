@@ -73,7 +73,7 @@ class Us172AiGatewayBddIT extends AbstractIntegrationIT {
     seedFakeFunctionAssignment("tutor", "fake-tutor-slow");
     Instant start = Instant.now();
 
-    assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofMillis(50)))
+    assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofMillis(200)))
         .isInstanceOf(ModelTimeoutException.class)
         .hasMessageContaining("timeout");
 
