@@ -326,9 +326,10 @@ public class RagIngestionJobWorker {
     String errorCode = lastErrorCode(failure);
     if (isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
-      // terminal. Queda en FAILED para que se corrija y se reintente, y se
-      // notifica a Tema 02 con el evento de fallo (sin esto la cohorte nunca
-      // se enteraba de un rechazo recuperable).
+      // terminal. Queda en FAILED para que se corrija y se reintente. No se
+      // publica COURSE_MATERIAL_INGESTION_FAILED: ese evento es exclusivo de los
+      // fallos permanentes (reason PERMANENT_ERROR) y este es reintentable; la
+      // cohorte lo consulta por GET /rag/jobs y lo reintenta por la API.
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
       return;

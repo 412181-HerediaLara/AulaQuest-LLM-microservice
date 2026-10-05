@@ -65,18 +65,22 @@ public class RagIngestionFailureReporter {
     publish(job, details);
   }
 
-  /** Marca un trabajo como FAILED (recuperable) y emite métrica y evento.
+  /** Marca un trabajo como FAILED (recuperable) y emite métrica, sin publicar
+   * {@code COURSE_MATERIAL_INGESTION_FAILED}. Ese evento está reservado a los
+   * fallos permanentes ({@code reason = PERMANENT_ERROR}): un FAILED por calidad
+   * es reintentable, y publicarlo rompería el contrato AsyncAPI y le diría a
+   * Tema 02 que el material falló de forma definitiva. La cohorte lo ve por
+   * {@code GET /rag/jobs} y lo reintenta por la API.
    * @param job trabajo a marcar
    * @param attempts intentos consumidos
    * @param reason causa legible
-   * @param details código estable de fallo */
+   * @param details código estable de fallo, solo para la métrica */
   @Transactional
   public void reportFailed(
       RagIngestionJob job, int attempts, String reason, String details) {
     jobs.markFailed(job.id(), attempts, reason);
     metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(RagJobState.FAILED);
-    publish(job, details);
   }
 
   /** Recupera los RUNNING huérfanos y notifica los que agotaron sus intentos.
