@@ -1,11 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.StabilityGroupResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.StabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -54,7 +58,7 @@ public class CalibrationRunController {
   @GetMapping
   public CalibrationPage list(@PathVariable UUID courseId) {
     authorize(courseId);
-    return new CalibrationPage(service.list(courseId));
+    return new CalibrationPage(toRunResponses(service.list(courseId)));
   }
 
   /** Lista los grupos de estabilidad de las corridas del curso.
@@ -63,7 +67,7 @@ public class CalibrationRunController {
   @GetMapping("/stability-groups")
   public StabilityPage groups(@PathVariable UUID courseId) {
     authorize(courseId);
-    return new StabilityPage(service.stabilityGroups(courseId));
+    return new StabilityPage(toStabilityGroupResponses(service.stabilityGroups(courseId)));
   }
 
   /** @param courseId curso propietario de la corrida.
@@ -72,7 +76,7 @@ public class CalibrationRunController {
    * @return 202 Accepted con la corrida encolada.
    * @throws IllegalStateException si el curso no tiene modelo candidato */
   @PostMapping
-  public ResponseEntity<Run> create(
+  public ResponseEntity<CalibrationRunResponse> create(
       @PathVariable UUID courseId,
       @RequestBody Request request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
@@ -87,14 +91,15 @@ public class CalibrationRunController {
                         "El administrador debe seleccionar un modelo candidato para calibrar"));
     return ResponseEntity.accepted()
         .body(
-            service.enqueue(
-                new CalibrationRunService.EnqueueRequest(
-                    courseId,
-                    request.rubricVersionId(),
-                    request.goldenSetVersionId(),
-                    target,
-                    idempotencyKey,
-                    actor)));
+            toRunResponse(
+                service.enqueue(
+                    new CalibrationRunService.EnqueueRequest(
+                        courseId,
+                        request.rubricVersionId(),
+                        request.goldenSetVersionId(),
+                        target,
+                        idempotencyKey,
+                        actor))));
   }
 
   /** Obtiene una corrida de calibración puntual.
@@ -102,10 +107,10 @@ public class CalibrationRunController {
    * @param runId corrida a consultar.
    * @return la corrida solicitada. */
   @GetMapping("/{runId}")
-  public Run get(
+  public CalibrationRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
     authorize(courseId);
-    return service.get(courseId, runId);
+    return toRunResponse(service.get(courseId, runId));
   }
 
   private CallerIdentity authorize(UUID courseId) {
@@ -114,16 +119,55 @@ public class CalibrationRunController {
     return actor;
   }
 
+  private static CalibrationRunResponse toRunResponse(Run run) {
+    return new CalibrationRunResponse(
+        run.id(),
+        run.courseId(),
+        run.stage(),
+        run.state(),
+        run.progress(),
+        run.rubricVersionId(),
+        run.goldenSetVersionId(),
+        run.modelDeploymentId(),
+        run.maeFinal(),
+        run.maxIndividualError(),
+        run.reason(),
+        run.createdAt(),
+        run.finishedAt(),
+        run.failureCode(),
+        run.failureDetail(),
+        run.expirationReason());
+  }
+
+  private static List<CalibrationRunResponse> toRunResponses(List<Run> runs) {
+    return runs.stream().map(CalibrationRunController::toRunResponse).toList();
+  }
+
+  private static StabilityGroupResponse toStabilityGroupResponse(StabilityGroup group) {
+    return new StabilityGroupResponse(
+        group.id(),
+        group.state(),
+        group.maeSpread(),
+        group.createdAt(),
+        group.finishedAt(),
+        toRunResponses(group.runs()));
+  }
+
+  private static List<StabilityGroupResponse> toStabilityGroupResponses(
+      List<StabilityGroup> groups) {
+    return groups.stream().map(CalibrationRunController::toStabilityGroupResponse).toList();
+  }
+
   /** The candidate deployment is server-selected; callers cannot override it.
    * @param rubricVersionId versión de rúbrica a calibrar.
    * @param goldenSetVersionId versión del golden set a calibrar. */
-  public record Request(UUID rubricVersionId, UUID goldenSetVersionId) { }
+  public record Request(
+      @JsonProperty("rubric_version_id") UUID rubricVersionId,
+      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId) { }
 
-  public record CalibrationPage(List<Run> items) { }
+  /** @param items corridas del curso. */
+  public record CalibrationPage(List<CalibrationRunResponse> items) { }
 
-  public record StabilityPage(
-      List<
-              ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository
-                  .StabilityGroup>
-          items) { }
+  /** @param items grupos de estabilidad del curso. */
+  public record StabilityPage(List<StabilityGroupResponse> items) { }
 }

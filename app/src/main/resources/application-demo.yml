@@ -1,0 +1,11 @@
+# EP-08 / H07-03 — validation console: a simulated outage must recover in seconds, not minutes.
+llm:
+  moderation:
+    resilience:
+      # Breaker opens after the usual 5 calls but tries again (half-open) after 5 s instead of 30 s.
+      open-wait-ms: 5000
+    queue:
+      # Retry a PENDING every 2-5 s, and keep trying for a few minutes so a long outage never ends in FAILED.
+      retry-delay-ms: 2000
+      max-retry-delay-ms: 5000
+      max-attempts: 60

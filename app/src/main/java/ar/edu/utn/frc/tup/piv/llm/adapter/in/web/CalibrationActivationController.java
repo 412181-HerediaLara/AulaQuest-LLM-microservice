@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -7,7 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationPrevi
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMigrationConfirmation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluationStatusService;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -81,7 +82,7 @@ public class CalibrationActivationController {
    * @param input token de confirmación y desafíos a migrar.
    * @return la calibración activa resultante. */
   @PostMapping("/activate")
-  public ResponseEntity<ActiveCalibration> activate(
+  public ResponseEntity<ActiveCalibrationResponse> activate(
       @PathVariable UUID courseId,
       @PathVariable UUID runId,
       @RequestBody ActivationInput input) {
@@ -90,6 +91,7 @@ public class CalibrationActivationController {
         courseId, runId, actor, input.previewToken(), input.challengeIds());
     return status
         .activeCalibration(courseId)
+        .map(ActiveCalibrationResponse::from)
         .map(ResponseEntity::ok)
         .orElseThrow(
             () -> new IllegalStateException("No se pudo recuperar la calibración activada"));
@@ -101,8 +103,17 @@ public class CalibrationActivationController {
     return actor;
   }
 
+  /** @param previewToken token de confirmación emitido por la vista previa.
+   * @param migrableChallengeIds desafíos elegibles para migrar.
+   * @param lockedChallengeIds desafíos bloqueados por la calibración. */
   public record ActivationPreview(
-      String previewToken, List<UUID> migrableChallengeIds, List<UUID> lockedChallengeIds) { }
+      @JsonProperty("preview_token") String previewToken,
+      @JsonProperty("migrable_challenge_ids") List<UUID> migrableChallengeIds,
+      @JsonProperty("locked_challenge_ids") List<UUID> lockedChallengeIds) { }
 
-  public record ActivationInput(String previewToken, Set<UUID> challengeIds) { }
+  /** @param previewToken token de confirmación de la vista previa.
+   * @param challengeIds desafíos elegidos para migrar. */
+  public record ActivationInput(
+      @JsonProperty("preview_token") String previewToken,
+      @JsonProperty("challenge_ids") Set<UUID> challengeIds) { }
 }

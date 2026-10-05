@@ -42,11 +42,26 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
             .andExpect(header().string("Location", org.hamcrest.Matchers.startsWith(BASE + "/")));
     JsonNode preset = body(created);
     String presetId = preset.path("id").asText();
-    assertThat(preset.path("authorUserId").asText()).isEqualTo(TEACHER.toString());
-    assertThat(preset.path("rubricSnapshot").path("kind").asText()).isEqualTo("MODULAR_CUSTOM");
-    assertThat(preset.path("rubricSnapshot").path("dimensions")).hasSize(2);
-    assertThat(preset.path("goldenSetSnapshot").path("cases")).hasSize(2);
-    assertThat(preset.path("suggestedUserPrompt").asText()).isEqualTo("Guía sin dar la solución");
+    assertThat(preset.path("author_user_id").asText()).isEqualTo(TEACHER.toString());
+    assertThat(preset.path("rubric_snapshot").path("kind").asText()).isEqualTo("MODULAR_CUSTOM");
+    assertThat(preset.path("rubric_snapshot").path("dimensions")).hasSize(2);
+    assertThat(preset.path("golden_set_snapshot").path("cases")).hasSize(2);
+    assertThat(preset.path("suggested_user_prompt").asText()).isEqualTo("Guía sin dar la solución");
+    // Los snapshots viajan con claves estructurales en snake_case, sin tocar el JSONB interno.
+    assertThat(preset.path("rubric_snapshot").path("user_prompt").asText())
+        .isEqualTo("Guía sin dar la solución");
+    assertThat(preset.path("rubric_snapshot").has("userPrompt")).isFalse();
+    JsonNode firstDimension = preset.path("rubric_snapshot").path("dimensions").get(0);
+    assertThat(firstDimension.path("display_order").asInt()).isZero();
+    assertThat(firstDimension.has("displayOrder")).isFalse();
+    assertThat(firstDimension.path("anchors").path("low").path("reference_score").asInt()).isEqualTo(10);
+    JsonNode firstCase = preset.path("golden_set_snapshot").path("cases").get(0);
+    assertThat(firstCase.path("reference_scores").path("AUTONOMY").asInt()).isEqualTo(80);
+    assertThat(firstCase.path("review_state").asText()).isEqualTo("REVIEWED");
+    assertThat(firstCase.has("referenceScores")).isFalse();
+    assertThat(firstCase.path("challengeContext").path("statement").asText())
+        .isEqualTo("Recorrer una lista");
+    assertThat(firstCase.path("transcript").get(0).path("role").asText()).isEqualTo("STUDENT");
 
     UUID target = UUID.randomUUID();
     JsonNode page =
@@ -54,9 +69,9 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     assertThat(page.path("total").asInt()).isEqualTo(1);
     JsonNode card = page.path("items").get(0);
     assertThat(card.path("id").asText()).isEqualTo(presetId);
-    assertThat(card.path("dimensionCount").asInt()).isEqualTo(2);
-    assertThat(card.path("goldenSetCaseCount").asInt()).isEqualTo(2);
-    assertThat(card.has("rubricSnapshot")).isFalse();
+    assertThat(card.path("dimension_count").asInt()).isEqualTo(2);
+    assertThat(card.path("golden_set_case_count").asInt()).isEqualTo(2);
+    assertThat(card.has("rubric_snapshot")).isFalse();
 
     mvc.perform(asUser(get(BASE + "/" + presetId), OTHER_TEACHER, target)).andExpect(status().isOk());
 
@@ -66,8 +81,8 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
         body(mvc.perform(asUser(post(cloneUrl), OTHER_TEACHER, target).header("Idempotency-Key", key))
             .andExpect(status().isCreated()));
     assertThat(clone.path("state").asText()).isEqualTo("DRAFT");
-    assertThat(clone.path("rubricKind").asText()).isEqualTo("MODULAR_CUSTOM");
-    assertThat(clone.path("customDimensions")).hasSize(2);
+    assertThat(clone.path("rubric_kind").asText()).isEqualTo("MODULAR_CUSTOM");
+    assertThat(clone.path("custom_dimensions")).hasSize(2);
     UUID cloned = UUID.fromString(clone.path("id").asText());
 
     // El borrador vive en el curso destino, con ids propios y las mismas dimensiones.
@@ -106,7 +121,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
 
     // Ni la plantilla ni la rúbrica de origen cambian.
     JsonNode again = body(mvc.perform(asTeacher(get(BASE + "/" + presetId), source)).andExpect(status().isOk()));
-    assertThat(again.path("rubricSnapshot")).isEqualTo(preset.path("rubricSnapshot"));
+    assertThat(again.path("rubric_snapshot")).isEqualTo(preset.path("rubric_snapshot"));
     assertThat(jdbc.queryForObject(
             "select state::text from llm.rubric_version_v2 where id = ?", String.class, rubric))
         .isEqualTo("PUBLISHED");
@@ -138,9 +153,9 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     JsonNode ownView =
         body(mvc.perform(asTeacher(get(BASE).param("q", title), source)).andExpect(status().isOk()));
     assertThat(ownView.path("total").asInt()).isEqualTo(1);
-    assertThat(ownView.path("items").get(0).path("goldenSetCaseCount").asInt()).isZero();
+    assertThat(ownView.path("items").get(0).path("golden_set_case_count").asInt()).isZero();
     JsonNode detail = body(mvc.perform(asTeacher(get(BASE + "/" + presetId), source)).andExpect(status().isOk()));
-    assertThat(detail.hasNonNull("goldenSetSnapshot")).isFalse();
+    assertThat(detail.hasNonNull("golden_set_snapshot")).isFalse();
 
     // El autor sí puede clonar su plantilla privada; sin Golden Set no se crea ninguno.
     UUID ownTarget = UUID.randomUUID();
@@ -194,7 +209,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     // Campos obligatorios.
     mvc.perform(asTeacher(post(BASE), source)
             .header("Idempotency-Key", UUID.randomUUID().toString())
-            .content("{\"visibility\":\"PUBLIC\",\"sourceRubricVersionId\":\"" + rubric + "\"}"))
+            .content("{\"visibility\":\"PUBLIC\",\"source_rubric_version_id\":\"" + rubric + "\"}"))
         .andExpect(status().isBadRequest());
     // Sin el scope del gateway no hay identidad.
     mvc.perform(get(BASE)
@@ -233,9 +248,9 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
 
   private String publishBody(String title, String visibility, UUID rubric, UUID goldenSet) {
     return "{\"title\":\"" + title + "\",\"description\":\"Rúbrica de uso de IA\","
-        + "\"authorName\":\"Ana Docente\",\"visibility\":\"" + visibility + "\","
-        + "\"sourceRubricVersionId\":\"" + rubric + "\""
-        + (goldenSet == null ? "" : ",\"sourceGoldenSetVersionId\":\"" + goldenSet + "\"")
+        + "\"author_name\":\"Ana Docente\",\"visibility\":\"" + visibility + "\","
+        + "\"source_rubric_version_id\":\"" + rubric + "\""
+        + (goldenSet == null ? "" : ",\"source_golden_set_version_id\":\"" + goldenSet + "\"")
         + "}";
   }
 

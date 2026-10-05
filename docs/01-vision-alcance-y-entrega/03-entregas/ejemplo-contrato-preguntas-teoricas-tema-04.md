@@ -7,8 +7,10 @@
 > publicado a Tema 04 ni aprobado por el Product Owner.
 >
 > - La **forma de cada pregunta** (sección 2) es la que el código del generador ya valida hoy.
-> - El **sobre** (sección 1: `evaluationId`, `generation`, `questions`) y la **entrega** son un boceto:
+> - El **sobre** (sección 1: `evaluation_id`, `generation`, `questions`) y la **entrega** son un boceto:
 >   el canal y el formato reales se definen en la historia ref 4620.
+> - Las **claves del cable viajan en `snake_case`** (`course_cohort_id`, `question_id`); los valores de
+>   enum (`MULTIPLE_CHOICE`, `EASY`…) no cambian. Es la misma forma que el recurso de prueba.
 
 Este ejemplo lo vigila una prueba automática: `ContractExampleTest` lee
 [`theory-question-set.example.json`](../../../app/src/test/resources/contract-example/theory-question-set.example.json)
@@ -21,35 +23,35 @@ tipo en `QuestionType` y no se actualiza el ejemplo, la prueba falla.
 
 ```json
 {
-  "contractVersion": "1.0-EJEMPLO",
-  "evaluationId": "b1e2c3d4-0100-4a00-8000-000000000100",
-  "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "generation": { "promptVersion": "generator-theory-v1", "model": "fake-gen-v1" },
+  "contract_version": "1.0-EJEMPLO",
+  "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
+  "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+  "generation": { "prompt_version": "generator-theory-v1", "model": "fake-gen-v1" },
   "questions": [ "...ver sección 3..." ]
 }
 ```
 
 | Campo | Qué es |
 |---|---|
-| `contractVersion` | versión del contrato; ver reglas de compatibilidad en la sección 4 |
-| `evaluationId` | identifica la evaluación aprobada; sería la clave de idempotencia de la entrega (historia ref 4620) |
-| `courseCohortId` | curso-cohorte dueño de las preguntas |
+| `contract_version` | versión del contrato; ver reglas de compatibilidad en la sección 4 |
+| `evaluation_id` | identifica la evaluación aprobada; sería la clave de idempotencia de la entrega (historia ref 4620) |
+| `course_cohort_id` | curso-cohorte dueño de las preguntas |
 | `generation` | versión del prompt y modelo con los que se generó, para trazabilidad |
 | `questions` | las preguntas aprobadas por el docente |
 
 ## 2. Forma de cada pregunta (lo que el código valida hoy)
 
-Campos comunes: `questionId`, `type`, `statement` (10 a 500 caracteres), `difficulty` (`EASY`,
+Campos comunes: `question_id`, `type`, `statement` (10 a 500 caracteres), `difficulty` (`EASY`,
 `MEDIUM` o `HARD`) y `source` (el fragmento del material del que salió).
 
 | `type` | Campos propios | Reglas |
 |---|---|---|
-| `MULTIPLE_CHOICE` | `options`, `correctOptionIndex` | exactamente 4 opciones distintas de hasta 200 caracteres; el índice (desde 0) apunta a una sola correcta |
-| `TRUE_FALSE` | `correctAnswer` (booleano) | sin opciones |
-| `SINGLE_WORD` | `correctAnswer` (texto) | una sola palabra, sin espacios, hasta 40 caracteres; tiene que aparecer en `source.text` |
-| `ESSAY` | `expectedAnswer` | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `MULTIPLE_CHOICE` | `options`, `correct_option_index` | exactamente 4 opciones distintas de hasta 200 caracteres; el índice (desde 0) apunta a una sola correcta |
+| `TRUE_FALSE` | `correct_answer` (booleano) | sin opciones |
+| `SINGLE_WORD` | `correct_answer` (texto) | una sola palabra, sin espacios, hasta 40 caracteres; tiene que aparecer en `source.text` |
+| `ESSAY` | `expected_answer` | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
 
-`source` lleva `documentId`, `documentName`, `pageNumber`, `chunkIndex` y `text` (copia del
+`source` lleva `document_id`, `document_name`, `page_number`, `chunk_index` y `text` (copia del
 fragmento usado, que es lo que ve el docente al revisar).
 
 Los límites son configurables en el servicio (`llm.generator.*`); los valores de arriba son los
@@ -59,47 +61,47 @@ predeterminados.
 
 ```json
 {
-  "contractVersion": "1.0-EJEMPLO",
-  "evaluationId": "b1e2c3d4-0100-4a00-8000-000000000100",
-  "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "generation": { "promptVersion": "generator-theory-v1", "model": "fake-gen-v1" },
+  "contract_version": "1.0-EJEMPLO",
+  "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
+  "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+  "generation": { "prompt_version": "generator-theory-v1", "model": "fake-gen-v1" },
   "questions": [
     {
-      "questionId": "b1e2c3d4-0101-4a00-8000-000000000101",
+      "question_id": "b1e2c3d4-0101-4a00-8000-000000000101",
       "type": "MULTIPLE_CHOICE",
       "statement": "¿Qué política sigue una pila para sacar elementos?",
       "options": ["FIFO", "LIFO", "Aleatoria", "Por prioridad"],
-      "correctOptionIndex": 1,
+      "correct_option_index": 1,
       "difficulty": "EASY",
       "source": {
-        "documentId": "b1e2c3d4-0201-4a00-8000-000000000201",
-        "documentName": "Apuntes de Estructuras de datos.pdf",
-        "pageNumber": 2,
-        "chunkIndex": 2,
+        "document_id": "b1e2c3d4-0201-4a00-8000-000000000201",
+        "document_name": "Apuntes de Estructuras de datos.pdf",
+        "page_number": 2,
+        "chunk_index": 2,
         "text": "Una pila sigue la política LIFO: el último elemento en entrar es el primero en salir, y sus operaciones básicas son apilar y desapilar."
       }
     },
     {
-      "questionId": "b1e2c3d4-0102-4a00-8000-000000000102",
+      "question_id": "b1e2c3d4-0102-4a00-8000-000000000102",
       "type": "TRUE_FALSE",
       "statement": "El acceso por posición en una lista enlazada es lineal.",
-      "correctAnswer": true,
+      "correct_answer": true,
       "difficulty": "MEDIUM",
       "source": { "...": "mismo formato que arriba" }
     },
     {
-      "questionId": "b1e2c3d4-0103-4a00-8000-000000000103",
+      "question_id": "b1e2c3d4-0103-4a00-8000-000000000103",
       "type": "SINGLE_WORD",
       "statement": "¿Cómo se llama la situación en que dos claves caen en la misma posición de una tabla hash?",
-      "correctAnswer": "colisión",
+      "correct_answer": "colisión",
       "difficulty": "MEDIUM",
       "source": { "...": "mismo formato que arriba" }
     },
     {
-      "questionId": "b1e2c3d4-0104-4a00-8000-000000000104",
+      "question_id": "b1e2c3d4-0104-4a00-8000-000000000104",
       "type": "ESSAY",
       "statement": "Explicá cómo el encadenamiento resuelve las colisiones en una tabla hash.",
-      "expectedAnswer": "Debe decir que cada posición guarda una lista con todas las claves que comparten el mismo valor hash.",
+      "expected_answer": "Debe decir que cada posición guarda una lista con todas las claves que comparten el mismo valor hash.",
       "difficulty": "HARD",
       "source": { "...": "mismo formato que arriba" }
     }
@@ -118,7 +120,7 @@ Para que Tema 04 pueda construir sobre el contrato sin temor a que se rompa:
   `type` desconocido como "no soportado", sin fallar toda la evaluación.
 - **Rompe (versión mayor, se avisa antes):** renombrar o quitar un campo, cambiar el significado de
   uno existente (por ejemplo cómo se indica la respuesta correcta) o hacer obligatorio uno opcional.
-- Cada cambio sube `contractVersion` y se registra, igual que el prompt sube su versión cuando cambia.
+- Cada cambio sube `contract_version` y se registra, igual que el prompt sube su versión cuando cambia.
 
 ## 5. Tipos que podrían sumarse después
 

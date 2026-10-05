@@ -42,10 +42,10 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   void theLabSeedLowersTheThresholdButKeepsTheOtherMigrationDefaults() throws Exception {
     var view = body(mvc.perform(asRagAdmin(get(URL))).andExpect(status().isOk()));
 
-    assertThat(view.get("minScore").asDouble()).isEqualTo(-1.0);
-    assertThat(view.get("topK").asInt()).isEqualTo(8);
-    assertThat(view.get("minChunks").asInt()).isEqualTo(1);
-    assertThat(view.hasNonNull("updatedBy")).isFalse();
+    assertThat(view.get("min_score").asDouble()).isEqualTo(-1.0);
+    assertThat(view.get("top_k").asInt()).isEqualTo(8);
+    assertThat(view.get("min_chunks").asInt()).isEqualTo(1);
+    assertThat(view.hasNonNull("updated_by")).isFalse();
   }
 
   @Test
@@ -54,16 +54,16 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
         body(
             mvc.perform(
                     asRagAdmin(put(URL))
-                        .content("{\"minScore\":0.8,\"topK\":5,\"minChunks\":2}"))
+                        .content("{\"min_score\":0.8,\"top_k\":5,\"min_chunks\":2}"))
                 .andExpect(status().isOk()));
 
-    assertThat(view.get("updatedBy").asText()).isEqualTo(TEACHER.toString());
+    assertThat(view.get("updated_by").asText()).isEqualTo(TEACHER.toString());
     assertThat(settings.current()).isEqualTo(new SupportPolicy(0.8, 5, 2));
   }
 
   @Test
   void theLabSeedNeverOverridesAValueChosenByAnAdmin() throws Exception {
-    mvc.perform(asRagAdmin(put(URL)).content("{\"minScore\":0.9,\"topK\":8,\"minChunks\":1}"))
+    mvc.perform(asRagAdmin(put(URL)).content("{\"min_score\":0.9,\"top_k\":8,\"min_chunks\":1}"))
         .andExpect(status().isOk());
 
     assertThat(settings.lowerThresholdIfNeverEdited(-1.0)).isFalse();
@@ -76,7 +76,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
         body(
             mvc.perform(
                     asRagAdmin(put(URL))
-                        .content("{\"minScore\":0.5,\"topK\":2,\"minChunks\":3}"))
+                        .content("{\"min_score\":0.5,\"top_k\":2,\"min_chunks\":3}"))
                 .andExpect(status().isUnprocessableEntity()));
 
     assertThat(problem.get("detail").asText()).contains("minChunks");
@@ -85,7 +85,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
 
   @Test
   void aMissingFieldIsA400() throws Exception {
-    mvc.perform(asRagAdmin(put(URL)).content("{\"minScore\":0.5,\"topK\":2}"))
+    mvc.perform(asRagAdmin(put(URL)).content("{\"min_score\":0.5,\"top_k\":2}"))
         .andExpect(status().isBadRequest());
   }
 
@@ -93,7 +93,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   void aTeacherWithTheScopeButWithoutTheAdminRoleIsRejected() throws Exception {
     mvc.perform(
             asTeacher(put(URL), java.util.UUID.randomUUID())
-                .content("{\"minScore\":0.1,\"topK\":2,\"minChunks\":1}"))
+                .content("{\"min_score\":0.1,\"top_k\":2,\"min_chunks\":1}"))
         .andExpect(status().isForbidden());
     assertThat(settings.current().minScore()).isEqualTo(-1.0);
   }
@@ -113,16 +113,16 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
    * si el PUT no la menciona, se conserva. */
   @Test
   void theSuspectChunkExclusionStartsOffAndIsKeptWhenOmitted() throws Exception {
-    assertThat(body(mvc.perform(asRagAdmin(get(URL)))).get("excludeSuspectChunks").asBoolean())
+    assertThat(body(mvc.perform(asRagAdmin(get(URL)))).get("exclude_suspect_chunks").asBoolean())
         .isFalse();
 
     mvc.perform(
             asRagAdmin(put(URL))
                 .content(
-                    "{\"minScore\":0.5,\"topK\":4,\"minChunks\":1,"
-                        + "\"excludeSuspectChunks\":true}"))
+                    "{\"min_score\":0.5,\"top_k\":4,\"min_chunks\":1,"
+                        + "\"exclude_suspect_chunks\":true}"))
         .andExpect(status().isOk());
-    mvc.perform(asRagAdmin(put(URL)).content("{\"minScore\":0.6,\"topK\":4,\"minChunks\":1}"))
+    mvc.perform(asRagAdmin(put(URL)).content("{\"min_score\":0.6,\"top_k\":4,\"min_chunks\":1}"))
         .andExpect(status().isOk());
 
     assertThat(settings.excludeSuspectChunks()).isTrue();

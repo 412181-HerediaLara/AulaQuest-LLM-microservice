@@ -185,8 +185,8 @@ backend y representa sólo la dependencia Courses.
 |---|---|---|
 | Tablas y columnas (Flyway) | `snake_case` en inglés (normativa de cátedra §2.2) | `generation_requests.total_questions` |
 | Claves dentro de una columna `JSONB` | `snake_case`, igual que las columnas | `documents`: `[{"document_id": "…", "page_from": 1}]` |
-| JSON de la API de `generation-requests` (EP-11) | `snake_case`, con `@JsonNaming(SnakeCaseStrategy)` en el DTO web | `total_questions`, `created_at` |
-| JSON del resto de la API (`/api/llm/**`, OpenAPI) | `camelCase`, como el contrato vigente | `courseCohortId`, `createdAt` |
+| JSON de la API de `generation-requests` (EP-11) | `snake_case`, con `@JsonProperty("snake_case")` explícito en el DTO web | `total_questions`, `created_at` |
+| JSON del resto de la API (`/api/llm/**`, OpenAPI) | `snake_case`, con `@JsonProperty("snake_case")` explícito; el interior sigue en `camelCase` | `course_cohort_id`, `created_at` |
 | Valores de enums y `eventType` de Kafka | `SCREAMING_SNAKE_CASE` | `MULTIPLE_CHOICE`, `ATTEMPT_CLOSED` |
 | Código corto `error` de un `ProblemDetail` | `snake_case` | `validation_error`, `quota_exceeded` |
 | Rutas | `kebab-case`; parámetros en `camelCase` | `/generation-requests/{generationRequestId}` |
@@ -198,10 +198,36 @@ record del dominio ni el DTO web tal cual, porque el formato guardado quedaría 
 `JdbcGenerationRequestStore`). Así el dominio no importa Jackson y un cambio en la API no cambia
 lo que ya está guardado.
 
-Excepciones: un contrato acordado con otro equipo manda sobre esta tabla (por ejemplo, el JSON de
-`agent/dto/AgentMentionRequest` usa `snake_case` porque así lo define chat-service). Las columnas
-`JSONB` anteriores a esta regla no se migran por iniciativa propia: cambiar sus claves exige una
-migración de datos y la aprobación del usuario (AGENTS.md §3).
+Excepciones: un contrato acordado con otro equipo manda sobre esta tabla — un payload que otra
+contraparte ya consume con un nombre fijo se respeta tal cual. Las columnas `JSONB` anteriores a esta
+regla no se migran por iniciativa propia: cambiar sus claves exige una migración de datos y la
+aprobación del usuario (AGENTS.md §3).
+
+### 4.2. DTO de frontera y nombres de cable (`snake_case`)
+
+Todo lo que entra y sale del servicio por HTTP viaja en `snake_case`; **por dentro el código sigue en
+`camelCase`**. Esta regla decide dónde va cada DTO nuevo:
+
+- **Mecanismo:** `@JsonProperty("snake_case")` **explícito** en cada componente de varias palabras del
+  DTO de frontera. **Prohibido** `@JsonNaming`, la estrategia global de Jackson
+  (`spring.jackson.property-naming-strategy`) y `@JsonAlias` (solo se acepta `snake_case`). Los nombres
+  Java siguen en `camelCase`; los de una sola palabra (`titulo`, `estado`) ya son `snake_case` y no se
+  anotan.
+- **DTO de frontera:** un endpoint que devolvía un tipo interno (`domain/`, `application/`,
+  `adapter/out/persistence/`) o de un módulo `provider-*` pasa a devolver un DTO `record` en
+  `adapter/in/web/dto/<feature>/` (o `<módulo>/api/dto/`) con `static from(<tipo interno>)`; un body
+  que se enlazaba a un tipo interno pasa a un DTO de request con `toCommand()`/`toX()` — el patrón
+  `CalibracionResponse.fromDomain` de AGENTS.md §4.B. Los records anidados del controller se anotan en
+  su lugar.
+- **Query params:** se renombran con `@RequestParam("snake_case")`. **Path params y headers**
+  (`X-Request-Id`, `traceparent`, `Idempotency-Key`, `If-Match`) **no** cambian.
+- **Puntos ciegos:** `Map`, `ObjectNode`/`JsonNode`, SSE y las extensiones de `ProblemDetail` se
+  renombran a mano en el origen y se fijan con una prueba de claves exactas.
+- `domain/`, `application/`, `adapter/out/persistence/`, los `JSONB` internos y la base de datos **no**
+  cambian de formato ni de firma. **En esta ronda (2026-10-04) el cable de eventos Kafka no cambia**:
+  queda pendiente.
+- Tabla completa `superficie | nombre anterior | nombre nuevo | origen` para el front y los demás
+  equipos: [`docs/contracts/adendas/snake-case-wire.md`](../contracts/adendas/snake-case-wire.md).
 
 ## 5. Chequeo contra las 10 épicas — ¿alcanzan las 8 capas para todo el servicio?
 

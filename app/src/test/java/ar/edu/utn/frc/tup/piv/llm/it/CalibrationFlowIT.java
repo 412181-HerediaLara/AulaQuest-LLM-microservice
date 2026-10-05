@@ -100,7 +100,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         body(mvc.perform(
                     asTeacher(post("/api/llm/courses/" + c + "/rubrics"), c)
                         .content(
-                            "{\"templateVersionId\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
+                            "{\"template_version_id\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
                 .andExpect(status().isCreated()))
             .path("id")
             .asText();
@@ -111,9 +111,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
 
   private String enqueue(Setup s, UUID key) throws Exception {
     String body =
-        "{\"rubricVersionId\":\""
+        "{\"rubric_version_id\":\""
             + s.rubricId()
-            + "\",\"goldenSetVersionId\":\""
+            + "\",\"golden_set_version_id\":\""
             + s.goldenSetId()
             + "\"}";
     return body(mvc.perform(
@@ -162,9 +162,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     mvc.perform(
             asTeacher(post(base + "/calibrations/" + runId + "/activate"), s.course())
                 .content(
-                    "{\"previewToken\":\""
-                        + preview.path("previewToken").asText()
-                        + "\",\"challengeIds\":[]}"))
+                    "{\"preview_token\":\""
+                        + preview.path("preview_token").asText()
+                        + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/active-calibration"), s.course()))
         .andExpect(status().isOk());
@@ -184,7 +184,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             asTeacher(
                     post("/api/llm/courses/" + s.course() + "/calibrations/" + runId + "/activate"),
                     s.course())
-                .content("{\"previewToken\":\"token-inventado\",\"challengeIds\":[]}"))
+                .content("{\"preview_token\":\"token-inventado\",\"challenge_ids\":[]}"))
         .andExpect(status().is4xxClientError());
   }
 
@@ -244,14 +244,14 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         body(mvc.perform(
                     asTeacher(post("/api/llm/courses/" + c + "/rubrics"), c)
                         .content(
-                            "{\"templateVersionId\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
+                            "{\"template_version_id\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"))
                 .andExpect(status().isCreated()))
             .path("id")
             .asText();
     mvc.perform(asTeacher(post("/api/llm/courses/" + c + "/rubrics/" + rid + "/publish"), c))
         .andExpect(status().isNoContent());
 
-    String reqBody = "{\"rubricVersionId\":\"" + rid + "\",\"goldenSetVersionId\":\"" + gid + "\"}";
+    String reqBody = "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}";
     mvc.perform(
             asTeacher(post("/api/llm/courses/" + c + "/calibrations"), c)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -278,9 +278,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     mvc.perform(
             asTeacher(post(base + "/calibrations/" + runId + "/activate"), s.course())
                 .content(
-                    "{\"previewToken\":\""
-                        + preview.path("previewToken").asText()
-                        + "\",\"challengeIds\":[]}"))
+                    "{\"preview_token\":\""
+                        + preview.path("preview_token").asText()
+                        + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
 
     UUID challenge = UUID.randomUUID();
@@ -311,8 +311,8 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
 
     var run = run(s, runId);
     assertThat(run.path("state").asText()).isEqualTo("EXPIRED");
-    assertThat(run.path("expirationReason").asText()).isEqualTo("NEW_RUBRIC_VERSION");
-    assertThat(run.path("maeFinal").isNull()).isFalse();
+    assertThat(run.path("expiration_reason").asText()).isEqualTo("NEW_RUBRIC_VERSION");
+    assertThat(run.path("mae_final").isNull()).isFalse();
 
     workflow.queue(UUID.randomUUID(), challenge, UUID.randomUUID());
     int pending2 =

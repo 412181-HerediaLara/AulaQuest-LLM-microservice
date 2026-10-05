@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.ChallengeAssignmentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.PendingEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluationStatusService;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ChallengeAssignment;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PendingEvaluation;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -45,11 +45,12 @@ public class CourseEvaluationStatusController {
    * @param courseId curso a consultar.
    * @return 200 con la calibración activa, o 404 si el curso no tiene */
   @GetMapping("/active-calibration")
-  public ResponseEntity<ActiveCalibration> activeCalibration(
+  public ResponseEntity<ActiveCalibrationResponse> activeCalibration(
       @PathVariable UUID courseId) {
     authorize(courseId);
     return status
         .activeCalibration(courseId)
+        .map(ActiveCalibrationResponse::from)
         .map(ResponseEntity::ok)
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
@@ -61,7 +62,8 @@ public class CourseEvaluationStatusController {
   public AssignmentPage assignments(
       @PathVariable UUID courseId) {
     authorize(courseId);
-    return new AssignmentPage(status.assignments(courseId));
+    return new AssignmentPage(
+        status.assignments(courseId).stream().map(ChallengeAssignmentResponse::from).toList());
   }
 
   /** Lista las evaluaciones pendientes del curso.
@@ -71,7 +73,10 @@ public class CourseEvaluationStatusController {
   public PendingEvaluationPage pendingEvaluations(
       @PathVariable UUID courseId) {
     authorize(courseId);
-    return new PendingEvaluationPage(status.pendingEvaluations(courseId));
+    return new PendingEvaluationPage(
+        status.pendingEvaluations(courseId).stream()
+            .map(PendingEvaluationResponse::from)
+            .toList());
   }
 
   private void authorize(UUID courseId) {
@@ -79,7 +84,7 @@ public class CourseEvaluationStatusController {
     courses.requireTeacher(courseId, actor);
   }
 
-  public record AssignmentPage(List<ChallengeAssignment> items) { }
+  public record AssignmentPage(List<ChallengeAssignmentResponse> items) { }
 
-  public record PendingEvaluationPage(List<PendingEvaluation> items) { }
+  public record PendingEvaluationPage(List<PendingEvaluationResponse> items) { }
 }

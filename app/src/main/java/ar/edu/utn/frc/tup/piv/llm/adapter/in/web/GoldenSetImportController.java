@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.ImportBatchResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetImportService;
-import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -48,21 +50,24 @@ public class GoldenSetImportController {
    * @param key clave de idempotencia para evitar lotes duplicados.
    * @return 201 Created con el lote creado. */
   @PostMapping
-  public ResponseEntity<ImportBatch> create(
+  public ResponseEntity<ImportBatchResponse> create(
       @PathVariable UUID courseId,
       @RequestBody ImportRequest r,
       @RequestHeader("Idempotency-Key") UUID key) {
     var a = auth(courseId);
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(
-            service.create(
-                new GoldenSetImportService.CreateRequest(
-                    courseId,
-                    r.goldenSetVersionId(),
-                    r.format(),
-                    r.rows(),
-                    key,
-                    a.delegatedUserId())));
+            ImportBatchResponse.from(
+                service.create(
+                    new GoldenSetImportService.CreateRequest(
+                        courseId,
+                        r.goldenSetVersionId(),
+                        r.format(),
+                        r.rows() == null
+                            ? null
+                            : r.rows().stream().map(GoldenSetImportController::toInternalRow).toList(),
+                        key,
+                        a.delegatedUserId()))));
   }
 
   /** Valida un lote de importación, detectando filas con errores de formato
@@ -71,10 +76,10 @@ public class GoldenSetImportController {
    * @param batchId lote a validar.
    * @return el lote con su resultado de validación. */
   @PostMapping("/{batchId}/validate")
-  public ImportBatch validate(
+  public ImportBatchResponse validate(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {
     auth(courseId);
-    return service.validate(courseId, batchId);
+    return ImportBatchResponse.from(service.validate(courseId, batchId));
   }
 
   /** Reemplaza el contenido de una fila del lote, para corregir un error.
@@ -90,7 +95,7 @@ public class GoldenSetImportController {
       @PathVariable int rowNumber,
       @RequestBody JsonNode p) {
     auth(courseId);
-    service.replaceRow(courseId, batchId, rowNumber, p);
+    service.replaceRow(courseId, batchId, rowNumber, toInternalRow(p));
   }
 
   /** Confirma un lote validado, incorporando sus filas como casos del golden
@@ -112,8 +117,33 @@ public class GoldenSetImportController {
     return a;
   }
 
+  /** Traduce una fila del cable snake_case al shape interno camelCase que
+   * persiste la capa de aplicación (JSONB sin migrar). Solo se renombran las
+   * claves del contrato de caso; el resto se conserva tal cual.
+   * @param row fila tal como llegó por HTTP.
+   * @return copia de la fila con las claves internas esperadas. */
+  private static JsonNode toInternalRow(JsonNode row) {
+    if (row == null || !row.isObject()) {
+      return row;
+    }
+    ObjectNode internal = row.deepCopy();
+    rename(internal, "reference_scores", "referenceScores");
+    rename(internal, "score_justifications", "scoreJustifications");
+    return internal;
+  }
+
+  private static void rename(ObjectNode node, String wireName, String internalName) {
+    JsonNode value = node.remove(wireName);
+    if (value != null && !node.has(internalName)) {
+      node.set(internalName, value);
+    }
+  }
+
   /** @param goldenSetVersionId versión del golden set destino
    * @param format formato de las filas importadas (p. ej. csv/json).
    * @param rows filas crudas a importar. */
-  public record ImportRequest(UUID goldenSetVersionId, String format, List<JsonNode> rows) { }
+  public record ImportRequest(
+      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
+      String format,
+      List<JsonNode> rows) { }
 }

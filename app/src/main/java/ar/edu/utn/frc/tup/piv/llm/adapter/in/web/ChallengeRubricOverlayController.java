@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.ChallengeOverlayVersionResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.EffectiveDimensionResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.OverlayInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -59,7 +62,10 @@ public class ChallengeRubricOverlayController {
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId) {
     authorize(courseId);
-    return new ChallengeOverlayPage(overlayService.listByChallenge(courseId, challengeId));
+    return new ChallengeOverlayPage(
+        overlayService.listByChallenge(courseId, challengeId).stream()
+            .map(ChallengeOverlayVersionResponse::from)
+            .toList());
   }
 
   /** Obtiene una versión puntual del overlay de rúbrica de un desafío.
@@ -68,12 +74,13 @@ public class ChallengeRubricOverlayController {
    * @param versionId versión del overlay a consultar.
    * @return la versión solicitada. */
   @GetMapping("/{versionId}")
-  public ChallengeRubricOverlayService.ChallengeOverlayVersion get(
+  public ChallengeOverlayVersionResponse get(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
       @PathVariable UUID versionId) {
     authorize(courseId);
-    return overlayService.get(courseId, challengeId, versionId);
+    return ChallengeOverlayVersionResponse.from(
+        overlayService.get(courseId, challengeId, versionId));
   }
 
   /** Crea un borrador de overlay para el desafío, a partir de una versión.
@@ -82,7 +89,7 @@ public class ChallengeRubricOverlayController {
    * @param input nombre y versión base del overlay.
    * @return 201 Created con la versión de overlay creada. */
   @PostMapping
-  public ResponseEntity<ChallengeRubricOverlayService.ChallengeOverlayVersion> create(
+  public ResponseEntity<ChallengeOverlayVersionResponse> create(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
       @Valid @RequestBody CreateOverlayRequest input) {
@@ -99,25 +106,27 @@ public class ChallengeRubricOverlayController {
                     + challengeId
                     + "/rubric-overlay/"
                     + created.id()))
-        .body(created);
+        .body(ChallengeOverlayVersionResponse.from(created));
   }
 
   /** @param name nombre del nuevo overlay.
    * @param baselineVersionId versión de rúbrica sobre la que se basa */
   public record CreateOverlayRequest(
-      @NotBlank @Size(max = MAX_NAME_LENGTH) String name, @NotNull UUID baselineVersionId) { }
+      @NotBlank @Size(max = MAX_NAME_LENGTH) String name,
+      @NotNull @JsonProperty("baseline_version_id") UUID baselineVersionId) { }
 
   @PatchMapping("/{versionId}")
-  final ChallengeRubricOverlayService.ChallengeOverlayVersion autosave(
+  final ChallengeOverlayVersionResponse autosave(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
       @PathVariable UUID versionId,
       @RequestHeader("If-Match") long revision,
-      @Valid @RequestBody ChallengeRubricOverlayService.OverlayInput input) {
+      @Valid @RequestBody OverlayInputRequest input) {
     authorize(courseId);
-    return overlayService.autosave(
-        new ChallengeRubricOverlayService.AutosaveRequest(
-            courseId, challengeId, versionId, revision, input));
+    return ChallengeOverlayVersionResponse.from(
+        overlayService.autosave(
+            new ChallengeRubricOverlayService.AutosaveRequest(
+                courseId, challengeId, versionId, revision, input.toCommand())));
   }
 
   /** Publica una versión de overlay, dejándola como la vigente del desafío.
@@ -141,7 +150,7 @@ public class ChallengeRubricOverlayController {
    * @param versionId versión publicada de la que se parte.
    * @return 201 Created con el nuevo borrador. */
   @PostMapping("/{versionId}/next-version")
-  public ResponseEntity<ChallengeRubricOverlayService.ChallengeOverlayVersion> createNextVersion(
+  public ResponseEntity<ChallengeOverlayVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
       @PathVariable UUID versionId) {
@@ -155,7 +164,7 @@ public class ChallengeRubricOverlayController {
                     + challengeId
                     + "/rubric-overlay/"
                     + created.id()))
-        .body(created);
+        .body(ChallengeOverlayVersionResponse.from(created));
   }
 
   /** Resuelve el perfil de rúbrica efectivo (overlay + rúbrica base).
@@ -170,7 +179,9 @@ public class ChallengeRubricOverlayController {
       @PathVariable UUID versionId) {
     authorize(courseId);
     return new EffectiveProfileResponse(
-        overlayService.getEffectiveProfile(courseId, challengeId, versionId));
+        overlayService.getEffectiveProfile(courseId, challengeId, versionId).stream()
+            .map(EffectiveDimensionResponse::from)
+            .toList());
   }
 
   private CallerIdentity authorize(UUID courseId) {
@@ -179,9 +190,7 @@ public class ChallengeRubricOverlayController {
     return actor;
   }
 
-  public record ChallengeOverlayPage(
-      List<ChallengeRubricOverlayService.ChallengeOverlayVersion> items) { }
+  public record ChallengeOverlayPage(List<ChallengeOverlayVersionResponse> items) { }
 
-  public record EffectiveProfileResponse(
-      List<EffectiveRubricResolver.EffectiveDimension> dimensions) { }
+  public record EffectiveProfileResponse(List<EffectiveDimensionResponse> dimensions) { }
 }

@@ -278,7 +278,7 @@ abstract class AbstractGenerationReviewIT extends AbstractGenerationIT {
 
   /** Compara los campos esperados sin los identificadores de traza. */
   protected static String bodyWithoutTrace(com.fasterxml.jackson.databind.node.ObjectNode node) {
-    node.remove("requestId");
+    node.remove("request_id");
     node.remove("instance");
     return node.toString();
   }

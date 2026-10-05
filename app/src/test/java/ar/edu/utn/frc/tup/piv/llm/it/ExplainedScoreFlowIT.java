@@ -79,14 +79,18 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
     JsonNode view = body(mvc.perform(learner(attempt.learnerId(), evaluationOf(attempt.attemptId())))
         .andExpect(status().isOk()));
 
-    assertThat(view.get("attemptId").asText()).isEqualTo(attempt.attemptId().toString());
+    assertThat(view.get("attempt_id").asText()).isEqualTo(attempt.attemptId().toString());
     assertThat(view.get("score").asInt()).isBetween(0, 100);
     assertThat(view.get("transcript").toString()).contains(TRANSCRIPT_TEXT);
     assertThat(view.get("dimensions").size()).isEqualTo(5);
     assertThat(view.get("dimensions").get(0).get("justification").asText()).isNotBlank();
+    // Las variantes snake_case cubren el mismo arriesgue de filtrado ahora que el
+    // cable migró: un interno serializado como effective_prompt se escaparía de
+    // las claves camelCase originales. Se conservan ambas como guarda.
     assertThat(view.toString())
         .doesNotContain("confidence", "effectivePrompt", "promptVersion", "policyVersion",
-            "evaluatedContentHash", "Anclas", "criterion");
+            "evaluatedContentHash", "Anclas", "criterion",
+            "effective_prompt", "prompt_version", "policy_version", "evaluated_content_hash");
   }
 
   @Test
