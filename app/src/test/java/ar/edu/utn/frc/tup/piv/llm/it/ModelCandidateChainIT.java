@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelCandidate
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +24,11 @@ class ModelCandidateChainIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void removeTutorBackups() {
+    jdbc.update("delete from llm.function_model_backups where function='tutor'");
+  }
+
+  @AfterEach
+  void removeTutorBackupsAfterTest() {
     jdbc.update("delete from llm.function_model_backups where function='tutor'");
   }
 

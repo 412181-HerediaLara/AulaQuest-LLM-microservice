@@ -4,12 +4,15 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
@@ -20,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
@@ -34,6 +38,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -45,6 +51,8 @@ import org.springframework.web.server.ResponseStatusException;
  * sin llamar al modelo, LLM-EP09-H04) → prompt con citas → revisión. */
 @Service
 public class RagChatService {
+  /** Diagnóstico seguro de fallos controlados durante una invocación TUTOR. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagChatService.class);
   /** Nombre de operación usado para idempotencia y auditoría. */
   private static final String OPERATION = "rag.chat";
   /** Rol mostrado del tutor en la respuesta. */
@@ -333,15 +341,15 @@ public class RagChatService {
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
     String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
+    var modelResult = invokeTutor(systemPrompt, userPrompt);
     String respuestaTexto;
     String estado;
-    try {
-      var result = models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout);
+    if (modelResult.isPresent()) {
       var verdict =
-          review.review(result.text(), systemPrompt, contextChunks, consulta(request, actor));
+          review.review(modelResult.get().text(), systemPrompt, contextChunks, consulta(request, actor));
       respuestaTexto = verdict.texto();
       estado = verdict.estado();
-    } catch (ModelTimeoutException | InvalidModelResponseException exception) {
+    } else {
       respuestaTexto =
           "El tutor no está disponible en este momento. Podés reintentar tu consulta en unos"
               + " segundos.";
@@ -381,6 +389,28 @@ public class RagChatService {
       guardrail.cacheResponse(docKey, request.pregunta(), response);
     }
     return response;
+  }
+
+  /** Invoca TUTOR y traduce exclusivamente los fallos controlados del Gateway.
+   * `IllegalStateException` queda limitado a este borde porque hoy representa
+   * una función TUTOR sin configuración válida.
+   * @param systemPrompt instrucciones de sistema para la consulta RAG
+   * @param userPrompt consulta RAG con sus fuentes recuperadas
+   * @return resultado del modelo, o vacío ante un fallo controlado */
+  private Optional<ModelInvocationResult> invokeTutor(String systemPrompt, String userPrompt) {
+    try {
+      return Optional.of(models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout));
+    } catch (ModelTimeoutException
+        | InvalidModelResponseException
+        | ProviderUnavailableException
+        | BudgetExceededException
+        | ProviderException
+        | IllegalStateException exception) {
+      LOG.warn(
+          "Tutor no disponible para chat RAG [motivo={}]",
+          exception.getClass().getSimpleName());
+      return Optional.empty();
+    }
   }
 
   private Response sinFuente(Request request, CallerIdentity actor) {

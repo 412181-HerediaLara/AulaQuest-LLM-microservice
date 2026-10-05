@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
@@ -40,6 +41,19 @@ class TutorInteractionServiceCoverageTest {
     var models = mock(ModelInvocationService.class);
     when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
         .thenThrow(new ModelTimeoutException("timeout"));
+    var service = service(models);
+
+    var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("unavailable");
+    assertThat(response.message()).contains("no está disponible");
+  }
+
+  @Test
+  void exhaustedTutorCandidatesAnswerUnavailableWithoutThrowing() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+        .thenThrow(new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables"));
     var service = service(models);
 
     var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);

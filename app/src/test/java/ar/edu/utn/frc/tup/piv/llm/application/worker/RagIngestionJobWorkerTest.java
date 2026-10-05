@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -14,7 +15,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
-import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker.MaterialIngestionFailedPayload;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
@@ -29,11 +30,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,8 +44,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class RagIngestionJobWorkerTest {
+  /** Instante fijo: hace determinista el cálculo del próximo intento. */
+  private static final Instant NOW = Instant.parse("2026-10-03T12:00:00Z");
+
+  /** El mismo instante en el huso que usa el worker. */
+  private static final OffsetDateTime NOW_UTC = NOW.atOffset(ZoneOffset.UTC);
+
+  /** Backoff de la US #4446: 30 s, 2 min y 5 min. */
+  private static final List<Duration> BACKOFF =
+      List.of(Duration.ofSeconds(30), Duration.ofSeconds(120), Duration.ofSeconds(300));
+
   private final UUID cohort = UUID.randomUUID();
   private RagIngestionJobRepository jobs;
   private RagMaterialIndexer ingestion;
@@ -50,7 +65,8 @@ class RagIngestionJobWorkerTest {
   private CourseContentPort courseContent;
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
-  private KafkaEventProducer eventProducer;
+  private RagIngestionFailureReporter failures;
+  private Clock clock;
   private RagIngestionJobWorker worker;
 
   @BeforeEach
@@ -61,26 +77,53 @@ class RagIngestionJobWorkerTest {
     courseContent = mock(CourseContentPort.class);
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
-    eventProducer = mock(KafkaEventProducer.class);
+    failures = mock(RagIngestionFailureReporter.class);
+    clock = Clock.fixed(NOW, ZoneOffset.UTC);
     worker = newWorker(true);
   }
 
   private RagIngestionJobWorker newWorker(boolean videoEnabled) {
+    return newWorker(videoEnabled, BACKOFF);
+  }
+
+  private RagIngestionJobWorker newWorker(boolean videoEnabled, List<Duration> backoff) {
     return new RagIngestionJobWorker(
         new RagIngestionJobWorker.Dependencies(
             jobs,
             ingestion,
             new RagIngestionJobWorker.Extractors(
-                urlExtraction, courseContent, videoTranscript, documentExtraction)),
-        new RagIngestionJobWorker.Options(eventProducer, videoEnabled, 25L * 1024 * 1024));
+                urlExtraction, courseContent, videoTranscript, documentExtraction),
+            failures),
+        new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
+  }
+
+  @Test
+  void aWorkerWithNoBackoffConfiguredRefusesToStart() {
+    // Sin la guarda del constructor, backoffFor() indexaría una lista vacía en el
+    // primer reintento: revienta con el job ya RUNNING y la ingesta a medias.
+    assertThatThrownBy(() -> newWorker(true, List.of()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("ingestion-backoff-ms");
   }
 
   private RagIngestionJob job(SourceType type, String url, String transcriptUrl, int version) {
+    return job(type, url, transcriptUrl, version, 0);
+  }
+
+  private RagIngestionJob job(
+      SourceType type, String url, String transcriptUrl, int version, int attempts) {
     return new RagIngestionJob(
         new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
         new RagIngestionJob.Source(
             "c1", type, url, transcriptUrl, version, new RagIngestionJob.Correlation("tp", "req")),
-        new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null));
+        new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
+  }
+
+  /** @return el instante exacto al que el worker reprogramó el trabajo. */
+  private OffsetDateTime capturedNextAttemptAt() {
+    ArgumentCaptor<OffsetDateTime> captor = ArgumentCaptor.forClass(OffsetDateTime.class);
+    verify(jobs).requeue(any(), anyInt(), captor.capture(), any());
+    return captor.getValue();
   }
 
   private RagDocument document() {
@@ -147,7 +190,109 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
-    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aDatabaseFailureWhileIndexingIsRequeuedInsteadOfGoingToTheDeadLetterQueueOnTheFirstAttempt() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList()))
+        .thenThrow(new CannotAcquireLockException("deadlock al indexar"));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aStructuralDatabaseFailureStillSpendsTheRetryBudgetBeforeTheDeadLetterQueue() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList()))
+        .thenThrow(new DataIntegrityViolationException("restricción violada"));
+
+    worker.processNext();
+
+    // Decisión deliberada: la cola acota el daño (cuatro intentos y después DLQ con
+    // su evento) a cambio de no llevar el detalle del error de JDBC al dominio.
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+  }
+
+  @Test
+  void theFirstRetryWaitsThirtySeconds() {
+    givenATransientFailureAfterAttempts(0);
+
+    assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plusSeconds(30));
+  }
+
+  @Test
+  void theSecondRetryWaitsTwoMinutes() {
+    givenATransientFailureAfterAttempts(1);
+
+    assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plusSeconds(120));
+  }
+
+  @Test
+  void theThirdRetryWaitsFiveMinutes() {
+    givenATransientFailureAfterAttempts(2);
+
+    assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plusSeconds(300));
+  }
+
+  @Test
+  void theFourthAttemptIsTheLastOneAndEndsInDlq() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1, 3);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new UncheckedIOException(new SocketTimeoutException("timeout")));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    // El worker solo decide el código; el descarte y el aviso al outbox son del
+    // reporter, que los mete en la misma transacción.
+    verify(failures)
+        .discardAndReport(
+            eq(job), eq(4), any(), eq(RagIngestionJobWorker.RETRIES_EXHAUSTED));
+  }
+
+  @Test
+  void anUnknownFailureIsNotRetriedAndEndsInDlqOnTheFirstAttempt() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new IllegalStateException("raro"));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures).discardAndReport(eq(job), eq(1), any(), any());
+  }
+
+  @Test
+  void anEmbeddingTimeoutIsRetriedBecauseItIsSaturacionAndNotABadMaterial() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(ingestion.ingestText(any(), anyList()))
+        .thenThrow(new EmbeddingTimeoutException("el proveedor no responde"));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  /** @param attempts intentos ya consumidos, para simular el reintento en curso */
+  private void givenATransientFailureAfterAttempts(int attempts) {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1, attempts);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new UncheckedIOException(new SocketTimeoutException("timeout")));
+    worker.processNext();
   }
 
   @Test
@@ -158,9 +303,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).markDeadLetter(eq(job.id()), eq(1), any());
-    verify(eventProducer)
-        .enqueue(eq(KafkaTopics.LLM_EVENTS), eq("c1"), eq("COURSE_MATERIAL_INGESTION_FAILED"), any());
+    verify(failures).discardAndReport(eq(job), eq(1), any(), any());
   }
 
   @Test
@@ -176,8 +319,7 @@ class RagIngestionJobWorkerTest {
     // El listener ya lo dejó en DEAD_LETTER: reintentarlo ni informar un fallo
     // solo introduciría ruido para Tema 02.
     verify(jobs, never()).requeue(any(), anyInt(), any(), any());
-    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
-    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
   @Test
@@ -189,7 +331,12 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(videoTranscript, never()).extractTranscript(any());
-    verify(jobs).markDeadLetter(eq(job.id()), anyInt(), eq("La extracción de video está deshabilitada"));
+    verify(failures)
+        .discardAndReport(
+            eq(job),
+            anyInt(),
+            eq("La extracción de video está deshabilitada"),
+            eq(RagIngestionJobWorker.VIDEO_DISABLED));
   }
 
   @Test
@@ -198,7 +345,16 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).recoverStaleRunning(any(OffsetDateTime.class), eq(3));
+    // PROCESSING_ERROR, no RETRIES_EXHAUSTED: el material puede estar bien, lo
+    // que se agotó fueron los intentos de una plataforma que perdió al worker.
+    // El tercer argumento es el backoff que se aplica al reencolar, para que el
+    // huérfano no sea reclamable en el mismo tick.
+    verify(failures)
+        .recoverAndReport(
+            eq(NOW_UTC.minusSeconds(900)),
+            eq(4),
+            eq(BACKOFF.get(0)),
+            eq(RagIngestionJobWorker.PROCESSING_ERROR));
   }
 
   @Test
@@ -210,8 +366,8 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    InOrder order = inOrder(jobs);
-    order.verify(jobs).recoverStaleRunning(any(OffsetDateTime.class), eq(3));
+    InOrder order = inOrder(failures, jobs);
+    order.verify(failures).recoverAndReport(any(), eq(4), any(), any());
     order.verify(jobs).claimNextQueued();
   }
 
@@ -224,10 +380,10 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    MaterialIngestionFailedPayload payload = capturedPayload();
-    assertThat(payload.reason()).isEqualTo(RagIngestionJobWorker.PERMANENT_ERROR);
-    assertThat(payload.details()).isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
-    assertThat(payload.details()).doesNotContain("169.254.169.254").doesNotContain("Exception");
+    assertThat(capturedDetails())
+        .isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED)
+        .doesNotContain("169.254.169.254")
+        .doesNotContain("Exception");
   }
 
   @Test
@@ -239,8 +395,12 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).markDeadLetter(eq(job.id()), eq(1), argThat(message -> message.contains("https://x")));
-    assertThat(capturedPayload().details()).isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
+    verify(failures)
+        .discardAndReport(
+            eq(job),
+            eq(1),
+            argThat(message -> message.contains("https://x")),
+            eq(RagIngestionJobWorker.SOURCE_REJECTED));
   }
 
   @Test
@@ -253,8 +413,7 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
-    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
-    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
   @Test
@@ -296,19 +455,13 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(jobs, never()).requeue(any(), anyInt(), any(), any());
-    verify(jobs).markDeadLetter(eq(job.id()), eq(1), any());
-    assertThat(capturedPayload().details()).isEqualTo(RagIngestionJobWorker.INVALID_SOURCE);
+    verify(failures)
+        .discardAndReport(eq(job), eq(1), any(), eq(RagIngestionJobWorker.INVALID_SOURCE));
   }
 
-  @SuppressWarnings("unchecked")
-  private MaterialIngestionFailedPayload capturedPayload() {
-    ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-    verify(eventProducer)
-        .enqueue(
-            eq(KafkaTopics.LLM_EVENTS),
-            eq("c1"),
-            eq("COURSE_MATERIAL_INGESTION_FAILED"),
-            captor.capture());
-    return (MaterialIngestionFailedPayload) captor.getValue();
+  private String capturedDetails() {
+    ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+    verify(failures).discardAndReport(any(), anyInt(), any(), captor.capture());
+    return captor.getValue();
   }
 }

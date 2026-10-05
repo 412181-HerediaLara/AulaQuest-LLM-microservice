@@ -10,8 +10,8 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/** Registry/Strategy selector. A duplicate key is a deployment error, never an
- * arbitrary choice. */
+/** Selector Registry/Strategy. Una clave duplicada es un error de deployment,
+ * nunca una elección arbitraria. */
 @Component
 public class ProviderRegistry implements ProviderAvailabilityPort {
   /** Adaptadores de proveedor instalados, indexados por clave normalizada. */

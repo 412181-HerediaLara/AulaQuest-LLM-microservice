@@ -13,15 +13,15 @@ public class CandidateEligibilityService {
   /** Providers instalados. */
   private final ProviderAvailabilityPort providers;
 
-  /** @param chainsParam candidate state port.
-   * @param providersParam installed providers. */
+  /** @param chainsParam puerto de estado de candidatos
+   * @param providersParam providers instalados */
   public CandidateEligibilityService(ModelCandidateChainPort chainsParam, ProviderAvailabilityPort providersParam) {
     this.chains = chainsParam;
     this.providers = providersParam;
   }
 
-  /** @param candidate snapshot candidate.
-   * @return true when live state remains invokable. */
+  /** @param candidate candidato del snapshot
+   * @return true si el estado vivo permanece invocable */
   public boolean isEligible(ModelCandidateChainPort.ModelCandidate candidate) {
     var live = chains.readLive(candidate.deployment().id());
     if (!live.deploymentExists() || !"ENABLED".equals(live.deploymentState())

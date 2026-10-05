@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 6.3.0
+  version: 7.0.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -151,6 +151,7 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+    x-message-key: courseCohortId
 components:
   messages:
     AttemptClosed:
@@ -307,7 +308,7 @@ components:
                   type: object
                   description: >
                     Desde v6.3.0 (US #4423): justificación breve (máx. 280 caracteres) para cada clave de
-                    `dimensions`. No lleva la confianza del evaluador, la transcripción ni el prompt (CA6).
+                    `dimensions`. No lleva la confianza del evaluador, ni la transcripción ni el prompt (CA6).
                   additionalProperties: { type: string, minLength: 1, maxLength: 280 }
                 evaluator:
                   type: object
@@ -504,9 +505,12 @@ components:
       description: >
         Emitido por llm-service cuando la ingesta de un material falla de forma permanente
         (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Tema 02 lo consume
-        para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente.
+        para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente
+        hasta cuatro ejecuciones (US #4446) y solo el agotamiento del reintento es permanente.
         `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
         excepción, que se quedan solo en la columna interna `last_error` de la cola.
+        La message key es `courseCohortId`: es la clave de partición obligatoria de plataforma
+        (AGENTS.md §2), de modo que todos los fallos de una cohorte llegan en orden.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -530,8 +534,21 @@ components:
                     - GATEWAY_REJECTED
                     - VIDEO_DISABLED
                     - PROCESSING_ERROR
+                    - RETRIES_EXHAUSTED
 
 # Historial de versiones
+#
+# - **v7.0.0 (2026-10-04):** US #4446 (idempotencia y confiabilidad de la ingesta). La message key de
+#   `COURSE_MATERIAL_INGESTION_FAILED` pasa de `contentId` a `courseCohortId`, con
+#   `x-message-key` explícito en la operación: es la clave de partición obligatoria de plataforma
+#   (AGENTS.md §2). Breaking change **solo para el orden**, no para el payload: un consumidor que
+#   asumiera partición por material debe migrar. Se precisa además la semántica de reintentos: hasta
+#   cuatro ejecuciones (una inicial y tres reintentos, con esperas de 30 s, 2 min y 5 min
+#   configurables en `llm.rag.ingestion-backoff-ms`), y solo el fallo permanente o el agotamiento del
+#   reintento publica el evento. **Coordinar con Tema 02 el cambio de key antes de desplegar.**
+#   Sin cambios en `eventType`, `payload` ni topics. `details` suma el valor aditivo
+#   `RETRIES_EXHAUSTED`: distingue "el origen se agotó de reintentos" de "fallo no reconocido",
+#   para que Tema 02 no reporte como error de plataforma lo que fue un agotamiento de intentos.
 #
 # - **v6.3.0 (2026-10-04):** US #4423 — `SCORE_CALCULATED` agrega `justifications` (opcional en el schema,
 #   aditivo): una justificación breve por dimensión. No incluye la confianza del evaluador, que queda solo en
