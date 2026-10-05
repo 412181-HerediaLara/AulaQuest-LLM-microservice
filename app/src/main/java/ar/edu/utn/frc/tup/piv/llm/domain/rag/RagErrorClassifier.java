@@ -10,11 +10,10 @@ import java.net.SocketTimeoutException;
 
 /** Clasifica los fallos de la ingesta asíncrona (HU 4477, T4487) en
  * transitorios —reintentar— o permanentes —Dead-Letter Queue—. Es una regla de
- * negocio pura, sin framework, para poder probarla aislada.
- *
- * <p>Los fallos de persistencia no se deciden acá: Spring traduce los errores
- * de JDBC a sus propias excepciones y el dominio no puede importarlas
- * (AGENTS.md §4.B). Los resuelve {@code RagIngestionJobWorker}. */
+ * negocio pura, sin framework, para poder probarla aislada. Los fallos de
+ * persistencia no se deciden acá: Spring traduce los errores de JDBC a sus
+ * excepciones y el dominio no puede importarlas (AGENTS.md §4.B). Los
+ * resuelve {@code RagIngestionJobWorker}. */
 public final class RagErrorClassifier {
   /** Primer status de la familia 5xx (fallo del servidor remoto). */
   private static final int SERVER_ERROR = 500;

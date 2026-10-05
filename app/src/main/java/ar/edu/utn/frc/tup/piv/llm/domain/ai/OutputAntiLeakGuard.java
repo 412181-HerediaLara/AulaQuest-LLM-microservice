@@ -52,6 +52,20 @@ public final class OutputAntiLeakGuard {
           "[{};]|^\\s*(?:" + CODE_KEYWORDS + ")\\b\\s*\\S"
               + "|^\\s*[A-Za-z_][\\w<>\\[\\].]*(?:\\s+[A-Za-z_]\\w*)?\\s*"
               + "(?:=(?!=)|\\+\\+|--|[+\\-*/]=)");
+  /** Código pegado dentro de una oración, sin backticks ni salto de línea: un
+   * `for`/`if`/`while` con su condición, una declaración con tipo, una
+   * acumulación o incremento, un `return` con expresión, una llamada o una
+   * asignación terminadas en `;`. "Un for (o un while)" o "(n = 0);" no cuentan. */
+  private static final Pattern EMBEDDED_CODE_PATTERN =
+      Pattern.compile(
+          "\\bfor\\s*\\((?:[^)\\n]*;|\\s*\\w+\\s+\\w+\\s*:)"
+              + "|\\b(?:if|while)\\s*\\(\\s*!?[\\w.\\[\\]()]+\\s*(?:[<>]=?|[=!]=|&&|\\|\\||%)"
+              + "|\\b(?:int|long|double|float|boolean|char|String|var|let|const)\\s+[A-Za-z_]\\w*\\s*=(?!=)"
+              + "|\\b[A-Za-z_]\\w*\\s*[+\\-*/]=\\s*\\S|\\b[a-z_]\\w*(?:\\+\\+|--)\\s*[;)]"
+              + "|\\breturn\\s+\\S+\\s*(?:;|[+\\-*/%<>=?])"
+              + "|\\b[A-Za-z_]\\w*\\.[A-Za-z_]\\w*\\([^)\\n]*\\)\\s*;"
+              + "|\\b[A-Za-z_][\\w.\\[\\]]*\\s*=(?!=)\\s*[\\w.\\[\\]\"']+"
+              + "(?:\\s*[+\\-*/%]\\s*[\\w.\\[\\]\"']+)*\\s*;");
   /** Líneas de código que una respuesta puede tener en medium sin considerarse
    * fuga, sumando bloques, líneas sueltas e instrucciones entre backticks. Con
    * 3 ya se arma una solución chica; ocultar solo el código lo hace barato. */
@@ -168,7 +182,8 @@ public final class OutputAntiLeakGuard {
         return true;
       }
     }
-    return response.lines().anyMatch(OutputAntiLeakGuard::isCodeLine);
+    return response.lines().anyMatch(OutputAntiLeakGuard::isCodeLine)
+        || EMBEDDED_CODE_PATTERN.matcher(response).find();
   }
 
   /** Regla de `medium`: oculta el código y deja la explicación. Si la

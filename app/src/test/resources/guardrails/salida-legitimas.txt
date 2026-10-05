@@ -28,3 +28,10 @@ medium ||| Podés arrancar así:\n```java\nint max = lista.get(0);\nint i = 1;\n
 # Con solución esperada: una pista que comparte una sola línea, u otro algoritmo, no es una fuga (#4395)
 low ||| Pensá qué condición usarías. Por ejemplo `if (n % 2 == 0)` te dice si es par. ||| int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;
 low ||| Recorré la lista con un ciclo, preguntá si cada número es par y acumulá los que cumplan. ||| int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;
+# Frases que se parecen un poco a código pero son pistas: en high pasan (#6517)
+high ||| Usá un for (o un while) para recorrer la lista.
+high ||| Pensá en el caso base (n = 0); después seguí con el resto.
+high ||| Revisá el return de tu método; ¿qué devuelve cuando la lista está vacía?
+high ||| En C++ y en Java el ciclo se escribe parecido.
+# El código dentro de una oración no cambia la regla de medium (#6517)
+medium ||| Te falta hacer suma += n en cada vuelta.
