@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.time.Duration;
@@ -44,23 +45,28 @@ public class DeferredEvaluationRetryWorker {
   private final TransactionTemplate transactions;
   /** Lote, backoff base, tope del backoff y lease. */
   private final RetryPolicy policy;
+  /** Métricas Micrometer del evaluador. */
+  private final EvaluationMetrics metrics;
 
   /** @param deferredParam cola de intentos diferidos
    * @param evaluationParam evaluador de intentos
    * @param recorderParam eventos de salida e incidentes del evaluador
    * @param transactionManager administrador de transacciones del datasource
-   * @param policyParam lote, backoff y lease de los reintentos */
+   * @param policyParam lote, backoff y lease de los reintentos
+   * @param metricsParam métricas Micrometer del evaluador */
   public DeferredEvaluationRetryWorker(
       DeferredEvaluationRepository deferredParam,
       AttemptEvaluationService evaluationParam,
       EvaluationOutcomeRecorder recorderParam,
       PlatformTransactionManager transactionManager,
-      RetryPolicy policyParam) {
+      RetryPolicy policyParam,
+      EvaluationMetrics metricsParam) {
     this.deferred = deferredParam;
     this.evaluation = evaluationParam;
     this.recorder = recorderParam;
     this.transactions = new TransactionTemplate(transactionManager);
     this.policy = policyParam;
+    this.metrics = metricsParam;
   }
 
   /** Recupera las filas vencidas, toma los intentos que toca reintentar y los
@@ -76,6 +82,7 @@ public class DeferredEvaluationRetryWorker {
     if (due != null) {
       due.forEach(this::retry);
     }
+    metrics.updateQueueCounts(deferred.countsByState());
   }
 
   /** Una fila {@code RUNNING} vieja vuelve a la cola; si ya no le quedaban
