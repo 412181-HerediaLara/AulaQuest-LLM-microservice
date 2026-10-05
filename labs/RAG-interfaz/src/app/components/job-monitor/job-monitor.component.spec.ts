@@ -49,7 +49,7 @@ describe('JobMonitorComponent', () => {
     fixture.detectChanges();
 
     const labels = Array.from(
-      fixture.nativeElement.querySelectorAll('generic-button'),
+      fixture.nativeElement.querySelectorAll('generic-button') as NodeListOf<HTMLElement>,
     ).map(button => button.textContent?.trim());
     expect(labels).toEqual(['Reintentar']);
   });
