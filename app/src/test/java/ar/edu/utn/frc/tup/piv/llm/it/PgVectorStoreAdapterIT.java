@@ -88,7 +88,8 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void indexChunksReplacesTheChunksOfTheDocument() {    UUID documentId = setupDocument();
+  void indexChunksReplacesTheChunksOfTheDocument() {
+    UUID documentId = setupDocument();
     vectorStore.indexChunks(
         documentId,
         List.of(DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "original")),

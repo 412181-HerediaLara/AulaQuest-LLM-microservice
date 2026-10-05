@@ -47,7 +47,8 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
-  void mapsARetiredOrForeignRagDocumentToNotFound() {    java.util.UUID id = java.util.UUID.randomUUID();
+  void mapsARetiredOrForeignRagDocumentToNotFound() {
+    java.util.UUID id = java.util.UUID.randomUUID();
     ProblemDetail problem =
         handler.ragDocumentNotFound(
             new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException(id), request);
