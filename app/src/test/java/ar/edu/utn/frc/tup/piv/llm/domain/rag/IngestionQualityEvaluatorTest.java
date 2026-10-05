@@ -19,6 +19,11 @@ class IngestionQualityEvaluatorTest {
             .toArray(ExtractedPage[]::new));
   }
 
+  private DocumentChunk chunk(int pageNumber, String text) {
+    return DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "material.pdf", pageNumber, 0, text);
+  }
+
   @Test
   void aWellExtractedDocumentPasses() {
     QualityReport report =
@@ -75,6 +80,57 @@ class IngestionQualityEvaluatorTest {
 
     assertThat(report.pagesWithoutText()).isEqualTo(3);
     assertThat(report.passed()).isFalse();
+  }
+
+  @Test
+  void aScannedPageRescuedByOcrNoLongerCountsAsWithoutText() {
+    List<ExtractedPage> pages = pages("", "");
+    List<DocumentChunk> chunks =
+        List.of(
+            chunk(1, "texto reconocido por OCR ".repeat(20)),
+            chunk(2, "texto reconocido por OCR ".repeat(20)));
+
+    QualityReport report =
+        evaluator.evaluate(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            null,
+            1,
+            IngestionQualityEvaluator.withIndexedText(pages, chunks));
+
+    assertThat(report.pagesWithoutText()).isZero();
+    assertThat(report.passed()).isTrue();
+  }
+
+  @Test
+  void aPageWithOnlyATableOrDiagramChunkCountsAsIndexed() {
+    List<ExtractedPage> pages = pages("", "texto original ".repeat(20));
+    List<DocumentChunk> chunks = List.of(chunk(1, "| a | b |\n".repeat(20)));
+
+    QualityReport report =
+        evaluator.evaluate(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            null,
+            1,
+            IngestionQualityEvaluator.withIndexedText(pages, chunks));
+
+    assertThat(report.pagesWithoutText()).isZero();
+  }
+
+  @Test
+  void aPageWithoutTextOrChunksStillCountsAsWithoutText() {
+    List<ExtractedPage> pages = pages("", "texto ".repeat(200));
+
+    QualityReport report =
+        evaluator.evaluate(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            null,
+            1,
+            IngestionQualityEvaluator.withIndexedText(pages, List.of()));
+
+    assertThat(report.pagesWithoutText()).isEqualTo(1);
   }
 
   @Test

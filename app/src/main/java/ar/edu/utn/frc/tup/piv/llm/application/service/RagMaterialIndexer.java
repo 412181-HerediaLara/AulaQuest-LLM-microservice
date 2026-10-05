@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
@@ -170,7 +171,11 @@ public class RagMaterialIndexer {
           documents.saveMaterial(document, job.source(), contentHash(bytes));
           pageClassification.persist(documentId, classified);
           quality.evaluateAndPersist(
-              documentId, courseCohortId, contentId, version, classifiedPages);
+              documentId,
+              courseCohortId,
+              contentId,
+              version,
+              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks));
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
           if (replacing) {
             documents.replaceActiveMaterial(courseCohortId, contentId, documentId);

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
@@ -267,9 +268,6 @@ public class RagIngestionService {
             ? extracted.fullText().substring(0, PREVIEW_LENGTH) + "..."
             : extracted.fullText();
 
-    List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
-
     RagDocument document =
         new RagDocument(
             new RagDocument.Identity(documentId, courseCohortId, OffsetDateTime.now()),
@@ -285,7 +283,18 @@ public class RagIngestionService {
     // contra rag_documents.
     RagDocument saved = documents.save(document, bytes);
     pageClassification.persist(saved.id(), classified);
-    quality.evaluateAndPersist(saved.id(), courseCohortId, null, 1, classifiedPages);
+    // La calidad se evalúa sobre el texto realmente indexado (texto + OCR,
+    // tablas y diagramas) y antes de pagar los embeddings: un material que no
+    // pasa el umbral se rechaza sin vectorizar.
+    quality.evaluateAndPersist(
+        saved.id(),
+        courseCohortId,
+        null,
+        1,
+        IngestionQualityEvaluator.withIndexedText(extracted.pages(), chunks));
+
+    List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
+    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
     Set<UUID> suspects = instructionSuspects(chunks);
     try {
       if (suspects.isEmpty()) {
