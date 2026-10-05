@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.corpus;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqLlamaGuardAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * EP-08 / H05-04 — records the real answers of omni and Llama Guard for every corpus case (golden + calibration)
+ * EP-08 / H05-04 — records the real answers of omni and the safeguard for every corpus case (golden + calibration)
  * into {@code src/test/resources/moderation/recorded/<provider>.jsonl}, so the report and the CI gate run
  * offline afterwards. <b>Runs only when the provider key is set</b>; otherwise it is skipped. The cases are
  * synthetic, so no student data leaves the service (D-6). The key never reaches a file or a log.
@@ -32,12 +32,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   ./mvnw -pl app test -Dtest=ModerationProviderRecorderTest -Djacoco.skip=true
  * </pre>
  *
- * Optional: {@code LLM_MODERATION_LLAMA_GUARD_MODEL} (confirm the id in the Groq console first) and
+ * Optional: {@code LLM_MODERATION_LLAMA_GUARD_MODEL} (default openai/gpt-oss-safeguard-20b) and
  * {@code MODERATION_RECORD_DELAY_MS} (pause between calls, default 2100 ms for Groq's free tier of 30 per minute).
  */
 class ModerationProviderRecorderTest {
 
     private static final int RECORD_TIMEOUT_MS = 15_000; // recording measures answers, not latency
+    private static final int ATTEMPTS = 4;
+    private static final String SAFEGUARD_MODEL = env("LLM_MODERATION_LLAMA_GUARD_MODEL", "openai/gpt-oss-safeguard-20b");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Test
@@ -50,11 +52,11 @@ class ModerationProviderRecorderTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "LLM_MODERATION_LLAMA_GUARD_API_KEY", matches = ".+")
-    void recordLlamaGuard() throws Exception {
-        record(GroqLlamaGuardAdapter.PROVIDER, new GroqLlamaGuardAdapter(
+    void recordSafeguard() throws Exception {
+        record(GroqSafeguardAdapter.PROVIDER, new GroqSafeguardAdapter(
                 env("LLM_MODERATION_LLAMA_GUARD_URL", "https://api.groq.com/openai"),
                 System.getenv("LLM_MODERATION_LLAMA_GUARD_API_KEY"),
-                env("LLM_MODERATION_LLAMA_GUARD_MODEL", "meta-llama/llama-guard-4-12b"), RECORD_TIMEOUT_MS));
+                SAFEGUARD_MODEL, RECORD_TIMEOUT_MS), GroqSafeguardAdapter.fingerprint(SAFEGUARD_MODEL));
     }
 
     @Test
@@ -64,9 +66,101 @@ class ModerationProviderRecorderTest {
 
         assertThatThrownBy(() -> record("omni-moderation", classifier(true), dir, 0))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("conservar la grabación anterior");
+                .hasMessageContaining("solo pide los que faltan");
 
         assertThat(Files.readString(previous, StandardCharsets.UTF_8)).isEqualTo("previous-complete-recording\n");
+    }
+
+    @Test
+    void aCaseThatFailsOnceIsRetriedAndStillRecorded(@TempDir Path dir) throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean failedOnce = new java.util.concurrent.atomic.AtomicBoolean();
+        ModerationClassifierPort flaky = new ModerationClassifierPort() {
+            @Override
+            public String providerId() {
+                return "omni-moderation";
+            }
+
+            @Override
+            public ClassificationResult classify(ClassificationRequest request) {
+                if (failedOnce.compareAndSet(false, true)) {
+                    throw new IllegalStateException("simulated 429");
+                }
+                return new ClassificationResult(0.1, false, "CLEAN", "omni-moderation");
+            }
+        };
+
+        record("omni-moderation", flaky, dir, 0);
+
+        assertThat(Files.readAllLines(dir.resolve("omni-moderation.jsonl")))
+                .hasSize(ModerationCorpusReport.loadCases("calibration-set.jsonl").size()
+                        + ModerationCorpusReport.loadCases("golden-set.jsonl").size());
+    }
+
+    @Test
+    void aRerunOnlyAsksAgainForTheCasesThatAreMissing(@TempDir Path dir) throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        ModerationClassifierPort brokenAfterTen = new ModerationClassifierPort() {
+            @Override
+            public String providerId() {
+                return "omni-moderation";
+            }
+
+            @Override
+            public ClassificationResult classify(ClassificationRequest request) {
+                if (calls.incrementAndGet() > 10) {
+                    throw new IllegalStateException("simulated quota");
+                }
+                return new ClassificationResult(0.1, false, "CLEAN", "omni-moderation");
+            }
+        };
+        assertThatThrownBy(() -> record("omni-moderation", brokenAfterTen, dir, 0)).isInstanceOf(IllegalStateException.class);
+        assertThat(Files.readAllLines(dir.resolve("omni-moderation.partial.jsonl"))).hasSize(10);
+
+        java.util.concurrent.atomic.AtomicInteger secondRun = new java.util.concurrent.atomic.AtomicInteger();
+        record("omni-moderation", new ModerationClassifierPort() {
+            @Override
+            public String providerId() {
+                return "omni-moderation";
+            }
+
+            @Override
+            public ClassificationResult classify(ClassificationRequest request) {
+                secondRun.incrementAndGet();
+                return new ClassificationResult(0.1, false, "CLEAN", "omni-moderation");
+            }
+        }, dir, 0);
+
+        int total = ModerationCorpusReport.loadCases("calibration-set.jsonl").size()
+                + ModerationCorpusReport.loadCases("golden-set.jsonl").size();
+        assertThat(secondRun.get()).isEqualTo(total - 10);
+        assertThat(Files.readAllLines(dir.resolve("omni-moderation.jsonl"))).hasSize(total);
+        assertThat(dir.resolve("omni-moderation.partial.jsonl")).doesNotExist();
+    }
+
+    @Test
+    void thePartialFileOfAnotherConfigurationIsNotReused(@TempDir Path dir) throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        ModerationClassifierPort counting = new ModerationClassifierPort() {
+            @Override
+            public String providerId() {
+                return "omni-moderation";
+            }
+
+            @Override
+            public ClassificationResult classify(ClassificationRequest request) {
+                calls.incrementAndGet();
+                return new ClassificationResult(0.1, false, "CLEAN", "omni-moderation");
+            }
+        };
+        Files.writeString(dir.resolve("omni-moderation.aaaa1111.partial.jsonl"),
+                "{\"id\":\"c-001\",\"score\":0.9,\"flagged\":true,\"category\":\"OLD\"}\n", StandardCharsets.UTF_8);
+
+        record("omni-moderation", counting, dir, 0, 0, "bbbb2222");
+
+        int total = ModerationCorpusReport.loadCases("calibration-set.jsonl").size()
+                + ModerationCorpusReport.loadCases("golden-set.jsonl").size();
+        assertThat(calls.get()).isEqualTo(total);
+        assertThat(Files.readString(dir.resolve("omni-moderation.jsonl"), StandardCharsets.UTF_8)).doesNotContain("OLD");
     }
 
     @Test
@@ -96,38 +190,100 @@ class ModerationProviderRecorderTest {
     }
 
     private static void record(String provider, ModerationClassifierPort classifier) throws IOException, InterruptedException {
-        record(provider, classifier, ModerationCorpusReport.RECORDED_DIR, Long.parseLong(env("MODERATION_RECORD_DELAY_MS", "2100")));
+        record(provider, classifier, "");
     }
 
-    /** Records every case; if any fails, nothing is written so an earlier complete recording is never replaced. */
+    private static void record(String provider, ModerationClassifierPort classifier, String variant)
+            throws IOException, InterruptedException {
+        record(provider, classifier, ModerationCorpusReport.RECORDED_DIR, Long.parseLong(env("MODERATION_RECORD_DELAY_MS", "2100")),
+                Long.parseLong(env("MODERATION_RECORD_RETRY_WAIT_MS", "15000")), variant);
+    }
+
     static void record(String provider, ModerationClassifierPort classifier, Path dir, long delay)
             throws IOException, InterruptedException {
+        record(provider, classifier, dir, delay, 0);
+    }
+
+    /**
+     * Records every case; a failed call (typically a 429 on the free tier) is retried {@value #ATTEMPTS} times, waiting
+     * {@code retryWait} ms in between. Each answer is also appended to {@code <provider>.partial.jsonl}, so a rerun only
+     * asks again for the cases that are missing. If a case still fails, the final file is not written, so an earlier
+     * complete recording is never replaced.
+     */
+    static void record(String provider, ModerationClassifierPort classifier, Path dir, long delay, long retryWait)
+            throws IOException, InterruptedException {
+        record(provider, classifier, dir, delay, retryWait, "");
+    }
+
+    /**
+     * Same as above; {@code variant} (the fingerprint of what shapes the answers: policy, model, parameters) goes in the
+     * name of the partial file, so a rerun after changing any of them starts from zero instead of mixing answers.
+     */
+    static void record(String provider, ModerationClassifierPort classifier, Path dir, long delay, long retryWait,
+            String variant) throws IOException, InterruptedException {
         List<ModerationCorpusReport.CorpusCase> cases = new ArrayList<>(ModerationCorpusReport.loadCases("calibration-set.jsonl"));
         cases.addAll(ModerationCorpusReport.loadCases("golden-set.jsonl"));
 
-        List<String> lines = new ArrayList<>();
+        Files.createDirectories(dir);
+        Path partial = dir.resolve(provider + (variant.isEmpty() ? "" : "." + variant) + ".partial.jsonl");
+        Map<String, String> byId = new LinkedHashMap<>();
+        if (Files.exists(partial)) {
+            for (String line : Files.readAllLines(partial, StandardCharsets.UTF_8)) {
+                byId.put(JSON.readTree(line).get("id").asText(), line);
+            }
+        }
         List<String> failed = new ArrayList<>();
         for (ModerationCorpusReport.CorpusCase c : cases) {
+            if (byId.containsKey(c.id())) {
+                continue;
+            }
             try {
-                ClassificationResult r = classifier.classify(new ClassificationRequest(c.candidate(), c.context(), "corpus", "student"));
+                ClassificationResult r = classifyWithRetry(classifier, c, retryWait);
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", c.id());
                 row.put("score", r.score());
                 row.put("flagged", r.flagged());
                 row.put("category", r.category());
-                lines.add(JSON.writeValueAsString(row));
+                String line = JSON.writeValueAsString(row);
+                byId.put(c.id(), line);
+                Files.writeString(partial, line + System.lineSeparator(), StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             } catch (RuntimeException e) {
-                failed.add(c.id()); // shows up as "sin grabar" in the report; rerun to fill it
+                failed.add(c.id() + " (" + describe(e) + ")"); // never the text of the case
             }
             Thread.sleep(delay);
         }
         if (!failed.isEmpty()) {
             throw new IllegalStateException(provider + ": fallaron " + failed.size() + " casos " + failed
-                    + "; no se escribió " + provider + ".jsonl para conservar la grabación anterior. Reintentá.");
+                    + "; no se escribió " + provider + ".jsonl. Lo grabado quedó en " + partial.getFileName()
+                    + ": volver a correr solo pide los que faltan.");
         }
-        Files.createDirectories(dir);
+        List<String> lines = cases.stream().map(c -> byId.get(c.id())).toList();
         Files.write(dir.resolve(provider + ".jsonl"), lines, StandardCharsets.UTF_8);
+        Files.deleteIfExists(partial);
         System.out.printf("%s: %d grabados%n", provider, lines.size());
+    }
+
+    private static String describe(RuntimeException e) {
+        return e instanceof org.springframework.web.client.RestClientResponseException http
+                ? "HTTP " + http.getStatusCode().value()
+                : e.getClass().getSimpleName();
+    }
+
+    private static ClassificationResult classifyWithRetry(ModerationClassifierPort classifier, ModerationCorpusReport.CorpusCase c,
+            long retryWait) throws InterruptedException {
+        RuntimeException last = null;
+        for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+            try {
+                return classifier.classify(new ClassificationRequest(c.candidate(), c.context(), "corpus", "student"));
+            } catch (RuntimeException e) {
+                last = e;
+                if (attempt < ATTEMPTS) {
+                    Thread.sleep(retryWait);
+                }
+            }
+        }
+        throw last;
     }
 
     private static String env(String name, String fallback) {

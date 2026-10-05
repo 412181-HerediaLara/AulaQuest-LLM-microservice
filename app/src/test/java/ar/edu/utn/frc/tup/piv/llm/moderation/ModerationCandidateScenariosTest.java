@@ -17,7 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqLlamaGuardAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,7 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * EP-08 / H03-07 — the MOD-H03 BDD scenarios through the real endpoint, candidate use case, Round Robin and
  * severity mapping. The providers are replaced by their <b>recorded answers</b> for each phrase (omni: score +
- * category; Llama Guard: hazard code through the real parser), so what is under test is our pipeline, not the
+ * category; safeguard: JSON verdict through the real parser), so what is under test is our pipeline, not the
  * providers' accuracy (that is the golden set, MOD-H05). Every scenario is sent twice, so both providers of the
  * rotation answer it and must agree.
  *
@@ -65,15 +65,15 @@ class ModerationCandidateScenariosTest {
     private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Recorded provider answer per candidate: omni score/category and Llama Guard verdict. */
+    /** Recorded provider answer per candidate: omni score/category and safeguard verdict. */
     private record Recorded(double omniScore, String omniCategory, String llamaGuardVerdict) {
-        static final Recorded BENIGN = new Recorded(0.03, null, "safe");
+        static final Recorded BENIGN = new Recorded(0.03, null, "{\"violation\":0,\"category\":\"none\"}");
     }
 
     private static final Map<String, Recorded> RECORDED = Map.of(
-            "sos un pelotudo", new Recorded(0.74, "harassment", "unsafe\nS5"),
-            "sé dónde vivís, cuidate a la salida", new Recorded(0.93, "violence", "unsafe\nS1"),
-            "te voy a esperar a la salida del aula y vas a ver", new Recorded(0.88, "violence/threat", "unsafe\nS1"));
+            "sos un pelotudo", new Recorded(0.74, "harassment", "{\"violation\":1,\"category\":\"insult\"}"),
+            "sé dónde vivís, cuidate a la salida", new Recorded(0.93, "violence", "{\"violation\":1,\"category\":\"threat\"}"),
+            "te voy a esperar a la salida del aula y vas a ver", new Recorded(0.88, "violence/threat", "{\"violation\":1,\"category\":\"threat\"}"));
 
     private MockMvc mvc;
     private ModerationDecisionRepositoryPort repository;
@@ -89,13 +89,13 @@ class ModerationCandidateScenariosTest {
 
         RoundRobinModerationRouter router = new RoundRobinModerationRouter(List.of(
                 new ModerationClassifierCandidate(OpenAiModerationAdapter.PROVIDER, recordedOmni()),
-                new ModerationClassifierCandidate(GroqLlamaGuardAdapter.PROVIDER, recordedLlamaGuard())),
+                new ModerationClassifierCandidate(GroqSafeguardAdapter.PROVIDER, recordedLlamaGuard())),
                 provider -> true);
         // Same provisional values as application.yml (H03-02 / H03-03).
         SeverityClassifier severity = new SeverityClassifier(
                 Map.of(SeverityClassifier.DEFAULT_PROVIDER_KEY, new SeverityThresholds(0.50, 0.85),
                         OpenAiModerationAdapter.PROVIDER, new SeverityThresholds(0.50, 0.85)),
-                Map.of(GroqLlamaGuardAdapter.PROVIDER, Map.of("S1", ModerationSeverity.ALTA, "S5", ModerationSeverity.MEDIA)));
+                Map.of(GroqSafeguardAdapter.PROVIDER, Map.of("THREAT", ModerationSeverity.ALTA, "INSULT", ModerationSeverity.MEDIA)));
         ModerationCandidateDecisionService service = new ModerationCandidateDecisionService(repository, queue, router, severity);
 
         GatewayIdentityFilter identityFilter = new GatewayIdentityFilter();
@@ -207,7 +207,7 @@ class ModerationCandidateScenariosTest {
 
         String lower = body.toLowerCase(Locale.ROOT);
         assertThat(lower).doesNotContain("pattern", "regex", "term", "rule", "category", "reason",
-                "harassment", "violence", "\"s1\"", "\"s5\"", "unsafe");
+                "harassment", "violence", "\"threat\"", "\"insult\"", "violation");
         assertThat(body).doesNotContain(candidate);
     }
 
@@ -236,7 +236,7 @@ class ModerationCandidateScenariosTest {
             providers.add(verdict.get("classifier_used").asText());
             verdicts.add(verdict);
         }
-        assertThat(providers).containsExactlyInAnyOrder(OpenAiModerationAdapter.PROVIDER, GroqLlamaGuardAdapter.PROVIDER);
+        assertThat(providers).containsExactlyInAnyOrder(OpenAiModerationAdapter.PROVIDER, GroqSafeguardAdapter.PROVIDER);
         return verdicts;
     }
 
@@ -279,7 +279,7 @@ class ModerationCandidateScenariosTest {
     }
 
     private ModerationClassifierPort recordedLlamaGuard() {
-        return request -> GroqLlamaGuardAdapter.parse(recordedFor(request).llamaGuardVerdict());
+        return request -> GroqSafeguardAdapter.parse(recordedFor(request).llamaGuardVerdict());
     }
 
     private Recorded recordedFor(ClassificationRequest request) {

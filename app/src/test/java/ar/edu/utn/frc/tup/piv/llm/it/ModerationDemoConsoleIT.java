@@ -139,7 +139,7 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         assertThat(rows.toString()).doesNotContain(INSULT).doesNotContain("dejá de molestar");
     }
 
-    // §2.3 case 6 — only omni down: every candidate is still answered, by Llama Guard.
+    // §2.3 case 6 — only omni down: every candidate is still answered, by the safeguard.
     @Test
     void withOnlyOmniDownLlamaGuardAnswersEveryCandidate() throws Exception {
         outage("omni-moderation", true);

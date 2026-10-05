@@ -26,12 +26,12 @@ class DemoModerationClassifiersTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(PropertyPlaceholderAutoConfiguration.class))
-            .withUserConfiguration(OpenAiModerationAdapter.class, GroqLlamaGuardAdapter.class,
+            .withUserConfiguration(OpenAiModerationAdapter.class, GroqSafeguardAdapter.class,
                     DemoModerationClassifiers.class);
 
     private final SeverityClassifier severity = new SeverityClassifier(
             Map.of("default", new SeverityThresholds(0.50, 0.85)),
-            Map.of(GroqLlamaGuardAdapter.PROVIDER, Map.of("S1", ModerationSeverity.ALTA, "S5", ModerationSeverity.MEDIA)));
+            Map.of(GroqSafeguardAdapter.PROVIDER, Map.of("THREAT", ModerationSeverity.ALTA, "INSULT", ModerationSeverity.MEDIA)));
 
     private final DemoModerationClassifiers.DemoProviderState state = new DemoModerationClassifiers.DemoProviderState();
 
@@ -49,7 +49,7 @@ class DemoModerationClassifiersTest {
     void demoProfileReplacesTheRealProviders() {
         runner.withInitializer(ctx -> ctx.getEnvironment().setActiveProfiles("demo")).run(context -> {
             assertThat(context).doesNotHaveBean(OpenAiModerationAdapter.class);
-            assertThat(context).doesNotHaveBean(GroqLlamaGuardAdapter.class);
+            assertThat(context).doesNotHaveBean(GroqSafeguardAdapter.class);
             assertThat(context.getBeansOfType(ModerationClassifierPort.class).values())
                     .hasSize(2)
                     .hasOnlyElementsOfTypes(DemoModerationClassifiers.DemoOpenAiClassifier.class,
@@ -61,14 +61,14 @@ class DemoModerationClassifiersTest {
     void withoutDemoProfileTheRealProvidersAreUsed() {
         runner.run(context -> {
             assertThat(context).hasSingleBean(OpenAiModerationAdapter.class);
-            // Llama Guard is off until H04-07 (Groq decommissioned its model): it needs enabled=true and a model.
-            assertThat(context).doesNotHaveBean(GroqLlamaGuardAdapter.class);
+            // H04-07: the safeguard is off by default (its latency is above the 300 ms budget).
+            assertThat(context).doesNotHaveBean(GroqSafeguardAdapter.class);
             assertThat(context).doesNotHaveBean(DemoModerationClassifiers.class);
         });
         runner.withPropertyValues(
                         "llm.moderation.classifiers.llama-guard.enabled=true",
-                        "llm.moderation.classifiers.llama-guard.model=some-guard-model")
-                .run(context -> assertThat(context).hasSingleBean(GroqLlamaGuardAdapter.class));
+                        "llm.moderation.classifiers.llama-guard.api-key=some-key")
+                .run(context -> assertThat(context).hasSingleBean(GroqSafeguardAdapter.class));
     }
 
     @Test
@@ -103,7 +103,7 @@ class DemoModerationClassifiersTest {
         }
     }
 
-    // H07-03 — §2.3 case 6: only omni is down, so omni fails but Llama Guard still answers.
+    // H07-03 — §2.3 case 6: only omni is down, so omni fails but the safeguard still answers.
     @Test
     void outageOfOneProviderFailsOnlyThatProviderAndCountsEveryCall() {
         state.setOutage(OpenAiModerationAdapter.PROVIDER, true);
@@ -113,9 +113,9 @@ class DemoModerationClassifiersTest {
         assertThat(demoProviders.get(1).classify(candidate("hola")).flagged()).isFalse();
 
         assertThat(state.isDown(OpenAiModerationAdapter.PROVIDER)).isTrue();
-        assertThat(state.isDown(GroqLlamaGuardAdapter.PROVIDER)).isFalse();
+        assertThat(state.isDown(GroqSafeguardAdapter.PROVIDER)).isFalse();
         assertThat(state.calls(OpenAiModerationAdapter.PROVIDER)).isEqualTo(1);
-        assertThat(state.calls(GroqLlamaGuardAdapter.PROVIDER)).isEqualTo(1);
+        assertThat(state.calls(GroqSafeguardAdapter.PROVIDER)).isEqualTo(1);
     }
 
     // H07-03 — §2.3 case 7: no provider given means all of them, and turning it off brings them back.
@@ -130,7 +130,7 @@ class DemoModerationClassifiersTest {
         for (ModerationClassifierPort provider : demoProviders) {
             assertThat(provider.classify(candidate("hola")).flagged()).isFalse();
         }
-        assertThat(state.providers()).containsExactly(OpenAiModerationAdapter.PROVIDER, GroqLlamaGuardAdapter.PROVIDER);
+        assertThat(state.providers()).containsExactly(OpenAiModerationAdapter.PROVIDER, GroqSafeguardAdapter.PROVIDER);
     }
 
     @Test
@@ -143,9 +143,9 @@ class DemoModerationClassifiersTest {
     @Test
     void demoProvidersKeepTheRealProviderIds() {
         assertThat(demoProviders.get(0).providerId()).isEqualTo(OpenAiModerationAdapter.PROVIDER);
-        assertThat(demoProviders.get(1).providerId()).isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+        assertThat(demoProviders.get(1).providerId()).isEqualTo(GroqSafeguardAdapter.PROVIDER);
         assertThat(demoProviders.get(0).classify(candidate("hola")).provider()).isEqualTo(OpenAiModerationAdapter.PROVIDER);
-        assertThat(demoProviders.get(1).classify(candidate("hola")).provider()).isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+        assertThat(demoProviders.get(1).classify(candidate("hola")).provider()).isEqualTo(GroqSafeguardAdapter.PROVIDER);
     }
 
     /** The canned phrases match whole words: "forro" is an insult, "reforro" or "forrosa" are not. */

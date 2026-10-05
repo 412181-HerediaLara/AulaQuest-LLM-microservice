@@ -5,7 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import java.util.Locale;
 
 /** Puerto de clasificación de un candidato (EP-08): un adapter por proveedor
- * (omni, Llama Guard) más los falsos del perfil demo. Sin Spring ni SDK. */
+ * (omni, safeguard) más los falsos del perfil demo. Sin Spring ni SDK. */
 public interface ModerationClassifierPort {
 
   /** @param request candidato, contexto, curso y rol del emisor

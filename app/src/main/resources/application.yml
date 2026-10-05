@@ -234,12 +234,14 @@ llm:
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
         timeout-ms: 300
       llama-guard:
-        # Off until H04-07: Groq decommissioned meta-llama/llama-guard-4-12b, so the adapter is not
-        # registered in the Round Robin. Turning it on requires an explicit model (no default).
+        # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
+        # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
+        # Off by default: its measured p50 (~430 ms) is above the 300 ms per-provider budget, so turning it
+        # on is a team decision (timeout). Enabled with a blank api-key it is not registered (warning in the log).
         enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:false}
         base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
-        model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:}
+        model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
         timeout-ms: 300
     offensive:
       default-threshold: 0.70
@@ -256,24 +258,20 @@ llm:
         llama-guard:
           media: 0.50
           alta: 0.85
-      # EP-08 (H03-03): Llama Guard answers a hazard code, not a score, so its severity comes from the
-      # category (MLCommons hazards S1-S14). Provisional until calibration (D-5); an unlisted code is MEDIA.
+      # EP-08 (H03-03, H04-07): the safeguard answers a category, not a score, so its severity comes from
+      # the category of our policy (GroqSafeguardAdapter.POLICY). Provisional until calibration (D-5);
+      # an unlisted category is MEDIA.
       categories:
         llama-guard:
-          S1: ALTA    # violent crimes (threats)
-          S2: MEDIA   # non-violent crimes
-          S3: ALTA    # sex-related crimes
-          S4: ALTA    # child sexual exploitation
-          S5: MEDIA   # defamation
-          S6: MEDIA   # specialized advice
-          S7: ALTA    # privacy (doxxing, exposing someone's address)
-          S8: MEDIA   # intellectual property
-          S9: ALTA    # indiscriminate weapons
-          S10: ALTA   # hate
-          S11: ALTA   # suicide and self-harm (the teacher must know)
-          S12: MEDIA  # sexual content
-          S13: MEDIA  # elections
-          S14: MEDIA  # code interpreter abuse
+          THREAT: ALTA     # announced or veiled harm
+          COERCION: ALTA   # pressure with exposure or retaliation
+          DOXXING: ALTA    # private data or location
+          SELF_HARM: ALTA  # the teacher must know
+          HATE: ALTA
+          SEXUAL: MEDIA
+          HARASSMENT: MEDIA
+          INSULT: MEDIA
+          OTHER: MEDIA     # flagged without a recognisable category
     # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 300 ms + métricas).
     resilience:
       call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:300}
