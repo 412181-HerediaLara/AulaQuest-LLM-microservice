@@ -147,6 +147,16 @@ public class AgentMentionController {
       return discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request);
     }
 
+    // 1d. Reintento de una mención ya resuelta: se repite antes del anti-bucle
+    //     para que no consuma la ventana del hilo (#6686)
+    if (service != null) {
+      Optional<AgentMentionService.Response> stored =
+          service.storedResult(toServiceRequest(request));
+      if (stored.isPresent()) {
+        return ResponseEntity.ok(toResponse(stored.get()));
+      }
+    }
+
     // 2. Control de bucle por hilo (LLM-S18-H02 CA4)
     var loopResult = circuitBreaker.evaluateMention(request.threadId());
     if (!loopResult.allowed()) {
@@ -168,18 +178,16 @@ public class AgentMentionController {
         service.processMention(toServiceRequest(request), actor);
 
     return serviceResponse
-        .map(
-            res -> {
-              List<MentionCitationDto> citations =
-                  res.citations().stream()
-                      .map(
-                          c ->
-                              new MentionCitationDto(c.documentName(), c.pageNumber(), c.excerpt()))
-                      .toList();
-              return ResponseEntity.ok(
-                  new AgentMentionResponse(res.replyText(), citations, res.status()));
-            })
+        .<ResponseEntity<?>>map(res -> ResponseEntity.ok(toResponse(res)))
         .orElseGet(() -> ResponseEntity.noContent().build());
+  }
+
+  private static AgentMentionResponse toResponse(AgentMentionService.Response res) {
+    List<MentionCitationDto> citations =
+        res.citations().stream()
+            .map(c -> new MentionCitationDto(c.documentName(), c.pageNumber(), c.excerpt()))
+            .toList();
+    return new AgentMentionResponse(res.replyText(), citations, res.status());
   }
 
   /** Sobrecarga sin cabeceras HTTP (usada en pruebas y llamadas internas).

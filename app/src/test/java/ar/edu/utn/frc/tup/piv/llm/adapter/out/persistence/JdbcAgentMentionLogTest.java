@@ -35,8 +35,16 @@ class JdbcAgentMentionLogTest {
   @Test
   void aNonPositiveLimitIsRejectedAtStartup() {
     assertThatThrownBy(
-            () -> new JdbcAgentMentionLog(mock(JdbcTemplate.class), new ObjectMapper(), 0))
+            () -> new JdbcAgentMentionLog(mock(JdbcTemplate.class), new ObjectMapper(), 0, 60))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("mention-text-max-chars");
+  }
+
+  @Test
+  void aNonPositiveClaimTtlIsRejectedAtStartup() {
+    assertThatThrownBy(
+            () -> new JdbcAgentMentionLog(mock(JdbcTemplate.class), new ObjectMapper(), 10, 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("claim-ttl-seconds");
   }
 }

@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -25,13 +28,18 @@ final class MentionReplay {
 
   /** Arma el mismo 429 que la cuota agotada, con su Retry-After. */
   private final QuotaRegistry quotaRegistry;
+  /** Reloj para saber si un 429 guardado es del día UTC en curso. */
+  private final Clock clock;
 
-  /** @param quotaRegistryParam cuotas del agente, para el 429 repetido */
-  MentionReplay(QuotaRegistry quotaRegistryParam) {
+  /** @param quotaRegistryParam cuotas del agente, para el 429 repetido
+   * @param clockParam reloj; la cuota se renueva a medianoche UTC */
+  MentionReplay(QuotaRegistry quotaRegistryParam, Clock clockParam) {
     this.quotaRegistry = quotaRegistryParam;
+    this.clock = clockParam;
   }
 
-  /** Vacía si hay que procesar de cero: id de otra cohorte o descarte previo.
+  /** Vacía si hay que procesar de cero: otra cohorte, descarte previo, 429
+   * de otro día o un resultado que este código no conoce.
    * @param recorded fila guardada para el {@code message_id}
    * @param request mención recibida
    * @return la respuesta de la primera vez, o vacía
@@ -42,8 +50,12 @@ final class MentionReplay {
       LOG.warn("message_id '{}' ya registrado en otra cohorte: no se repite.", request.messageId());
       return Optional.empty();
     }
-    var outcome =
-        AgentMentionMetrics.Outcome.valueOf(recorded.outcome().toUpperCase(Locale.ROOT));
+    Optional<AgentMentionMetrics.Outcome> known = outcomeOf(recorded);
+    if (known.isEmpty()) {
+      LOG.warn("Mención '{}' con resultado desconocido: se procesa.", request.messageId());
+      return Optional.empty();
+    }
+    var outcome = known.get();
     LOG.info("Mención '{}' ya procesada ({}): se repite.", request.messageId(), outcome);
     return switch (outcome) {
       case ANSWERED ->
@@ -65,9 +77,29 @@ final class MentionReplay {
               AgentMentionService.STATUS_BLOCKED);
       case GUARDRAIL_BLOCKED ->
           throw new ResponseStatusException(HttpStatus.BAD_REQUEST, GUARDRAIL_MESSAGE);
-      case QUOTA_EXCEEDED -> throw quotaRegistry.exceeded(QuotaRegistry.FUNCTION_AGENT);
+      case QUOTA_EXCEEDED -> quotaCut(recorded);
       case DROPPED_ROLE, COURSE_DISABLED, LOOP_SUSPECTED -> Optional.empty();
     };
+  }
+
+  /** El 429 se repite solo el mismo día UTC (después la cuota se renovó).
+   * @param recorded fila con {@code quota_exceeded}
+   * @return vacía si la fila es de un día anterior
+   * @throws QuotaExceededException si es del día en curso */
+  private Optional<AgentMentionService.Response> quotaCut(AgentMentionLogPort.Recorded recorded) {
+    LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    if (recorded.recordedAt() != null
+        && recorded.recordedAt().atZoneSameInstant(ZoneOffset.UTC).toLocalDate().isBefore(today)) {
+      return Optional.empty();
+    }
+    throw quotaRegistry.exceeded(QuotaRegistry.FUNCTION_AGENT);
+  }
+
+  private static Optional<AgentMentionMetrics.Outcome> outcomeOf(
+      AgentMentionLogPort.Recorded recorded) {
+    return Arrays.stream(AgentMentionMetrics.Outcome.values())
+        .filter(outcome -> outcome.tag().equals(recorded.outcome()))
+        .findFirst();
   }
 
   private static Optional<AgentMentionService.Response> response(

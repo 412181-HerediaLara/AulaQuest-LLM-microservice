@@ -4,13 +4,27 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /** Registro de las menciones al @agente y su resultado (LLM-S18-H01, #4049). */
 public interface AgentMentionLogPort {
-  /** Guarda la mención; reintentar el mismo {@code messageId} no duplica.
+  /** Resultado de una mención reservada y todavía en proceso (#6686). */
+  String PROCESSING = "processing";
+
+  /** Guarda el resultado final; completa la reserva del mismo
+   * {@code messageId} si la hay y nunca pisa un resultado ya final.
    * @param entry mención y su resultado */
   void record(Entry entry);
+
+  /** Reserva el {@code messageId} con resultado {@link #PROCESSING} (#6686).
+   * También retoma una reserva vencida o un {@code quota_exceeded} de un
+   * día UTC anterior, siempre de la misma cohorte.
+   * @param pending mención a reservar (su {@code outcome} se ignora)
+   * @return {@code true} si este pedido quedó dueño del mensaje */
+  boolean claim(Entry pending);
+
+  /** Libera una reserva que no llegó a un resultado (error inesperado).
+   * @param messageId id del mensaje del chat */
+  void release(String messageId);
 
   /** Borra un lote de menciones anteriores al corte.
    * @param cutoff instante límite (exclusivo)
@@ -23,23 +37,25 @@ public interface AgentMentionLogPort {
    * @return la fila registrada, o vacío si todavía no se procesó */
   Optional<Recorded> find(String messageId);
 
-  /** Ejecuta {@code work} con un lock exclusivo por {@code messageId}, válido
-   * entre réplicas: dos pedidos simultáneos del mismo mensaje se serializan.
-   * @param messageId id del mensaje del chat
-   * @param work trabajo a ejecutar con el lock tomado
-   * @param <T> tipo del resultado
-   * @return lo que devuelva {@code work} */
-  <T> T withMessageLock(String messageId, Supplier<T> work);
-
   /** @param courseCohortId curso-cohorte con que se registró
    * @param outcome resultado registrado ({@code answered}, ...)
    * @param replyText respuesta publicada; solo si fue respondida
-   * @param citations fuentes de la respuesta publicada */
+   * @param citations fuentes de la respuesta publicada
+   * @param recordedAt instante del registro o de la reserva */
   record Recorded(
-      UUID courseCohortId, String outcome, String replyText, List<Citation> citations) {
+      UUID courseCohortId,
+      String outcome,
+      String replyText,
+      List<Citation> citations,
+      OffsetDateTime recordedAt) {
     /** Copia defensivamente las citas. */
     public Recorded {
       citations = List.copyOf(java.util.Objects.requireNonNullElse(citations, List.of()));
+    }
+
+    /** @return {@code true} si otro pedido la está procesando */
+    public boolean inProgress() {
+      return PROCESSING.equals(outcome);
     }
   }
 

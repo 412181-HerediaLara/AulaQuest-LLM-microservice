@@ -4,25 +4,30 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** {@link AgentMentionLogPort} sobre {@code llm.agent_mentions} (V65). */
+/** {@link AgentMentionLogPort} sobre {@code llm.agent_mentions} (V65, V68). */
 @Repository
 public class JdbcAgentMentionLog implements AgentMentionLogPort {
-  /** Espacio de claves propio de los advisory locks de menciones (#6686),
-   * para no chocar con otros locks de la base. */
-  private static final int LOCK_NAMESPACE = 6686;
+  /** Columnas que escriben tanto la reserva como el resultado final. */
+  private static final String INSERT_COLUMNS =
+      "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
+          + " actor_user_id, outcome, mention_text, reply_text, citations, request_id,"
+          + " traceparent) values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)";
+  /** Reemplazo de la fila en conflicto por los valores del pedido nuevo. */
+  private static final String SET_FROM_EXCLUDED =
+      " on conflict (message_id) do update set course_cohort_id = excluded.course_cohort_id,"
+          + " thread_id = excluded.thread_id, sender_role = excluded.sender_role,"
+          + " actor_user_id = excluded.actor_user_id, outcome = excluded.outcome,"
+          + " mention_text = excluded.mention_text, reply_text = excluded.reply_text,"
+          + " citations = excluded.citations, request_id = excluded.request_id,"
+          + " traceparent = excluded.traceparent";
   /** Tipo de la lista de citas guardada en JSONB. */
   private static final TypeReference<List<Citation>> CITATION_LIST =
       new TypeReference<>() { };
@@ -32,44 +37,71 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
   private final ObjectMapper json;
   /** Tope de {@code mention_text}, en caracteres (code points), #6684. */
   private final int mentionTextMaxChars;
+  /** Segundos tras los que una reserva sin resultado se puede retomar. */
+  private final int claimTtlSeconds;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
    * @param jsonParam serializador de las citas
-   * @param mentionTextMaxCharsParam tope de {@code mention_text} (>= 1) */
+   * @param mentionTextMaxCharsParam tope de {@code mention_text} (>= 1)
+   * @param claimTtlSecondsParam vencimiento de una reserva (>= 1) */
   public JdbcAgentMentionLog(
       JdbcTemplate jdbcParam,
       ObjectMapper jsonParam,
-      @Value("${llm.agent.mentions.mention-text-max-chars:2000}") int mentionTextMaxCharsParam) {
+      @Value("${llm.agent.mentions.mention-text-max-chars:2000}") int mentionTextMaxCharsParam,
+      @Value("${llm.agent.mentions.claim-ttl-seconds:60}") int claimTtlSecondsParam) {
     if (mentionTextMaxCharsParam <= 0) {
       throw new IllegalArgumentException(
           "llm.agent.mentions.mention-text-max-chars debe ser >= 1: " + mentionTextMaxCharsParam);
     }
+    if (claimTtlSecondsParam <= 0) {
+      throw new IllegalArgumentException(
+          "llm.agent.mentions.claim-ttl-seconds debe ser >= 1: " + claimTtlSecondsParam);
+    }
     this.jdbc = jdbcParam;
     this.json = jsonParam;
     this.mentionTextMaxChars = mentionTextMaxCharsParam;
+    this.claimTtlSeconds = claimTtlSecondsParam;
   }
 
-  /** Inserta la mención con el texto truncado al tope; un {@code message_id}
-   * repetido se ignora.
+  /** Inserta el resultado o completa la reserva del mismo mensaje; un
+   * resultado ya final nunca se pisa.
    * @param entry mención y su resultado */
   @Override
   public void record(Entry entry) {
     jdbc.update(
-        "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
-            + " actor_user_id, outcome, mention_text, reply_text, citations, request_id,"
-            + " traceparent) values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)"
-            + " on conflict (message_id) do nothing",
-        entry.mention().messageId(),
-        entry.mention().courseCohortId(),
-        entry.mention().threadId(),
-        entry.mention().senderRole(),
-        entry.mention().actorUserId(),
-        entry.outcome(),
-        truncate(entry.mention().mentionText(), mentionTextMaxChars),
-        entry.replyText(),
-        citationsJson(entry),
-        entry.requestId(),
-        entry.traceparent());
+        INSERT_COLUMNS + SET_FROM_EXCLUDED + " where llm.agent_mentions.outcome = 'processing'",
+        values(entry, entry.outcome()));
+  }
+
+  /** Inserta la reserva, o retoma una vencida o un {@code quota_exceeded} de
+   * un día UTC anterior de la misma cohorte. Una sola sentencia: sin locks.
+   * @param pending mención a reservar
+   * @return {@code true} si se insertó o se retomó la fila */
+  @Override
+  public boolean claim(Entry pending) {
+    Object[] values = values(pending, PROCESSING);
+    Object[] params = new Object[values.length + 1];
+    System.arraycopy(values, 0, params, 0, values.length);
+    params[values.length] = claimTtlSeconds;
+    return jdbc.update(
+            INSERT_COLUMNS
+                + SET_FROM_EXCLUDED
+                + ", created_at = now() where llm.agent_mentions.course_cohort_id ="
+                + " excluded.course_cohort_id and ((llm.agent_mentions.outcome = 'processing'"
+                + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?))"
+                + " or (llm.agent_mentions.outcome = 'quota_exceeded'"
+                + " and llm.agent_mentions.created_at"
+                + " < date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'))",
+            params)
+        > 0;
+  }
+
+  /** @param messageId id del mensaje cuya reserva se descarta */
+  @Override
+  public void release(String messageId) {
+    jdbc.update(
+        "delete from llm.agent_mentions where message_id = ? and outcome = 'processing'",
+        messageId);
   }
 
   /** Borra por lotes para no tomar un lock largo sobre la tabla.
@@ -85,6 +117,25 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
         batchSize);
   }
 
+  /** @param messageId id del mensaje del chat
+   * @return la fila registrada, o vacío si todavía no se procesó */
+  @Override
+  public Optional<Recorded> find(String messageId) {
+    return jdbc.query(
+            "select course_cohort_id, outcome, reply_text, citations::text as citations,"
+                + " created_at from llm.agent_mentions where message_id = ?",
+            (rs, row) ->
+                new Recorded(
+                    rs.getObject("course_cohort_id", UUID.class),
+                    rs.getString("outcome"),
+                    rs.getString("reply_text"),
+                    citations(rs.getString("citations")),
+                    rs.getObject("created_at", OffsetDateTime.class)),
+            messageId)
+        .stream()
+        .findFirst();
+  }
+
   /** Corta en un límite de code point para no partir un emoji a la mitad.
    * @param text texto de la mención, o {@code null}
    * @param maxChars tope en code points
@@ -96,51 +147,20 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
     return text.substring(0, text.offsetByCodePoints(0, maxChars));
   }
 
-  /** @param messageId id del mensaje del chat
-   * @return la fila registrada, o vacío si todavía no se procesó */
-  @Override
-  public Optional<Recorded> find(String messageId) {
-    return jdbc.query(
-            "select course_cohort_id, outcome, reply_text, citations::text as citations"
-                + " from llm.agent_mentions where message_id = ?",
-            (rs, row) ->
-                new Recorded(
-                    rs.getObject("course_cohort_id", UUID.class),
-                    rs.getString("outcome"),
-                    rs.getString("reply_text"),
-                    citations(rs.getString("citations"))),
-            messageId)
-        .stream()
-        .findFirst();
-  }
-
-  /** Advisory lock de sesión sobre el {@code message_id}, en una conexión
-   * propia que queda ocupada mientras dura {@code work} (sin migración).
-   * @param messageId id del mensaje del chat
-   * @param work trabajo a ejecutar con el lock tomado
-   * @param <T> tipo del resultado
-   * @return lo que devuelva {@code work} */
-  @Override
-  public <T> T withMessageLock(String messageId, Supplier<T> work) {
-    return jdbc.execute(
-        (ConnectionCallback<T>)
-            connection -> {
-              advisory(connection, "select pg_advisory_lock(?, hashtext(?))", messageId);
-              try {
-                return work.get();
-              } finally {
-                advisory(connection, "select pg_advisory_unlock(?, hashtext(?))", messageId);
-              }
-            });
-  }
-
-  private static void advisory(Connection connection, String sql, String messageId)
-      throws SQLException {
-    try (PreparedStatement statement = connection.prepareStatement(sql)) {
-      statement.setInt(1, LOCK_NAMESPACE);
-      statement.setString(2, messageId);
-      statement.execute();
-    }
+  private Object[] values(Entry entry, String outcome) {
+    return new Object[] {
+      entry.mention().messageId(),
+      entry.mention().courseCohortId(),
+      entry.mention().threadId(),
+      entry.mention().senderRole(),
+      entry.mention().actorUserId(),
+      outcome,
+      truncate(entry.mention().mentionText(), mentionTextMaxChars),
+      entry.replyText(),
+      citationsJson(entry),
+      entry.requestId(),
+      entry.traceparent()
+    };
   }
 
   private List<Citation> citations(String jsonText) {
