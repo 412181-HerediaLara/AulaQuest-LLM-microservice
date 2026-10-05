@@ -172,7 +172,14 @@ public class RagController {
   @GetMapping("/documents/{id}/quality-report")
   public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
-    authorizeDocument(id, actor);
+    RagDocument doc =
+        ingestion
+            .get(id)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "No existe reporte de calidad para el documento: " + id));
+    requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
     return ingestion
         .getQualityReport(id)
         .map(QualityReportResponse::from)
@@ -329,7 +336,7 @@ public class RagController {
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
-    requireTeacherOrNotFound(document.courseCohortId(), actor, id);
+    courseAuthorization.requireTeacher(document.courseCohortId(), actor);
   }
 
   /** Exige rol docente sobre la cohorte de una fuente; si el actor no lo tiene,

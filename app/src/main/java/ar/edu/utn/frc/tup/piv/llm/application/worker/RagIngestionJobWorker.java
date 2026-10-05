@@ -324,6 +324,9 @@ public class RagIngestionJobWorker {
       return;
     }
     boolean transientFailure = isTransient(failure);
+    String rawReason =
+        failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
+    String reason = RagIngestionFailureClassifier.hasSensitiveUrl(failure) ? errorCode : rawReason;
     if (transientFailure && attempts < MAX_ATTEMPTS) {
       Duration wait = backoffFor(attempts);
       LOG.warn(
@@ -332,10 +335,10 @@ public class RagIngestionJobWorker {
           job.id(),
           attempts,
           errorCode);
-      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
+      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), reason);
     } else {
       discardPermanently(
-          job, attempts, errorCode, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
+          job, attempts, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
     }
   }
 

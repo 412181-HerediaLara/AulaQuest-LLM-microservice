@@ -48,6 +48,17 @@ final class RagIngestionFailureClassifier {
     return false;
   }
 
+  /** @param failure fallo capturado
+   * @return {@code true} si el mensaje del fallo expone una URL interna o externa */
+  static boolean hasSensitiveUrl(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof HtmlExtractionException || cause instanceof CourseContentException) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** @param failure fallo que ya se decidió permanente
    * @return código estable para el campo {@code details} del evento. No incluye
    *     el mensaje de la excepción ni la URL: viaja a un topic consumido por
