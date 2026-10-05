@@ -66,7 +66,8 @@ flowchart TD
    y pertenecer al mismo alumno, y ser del mismo desafío y curso que el pedido (si no existe, es de
    otro alumno o es de otro `challengeId`/`courseCohortId`, responde el mismo 404 ProblemDetail,
    para prevenir ataques de enumeración y no mezclar historiales; tarea #4391) y estar abierta (si
-   no, 409). Estos controles van
+   no, 409). Una conversación que no tiene cargado el desafío o el curso no restringe el pedido,
+   igual que una sin alumno. Estos controles van
    **antes** de reservar la `Idempotency-Key`: si fallaran después, la clave quedaría reservada sin
    respuesta y todo reintento daría 409 "la solicitud original sigue en curso" (bug corregido el 2026-09-27).
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
@@ -248,6 +249,7 @@ o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
 | Hasta 2 líneas de código en **toda** la respuesta (bloques, líneas sueltas e instrucciones entre backticks) | Pasa | Se reemplaza |
 | 3 o más líneas de código en toda la respuesta, aunque estén repartidas en bloques chicos o en instrucciones entre backticks | Se oculta todo el código | Se reemplaza |
 | 3 o más líneas seguidas con forma de código fuera de un bloque (las líneas en blanco no cortan la racha) | Se oculta ese código | Se reemplaza |
+| Código pegado dentro de una oración, sin backticks ni salto de línea (`Recorré con for (int x : lista)`, `hacé suma += n`, `return suma;`) | Pasa (no cuenta) | Se reemplaza |
 
 "Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá
 escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se reemplaza toda la
@@ -321,6 +323,7 @@ delegado). Ninguno valida el estado del desafío.
 - **Persistencia durable**: se conserva en PostgreSQL (`llm.conversations` y `llm.messages`) por **5 años sin purga automática** para evidencia académica. No se utiliza Redis para conversaciones (Redis se limita a colas de brokers transitorios).
 - **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
 - **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion`; el texto original del modelo jamás se guarda ni se entrega.
+- **Esta copia no es la que evalúa el evaluador**: la conversación que se evalúa llega en el campo `transcript` del evento `ATTEMPT_CLOSED`, que publica Tema 05 cuando se cierra el intento, y es la copia que guarda Tema 05. El evaluador no lee `llm.messages`. Tema 05 publica el evento porque es el único que sabe cuándo se cierra el intento, y su copia es lo que el alumno vio en pantalla. Cambiar a que mande solo el `conversationId` es una decisión abierta: ver [`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).
 - **Ventana de prompt optimizada**: para armar el prompt se leen solo los turnos necesarios con `findRecentByConversationId`, y se descartan avisos de guardarraíles e indisponibilidad para no contaminar el contexto del modelo ni la evaluación shadow.
 
 ## 6. Pendientes del tutor (de `llm-service`)

@@ -8,7 +8,7 @@
 # Cada identidad es un prefijo de ruta, así la página puede mostrar las respuestas del servicio a
 # llamadores distintos sin mandar headers propios:
 #   /api/llm/...                              servicio de desafíos prácticos (Tema 05), sin delegado
-#   /demo/admin/api/llm/...                   admin-service (telemetría y asignación de modelo)
+#   /demo/admin/api/llm/...                   admin-service con rol ADMIN (telemetría y asignación de modelo)
 #   /demo/servicio-no-confiable/api/llm/...   un servicio que no es el confiable del tutor
 #   /demo/scope-incorrecto/api/llm/...        el servicio confiable, sin el scope llm.tutor.interact
 #   /demo/delegado-otro/api/llm/...           el servicio confiable delegando a OTRO alumno
@@ -25,9 +25,15 @@ map $perfil $demo_service_id {
 }
 
 map $perfil $demo_service_scopes {
-    admin                  "llm.golden-set.manage";
+    admin                  "llm.golden-set.manage llm.model-assignment.manage";
     scope-incorrecto       "otro.scope";
     default                "llm.tutor.interact";
+}
+
+# Solo el perfil admin lleva rol: las rutas de asignación de modelos piden ADMIN además del scope.
+map $perfil $demo_user_roles {
+    admin                  "ADMIN";
+    default                "";
 }
 
 map $perfil $demo_delegated_user {
@@ -61,7 +67,7 @@ server {
         # Un valor vacío hace que nginx no reenvíe el header: así se descarta lo que mande el navegador.
         proxy_set_header X-Delegated-User $demo_delegated_user;
         proxy_set_header X-User-Id "";
-        proxy_set_header X-User-Roles "";
+        proxy_set_header X-User-Roles $demo_user_roles;
         proxy_set_header X-Teacher-Course-Ids "";
         proxy_set_header Authorization "";
         proxy_set_header X-Request-Id $demo_correlation_id;
