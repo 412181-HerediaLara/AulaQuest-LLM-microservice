@@ -11,9 +11,11 @@ export function tracingInterceptor(
   request: HttpRequest<unknown>,
   next: HttpHandlerFn,
 ): Observable<HttpEvent<unknown>> {
-  const headers = request.headers
-    .set('X-Request-Id', crypto.randomUUID())
-    .set('traceparent', document.traceparent ?? '00-00000000000000000000000000000000-0000000000000000-01');
+  let headers = request.headers.set('X-Request-Id', crypto.randomUUID());
+  const parent = document.traceparent;
+  if (parent) {
+    headers = headers.set('traceparent', parent);
+  }
 
   return next(request.clone({ headers }));
 }
