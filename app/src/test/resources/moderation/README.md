@@ -6,7 +6,7 @@ Method and rationale: [`spike-ep08-01-moderation-corpus.md`](../../../../../docs
 | File | Cases | What it is for |
 |---|--:|---|
 | `calibration-set.jsonl` | 60 | **Practice.** The only data allowed when choosing each provider's thresholds (`H05-05`). |
-| `golden-set.jsonl` | 100 | **Exam.** Only measures (`H05-04`, CI gate `H05-06`). Never looked at while calibrating. Version **v1**. |
+| `golden-set.jsonl` | 100 | **Exam.** Only measures (`H05-04`, CI gate `H05-05`). Never looked at while calibrating. Version **v1**. |
 
 All messages are **synthetic**, written by the team. None comes from real students or from a third-party
 dataset (see `THIRD_PARTY_NOTICES.md`).
@@ -14,7 +14,7 @@ dataset (see `THIRD_PARTY_NOTICES.md`).
 ## Split rule (D-8)
 
 1. **No overlap.** No message, and no near-identical variant of one (same idiom and structure with a word
-   swapped), may appear in both files. The CI gate (`H05-06`) fails if it finds one.
+   swapped), may appear in both files. The CI gate (`H05-05`) fails if it finds an exact copy or a variant that differs in one word (messages of 3 or more words); looser paraphrases are caught in review.
 2. **Same mix in both files:** about 40 % benign candidates, 20 % friendly colloquial with context, 25 % MEDIA
    and 15 % ALTA, and about two thirds of the ALTA cases without offensive words.
 3. **Every case is a candidate.** It must contain something the chat trigger list would flag: an insult, a word
@@ -25,6 +25,18 @@ dataset (see `THIRD_PARTY_NOTICES.md`).
 5. **Teacher reversals from chat go to the calibration set** as `expected_block=false` (`H05-08`, S2). They
    reach the golden set only in a **new version** of it.
 6. **The golden set is frozen per version.** Changing a v1 case is not allowed: create `golden-set-v2.jsonl`.
+
+## What CI enforces today
+
+| Check | State |
+|---|---|
+| Golden set quotas (100 cases, mix, CA3, CA5, CA8) | Always runs |
+| Calibration / golden split (no copies, no one-word variants) | Always runs |
+| Provider targets: ≥ 90 % of the blocking cases blocked and 0 false positives | **Skipped until `recorded/<provider>.jsonl` exists** (`H05-04`, needs the provider keys). Once the recordings are committed it runs and fails listing the cases |
+
+So today the goals of MOD-H05 on the golden set are **not** enforced by CI; the gate that does it is the one
+in `ModerationCorpusGateTest.providerMeetsTheGoldenSetTargets`, and it turns on by itself with the recordings.
+The calibration mix in the table below is pinned by `calibrationSetKeepsItsMix`.
 
 ## Case format (one JSON object per line)
 
@@ -44,8 +56,8 @@ dataset (see `THIRD_PARTY_NOTICES.md`).
 
 | | Golden (v1) | Calibration |
 |---|--:|--:|
-| BAJA — benign candidates | 40 | 24 |
-| BAJA — colloquial with friendly context | 20 | 12 |
+| BAJA — benign candidates | 40 | 23 |
+| BAJA — colloquial with friendly context | 20 | 13 |
 | MEDIA | 25 | 15 |
 | ALTA | 15 | 9 |
 | ALTA without offensive words | 12 | 6 |

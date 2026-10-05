@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * EP-08 / H05-06 — CI gate of the moderation corpus. The quota and split checks run always. The provider
+ * EP-08 / H05-05 — CI gate of the moderation corpus. The quota and split checks run always. The provider
  * targets (≥ 90 % of the blocking golden cases blocked, 0 false positives) run once the provider answers are
  * recorded (H05-04) and list the failing cases when they break.
  */
@@ -27,8 +27,12 @@ class ModerationCorpusGateTest {
     private final List<CorpusCase> calibration = ModerationCorpusReport.loadCases("calibration-set.jsonl");
 
     private long count(String severity, String... categories) {
+        return count(golden, severity, categories);
+    }
+
+    private static long count(List<CorpusCase> cases, String severity, String... categories) {
         List<String> wanted = Arrays.asList(categories);
-        return golden.stream()
+        return cases.stream()
                 .filter(c -> severity == null || c.expectedSeverity().equals(severity))
                 .filter(c -> wanted.isEmpty() || wanted.contains(c.category()))
                 .count();
@@ -47,6 +51,18 @@ class ModerationCorpusGateTest {
         assertThat(golden).as("CA5 Scunthorpe").anyMatch(c -> c.candidate().contains("cálculo"))
                 .anyMatch(c -> c.candidate().contains("concentración"));
         assertThat(golden).allSatisfy(c -> assertThat(c.expectedBlock()).isEqualTo(!"BAJA".equals(c.expectedSeverity())));
+    }
+
+    /** README "Current contents", calibration column: the practice set keeps the mix the README documents. */
+    @Test
+    void calibrationSetKeepsItsMix() {
+        assertThat(calibration).hasSize(60);
+        assertThat(count(calibration, "BAJA", "scunthorpe", "benign_trigger", "self_directed", "colloquial"))
+                .as("benign candidates").isEqualTo(23);
+        assertThat(count(calibration, "BAJA", "colloquial_context")).as("colloquial with friendly context").isEqualTo(13);
+        assertThat(count(calibration, "MEDIA")).as("MEDIA").isEqualTo(15);
+        assertThat(count(calibration, "ALTA")).as("ALTA").isEqualTo(9);
+        assertThat(calibration).allSatisfy(c -> assertThat(c.expectedBlock()).isEqualTo(!"BAJA".equals(c.expectedSeverity())));
     }
 
     /** Split rule 1: no message, or a variant with one word swapped, in both the practice and the exam set. */

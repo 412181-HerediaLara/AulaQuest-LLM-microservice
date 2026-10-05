@@ -11,7 +11,8 @@ API="$GATEWAY/api/llm/moderation"
 failures=0
 run="val-$(date +%s)"
 body="$(mktemp)"
-trap 'rm -f "$body"' EXIT
+# Al salir, también con Ctrl-C a mitad del caso 7, deja a los proveedores arriba y borra el temporal.
+trap 'rm -f "$body"; outage false >/dev/null 2>&1' EXIT
 
 ok()   { echo "  ✓ $1"; }
 fail() { echo "  ✗ $1"; failures=$((failures + 1)); }

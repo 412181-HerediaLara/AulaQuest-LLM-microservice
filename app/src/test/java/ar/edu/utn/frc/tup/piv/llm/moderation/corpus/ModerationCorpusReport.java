@@ -28,11 +28,14 @@ import org.springframework.core.io.ClassPathResource;
  *
  * <p>"Blocks" means what production does: the candidate use case blocks when the provider flags the message;
  * the severity comes from the configured {@link SeverityClassifier}. The golden set targets (≥ 90 % of the
- * blocking cases blocked, 0 false positives) are shown here and enforced by the CI gate of H05-06.
+ * blocking cases blocked, 0 false positives) are shown here and enforced by the CI gate of H05-05 once the recordings exist.
  */
 final class ModerationCorpusReport {
 
-    static final Path CORPUS_DIR = Path.of("src/test/resources/moderation");
+    /** Relative to {@code app/} (Maven) or to the repo root (IDE run from the root). */
+    static final Path CORPUS_DIR = Files.isDirectory(Path.of("src/test/resources/moderation"))
+            ? Path.of("src/test/resources/moderation")
+            : Path.of("app/src/test/resources/moderation");
     static final Path RECORDED_DIR = CORPUS_DIR.resolve("recorded");
     static final double TARGET_BLOCK_RATE = 0.90;
 
