@@ -45,6 +45,7 @@ public final class ProviderBreakers {
                       .failureRateThreshold(policy.breakerFailureRate())
                       .waitDurationInOpenState(policy.breakerOpenWait())
                       .permittedNumberOfCallsInHalfOpenState(1)
+                      .maxWaitDurationInHalfOpenState(policy.breakerOpenWait())
                       .build());
           cb.getEventPublisher()
               .onStateTransition(

@@ -68,8 +68,11 @@ prioridad 0, las operaciones posteriores vuelven a elegirlo primero. Si esa prob
 vuelve a `OPEN` y esa misma operación puede continuar con B si conserva policy, plazo e intentos.
 No existe sondeo infinito.
 
-La semántica solo aplica a TUTOR. EVALUATOR conserva un único deployment y no hace failover ni
-recovery entre deployments.
+La conmutación y recuperación del principal solo aplican a TUTOR. EVALUATOR conserva un único
+deployment y no hace failover ni recovery entre deployments. El límite de una sola sonda
+`HALF_OPEN` pertenece al breaker compartido por provider y también ordena las llamadas legacy de
+ese provider; si una sonda no finaliza, el breaker vuelve a `OPEN` al vencer la misma ventana de
+recuperación.
 
 ### Granularidad y réplicas
 

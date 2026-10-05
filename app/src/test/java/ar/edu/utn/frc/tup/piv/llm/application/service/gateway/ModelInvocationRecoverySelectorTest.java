@@ -71,7 +71,7 @@ class ModelInvocationRecoverySelectorTest {
   }
 
   @Test
-  void elapsedWindowDoesNotCreateASyntheticProbe() {
+  void enteringHalfOpenDoesNotInvokeProviderUntilARealOperationArrives() {
     var fixture = fixture();
     fixture.openPrincipal();
     fixture.advancePastOpenWindow();
@@ -89,6 +89,8 @@ class ModelInvocationRecoverySelectorTest {
     first.transitionToOpenState();
 
     assertThat(second).isSameAs(first);
+    assertThat(first.getCircuitBreakerConfig().getPermittedNumberOfCallsInHalfOpenState()).isOne();
+    assertThat(first.getCircuitBreakerConfig().getMaxWaitDurationInHalfOpenState()).isEqualTo(OPEN_WAIT);
   }
 
   private static Fixture fixture() {
