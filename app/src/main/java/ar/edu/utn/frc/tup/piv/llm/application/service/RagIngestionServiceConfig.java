@@ -91,26 +91,33 @@ public class RagIngestionServiceConfig {
         vectorStoreParam, documentsParam, embeddingsParam, chunkerParam, postProcessingParam);
   }
 
-  /** @param diagramDetector detector de figuras del PDF
-   * @param embeddings vectorización del contenido
-   * @param tableExtraction extracción de tablas
+  /** @param tableExtraction extracción de tablas con líneas
    * @param ocr reconocimiento de texto de escaneadas
    * @param objectStorage almacenamiento de imágenes
+   * @return puertos de procesamiento visual agrupados */
+  @Bean
+  public RagVisualIndexer.VisualPorts ragVisualPorts(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort tableExtraction,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage) {
+    return new RagVisualIndexer.VisualPorts(tableExtraction, ocr, objectStorage);
+  }
+
+  /** @param diagramDetector detector de figuras del PDF
+   * @param embeddings vectorización del contenido
+   * @param ports puertos de procesamiento visual
+   * @param chunker segmentador de texto configurado
    * @return constructor de chunks visuales */
   @Bean
   public RagVisualIndexer ragVisualIndexer(
       DiagramDetectionPort diagramDetector,
       EmbeddingInvocationService embeddings,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort tableExtraction,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage,
+      RagVisualIndexer.VisualPorts ports,
       TextChunker chunker) {
     return new RagVisualIndexer(
         diagramDetector,
         embeddings,
-        tableExtraction,
-        ocr,
-        objectStorage,
+        ports,
         chunker,
         java.time.Duration.ofMillis(DEFAULT_EMBEDDING_TIMEOUT_MS));
   }

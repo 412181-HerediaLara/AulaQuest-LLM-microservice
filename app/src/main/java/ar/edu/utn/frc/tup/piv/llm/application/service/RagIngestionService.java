@@ -206,9 +206,10 @@ public class RagIngestionService {
         new RagVisualIndexer(
             this.diagramDetector,
             this.embeddings,
-            documentProcessing.tableExtraction(),
-            documentProcessing.ocr(),
-            documentProcessing.objectStorage(),
+            new RagVisualIndexer.VisualPorts(
+                documentProcessing.tableExtraction(),
+                documentProcessing.ocr(),
+                documentProcessing.objectStorage()),
             this.chunker,
             this.embeddingTimeout);
   }

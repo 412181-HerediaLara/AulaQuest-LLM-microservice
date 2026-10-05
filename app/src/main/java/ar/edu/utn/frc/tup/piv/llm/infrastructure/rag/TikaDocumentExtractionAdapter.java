@@ -106,30 +106,36 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
           "El archivo no se pudo abrir como documento: esta danado o su formato es desconocido.", e);
     }
 
-    List<ExtractedPage> extractedPages = new ArrayList<>();
-    StringBuilder fullTextBuilder = new StringBuilder();
-
     List<String> rawPages = handler.getPages();
     List<PageSignals> signals = pageSignals(mediaType, documentBytes, rawPages.size());
-    // PDFBox es la fuente autoritativa del paginado de un PDF: si Tika reportó
-    // menos páginas (p.ej. una página en blanco que no emite div), se itera hasta
-    // el máximo para no perder una escaneada sin capa de texto.
+    StringBuilder fullTextBuilder = new StringBuilder();
+    List<ExtractedPage> extractedPages = buildExtractedPages(rawPages, signals, fullTextBuilder);
+    int pageCount = Math.max(rawPages.size(), signals.size());
+    return new ExtractedDocument(pageCount, extractedPages, fullTextBuilder.toString().trim());
+  }
+
+  /** Arma las páginas extraídas de Tika y PDFBox, conservando las escaneadas
+   * sin texto para que el clasificador las enrute a OCR (#3989).
+   * @param rawPages texto crudo por página de Tika
+   * @param signals señales por página de PDFBox
+   * @param fullText acumulador del texto completo del documento
+   * @return las páginas no vacías, en orden */
+  private List<ExtractedPage> buildExtractedPages(
+      List<String> rawPages, List<PageSignals> signals, StringBuilder fullText) {
+    List<ExtractedPage> extractedPages = new ArrayList<>();
     int pageCount = Math.max(rawPages.size(), signals.size());
     for (int i = 0; i < pageCount; i++) {
       String cleanedText = i < rawPages.size() ? cleanText(rawPages.get(i)) : "";
       PageSignals pageSignals = i < signals.size() ? signals.get(i) : PageSignals.NONE;
-      // Una página sin capa de texto pero con imágenes (escaneada) no se omite:
-      // se conserva para que el clasificador la enrute a OCR (#3989).
       if (!cleanedText.isBlank() || pageSignals.imageAreaRatio() > 0.0) {
         int pageNumber = i + 1;
         extractedPages.add(new ExtractedPage(pageNumber, cleanedText, pageSignals));
         if (!cleanedText.isBlank()) {
-          fullTextBuilder.append(cleanedText).append("\n\n");
+          fullText.append(cleanedText).append("\n\n");
         }
       }
     }
-
-    return new ExtractedDocument(pageCount, extractedPages, fullTextBuilder.toString().trim());
+    return extractedPages;
   }
 
   /** @param mediaType tipo MIME detectado

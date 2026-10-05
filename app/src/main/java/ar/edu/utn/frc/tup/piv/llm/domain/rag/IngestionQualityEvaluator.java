@@ -65,30 +65,24 @@ public final class IngestionQualityEvaluator {
         passed);
   }
 
-  /** Reconstruye el texto efectivamente indexado por página. Conserva el texto
-   * extraído cuando existe y, si una página quedó sin texto pero aportó algún
-   * fragmento (OCR, tabla o diagrama), usa el de esos fragmentos. Así una
-   * escaneada rescatada por OCR no cuenta como "página sin texto", y una página
-   * con tabla o diagrama —pero sin capa de texto— tampoco.
+  /** Reconstruye el texto efectivo por página: usa el extraído y, si quedó sin
+   * texto pero aportó fragmentos (OCR, tabla o diagrama), usa el de esos.
    * @param pages páginas extraídas, en orden
    * @param chunks fragmentos reales de la ingesta
-   * @return las páginas con su texto efectivo, sin alterar señales ni orden */
+   * @return las páginas con su texto efectivo */
   public static List<ExtractedPage> withIndexedText(
       List<ExtractedPage> pages, List<DocumentChunk> chunks) {
     if (pages == null) {
       return List.of();
     }
-    Map<Integer, StringBuilder> textByPage = new HashMap<>();
+    Map<Integer, String> textByPage = new HashMap<>();
     if (chunks != null) {
       for (DocumentChunk chunk : chunks) {
         String text = chunk.contentText();
         if (text == null || text.isBlank()) {
           continue;
         }
-        textByPage
-            .computeIfAbsent(chunk.pageNumber(), key -> new StringBuilder())
-            .append(text)
-            .append('\n');
+        textByPage.merge(chunk.pageNumber(), text + "\n", String::concat);
       }
     }
     List<ExtractedPage> effective = new ArrayList<>(pages.size());
@@ -98,10 +92,10 @@ public final class IngestionQualityEvaluator {
         effective.add(page);
         continue;
       }
-      StringBuilder indexed = textByPage.get(page.pageNumber());
+      String indexed = textByPage.get(page.pageNumber());
       effective.add(
           new ExtractedPage(
-              page.pageNumber(), indexed == null ? "" : indexed.toString(), page.signals()));
+              page.pageNumber(), indexed == null ? "" : indexed, page.signals()));
     }
     return effective;
   }

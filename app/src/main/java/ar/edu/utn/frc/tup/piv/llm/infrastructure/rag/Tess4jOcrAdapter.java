@@ -29,6 +29,10 @@ public final class Tess4jOcrAdapter implements OcrPort {
   private static final int MIN_RENDER_DPI = 72;
   /** Puntos por pulgada de la unidad de página PDF (1 pt = 1/72 in). */
   private static final double POINTS_PER_INCH = 72.0;
+  /** Rotación de página de un cuarto de vuelta, en grados. */
+  private static final int ROTATION_QUARTER_TURN = 90;
+  /** Rotación de página de tres cuartos de vuelta, en grados. */
+  private static final int ROTATION_THREE_QUARTER_TURN = 270;
 
   /** Interruptor del OCR. */
   private final boolean enabled;
@@ -79,17 +83,21 @@ public final class Tess4jOcrAdapter implements OcrPort {
       LOG.warn("OCR no disponible en la página {}: {}", pageNumber, notAvailable.getMessage());
       return Optional.empty();
     } catch (Error nativeFailure) {
-      // JNA lanza java.lang.Error ("Invalid memory access") cuando tessdata o la
-      // librería están a medias; no es una excepción, pero tampoco debe escaparse
-      // del worker ni del upload. Los errores de la JVM sí se propagan.
-      if (nativeFailure instanceof VirtualMachineError || nativeFailure instanceof ThreadDeath) {
-        throw nativeFailure;
-      }
+      rethrowIfFatal(nativeFailure);
       LOG.warn(
           "OCR falló por error nativo en la página {}: {}",
           pageNumber,
           nativeFailure.getMessage());
       return Optional.empty();
+    }
+  }
+
+  /** Propaga los errores fatales de la JVM; el resto de Error (JNA con
+   * "Invalid memory access" por tessdata a medias) no debe tumbar la ingesta.
+   * @param error error nativo capturado */
+  private static void rethrowIfFatal(Error error) {
+    if (error instanceof VirtualMachineError || error instanceof ThreadDeath) {
+      throw error;
     }
   }
 
@@ -102,7 +110,7 @@ public final class Tess4jOcrAdapter implements OcrPort {
     double widthPoints = Math.abs(box.getWidth());
     double heightPoints = Math.abs(box.getHeight());
     int rotation = page.getRotation();
-    if (rotation == 90 || rotation == 270) {
+    if (rotation == ROTATION_QUARTER_TURN || rotation == ROTATION_THREE_QUARTER_TURN) {
       double swap = widthPoints;
       widthPoints = heightPoints;
       heightPoints = swap;
