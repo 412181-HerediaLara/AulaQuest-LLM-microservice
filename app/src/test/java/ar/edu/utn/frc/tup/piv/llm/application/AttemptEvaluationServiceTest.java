@@ -70,7 +70,9 @@ class AttemptEvaluationServiceTest {
   private final DeferredEvaluationRepository deferredQueue = mock(DeferredEvaluationRepository.class);
   private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
   private final EvaluationOutcomeRecorder outcomes =
-      new EvaluationOutcomeRecorder(events, deferredQueue, incidents);
+      new EvaluationOutcomeRecorder(
+          events, deferredQueue, incidents,
+          new ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics(null));
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           rubrics,

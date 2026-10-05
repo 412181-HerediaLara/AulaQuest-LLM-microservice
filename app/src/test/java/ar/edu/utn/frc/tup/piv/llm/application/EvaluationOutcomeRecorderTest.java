@@ -36,7 +36,8 @@ class EvaluationOutcomeRecorderTest {
   private final DeferredEvaluationRepository deferred = mock(DeferredEvaluationRepository.class);
   private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
   private final EvaluationOutcomeRecorder recorder =
-      new EvaluationOutcomeRecorder(events, deferred, incidents);
+      new EvaluationOutcomeRecorder(
+          events, deferred, incidents, new ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics(null));
 
   private final ClosedAttempt attempt =
       new ClosedAttempt(
@@ -120,7 +121,7 @@ class EvaluationOutcomeRecorderTest {
     when(deferred.countOpenByIncident(incidentId)).thenReturn(0);
     when(incidents.resolveIncident(incidentId)).thenReturn(true);
 
-    recorder.recordScored(scoreOf(attempt));
+    recorder.recordScored(scoreOf(attempt), Instant.now());
 
     verify(incidents).resolveIncident(incidentId);
     verify(events)

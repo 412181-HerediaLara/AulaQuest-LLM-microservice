@@ -1,0 +1,81 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/** Métricas Micrometer del evaluador de intentos (US #4994): contadores de
+ * intentos puntuados y diferidos, histograma de latencia y gauges de la cola
+ * diferida. Sin datos personales en etiquetas (CA5). */
+@Component
+public class EvaluationMetrics {
+
+  /** Nombre del contador de intentos evaluados con éxito. */
+  public static final String ATTEMPTS_COUNTER = "llm.evaluator.attempts";
+  /** Nombre del contador de intentos diferidos, etiquetado por motivo. */
+  public static final String DEFERRED_COUNTER = "llm.evaluator.deferred";
+  /** Nombre del gauge de la cola diferida, etiquetado por estado. */
+  public static final String QUEUE_GAUGE = "llm.evaluator.queue";
+  /** Nombre del histograma de latencia (inicio de evaluación a SCORE_CALCULATED). */
+  public static final String SCORE_LATENCY = "llm.evaluator.score.latency";
+
+  /** Registro Micrometer efectivo; nunca nulo. */
+  private final MeterRegistry meters;
+  /** Histograma de latencia de evaluación. */
+  private final Timer latencyTimer;
+  /** Gauge de filas DEFERRED en la cola. */
+  private final AtomicLong queueDeferred;
+  /** Gauge de filas RUNNING en la cola. */
+  private final AtomicLong queueRunning;
+  /** Gauge de filas RETRY_EXHAUSTED en la cola. */
+  private final AtomicLong queueExhausted;
+
+  /** @param metersParam registro Micrometer; {@code null} en tests sin actuator */
+  public EvaluationMetrics(@Autowired(required = false) MeterRegistry metersParam) {
+    this.meters = metersParam != null ? metersParam : new SimpleMeterRegistry();
+    this.queueDeferred = new AtomicLong();
+    this.queueRunning = new AtomicLong();
+    this.queueExhausted = new AtomicLong();
+    this.latencyTimer =
+        Timer.builder(SCORE_LATENCY)
+            .description("Tiempo entre cierre del intento y publicacion de SCORE_CALCULATED")
+            .register(this.meters);
+    Gauge.builder(QUEUE_GAUGE, queueDeferred, AtomicLong::get)
+        .tag("state", "DEFERRED")
+        .register(this.meters);
+    Gauge.builder(QUEUE_GAUGE, queueRunning, AtomicLong::get)
+        .tag("state", "RUNNING")
+        .register(this.meters);
+    Gauge.builder(QUEUE_GAUGE, queueExhausted, AtomicLong::get)
+        .tag("state", "RETRY_EXHAUSTED")
+        .register(this.meters);
+  }
+
+  /** Registra un intento evaluado con éxito y su latencia.
+   * @param start instante en que comenzó la evaluación */
+  public void recordScored(Instant start) {
+    meters.counter(ATTEMPTS_COUNTER, "result", "scored").increment();
+    latencyTimer.record(Duration.between(start, Instant.now()));
+  }
+
+  /** Registra un diferimiento por motivo.
+   * @param reason código de motivo del diferimiento */
+  public void recordDeferred(String reason) {
+    meters.counter(DEFERRED_COUNTER, "reason", reason).increment();
+  }
+
+  /** Actualiza los gauges de cola con los conteos actuales.
+   * @param countsByState mapa estado → cantidad de filas en ese estado */
+  public void updateQueueCounts(Map<String, Long> countsByState) {
+    queueDeferred.set(countsByState.getOrDefault("DEFERRED", 0L));
+    queueRunning.set(countsByState.getOrDefault("RUNNING", 0L));
+    queueExhausted.set(countsByState.getOrDefault("RETRY_EXHAUSTED", 0L));
+  }
+}
