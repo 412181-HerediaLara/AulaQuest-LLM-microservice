@@ -435,9 +435,12 @@ public class RagIngestionService {
             .filter(found -> found.belongsTo(courseCohortId))
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     RagDocument retired = document.retire();
-    if (document.active()) {
-      documents.retire(id);
-    }
+    // retired_at se fija SIEMPRE, también si ya estaba inactivo: un material
+    // desactivado (p. ej. reemplazado por Shadow Indexing) seguía siendo
+    // reactivable aunque la API lo hubiera retirado. Los materiales retirados
+    // antes de V73 no son distinguibles por la migración, así que ese caso
+    // histórico sigue siendo reactivable (limitación conocida).
+    documents.retire(id);
     return retired;
   }
 

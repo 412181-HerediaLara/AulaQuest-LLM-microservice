@@ -584,6 +584,9 @@ class RagIngestionServiceTest {
     RagDocument result = service.retire(id, alreadyRetired.courseCohortId());
 
     assertThat(result.active()).isFalse();
+    // Aunque ya esté inactivo, el retiro marca retired_at para que activate() no
+    // lo resucite: antes el guard `if active()` lo dejaba reactivable (A2 PR #81).
+    verify(documents).retire(id);
     verify(documents, never()).deactivate(any());
   }
 
