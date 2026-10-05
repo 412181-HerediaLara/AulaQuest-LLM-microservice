@@ -82,7 +82,7 @@ public final class Tess4jOcrAdapter implements OcrPort {
       // JNA lanza java.lang.Error ("Invalid memory access") cuando tessdata o la
       // librería están a medias; no es una excepción, pero tampoco debe escaparse
       // del worker ni del upload. Los errores de la JVM sí se propagan.
-      if (nativeFailure instanceof VirtualMachineError || nativeFailure instanceof ThreadDeath) {
+      if (nativeFailure instanceof VirtualMachineError) {
         throw nativeFailure;
       }
       LOG.warn(
