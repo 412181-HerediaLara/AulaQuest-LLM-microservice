@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -14,15 +15,27 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
   private final JdbcTemplate jdbc;
   /** Serializa las citas a JSONB. */
   private final ObjectMapper json;
+  /** Tope de {@code mention_text}, en caracteres (code points), #6684. */
+  private final int mentionTextMaxChars;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
-   * @param jsonParam serializador de las citas */
-  public JdbcAgentMentionLog(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+   * @param jsonParam serializador de las citas
+   * @param mentionTextMaxCharsParam tope de {@code mention_text} (>= 1) */
+  public JdbcAgentMentionLog(
+      JdbcTemplate jdbcParam,
+      ObjectMapper jsonParam,
+      @Value("${llm.agent.mentions.mention-text-max-chars:2000}") int mentionTextMaxCharsParam) {
+    if (mentionTextMaxCharsParam <= 0) {
+      throw new IllegalArgumentException(
+          "llm.agent.mentions.mention-text-max-chars debe ser >= 1: " + mentionTextMaxCharsParam);
+    }
     this.jdbc = jdbcParam;
     this.json = jsonParam;
+    this.mentionTextMaxChars = mentionTextMaxCharsParam;
   }
 
-  /** Inserta la mención; un {@code message_id} repetido se ignora.
+  /** Inserta la mención con el texto truncado al tope; un {@code message_id}
+   * repetido se ignora.
    * @param entry mención y su resultado */
   @Override
   public void record(Entry entry) {
@@ -37,7 +50,7 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
         entry.mention().senderRole(),
         entry.mention().actorUserId(),
         entry.outcome(),
-        entry.mention().mentionText(),
+        truncate(entry.mention().mentionText(), mentionTextMaxChars),
         entry.replyText(),
         citationsJson(entry),
         entry.requestId(),
@@ -55,6 +68,17 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
             + " where created_at < ? order by created_at limit ?)",
         cutoff,
         batchSize);
+  }
+
+  /** Corta en un límite de code point para no partir un emoji a la mitad.
+   * @param text texto de la mención, o {@code null}
+   * @param maxChars tope en code points
+   * @return el texto, recortado si supera el tope */
+  static String truncate(String text, int maxChars) {
+    if (text == null || text.codePointCount(0, text.length()) <= maxChars) {
+      return text;
+    }
+    return text.substring(0, text.offsetByCodePoints(0, maxChars));
   }
 
   private String citationsJson(Entry entry) {

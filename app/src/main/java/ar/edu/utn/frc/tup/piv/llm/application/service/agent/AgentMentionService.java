@@ -330,8 +330,9 @@ public class AgentMentionService {
     }
   }
 
-  /** Registra una mención descartada antes de llegar a este servicio (rol,
-   * curso deshabilitado o bucle), sin contarla de nuevo en las métricas.
+  /** Registra una mención descartada antes de llegar a este servicio (hoy
+   * solo el bucle; rol y curso sin agente no se guardan, #6684), sin
+   * contarla de nuevo en las métricas.
    * @param request mención descartada
    * @param actor identidad del actor, o {@code null}
    * @param outcome motivo del descarte */

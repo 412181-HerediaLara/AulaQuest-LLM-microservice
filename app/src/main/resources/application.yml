@@ -170,6 +170,8 @@ llm:
     # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
     mentions:
       retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
+      # #6684: tope de mention_text guardado (caracteres); el resto se descarta al registrar.
+      mention-text-max-chars: ${LLM_AGENT_MENTIONS_MENTION_TEXT_MAX_CHARS:2000}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact

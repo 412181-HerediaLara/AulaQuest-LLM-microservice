@@ -132,19 +132,19 @@ public class AgentMentionController {
 
     // 1. Validación de rol de remitente (LLM-S18-H02 CA2/CA5)
     if (!senderValidator.isAuthorized(request.senderRole())) {
-      return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request, headers);
+      return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request);
     }
 
     // 1b. El rol declarado debe coincidir con el usuario real del Gateway (#4060)
     if (gatewayAuthorization != null
         && gatewayAuthorization.check(request.senderRole())
             == AgentGatewayAuthorization.Decision.DROP) {
-      return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request, headers);
+      return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request);
     }
 
     // 1c. Curso sin el agente habilitado: se ignora sin RAG ni modelo (#4050)
     if (enablement != null && !enablement.isEnabled(request.cohortUuid())) {
-      return discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request, headers);
+      return discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request);
     }
 
     // 2. Control de bucle por hilo (LLM-S18-H02 CA4)
@@ -203,17 +203,14 @@ public class AgentMentionController {
     }
   }
 
-  /** Descarta la mención con 204: la cuenta y la registra (#4049, #4051).
+  /** Descarta la mención con 204 y la cuenta (#4051). Rol inválido y curso
+   * sin agente no se registran en la tabla: ya quedan en la métrica (#6684).
    * @param outcome motivo del descarte
    * @param request mención descartada
-   * @param headers cabeceras HTTP, o {@code null}
    * @return 204 sin cuerpo */
   private ResponseEntity<?> discard(
-      AgentMentionMetrics.Outcome outcome,
-      AgentMentionRequest request,
-      MultiValueMap<String, String> headers) {
+      AgentMentionMetrics.Outcome outcome, AgentMentionRequest request) {
     metrics.recordOutcome(outcome, request.cohortId());
-    logDiscarded(outcome, request, headers);
     return ResponseEntity.noContent().build();
   }
 
