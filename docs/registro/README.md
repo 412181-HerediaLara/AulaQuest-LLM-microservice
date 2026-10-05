@@ -41,3 +41,4 @@ Product Owner.
 | 2026-10-04 | [moderacion-decision-1-2-0](2026-10-04-moderacion-decision-1-2-0.md) | PR #53: orden de merge y numeración Flyway (V60/V61), `DROP` de la unique de `message_id`, sin `@Deprecated` sobre código ajeno y deuda declarada |
 | 2026-10-04 | [generador-proteccion-inyeccion](2026-10-04-generador-proteccion-inyeccion.md) | H09: se documentan las reglas del texto del docente y del material no confiable en el generador |
 | 2026-10-04 | [snake-case-wire-http](2026-10-04-snake-case-wire-http.md) | Todo el cable HTTP de `llm-service` pasa a `snake_case` con `@JsonProperty` explícito; eventos Kafka quedan pendientes |
+| 2026-10-04 | [g03-evaluador-us-368-369-4423](2026-10-04-g03-evaluador-us-368-369-4423.md) | G03 Evaluador: cierre de US #368, #369 y #4423; estado de la épica #345, errores de diseño detectados y retención de transcripción como decisión abierta |
