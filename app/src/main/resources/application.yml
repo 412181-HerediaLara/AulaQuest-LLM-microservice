@@ -197,6 +197,10 @@ llm:
       size: ${LLM_RAG_CHUNKING_SIZE:1000}
       overlap: ${LLM_RAG_CHUNKING_OVERLAP:200}
       min-size: ${LLM_RAG_CHUNKING_MIN_SIZE:100}
+    # HU #3989 (tarea 3990): umbrales del clasificador heurístico de páginas.
+    page-classifier:
+      text-density-threshold: ${LLM_RAG_PAGE_TEXT_DENSITY_THRESHOLD:0.15}
+      image-area-ratio-threshold: ${LLM_RAG_PAGE_IMAGE_AREA_RATIO_THRESHOLD:0.30}
     # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
     extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
     video:

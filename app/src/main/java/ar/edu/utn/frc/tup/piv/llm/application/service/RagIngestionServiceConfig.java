@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,13 +12,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.config.RagChunkingProperties;
+import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.config.RagPageClassifierProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 /** Arma los records de parámetros agrupados de {@link RagIngestionService} a
  * partir de sus beans. */
 @Configuration
-@EnableConfigurationProperties(RagChunkingProperties.class)
+@EnableConfigurationProperties({RagChunkingProperties.class, RagPageClassifierProperties.class})
 public class RagIngestionServiceConfig {
 
   /** @param textExtractor extrae texto y páginas del documento
@@ -68,5 +70,13 @@ public class RagIngestionServiceConfig {
   @Bean
   public TextChunker textChunker(RagChunkingProperties properties) {
     return new TextChunker(properties.size(), properties.overlap(), properties.minSize());
+  }
+
+  /** @param properties umbrales del clasificador de páginas
+   * @return clasificador heurístico de páginas configurado */
+  @Bean
+  public PageClassifier pageClassifier(RagPageClassifierProperties properties) {
+    return new PageClassifier(
+        properties.textDensityThreshold(), properties.imageAreaRatioThreshold());
   }
 }
