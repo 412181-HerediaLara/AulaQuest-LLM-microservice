@@ -52,15 +52,9 @@ public class RagIngestionJobRepository {
     this.jdbc = jdbcParam;
   }
 
-  /** Encola el trabajo salvo que el material ya tenga uno pendiente o en curso
-   * en esa cohorte y para esa versión. El {@code NOT EXISTS} no es atómico
-   * entre transacciones concurrentes: se serializa con un advisory lock.
-   *
-   * <p>Solo deduplica contra {@code QUEUED} y {@code RUNNING}: un material que
-   * terminó {@code SUCCEEDED} o cayó en {@code DEAD_LETTER} se reencola, y es
-   * deliberado — republicar un material debe reindexarlo, y reindexar un material
-   * con chunks viejos exige volver a processarlo. Reintentar la ingesta no reusa
-   * el trabajo anterior, así que el contenido nuevo es el que termina indexado.
+  /** Encola el trabajo salvo que el material ya tenga uno QUEUED o RUNNING en
+   * esa cohorte y versión (advisory lock: el NOT EXISTS solo no es atómico).
+   * Uno SUCCEEDED o en DEAD_LETTER se reencola: republicar exige reindexar.
    * @param courseCohortId cohorte propietaria
    * @param source datos del material a procesar
    * @return el trabajo encolado, o vacío si ya había uno pendiente */
@@ -128,9 +122,8 @@ public class RagIngestionJobRepository {
     return Optional.of(withState(claimed, RagJobState.RUNNING));
   }
 
-  /** Recupera los RUNNING huérfanos: sin intentos van a DLQ, el resto a la cola.
-   * Los descartados se devuelven para que el llamador notifique el fallo a
-   * Tema 02, y quedan registrados en {@code event_dead_letter} (CA2).
+  /** Recupera los RUNNING huérfanos: sin intentos van a DLQ (se devuelven para
+   * avisar a Tema 02 y quedan en event_dead_letter, CA2); el resto, a la cola.
    * @param staleBefore instante anterior al cual un RUNNING es huérfano
    * @param maxAttempts intentos máximos antes de descartar
    * @param retryDelay espera antes del siguiente intento de los reencolados
