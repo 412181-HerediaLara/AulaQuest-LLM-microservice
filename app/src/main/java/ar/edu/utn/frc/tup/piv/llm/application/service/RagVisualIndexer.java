@@ -266,18 +266,18 @@ final class RagVisualIndexer {
   /** Guarda la imagen de la figura y devuelve su referencia (HU #3989/3994).
    * @param documentId documento dueño
    * @param image imagen detectada, con su contenido en base64
-   * @return la referencia del objeto, o una clave lógica si no se pudo guardar */
+   * @return la referencia del objeto guardado, o {@code null} si no se persistió */
   private String storeFigure(UUID documentId, ImageDetection image) {
+    if (image.base64Data() == null || image.base64Data().isBlank()) {
+      return null;
+    }
     String key =
         "figure/" + documentId + "/" + image.imageIndex() + "." + safeFormat(image.format());
-    if (image.base64Data() == null || image.base64Data().isBlank()) {
-      return key;
-    }
     try {
       byte[] bytes = java.util.Base64.getDecoder().decode(image.base64Data());
-      return objectStorage.put(bytes, key).orElse(key);
+      return objectStorage.put(bytes, key).orElse(null);
     } catch (IllegalArgumentException badBase64) {
-      return key;
+      return null;
     }
   }
 
