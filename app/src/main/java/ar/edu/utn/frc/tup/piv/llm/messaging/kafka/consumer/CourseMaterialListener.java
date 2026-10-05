@@ -159,8 +159,20 @@ public class CourseMaterialListener {
             text(payload, "transcriptUrl"),
             version,
             new RagIngestionJob.Correlation(correlation.traceparent(), correlation.requestId()));
-    materialIngestion.enqueue(courseCohortId, source);
-    LOG.info("Material encolado [contentId={}, type={}, version={}]", contentId, type, version);
+    materialIngestion
+        .enqueue(courseCohortId, source)
+        .ifPresentOrElse(
+            enqueued ->
+                LOG.info(
+                    "Material encolado [contentId={}, type={}, version={}]",
+                    contentId,
+                    type,
+                    version),
+            () ->
+                LOG.info(
+                    "Material ya encolado, evento ignorado [contentId={}, version={}]",
+                    contentId,
+                    version));
   }
 
   /** @param payload nodo `payload` de la baja

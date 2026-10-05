@@ -203,6 +203,9 @@ llm:
       # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
       enabled: ${LLM_RAG_VIDEO_ENABLED:true}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
+    # Espera antes de cada reintento de un fallo transitorio, indexada por intento:
+    # 30 s, 2 min y 5 min. A cuarto fallo el trabajo va a DLQ (US #4446).
+    ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}
   moderation:
     trusted-service: chat-service
     required-scope: moderation:decide

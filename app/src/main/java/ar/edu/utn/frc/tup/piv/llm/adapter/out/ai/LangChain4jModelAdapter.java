@@ -11,7 +11,7 @@ import java.time.Duration;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 
-/** Runtime port implementation delegated to the provider Strategy registry. */
+/** Implementación del puerto runtime delegada al registro Strategy de proveedores. */
 @Component
 public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Tokens de salida máximos por defecto para invocaciones de runtime. */
@@ -33,7 +33,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación.
-   * @param invocation request neutral más deployment resuelto.
+   * @param invocation solicitud neutral con el deployment resuelto.
    * @return el resultado de la invocación.
    * @throws IllegalStateException si faltan el deployment o su credencial */
   @Override

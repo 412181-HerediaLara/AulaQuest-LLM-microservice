@@ -14,11 +14,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.mockito.InOrder;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -155,6 +158,90 @@ class CourseMaterialListenerTest {
 
     verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
     verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+  }
+
+  @Test
+  void anAlreadyPendingMaterialIsLoggedAndNotRequeued() {
+    UUID cohort = UUID.randomUUID();
+    // Optional.empty() es la respuesta de la cola cuando ese material y versión ya
+    // tienen un trabajo pendiente o en curso: es la ruta que el nombre describe.
+    when(materialIngestion.enqueue(eq(cohort), any())).thenReturn(Optional.empty());
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\","
+                + "\"url\":\"https://x\",\"version\":1}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    // El ACK ya se consumió al reservar el eventId: no se manda a DLQ, porque la
+    // deduplicación la garantiza la cola, no el listener.
+    verify(materialIngestion).enqueue(eq(cohort), any());
+    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+  }
+
+  @Test
+  void aMaterialEventWithoutTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anUnknownMaterialTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"PODCAST\","
+                + "\"url\":\"https://x\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aMaterialEventWhoseCohortIsNotAUuidGoesToDeadLetter() {
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"no-es-uuid\",\"contentId\":\"c1\",\"type\":\"LINK\","
+                + "\"url\":\"https://x\"}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aLinkWithoutUrlGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_UPLOADED",
+            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aRemovalWithoutCohortOrContentGoesToDeadLetter() {
+    String body = envelope("COURSE_MATERIAL_REMOVED", "{\"contentId\":\"c1\"}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
   }
 
   @Test

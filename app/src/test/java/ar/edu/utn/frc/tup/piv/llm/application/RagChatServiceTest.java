@@ -414,6 +414,7 @@ class RagChatServiceTest {
     assertThat(response.fuentes().get(0).pageNumber()).isEqualTo(4);
     assertThat(response.fuentes().get(0).textoExtracto()).isNotBlank();
     assertThat(response.conversacionId()).isNotNull();
+    verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
     verify(messages, org.mockito.Mockito.times(2)).save(any(Message.class));
   }
 

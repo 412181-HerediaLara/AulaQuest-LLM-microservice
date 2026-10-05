@@ -29,10 +29,10 @@ public class ModelAssignmentService {
   /** Registro de providers instalados. */
   private final ProviderAvailabilityPort providers;
 
-  /** @param configsParam assignment repository.
-   * @param candidatesParam candidate repository.
-   * @param chainsParam candidate chain repository.
-   * @param providersParam provider registry. */
+  /** @param configsParam repositorio de asignaciones
+   * @param candidatesParam repositorio de candidatos
+   * @param chainsParam repositorio de cadena de candidatos
+   * @param providersParam registro de providers */
   public ModelAssignmentService(FunctionModelAssignmentPort configsParam,
       ModelAssignmentCandidatePort candidatesParam, ModelCandidateChainPort chainsParam,
       ProviderAvailabilityPort providersParam) {
@@ -43,9 +43,9 @@ public class ModelAssignmentService {
   }
 
   /** Reemplaza el principal legacy y elimina los respaldos opcionales.
-   * @param function target function.
-   * @param principalId deployment id.
-   * @param actor caller. */
+   * @param function función objetivo
+   * @param principalId id del deployment
+   * @param actor llamador */
   @Transactional
   public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
     try {
@@ -69,11 +69,11 @@ public class ModelAssignmentService {
   }
 
   /** Reemplaza atómicamente la cadena de TUTOR.
-   * @param function target function.
-   * @param principalId principal id.
-   * @param backups ordered backups.
-   * @param actor caller.
-   * @return persisted configuration. */
+   * @param function función objetivo
+   * @param principalId id del principal
+   * @param backups respaldos ordenados
+   * @param actor llamador
+   * @return configuración persistida */
   @Transactional
   public CandidateConfiguration replaceCandidates(
       ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {

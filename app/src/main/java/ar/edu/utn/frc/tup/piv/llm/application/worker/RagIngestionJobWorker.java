@@ -18,10 +18,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -30,6 +29,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -72,8 +72,14 @@ public class RagIngestionJobWorker {
   /** details del evento para un fallo no reconocido. */
   static final String PROCESSING_ERROR = "PROCESSING_ERROR";
 
-  /** Intentos máximos antes de descartar un trabajo transitorio en DLQ. */
-  private static final int MAX_ATTEMPTS = 3;
+  /** details del evento cuando un fallo transitorio agotó los reintentos. Se
+   * distingue de {@link #PROCESSING_ERROR}: el origen puede ser válido y solo
+   * la plataforma no consiguió procesarlo dentro del presupuesto de intentos. */
+  static final String RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED";
+
+  /** Intentos máximos antes de descartar un trabajo transitorio en DLQ: un
+   * primer intento más tres reintentos (US #4446). */
+  private static final int MAX_ATTEMPTS = 4;
 
   /** Primer status HTTP de la familia 4xx (RFC 9110). */
   private static final int HTTP_CLIENT_ERROR_MIN = 400;
@@ -85,9 +91,6 @@ public class RagIngestionJobWorker {
    * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
    * así que el umbral es holgado para no robarle el job a un worker lento. */
   private static final Duration STALE_JOB_AFTER = Duration.ofMinutes(15);
-
-  /** Espera base del backoff exponencial, en segundos. */
-  private static final long BASE_BACKOFF_SECONDS = 30;
 
   /** Cola interna de trabajos de ingesta. */
   private final RagIngestionJobRepository jobs;
@@ -113,8 +116,14 @@ public class RagIngestionJobWorker {
   /** Clasifica los fallos en transitorios o permanentes. */
   private final RagErrorClassifier classifier = new RagErrorClassifier();
 
-  /** Publica el evento de fallo permanente hacia Tema 02. */
-  private final KafkaEventProducer eventProducer;
+  /** Descarta el trabajo y notifica el fallo a Tema 02 en una transacción. */
+  private final RagIngestionFailureReporter failures;
+
+  /** Espera antes de cada reintento, indexada por número de reintento. */
+  private final List<Duration> backoff;
+
+  /** Reloj inyectable: hace testeable el cálculo del próximo intento. */
+  private final Clock clock;
 
   /** Interruptor de la extracción de subtítulos. */
   private final boolean videoEnabled;
@@ -129,8 +138,15 @@ public class RagIngestionJobWorker {
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documentExtraction();
     this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
-    this.eventProducer = options.eventProducer();
+    this.failures = dependencies.failures();
     this.videoEnabled = options.videoEnabled();
+    this.clock = options.clock();
+    // backoffFor() indexa esta lista: una configuracion vacia revienta en el
+    // primer reintento, en medio de la ingesta y no al arrancar. Falla aqui.
+    if (options.backoff().isEmpty()) {
+      throw new IllegalArgumentException("llm.rag.ingestion-backoff-ms no puede estar vacio");
+    }
+    this.backoff = options.backoff();
   }
 
   /** Extractores de texto por tipo de material.
@@ -144,19 +160,24 @@ public class RagIngestionJobWorker {
       VideoTranscriptPort videoTranscript,
       DocumentExtractionPort documentExtraction) { }
 
-  /** Colaboradores de extracción e indexado del worker.
+  /** Colaboradores de extracción, indexado y reporte de fallos del worker.
    * @param jobs cola interna de trabajos
    * @param ingestion servicio de indexado
-   * @param extractors extractores por tipo de material */
+   * @param extractors extractores por tipo de material
+   * @param failures descarte transaccional con su evento de aviso */
   public record Dependencies(
-      RagIngestionJobRepository jobs, RagMaterialIndexer ingestion, Extractors extractors) { }
+      RagIngestionJobRepository jobs,
+      RagMaterialIndexer ingestion,
+      Extractors extractors,
+      RagIngestionFailureReporter failures) { }
 
   /** Opciones de ejecución del worker.
-   * @param eventProducer productor de eventos (outbox)
    * @param videoEnabled extracción de video habilitada
-   * @param maxUploadBytes tope de bytes del documento */
+   * @param maxUploadBytes tope de bytes del documento
+   * @param clock reloj inyectable
+   * @param backoff espera antes de cada reintento */
   public record Options(
-      KafkaEventProducer eventProducer, boolean videoEnabled, long maxUploadBytes) { }
+      boolean videoEnabled, long maxUploadBytes, Clock clock, List<Duration> backoff) { }
 
   /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
   @Scheduled(fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
@@ -170,12 +191,23 @@ public class RagIngestionJobWorker {
   }
 
   /** Devuelve a la cola los trabajos que quedaron {@code RUNNING} sin cerrar, y
-   * manda a DLQ los que además agotaron sus intentos. Se corre en cada tick para
-   * que la recuperación no dependa de un reinicio del servicio. */
+   * manda a DLQ los que además agotaron sus intentos, notificándolos a Tema 02.
+   * Se corre en cada tick para que la recuperación no dependa de un reinicio. */
   private void recoverOrphanedJobs() {
-    int recovered = jobs.recoverStaleRunning(OffsetDateTime.now().minus(STALE_JOB_AFTER), MAX_ATTEMPTS);
-    if (recovered > 0) {
-      LOG.warn("Ingesta RAG: {} trabajos RUNNING huérfanos recuperados", recovered);
+    // PROCESSING_ERROR y no RETRIES_EXHAUSTED: el material puede ser válido,
+    // lo que se agotó fueron los intentos de una plataforma que perdió al
+    // worker. Avisar "reintentos agotados" induciría a Tema 02 a pedir al
+    // docente que re-suba un archivo que en realidad está bien.
+    // backoffFor(1): un huérfano ya esperó STALE_JOB_AFTER, así que el primer
+    // peldaño del backoff basta para sacarlo del ciclo del tick.
+    List<RagIngestionJob> discarded =
+        failures.recoverAndReport(
+            OffsetDateTime.now(clock).minus(STALE_JOB_AFTER), MAX_ATTEMPTS,
+            backoffFor(1), PROCESSING_ERROR);
+    if (!discarded.isEmpty()) {
+      LOG.warn(
+          "Ingesta RAG: {} trabajos RUNNING huérfanos descartados a DLQ",
+          discarded.size());
     }
   }
 
@@ -197,7 +229,8 @@ public class RagIngestionJobWorker {
     }
     try {
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
-        discardPermanently(job, "La extracción de video está deshabilitada", VIDEO_DISABLED);
+        discardPermanently(
+            job, job.attempts() + 1, "La extracción de video está deshabilitada", VIDEO_DISABLED);
         return;
       }
       List<ExtractedPage> pages = extract(job);
@@ -259,13 +292,43 @@ public class RagIngestionJobWorker {
     int attempts = job.attempts() + 1;
     String reason =
         failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
-    if (classifier.isTransient(failure) && attempts < MAX_ATTEMPTS) {
-      long delaySeconds = BASE_BACKOFF_SECONDS * (1L << (attempts - 1));
-      LOG.warn("Ingesta transitoria, se reintenta [jobId={}, attempts={}]", job.id(), attempts);
-      jobs.requeue(job.id(), attempts, OffsetDateTime.now().plusSeconds(delaySeconds), reason);
+    boolean transientFailure = isTransient(failure);
+    if (transientFailure && attempts < MAX_ATTEMPTS) {
+      Duration wait = backoffFor(attempts);
+      LOG.warn(
+          "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}]",
+          wait,
+          job.id(),
+          attempts);
+      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), reason);
     } else {
-      discardPermanently(job, reason, stableDetails(failure));
+      discardPermanently(
+          job, attempts, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
     }
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si conviene reintentar; {@code false} si va a DLQ */
+  private boolean isTransient(RuntimeException failure) {
+    // Los fallos de persistencia se deciden acá y no en RagErrorClassifier: Spring
+    // traduce los errores de JDBC a sus propias excepciones y el dominio no puede
+    // importarlas (AGENTS.md §4.B). Un deadlock, un lock agotado o un pool
+    // saturado se curan solos; uno estructural (una restricción violada) consume
+    // los cuatro intentos y cae igual a DLQ con su evento, así que darle el
+    // presupuesto de reintentos a cualquiera no pierde nada.
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof DataAccessException) {
+        return true;
+      }
+    }
+    return classifier.isTransient(failure);
+  }
+
+  /** @param attempts intentos ya consumidos, incluyendo este
+   * @return espera antes del siguiente intento. El último valor configurado se
+   *     repite si la lista es más corta que el número de reintentos. */
+  private Duration backoffFor(int attempts) {
+    return backoff.get(Math.min(attempts, backoff.size()) - 1);
   }
 
   /** @param failure fallo que ya se decidió permanente
@@ -301,17 +364,13 @@ public class RagIngestionJobWorker {
 
   /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.
    * @param job trabajo a descartar
+   * @param attempts intentos ya consumidos, incluido este
    * @param reason causa legible, conservada solo en {@code last_error}
    * @param details código estable para el evento, sin URL ni excepción */
-  private void discardPermanently(RagIngestionJob job, String reason, String details) {
+  private void discardPermanently(
+      RagIngestionJob job, int attempts, String reason, String details) {
     LOG.warn("Ingesta a Dead-Letter [jobId={}, reason={}]", job.id(), reason);
-    jobs.markDeadLetter(job.id(), job.attempts() + 1, reason);
-    eventProducer.enqueue(
-        KafkaTopics.LLM_EVENTS,
-        job.contentId(),
-        INGESTION_FAILED,
-        new MaterialIngestionFailedPayload(
-            job.courseCohortId(), job.contentId(), PERMANENT_ERROR, details));
+    failures.discardAndReport(job, attempts, reason, details);
   }
 
   /** Payload del evento {@code COURSE_MATERIAL_INGESTION_FAILED} (contrato Tema 02).
