@@ -17,10 +17,12 @@ public final class QuestionPrompt {
   /** Versión del prompt; se registra con cada generación. */
   public static final String VERSION = "generator-theory-v1";
 
-  /** Etiquetas propias del prompt, que no pueden aparecer dentro del dato. */
+  /** Etiquetas del prompt y tokens de rol de chat, que no pueden aparecer en el dato. */
   private static final Pattern RESERVED_TAGS =
       Pattern.compile(
-          "<\\s*/?\\s*(?:fragmento|indicaciones|tema)\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+          "<\\s*/?\\s*(?:fragmento|indicaciones|tema)\\b[^>]*>"
+              + "|<\\|[^>|\\s]{1,40}\\|>|\\[/?\\s*INST\\s*\\]|<<\\s*/?\\s*SYS\\s*>>",
+          Pattern.CASE_INSENSITIVE);
 
   /** Capacidad inicial del prompt de usuario. */
   private static final int USER_PROMPT_CAPACITY = 1024;

@@ -18,6 +18,8 @@ calibración y el alcance posterior de RAG.
    capacidad MVP que se pueda asumir implementada.
 6. [Flujos MVP vigentes](../03-dominio-y-flujos-mvp.md): referencia breve del ciclo de vida de
    rúbricas, Golden Set, calibración y evaluación.
+7. [Protección contra inyección en el generador](07-proteccion-contra-inyeccion.md): qué detectores del
+   guardarraíl del tutor se reutilizan para el texto del docente y para el material, y por qué.
 
 ## Cómo leerla
 

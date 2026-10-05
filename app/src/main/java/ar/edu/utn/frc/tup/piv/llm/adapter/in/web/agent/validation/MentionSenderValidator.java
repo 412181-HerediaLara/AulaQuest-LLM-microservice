@@ -83,16 +83,4 @@ public class MentionSenderValidator {
     }
     return validate(request.senderRole());
   }
-
-  /** Sobrecarga de {@link #validate(AgentMentionRequest)} para el DTO legacy
-   * paquete {@code agent.dto}.
-   * @param request payload de la mención en formato DTO legacy.
-   * @return Optional con 204 No Content si se debe descartar */
-  public Optional<ResponseEntity<Void>> validate(
-      ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest request) {
-    if (request == null) {
-      return Optional.of(silentDropResponse());
-    }
-    return validate(request.senderRole());
-  }
 }

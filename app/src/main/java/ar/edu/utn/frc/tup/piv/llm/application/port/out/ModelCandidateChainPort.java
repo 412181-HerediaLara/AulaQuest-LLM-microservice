@@ -5,18 +5,18 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
 import java.util.UUID;
 
-/** Ordered candidate configuration and its live, non-secret state. */
+/** Configuración ordenada de candidatos y su estado vivo no sensible. */
 public interface ModelCandidateChainPort {
-  /** @param function configured function.
-   * @return immutable candidate chain. */
+  /** @param function función configurada
+   * @return cadena inmutable de candidatos */
   RuntimeChain loadRuntime(ModelFunction function);
 
-  /** @param deploymentId deployment identifier.
-   * @return live candidate state. */
+  /** @param deploymentId identificador del deployment
+   * @return estado vivo del candidato */
   LiveCandidateState readLive(UUID deploymentId);
 
   record RuntimeChain(ModelFunction function, boolean enabled, List<ModelCandidate> candidates) {
-    /** Makes the candidates list immutable. */
+    /** Vuelve inmutable la lista de candidatos. */
     public RuntimeChain {
       candidates = List.copyOf(candidates);
     }

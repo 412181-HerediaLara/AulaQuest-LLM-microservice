@@ -1,0 +1,105 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.List;
+import org.slf4j.MDC;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Mueve un trabajo a Dead-Letter y publica
+ * {@code COURSE_MATERIAL_INGESTION_FAILED} por el outbox en una sola
+ * transacción: separadas, una caída entre el UPDATE y el insert dejaba el
+ * material en DLQ sin que Tema 02 se enterara. La transacción es corta a
+ * propósito: no envuelve la extracción ni las llamadas al AI Gateway. */
+@Component
+public class RagIngestionFailureReporter {
+  /** Cola interna de trabajos. */
+  private final RagIngestionJobRepository jobs;
+  /** Productor de eventos (escribe en el outbox de la misma transacción). */
+  private final KafkaEventProducer eventProducer;
+
+  /** @param jobsParam cola interna de trabajos
+   * @param eventProducerParam productor de eventos (outbox) */
+  public RagIngestionFailureReporter(
+      RagIngestionJobRepository jobsParam, KafkaEventProducer eventProducerParam) {
+    this.jobs = jobsParam;
+    this.eventProducer = eventProducerParam;
+  }
+
+  /** Descarta un trabajo sin más reintentos y notifica el fallo a Tema 02.
+   * @param job trabajo a descartar
+   * @param attempts intentos consumidos, incluido este
+   * @param reason causa legible, conservada solo en {@code last_error}
+   * @param details código estable para el evento, sin URL ni excepción */
+  @Transactional
+  public void discardAndReport(
+      RagIngestionJob job, int attempts, String reason, String details) {
+    jobs.markDeadLetter(job.id(), attempts, reason);
+    publish(job, details);
+  }
+
+  /** Recupera los RUNNING huérfanos y notifica los que agotaron sus intentos.
+   * @param staleBefore instante anterior al cual un RUNNING es huérfano
+   * @param maxAttempts intentos a partir de los cuales se descarta
+   * @param retryDelay espera antes del siguiente intento de los reencolados
+   * @param details código estable del tipo de fallo, sin URL ni excepción
+   * @return los trabajos que quedaron en Dead-Letter por agotar sus intentos */
+  @Transactional
+  public List<RagIngestionJob> recoverAndReport(
+      OffsetDateTime staleBefore, int maxAttempts, Duration retryDelay, String details) {
+    List<RagIngestionJob> discarded =
+        jobs.recoverStaleRunning(staleBefore, maxAttempts, retryDelay);
+    for (RagIngestionJob job : discarded) {
+      publish(job, details);
+    }
+    return discarded;
+  }
+
+  /** Publica el evento con la correlación del trabajo, no la del hilo. El
+   * worker corre en el scheduler, sin MDC, así que sin esto el outbox abriría una
+   * traza nueva y se perdería el vínculo con el evento que originó la ingesta.
+   * @param job trabajo fallido
+   * @param details código estable del tipo de fallo, sin URL ni excepción */
+  private void publish(RagIngestionJob job, String details) {
+    String previousRequestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+    String previousTraceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
+    if (job.requestId() != null) {
+      MDC.put(TraceContext.REQUEST_ID_MDC_KEY, job.requestId());
+    }
+    if (job.traceparent() != null) {
+      MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
+    }
+    try {
+      // course_cohorte_id es la clave de particion obligatoria (AGENTS.md §2):
+      // asi Tema 02 recibe en orden todos los fallos de una cohorte.
+      eventProducer.enqueue(
+          KafkaTopics.LLM_EVENTS,
+          job.courseCohortId().toString(),
+          RagIngestionJobWorker.INGESTION_FAILED,
+          new RagIngestionJobWorker.MaterialIngestionFailedPayload(
+              job.courseCohortId(),
+              job.contentId(),
+              RagIngestionJobWorker.PERMANENT_ERROR,
+              details));
+    } finally {
+      restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequestId);
+      restore(TraceContext.TRACEPARENT_MDC_KEY, previousTraceparent);
+    }
+  }
+
+  /** @param key clave del MDC a restaurar
+   * @param previous valor previo, o {@code null} si no había */
+  private static void restore(String key, String previous) {
+    if (previous == null) {
+      MDC.remove(key);
+    } else {
+      MDC.put(key, previous);
+    }
+  }
+}

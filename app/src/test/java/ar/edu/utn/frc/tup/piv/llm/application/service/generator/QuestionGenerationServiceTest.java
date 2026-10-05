@@ -38,6 +38,9 @@ class QuestionGenerationServiceTest {
 
   private static final long SEED = 7L;
   private static final String STATEMENT = "¿Qué hace una función hash con las claves?";
+  /** Frase larga (40+ caracteres) copiada del prompt de sistema para simular una fuga. */
+  private static final String SYSTEM_PHRASE =
+      "Respondé únicamente un objeto JSON, sin texto antes ni después.";
   private static final GeneratorLimits LIMITS = GeneratorLimits.defaults();
   private static final GenerationRequestValidator VALIDATOR = new GenerationRequestValidator(LIMITS);
 
@@ -229,6 +232,46 @@ class QuestionGenerationServiceTest {
     assertThat(draft.generated()).hasSize(2);
     assertThat(model.prompts.stream().filter(p -> p.contains("Tipo: TRUE_FALSE")))
         .hasSize(2 * (1 + QuestionGenerationService.MAX_REGENERATIONS));
+  }
+
+  @Test
+  void aResponseThatLeaksTheSystemPromptIsRegeneratedWithTheFixedError() {
+    var calls = new int[1];
+    var leaked =
+        "{\"type\":\"TRUE_FALSE\",\"statement\":\"" + SYSTEM_PHRASE + "\",\"correctAnswer\":true}";
+    var model =
+        new ScriptedModel(prompt -> calls[0]++ == 0 ? leaked : validFor(prompt));
+
+    var draft = service(model).generate(request(plan(1, 0, 100, 0, 0), null, docA));
+
+    assertThat(draft.failed()).isEmpty();
+    assertThat(draft.questions().get(0).attempts()).isEqualTo(2);
+    assertThat(model.prompts.get(0)).doesNotContain(QuestionGenerationService.PROMPT_LEAK_ERROR);
+    assertThat(model.prompts.get(1)).contains(QuestionGenerationService.PROMPT_LEAK_ERROR);
+  }
+
+  @Test
+  void aModelThatAlwaysLeaksTheSystemPromptFailsAfterTheCapAndTheRestContinue() {
+    var calls = new int[1];
+    var leaked =
+        "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + SYSTEM_PHRASE
+            + "\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":1}";
+    var model =
+        new ScriptedModel(
+            prompt ->
+                calls[0]++ < 1 + QuestionGenerationService.MAX_REGENERATIONS
+                    ? leaked
+                    : validFor(prompt));
+
+    var draft = service(model).generate(request(plan(2, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.failed()).hasSize(1);
+    assertThat(draft.failed().get(0).attempts())
+        .isEqualTo(1 + QuestionGenerationService.MAX_REGENERATIONS);
+    assertThat(draft.failed().get(0).failureReasons())
+        .containsExactly(QuestionGenerationService.PROMPT_LEAK_ERROR);
+    assertThat(draft.generated()).hasSize(1);
+    assertThat(model.prompts).hasSize(1 + QuestionGenerationService.MAX_REGENERATIONS + 1);
   }
 
   @Test

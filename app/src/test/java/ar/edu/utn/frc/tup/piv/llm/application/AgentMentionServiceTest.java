@@ -120,6 +120,7 @@ class AgentMentionServiceTest {
       assertThat(resp.citations().get(0).documentName()).isEqualTo("Apunte de Sistemas");
       assertThat(resp.citations().get(0).pageNumber()).isEqualTo(47);
       assertThat(resp.replyText()).isNotBlank();
+      verify(modelInvocationService).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
     }
 
     @Test

@@ -135,46 +135,5 @@ class AgentMentionUnitTest {
             new AgentSelfMentionSanitizer());
     ResponseEntity<?> response3 = fallbackController.handleMention(req3, null);
     assertThat(response3.getStatusCode()).isEqualTo(HttpStatus.OK);
-
-    // 4. Invocación con DTO legado H02
-    var h02Req =
-        new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest(
-            "msg-h02",
-            UUID.randomUUID().toString(),
-            "thread-test-4",
-            "student",
-            "std-1",
-            "Hola @agente");
-    ResponseEntity<?> response4 = controller.handleMention(h02Req);
-    assertThat(response4.getStatusCode()).isEqualTo(HttpStatus.OK);
-
-    // 5. Invocación con DTO legado null o rol no autorizado
-    ResponseEntity<?> response5 =
-        controller.handleMention(
-            (ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest) null);
-    assertThat(response5.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-
-    var h02BotReq =
-        new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest(
-            "msg-bot", UUID.randomUUID().toString(), "thread-test-5", "bot", "std-1", "Hola");
-    ResponseEntity<?> response6 = controller.handleMention(h02BotReq);
-    assertThat(response6.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-
-    // 6. Loop detectado en DTO legado
-    MentionLoopCircuitBreaker loopBreaker = mock(MentionLoopCircuitBreaker.class);
-    when(loopBreaker.evaluateMention("loop-thread"))
-        .thenReturn(
-            new MentionLoopCircuitBreaker.EvaluationResult(false, true, true, 5, "loop-thread"));
-    AgentMentionController loopController =
-        new AgentMentionController(
-            serviceMock,
-            new MentionSenderValidator(),
-            loopBreaker,
-            new AgentSelfMentionSanitizer());
-    var h02LoopReq =
-        new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.dto.AgentMentionRequest(
-            "msg-loop", UUID.randomUUID().toString(), "loop-thread", "student", "std-1", "Hola");
-    ResponseEntity<?> response7 = loopController.handleMention(h02LoopReq);
-    assertThat(response7.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
   }
 }

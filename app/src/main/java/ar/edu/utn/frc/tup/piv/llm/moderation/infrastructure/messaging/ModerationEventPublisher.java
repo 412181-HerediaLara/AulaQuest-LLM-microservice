@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging;
 
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.LogSafe;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionDomainEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
 import java.util.LinkedHashMap;
@@ -78,5 +80,30 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
 
     kafkaEventProducer.enqueue(
         KafkaTopics.LLM_EVENTS, event.getMessageId(), event.getEventType(), payload);
+  }
+
+  /** EP-08 (H01-05): veredicto diferido al outbox Kafka, sin el texto del
+   * candidato; sin relay (modo mock) el outbox se escribe igual y nunca falla.
+   * @param event veredicto final que reemplaza al {@code PENDING} */
+  @Override
+  public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
+    LOG.info(
+        "Publicando veredicto diferido '{}' [messageId={}, decision={}, severity={}, decisionId={}]",
+        "MODERATION_DECISION_RESOLVED",
+        LogSafe.value(event.messageId()),
+        event.decision(),
+        event.severity(),
+        event.decisionId());
+
+    Map<String, Object> payload = new LinkedHashMap<>();
+    // camelCase como todo payload de llm.events (KAFKA_EVENT_STANDARD.md).
+    payload.put("messageId", event.messageId());
+    payload.put("decision", event.decision());
+    payload.put("severity", event.severity());
+    payload.put("decisionId", event.decisionId());
+    payload.put("resolvedAt", event.resolvedAt().toString());
+
+    kafkaEventProducer.enqueue(
+        KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_RESOLVED", payload);
   }
 }

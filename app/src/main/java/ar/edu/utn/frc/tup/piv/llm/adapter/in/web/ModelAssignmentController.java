@@ -23,14 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
 public final class ModelAssignmentController {
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
-  /** Trusted administrative service identifier. */
+  /** Identificador del servicio administrativo confiable. */
   private final String trustedService;
-  /** Required authorization scope. */
+  /** Scope de autorización requerido. */
   private final String requiredScope;
 
-  /** @param assignmentsParam assignment service.
-   * @param trustedServiceParam trusted service id.
-   * @param requiredScopeParam required scope. */
+  /** @param assignmentsParam servicio de asignaciones
+   * @param trustedServiceParam id del servicio confiable
+   * @param requiredScopeParam scope requerido */
   public ModelAssignmentController(ModelAssignmentService assignmentsParam,
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
       @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam) {
@@ -69,8 +69,8 @@ public final class ModelAssignmentController {
     return body;
   }
 
-  /** @param function function path value.
-   * @return TUTOR candidate configuration. */
+  /** @param function valor de la ruta de función
+   * @return configuración de candidatos TUTOR */
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
@@ -82,10 +82,10 @@ public final class ModelAssignmentController {
             candidate.priority())).toList());
   }
 
-  /** @param function function path value.
-   * @param body candidate chain.
-   * @param idempotencyKey request key.
-   * @return persisted TUTOR candidate configuration. */
+  /** @param function valor de la ruta de función
+   * @param body cadena de candidatos
+   * @param idempotencyKey clave de la solicitud
+   * @return configuración de candidatos TUTOR persistida */
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {

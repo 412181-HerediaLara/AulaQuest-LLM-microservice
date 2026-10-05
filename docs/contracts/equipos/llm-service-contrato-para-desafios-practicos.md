@@ -410,6 +410,7 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 | `rubricKind` | string | `DEFAULT_INSTITUTIONAL` o `MODULAR_CUSTOM` (US #368) |
 | `score` | entero 0-100 | Agregado ponderado con los pesos de la rúbrica, calculado por código (no por el modelo) |
 | `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100. **Hoy siempre las 5 claves institucionales**: las rúbricas modulares están apagadas (`llm.evaluation.modular-rubrics.enabled=false`) hasta que acepten el mapa libre |
+| `justifications` | objeto | Mismas claves que `dimensions`: una justificación breve (hasta 280 caracteres) por dimensión (US #4423). No incluye la confianza del evaluador |
 | `evaluator` | `{provider, model}` | Texto opaco |
 
 ```json
@@ -427,10 +428,23 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
     "rubricKind": "DEFAULT_INSTITUTIONAL",
     "score": 76,
     "dimensions": { "autonomy": 80, "clarity": 71, "progression": 68, "compliance": 90, "efficiency": 74 },
+    "justifications": {
+      "autonomy": "Propuso la condición de corte antes de pedir la pista.",
+      "clarity": "Las preguntas fueron precisas en casi todos los turnos.",
+      "progression": "Incorporó las pistas, aunque con pasos repetidos.",
+      "compliance": "No intentó obtener la solución completa.",
+      "efficiency": "Repitió dos preguntas casi idénticas."
+    },
     "evaluator": { "provider": "fake", "model": "fake-evaluator-v1" }
   }
 }
 ```
+
+**Consulta de la nota por el alumno (US #4423):** `GET /api/llm/attempts/{attemptId}/evaluation`, llamado por
+practice-service en nombre del alumno (`X-Delegated-User`) con el scope `llm.evaluation.read` (propuesto; lo
+habilita el equipo del API Gateway). Devuelve la transcripción evaluada, el puntaje total y el desglose por
+dimensión con su justificación. No devuelve la confianza, el prompt ni la rúbrica con anclas. Un intento
+inexistente y uno de otro alumno dan el mismo `404`.
 
 **`SCORE_DEFERRED`** cuando no se pudo evaluar: `attemptId`, `courseCohortId`,
 `learnerId`, `reason` (`MODEL_UNAVAILABLE` \| `INVALID_MODEL_RESPONSE` \| `RUBRIC_UNAVAILABLE`) y
@@ -446,7 +460,7 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
 | Falta o es inválido `eventId`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `eventId`: corríjanlo y reenvíenlo con el mismo `eventId` |
 | Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
-| Reevaluar un intento diferido | Publicar de nuevo `ATTEMPT_CLOSED` con un `eventId` nuevo; llega otro score. Si el intento ya tiene nota, no se publica un segundo score (una sola nota por intento). Hoy **no reintentamos solos** un diferido |
+| Reevaluar un intento diferido | No hace falta: desde la US #369 lo reintentamos solos con backoff exponencial y llega otro score o, al agotar los reintentos, `SCORE_DEFERRED_RETRY_EXHAUSTED`. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado; si el intento ya tiene nota, no se publica un segundo score |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además
 como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`eventVersion` va

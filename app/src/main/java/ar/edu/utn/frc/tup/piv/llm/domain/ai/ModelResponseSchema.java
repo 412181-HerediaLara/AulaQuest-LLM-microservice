@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Validador de schema estricto de salida (H10·CA4). {@link
  * ModelFunction#TUTOR} espera texto libre (prosa socrática, dentro de un largo
@@ -14,18 +15,20 @@ public final class ModelResponseSchema {
   private static final List<String> SCORE_KEYS =
       List.of("autonomy", "clarity", "compliance", "efficiency", "progression");
 
-  /** Schema del JSON de puntajes del evaluador para esta instancia. */
-  private final EvaluatorScoreSchema evaluatorSchema;
+  /** Validación del JSON de puntajes del evaluador para esta instancia. */
+  private final Consumer<String> evaluatorValidation;
 
-  /** Validador con las cinco dimensiones por defecto. */
+  /** Validador con las cinco dimensiones por defecto y justificación y
+   * confianza opcionales (calibración y shadow). */
   public ModelResponseSchema() {
-    this(SCORE_KEYS);
+    this.evaluatorValidation = new EvaluatorScoreSchema(SCORE_KEYS)::validate;
   }
 
-  /** Validador con claves parametrizadas por la rúbrica.
+  /** Validador de la nota explicada de producción: puntaje, justificación
+   * por dimensión y confianza, para las claves de la rúbrica.
    * @param expectedScoreKeys claves de dimensión que define la rúbrica */
   public ModelResponseSchema(List<String> expectedScoreKeys) {
-    this.evaluatorSchema = new EvaluatorScoreSchema(expectedScoreKeys);
+    this.evaluatorValidation = new ExplainedScoreSchema(expectedScoreKeys)::validate;
   }
 
   /** Para EVALUATOR deja solo el objeto JSON (sin fences ni texto alrededor).
@@ -43,7 +46,7 @@ public final class ModelResponseSchema {
   public void validate(ModelFunction function, String text) {
     switch (function) {
       case TUTOR -> validateProse(text);
-      case EVALUATOR -> evaluatorSchema.validate(text);
+      case EVALUATOR -> evaluatorValidation.accept(text);
       default ->
           throw new UnsupportedOperationException(
               "La función " + function + " todavía no tiene adaptador ni schema definido");

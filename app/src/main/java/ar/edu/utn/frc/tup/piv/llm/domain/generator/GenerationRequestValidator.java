@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedTextScreen;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -13,12 +14,26 @@ public final class GenerationRequestValidator {
   /** Suma que deben dar los porcentajes. */
   private static final int FULL_PERCENT = 100;
 
+  /** Motivo general cuando el tema de foco trae texto no permitido. Nunca repite
+   * el texto recibido. */
+  public static final String FOCUS_TOPIC_NOT_ALLOWED =
+      "El tema de foco contiene texto no permitido";
+
+  /** Motivo general cuando las indicaciones traen texto no permitido. Nunca
+   * repite el texto recibido. */
+  public static final String INSTRUCTIONS_NOT_ALLOWED =
+      "Las indicaciones contienen texto no permitido";
+
   /** Límites del pedido. */
   private final GeneratorLimits.RequestLimits limits;
+
+  /** Filtro del texto libre del docente (dominio sin Spring). */
+  private final UntrustedTextScreen screen;
 
   /** @param limitsParam límites configurados del generador */
   public GenerationRequestValidator(GeneratorLimits limitsParam) {
     this.limits = limitsParam.request();
+    this.screen = new UntrustedTextScreen();
   }
 
   /**
@@ -63,22 +78,30 @@ public final class GenerationRequestValidator {
       violations.add(
           "El tema de foco no puede superar los " + limits.maxFocusTopicChars() + " caracteres");
     }
+    if (screen.rejectionReason(focus).isPresent()) {
+      violations.add(FOCUS_TOPIC_NOT_ALLOWED);
+    }
     failIfAny(violations);
   }
 
   /**
-   * Valida el largo de las indicaciones libres del docente.
+   * Valida el largo y el texto no permitido de las indicaciones libres del
+   * docente.
    *
    * @param instructions indicaciones, posiblemente null
    */
   public void validateInstructions(String instructions) {
+    List<String> violations = new ArrayList<>();
     if (instructions != null && instructions.length() > limits.maxInstructionsChars()) {
-      failIfAny(
-          List.of(
-              "Las indicaciones no pueden superar los "
-                  + limits.maxInstructionsChars()
-                  + " caracteres"));
+      violations.add(
+          "Las indicaciones no pueden superar los "
+              + limits.maxInstructionsChars()
+              + " caracteres");
     }
+    if (screen.rejectionReason(instructions).isPresent()) {
+      violations.add(INSTRUCTIONS_NOT_ALLOWED);
+    }
+    failIfAny(violations);
   }
 
   private static void checkPages(DocumentRange range, List<String> violations) {

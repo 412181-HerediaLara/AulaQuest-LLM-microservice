@@ -9,7 +9,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Function assignment references a deployment, never a provider/model string pair. */
+/** La asignación de función referencia un deployment, nunca un par de strings
+ * provider/model. */
 @Repository
 public class FunctionModelConfigRepository implements FunctionModelAssignmentPort {
   /** Acceso JDBC a la base propia del servicio. */
@@ -65,10 +66,11 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
         actor.delegatedUserId());
   }
 
-  /** Replaces the principal while retaining an existing configuration's enabled flag.
-   * @param function target function.
-   * @param deploymentId new principal.
-   * @param actor caller. */
+  /** Reemplaza el principal conservando el estado habilitado de la configuración
+   * existente.
+   * @param function función objetivo
+   * @param deploymentId nuevo principal
+   * @param actor llamador */
   @Override
   public void upsertPreservingEnabled(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
     jdbc.update(
