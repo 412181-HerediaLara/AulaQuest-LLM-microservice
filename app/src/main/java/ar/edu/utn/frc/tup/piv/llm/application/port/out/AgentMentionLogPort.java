@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Registro de las menciones al @agente y su resultado (LLM-S18-H01, #4049). */
 public interface AgentMentionLogPort {
@@ -15,6 +17,31 @@ public interface AgentMentionLogPort {
    * @param batchSize máximo de filas a borrar
    * @return filas borradas */
   int purgeOlderThan(OffsetDateTime cutoff, int batchSize);
+
+  /** Resultado ya guardado de una mención, para repetirlo (#6686).
+   * @param messageId id del mensaje del chat
+   * @return la fila registrada, o vacío si todavía no se procesó */
+  Optional<Recorded> find(String messageId);
+
+  /** Ejecuta {@code work} con un lock exclusivo por {@code messageId}, válido
+   * entre réplicas: dos pedidos simultáneos del mismo mensaje se serializan.
+   * @param messageId id del mensaje del chat
+   * @param work trabajo a ejecutar con el lock tomado
+   * @param <T> tipo del resultado
+   * @return lo que devuelva {@code work} */
+  <T> T withMessageLock(String messageId, Supplier<T> work);
+
+  /** @param courseCohortId curso-cohorte con que se registró
+   * @param outcome resultado registrado ({@code answered}, ...)
+   * @param replyText respuesta publicada; solo si fue respondida
+   * @param citations fuentes de la respuesta publicada */
+  record Recorded(
+      UUID courseCohortId, String outcome, String replyText, List<Citation> citations) {
+    /** Copia defensivamente las citas. */
+    public Recorded {
+      citations = List.copyOf(java.util.Objects.requireNonNullElse(citations, List.of()));
+    }
+  }
 
   /** @param messageId id del mensaje del chat (idempotencia)
    * @param courseCohortId curso-cohorte

@@ -99,6 +99,8 @@ public class AgentMentionService {
   private final AgentMentionMetrics metrics;
   /** Registro persistente de menciones (#4049); {@code null} si no hay base. */
   private final AgentMentionLogPort mentionLog;
+  /** Repite el resultado de una mención ya procesada (#6686). */
+  private final MentionReplay replay;
 
   /** Recuperación del material: RAG por cohorte y contexto con la SupportPolicy.
    * @param ragQueryService recuperación aislada por cohorte
@@ -159,6 +161,7 @@ public class AgentMentionService {
     this.auditRepository = usageTracking.auditRepository();
     this.metrics = usageTracking.metrics();
     this.mentionLog = usageTracking.mentionLog();
+    this.replay = new MentionReplay(quotaRegistry);
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
   }
 
@@ -207,13 +210,32 @@ public class AgentMentionService {
         DEFAULT_MODEL_TIMEOUT_MS);
   }
 
+  /** Procesa la mención una sola vez por {@code message_id} (#6686): con el
+   * lock del mensaje tomado, repite el resultado guardado sin RAG, cuota ni
+   * modelo; si no hay uno repetible, la procesa.
+   * @param request datos de la mención (texto, cohorte, alumno, hilo)
+   * @param actor identidad del actor, para auditoría (puede ser {@code null})
+   * @return respuesta generada, repetida, de abstención o de bloqueo */
+  public Optional<Response> processMention(Request request, CallerIdentity actor) {
+    if (mentionLog == null) {
+      return process(request, actor);
+    }
+    return mentionLog.withMessageLock(
+        request.messageId(),
+        () ->
+            mentionLog
+                .find(request.messageId())
+                .flatMap(recorded -> replay.responseFor(recorded, request))
+                .or(() -> process(request, actor)));
+  }
+
   /** Procesa la mención al agente una vez validado el remitente y el hilo:
    * guardarraíles de entrada, cuota, recuperación RAG por cohorte, abstención
    * si no hay fuentes, generación, sanitización de auto-mención y moderación.
    * @param request datos de la mención (texto, cohorte, alumno, hilo)
    * @param actor identidad del actor, para auditoría (puede ser {@code null})
    * @return respuesta generada (o de abstención/bloqueo), siempre presente */
-  public Optional<Response> processMention(Request request, CallerIdentity actor) {
+  private Optional<Response> process(Request request, CallerIdentity actor) {
     // 1. Guardarraíles de entrada anti-jailbreak (CA4, T5) — se evalúa antes
     //    de descontar cuota
     if (inputGuard.isJailbreak(request.text())) {

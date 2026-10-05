@@ -2,15 +2,30 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** {@link AgentMentionLogPort} sobre {@code llm.agent_mentions} (V65). */
 @Repository
 public class JdbcAgentMentionLog implements AgentMentionLogPort {
+  /** Espacio de claves propio de los advisory locks de menciones (#6686),
+   * para no chocar con otros locks de la base. */
+  private static final int LOCK_NAMESPACE = 6686;
+  /** Tipo de la lista de citas guardada en JSONB. */
+  private static final TypeReference<List<Citation>> CITATION_LIST =
+      new TypeReference<>() { };
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
   /** Serializa las citas a JSONB. */
@@ -79,6 +94,61 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
       return text;
     }
     return text.substring(0, text.offsetByCodePoints(0, maxChars));
+  }
+
+  /** @param messageId id del mensaje del chat
+   * @return la fila registrada, o vacío si todavía no se procesó */
+  @Override
+  public Optional<Recorded> find(String messageId) {
+    return jdbc.query(
+            "select course_cohort_id, outcome, reply_text, citations::text as citations"
+                + " from llm.agent_mentions where message_id = ?",
+            (rs, row) ->
+                new Recorded(
+                    rs.getObject("course_cohort_id", UUID.class),
+                    rs.getString("outcome"),
+                    rs.getString("reply_text"),
+                    citations(rs.getString("citations"))),
+            messageId)
+        .stream()
+        .findFirst();
+  }
+
+  /** Advisory lock de sesión sobre el {@code message_id}, en una conexión
+   * propia que queda ocupada mientras dura {@code work} (sin migración).
+   * @param messageId id del mensaje del chat
+   * @param work trabajo a ejecutar con el lock tomado
+   * @param <T> tipo del resultado
+   * @return lo que devuelva {@code work} */
+  @Override
+  public <T> T withMessageLock(String messageId, Supplier<T> work) {
+    return jdbc.execute(
+        (ConnectionCallback<T>)
+            connection -> {
+              advisory(connection, "select pg_advisory_lock(?, hashtext(?))", messageId);
+              try {
+                return work.get();
+              } finally {
+                advisory(connection, "select pg_advisory_unlock(?, hashtext(?))", messageId);
+              }
+            });
+  }
+
+  private static void advisory(Connection connection, String sql, String messageId)
+      throws SQLException {
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setInt(1, LOCK_NAMESPACE);
+      statement.setString(2, messageId);
+      statement.execute();
+    }
+  }
+
+  private List<Citation> citations(String jsonText) {
+    try {
+      return json.readValue(jsonText, CITATION_LIST);
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("No se pudieron leer las citas guardadas", exception);
+    }
   }
 
   private String citationsJson(Entry entry) {
