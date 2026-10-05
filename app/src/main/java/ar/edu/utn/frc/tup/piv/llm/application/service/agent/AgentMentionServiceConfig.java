@@ -5,7 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
+import java.time.Duration;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -33,18 +35,19 @@ public class AgentMentionServiceConfig {
   }
 
   /** @param quotaRegistry control de cuotas diarias por alumno y función
-   * @param auditRepository repositorio de auditoría, o {@code null} si no
-   *     está disponible en el contexto
+   * @param auditRepository repositorio de auditoría, o {@code null}
    * @param metrics métricas de resultado de las menciones (#4051)
    * @param mentionLog registro persistente de menciones (#4049)
+   * @param inFlightWaitMs espera por el mismo mensaje en proceso (#6686)
    * @return cuotas, auditoría, métricas y registro en {@code UsageTracking} */
   @Bean
   public AgentMentionService.UsageTracking agentMentionUsageTracking(
       QuotaRegistry quotaRegistry,
       @Autowired(required = false) AuditRepository auditRepository,
       AgentMentionMetrics metrics,
-      AgentMentionLogPort mentionLog) {
+      AgentMentionLogPort mentionLog,
+      @Value("${llm.agent.mentions.in-flight-wait-ms:2500}") long inFlightWaitMs) {
     return new AgentMentionService.UsageTracking(
-        quotaRegistry, auditRepository, metrics, mentionLog);
+        quotaRegistry, auditRepository, metrics, mentionLog, Duration.ofMillis(inFlightWaitMs));
   }
 }
