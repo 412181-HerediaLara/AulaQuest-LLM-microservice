@@ -30,8 +30,10 @@ import org.junit.jupiter.api.Test;
 /**
  * Pins the idempotent replay path at the HTTP wire: a preset response stored before the migration
  * (camelCase JSON, as the internal records always serialized) is read back into its internal type
- * and leaves through the boundary DTO, which must emit snake_case. The stored JSONB keys are data,
- * not wire schema, so they stay camelCase; only the DTO shell changes.
+ * and leaves through the boundary DTO, which must emit snake_case. The stored JSONB keeps its
+ * camelCase keys, but the boundary renames the structural keys of the {@code rubric_snapshot} and
+ * {@code golden_set_snapshot} envelopes, so the replayed preset leaves its snapshot structure in
+ * snake_case while opaque data subtrees and map-data keys stay untouched.
  */
 class IdempotentReplayWireTest {
 
@@ -116,9 +118,10 @@ class IdempotentReplayWireTest {
     assertThat(wire.has("authorUserId") || wire.has("suggestedUserPrompt") || wire.has("createdAt"))
         .as("no camelCase wire key survives the replay")
         .isFalse();
-    // The snapshot body is internal JSONB data: its keys stay camelCase by decision.
-    assertThat(wire.path("rubric_snapshot").has("userPrompt")).isTrue();
-    assertThat(wire.path("rubric_snapshot").has("user_prompt")).isFalse();
+    // The snapshot structure is wire schema: its structural keys leave in snake_case even when
+    // replayed from a legacy camelCase JSONB row.
+    assertThat(wire.path("rubric_snapshot").has("user_prompt")).isTrue();
+    assertThat(wire.path("rubric_snapshot").has("userPrompt")).isFalse();
   }
 
   @Test
