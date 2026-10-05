@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricTemplateService;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,9 +33,12 @@ public class RubricTemplateCatalogController {
   public TemplatePage list() {
     authorization.require();
     return new TemplatePage(
-        templates.list().stream().filter(item -> "PUBLISHED".equals(item.state())).toList());
+        templates.list().stream()
+            .filter(item -> "PUBLISHED".equals(item.state()))
+            .map(RubricVersionResponse::from)
+            .toList());
   }
 
   /** @param items plantillas de rúbrica publicadas. */
-  public record TemplatePage(List<RubricDraftService.RubricVersion> items) { }
+  public record TemplatePage(List<RubricVersionResponse> items) { }
 }

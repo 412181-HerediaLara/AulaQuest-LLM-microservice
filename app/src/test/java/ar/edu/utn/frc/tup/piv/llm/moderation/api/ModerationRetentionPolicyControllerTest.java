@@ -14,6 +14,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRetentionPolicyService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /** Pruebas del endpoint de configuración de políticas de retención (LLM-S13-H02 / CA4). */
 class ModerationRetentionPolicyControllerTest {
@@ -99,5 +104,30 @@ class ModerationRetentionPolicyControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.BLOCK_CONFIRMED", is(30)))
         .andExpect(jsonPath("$.BLOCK_REVERSED", is(90)));
+  }
+
+  @Test
+  @DisplayName("La respuesta es exactamente el mapa, sin envoltorio ni claves camelCase")
+  void getPoliciesReturnsExactlyTheRetentionMap() throws Exception {
+    Map<String, Integer> expected = new LinkedHashMap<>();
+    expected.put("BLOCK_CONFIRMED", 30);
+    expected.put("BLOCK_REVERSED", 90);
+    when(policyService.getPolicies()).thenReturn(expected);
+
+    String body =
+        mvc.perform(get("/api/llm/operations/retention-policy/moderation"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    Map<String, Integer> parsed =
+        new ObjectMapper().readValue(body, new TypeReference<Map<String, Integer>>() {});
+    assertThat(parsed.keySet())
+        .containsExactlyInAnyOrder("BLOCK_CONFIRMED", "BLOCK_REVERSED")
+        .doesNotContain("policies", "retentionDays", "retention_days");
+    assertThat(parsed)
+        .containsEntry("BLOCK_CONFIRMED", 30)
+        .containsEntry("BLOCK_REVERSED", 90);
   }
 }

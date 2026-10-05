@@ -1,12 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.PublishPresetRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.ClonedRubricResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.PresetDetailResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.PresetPageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetDetail;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetPage;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -49,39 +50,40 @@ public class EvaluationPresetController {
    * @param size tamaño de página.
    * @return plantillas públicas y privadas propias. */
   @GetMapping
-  public PresetPage list(
+  public PresetPageResponse list(
       @RequestParam(required = false) String q,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return service.findAvailable(authorization.require(), q, page, size);
+    return PresetPageResponse.from(service.findAvailable(authorization.require(), q, page, size));
   }
 
   /** @param id plantilla buscada.
    * @return la plantilla completa si es visible para el llamador. */
   @GetMapping("/{id}")
-  public PresetDetail get(@PathVariable UUID id) {
-    return service.findById(id, authorization.require());
+  public PresetDetailResponse get(@PathVariable UUID id) {
+    return PresetDetailResponse.from(service.findById(id, authorization.require()));
   }
 
   /** @param request datos de la plantilla.
    * @param idempotencyKey clave de idempotencia.
    * @return 201 con la plantilla creada. */
   @PostMapping
-  public ResponseEntity<PresetDetail> publish(
+  public ResponseEntity<PresetDetailResponse> publish(
       @Valid @RequestBody PublishPresetRequest request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     CallerIdentity actor = authorization.require();
-    PresetDetail created =
-        service.publish(
-            new EvaluationPresetService.PublishPresetCommand(
-                request.title(),
-                request.description(),
-                request.authorName(),
-                request.visibility(),
-                request.sourceRubricVersionId(),
-                request.sourceGoldenSetVersionId()),
-            actor,
-            idempotencyKey);
+    PresetDetailResponse created =
+        PresetDetailResponse.from(
+            service.publish(
+                new EvaluationPresetService.PublishPresetCommand(
+                    request.title(),
+                    request.description(),
+                    request.authorName(),
+                    request.visibility(),
+                    request.sourceRubricVersionId(),
+                    request.sourceGoldenSetVersionId()),
+                actor,
+                idempotencyKey));
     return ResponseEntity.created(URI.create("/api/llm/evaluation-presets/" + created.id())).body(created);
   }
 
@@ -90,14 +92,14 @@ public class EvaluationPresetController {
    * @param idempotencyKey clave de idempotencia.
    * @return 201 con el borrador de rúbrica creado en el curso. */
   @PostMapping("/{id}/clone-to-course/{courseId}")
-  public ResponseEntity<EvaluationPresetService.ClonedRubric> cloneToCourse(
+  public ResponseEntity<ClonedRubricResponse> cloneToCourse(
       @PathVariable UUID id,
       @PathVariable UUID courseId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     CallerIdentity actor = authorization.require();
     courseAuthorization.requireTeacher(courseId, actor);
-    EvaluationPresetService.ClonedRubric created =
-        service.clonePresetToCourse(id, courseId, actor, idempotencyKey);
+    ClonedRubricResponse created =
+        ClonedRubricResponse.from(service.clonePresetToCourse(id, courseId, actor, idempotencyKey));
     return ResponseEntity.created(URI.create("/api/llm/courses/" + courseId + "/rubrics/" + created.id()))
         .body(created);
   }

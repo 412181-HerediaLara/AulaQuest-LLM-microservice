@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
 /** Respuesta a la mención del agente con citas y estado (HU LLM-S18-H01 · T1).
@@ -7,7 +8,9 @@ import java.util.List;
  * @param citations fuentes RAG citadas; nunca {@code null} (se normaliza)
  * @param status estado del procesamiento de la mención. */
 public record AgentMentionResponse(
-    String replyText, List<MentionCitationDto> citations, String status) {
+    @JsonProperty("reply_text") String replyText,
+    List<MentionCitationDto> citations,
+    String status) {
   /** Normaliza {@code citations} nulo a lista vacía. */
   public AgentMentionResponse {
     if (citations == null) {

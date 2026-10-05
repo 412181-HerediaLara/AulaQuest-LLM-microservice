@@ -129,7 +129,7 @@ class RagEmbeddingsH03BddIT extends AbstractIntegrationIT {
                     + " pequeños hasta llegar a un caso base que corta la llamada.",
                 "Unidad 11. El modelo relacional organiza los datos en tablas con filas, columnas,"
                     + " claves primarias y claves foráneas entre las tablas."));
-    assertThat(document.path("pendingChunks").asInt()).isZero();
+    assertThat(document.path("pending_chunks").asInt()).isZero();
 
     List<DocumentChunk> top3 =
         ragQuery.retrieveCohortContext(
@@ -168,17 +168,17 @@ class RagEmbeddingsH03BddIT extends AbstractIntegrationIT {
 
     JsonNode document = upload(pdf(pages));
 
-    assertThat(document.path("chunkCount").asInt()).isEqualTo(20);
-    assertThat(document.path("pendingChunks").asInt()).isEqualTo(4);
+    assertThat(document.path("chunk_count").asInt()).isEqualTo(20);
+    assertThat(document.path("pending_chunks").asInt()).isEqualTo(4);
     JsonNode listed = listDocuments().get(0);
-    assertThat(listed.path("pendingChunks").asInt()).isEqualTo(4);
+    assertThat(listed.path("pending_chunks").asInt()).isEqualTo(4);
 
     // Cuando el proveedor vuelve, el reindexado completa los pendientes.
     PROVIDER.removeStub(down);
     while (reindex.reindexNextBatch() > 0) {
       // un lote por vuelta
     }
-    assertThat(listDocuments().get(0).path("pendingChunks").asInt()).isZero();
+    assertThat(listDocuments().get(0).path("pending_chunks").asInt()).isZero();
   }
 
   @Test
@@ -204,7 +204,7 @@ class RagEmbeddingsH03BddIT extends AbstractIntegrationIT {
                                 .file(new MockMultipartFile(
                                     "file", "apunte.pdf", "application/pdf", pdf))),
                         cohort)
-                    .param("courseCohortId", cohort.toString())
+                    .param("course_cohort_id", cohort.toString())
                     .header("Idempotency-Key", UUID.randomUUID().toString()))
             .andExpect(status().isCreated()));
   }
@@ -213,7 +213,7 @@ class RagEmbeddingsH03BddIT extends AbstractIntegrationIT {
     return body(
         mvc.perform(
                 TutorRagIT.cohortTeacher(TutorRagIT.practice(get("/api/llm/rag/documents")), cohort)
-                    .param("courseCohortId", cohort.toString()))
+                    .param("course_cohort_id", cohort.toString()))
             .andExpect(status().isOk()));
   }
 

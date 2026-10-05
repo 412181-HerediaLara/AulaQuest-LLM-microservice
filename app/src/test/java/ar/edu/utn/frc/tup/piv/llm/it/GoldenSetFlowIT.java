@@ -13,8 +13,8 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
       """
 {"transcript":[{"role":"STUDENT","content":"¿Cómo calculo la complejidad de una búsqueda binaria?"}],
  "challengeContext":{"statement":"Explicar complejidad logarítmica","expectedKeyPoints":["mitad","O(log n)"]},
- "author":"Docente","referenceScores":{"AUTONOMY":85,"CLARITY":90,"PROGRESSION":88,"COMPLIANCE":92,"EFFICIENCY":85},
- "scoreJustifications":{"AUTONOMY":"resolvió solo"}}""";
+ "author":"Docente","reference_scores":{"AUTONOMY":85,"CLARITY":90,"PROGRESSION":88,"COMPLIANCE":92,"EFFICIENCY":85},
+ "score_justifications":{"AUTONOMY":"resolvió solo"}}""";
 
   private String draftWithCases(UUID course, int cases) throws Exception {
     String base = "/api/llm/courses/" + course + "/golden-sets";

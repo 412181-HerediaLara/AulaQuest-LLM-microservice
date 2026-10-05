@@ -1,9 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayBudgetSnapshotResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayCallRecordResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayUsageSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,7 +50,11 @@ public class GatewayUsageController {
   public UsageReport usage() {
     authorization.require();
     return new UsageReport(
-        usageLog.summary(), Arrays.stream(ModelFunction.values()).map(budget::snapshot).toList());
+        usageLog.summary().stream().map(GatewayUsageSummaryResponse::from).toList(),
+        Arrays.stream(ModelFunction.values())
+            .map(budget::snapshot)
+            .map(GatewayBudgetSnapshotResponse::from)
+            .toList());
   }
 
   /** Lista las últimas llamadas registradas al gateway.
@@ -54,14 +62,15 @@ public class GatewayUsageController {
    *     {@value #MAX_CALLS_LIMIT})
    * @return las últimas llamadas registradas, más recientes primero. */
   @GetMapping("/calls")
-  public List<GatewayUsageLog.CallRecord> calls(
+  public List<GatewayCallRecordResponse> calls(
       @RequestParam(defaultValue = "50") int limit) {
     authorization.require();
-    return usageLog.recent(Math.min(Math.max(limit, 1), MAX_CALLS_LIMIT));
+    return GatewayCallRecordResponse.from(usageLog.recent(Math.min(Math.max(limit, 1), MAX_CALLS_LIMIT)));
   }
 
   /** @param byFunction resumen de consumo agrupado por función del modelo.
    * @param budgets estado de presupuesto (llamadas/costo) por función. */
   public record UsageReport(
-      List<GatewayUsageLog.Summary> byFunction, List<GatewayBudget.Snapshot> budgets) { }
+      @JsonProperty("by_function") List<GatewayUsageSummaryResponse> byFunction,
+      List<GatewayBudgetSnapshotResponse> budgets) { }
 }

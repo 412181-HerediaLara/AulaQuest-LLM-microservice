@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.CourseOverlayItemResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService;
@@ -47,11 +48,14 @@ public class CourseRubricOverlayController {
   public CourseOverlayPage list(@PathVariable UUID courseId) {
     var actor = authorization.require();
     courseAuthorization.requireTeacher(courseId, actor);
-    return new CourseOverlayPage(overlayService.listAllByCourse(courseId));
+    return new CourseOverlayPage(
+        overlayService.listAllByCourse(courseId).stream()
+            .map(CourseOverlayItemResponse::from)
+            .toList());
   }
 
   /**
    * @param items overlays de rúbrica de los desafíos del curso.
    */
-  public record CourseOverlayPage(List<ChallengeRubricOverlayService.CourseOverlayItem> items) { }
+  public record CourseOverlayPage(List<CourseOverlayItemResponse> items) { }
 }
