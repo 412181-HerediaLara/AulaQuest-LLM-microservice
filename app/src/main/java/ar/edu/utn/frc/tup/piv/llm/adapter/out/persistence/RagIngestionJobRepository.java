@@ -197,6 +197,32 @@ public class RagIngestionJobRepository {
     }
   }
 
+  /** Marca un trabajo como fallido pero recuperable (HU #3989, tarea 3996),
+   * sin mandarlo a la Dead-Letter Queue: puede reintentarse.
+   * @param id trabajo a marcar
+   * @param attempts intentos consumidos hasta el fallo
+   * @param reason causa legible del fallo */
+  public void markFailed(UUID id, int attempts, String reason) {
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'FAILED', attempts = ?, last_error = ?,"
+            + " updated_at = now() where id = ? and state = 'RUNNING'",
+        attempts,
+        reason,
+        id);
+  }
+
+  /** Devuelve a la cola un trabajo en FAILED para reintentarlo.
+   * @param id trabajo a reintentar
+   * @return {@code true} si el trabajo estaba en FAILED y se reencoló */
+  public boolean retryFailed(UUID id) {
+    return jdbc.update(
+            "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
+                + " next_attempt_at = now(), last_error = null, updated_at = now()"
+                + " where id = ? and state = 'FAILED'",
+            id)
+        > 0;
+  }
+
   /** Inserta la traza append-only del descarte (CA2).
    * @param jobId trabajo descartado
    * @param reason causa legible del descarte */

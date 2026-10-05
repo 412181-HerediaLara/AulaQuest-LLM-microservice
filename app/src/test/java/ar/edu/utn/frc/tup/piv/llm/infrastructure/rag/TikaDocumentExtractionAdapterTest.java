@@ -171,6 +171,40 @@ class TikaDocumentExtractionAdapterTest {
     }
   }
 
+  @Test
+  void aScannedPageWithoutTextButWithAnImageIsKeptForOcrRouting() throws Exception {
+    byte[] pdf = pdfWithImageOnlyPage(600, 800);
+
+    var extracted = adapter.extractTextWithPages(pdf);
+
+    assertThat(extracted.totalPages()).isEqualTo(1);
+    assertThat(extracted.pages()).hasSize(1);
+    assertThat(extracted.pages().get(0).pageNumber()).isEqualTo(1);
+    assertThat(extracted.pages().get(0).signals().imageAreaRatio()).isGreaterThan(0.0);
+    assertThat(extracted.pages().get(0).text()).isBlank();
+  }
+
+  private byte[] pdfWithImageOnlyPage(int width, int height) throws IOException {
+    try (PDDocument document = new PDDocument()) {
+      PDPage page = new PDPage();
+      document.addPage(page);
+      java.awt.image.BufferedImage image =
+          new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      var graphics = image.createGraphics();
+      graphics.setColor(java.awt.Color.LIGHT_GRAY);
+      graphics.fillRect(0, 0, width, height);
+      graphics.dispose();
+      var xobject =
+          org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document, image);
+      try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+        stream.drawImage(xobject, 50, 50);
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      document.save(out);
+      return out.toByteArray();
+    }
+  }
+
   private byte[] pdfWithText(String... texts) throws IOException {
     try (PDDocument document = new PDDocument()) {
       for (String text : texts) {

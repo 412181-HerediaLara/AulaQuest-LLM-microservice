@@ -22,13 +22,24 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 @EnableConfigurationProperties({RagChunkingProperties.class, RagPageClassifierProperties.class})
 public class RagIngestionServiceConfig {
 
+  /** Timeout por defecto de la generación de embeddings, en milisegundos. */
+  private static final long DEFAULT_EMBEDDING_TIMEOUT_MS = 8000;
+
   /** @param textExtractor extrae texto y páginas del documento
    * @param diagramDetector detecta y decodifica diagramas/imágenes del documento
-   * @return extracción y detección de diagramas agrupadas */
+   * @param tableExtraction extrae tablas con líneas del PDF
+   * @param ocr reconoce texto de páginas escaneadas
+   * @param objectStorage almacena las imágenes extraídas
+   * @return extracción, diagramas, tablas, OCR y almacenamiento agrupados */
   @Bean
   public RagIngestionService.DocumentProcessing ragIngestionDocumentProcessing(
-      DocumentExtractionPort textExtractor, DiagramDetectionPort diagramDetector) {
-    return new RagIngestionService.DocumentProcessing(textExtractor, diagramDetector);
+      DocumentExtractionPort textExtractor,
+      DiagramDetectionPort diagramDetector,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort tableExtraction,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage) {
+    return new RagIngestionService.DocumentProcessing(
+        textExtractor, diagramDetector, tableExtraction, ocr, objectStorage);
   }
 
   /** @param maxUploadBytes tamaño máximo permitido del documento, en bytes
@@ -50,19 +61,52 @@ public class RagIngestionServiceConfig {
     return new RagIngestionService.IdempotentUpload(idempotency, mapper);
   }
 
+  /** @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad
+   * @return post-proceso del material agrupado */
+  @Bean
+  public RagIngestionService.PostProcessing ragIngestionPostProcessing(
+      PageClassificationService pageClassification, RagQualityService quality) {
+    return new RagIngestionService.PostProcessing(pageClassification, quality);
+  }
+
   /** @param vectorStoreParam almacén vectorial de indexación
    * @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam vectorización de los fragmentos
    * @param chunkerParam segmentador de texto configurado
+   * @param postProcessingParam clasificación de páginas y calidad
    * @return colaboradores de indexación agrupados */
   @Bean
   public RagIngestionService.Indexing ragIngestionIndexing(
       VectorStorePort vectorStoreParam,
       RagDocumentRepository documentsParam,
       EmbeddingInvocationService embeddingsParam,
-      TextChunker chunkerParam) {
+      TextChunker chunkerParam,
+      RagIngestionService.PostProcessing postProcessingParam) {
     return new RagIngestionService.Indexing(
-        vectorStoreParam, documentsParam, embeddingsParam, chunkerParam);
+        vectorStoreParam, documentsParam, embeddingsParam, chunkerParam, postProcessingParam);
+  }
+
+  /** @param diagramDetector detector de figuras del PDF
+   * @param embeddings vectorización del contenido
+   * @param tableExtraction extracción de tablas
+   * @param ocr reconocimiento de texto de escaneadas
+   * @param objectStorage almacenamiento de imágenes
+   * @return constructor de chunks visuales */
+  @Bean
+  public RagVisualIndexer ragVisualIndexer(
+      DiagramDetectionPort diagramDetector,
+      EmbeddingInvocationService embeddings,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort tableExtraction,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage) {
+    return new RagVisualIndexer(
+        diagramDetector,
+        embeddings,
+        tableExtraction,
+        ocr,
+        objectStorage,
+        java.time.Duration.ofMillis(DEFAULT_EMBEDDING_TIMEOUT_MS));
   }
 
   /** @param properties propiedades de fragmentación

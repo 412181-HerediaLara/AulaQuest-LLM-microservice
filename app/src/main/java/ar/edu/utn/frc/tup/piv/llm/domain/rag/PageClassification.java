@@ -14,6 +14,12 @@ public record PageClassification(
    * @param pageType tipo de contenido detectado
    * @return la clasificación con su ruta consistente */
   public static PageClassification of(int pageIndex, PageType pageType) {
+    // Se valida el nulo ANTES de derivar la ruta: routeFor(null) lanzaría NPE
+    // en el switch en vez del IllegalArgumentException que documenta el
+    // constructor canónico (inconsistencia detectada en la auditoría).
+    if (pageType == null) {
+      throw new IllegalArgumentException("pageType y extractionRoute son obligatorios");
+    }
     return new PageClassification(pageIndex, pageType, routeFor(pageType));
   }
 
@@ -30,7 +36,7 @@ public record PageClassification(
 
   /** Impide construir un par tipo/ruta incoherente por el constructor canónico. */
   public PageClassification {
-    if (pageIndex < 1) {
+    if (pageIndex <= 0) {
       throw new IllegalArgumentException("pageIndex debe ser >= 1");
     }
     if (pageType == null || extractionRoute == null) {

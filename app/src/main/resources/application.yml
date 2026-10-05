@@ -201,6 +201,18 @@ llm:
     page-classifier:
       text-density-threshold: ${LLM_RAG_PAGE_TEXT_DENSITY_THRESHOLD:0.15}
       image-area-ratio-threshold: ${LLM_RAG_PAGE_IMAGE_AREA_RATIO_THRESHOLD:0.30}
+    # HU #3989 (tareas 3991/3995/3996): OCR de escaneadas, reporte de calidad y
+    # estado FAILED recuperable. El OCR requiere tesseract-ocr en la imagen.
+    ocr:
+      enabled: ${LLM_RAG_OCR_ENABLED:false}
+      language: ${LLM_RAG_OCR_LANGUAGE:spa+eng}
+      data-path: ${LLM_RAG_OCR_DATA_PATH:}
+    quality:
+      # Si es true, un material bajo el umbral se rechaza con 409.
+      enforce: ${LLM_RAG_QUALITY_ENFORCE:false}
+      min-chars-per-page: ${LLM_RAG_QUALITY_MIN_CHARS_PER_PAGE:100}
+      max-non-printable-ratio: ${LLM_RAG_QUALITY_MAX_NON_PRINTABLE_RATIO:0.05}
+      max-pages-without-chunks-ratio: ${LLM_RAG_QUALITY_MAX_PAGES_WITHOUT_CHUNKS_RATIO:0.10}
     # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
     extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
     video:

@@ -114,4 +114,34 @@ class PageClassifierTest {
     assertThat(scanned.pageType()).isEqualTo(PageType.SCANNED_TEXT);
     assertThat(text.pageType()).isEqualTo(PageType.TEXT);
   }
+
+  @Test
+  void aDetectedTableTakesPrecedenceOverEveryOtherSignal() {
+    PageEvidence evidence = new PageEvidence(1, 0.90, 0.95, true, true);
+
+    PageClassification result = classifier.classify(evidence);
+
+    assertThat(result.pageType()).isEqualTo(PageType.TABLE);
+    assertThat(result.extractionRoute()).isEqualTo(ExtractionRoute.TABLE_EXTRACTION);
+  }
+
+  @Test
+  void aDetectedDiagramIsClassifiedForVision() {
+    PageEvidence evidence = new PageEvidence(1, 0.50, 0.10, false, true);
+
+    PageClassification result = classifier.classify(evidence);
+
+    assertThat(result.pageType()).isEqualTo(PageType.DIAGRAM);
+    assertThat(result.extractionRoute()).isEqualTo(ExtractionRoute.VISION);
+  }
+
+  @Test
+  void rejectsStrictlyNonNumericThresholds() {
+    assertThatThrownBy(() -> new PageClassifier(Double.NaN, 0.3))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("textDensityThreshold");
+    assertThatThrownBy(() -> new PageClassifier(0.2, Double.POSITIVE_INFINITY))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("imageAreaRatioThreshold");
+  }
 }

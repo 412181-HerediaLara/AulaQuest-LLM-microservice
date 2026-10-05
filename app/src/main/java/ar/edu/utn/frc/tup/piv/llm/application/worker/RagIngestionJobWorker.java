@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
@@ -110,6 +111,9 @@ public class RagIngestionJobWorker {
   /** Extrae texto y páginas de un documento ofimático (FILE). */
   private final DocumentExtractionPort documentExtraction;
 
+  /** Detecta y decodifica diagramas del PDF (FILE, #3989). */
+  private final DiagramSignalEnricher diagramEnricher;
+
   /** Valida tamaño y firma de un documento descargado (FILE). */
   private final DocumentUploadValidator uploadValidator;
 
@@ -137,6 +141,8 @@ public class RagIngestionJobWorker {
     this.courseContent = dependencies.extractors().courseContent();
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documentExtraction();
+    this.diagramEnricher =
+        new DiagramSignalEnricher(dependencies.extractors().diagramDetector());
     this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
     this.failures = dependencies.failures();
     this.videoEnabled = options.videoEnabled();
@@ -153,12 +159,14 @@ public class RagIngestionJobWorker {
    * @param urlExtraction extractor de enlaces (LINK)
    * @param courseContent descarga de Cursos (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
-   * @param documentExtraction extracción de documentos (FILE) */
+   * @param documentExtraction extracción de documentos (FILE)
+   * @param diagramDetector detección de diagramas del PDF (FILE, #3989) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
       CourseContentPort courseContent,
       VideoTranscriptPort videoTranscript,
-      DocumentExtractionPort documentExtraction) { }
+      DocumentExtractionPort documentExtraction,
+      DiagramDetectionPort diagramDetector) { }
 
   /** Colaboradores de extracción, indexado y reporte de fallos del worker.
    * @param jobs cola interna de trabajos
@@ -233,8 +241,11 @@ public class RagIngestionJobWorker {
             job, job.attempts() + 1, "La extracción de video está deshabilitada", VIDEO_DISABLED);
         return;
       }
-      List<ExtractedPage> pages = extract(job);
-      RagDocument document = ingestion.ingestText(job, pages);
+      Extraction extracted = extract(job);
+      RagDocument document =
+          extracted.bytes() == null
+              ? ingestion.ingestText(job, extracted.pages())
+              : ingestion.ingestText(job, extracted.pages(), extracted.bytes());
       jobs.markSucceeded(job.id(), document.id());
     } catch (RuntimeException failure) {
       handleFailure(job, failure);
@@ -244,24 +255,32 @@ public class RagIngestionJobWorker {
     }
   }
 
+  /** Resultado de extraer un material.
+   * @param pages páginas extraídas, en orden
+   * @param bytes contenido crudo del PDF, o {@code null} para LINK/VIDEO */
+  private record Extraction(List<ExtractedPage> pages, byte[] bytes) { }
+
   /** @param job trabajo a extraer
-   * @return las páginas de texto extraídas según el tipo de material */
-  private List<ExtractedPage> extract(RagIngestionJob job) {
+   * @return las páginas extraídas y el binario, si lo hubo */
+  private Extraction extract(RagIngestionJob job) {
     return switch (job.sourceType()) {
       case FILE -> extractFile(job);
-      case LINK -> List.of(new ExtractedPage(1, urlExtraction.extractMainText(job.url())));
-      case VIDEO -> List.of(new ExtractedPage(1, extractVideo(job)));
+      case LINK ->
+          new Extraction(
+              List.of(new ExtractedPage(1, urlExtraction.extractMainText(job.url()))), null);
+      case VIDEO -> new Extraction(List.of(new ExtractedPage(1, extractVideo(job))), null);
     };
   }
 
   /** Descarga el binario por el Gateway, lo valida y extrae texto y páginas.
    * @param job trabajo FILE
-   * @return las páginas extraídas del documento */
-  private List<ExtractedPage> extractFile(RagIngestionJob job) {
+   * @return las páginas extraídas y el binario descargado */
+  private Extraction extractFile(RagIngestionJob job) {
     byte[] bytes = courseContent.downloadDocument(job.url(), job.traceparent(), job.requestId());
     uploadValidator.validateContent(bytes, job.contentId());
     try {
-      return documentExtraction.extractTextWithPages(bytes).pages();
+      List<ExtractedPage> pages = documentExtraction.extractTextWithPages(bytes).pages();
+      return new Extraction(diagramEnricher.enrich(pages, bytes), bytes);
     } catch (IOException readFailure) {
       throw new UncheckedIOException(readFailure);
     }
@@ -292,6 +311,13 @@ public class RagIngestionJobWorker {
     int attempts = job.attempts() + 1;
     String reason =
         failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
+    if (isQualityFailure(failure)) {
+      // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
+      // terminal. Queda en FAILED para que se corrija y se reintente.
+      LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
+      jobs.markFailed(job.id(), attempts, reason);
+      return;
+    }
     boolean transientFailure = isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
       Duration wait = backoffFor(attempts);
@@ -360,6 +386,19 @@ public class RagIngestionJobWorker {
 
   private static boolean isClientError(int httpStatus) {
     return httpStatus >= HTTP_CLIENT_ERROR_MIN && httpStatus < HTTP_CLIENT_ERROR_MAX;
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si es un rechazo por calidad, recuperable (#3989/3996) */
+  private static boolean isQualityFailure(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause
+          instanceof
+          ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.

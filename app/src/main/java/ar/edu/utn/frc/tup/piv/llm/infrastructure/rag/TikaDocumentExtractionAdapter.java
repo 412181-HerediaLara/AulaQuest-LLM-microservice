@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageSignals;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -50,6 +51,11 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
   /** Parser auto-detectante reutilizable: recrearlo por cada subida recargaba
    * todos los parsers. */
   private final AutoDetectParser parser;
+
+  /** Calcula las señales por página de un PDF (HU #3989, tarea 3990). */
+  private final PdfPageSignalExtractor signalExtractor =
+      new PdfPageSignalExtractor(
+          PdfPageSignalExtractor.DEFAULT_MIN_IMAGE_AREA, new PdfBoxTableExtractionAdapter());
 
   /** Crea el adaptador con el detector y el parser compartidos entre subidas. */
   public TikaDocumentExtractionAdapter() {
@@ -99,16 +105,35 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     StringBuilder fullTextBuilder = new StringBuilder();
 
     List<String> rawPages = handler.getPages();
+    List<PageSignals> signals = pageSignals(mediaType, documentBytes, rawPages.size());
     for (int i = 0; i < rawPages.size(); i++) {
       String cleanedText = cleanText(rawPages.get(i));
-      if (!cleanedText.isBlank()) {
+      PageSignals pageSignals = i < signals.size() ? signals.get(i) : PageSignals.NONE;
+      // Una página sin capa de texto pero con imágenes (escaneada) no se omite:
+      // se conserva para que el clasificador la enrute a OCR (#3989).
+      if (!cleanedText.isBlank() || pageSignals.imageAreaRatio() > 0.0) {
         int pageNumber = i + 1;
-        extractedPages.add(new ExtractedPage(pageNumber, cleanedText));
-        fullTextBuilder.append(cleanedText).append("\n\n");
+        extractedPages.add(new ExtractedPage(pageNumber, cleanedText, pageSignals));
+        if (!cleanedText.isBlank()) {
+          fullTextBuilder.append(cleanedText).append("\n\n");
+        }
       }
     }
 
     return new ExtractedDocument(rawPages.size(), extractedPages, fullTextBuilder.toString().trim());
+  }
+
+  /** @param mediaType tipo MIME detectado
+   * @param documentBytes contenido crudo
+   * @param pageCount cantidad de páginas que reportó Tika
+   * @return una señal por página; lista vacía si no es un PDF o no coincide el
+   *     paginado */
+  private List<PageSignals> pageSignals(String mediaType, byte[] documentBytes, int pageCount) {
+    if (!"application/pdf".equals(mediaType)) {
+      return List.of();
+    }
+    List<PageSignals> signals = signalExtractor.extract(documentBytes);
+    return signals.size() == pageCount ? signals : List.of();
   }
 
   private String cleanText(String text) {

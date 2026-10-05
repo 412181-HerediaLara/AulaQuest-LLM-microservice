@@ -92,7 +92,8 @@ class RagIngestionJobWorkerTest {
             jobs,
             ingestion,
             new RagIngestionJobWorker.Extractors(
-                urlExtraction, courseContent, videoTranscript, documentExtraction),
+                urlExtraction, courseContent, videoTranscript, documentExtraction,
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
             failures),
         new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
   }
@@ -152,6 +153,25 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aQualityRejectionLeavesTheJobInFailedForRetry() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    var report =
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
+            UUID.randomUUID(), cohort, "c1", 1, 1, 1.0, 0.0, 0, 100, false);
+    when(ingestion.ingestText(any(), anyList()))
+        .thenThrow(
+            new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
+                report));
+
+    worker.processNext();
+
+    verify(jobs).markFailed(eq(job.id()), anyInt(), any());
+    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
+  }
+
+  @Test
   void processesAFileJobDownloadingThroughTheGateway() throws Exception {
     RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
     onlyOneJob(job);
@@ -159,7 +179,7 @@ class RagIngestionJobWorkerTest {
     when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
-    when(ingestion.ingestText(any(), anyList())).thenReturn(document());
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
 
     worker.processNext();
 

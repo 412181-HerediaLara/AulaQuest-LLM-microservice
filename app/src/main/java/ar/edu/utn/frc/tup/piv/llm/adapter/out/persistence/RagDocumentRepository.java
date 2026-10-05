@@ -98,15 +98,19 @@ public class RagDocumentRepository {
     jdbc.update("update llm.rag_documents set active = false where id = ?", id);
   }
 
-  /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477).
+  /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477) y
+   * con el hash del contenido indexado (HU #3989, tarea 3994).
    * @param document metadata del documento
    * @param source material con su tipo, URL, identidad y versión
+   * @param contentHash SHA-256 del contenido indexado, o {@code null}
    * @return el mismo documento recibido */
-  public RagDocument saveMaterial(RagDocument document, RagIngestionJob.Source source) {
+  public RagDocument saveMaterial(
+      RagDocument document, RagIngestionJob.Source source, String contentHash) {
     jdbc.update(
         "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
             + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
-            + " source_url, content_id, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " source_url, content_id, version, content_hash) values (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+            + " ?, ?, ?, ?, ?)",
         document.id(),
         document.courseCohortId(),
         document.fileName(),
@@ -119,7 +123,8 @@ public class RagDocumentRepository {
         source.sourceType().name(),
         source.url(),
         source.contentId(),
-        source.version());
+        source.version(),
+        contentHash);
     return document;
   }
 

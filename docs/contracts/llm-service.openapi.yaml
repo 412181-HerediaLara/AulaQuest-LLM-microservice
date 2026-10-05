@@ -1158,6 +1158,8 @@ components:
         chunkIndex: {type: integer, minimum: 0}
         score: {type: number, description: 'Similitud coseno con la pregunta'}
         textoExtracto: {type: string, maxLength: 183}
+        pageType: {type: string, enum: [TEXT, SCANNED_TEXT, TABLE, FIGURE, DIAGRAM], description: 'Tipo de página de origen del fragmento (HU #3989); ausente en citas textuales previas'}
+        imageRef: {type: string, description: 'Referencia al objeto de la imagen de la figura (HU #3989/3994); ausente si el fragmento no vino de una imagen'}
     RagSupportPolicyInput:
       type: object
       required: [minScore, topK, minChunks]

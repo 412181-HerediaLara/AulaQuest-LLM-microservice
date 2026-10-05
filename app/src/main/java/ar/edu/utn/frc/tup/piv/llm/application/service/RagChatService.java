@@ -330,7 +330,9 @@ public class RagChatService {
                         chunk.pageNumber(),
                         chunk.chunkIndex(),
                         chunk.similarityScore(),
-                        truncate(chunk.contentText(), CITATION_SNIPPET_LENGTH)))
+                        truncate(chunk.contentText(), CITATION_SNIPPET_LENGTH),
+                        chunk.pageType(),
+                        chunk.imageRef()))
             .collect(Collectors.toList());
 
     Conversation conversation = resolveConversation(request, authorizedDocIds);
@@ -606,17 +608,40 @@ public class RagChatService {
     }
   }
 
-  /** @param documentId id del documento fuente
-   * @param documentName nombre del documento fuente
-   * @param pageNumber página del documento donde está el fragmento citado
-   * @param chunkIndex índice del fragmento dentro del documento
-   * @param score score de similitud del fragmento con la pregunta
-   * @param textoExtracto extracto truncado del fragmento citado */
+  // Cita de una fuente recuperada por el chat RAG, con ubicación y, si vino de
+  // una figura, su clasificación visual (HU #3989).
   public record SourceCitation(
       UUID documentId,
       String documentName,
       int pageNumber,
       int chunkIndex,
       double score,
-      String textoExtracto) { }
+      String textoExtracto,
+      String pageType,
+      String imageRef) {
+
+    /** @param documentIdParam id del documento fuente
+     * @param documentNameParam nombre del documento fuente
+     * @param pageNumberParam página del fragmento
+     * @param chunkIndexParam índice del fragmento
+     * @param scoreParam similitud con la pregunta
+     * @param textoExtractoParam extracto citado */
+    public SourceCitation(
+        UUID documentIdParam,
+        String documentNameParam,
+        int pageNumberParam,
+        int chunkIndexParam,
+        double scoreParam,
+        String textoExtractoParam) {
+      this(
+          documentIdParam,
+          documentNameParam,
+          pageNumberParam,
+          chunkIndexParam,
+          scoreParam,
+          textoExtractoParam,
+          null,
+          null);
+    }
+  }
 }

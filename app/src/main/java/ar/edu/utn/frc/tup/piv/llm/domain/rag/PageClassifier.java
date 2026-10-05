@@ -1,15 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
-/** Clasificador heurístico de páginas (HU #3989, tarea 3990): decide el tipo
- * de página y su ruta de extracción a partir de la evidencia medible
- * (densidad textual y cobertura de imágenes). Puro y determinístico, sin
- * Spring ni librerías de PDF: los umbrales llegan por construcción, desde
- * `llm.rag.page-classifier`.
- *
- * <p>Regla actual (heurística, sin detectores): página sin texto y con
- * cobertura de imagen alta → escaneada (OCR); con texto y cobertura de imagen
- * alta → figura (visión); resto → texto. Las rutas TABLE/DIAGRAM se habilitan
- * cuando el wiring aporte detectores de tabla/diagrama. */
+/** Clasificador heurístico de páginas (HU #3989): decide tipo y ruta desde
+ * la evidencia medible. Puro, sin Spring ni PDF; umbrales por construcción.
+ * Prioridad: tabla &gt; diagrama &gt; sin texto con imagen (escaneada) &gt;
+ * texto con imagen (figura) &gt; texto. */
 public final class PageClassifier {
 
   /** Umbral de densidad textual aplicado por esta instancia, 0..1. */
@@ -18,19 +12,23 @@ public final class PageClassifier {
   private final double imageAreaRatioThreshold;
 
   /** Crea el clasificador con sus umbrales.
-   * @param textDensityThreshold densidad textual mínima para considerar que la
+   * @param textDensityThresholdParam densidad textual mínima para considerar que la
    *     página tiene texto propio, 0..1
-   * @param imageAreaRatioThreshold cobertura de imagen mínima para considerar
+   * @param imageAreaRatioThresholdParam cobertura de imagen mínima para considerar
    *     que la imagen domina la página, 0..1 */
-  public PageClassifier(double textDensityThreshold, double imageAreaRatioThreshold) {
-    if (textDensityThreshold < 0.0 || textDensityThreshold > 1.0) {
+  public PageClassifier(double textDensityThresholdParam, double imageAreaRatioThresholdParam) {
+    if (!Double.isFinite(textDensityThresholdParam)
+        || textDensityThresholdParam < 0.0
+        || textDensityThresholdParam > 1.0) {
       throw new IllegalArgumentException("textDensityThreshold debe estar entre 0 y 1");
     }
-    if (imageAreaRatioThreshold < 0.0 || imageAreaRatioThreshold > 1.0) {
+    if (!Double.isFinite(imageAreaRatioThresholdParam)
+        || imageAreaRatioThresholdParam < 0.0
+        || imageAreaRatioThresholdParam > 1.0) {
       throw new IllegalArgumentException("imageAreaRatioThreshold debe estar entre 0 y 1");
     }
-    this.textDensityThreshold = textDensityThreshold;
-    this.imageAreaRatioThreshold = imageAreaRatioThreshold;
+    this.textDensityThreshold = textDensityThresholdParam;
+    this.imageAreaRatioThreshold = imageAreaRatioThresholdParam;
   }
 
   /** Clasifica una página y deriva su ruta de extracción.
@@ -47,6 +45,12 @@ public final class PageClassifier {
    * @param evidence evidencia medida de la página
    * @return el tipo dominante de la página */
   private PageType resolveType(PageEvidence evidence) {
+    if (evidence.hasTables()) {
+      return PageType.TABLE;
+    }
+    if (evidence.hasDiagram()) {
+      return PageType.DIAGRAM;
+    }
     boolean dominantImage = evidence.imageAreaRatio() >= imageAreaRatioThreshold;
     if (evidence.textDensity() < textDensityThreshold) {
       return dominantImage ? PageType.SCANNED_TEXT : PageType.TEXT;

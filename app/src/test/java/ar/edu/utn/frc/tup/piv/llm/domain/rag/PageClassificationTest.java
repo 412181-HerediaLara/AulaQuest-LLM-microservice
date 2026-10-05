@@ -44,4 +44,11 @@ class PageClassificationTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("pageIndex");
   }
+
+  @Test
+  void aNullPageTypeIsRejectedWithoutANullPointerException() {
+    assertThatThrownBy(() -> PageClassification.of(1, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("obligatorios");
+  }
 }

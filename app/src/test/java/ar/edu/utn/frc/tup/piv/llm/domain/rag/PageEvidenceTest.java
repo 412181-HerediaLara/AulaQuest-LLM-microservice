@@ -52,4 +52,26 @@ class PageEvidenceTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("imageAreaRatio");
   }
+
+  @Test
+  void rejectsNonNumericDensitiesAndImageRatios() {
+    assertThatThrownBy(() -> new PageEvidence(1, Double.NaN, 0.5))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("textDensity");
+    assertThatThrownBy(() -> new PageEvidence(1, 0.5, Double.NaN))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("imageAreaRatio");
+    assertThatThrownBy(() -> new PageEvidence(1, 0.5, Double.POSITIVE_INFINITY))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("imageAreaRatio");
+  }
+
+  @Test
+  void fromTextCarriesTheTableAndDiagramSignals() {
+    PageEvidence evidence = PageEvidence.fromText(4, "texto", 0.2, true, false);
+
+    assertThat(evidence.hasTables()).isTrue();
+    assertThat(evidence.hasDiagram()).isFalse();
+    assertThat(evidence.pageIndex()).isEqualTo(4);
+  }
 }
