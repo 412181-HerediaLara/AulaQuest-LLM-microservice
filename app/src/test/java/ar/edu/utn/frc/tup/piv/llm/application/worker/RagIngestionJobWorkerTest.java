@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
@@ -93,7 +94,8 @@ class RagIngestionJobWorkerTest {
             new RagIngestionJobWorker.Extractors(
                 urlExtraction, courseContent, videoTranscript, documentExtraction,
                 mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
-            failures),
+            failures,
+            new RagMetrics()),
         new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
   }
 

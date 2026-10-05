@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -59,7 +60,7 @@ public class RagIngestionFailureReporter {
   public void discardAndReport(
       RagIngestionJob job, int attempts, String reason, String details) {
     jobs.markDeadLetter(job.id(), attempts, reason);
-    metrics.recordIngestionFailure(job.sourceType().name(), details);
+    metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
     publish(job, details);
   }
@@ -73,7 +74,7 @@ public class RagIngestionFailureReporter {
   public void reportFailed(
       RagIngestionJob job, int attempts, String reason, String details) {
     jobs.markFailed(job.id(), attempts, reason);
-    metrics.recordIngestionFailure(job.sourceType().name(), details);
+    metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(RagJobState.FAILED);
     publish(job, details);
   }
@@ -90,7 +91,7 @@ public class RagIngestionFailureReporter {
     List<RagIngestionJob> discarded =
         jobs.recoverStaleRunning(staleBefore, maxAttempts, retryDelay);
     for (RagIngestionJob job : discarded) {
-      metrics.recordIngestionFailure(job.sourceType().name(), details);
+      metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
       metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
       publish(job, details);
     }

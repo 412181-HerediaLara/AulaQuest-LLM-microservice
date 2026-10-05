@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -241,7 +242,7 @@ public class RagIngestionService {
       extracted = textExtractor.extractTextWithPages(bytes);
     } catch (IOException exception) {
       metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
-      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, "extraction_error");
+      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, RagFailureReason.CORRUPTED_DOCUMENT);
       // Una IOException del extractor se rechaza con 422 y no deja ninguna
       // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
       // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
@@ -313,7 +314,7 @@ public class RagIngestionService {
       }
     } catch (RuntimeException failure) {
       metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
-      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, "index_error");
+      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, RagFailureReason.STORAGE_ERROR);
       documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
     }

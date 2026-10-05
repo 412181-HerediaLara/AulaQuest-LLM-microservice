@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
@@ -56,14 +57,16 @@ public class RagIngestionJobWorkerConfig {
    * @param ingestion servicio de indexado
    * @param extractors extractores por tipo de material
    * @param failures descarte transaccional con su evento de aviso
+   * @param metrics métricas de observabilidad RAG
    * @return colaboradores de extracción, indexado y reporte agrupados */
   @Bean
   public RagIngestionJobWorker.Dependencies ragIngestionJobDependencies(
       RagIngestionJobRepository jobs,
       RagMaterialIndexer ingestion,
       RagIngestionJobWorker.Extractors extractors,
-      RagIngestionFailureReporter failures) {
-    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors, failures);
+      RagIngestionFailureReporter failures,
+      RagMetrics metrics) {
+    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors, failures, metrics);
   }
 
   /** @param videoEnabled extracción de video habilitada
