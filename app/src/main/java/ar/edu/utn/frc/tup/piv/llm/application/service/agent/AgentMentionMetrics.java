@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -23,8 +24,11 @@ public final class AgentMentionMetrics {
   static final String LOOP_REJECTED = "llm.agent.loop.rejected";
   /** Etiqueta con el curso-cohorte de la mención. */
   static final String COURSE_TAG = "course_cohort_id";
-  /** Valor de la etiqueta cuando la mención no trae curso. */
+  /** Valor de la etiqueta cuando la mención no trae curso o no es un UUID. */
   static final String UNKNOWN_COURSE = "unknown";
+  /** UUID canónico (8-4-4-4-12 hex): lo demás no abre series nuevas (#6685). */
+  private static final Pattern CANONICAL_UUID =
+      Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
 
   /** Registro Micrometer, o {@code null} si no hay uno. */
   private final MeterRegistry meters;
@@ -70,10 +74,19 @@ public final class AgentMentionMetrics {
     }
   }
 
-  private static String course(String courseCohortId) {
-    return courseCohortId == null || courseCohortId.isBlank()
-        ? UNKNOWN_COURSE
-        : courseCohortId.trim();
+  /** El curso llega del cuerpo del pedido: sin validar, cada valor distinto
+   * sería una serie nueva en Prometheus. Se acepta solo un UUID canónico,
+   * en minúsculas, y todo lo demás se agrupa en {@link #UNKNOWN_COURSE}.
+   * @param courseCohortId curso-cohorte tal como llegó, o {@code null}
+   * @return valor seguro para la etiqueta {@code course_cohort_id} */
+  static String course(String courseCohortId) {
+    if (courseCohortId == null) {
+      return UNKNOWN_COURSE;
+    }
+    String trimmed = courseCohortId.trim();
+    return CANONICAL_UUID.matcher(trimmed).matches()
+        ? trimmed.toLowerCase(Locale.ROOT)
+        : UNKNOWN_COURSE;
   }
 
   /** Resultado de una mención (valores cerrados para la etiqueta). */
