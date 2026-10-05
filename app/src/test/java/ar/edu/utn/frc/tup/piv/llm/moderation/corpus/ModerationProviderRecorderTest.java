@@ -9,12 +9,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * EP-08 / H05-04 — records the real answers of omni and Llama Guard for every corpus case (golden + calibration)
@@ -52,8 +57,51 @@ class ModerationProviderRecorderTest {
                 env("LLM_MODERATION_LLAMA_GUARD_MODEL", "meta-llama/llama-guard-4-12b"), RECORD_TIMEOUT_MS));
     }
 
+    @Test
+    void aRunWithFailuresKeepsThePreviousRecording(@TempDir Path dir) throws Exception {
+        Path previous = dir.resolve("omni-moderation.jsonl");
+        Files.writeString(previous, "previous-complete-recording\n", StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> record("omni-moderation", classifier(true), dir, 0))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("conservar la grabación anterior");
+
+        assertThat(Files.readString(previous, StandardCharsets.UTF_8)).isEqualTo("previous-complete-recording\n");
+    }
+
+    @Test
+    void aCompleteRunWritesOneLinePerCase(@TempDir Path dir) throws Exception {
+        record("omni-moderation", classifier(false), dir, 0);
+
+        assertThat(Files.readAllLines(dir.resolve("omni-moderation.jsonl")))
+                .hasSize(ModerationCorpusReport.loadCases("calibration-set.jsonl").size()
+                        + ModerationCorpusReport.loadCases("golden-set.jsonl").size());
+    }
+
+    private static ModerationClassifierPort classifier(boolean failing) {
+        return new ModerationClassifierPort() {
+            @Override
+            public String providerId() {
+                return "omni-moderation";
+            }
+
+            @Override
+            public ClassificationResult classify(ClassificationRequest request) {
+                if (failing) {
+                    throw new IllegalStateException("simulated provider error");
+                }
+                return new ClassificationResult(0.1, false, "CLEAN", "omni-moderation");
+            }
+        };
+    }
+
     private static void record(String provider, ModerationClassifierPort classifier) throws IOException, InterruptedException {
-        long delay = Long.parseLong(env("MODERATION_RECORD_DELAY_MS", "2100"));
+        record(provider, classifier, ModerationCorpusReport.RECORDED_DIR, Long.parseLong(env("MODERATION_RECORD_DELAY_MS", "2100")));
+    }
+
+    /** Records every case; if any fails, nothing is written so an earlier complete recording is never replaced. */
+    static void record(String provider, ModerationClassifierPort classifier, Path dir, long delay)
+            throws IOException, InterruptedException {
         List<ModerationCorpusReport.CorpusCase> cases = new ArrayList<>(ModerationCorpusReport.loadCases("calibration-set.jsonl"));
         cases.addAll(ModerationCorpusReport.loadCases("golden-set.jsonl"));
 
@@ -73,9 +121,13 @@ class ModerationProviderRecorderTest {
             }
             Thread.sleep(delay);
         }
-        Files.createDirectories(ModerationCorpusReport.RECORDED_DIR);
-        Files.write(ModerationCorpusReport.RECORDED_DIR.resolve(provider + ".jsonl"), lines, StandardCharsets.UTF_8);
-        System.out.printf("%s: %d grabados, %d fallaron %s%n", provider, lines.size(), failed.size(), failed);
+        if (!failed.isEmpty()) {
+            throw new IllegalStateException(provider + ": fallaron " + failed.size() + " casos " + failed
+                    + "; no se escribió " + provider + ".jsonl para conservar la grabación anterior. Reintentá.");
+        }
+        Files.createDirectories(dir);
+        Files.write(dir.resolve(provider + ".jsonl"), lines, StandardCharsets.UTF_8);
+        System.out.printf("%s: %d grabados%n", provider, lines.size());
     }
 
     private static String env(String name, String fallback) {

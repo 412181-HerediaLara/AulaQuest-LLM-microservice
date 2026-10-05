@@ -6,9 +6,14 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.PropertyPlaceholderAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -64,6 +69,26 @@ class DemoModerationClassifiersTest {
                         "llm.moderation.classifiers.llama-guard.enabled=true",
                         "llm.moderation.classifiers.llama-guard.model=some-guard-model")
                 .run(context -> assertThat(context).hasSingleBean(GroqLlamaGuardAdapter.class));
+    }
+
+    @Test
+    void startupWarnsThatTheDemoProfileIsActiveOnlyWhenItIs() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DemoModerationClassifiers.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            runner.run(context -> assertThat(logs.list).isEmpty());
+            runner.withInitializer(ctx -> ctx.getEnvironment().setActiveProfiles("demo"))
+                    .run(context -> assertThat(logs.list)
+                            .singleElement()
+                            .satisfies(event -> {
+                                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                                assertThat(event.getFormattedMessage()).contains("Perfil demo activo");
+                            }));
+        } finally {
+            logger.detachAppender(logs);
+        }
     }
 
     @Test

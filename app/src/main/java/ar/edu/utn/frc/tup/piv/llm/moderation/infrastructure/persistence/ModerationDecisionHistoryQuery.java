@@ -1,8 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -63,23 +60,21 @@ public class ModerationDecisionHistoryQuery {
    * @param severity BAJA/MEDIA/ALTA, o null
    * @param classifierUsed proveedor que decidió
    * @param latencyMs latencia, en ms */
-  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Verdict(
-      @JsonProperty("decision") String decision,
-      @JsonProperty("severity") String severity,
-      @JsonProperty("classifier_used") String classifierUsed,
-      @JsonProperty("latency_ms") long latencyMs) { }
+      String decision,
+      String severity,
+      String classifierUsed,
+      long latencyMs) { }
 
   /** @param id id de la fila
    * @param idempotencyKey clave de idempotencia del mensaje
    * @param verdict decisión, severidad, proveedor y latencia
    * @param supersedesId id del PENDING que reemplaza, o null
    * @param createdAt momento en que se guardó */
-  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Row(
-      @JsonProperty("id") UUID id,
-      @JsonProperty("idempotency_key") String idempotencyKey,
-      @JsonUnwrapped Verdict verdict,
-      @JsonProperty("supersedes_id") UUID supersedesId,
-      @JsonProperty("created_at") Instant createdAt) { }
+      UUID id,
+      String idempotencyKey,
+      Verdict verdict,
+      UUID supersedesId,
+      Instant createdAt) { }
 }

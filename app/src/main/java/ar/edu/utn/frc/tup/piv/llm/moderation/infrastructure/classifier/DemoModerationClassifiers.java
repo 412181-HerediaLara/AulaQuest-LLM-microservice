@@ -10,6 +10,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -21,6 +24,9 @@ import org.springframework.context.annotation.Profile;
 @Configuration
 @Profile("demo")
 public class DemoModerationClassifiers {
+
+  /** Logger del arranque. */
+  private static final Logger LOG = LoggerFactory.getLogger(DemoModerationClassifiers.class);
 
   /** Severidad de cada frase grabada; se revisan en orden. */
   enum Canned {
@@ -124,6 +130,17 @@ public class DemoModerationClassifiers {
         throw new IllegalStateException("Simulated outage of provider '" + provider + "'");
       }
     }
+  }
+
+  /** Deja constancia en el log de arranque de que el perfil demo está activo. No
+   * pensado para extensión.
+   * @return aviso que se emite una vez, con el contexto ya armado */
+  @Bean
+  SmartInitializingSingleton demoProfileWarning() {
+    return () ->
+        LOG.warn(
+            "Perfil demo activo: clasificadores falsos y consola /moderacion con caídas simuladas."
+                + " No usar fuera del laboratorio.");
   }
 
   /** No pensado para extensión.
