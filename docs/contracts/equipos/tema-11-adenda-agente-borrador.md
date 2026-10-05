@@ -47,3 +47,22 @@ cuentan, así que un bucle que insiste sigue pausado.
 |---|---|---|
 | P-1 | ¿Qué muestra `chat-service` en el hilo ante el `429 LOOP_SUSPECTED`? (¿aviso al docente?) | (a confirmar con Tema 11) |
 | P-2 | ¿10 minutos es un enfriamiento aceptable? Es configurable (`llm.agent.circuit-breaker.open-cooldown-seconds`). | (a confirmar con Tema 11) |
+
+## 4. Reintentos con el mismo `message_id` (#6686)
+
+`llm-service` procesa cada `message_id` una sola vez. Un reintento recibe el resultado guardado sin
+volver a consultar el RAG, descontar cuota ni invocar el modelo: la misma respuesta y citas, el
+mismo `400` de guardarraíl o el mismo `429` de cuota (este último solo durante el mismo día UTC;
+después la mención se procesa de nuevo). El reintento se contesta antes del control de bucle, así
+que no consume la ventana del hilo. Si el mismo `message_id` llega desde otra cohorte, se procesa de
+cero y nunca se devuelve la respuesta ajena.
+
+Si el reintento llega mientras el primer pedido todavía se está procesando, espera el resultado
+hasta `LLM_AGENT_MENTIONS_IN_FLIGHT_WAIT_MS` (2,5 s por defecto, debajo del corte de 3 s del
+Gateway); si no llega a tiempo responde **`409` ProblemDetail** ("La mención se está procesando;
+reintentá en unos segundos.").
+
+| # | Propuesta | Estado |
+|---|---|---|
+| I-1 | `message_id` es único por mensaje del chat en toda la plataforma y no se reutiliza. | (a confirmar con Tema 11) |
+| I-2 | Ante un `409`, `chat-service` reintenta más tarde con el mismo `message_id` en vez de publicar un error en el hilo. | (a confirmar con Tema 11) |

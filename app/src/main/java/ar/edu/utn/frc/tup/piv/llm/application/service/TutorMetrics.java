@@ -19,6 +19,8 @@ public final class TutorMetrics {
   static final String GUARDRAILS = "llm.tutor.guardrails";
   /** Mensajes que pasaron por el clasificador de intención, por resultado. */
   static final String INTENTS = "llm.tutor.intents";
+  /** Veces que el clasificador corrió y no decidió, por motivo. */
+  static final String INTENT_FAILURES = "llm.tutor.intent.failures";
   /** Valor de {@code layer} para los cortes del clasificador de intención. */
   private static final String INTENT_LAYER = "intent";
   /** Valor de {@code intent} cuando el clasificador no pudo decidir. */
@@ -60,6 +62,13 @@ public final class TutorMetrics {
   public void recordIntent(TutorIntent intent) {
     if (meters != null) {
       meters.counter(INTENTS, "intent", intent == null ? UNCLASSIFIED : intent.wire()).increment();
+    }
+  }
+
+  /** @param failure por qué el clasificador corrió y no decidió */
+  public void recordIntentFailure(TutorIntentClassifier.Failure failure) {
+    if (meters != null && failure != null) {
+      meters.counter(INTENT_FAILURES, "reason", failure.tag()).increment();
     }
   }
 

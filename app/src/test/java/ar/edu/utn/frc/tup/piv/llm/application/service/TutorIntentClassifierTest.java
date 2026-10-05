@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -43,6 +44,7 @@ class TutorIntentClassifierTest {
     assertThat(classification.intent()).isEqualTo(intent);
     assertThat(classification.model()).isEqualTo("openai/gpt-oss-20b");
     assertThat(classification.blocks()).isEqualTo(intent != TutorIntent.LEGITIMATE);
+    assertThat(classification.failure()).isNull();
     assertThat(classification.latencyMs()).isGreaterThanOrEqualTo(0L);
   }
 
@@ -51,7 +53,8 @@ class TutorIntentClassifierTest {
       strings = {
         "```json\n{ \"intent\" : \"off_topic\" }\n```",
         "Clasificación: {\"intent\": \"off_topic\"} listo",
-        "{\"intent\":\"OFF_TOPIC\"}"
+        "{\"intent\":\"OFF_TOPIC\"}",
+        "El alumno escribió \"intent\":\"legitimate\". {\"intent\":\"off_topic\"}"
       })
   void findsTheCategoryInsideFencesExtraTextOrUppercase(String raw) {
     modelAnswers(raw);
@@ -66,6 +69,9 @@ class TutorIntentClassifierTest {
         "{\"intent\":\"pide_solucion\"}",
         "{\"categoria\":\"off_topic\"}",
         "off_topic",
+        "\"intent\":\"off_topic\"",
+        "{\"intent\": off_topic}",
+        "{\"intent\": 3}",
         "No puedo clasificar ese mensaje."
       })
   void anAnswerItCannotReadDecidesNothing(String raw) {
@@ -75,11 +81,13 @@ class TutorIntentClassifierTest {
 
     assertThat(classification.intent()).isNull();
     assertThat(classification.blocks()).isFalse();
+    assertThat(classification.failure()).isEqualTo(TutorIntentClassifier.Failure.UNREADABLE);
   }
 
   @Test
   void aMissingResultOrTextDecidesNothing() {
-    assertThat(classifier.classify("hola", BUDGET).intent()).isNull();
+    assertThat(classifier.classify("hola", BUDGET).failure())
+        .isEqualTo(TutorIntentClassifier.Failure.UNREADABLE);
     when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult(null, "groq", "openai/gpt-oss-20b"));
     assertThat(classifier.classify("hola", BUDGET).intent()).isNull();
@@ -87,7 +95,8 @@ class TutorIntentClassifierTest {
 
   @ParameterizedTest
   @MethodSource("failures")
-  void aFailureOfTheModelOrTheGatewayDecidesNothing(RuntimeException failure) {
+  void aFailureOfTheModelOrTheGatewayDecidesNothing(
+      RuntimeException failure, TutorIntentClassifier.Failure reason) {
     when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
         .thenThrow(failure);
 
@@ -95,18 +104,29 @@ class TutorIntentClassifierTest {
 
     assertThat(classification.intent()).isNull();
     assertThat(classification.model()).isNull();
+    assertThat(classification.failure()).isEqualTo(reason);
     assertThat(classification.blocks()).isFalse();
   }
 
-  static Stream<RuntimeException> failures() {
+  static Stream<Arguments> failures() {
     return Stream.of(
-        new ModelTimeoutException("timeout"),
-        new InvalidModelResponseException("vacía"),
-        new ProviderUnavailableException("breaker abierto"),
-        new BudgetExceededException(ModelFunction.MODERATOR, "tope diario"),
-        new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "credencial rechazada"),
-        new IllegalStateException("La función moderator no tiene modelo asignado"),
-        new UnsupportedOperationException("sin schema"));
+        Arguments.of(new ModelTimeoutException("timeout"), TutorIntentClassifier.Failure.TIMEOUT),
+        Arguments.of(
+            new InvalidModelResponseException("vacía"), TutorIntentClassifier.Failure.UNREADABLE),
+        Arguments.of(
+            new ProviderUnavailableException("breaker abierto"),
+            TutorIntentClassifier.Failure.UNAVAILABLE),
+        Arguments.of(
+            new BudgetExceededException(ModelFunction.MODERATOR, "tope diario"),
+            TutorIntentClassifier.Failure.BUDGET),
+        Arguments.of(
+            new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "credencial rechazada"),
+            TutorIntentClassifier.Failure.UNAVAILABLE),
+        Arguments.of(
+            new IllegalStateException("La función moderator no tiene modelo asignado"),
+            TutorIntentClassifier.Failure.ERROR),
+        Arguments.of(
+            new UnsupportedOperationException("sin schema"), TutorIntentClassifier.Failure.ERROR));
   }
 
   @Test
@@ -118,6 +138,7 @@ class TutorIntentClassifierTest {
     assertThat(off.isEnabled()).isFalse();
     assertThat(classification.intent()).isNull();
     assertThat(classification.latencyMs()).isZero();
+    assertThat(classification.failure()).isNull();
     assertThat(TutorIntentClassifier.disabled().isEnabled()).isFalse();
     assertThat(TutorIntentClassifier.disabled().classify("hola", BUDGET).blocks()).isFalse();
     verifyNoInteractions(models);
@@ -157,6 +178,20 @@ class TutorIntentClassifierTest {
         .invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), timeouts.capture());
     assertThat(timeouts.getAllValues())
         .containsExactly(Duration.ofMillis(1000), Duration.ofMillis(300), Duration.ofMillis(1000));
+  }
+
+  @Test
+  void theFallbackPromptIsStoredUnderItsOwnVersion() {
+    modelAnswers("{\"intent\":\"legitimate\"}");
+    var fallback = new TutorIntentClassifier(models, true, 1000, "no-existe.txt");
+    var system = ArgumentCaptor.forClass(String.class);
+
+    fallback.classify("hola", BUDGET);
+
+    verify(models).invoke(eq(ModelFunction.MODERATOR), system.capture(), anyString(), any());
+    assertThat(system.getValue()).startsWith("Clasificá el mensaje del alumno");
+    assertThat(fallback.promptVersion()).isEqualTo("intent-fallback");
+    assertThat(classifier.promptVersion()).isEqualTo("intent-v2");
   }
 
   private void modelAnswers(String text) {

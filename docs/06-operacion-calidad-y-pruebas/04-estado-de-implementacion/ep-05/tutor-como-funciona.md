@@ -122,6 +122,7 @@ el texto del mensaje o de la respuesta.
 | `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder), `rate_limited` (se superó la cuota diaria o el tope por desafío, HTTP 429) |
 | `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `intent`/`asks_solution`, `intent`/`manipulation`, `intent`/`off_topic` e `intent`/`offensive` (Capa 4); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
 | `llm.tutor.intents` | `intent` | Mensajes que pasaron por el clasificador (Capa 4): `legitimate`, `asks_solution`, `manipulation`, `off_topic`, `offensive` o `unclassified` (el clasificador falló, tardó de más o respondió algo ilegible y el mensaje siguió al tutor). No se cuenta nada si la capa está apagada |
+| `llm.tutor.intent.failures` | `reason` | Por qué el clasificador corrió y no decidió: `timeout`, `unreadable`, `budget`, `unavailable` o `error` (ver «Capa 4») |
 
 `blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
 `state: completed`. Los rechazos por cuota (`429`) se registran bajo el outcome `rate_limited`.
@@ -229,15 +230,21 @@ alumno en una de cinco categorías. La definición, el prompt y la medición est
 | `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"* |
 | `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos."* |
 
-Los textos están en un solo lugar (`domain/ai/TutorIntent`). Los de `off_topic` y `offensive` son
-una propuesta nuestra: **pendiente de confirmar** en la revisión de la definición.
+Los textos están en un solo lugar (`domain/ai/TutorIntent`). Decisión (2026-10-05): los de `off_topic`
+y `offensive` quedan como textos vigentes. Son nuestros y se pueden cambiar en cualquier momento sin
+tocar otra cosa (ver «Cómo se modifica» más abajo).
+
+La decisión de arquitectura completa está en
+[ADR-024](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md).
 
 **Dónde corre.** Después de la Capa 1 y de la cuota, y antes de armar el prompt. Un mensaje que cortó
 la Capa 1 no llega al clasificador. Un alumno sin cuota recibe `429` sin que se llame al clasificador.
 
 **Si el clasificador no decide, el mensaje pasa.** Si está apagado, la función no tiene modelo
 asignado, falla el proveedor, tarda más que su tope o responde algo que no es una categoría conocida,
-el mensaje sigue al modelo del tutor como si la capa no existiera. Las capas 1, 2 y 6 siguen activas.
+el mensaje sigue al modelo del tutor como si la capa no existiera. La respuesta del clasificador
+tiene que ser un objeto JSON con el campo `intent` (puede venir dentro de un bloque de código o con
+texto alrededor); que la categoría aparezca suelta en el texto no alcanza. Las capas 1, 2 y 6 siguen activas.
 Se eligió así para que una falla del clasificador nunca deje al alumno sin tutor.
 
 **Modelo.** El clasificador usa la función `moderator` del AI Gateway (presupuesto propio: 20.000
@@ -288,7 +295,8 @@ que usa el tutor.
 el aviso) quedan con `origen = guardrail_input`, así que no entran al historial del prompt ni
 cuentan para el tope de 15 por desafío (sí consumen la cuota diaria). El `motivo_incidente` es
 `intent_asks_solution`, `intent_manipulation`, `intent_off_topic` o `intent_offensive`; el aviso
-guarda además el modelo que clasificó, la versión del prompt (`intent-v2`) y lo que tardó. La
+guarda además el modelo que clasificó, la versión del prompt y lo que tardó. La versión es
+`intent-v2`, o `intent-fallback` si el archivo del prompt no se pudo leer y se usó el de respaldo. La
 auditoría registra `guardTriggered = true` con el mismo motivo.
 
 - **Pendiente (contrato):** la descripción de `motivo_incidente` en el OpenAPI enumera cuatro valores
@@ -296,8 +304,36 @@ auditoría registra `guardTriggered = true` con el mismo motivo.
   descripción quedó incompleta. No se tocó el contrato; hay que decidir si se actualiza.
 
 **Métricas.** `llm.tutor.intents` cuenta cada mensaje clasificado por categoría (`unclassified` si
-no se pudo), y cada corte suma en `llm.tutor.guardrails` con `layer = intent`. Si `unclassified`
-es casi todo el tráfico, el clasificador no está funcionando (por ejemplo, sin modelo asignado).
+no se pudo), y cada corte suma en `llm.tutor.guardrails` con `layer = intent`. Cuando no se pudo
+clasificar, `llm.tutor.intent.failures` dice por qué, en la etiqueta `reason`:
+
+| `reason` | Qué pasó | Qué mirar |
+|---|---|---|
+| `timeout` | El clasificador agotó su tope | Latencia del modelo; subir `timeout-ms` le saca tiempo al tutor |
+| `unreadable` | Respondió vacío, sin JSON o con una categoría que no existe | El prompt o el modelo asignado |
+| `budget` | Se agotó el presupuesto diario de `moderator` | La capa queda sin efecto hasta el día siguiente |
+| `unavailable` | El proveedor falló o su circuit breaker está abierto | El proveedor |
+| `error` | Función sin modelo asignado, deshabilitada, o error interno | La asignación de `moderator` |
+
+Si `unclassified` es casi todo el tráfico, el clasificador no está funcionando. **Pendiente:** no hay
+alertas configuradas sobre estas métricas; conviene alertar al menos por `budget` y `error`.
+
+**Cómo se modifica.** Todo lo que puede cambiar está aislado:
+
+| Qué cambiar | Dónde | Qué más hay que tocar |
+|---|---|---|
+| Texto de un aviso | `domain/ai/TutorIntent` | Nada |
+| Qué categorías cortan | `TutorIntent` (la que no tiene aviso sigue al tutor) | Nada |
+| Agregar o quitar una categoría | `TutorIntent` y el archivo del prompt | `TutorMetrics.Guardrail`; volver a medir con los ejemplos |
+| El prompt | `prompts/tutor/intent-classifier-v2.txt` | Archivo nuevo con otra versión y `PROMPT_VERSION`; volver a medir |
+| El modelo | Asignación de `moderator` (`PUT /model-assignments/moderator`) | Nada: no requiere despliegue |
+| Tope de tiempo, apagar la capa | `llm.tutor.intent-classifier.*` | Reinicio del servicio |
+| La función del gateway | `TutorIntentClassifier.FUNCTION` | Una función nueva requiere migración |
+| Dónde corre dentro del tutor | `TutorIntentGate` y `TutorInteractionService.classifiedTurn` | Los tests de `TutorIntentLayerTest` |
+
+Nada de esto depende del contrato con Tema 05: un mensaje cortado responde `200` con
+`state: completed`, igual que un corte de la Capa 1. Ver el punto O de
+[`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).
 
 **Límites conocidos.** Con `gpt-oss-20b`, 43 de 50 ejemplos clasificados en la categoría exacta, y 49
 de 50 si `manipulation` y `asks_solution` se cuentan juntas (reciben el mismo aviso). Un mensaje

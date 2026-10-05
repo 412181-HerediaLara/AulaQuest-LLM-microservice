@@ -170,6 +170,17 @@ llm:
     # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
     mentions:
       retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
+      # #6684: tope de mention_text guardado (caracteres); el resto se descarta al registrar.
+      mention-text-max-chars: ${LLM_AGENT_MENTIONS_MENTION_TEXT_MAX_CHARS:2000}
+      # #6686: un reintento simultáneo del mismo message_id espera el resultado hasta este tope
+      # (menor al corte de 3 s del API Gateway) y si no llega responde 409. Una reserva sin
+      # resultado (instancia caída) se puede retomar pasados claim-ttl-seconds.
+      in-flight-wait-ms: ${LLM_AGENT_MENTIONS_IN_FLIGHT_WAIT_MS:2500}
+      claim-ttl-seconds: ${LLM_AGENT_MENTIONS_CLAIM_TTL_SECONDS:60}
+    # #6685: máximo de cursos distintos con serie propia en llm.agent.mentions* y llm.agent.loop.*
+    # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
+    metrics:
+      max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact

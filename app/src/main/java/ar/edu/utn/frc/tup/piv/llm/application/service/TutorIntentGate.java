@@ -35,6 +35,7 @@ final class TutorIntentGate {
     var classification = classifier.classify(message, timeout);
     if (classifier.isEnabled()) {
       metrics.recordIntent(classification.intent());
+      metrics.recordIntentFailure(classification.failure());
     }
     Duration left = timeout.minusMillis(classification.latencyMs());
     Duration remaining = left.isPositive() ? left : MIN_TIMEOUT;
@@ -47,7 +48,7 @@ final class TutorIntentGate {
             intent.notice(),
             intent.incident(),
             classification.model(),
-            TutorIntentClassifier.PROMPT_VERSION,
+            classifier.promptVersion(),
             classification.latencyMs());
     return new Decision(blocked, Guardrail.forIntent(intent), remaining);
   }

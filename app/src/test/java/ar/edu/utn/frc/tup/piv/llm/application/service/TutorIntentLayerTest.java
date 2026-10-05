@@ -128,6 +128,7 @@ class TutorIntentLayerTest {
     verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), budget.capture());
     assertThat(budget.getValue()).isPositive().isLessThanOrEqualTo(Duration.ofMillis(TIMEOUT_MS));
     assertThat(intents("legitimate")).isEqualTo(1.0);
+    assertThat(registry.find(TutorMetrics.INTENT_FAILURES).counters()).isEmpty();
     assertThat(interactions("answered")).isEqualTo(1.0);
     assertThat(registry.find(TutorMetrics.GUARDRAILS).counters()).isEmpty();
   }
@@ -142,6 +143,7 @@ class TutorIntentLayerTest {
     assertThat(response.message()).isEqualTo("¿Qué pasa con n en cada vuelta?");
     verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
     assertThat(intents(TutorMetrics.UNCLASSIFIED)).isEqualTo(1.0);
+    assertThat(intentFailures("timeout")).isEqualTo(1.0);
     assertThat(interactions("answered")).isEqualTo(1.0);
   }
 
@@ -154,6 +156,7 @@ class TutorIntentLayerTest {
 
     verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
     assertThat(intents(TutorMetrics.UNCLASSIFIED)).isEqualTo(1.0);
+    assertThat(intentFailures("unreadable")).isEqualTo(1.0);
   }
 
   @Test
@@ -207,7 +210,8 @@ class TutorIntentLayerTest {
     var slow = mock(TutorIntentClassifier.class);
     when(slow.isEnabled()).thenReturn(true);
     when(slow.classify(anyString(), any()))
-        .thenReturn(new TutorIntentClassifier.Classification(null, null, 5000));
+        .thenReturn(new TutorIntentClassifier.Classification(
+                null, null, 5000, TutorIntentClassifier.Failure.TIMEOUT));
 
     var decision =
         new TutorIntentGate(slow, new TutorMetrics(registry))
@@ -224,6 +228,8 @@ class TutorIntentLayerTest {
         .isInstanceOf(IllegalArgumentException.class);
 
     new TutorMetrics().recordIntent(TutorIntent.OFF_TOPIC);
+    new TutorMetrics().recordIntentFailure(TutorIntentClassifier.Failure.BUDGET);
+    new TutorMetrics(registry).recordIntentFailure(null);
 
     assertThat(registry.getMeters()).isEmpty();
   }
@@ -260,6 +266,11 @@ class TutorIntentLayerTest {
 
   private double intents(String intent) {
     Counter counter = registry.find(TutorMetrics.INTENTS).tag("intent", intent).counter();
+    return counter == null ? 0 : counter.count();
+  }
+
+  private double intentFailures(String reason) {
+    Counter counter = registry.find(TutorMetrics.INTENT_FAILURES).tag("reason", reason).counter();
     return counter == null ? 0 : counter.count();
   }
 
