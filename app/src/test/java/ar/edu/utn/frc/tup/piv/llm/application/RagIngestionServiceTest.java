@@ -606,7 +606,7 @@ class RagIngestionServiceTest {
 
     assertThat(result.active()).isFalse();
     assertThat(result.id()).isEqualTo(id);
-    verify(documents).deactivate(id);
+    verify(documents).retire(id);
     verify(vectorStore, never()).deleteChunks(any());
   }
 
@@ -742,7 +742,8 @@ class RagIngestionServiceTest {
         .anyMatch(chunk -> chunk.contentText().contains("texto reconocido por OCR"));
   }
 
-  private RagDocument sampleDocument(UUID id) {    return new RagDocument(
+  private RagDocument sampleDocument(UUID id) {
+    return new RagDocument(
         new RagDocument.Identity(id, UUID.randomUUID(), OffsetDateTime.now()),
         new RagDocument.Metadata("docker.pdf", 1000, 5, 3, "preview"),
         new RagDocument.Lifecycle(true));

@@ -45,13 +45,17 @@ public final class PageClassifier {
    * @param evidence evidencia medida de la página
    * @return el tipo dominante de la página */
   private PageType resolveType(PageEvidence evidence) {
-    if (evidence.hasTables()) {
+    boolean dominantImage = evidence.imageAreaRatio() >= imageAreaRatioThreshold;
+    // Una escaneada (imagen dominante sin texto) va a OCR aunque un detector de
+    // tablas haya marcado cajas: la grilla puede ser un falso positivo de una
+    // imagen. Una tabla real tiene texto en sus celdas.
+    boolean scanned = dominantImage && evidence.textDensity() < textDensityThreshold;
+    if (evidence.hasTables() && !scanned) {
       return PageType.TABLE;
     }
     if (evidence.hasDiagram()) {
       return PageType.DIAGRAM;
     }
-    boolean dominantImage = evidence.imageAreaRatio() >= imageAreaRatioThreshold;
     if (evidence.textDensity() < textDensityThreshold) {
       return dominantImage ? PageType.SCANNED_TEXT : PageType.TEXT;
     }

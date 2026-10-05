@@ -163,7 +163,10 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "quality_below_threshold");
-    p.setProperty("quality_report", exception.report());
+    p.setProperty(
+        "quality_report",
+        ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse.from(
+            exception.report()));
     return p;
   }
 
@@ -379,6 +382,15 @@ public final class ApiExceptionHandler {
       ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException exception,
       HttpServletRequest request) {
     return problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+  }
+
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException.class)
+  ProblemDetail ragDocumentCannotBeActivated(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "document_cannot_be_activated");
+    return p;
   }
 
   @ExceptionHandler(EvaluatorSkillsController.UnknownSkillKeyException.class)

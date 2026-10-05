@@ -126,6 +126,18 @@ class PageClassifierTest {
   }
 
   @Test
+  void aScannedPageWithTableShapedBoxesStillRoutesToOcr() {
+    // Una imagen dominante sin texto que un detector de grilla marcaría como
+    // tabla no debe perder el OCR: la grilla es un falso positivo de la imagen.
+    PageEvidence evidence = new PageEvidence(1, 0.0, 0.80, true, false);
+
+    PageClassification result = classifier.classify(evidence);
+
+    assertThat(result.pageType()).isEqualTo(PageType.SCANNED_TEXT);
+    assertThat(result.extractionRoute()).isEqualTo(ExtractionRoute.OCR);
+  }
+
+  @Test
   void aDetectedDiagramIsClassifiedForVision() {
     PageEvidence evidence = new PageEvidence(1, 0.50, 0.10, false, true);
 

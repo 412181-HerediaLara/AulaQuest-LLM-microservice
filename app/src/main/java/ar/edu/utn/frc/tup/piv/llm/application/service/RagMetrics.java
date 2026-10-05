@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -51,6 +54,10 @@ public final class RagMetrics {
   /** Alertas de índices de material sin activar tras cierto tiempo. */
   static final String UNACTIVATED_INDICES = "llm.rag.unactivated.indices";
 
+  /** Trabajos de ingesta actualmente en ejecución (gauge para la alerta de worker
+   * estancado, #4010). */
+  static final String INGESTION_RUNNING = "llm.rag.ingestion.running";
+
   /** Nombre del tag source_type. */
   private static final String TAG_SOURCE_TYPE = "source_type";
 
@@ -62,6 +69,12 @@ public final class RagMetrics {
 
   /** Registro Micrometer, o {@code null} si no hay uno. */
   private final MeterRegistry meters;
+
+  /** Cantidad de trabajos de ingesta actualmente en ejecución. */
+  private final AtomicInteger runningJobs = new AtomicInteger();
+
+  /** Evita registrar el gauge más de una vez sobre el mismo registro. */
+  private volatile boolean runningGaugeRegistered;
 
   /** Constructor sin registro: no cuenta nada. */
   public RagMetrics() {
@@ -119,17 +132,39 @@ public final class RagMetrics {
     }
   }
 
-  /** Registra un fallo en la ingesta.
+  /** Registra un fallo en la ingesta con su causa raíz cerrada.
    * @param sourceType tipo de origen
-   * @param reason causa del fallo */
-  public void recordIngestionFailure(String sourceType, String reason) {
-    if (meters != null) {
+   * @param reason causa raíz del fallo */
+  public void recordIngestionFailure(String sourceType, RagFailureReason reason) {
+    if (meters != null && reason != null) {
       meters.counter(
           INGESTION_FAILURES,
           TAG_SOURCE_TYPE, normalizeTag(sourceType),
-          TAG_REASON, normalizeTag(reason))
+          TAG_REASON, reason.tag())
           .increment();
     }
+  }
+
+  /** Marca el inicio de un trabajo de ingesta en ejecución (gauge {@code
+   * llm.rag.ingestion.running}). Se debe compensar con {@link #markJobFinished()}. */
+  public void markJobRunning() {
+    adjustRunning(1);
+  }
+
+  /** Marca la finalización de un trabajo de ingesta en ejecución. */
+  public void markJobFinished() {
+    adjustRunning(-1);
+  }
+
+  private void adjustRunning(int delta) {
+    if (meters == null) {
+      return;
+    }
+    if (!runningGaugeRegistered) {
+      Gauge.builder(INGESTION_RUNNING, runningJobs, AtomicInteger::get).register(meters);
+      runningGaugeRegistered = true;
+    }
+    runningJobs.addAndGet(delta);
   }
 
   /** Registra la transición de estado de un trabajo de ingesta.

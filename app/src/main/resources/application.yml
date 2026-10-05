@@ -207,6 +207,9 @@ llm:
       enabled: ${LLM_RAG_OCR_ENABLED:false}
       language: ${LLM_RAG_OCR_LANGUAGE:spa+eng}
       data-path: ${LLM_RAG_OCR_DATA_PATH:}
+      # Píxeles máximos por página renderizada: en páginas muy grandes (planos
+      # A0, etc.) se baja el DPI para no agotar la memoria del contenedor.
+      max-pixels: ${LLM_RAG_OCR_MAX_PIXELS:25000000}
     quality:
       # Si es true, un material bajo el umbral se rechaza con 409.
       enforce: ${LLM_RAG_QUALITY_ENFORCE:false}

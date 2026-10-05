@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageSignals;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -39,6 +40,8 @@ final class RagVisualIndexer {
   private final OcrPort ocr;
   /** Almacenamiento de las imágenes extraídas (HU #3989, tarea 3994). */
   private final ObjectStoragePort objectStorage;
+  /** Divide el texto OCR y de tablas respetando el tamaño de chunk configurado. */
+  private final TextChunker chunker;
   /** Timeout aplicado a la generación de embeddings. */
   private final Duration embeddingTimeout;
 
@@ -47,6 +50,7 @@ final class RagVisualIndexer {
    * @param tableExtractionParam extracción de tablas
    * @param ocrParam reconocimiento de texto de escaneadas
    * @param objectStorageParam almacenamiento de imágenes
+   * @param chunkerParam segmenta el texto OCR y de tablas
    * @param embeddingTimeoutParam timeout de embeddings */
   RagVisualIndexer(
       DiagramDetectionPort diagramDetectorParam,
@@ -54,12 +58,14 @@ final class RagVisualIndexer {
       TableExtractionPort tableExtractionParam,
       OcrPort ocrParam,
       ObjectStoragePort objectStorageParam,
+      TextChunker chunkerParam,
       Duration embeddingTimeoutParam) {
     this.diagramDetector = diagramDetectorParam;
     this.embeddings = embeddingsParam;
     this.tableExtraction = tableExtractionParam;
     this.ocr = ocrParam;
     this.objectStorage = objectStorageParam;
+    this.chunker = chunkerParam;
     this.embeddingTimeout = embeddingTimeoutParam;
   }
 
@@ -93,8 +99,8 @@ final class RagVisualIndexer {
                   .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
         }
       }
-    } catch (RuntimeException ignored) {
-      LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos");
+    } catch (RuntimeException failure) {
+      LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
     }
     return diagramPages;
   }
@@ -112,19 +118,19 @@ final class RagVisualIndexer {
       List<DocumentChunk> chunks) {
     try {
       for (ExtractedTable table : tableExtraction.extract(bytes)) {
-        chunks.add(
-            DocumentChunk.nuevo(
-                    courseCohortId,
-                    documentId,
-                    fileName,
-                    table.pageNumber(),
-                    chunks.size(),
-                    "[Fuente: \"" + fileName + "\" | Pág. " + table.pageNumber() + " | Tabla]\n"
-                        + table.markdown())
-                .conClasificacion(PageType.TABLE.name(), null));
+        addSplitChunks(
+            courseCohortId,
+            documentId,
+            fileName,
+            table.pageNumber(),
+            "[Fuente: \"" + fileName + "\" | Pág. " + table.pageNumber() + " | Tabla]\n"
+                + table.markdown(),
+            PageType.TABLE.name(),
+            null,
+            chunks);
       }
-    } catch (RuntimeException ignored) {
-      LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas");
+    } catch (RuntimeException failure) {
+      LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
     }
   }
 
@@ -148,20 +154,58 @@ final class RagVisualIndexer {
       ocr.recognize(bytes, page.pageNumber())
           .ifPresent(
               text ->
-                  chunks.add(
-                      DocumentChunk.nuevo(
-                              courseCohortId,
-                              documentId,
-                              fileName,
-                              page.pageNumber(),
-                              chunks.size(),
-                              "[Fuente: \""
-                                  + fileName
-                                  + "\" | Pág. "
-                                  + page.pageNumber()
-                                  + " | OCR]\n"
-                                  + text)
-                          .conClasificacion(PageType.SCANNED_TEXT.name(), null)));
+                  addSplitChunks(
+                      courseCohortId,
+                      documentId,
+                      fileName,
+                      page.pageNumber(),
+                      "[Fuente: \""
+                          + fileName
+                          + "\" | Pág. "
+                          + page.pageNumber()
+                          + " | OCR]\n"
+                          + text,
+                      PageType.SCANNED_TEXT.name(),
+                      null,
+                      chunks));
+    }
+  }
+
+  /** Agrega el texto de una página visual (OCR o tabla) fragmentado con el
+   * {@link TextChunker} configurado, respetando {@code llm.rag.chunking.size}.
+   * Si el contenido es más corto que el tamaño mínimo y el segmentador lo
+   * descartaría, se conserva como un único chunk para no perder material.
+   * @param courseCohortId cohorte propietaria
+   * @param documentId documento dueño
+   * @param fileName nombre del material
+   * @param pageNumber página de origen
+   * @param text texto a fragmentar e indexar
+   * @param pageType tipo de página de origen
+   * @param imageRef referencia a la imagen, o {@code null}
+   * @param chunks lista a la que se agregan los fragmentos */
+  private void addSplitChunks(
+      UUID courseCohortId,
+      UUID documentId,
+      String fileName,
+      int pageNumber,
+      String text,
+      String pageType,
+      String imageRef,
+      List<DocumentChunk> chunks) {
+    List<DocumentChunk> pieces =
+        chunker.createChunks(
+            courseCohortId, documentId, fileName, List.of(new ExtractedPage(pageNumber, text)));
+    if (pieces.isEmpty()) {
+      chunks.add(
+          DocumentChunk.nuevo(courseCohortId, documentId, fileName, pageNumber, chunks.size(), text)
+              .conClasificacion(pageType, imageRef));
+      return;
+    }
+    for (DocumentChunk piece : pieces) {
+      chunks.add(
+          DocumentChunk.nuevo(
+                  courseCohortId, documentId, fileName, pageNumber, chunks.size(), piece.contentText())
+              .conClasificacion(pageType, imageRef));
     }
   }
 
@@ -222,18 +266,18 @@ final class RagVisualIndexer {
   /** Guarda la imagen de la figura y devuelve su referencia (HU #3989/3994).
    * @param documentId documento dueño
    * @param image imagen detectada, con su contenido en base64
-   * @return la referencia del objeto, o una clave lógica si no se pudo guardar */
+   * @return la referencia del objeto guardado, o {@code null} si no se persistió */
   private String storeFigure(UUID documentId, ImageDetection image) {
+    if (image.base64Data() == null || image.base64Data().isBlank()) {
+      return null;
+    }
     String key =
         "figure/" + documentId + "/" + image.imageIndex() + "." + safeFormat(image.format());
-    if (image.base64Data() == null || image.base64Data().isBlank()) {
-      return key;
-    }
     try {
       byte[] bytes = java.util.Base64.getDecoder().decode(image.base64Data());
-      return objectStorage.put(bytes, key).orElse(key);
+      return objectStorage.put(bytes, key).orElse(null);
     } catch (IllegalArgumentException badBase64) {
-      return key;
+      return null;
     }
   }
 

@@ -54,6 +54,7 @@ public class RagPageRepository {
                     new Object[] {
                       UUID.randomUUID(),
                       documentId,
+                      documentId,
                       page.pageNumber(),
                       page.pageType().name(),
                       page.extractionRoute().name(),
@@ -62,8 +63,10 @@ public class RagPageRepository {
                     })
             .toList();
     jdbc.batchUpdate(
-        "insert into llm.rag_pages (id, document_id, page_number, page_type, extraction_route,"
-            + " character_count, image_area_ratio) values (?, ?, ?, ?, ?, ?, ?)",
+        "insert into llm.rag_pages (id, document_id, course_cohort_id, page_number, page_type,"
+            + " extraction_route, character_count, image_area_ratio)"
+            + " values (?, ?, (select course_cohort_id from llm.rag_documents where id = ?), ?, ?,"
+            + " ?, ?, ?)",
         batch);
   }
 

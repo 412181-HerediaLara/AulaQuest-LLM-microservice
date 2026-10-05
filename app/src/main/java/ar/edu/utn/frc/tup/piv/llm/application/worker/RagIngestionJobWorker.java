@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
@@ -78,6 +79,9 @@ public class RagIngestionJobWorker {
    * la plataforma no consiguió procesarlo dentro del presupuesto de intentos. */
   static final String RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED";
 
+  /** details del evento cuando el material no supera el umbral de calidad. */
+  static final String QUALITY_BELOW_THRESHOLD = "QUALITY_BELOW_THRESHOLD";
+
   /** Intentos máximos antes de descartar un trabajo transitorio en DLQ: un
    * primer intento más tres reintentos (US #4446). */
   private static final int MAX_ATTEMPTS = 4;
@@ -123,6 +127,9 @@ public class RagIngestionJobWorker {
   /** Descarta el trabajo y notifica el fallo a Tema 02 en una transacción. */
   private final RagIngestionFailureReporter failures;
 
+  /** Métricas de observabilidad RAG (gauge de trabajos en ejecución, #4009). */
+  private final RagMetrics metrics;
+
   /** Espera antes de cada reintento, indexada por número de reintento. */
   private final List<Duration> backoff;
 
@@ -145,6 +152,7 @@ public class RagIngestionJobWorker {
         new DiagramSignalEnricher(dependencies.extractors().diagramDetector());
     this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
     this.failures = dependencies.failures();
+    this.metrics = dependencies.metrics();
     this.videoEnabled = options.videoEnabled();
     this.clock = options.clock();
     // backoffFor() indexa esta lista: una configuracion vacia revienta en el
@@ -172,12 +180,14 @@ public class RagIngestionJobWorker {
    * @param jobs cola interna de trabajos
    * @param ingestion servicio de indexado
    * @param extractors extractores por tipo de material
-   * @param failures descarte transaccional con su evento de aviso */
+   * @param failures descarte transaccional con su evento de aviso
+   * @param metrics métricas de observabilidad RAG */
   public record Dependencies(
       RagIngestionJobRepository jobs,
       RagMaterialIndexer ingestion,
       Extractors extractors,
-      RagIngestionFailureReporter failures) { }
+      RagIngestionFailureReporter failures,
+      RagMetrics metrics) { }
 
   /** Opciones de ejecución del worker.
    * @param videoEnabled extracción de video habilitada
@@ -221,6 +231,7 @@ public class RagIngestionJobWorker {
 
   /** @param job trabajo reclamado */
   private void process(RagIngestionJob job) {
+    metrics.markJobRunning();
     LOG.info(
         "Ingesta RAG [jobId={}, type={}, requestId={}, traceparent={}]",
         job.id(),
@@ -228,13 +239,14 @@ public class RagIngestionJobWorker {
         job.requestId(),
         job.traceparent());
     // La correlación del job entra al MDC: el evento de fallo sale por el outbox
-    // hereda su X-Request-Id y traceparent.
+    // hereda su X-Request-Id y traceparent, y la cohorte particiona los logs.
     if (job.requestId() != null) {
       MDC.put(TraceContext.REQUEST_ID_MDC_KEY, job.requestId());
     }
     if (job.traceparent() != null) {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
     }
+    MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, job.courseCohortId().toString());
     try {
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
         discardPermanently(
@@ -252,6 +264,8 @@ public class RagIngestionJobWorker {
     } finally {
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
       MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+      MDC.remove(TraceContext.COURSE_COHORT_ID_MDC_KEY);
+      metrics.markJobFinished();
     }
   }
 
@@ -309,28 +323,49 @@ public class RagIngestionJobWorker {
       return;
     }
     int attempts = job.attempts() + 1;
-    String reason =
-        failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
+    String errorCode = lastErrorCode(failure);
     if (isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
-      // terminal. Queda en FAILED para que se corrija y se reintente.
+      // terminal. Queda en FAILED para que se corrija y se reintente, y se
+      // notifica a Tema 02 con el evento de fallo (sin esto la cohorte nunca
+      // se enteraba de un rechazo recuperable).
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
-      jobs.markFailed(job.id(), attempts, reason);
+      failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
       return;
     }
     boolean transientFailure = isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
       Duration wait = backoffFor(attempts);
       LOG.warn(
-          "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}]",
+          "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}, code={}]",
           wait,
           job.id(),
-          attempts);
-      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), reason);
+          attempts,
+          errorCode);
+      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
     } else {
       discardPermanently(
-          job, attempts, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
+          job, attempts, errorCode, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
     }
+  }
+
+  /** Código estable para {@code last_error}, sin mensajes de excepción, SQL ni
+   * URLs: lo que se expone por {@code GET /rag/jobs} no debe filtrar detalles
+   * internos (nombres de constraints, SQL, tokens del Gateway).
+   * @param failure fallo capturado
+   * @return código estable del tipo de fallo */
+  private static String lastErrorCode(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause
+          instanceof
+          ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
+        return QUALITY_BELOW_THRESHOLD;
+      }
+      if (cause instanceof DataAccessException) {
+        return "DATABASE_ERROR";
+      }
+    }
+    return stableDetails(failure);
   }
 
   /** @param failure fallo capturado al procesar el trabajo

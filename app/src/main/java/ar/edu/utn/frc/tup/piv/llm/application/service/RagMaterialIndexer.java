@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
@@ -23,6 +24,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -36,6 +39,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * subir el umbral. */
 @Service
 public class RagMaterialIndexer {
+  /** Diagnóstico de lotes de embeddings fallidos. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagMaterialIndexer.class);
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
   /** Largo máximo del nombre visible (columna VARCHAR(255)). */
@@ -142,8 +147,9 @@ public class RagMaterialIndexer {
     String preview =
         text.length() > PREVIEW_LENGTH ? text.substring(0, PREVIEW_LENGTH) + "..." : text;
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    // La red (embeddings) queda FUERA de la transacción.
-    List<EmbeddingResult> chunkEmbeddings = embeddings.embedBatch(chunkTexts, embeddingTimeout);
+    // La red (embeddings) queda FUERA de la transacción. Se vectoriza por lotes:
+    // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job.
+    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts);
 
     boolean replacing = !documents.findActiveByContent(courseCohortId, contentId).isEmpty();
     RagDocument document =
@@ -170,7 +176,11 @@ public class RagMaterialIndexer {
           documents.saveMaterial(document, job.source(), contentHash(bytes));
           pageClassification.persist(documentId, classified);
           quality.evaluateAndPersist(
-              documentId, courseCohortId, contentId, version, classifiedPages);
+              documentId,
+              courseCohortId,
+              contentId,
+              version,
+              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks));
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
           if (replacing) {
             documents.replaceActiveMaterial(courseCohortId, contentId, documentId);
@@ -213,6 +223,33 @@ public class RagMaterialIndexer {
     if (bytes != null && bytes.length > 0) {
       visualIndexer.appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
     }
+  }
+
+  /** Vectoriza por lotes tolerando fallos parciales: un lote que falla deja sus
+   * fragmentos sin vector en vez de abortar la ingesta (consistente con el
+   * upload sincrónico).
+   * @param texts textos de los fragmentos, en orden
+   * @return un resultado por texto; {@code null} si el lote falló */
+  private List<EmbeddingResult> embedInLots(List<String> texts) {
+    List<EmbeddingResult> results = new ArrayList<>(texts.size());
+    for (int from = 0; from < texts.size(); from += RagIngestionService.EMBEDDING_LOT_SIZE) {
+      List<String> lot =
+          texts.subList(from, Math.min(from + RagIngestionService.EMBEDDING_LOT_SIZE, texts.size()));
+      try {
+        List<EmbeddingResult> embedded = embeddings.embedBatch(lot, embeddingTimeout);
+        for (int i = 0; i < lot.size(); i++) {
+          results.add(i < embedded.size() ? embedded.get(i) : null);
+        }
+      } catch (RuntimeException failure) {
+        LOG.warn(
+            "Lote de embeddings fallido, fragmentos pendientes [desde={}, hasta={}, motivo={}]",
+            from,
+            from + lot.size(),
+            failure.getClass().getSimpleName());
+        results.addAll(java.util.Collections.nCopies(lot.size(), null));
+      }
+    }
+    return results;
   }
 
   /** @param bytes contenido indexado, o {@code null}

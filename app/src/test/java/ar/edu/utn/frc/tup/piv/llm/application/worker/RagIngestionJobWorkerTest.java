@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -15,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
@@ -94,7 +94,8 @@ class RagIngestionJobWorkerTest {
             new RagIngestionJobWorker.Extractors(
                 urlExtraction, courseContent, videoTranscript, documentExtraction,
                 mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
-            failures),
+            failures,
+            new RagMetrics()),
         new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
   }
 
@@ -167,7 +168,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).markFailed(eq(job.id()), anyInt(), any());
+    verify(failures).reportFailed(eq(job), anyInt(), any(), any());
     verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
   }
 
@@ -407,7 +408,7 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void theRawFailureMessageStaysInternalInLastError() {
+  void theLastErrorIsAStableCodeWithoutTheRawUrl() {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x"))
@@ -419,7 +420,7 @@ class RagIngestionJobWorkerTest {
         .discardAndReport(
             eq(job),
             eq(1),
-            argThat(message -> message.contains("https://x")),
+            eq(RagIngestionJobWorker.SOURCE_REJECTED),
             eq(RagIngestionJobWorker.SOURCE_REJECTED));
   }
 

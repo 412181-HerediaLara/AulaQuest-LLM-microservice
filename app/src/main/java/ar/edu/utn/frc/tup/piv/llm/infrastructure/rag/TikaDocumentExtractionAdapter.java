@@ -15,6 +15,8 @@ import org.apache.tika.exception.TikaException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.parser.AutoDetectParser;
 import org.apache.tika.parser.ParseContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.xml.sax.Attributes;
 import org.xml.sax.SAXException;
@@ -23,6 +25,9 @@ import org.xml.sax.helpers.DefaultHandler;
 /** Adaptador de {@link DocumentExtractionPort} usando Apache Tika SAX. */
 @Component
 public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
+
+  /** Diagnóstico de desajustes de paginado entre Tika y PDFBox. */
+  private static final Logger LOG = LoggerFactory.getLogger(TikaDocumentExtractionAdapter.class);
 
   /** Tope de caracteres que el handler acumula antes de cortar la extracción.
    * 25 MiB: holgado para un curso, acotado para no retener un archivo hostil. */
@@ -106,8 +111,12 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
     List<String> rawPages = handler.getPages();
     List<PageSignals> signals = pageSignals(mediaType, documentBytes, rawPages.size());
-    for (int i = 0; i < rawPages.size(); i++) {
-      String cleanedText = cleanText(rawPages.get(i));
+    // PDFBox es la fuente autoritativa del paginado de un PDF: si Tika reportó
+    // menos páginas (p.ej. una página en blanco que no emite div), se itera hasta
+    // el máximo para no perder una escaneada sin capa de texto.
+    int pageCount = Math.max(rawPages.size(), signals.size());
+    for (int i = 0; i < pageCount; i++) {
+      String cleanedText = i < rawPages.size() ? cleanText(rawPages.get(i)) : "";
       PageSignals pageSignals = i < signals.size() ? signals.get(i) : PageSignals.NONE;
       // Una página sin capa de texto pero con imágenes (escaneada) no se omite:
       // se conserva para que el clasificador la enrute a OCR (#3989).
@@ -120,20 +129,26 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
       }
     }
 
-    return new ExtractedDocument(rawPages.size(), extractedPages, fullTextBuilder.toString().trim());
+    return new ExtractedDocument(pageCount, extractedPages, fullTextBuilder.toString().trim());
   }
 
   /** @param mediaType tipo MIME detectado
    * @param documentBytes contenido crudo
-   * @param pageCount cantidad de páginas que reportó Tika
-   * @return una señal por página; lista vacía si no es un PDF o no coincide el
-   *     paginado */
-  private List<PageSignals> pageSignals(String mediaType, byte[] documentBytes, int pageCount) {
+   * @param tikaPageCount cantidad de páginas que reportó Tika
+   * @return una señal por página de PDFBox; lista vacía si no es un PDF */
+  private List<PageSignals> pageSignals(String mediaType, byte[] documentBytes, int tikaPageCount) {
     if (!"application/pdf".equals(mediaType)) {
       return List.of();
     }
     List<PageSignals> signals = signalExtractor.extract(documentBytes);
-    return signals.size() == pageCount ? signals : List.of();
+    if (signals.size() != tikaPageCount) {
+      LOG.warn(
+          "Desajuste de paginado: Tika reportó {} páginas y PDFBox {}; se conservan las señales de"
+              + " PDFBox para no perder páginas escaneadas",
+          tikaPageCount,
+          signals.size());
+    }
+    return signals;
   }
 
   private String cleanText(String text) {

@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Evalúa la calidad de una ingesta antes de darla por buena (HU #3989,
@@ -60,6 +63,47 @@ public final class IngestionQualityEvaluator {
         pagesWithoutText,
         thresholds.minCharsPerPage(),
         passed);
+  }
+
+  /** Reconstruye el texto efectivamente indexado por página. Conserva el texto
+   * extraído cuando existe y, si una página quedó sin texto pero aportó algún
+   * fragmento (OCR, tabla o diagrama), usa el de esos fragmentos. Así una
+   * escaneada rescatada por OCR no cuenta como "página sin texto", y una página
+   * con tabla o diagrama —pero sin capa de texto— tampoco.
+   * @param pages páginas extraídas, en orden
+   * @param chunks fragmentos reales de la ingesta
+   * @return las páginas con su texto efectivo, sin alterar señales ni orden */
+  public static List<ExtractedPage> withIndexedText(
+      List<ExtractedPage> pages, List<DocumentChunk> chunks) {
+    if (pages == null) {
+      return List.of();
+    }
+    Map<Integer, StringBuilder> textByPage = new HashMap<>();
+    if (chunks != null) {
+      for (DocumentChunk chunk : chunks) {
+        String text = chunk.contentText();
+        if (text == null || text.isBlank()) {
+          continue;
+        }
+        textByPage
+            .computeIfAbsent(chunk.pageNumber(), key -> new StringBuilder())
+            .append(text)
+            .append('\n');
+      }
+    }
+    List<ExtractedPage> effective = new ArrayList<>(pages.size());
+    for (ExtractedPage page : pages) {
+      String original = page.text();
+      if (original != null && !original.isBlank()) {
+        effective.add(page);
+        continue;
+      }
+      StringBuilder indexed = textByPage.get(page.pageNumber());
+      effective.add(
+          new ExtractedPage(
+              page.pageNumber(), indexed == null ? "" : indexed.toString(), page.signals()));
+    }
+    return effective;
   }
 
   private static long countNonPrintable(String text) {

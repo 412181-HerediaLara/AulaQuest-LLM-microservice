@@ -56,7 +56,6 @@
     <!-- Tess4J 5.11.0 fija PDFBox 3.0.1, pero Tika 3.2.2 necesita 3.0.5: se fuerza
          la versión compatible con ambos (Tess4J usa solo su API estable). -->
     <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.5</version></dependency>
-    <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox-tools</artifactId><version>3.0.5</version></dependency>
     <!-- EP-09 (RAG, HU 4477): parseo del DOM para extraer el texto principal de enlaces web. -->
     <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.18.3</version></dependency>
     <!-- EP-08 (H02): moderación determinista en memoria (Aho-Corasick y diccionarios con pesos). -->

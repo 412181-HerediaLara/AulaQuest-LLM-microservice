@@ -6,6 +6,8 @@ import java.util.Optional;
 import net.sourceforge.tess4j.Tesseract;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +24,11 @@ public final class Tess4jOcrAdapter implements OcrPort {
   private static final Logger LOG = LoggerFactory.getLogger(Tess4jOcrAdapter.class);
   /** Resolución de renderizado de la página a OCR. */
   private static final int RENDER_DPI = 300;
+  /** DPI mínimo al que se degrada una página demasiado grande, para acotar la
+   * memoria del render sin volverlo inútil. */
+  private static final int MIN_RENDER_DPI = 72;
+  /** Puntos por pulgada de la unidad de página PDF (1 pt = 1/72 in). */
+  private static final double POINTS_PER_INCH = 72.0;
 
   /** Interruptor del OCR. */
   private final boolean enabled;
@@ -29,17 +36,23 @@ public final class Tess4jOcrAdapter implements OcrPort {
   private final String language;
   /** Ruta a tessdata, o vacío para la del sistema. */
   private final String dataPath;
+  /** Píxeles máximos de una página renderizada; en páginas grandes se baja el
+   * DPI en vez de dibujarlas a resolución completa. */
+  private final long maxPixels;
 
   /** @param enabledParam interruptor del OCR
    * @param languageParam idiomas de Tesseract
-   * @param dataPathParam ruta a tessdata, o vacío */
+   * @param dataPathParam ruta a tessdata, o vacío
+   * @param maxPixelsParam píxeles máximos por página renderizada */
   public Tess4jOcrAdapter(
       @Value("${llm.rag.ocr.enabled:false}") boolean enabledParam,
       @Value("${llm.rag.ocr.language:spa+eng}") String languageParam,
-      @Value("${llm.rag.ocr.data-path:}") String dataPathParam) {
+      @Value("${llm.rag.ocr.data-path:}") String dataPathParam,
+      @Value("${llm.rag.ocr.max-pixels:25000000}") long maxPixelsParam) {
     this.enabled = enabledParam;
     this.language = languageParam;
     this.dataPath = dataPathParam;
+    this.maxPixels = maxPixelsParam;
   }
 
   @Override
@@ -51,8 +64,8 @@ public final class Tess4jOcrAdapter implements OcrPort {
       if (pageNumber > document.getNumberOfPages()) {
         return Optional.empty();
       }
-      BufferedImage image =
-          new PDFRenderer(document).renderImageWithDPI(pageNumber - 1, RENDER_DPI);
+      BufferedImage image = new PDFRenderer(document).renderImageWithDPI(
+          pageNumber - 1, effectiveDpi(document.getPage(pageNumber - 1)));
       Tesseract tesseract = new Tesseract();
       if (dataPath != null && !dataPath.isBlank()) {
         tesseract.setDatapath(dataPath);
@@ -65,6 +78,41 @@ public final class Tess4jOcrAdapter implements OcrPort {
       // es opcional y la ingesta debe continuar sin él.
       LOG.warn("OCR no disponible en la página {}: {}", pageNumber, notAvailable.getMessage());
       return Optional.empty();
+    } catch (Error nativeFailure) {
+      // JNA lanza java.lang.Error ("Invalid memory access") cuando tessdata o la
+      // librería están a medias; no es una excepción, pero tampoco debe escaparse
+      // del worker ni del upload. Los errores de la JVM sí se propagan.
+      if (nativeFailure instanceof VirtualMachineError || nativeFailure instanceof ThreadDeath) {
+        throw nativeFailure;
+      }
+      LOG.warn(
+          "OCR falló por error nativo en la página {}: {}",
+          pageNumber,
+          nativeFailure.getMessage());
+      return Optional.empty();
     }
+  }
+
+  /** Calcula el DPI que mantiene el render por debajo de {@link #maxPixels},
+   * considerando la rotación de la página.
+   * @param page página a renderizar
+   * @return DPI acotado a [MIN_RENDER_DPI, RENDER_DPI] */
+  int effectiveDpi(PDPage page) {
+    PDRectangle box = page.getMediaBox();
+    double widthPoints = Math.abs(box.getWidth());
+    double heightPoints = Math.abs(box.getHeight());
+    int rotation = page.getRotation();
+    if (rotation == 90 || rotation == 270) {
+      double swap = widthPoints;
+      widthPoints = heightPoints;
+      heightPoints = swap;
+    }
+    if (widthPoints <= 0 || heightPoints <= 0) {
+      return RENDER_DPI;
+    }
+    // píxeles = (anchoPt * dpi / 72) * (altoPt * dpi / 72)
+    double dpiForCap = POINTS_PER_INCH * Math.sqrt(maxPixels / (widthPoints * heightPoints));
+    int dpi = (int) Math.floor(Math.min(RENDER_DPI, dpiForCap));
+    return Math.max(dpi, MIN_RENDER_DPI);
   }
 }

@@ -16,6 +16,8 @@ public final class TraceContext {
   public static final String REQUEST_ID_MDC_KEY = "requestId";
   /** Clave del MDC con el {@code traceparent} W3C completo recibido. */
   public static final String TRACEPARENT_MDC_KEY = "traceparent";
+  /** Clave del MDC con la cohorte propietaria (partición de logs, HU #4008 #4012). */
+  public static final String COURSE_COHORT_ID_MDC_KEY = "course_cohort_id";
   /** Largo máximo de un {@code X-Request-Id}: el de las columnas {@code
    * request_id} del outbox y de la auditoría (V1, V35). */
   public static final int MAX_REQUEST_ID_LENGTH = 200;

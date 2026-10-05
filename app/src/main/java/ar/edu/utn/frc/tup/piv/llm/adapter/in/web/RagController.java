@@ -71,7 +71,6 @@ public class RagController {
    * @param courseAuthorizationParam autorización de rol docente sobre la cohorte.
    * @param reindexParam fragmentos pendientes de reindexar por documento
    * @param jobsParam servicio de trabajos de ingesta */
-  @org.springframework.beans.factory.annotation.Autowired
   public RagController(
       RagIngestionService ingestionParam,
       RagChatService chatParam,
@@ -85,27 +84,6 @@ public class RagController {
     this.courseAuthorization = courseAuthorizationParam;
     this.reindex = reindexParam;
     this.jobs = jobsParam;
-  }
-
-  /** Constructor de compatibilidad sin repositorio de trabajos.
-   * @param ingestionParam servicio de ingesta
-   * @param chatParam servicio de chat
-   * @param authorizationParam autorización
-   * @param courseAuthorizationParam autorización de curso
-   * @param reindexParam reindexación */
-  public RagController(
-      RagIngestionService ingestionParam,
-      RagChatService chatParam,
-      RagGatewayAuthorization authorizationParam,
-      CourseAuthorization courseAuthorizationParam,
-      RagReindexService reindexParam) {
-    this(
-        ingestionParam,
-        chatParam,
-        authorizationParam,
-        courseAuthorizationParam,
-        reindexParam,
-        null);
   }
 
   /** Lista los documentos RAG indexados para una cohorte de curso.
@@ -218,7 +196,7 @@ public class RagController {
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
-    courseAuthorization.requireTeacher(doc.courseCohortId(), actor);
+    requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
     ingestion.activate(id, doc.courseCohortId());
     return ResponseEntity.ok(RagDocumentResponse.from(ingestion.get(id).orElse(doc)));
   }
@@ -300,9 +278,6 @@ public class RagController {
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     courseAuthorization.requireTeacher(courseCohortId, actor);
-    if (jobs == null) {
-      return List.of();
-    }
     return jobs.findByCourseCohortId(courseCohortId).stream()
         .map(RagIngestionJobResponse::from)
         .toList();
@@ -314,17 +289,18 @@ public class RagController {
   @PostMapping("/jobs/{id}/retry")
   public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
-    if (jobs == null) {
-      throw new ResponseStatusException(
-          HttpStatus.INTERNAL_SERVER_ERROR, "Repositorio de trabajos no disponible");
-    }
     RagIngestionJob job =
         jobs.findById(id)
             .orElseThrow(
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id));
-    courseAuthorization.requireTeacher(job.courseCohortId(), actor);
+    try {
+      courseAuthorization.requireTeacher(job.courseCohortId(), actor);
+    } catch (ResponseStatusException forbidden) {
+      throw new ResponseStatusException(
+          HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id, forbidden);
+    }
     if (job.state() != RagJobState.FAILED) {
       throw new ResponseStatusException(
           HttpStatus.CONFLICT,
@@ -353,7 +329,23 @@ public class RagController {
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
-    courseAuthorization.requireTeacher(document.courseCohortId(), actor);
+    requireTeacherOrNotFound(document.courseCohortId(), actor, id);
+  }
+
+  /** Exige rol docente sobre la cohorte de una fuente; si el actor no lo tiene,
+   * responde 404 (RagDocumentNotFoundException) para no filtrar la existencia de
+   * material de otra cohorte (IDOR), igual que {@link #deleteDocument}.
+   * @param courseCohortId cohorte propietaria de la fuente
+   * @param actor identidad del llamador
+   * @param id id de la fuente, para el mensaje de no encontrada */
+  private void requireTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
+    try {
+      courseAuthorization.requireTeacher(courseCohortId, actor);
+    } catch (ResponseStatusException forbidden) {
+      var notFound = new RagDocumentNotFoundException(id);
+      notFound.initCause(forbidden);
+      throw notFound;
+    }
   }
 
   private byte[] resolvePdfBytesOrThrow(UUID id) {

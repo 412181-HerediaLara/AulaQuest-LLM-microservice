@@ -103,13 +103,15 @@ public class RagIngestionServiceConfig {
       EmbeddingInvocationService embeddings,
       ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort tableExtraction,
       ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage) {
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage,
+      TextChunker chunker) {
     return new RagVisualIndexer(
         diagramDetector,
         embeddings,
         tableExtraction,
         ocr,
         objectStorage,
+        chunker,
         java.time.Duration.ofMillis(DEFAULT_EMBEDDING_TIMEOUT_MS));
   }
 

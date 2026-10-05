@@ -1155,6 +1155,34 @@ paths:
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacion_id de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
         '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/documents:
+    post:
+      summary: Sube un documento y lo indexa (texto, chunking, clasificación por página, embeddings)
+      description: |
+        Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. El archivo
+        se procesa de forma síncrona: extracción, chunking, clasificación de páginas, OCR/tablas/diagramas
+        y embeddings. Si el material no supera el umbral de calidad (`llm.rag.quality.enforce=true`),
+        responde 409 con `quality_report`. Idempotencia por `Idempotency-Key`.
+      operationId: uploadRagDocument
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {description: Documento registrado e indexado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
+        '400': {description: Falta el archivo o el header Idempotency-Key, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '409': {description: El material no supera el umbral de calidad de la ingesta, content: {application/problem+json: {schema: {type: object}}}}
+        '422': {description: Archivo inválido, dañado, cifrado o fuera de la lista blanca, content: {application/problem+json: {schema: {type: object}}}}
   /rag/documents/{id}/quality-report:
     get:
       summary: Último reporte de calidad de ingesta de una fuente documental
@@ -1163,6 +1191,7 @@ paths:
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Reporte de calidad vigente, content: {application/json: {schema: {$ref: '#/components/schemas/QualityReport'}}}}
+        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '404': {description: No existe reporte de calidad para el documento, content: {application/problem+json: {schema: {type: object}}}}
   /rag/documents/{id}/activate:
     post:
@@ -1334,15 +1363,28 @@ components:
         chunk_count: {type: integer}
         preview_text: {type: string}
         active: {type: boolean}
+    RagDocumentView:
+      type: object
+      required: [id, course_cohort_id, uploaded_at, file_name, file_size_bytes, page_count, chunk_count, active]
+      properties:
+        id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        uploaded_at: {type: string, format: date-time}
+        file_name: {type: string}
+        file_size_bytes: {type: integer, format: int64}
+        page_count: {type: integer}
+        chunk_count: {type: integer}
+        preview_text: {type: string}
+        active: {type: boolean}
+        pending_chunks: {type: integer, description: 'Fragmentos sin vector del modelo activo (0 = ok)'}
     RagIngestionJob:
       type: object
-      required: [id, course_cohort_id, content_id, source_type, url, version, state, attempts]
+      required: [id, course_cohort_id, content_id, source_type, version, state, attempts]
       properties:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
         content_id: {type: string}
         source_type: {type: string, enum: [FILE, LINK, VIDEO]}
-        url: {type: string}
         version: {type: integer}
         state: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DEAD_LETTER]}
         attempts: {type: integer, minimum: 0}
