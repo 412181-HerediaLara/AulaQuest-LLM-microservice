@@ -22,7 +22,7 @@ class RubricFlowIT extends AbstractIntegrationIT {
             mvc.perform(
                     asTeacher(post(base), course)
                         .content(
-                            "{\"templateVersionId\":\""
+                            "{\"template_version_id\":\""
                                 + SEEDED_TEMPLATE
                                 + "\",\"name\":\"Rúbrica del curso\"}"))
                 .andExpect(status().isCreated()));

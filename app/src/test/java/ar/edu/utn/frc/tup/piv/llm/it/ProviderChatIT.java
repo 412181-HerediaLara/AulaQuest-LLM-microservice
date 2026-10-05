@@ -102,7 +102,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
                     asTeacher(
                             post(ADMIN + "/provider-credentials/" + credentialId + "/test-model"),
                             course)
-                        .content("{\"modelId\":\"m1\"}"))
+                        .content("{\"model_id\":\"m1\"}"))
                 .andExpect(status().isOk()));
     assertThat(tested.path("text").asText()).isEqualTo("hola");
 
@@ -118,7 +118,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
             mvc.perform(
                     asTeacher(get(ADMIN + "/evaluator-models/" + deploymentId + "/usage"), course))
                 .andExpect(status().isOk()));
-    assertThat(usage.path("adminTests").asLong()).isGreaterThanOrEqualTo(1);
+    assertThat(usage.path("admin_tests").asLong()).isGreaterThanOrEqualTo(1);
 
     mvc.perform(
             asTeacher(post(ADMIN + "/evaluator-models/" + deploymentId + "/chat"), course)

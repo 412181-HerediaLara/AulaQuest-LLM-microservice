@@ -1,10 +1,19 @@
 openapi: 3.0.3
 info:
   title: llm-service — Moderación de chat (EP-08)
-  version: 1.2.0
+  version: 2.0.0
   description: |
     Contrato del API de moderación implementado en `llm-service` (EP-08). Reemplaza al borrador
     `llm-service-v1-moderacion-borrador.yaml` (que describía `/ai/moderador`, ya inexistente).
+
+    **Cambios de la 2.0.0 (rompe compatibilidad):** el cable HTTP de `llm-service` pasa a
+    `snake_case` (migración completa, en la misma ronda que el resto de los contratos). El cuerpo
+    de decisión ya viajaba en snake_case; el único nombre que cambia en este contrato es la
+    extensión de `problem+json`:
+
+    | Nombre anterior | Nombre nuevo |
+    | --- | --- |
+    | `requestId` | `request_id` |
 
     **Cambio v1.2.0 (breaking, borrador nuestro S1, pendiente de firma con chat en S2):**
     el diccionario, la normalización y la lista de disparadores viven en `notifications-service`/chat.
@@ -24,8 +33,8 @@ info:
     particionar y auditar por curso. Un cliente que no los envía sigue funcionando (se guarda NULL).
     `idempotency_key` **es el id del mensaje de chat**: el evento `MODERATION_DECISION_RESOLVED` lo lleva
     como `messageId`. El `decision_id` puede cambiar entre el `PENDING` y el veredicto final: se
-    correlacionan por `idempotency_key`. El contrato sigue siendo el borrador 1.2.0: no hay clientes
-    que lo hayan integrado, así que no se publica una versión nueva.
+    correlacionan por `idempotency_key`. El esquema del endpoint no cambia respecto del borrador
+    1.2.0: la 2.0.0 solo renombra la extensión `requestId` a `request_id` por la migración del cable.
 
     **Seguridad:** principal de **servicio** con scope `moderation:decide`; sin identidad → `401`.
     `llm-service` NO guarda el texto del candidato ni el historial en la decisión: solo la decisión
@@ -220,5 +229,5 @@ components:
         status: { type: integer }
         detail: { type: string }
         instance: { type: string }
-        requestId: { type: string }
+        request_id: { type: string }
         error: { type: string }

@@ -38,7 +38,7 @@ class ApiExceptionHandlerTest {
     assertThat(problem.getDetail()).isEqualTo("El Golden Set no existe");
     assertThat(problem.getProperties())
         .containsEntry("error", "not_found")
-        .containsEntry("requestId", "req-test-404");
+        .containsEntry("request_id", "req-test-404");
     assertThat(
             handler
                 .conflict(new IllegalStateException("La versión ya está publicada"), request)
@@ -65,7 +65,7 @@ class ApiExceptionHandlerTest {
 
     assertThat(problem401.getStatus()).isEqualTo(401);
     assertThat(problem401.getDetail()).isEqualTo("Falta el permiso requerido");
-    assertThat(problem401.getProperties()).containsEntry("requestId", "req-test-401");
+    assertThat(problem401.getProperties()).containsEntry("request_id", "req-test-401");
 
     MockHttpServletRequest requestWithoutHeader = new MockHttpServletRequest();
     requestWithoutHeader.setAttribute("X-Request-Id", "req-attr-403");
@@ -75,7 +75,7 @@ class ApiExceptionHandlerTest {
 
     assertThat(problem403.getStatus()).isEqualTo(403);
     assertThat(problem403.getDetail()).isEqualTo("Identidad delegada ausente");
-    assertThat(problem403.getProperties()).containsEntry("requestId", "req-attr-403");
+    assertThat(problem403.getProperties()).containsEntry("request_id", "req-attr-403");
   }
 
   @Test
@@ -90,7 +90,42 @@ class ApiExceptionHandlerTest {
     assertThat(problem.getStatus()).isEqualTo(404);
     assertThat(problem.getDetail()).isEqualTo("Conversación no encontrada: " + conversationId);
     assertThat(problem.getProperties()).containsEntry("error", "not_found");
-    assertThat(problem.getProperties()).containsEntry("requestId", "req-test-ownership");
+    assertThat(problem.getProperties()).containsEntry("request_id", "req-test-ownership");
+  }
+
+  @Test
+  void problemExtensionsUseExactlyTheSnakeCaseKeys() {
+    request.addHeader("X-Request-Id", "req-exact-keys");
+    ProblemDetail problem =
+        handler.notFound(
+            new ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException("x"),
+            request);
+
+    assertThat(problem.getProperties())
+        .containsExactlyInAnyOrderEntriesOf(
+            java.util.Map.of("error", "not_found", "request_id", "req-exact-keys"))
+        .doesNotContainKey("requestId");
+  }
+
+  @Test
+  void aQuotaExceededProblemCarriesRetryAfterHeaderAndSnakeCaseExtensions() {
+    request.addHeader("X-Request-Id", "req-quota");
+    var exception =
+        new ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException(
+            "agent", 3600L, "Cuota diaria agotada");
+
+    var response = handler.quotaExceeded(exception, request);
+
+    assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("3600");
+    assertThat(response.getBody()).isNotNull();
+    assertThat(response.getBody().getProperties())
+        .containsExactlyInAnyOrderEntriesOf(
+            java.util.Map.of(
+                "error", "quota_exceeded",
+                "function", "agent",
+                "retry_after", 3600L,
+                "request_id", "req-quota"))
+        .doesNotContainKey("retryAfter");
   }
 
   @Test

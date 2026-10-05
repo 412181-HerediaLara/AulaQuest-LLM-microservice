@@ -9,6 +9,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RagController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -56,11 +60,13 @@ class RagControllerTest {
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, mock(RagReindexService.class));
 
-    List<RagDocument> result =
-        controller.listDocuments(courseCohortId).stream()
-            .map(RagController.RagDocumentView::document).toList();
+    List<RagDocumentViewResponse> result =
+        controller.listDocuments(courseCohortId);
 
-    assertThat(result).isEqualTo(expected);
+    assertThat(result).hasSize(1);
+    assertThat(result.get(0).courseCohortId()).isEqualTo(expected.get(0).courseCohortId());
+    assertThat(result.get(0).fileName()).isEqualTo(expected.get(0).fileName());
+    assertThat(result.get(0).pendingChunks()).isZero();
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
     order.verify(authorization).require();
     order.verify(courses).requireTeacher(courseCohortId, actor);
@@ -88,11 +94,11 @@ class RagControllerTest {
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, mock(RagReindexService.class));
 
-    ResponseEntity<RagController.RagDocumentView> response =
+    ResponseEntity<RagDocumentViewResponse> response =
         controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody().document()).isEqualTo(expected);
+    assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
     order.verify(authorization).require();
     order.verify(courses).requireTeacher(courseCohortId, actor);
@@ -120,11 +126,11 @@ class RagControllerTest {
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, mock(RagReindexService.class));
 
-    ResponseEntity<RagDocument> response =
+    ResponseEntity<RagDocumentResponse> response =
         controller.uploadSample(courseCohortId, idempotencyKey);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(expected);
+    assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
     verify(authorization).require();
     verify(courses).requireTeacher(courseCohortId, actor);
     verify(ingestion).uploadSample(courseCohortId, idempotencyKey, actor);
@@ -155,11 +161,11 @@ class RagControllerTest {
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, mock(RagReindexService.class));
 
-    ResponseEntity<RagController.RagDocumentView> response =
+    ResponseEntity<RagDocumentViewResponse> response =
         controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    RagDocument body = response.getBody().document();
+    RagDocumentViewResponse body = response.getBody();
     assertThat(body).isNotNull();
     assertThat(body.courseCohortId()).isEqualTo(courseCohortId);
     assertThat(body.fileName()).isEqualTo("docker.pdf");
@@ -279,7 +285,8 @@ class RagControllerTest {
         .isInstanceOf(ResponseStatusException.class);
     assertThatThrownBy(() -> controller.decodeImage(id, 0))
         .isInstanceOf(ResponseStatusException.class);
-    assertThatThrownBy(() -> controller.indexDiagram(id, DiagramDecodeResult.vacio(0)))
+    assertThatThrownBy(() -> controller.indexDiagram(
+            id, DiagramDecodeRequest.from(DiagramDecodeResult.vacio(0))))
         .isInstanceOf(ResponseStatusException.class);
   }
 
@@ -306,7 +313,14 @@ class RagControllerTest {
             mock(CourseAuthorization.class),
             mock(RagReindexService.class));
 
-    assertThat(controller.chunks(id)).isEqualTo(expected);
+    var result = controller.chunks(id);
+
+    assertThat(result).hasSize(1);
+    assertThat(result.get(0).documentId()).isEqualTo(id);
+    assertThat(result.get(0).documentName()).isEqualTo("doc.pdf");
+    assertThat(result.get(0).pageNumber()).isEqualTo(1);
+    assertThat(result.get(0).content()).isEqualTo("contenido");
+    assertThat(result.get(0).similarityScore()).isZero();
   }
 
   @Test
@@ -329,7 +343,14 @@ class RagControllerTest {
             mock(CourseAuthorization.class),
             mock(RagReindexService.class));
 
-    assertThat(controller.images(id)).isEqualTo(expected);
+    var result = controller.images(id);
+
+    assertThat(result).hasSize(1);
+    assertThat(result.get(0).imageIndex()).isZero();
+    assertThat(result.get(0).pageNumber()).isEqualTo(1);
+    assertThat(result.get(0).size().width()).isEqualTo(200);
+    assertThat(result.get(0).base64Data()).isEqualTo("data:...");
+    assertThat(result.get(0).titleHint()).isEqualTo("Figura 1");
   }
 
   @Test
@@ -375,7 +396,12 @@ class RagControllerTest {
             mock(CourseAuthorization.class),
             mock(RagReindexService.class));
 
-    assertThat(controller.decodeImage(id, 0)).isEqualTo(expected);
+    var result = controller.decodeImage(id, 0);
+
+    assertThat(result.imageIndex()).isZero();
+    assertThat(result.classification().tipoDiagrama())
+        .isEqualTo(DiagramDecodeResult.TIPO_DESCONOCIDO);
+    assertThat(result.elementosEncontrados()).isEmpty();
   }
 
   @Test
@@ -395,7 +421,8 @@ class RagControllerTest {
             mock(CourseAuthorization.class),
             mock(RagReindexService.class));
 
-    var response = controller.indexDiagram(id, result);
+    var request = DiagramDecodeRequest.from(result);
+    var response = controller.indexDiagram(id, request);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     verify(ingestion).indexDiagram(id, result);
@@ -431,7 +458,7 @@ class RagControllerTest {
 
     var response = controller.chat(body, idempotencyKey);
 
-    assertThat(response).isEqualTo(expected);
+    assertThat(response).isEqualTo(RagChatResponse.from(expected));
     var order = Mockito.inOrder(authorization, courses, chat);
     order.verify(authorization).require();
     order.verify(courses).requireTeacher(body.courseCohortId(), actor);

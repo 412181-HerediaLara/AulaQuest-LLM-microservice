@@ -2,11 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ConversationController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.ConversationResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.MessageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
@@ -14,12 +20,17 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.Conver
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.CreateRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
 class ConversationControllerTest {
@@ -49,7 +60,7 @@ class ConversationControllerTest {
     var response = controller.create(body, idempotencyKey);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(expected);
+    assertThat(response.getBody()).isEqualTo(ConversationResponse.from(expected));
     var order = Mockito.inOrder(authorization, service);
     order.verify(authorization).requireLearner(learnerId);
     order
@@ -78,7 +89,7 @@ class ConversationControllerTest {
 
     var result = controller.list(learnerId, courseCohortId, challengeId);
 
-    assertThat(result).isEqualTo(expected);
+    assertThat(result).isEqualTo(expected.stream().map(ConversationResponse::from).toList());
     verify(authorization).requireLearner(learnerId);
     verify(service).list(learnerId, courseCohortId, challengeId);
   }
@@ -111,7 +122,7 @@ class ConversationControllerTest {
             null);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(expected.paraAlumno());
+    assertThat(response.getBody()).isEqualTo(MessageResponse.from(expected.paraAlumno()));
     verify(authorization).requireLearner(learnerId);
     verify(service)
         .appendMessage(
@@ -217,7 +228,7 @@ class ConversationControllerTest {
 
     var result = controller.messages(conversationId, learnerId);
 
-    assertThat(result).isEqualTo(expected);
+    assertThat(result).isEqualTo(expected.stream().map(MessageResponse::from).toList());
     verify(authorization).requireLearner(learnerId);
     verify(service).messages(conversationId, learnerId);
   }
@@ -251,5 +262,107 @@ class ConversationControllerTest {
                     convId, new ConversationController.AppendMessageRequest("hola"), null, null))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("learnerId es obligatorio");
+  }
+
+  @Test
+  void serializesTheConversationWireWithExactlyTheSnakeCaseKeys() throws Exception {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    when(authorization.requireLearner(any()))
+        .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
+    UUID courseCohortId = UUID.randomUUID();
+    UUID challengeId = UUID.randomUUID();
+    when(service.create(any()))
+        .thenReturn(Conversation.nueva(courseCohortId, learnerId, challengeId, "Duda"));
+    var controller = new ConversationController(service, authorization);
+    var mvc = standaloneMvc(controller);
+
+    var response =
+        mvc.perform(
+                post("/api/llm/tutor/conversations")
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"course_cohort_id\":\""
+                            + courseCohortId
+                            + "\",\"learner_id\":\""
+                            + learnerId
+                            + "\",\"challenge_id\":\""
+                            + challengeId
+                            + "\",\"titulo\":\"Duda\"}"))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse();
+
+    assertThat(wireKeys(response.getContentAsString()))
+        .containsExactlyInAnyOrder(
+            "id",
+            "course_cohort_id",
+            "learner_id",
+            "challenge_id",
+            "titulo",
+            "estado",
+            "created_at");
+  }
+
+  @Test
+  void serializesTheMessageWireWithExactlyTheSnakeCaseKeys() throws Exception {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    when(authorization.requireLearner(any()))
+        .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
+    UUID conversationId = UUID.randomUUID();
+    when(service.messages(any(), any()))
+        .thenReturn(
+            List.of(
+                new Message(
+                    UUID.randomUUID(),
+                    conversationId,
+                    Message.ROL_ALUMNO,
+                    "hola",
+                    OffsetDateTime.now())));
+    var controller = new ConversationController(service, authorization);
+    var mvc = standaloneMvc(controller);
+
+    var response =
+        mvc.perform(
+                get("/api/llm/tutor/conversations/" + conversationId + "/messages")
+                    .param("learner_id", learnerId.toString()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+
+    assertThat(wireKeys(response.getContentAsString()))
+        .containsExactlyInAnyOrder(
+            "id",
+            "conversation_id",
+            "rol",
+            "contenido",
+            "timestamp",
+            "attempt_id",
+            "trace_id",
+            "origen",
+            "modelo",
+            "prompt_version",
+            "latencia_ms",
+            "motivo_incidente");
+  }
+
+  private static MockMvc standaloneMvc(ConversationController controller) {
+    return MockMvcBuilders.standaloneSetup(controller)
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .build();
+  }
+
+  private static Set<String> wireKeys(String json) throws Exception {
+    var node = new ObjectMapper().readTree(json);
+    if (node.isArray()) {
+      node = node.get(0);
+    }
+    Set<String> keys = new LinkedHashSet<>();
+    node.fieldNames().forEachRemaining(keys::add);
+    return keys;
   }
 }

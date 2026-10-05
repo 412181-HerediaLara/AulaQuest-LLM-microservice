@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.List;
@@ -117,13 +118,17 @@ public final class ModelAssignmentController {
         .orElseThrow(() -> new IllegalArgumentException("Función desconocida: " + raw));
   }
 
-  public record Assignment(UUID modelDeploymentId) { }
+  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId) { }
 
-  public record BackupEntry(@NotNull UUID modelDeploymentId, @NotNull Integer priority) { }
+  public record BackupEntry(
+      @NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,
+      @NotNull Integer priority) { }
 
-  public record CandidatePutRequest(@NotNull UUID principalModelDeploymentId,
+  public record CandidatePutRequest(
+      @NotNull @JsonProperty("principal_model_deployment_id") UUID principalModelDeploymentId,
       @NotNull List<@Valid BackupEntry> backups) { }
 
-  public record CandidateResponse(String function, boolean enabled, UUID principalModelDeploymentId,
+  public record CandidateResponse(String function, boolean enabled,
+                                  @JsonProperty("principal_model_deployment_id") UUID principalModelDeploymentId,
                                   List<BackupEntry> backups) { }
 }

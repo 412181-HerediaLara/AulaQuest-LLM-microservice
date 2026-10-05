@@ -66,7 +66,7 @@ public class GatewayDiagnosticsController {
     Map<String, Object> r = new LinkedHashMap<>();
     r.put("service", "llm-service");
     r.put("path", req.getRequestURI());
-    r.put("receivedHeaders", headers);
+    r.put("received_headers", headers);
     r.put("principal", auth == null ? null : auth.getName());
     r.put(
         "authorities",

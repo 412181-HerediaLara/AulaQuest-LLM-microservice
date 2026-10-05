@@ -32,7 +32,14 @@ class AttemptEvaluationControllerTest {
         new LearnerEvaluation.Summary(70, UUID.randomUUID(), Instant.now()), null, List.of());
     when(evaluations.findForLearner(attemptId, learner)).thenReturn(Optional.of(view));
 
-    assertThat(controller.evaluation(attemptId)).isSameAs(view);
+    var result = controller.evaluation(attemptId);
+
+    assertThat(result.attemptId()).isEqualTo(attemptId);
+    assertThat(result.courseCohortId()).isEqualTo(view.courseCohortId());
+    assertThat(result.score()).isEqualTo(70);
+    assertThat(result.rubricVersionId()).isEqualTo(view.summary().rubricVersionId());
+    assertThat(result.evaluatedAt()).isEqualTo(view.summary().evaluatedAt());
+    assertThat(result.dimensions()).isEmpty();
   }
 
   @Test

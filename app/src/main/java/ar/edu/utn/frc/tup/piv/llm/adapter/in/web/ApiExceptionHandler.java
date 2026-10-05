@@ -239,7 +239,7 @@ public final class ApiExceptionHandler {
         org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
             .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON);
     if (exception.getRetryAfterSeconds() > 0) {
-      p.setProperty("retryAfter", exception.getRetryAfterSeconds());
+      p.setProperty("retry_after", exception.getRetryAfterSeconds());
       response.header(
           org.springframework.http.HttpHeaders.RETRY_AFTER,
           String.valueOf(exception.getRetryAfterSeconds()));
@@ -473,7 +473,7 @@ public final class ApiExceptionHandler {
         requestId = attr.toString();
       }
     }
-    problem.setProperty("requestId", requestId);
+    problem.setProperty("request_id", requestId);
     return problem;
   }
 }

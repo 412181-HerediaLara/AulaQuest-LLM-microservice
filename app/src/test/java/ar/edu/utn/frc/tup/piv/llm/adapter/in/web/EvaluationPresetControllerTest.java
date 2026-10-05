@@ -10,6 +10,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.PublishPresetRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.ClonedRubricResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.PresetDetailResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.PresetPageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -43,7 +46,7 @@ class EvaluationPresetControllerTest {
     when(authorization.require()).thenReturn(actor);
     when(service.findAvailable(actor, "java", 0, 20)).thenReturn(page);
 
-    assertThat(controller.list("java", 0, 20)).isEqualTo(page);
+    assertThat(controller.list("java", 0, 20)).isEqualTo(PresetPageResponse.from(page));
   }
 
   @Test
@@ -52,7 +55,7 @@ class EvaluationPresetControllerTest {
     when(authorization.require()).thenReturn(actor);
     when(service.findById(preset.id(), actor)).thenReturn(preset);
 
-    assertThat(controller.get(preset.id())).isEqualTo(preset);
+    assertThat(controller.get(preset.id())).isEqualTo(PresetDetailResponse.from(preset));
   }
 
   @Test
@@ -71,7 +74,7 @@ class EvaluationPresetControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getHeaders().getLocation())
         .hasToString("/api/llm/evaluation-presets/" + preset.id());
-    assertThat(response.getBody()).isEqualTo(preset);
+    assertThat(response.getBody()).isEqualTo(PresetDetailResponse.from(preset));
     ArgumentCaptor<PublishPresetCommand> command = ArgumentCaptor.forClass(PublishPresetCommand.class);
     verify(service).publish(command.capture(), any(), any());
     assertThat(command.getValue())
@@ -93,7 +96,7 @@ class EvaluationPresetControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getHeaders().getLocation())
         .hasToString("/api/llm/courses/" + course + "/rubrics/" + cloned.id());
-    assertThat(response.getBody()).isEqualTo(cloned);
+    assertThat(response.getBody()).isEqualTo(ClonedRubricResponse.from(cloned));
   }
 
   @Test

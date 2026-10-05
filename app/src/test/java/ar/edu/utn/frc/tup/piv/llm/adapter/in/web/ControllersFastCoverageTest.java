@@ -71,13 +71,13 @@ class ControllersFastCoverageTest {
         post("/api/llm/admin/credentials")
             .contentType(MediaType.APPLICATION_JSON)
             .content(
-                "{\"providerKey\":\"openai\",\"displayName\":\"O\",\"configuration\":{},\"secret\":\"S\"}"));
+                "{\"provider_key\":\"openai\",\"display_name\":\"O\",\"configuration\":{},\"secret\":\"S\"}"));
 
     mockMvc.perform(get("/api/llm/admin/credentials"));
 
     mockMvc.perform(
         post("/api/llm/admin/credentials/" + id + "/deployments")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"modelId\":\"m1\",\"revision\":\"r1\",\"candidateSlot\":1}"));
+            .content("{\"model_id\":\"m1\",\"revision\":\"r1\",\"candidate_slot\":1}"));
   }
 }

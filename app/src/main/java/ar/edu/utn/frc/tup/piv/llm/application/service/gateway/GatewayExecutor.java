@@ -339,7 +339,7 @@ public class GatewayExecutor {
       throw new Timeout(exception);
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception);
+      throw new NonTransient(new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception));
     } catch (ExecutionException exception) {
       Throwable cause = exception.getCause();
       if (GatewayCallFailure.isNonTransient(cause)) {
@@ -378,6 +378,10 @@ public class GatewayExecutor {
     NonTransient(RuntimeException cause, ExecutionException wrapper) {
       super(cause);
       addSuppressed(wrapper);
+    }
+
+    NonTransient(RuntimeException cause) {
+      super(cause);
     }
 
     @Override
