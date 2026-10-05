@@ -1163,6 +1163,7 @@ paths:
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Reporte de calidad vigente, content: {application/json: {schema: {$ref: '#/components/schemas/QualityReport'}}}}
+        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '404': {description: No existe reporte de calidad para el documento, content: {application/problem+json: {schema: {type: object}}}}
   /rag/documents/{id}/activate:
     post:

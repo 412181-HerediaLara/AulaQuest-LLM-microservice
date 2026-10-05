@@ -163,7 +163,10 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "quality_below_threshold");
-    p.setProperty("quality_report", exception.report());
+    p.setProperty(
+        "quality_report",
+        ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse.from(
+            exception.report()));
     return p;
   }
 
