@@ -28,6 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
  * replace the internal types and annotate the DTOs. Filter it with {@code
  * -DsnakeGuard.controllers=ClaseA,ClaseB} while working on a single unit. The inventory is always
  * written to {@code app/target/snake-guard/inventory.md}.
+ *
+ * <p>Limit: dynamic structures ({@code Map<String,Object>}, {@code ObjectNode}, {@code JsonNode},
+ * {@code ProblemDetail} extensions) cannot be verified statically, so their wire keys need
+ * exact-key tests such as {@code PresetDetailResponseTest}, {@code
+ * ModerationRetentionPolicyControllerTest} and {@code IdempotentReplayWireTest}.
  */
 class SnakeCaseHttpContractTest {
 

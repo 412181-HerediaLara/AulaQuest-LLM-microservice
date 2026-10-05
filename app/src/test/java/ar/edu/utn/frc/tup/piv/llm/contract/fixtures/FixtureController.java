@@ -74,6 +74,18 @@ public class FixtureController {
     return new FixtureJsonNaming("x", "1");
   }
 
+  /** Valid: the camelCase validation getter carries {@code @JsonIgnore}. */
+  @PostMapping("/fixture/ignored-getter")
+  public FixtureAnnotatedResponse ignoredGetter(@RequestBody FixtureIgnoredGetterRequest body) {
+    return new FixtureAnnotatedResponse(body.someField(), "1");
+  }
+
+  /** Broken: the camelCase validation getter is exposed by Jackson. */
+  @PostMapping("/fixture/exposed-getter")
+  public FixtureAnnotatedResponse exposedGetter(@RequestBody FixtureExposedGetterRequest body) {
+    return new FixtureAnnotatedResponse(body.someField(), "1");
+  }
+
   /** Broken: SCREAMING_SNAKE property that is not a rubric dimension key. */
   @PostMapping("/fixture/uppercase")
   public FixtureAnnotatedResponse uppercase(@RequestBody FixtureUppercaseRequest body) {

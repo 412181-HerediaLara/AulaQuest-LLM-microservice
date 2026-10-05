@@ -349,6 +349,11 @@ public final class SnakeCaseHttpContractAnalyzer {
       if (name == null) {
         continue;
       }
+      // Jackson drops properties it ignores (@JsonIgnore, @JsonIgnoreProperties): they leave no
+      // accessor, so they are neither serialized nor deserialized and never reach the wire.
+      if (!property.couldSerialize() && !property.couldDeserialize()) {
+        continue;
+      }
       if (!isExemptPropertyName(name) && !SNAKE_CASE.matcher(name).matches()) {
         traversal.violation(
             raw.getName() + "." + name + " -> expected \"" + toSnakeCase(name) + "\"");

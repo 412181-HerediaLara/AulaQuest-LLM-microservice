@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.contract.ContractSnakeCaseAnalyzer.FileResult;
 import ar.edu.utn.frc.tup.piv.llm.contract.SnakeCaseHttpContractAnalyzer.AnalysisResult;
 import ar.edu.utn.frc.tup.piv.llm.contract.SnakeCaseHttpContractAnalyzer.ControllerReport;
+import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.FixtureExposedGetterRequest;
+import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.FixtureIgnoredGetterRequest;
 import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -78,7 +80,6 @@ class ContractCoherenceTest {
       "classification",
       "cohort_id",
       "configured_at",
-      "context_positions_unique",
       "cost_usd",
       "course_family_id",
       "credential_fields",
@@ -98,7 +99,6 @@ class ContractCoherenceTest {
       "incident_id",
       "input_tokens",
       "interpretacion",
-      "known_position",
       "mae_spread",
       "mask",
       "max_calls",
@@ -199,6 +199,13 @@ class ContractCoherenceTest {
         .isSubsetOf(KNOWN_UNDECLARED_WIRE_NAMES);
   }
 
+  @Test
+  void jsonIgnoredGetterIsNotAWireNameButAnExposedOneIs() {
+    assertThat(propertyNames(FixtureIgnoredGetterRequest.class)).containsExactly("some_field");
+    assertThat(propertyNames(FixtureExposedGetterRequest.class))
+        .containsExactlyInAnyOrder("some_field", "knownValue");
+  }
+
   /** Distinct DTO classes reachable from the controller handlers. */
   private static Set<Class<?>> reachableTypes(AnalysisResult analysis) {
     Set<Class<?>> types = new LinkedHashSet<>();
@@ -238,7 +245,8 @@ class ContractCoherenceTest {
 
   private static void collectProperties(BeanDescription description, Set<String> names) {
     for (BeanPropertyDefinition property : description.findProperties()) {
-      if (property.getName() != null) {
+      // Properties Jackson ignores (@JsonIgnore) keep a name but no accessor: not wire names.
+      if (property.getName() != null && (property.couldSerialize() || property.couldDeserialize())) {
         names.add(property.getName());
       }
     }

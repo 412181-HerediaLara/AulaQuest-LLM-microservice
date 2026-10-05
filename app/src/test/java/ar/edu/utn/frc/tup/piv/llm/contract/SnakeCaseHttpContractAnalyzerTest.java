@@ -21,6 +21,21 @@ class SnakeCaseHttpContractAnalyzerTest {
   }
 
   @Test
+  void json_ignored_validation_getter_is_not_a_violation() {
+    assertThat(analyze().violations())
+        .noneMatch(violation -> violation.contains("FixtureIgnoredGetterRequest"));
+  }
+
+  @Test
+  void validation_getter_without_json_ignore_is_still_a_violation() {
+    assertThat(analyze().violations())
+        .contains(
+            "FixtureController#exposedGetter | "
+                + FIXTURES
+                + "FixtureExposedGetterRequest.knownValue -> expected \"known_value\"");
+  }
+
+  @Test
   void unannotated_multi_word_components_are_violations() {
     assertThat(analyze().violations())
         .contains(
