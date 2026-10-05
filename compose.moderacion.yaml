@@ -9,6 +9,9 @@ services:
   llm-service:
     environment:
       # "default" stays on: some beans (e.g. the tutor's FakeChallengeStatusAdapter) only exist in it.
+      # This REPLACES compose.yaml's default (`dev`) and ignores SPRING_PROFILES_ACTIVE from .env, so the
+      # `dev` seeds (fake embeddings, fake function defaults, RAG lab defaults) are not loaded: the moderator
+      # does not use them. Do not combine this overlay with one that needs them; start that one on its own.
       SPRING_PROFILES_ACTIVE: default,demo
       # CA6: nothing leaves llm-service. The deferred verdict stays in the outbox (relay off) and the
       # legacy notifications client only logs.
