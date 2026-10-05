@@ -1,0 +1,129 @@
+# Operación y contrato de ingesta del RAG (docente)
+
+> HU #4008 (LLM-EP09-H09) · Monitorear la ingesta y operar el material desde la interfaz docente.
+> Esta guía describe cómo leer el estado de los materiales, los trabajos de ingesta y el reporte de
+> calidad, y qué hacer cuando algo falla.
+
+---
+
+## 1. Ciclo de vida del material
+
+El material de un curso no aparece indexado "mágicamente": recorre un flujo que nace en Tema 02
+(Cursos) y termina con una **activación manual** del docente (Shadow Indexing).
+
+```text
+Tema 02 sube/actualiza material
+        │
+        ▼
+Publica evento de material → llm-service encola un trabajo (rag_ingestion_jobs, QUEUED)
+        │
+        ▼
+Worker reclama el trabajo (RUNNING): descarga → extrae texto/páginas → OCR/tablas/figuras
+        │
+        ▼
+Evalúa calidad y persiste rag_quality_reports
+        │
+        ├─ pasa el umbral ──────────────► indexa chunks en pgvector
+        │                                       │
+        │                                       ▼
+        │                              nuevo documento con activo = false
+        │                                       │
+        └─ no pasa el umbral ► FAILED (reintentable por el docente)
+                                                │
+                                                ▼
+                              Docente revisa el reporte de calidad y ACTIVA la versión
+                                                │
+                                                ▼
+                              El tutor RAG usa el material activo de inmediato
+```
+
+**Puntos clave:**
+
+- La indexación vectorial crea una **versión nueva inactiva** (`active = false`) para no pisar el
+  material vigente. La cohorte sigue respondiendo con la versión anterior hasta que el docente la
+  conmute.
+- **Shadow Indexing**: `POST /rag/documents/{id}/activate` activa la versión elegida y, si el
+  material tiene `content_id`, desactiva la versión anterior en la misma transacción.
+- La calidad se evalúa **antes** de indexar; un material bajo el umbral queda en `FAILED` (no en
+  `DEAD_LETTER`) para que sea corregible y reintentable.
+
+---
+
+## 2. Matriz de estados de los trabajos de ingesta
+
+```mermaid
+stateDiagram-v2
+    [*] --> QUEUED
+    QUEUED --> RUNNING: worker reclama (SKIP LOCKED)
+    RUNNING --> SUCCEEDED: indexado OK
+    RUNNING --> FAILED: error recuperable (calidad, timeout transitorio)
+    RUNNING --> QUEUED: reintento transitorio (backoff)
+    RUNNING --> DEAD_LETTER: error permanente o reintentos agotados
+    FAILED --> QUEUED: docente reintenta (POST /jobs/{id}/retry)
+    DEAD_LETTER --> [*]
+    SUCCEEDED --> [*]
+```
+
+| Estado | Significado | Acción del docente |
+|---|---|---|
+| `QUEUED` | Encolado, esperando un worker | Ninguna (esperar) |
+| `RUNNING` | En proceso (descarga/extracción/indexado) | Ninguna (esperar) |
+| `SUCCEEDED` | Indexado correctamente | Revisar calidad y **activar** si corresponde |
+| `FAILED` | Error recuperable; conserva `last_error` | Corregir el material y **Reintentar** |
+| `DEAD_LETTER` | Error permanente; reintentos agotados | Contactar a Tema 02 / re-subir material |
+
+---
+
+## 3. Interpretación del reporte de calidad
+
+El reporte (`GET /rag/documents/{id}/quality-report`) resume la legibilidad del material antes de
+indexarlo.
+
+| Métrica | Qué significa | Cuándo preocuparse |
+|---|---|---|
+| `pages` | Total de páginas procesadas | — |
+| `chars_per_page_avg` | Promedio de caracteres por página | Muy por debajo de `threshold_value` |
+| `non_printable_ratio` | Proporción de caracteres no imprimibles | Cercano o superior al máximo configurado |
+| `pages_without_text` | Páginas sin texto recuperable | Cualquier valor `> 0` |
+| `threshold_value` | Mínimo de caracteres/página configurado | — |
+| `passed` | `true` si cumple todos los umbrales | `false` = rechazado |
+
+**PDF escaneado con baja legibilidad:** si `pages_without_text > 0` o
+`chars_per_page_avg < threshold_value`, el documento probablemente es un escaneo sin capa de texto.
+Para corregirlo:
+
+1. Re-escanear a mayor resolución (≥ 300 DPI) y sin inclinación.
+2. Aplicar OCR antes de subirlo (la ingesta intenta OCR de páginas escaneadas, pero un OCR previo
+   bien calibrado mejora el resultado).
+3. Revisar que no tenga caracteres "basura" (columnas fusionadas, marcas de agua) que inflan
+   `non_printable_ratio`.
+4. Volver a subir el material y reintentar el trabajo.
+
+---
+
+## 4. Troubleshooting
+
+| Síntoma | Causa probable | Resolución |
+|---|---|---|
+| `DOWNLOAD_TIMEOUT` / `SOURCE_UNREACHABLE` | El storage de origen o la URL no respondió | Verificar accesibilidad del origen y **Reintentar** |
+| Caracteres extraños o `non_printable_ratio` alto | PDF corrupto o tabla mal interpretada | Re-exportar el PDF desde la fuente original |
+| `pages_without_text > 0` | Escaneo sin OCR | Aplicar OCR (ver §3) y volver a indexar |
+| `QUALITY_BELOW_THRESHOLD` | Material bajo el umbral de calidad | Corregir legibilidad y **Reintentar** |
+| `OCR_ENGINE_UNAVAILABLE` | Fallo crítico del motor OCR | Reportar a la operación del servicio |
+| `VECTOR_INDEXING_FAILED` | Error de persistencia en pgvector | Reportar; puede requerir reindexado |
+| Trabajo `DEAD_LETTER` | Error permanente o reintentos agotados | Coordinar con Tema 02 para re-publicar el material |
+
+---
+
+## 5. Endpoints de la interfaz docente
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | `/api/llm/v1/rag/documents?course_cohort_id=` | Listar materiales indexados |
+| GET | `/api/llm/v1/rag/jobs?course_cohort_id=` | Listar trabajos de ingesta |
+| GET | `/api/llm/v1/rag/documents/{id}/quality-report` | Ver reporte de calidad |
+| POST | `/api/llm/v1/rag/documents/{id}/activate` | Activar versión (Shadow Indexing) |
+| POST | `/api/llm/v1/rag/jobs/{id}/retry` | Reintentar un trabajo `FAILED` |
+
+Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohorte responde 404
+(sin revelar existencia).
