@@ -77,10 +77,18 @@ public class QuotaRegistry {
    * @throws QuotaExceededException si el alumno ya alcanzó su límite diario */
   public synchronized void ensureAvailable(String function, String studentId) {
     if (getRemaining(function, studentId) == 0) {
-      long retryAfter = calculateSecondsUntilMidnightUtc();
-      String fn = function.toLowerCase(java.util.Locale.ROOT);
-      throw new QuotaExceededException(fn, retryAfter, exceededMessage(fn, retryAfter));
+      throw exceeded(function);
     }
+  }
+
+  /** Arma el mismo 429 que da la cuota agotada, con su Retry-After; lo usa
+   * también la repetición idempotente de una mención ya cortada (#6686).
+   * @param function función cuya cuota se agotó
+   * @return la excepción, lista para lanzar */
+  public QuotaExceededException exceeded(String function) {
+    long retryAfter = calculateSecondsUntilMidnightUtc();
+    String fn = function.toLowerCase(java.util.Locale.ROOT);
+    return new QuotaExceededException(fn, retryAfter, exceededMessage(fn, retryAfter));
   }
 
   /** Consume una unidad de cuota diaria del alumno para la función dada.
@@ -95,8 +103,7 @@ public class QuotaRegistry {
     int current = usageCounters.getOrDefault(key, 0);
 
     if (current >= limit) {
-      long retryAfter = calculateSecondsUntilMidnightUtc();
-      throw new QuotaExceededException(fn, retryAfter, exceededMessage(fn, retryAfter));
+      throw exceeded(fn);
     }
 
     usageCounters.put(key, current + 1);

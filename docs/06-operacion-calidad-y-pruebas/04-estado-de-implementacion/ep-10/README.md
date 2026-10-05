@@ -13,7 +13,7 @@
 | #4045 Moderación de salida | `AgentMentionService` | 🟢 | `BLOCK` reemplaza la respuesta; `PENDING`/`PENDING_REVIEW` la retienen (nunca se publica sin `ALLOW`). |
 | #4046 Cuota y guardarraíles | `QuotaRegistry`, `RagQueryGuardrail` | 🟡 | 429 con `Retry-After` y jailbreak antes del RAG. La cuota vive en memoria por instancia y se cuenta por el `studentId` del cuerpo. |
 | #4047 Suite | `AgentMentionControllerIT` + ITs con Postgres | 🟢 | Los 3 escenarios BDD más abstención por política, moderación `PENDING`, cohorte ajena, habilitación y registro. |
-| #4049 Registro | `llm.agent_mentions` (V65), `AgentMentionRetentionWorker` | 🟢 | Un registro por mención con su resultado; retención de 30 días (`LLM_AGENT_MENTIONS_RETENTION_DAYS`). |
+| #4049 Registro | `llm.agent_mentions` (V65), `AgentMentionRetentionWorker` | 🟢 | Un registro por mención procesada o cortada por bucle (V65, V68); las descartadas por rol o por curso sin agente solo se cuentan en `llm.agent.mentions` (#6684). `mention_text` truncado a `LLM_AGENT_MENTIONS_MENTION_TEXT_MAX_CHARS`. La fila también es la reserva idempotente por `message_id` (#6686). Retención de 30 días (`LLM_AGENT_MENTIONS_RETENTION_DAYS`). |
 | #4050 Habilitación por curso | `llm.course_agent_settings` (V64) | 🟡 | Construido; `LLM_AGENT_ENABLEMENT_MODE=all` por defecto. Falta definir quién habilita (endpoint = contrato). |
 | #4051 Métricas | `AgentMentionMetrics` | 🟢 | `llm_agent_mentions_received_total` y `llm_agent_mentions_total{outcome}` por curso. |
 
