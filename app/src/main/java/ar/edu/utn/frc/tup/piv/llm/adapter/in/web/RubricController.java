@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricPublicationService;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -60,7 +63,8 @@ public class RubricController {
   @GetMapping
   public RubricPage list(@PathVariable UUID courseId) {
     authorize(courseId);
-    return new RubricPage(draftService.list(courseId));
+    return new RubricPage(
+        draftService.list(courseId).stream().map(RubricVersionResponse::from).toList());
   }
 
   /** Obtiene una versión puntual de rúbrica del curso.
@@ -68,11 +72,11 @@ public class RubricController {
    * @param versionId versión a consultar.
    * @return la versión solicitada. */
   @GetMapping("/{versionId}")
-  public RubricDraftService.RubricVersion get(
+  public RubricVersionResponse get(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
     authorize(courseId);
-    return draftService.get(courseId, versionId);
+    return RubricVersionResponse.from(draftService.get(courseId, versionId));
   }
 
   /** Crea un borrador de rúbrica del curso a partir de una plantilla
@@ -81,7 +85,7 @@ public class RubricController {
    * @param input plantilla base y nombre de la nueva rúbrica.
    * @return 201 Created con el borrador creado. */
   @PostMapping
-  public ResponseEntity<RubricDraftService.RubricVersion> create(
+  public ResponseEntity<RubricVersionResponse> create(
       @PathVariable UUID courseId,
       @Valid @RequestBody CreateFromTemplateRequest input) {
     var actor = authorize(courseId);
@@ -89,13 +93,14 @@ public class RubricController {
         draftService.createFromTemplate(courseId, input.templateVersionId(), input.name(), actor);
     return ResponseEntity.created(
             java.net.URI.create("/api/llm/courses/" + courseId + "/rubrics/" + created.id()))
-        .body(created);
+        .body(RubricVersionResponse.from(created));
   }
 
   /** @param templateVersionId plantilla institucional base de la rúbrica.
    * @param name nombre de la nueva rúbrica. */
   public record CreateFromTemplateRequest(
-      @NotNull UUID templateVersionId, @NotBlank @Size(max = MAX_NAME_LENGTH) String name) { }
+      @NotNull @JsonProperty("template_version_id") UUID templateVersionId,
+      @NotBlank @Size(max = MAX_NAME_LENGTH) String name) { }
 
   /** @param courseId curso propietario de la rúbrica.
    * @param versionId versión a modificar.
@@ -103,13 +108,14 @@ public class RubricController {
    * @param input contenido actualizado de la rúbrica.
    * @return la versión de rúbrica actualizada. */
   @PatchMapping("/{versionId}")
-  public RubricDraftService.RubricVersion autosave(
+  public RubricVersionResponse autosave(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId,
       @RequestHeader("If-Match") long revision,
-      @Valid @RequestBody RubricDraftService.RubricInput input) {
+      @Valid @RequestBody RubricInputRequest input) {
     var actor = authorize(courseId);
-    return draftService.autosave(courseId, versionId, revision, input, actor);
+    return RubricVersionResponse.from(
+        draftService.autosave(courseId, versionId, revision, input.toCommand(), actor));
   }
 
   /** Crea un nuevo borrador de rúbrica a partir de una versión publicada.
@@ -117,14 +123,14 @@ public class RubricController {
    * @param versionId versión publicada de la que se parte.
    * @return 201 Created con el nuevo borrador. */
   @PostMapping("/{versionId}/next-version")
-  public ResponseEntity<RubricDraftService.RubricVersion> createNextVersion(
+  public ResponseEntity<RubricVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
     var actor = authorize(courseId);
     var created = draftService.createNextVersion(courseId, versionId, actor);
     return ResponseEntity.created(
             java.net.URI.create("/api/llm/courses/" + courseId + "/rubrics/" + created.id()))
-        .body(created);
+        .body(RubricVersionResponse.from(created));
   }
 
   /** Publica una versión de rúbrica del curso como la vigente.
@@ -148,5 +154,5 @@ public class RubricController {
   }
 
   /** @param items versiones de rúbrica del curso. */
-  public record RubricPage(List<RubricDraftService.RubricVersion> items) { }
+  public record RubricPage(List<RubricVersionResponse> items) { }
 }

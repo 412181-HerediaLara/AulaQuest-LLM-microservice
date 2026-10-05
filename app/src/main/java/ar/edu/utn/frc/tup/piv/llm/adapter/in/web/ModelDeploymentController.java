@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.model.ModelDeploymentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderCapabilitiesResponse;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelDeploymentService;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -49,7 +51,7 @@ public class ModelDeploymentController {
       @PathVariable UUID courseId) {
     var actor = authorization.require();
     courseAuthorization.requireTeacher(courseId, actor);
-    return new ModelDeploymentPage(service.listEnabledDeployments());
+    return new ModelDeploymentPage(ModelDeploymentResponse.from(service.listEnabledDeployments()));
   }
 
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
@@ -67,15 +69,16 @@ public class ModelDeploymentController {
                         provider.key(),
                         provider.displayName(),
                         provider.adapterVersion(),
-                        provider.capabilities(),
+                        ProviderCapabilitiesResponse.from(provider.capabilities()),
                         deployments.stream()
                             .filter(d -> provider.key().equals(d.provider()))
+                            .map(ModelDeploymentResponse::from)
                             .toList()))
             .toList());
   }
 
   /** @param items modelos habilitados. */
-  public record ModelDeploymentPage(List<ModelDeploymentSummary> items) { }
+  public record ModelDeploymentPage(List<ModelDeploymentResponse> items) { }
 
   /** @param items adaptadores de proveedor instalados. */
   public record ModelAdapterPage(List<ModelAdapterSummary> items) { }
@@ -86,9 +89,9 @@ public class ModelDeploymentController {
    * @param capabilities capacidades soportadas por el adaptador.
    * @param deployments modelos habilitados de ese proveedor. */
   public record ModelAdapterSummary(
-      String providerKey,
-      String displayName,
-      String adapterVersion,
-      ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities capabilities,
-      List<ModelDeploymentSummary> deployments) { }
+      @JsonProperty("provider_key") String providerKey,
+      @JsonProperty("display_name") String displayName,
+      @JsonProperty("adapter_version") String adapterVersion,
+      ProviderCapabilitiesResponse capabilities,
+      List<ModelDeploymentResponse> deployments) { }
 }

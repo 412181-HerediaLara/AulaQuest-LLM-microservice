@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.EligibleInteractionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EligibleInteractionsService;
@@ -50,7 +51,10 @@ public class EligibleInteractionsController {
       @PathVariable UUID courseId) {
     var actor = authorization.require();
     courseAuthorization.requireTeacher(courseId, actor);
-    return new EligibleInteractionPage(service.listEligible(courseId));
+    return new EligibleInteractionPage(
+        service.listEligible(courseId).stream()
+            .map(EligibleInteractionResponse::from)
+            .toList());
   }
 
   /** Genera vista previa anonimizada de una interacción, antes de copiarla.
@@ -74,6 +78,5 @@ public class EligibleInteractionsController {
   }
 
   /** @param items interacciones elegibles del curso. */
-  public record EligibleInteractionPage(
-      List<EligibleInteractionsService.EligibleInteractionSummary> items) { }
+  public record EligibleInteractionPage(List<EligibleInteractionResponse> items) { }
 }

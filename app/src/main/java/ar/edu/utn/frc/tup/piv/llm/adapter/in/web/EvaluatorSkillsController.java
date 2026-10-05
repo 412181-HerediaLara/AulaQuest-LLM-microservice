@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -109,10 +110,12 @@ public class EvaluatorSkillsController {
    * @param toolType tipo de herramienta que implementa la skill.
    * @param isActive si la skill está activa (habilitada por defecto */
   public record EvaluatorSkillResponse(
-      String skillKey, String name, String description, String toolType, boolean isActive) { }
+      @JsonProperty("skill_key") String skillKey, String name, String description,
+      @JsonProperty("tool_type") String toolType, @JsonProperty("is_active") boolean isActive) { }
 
   /** @param activeSkillKeys claves de las skills que deben quedar activas */
-  public record UpdateCourseSkillsRequest(List<String> activeSkillKeys) { }
+  public record UpdateCourseSkillsRequest(
+      @JsonProperty("active_skill_keys") List<String> activeSkillKeys) { }
 
   /** Se lanza cuando se referencia una clave de skill que no existe en el
    * catálogo. */

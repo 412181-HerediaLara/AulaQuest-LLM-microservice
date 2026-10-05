@@ -466,9 +466,9 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
     activate(course, rubric, courseGolden(course, 1));
     String path = "/api/llm/courses/" + course + "/shadow-runs";
     String requestBody =
-        "{\"candidateRubricVersionId\":\""
+        "{\"candidate_rubric_version_id\":\""
             + candidate
-            + "\",\"source\":\"TUTOR_CONVERSATIONS\",\"sampleSize\":5}";
+            + "\",\"source\":\"TUTOR_CONVERSATIONS\",\"sample_size\":5}";
     UUID key = UUID.randomUUID();
 
     var created =
@@ -479,7 +479,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
             .andExpect(status().isAccepted());
     var run = body(created);
     assertThat(run.get("state").asText()).isEqualTo("QUEUED");
-    assertThat(run.get("baselineRubricVersionId").asText()).isEqualTo(rubric.toString());
+    assertThat(run.get("baseline_rubric_version_id").asText()).isEqualTo(rubric.toString());
 
     var read =
         body(

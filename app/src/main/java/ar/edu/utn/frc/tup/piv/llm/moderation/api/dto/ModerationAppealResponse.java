@@ -18,17 +18,23 @@ public final class ModerationAppealResponse {
    * @param appealId identificador de la apelación
    * @param incidentId incidente apelado
    * @param userId alumno que presenta la apelación */
-  public record Identity(UUID appealId, UUID incidentId, String userId) { }
+  public record Identity(
+      @JsonProperty("appeal_id") UUID appealId,
+      @JsonProperty("incident_id") UUID incidentId,
+      @JsonProperty("user_id") String userId) { }
 
   /** Estado funcional de la apelación.
    * @param appealReason motivo de la apelación
    * @param status estado actual */
-  public record Details(String appealReason, ModerationAppealStatus status) { }
+  public record Details(
+      @JsonProperty("appeal_reason") String appealReason, ModerationAppealStatus status) { }
 
   /** Marcas temporales de auditoría.
    * @param createdAt momento de creación
    * @param updatedAt última actualización */
-  public record Audit(OffsetDateTime createdAt, OffsetDateTime updatedAt) { }
+  public record Audit(
+      @JsonProperty("created_at") OffsetDateTime createdAt,
+      @JsonProperty("updated_at") OffsetDateTime updatedAt) { }
 
   /** Construye la respuesta agrupando identidad, estado y auditoría.
    * @param identityParam identidad de la apelación

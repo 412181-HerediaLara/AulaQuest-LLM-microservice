@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AttemptEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.EvaluationReadAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.model.LearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -37,13 +37,14 @@ public class AttemptEvaluationController {
    * @return la nota del intento del alumno que consulta
    * @throws ResponseStatusException 401 sin alumno, 404 si no existe o es ajeno */
   @GetMapping("/{attemptId}/evaluation")
-  public LearnerEvaluation evaluation(@PathVariable UUID attemptId) {
+  public AttemptEvaluationResponse evaluation(@PathVariable UUID attemptId) {
     UUID learnerId = authorization.require().delegatedUserId();
     if (learnerId == null) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el alumno delegado");
     }
     return evaluations
         .findForLearner(attemptId, learnerId)
+        .map(AttemptEvaluationResponse::from)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
   }
 }

@@ -15,9 +15,9 @@ class CredentialFlowIT extends AbstractIntegrationIT {
 
   private String credential(UUID c, String providerKey) throws Exception {
     String request =
-        "{\"providerKey\":\""
+        "{\"provider_key\":\""
             + providerKey
-            + "\",\"displayName\":\""
+            + "\",\"display_name\":\""
             + providerKey
             + "\",\"secrets\":{\"apiKey\":\"sk-test-1234567890\"}}";
     return body(mvc.perform(asTeacher(post(ADMIN + "/provider-credentials"), c).content(request))
@@ -44,7 +44,7 @@ class CredentialFlowIT extends AbstractIntegrationIT {
                     asTeacher(
                             post(ADMIN + "/provider-credentials/" + credentialId + "/deployments"),
                             c)
-                        .content("{\"modelId\":\"claude-x\",\"slot\":2}"))
+                        .content("{\"model_id\":\"claude-x\",\"slot\":2}"))
                 .andExpect(status().isOk()));
     String id = deployment.path("id").asText();
     assertThat(deployment.path("state").asText()).isEqualTo("CANDIDATE");
@@ -74,8 +74,8 @@ class CredentialFlowIT extends AbstractIntegrationIT {
         body(
             mvc.perform(asTeacher(get(ADMIN + "/evaluator-models/" + id + "/usage"), c))
                 .andExpect(status().isOk()));
-    assertThat(usage.path("inputTokens").asLong()).isEqualTo(11);
-    assertThat(usage.path("adminTests").asLong()).isEqualTo(1);
+    assertThat(usage.path("input_tokens").asLong()).isEqualTo(11);
+    assertThat(usage.path("admin_tests").asLong()).isEqualTo(1);
     assertThat(usage.path("evaluations").asLong()).isEqualTo(1);
 
     mvc.perform(asTeacher(get(ADMIN + "/model-adapters"), c)).andExpect(status().isOk());
@@ -89,7 +89,7 @@ class CredentialFlowIT extends AbstractIntegrationIT {
         .andExpect(status().isConflict());
     mvc.perform(
             asTeacher(post(ADMIN + "/provider-credentials/" + credentialId + "/deployments"), c)
-                .content("{\"modelId\":\"otro\"}"))
+                .content("{\"model_id\":\"otro\"}"))
         .andExpect(status().isConflict());
   }
 
@@ -99,23 +99,23 @@ class CredentialFlowIT extends AbstractIntegrationIT {
     // Sin apiKey el adaptador del SPI la rechaza (INVALID_CREDENTIAL).
     mvc.perform(
             asTeacher(post(ADMIN + "/provider-credentials"), c)
-                .content("{\"providerKey\":\"gemini\",\"displayName\":\"g\",\"secrets\":{}}"))
+                .content("{\"provider_key\":\"gemini\",\"display_name\":\"g\",\"secrets\":{}}"))
         .andExpect(status().isUnprocessableEntity());
     // Un proveedor que no está instalado tampoco se puede dar de alta.
     mvc.perform(
             asTeacher(post(ADMIN + "/provider-credentials"), c)
                 .content(
-                    "{\"providerKey\":\"desconocido\",\"displayName\":\"x\",\"secrets\":{\"apiKey\":\"sk-test-1234567890\"}}"))
+                    "{\"provider_key\":\"desconocido\",\"display_name\":\"x\",\"secrets\":{\"apiKey\":\"sk-test-1234567890\"}}"))
         .andExpect(status().isUnprocessableEntity());
     // baseUrl http (no loopback) es inválida para el adaptador OpenAI compatible.
     mvc.perform(
             asTeacher(post(ADMIN + "/provider-credentials"), c)
                 .content(
-                    "{\"providerKey\":\"openai-compatible\",\"displayName\":\"o\",\"configuration\":{\"baseUrl\":\"http://inseguro\"},\"secrets\":{\"apiKey\":\"sk-test-1234567890\"}}"))
+                    "{\"provider_key\":\"openai-compatible\",\"display_name\":\"o\",\"configuration\":{\"baseUrl\":\"http://inseguro\"},\"secrets\":{\"apiKey\":\"sk-test-1234567890\"}}"))
         .andExpect(status().isUnprocessableEntity());
     mvc.perform(
             asTeacher(post(ADMIN + "/provider-credentials"), c)
-                .content("{\"displayName\":\"sin proveedor\"}"))
+                .content("{\"display_name\":\"sin proveedor\"}"))
         .andExpect(status().isBadRequest());
     mvc.perform(
             asTeacher(post(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/chat"), c)

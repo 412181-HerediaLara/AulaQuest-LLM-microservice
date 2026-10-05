@@ -155,7 +155,7 @@ class GenerationRequestControllerTest {
         .andExpect(jsonPath("$.error").value("validation_error"))
         .andExpect(jsonPath("$.violations[0]").value("primera"))
         .andExpect(jsonPath("$.violations[1]").value("segunda"))
-        .andExpect(jsonPath("$.requestId").value("req-1"));
+        .andExpect(jsonPath("$.request_id").value("req-1"));
   }
 
   @Test
@@ -169,7 +169,7 @@ class GenerationRequestControllerTest {
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.error").value("quota_exceeded"))
         .andExpect(jsonPath("$.function").value("generator"))
-        .andExpect(jsonPath("$.retryAfter").value(3600))
+        .andExpect(jsonPath("$.retry_after").value(3600))
         .andExpect(jsonPath("$.detail").value("Alcanzaste el cupo de 3 pedidos por día"));
   }
 

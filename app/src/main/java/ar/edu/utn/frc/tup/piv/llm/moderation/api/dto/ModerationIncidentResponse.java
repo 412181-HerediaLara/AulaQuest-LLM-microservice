@@ -16,7 +16,8 @@ public final class ModerationIncidentResponse {
   /** Identidad y pertenencia del incidente.
    * @param incidentId identificador único
    * @param courseId curso/cohorte propietario */
-  public record Identity(UUID incidentId, String courseId) { }
+  public record Identity(
+      @JsonProperty("incident_id") UUID incidentId, @JsonProperty("course_id") String courseId) { }
 
   /** Datos de detección y creación.
    * @param messagePreview vista previa recortada
@@ -24,13 +25,19 @@ public final class ModerationIncidentResponse {
    * @param decision decisión asociada
    * @param createdAt momento de creación */
   public record Detection(
-      String messagePreview, String reasonCode, String decision, OffsetDateTime createdAt) { }
+      @JsonProperty("message_preview") String messagePreview,
+      @JsonProperty("reason_code") String reasonCode,
+      String decision,
+      @JsonProperty("created_at") OffsetDateTime createdAt) { }
 
   /** Datos de apelación y estado.
    * @param hasAppeal indica si existe apelación
    * @param appealReason motivo de la apelación
    * @param status estado del incidente */
-  public record State(boolean hasAppeal, String appealReason, String status) { }
+  public record State(
+      @JsonProperty("has_appeal") boolean hasAppeal,
+      @JsonProperty("appeal_reason") String appealReason,
+      String status) { }
 
   /** Construye la respuesta agrupando sus datos semánticos.
    * @param identityParam identidad y curso

@@ -190,7 +190,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
   @Test
   @DisplayName(
       "Contrato Retry-After — Dado un 429 quota_exceeded en distintos momentos del día, cuando se"
-          + " inspecciona la respuesta, entonces siempre trae Retry-After > 0 igual al retryAfter"
+          + " inspecciona la respuesta, entonces siempre trae Retry-After > 0 igual al retry_after"
           + " del body")
   void todo429DeCuotaCumpleElContratoDeRetryAfter() throws Exception {
     for (String instante :
@@ -229,11 +229,11 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
     String body =
         json.writeValueAsString(
             java.util.Map.of(
-                "messageId", "msg-" + UUID.randomUUID(),
-                "cohortId", cohort.toString(),
-                "threadId", "thread-" + UUID.randomUUID(),
-                "senderRole", "student",
-                "studentId", student,
+                "message_id", "msg-" + UUID.randomUUID(),
+                "cohort_id", cohort.toString(),
+                "thread_id", "thread-" + UUID.randomUUID(),
+                "sender_role", "student",
+                "student_id", student,
                 "text", "@agente ¿de qué trata el documento?"));
     return mvc.perform(
         post(MENTIONS)
@@ -246,17 +246,17 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
   }
 
   private String interaccionTutor(UUID learner, int n) {
-    return "{\"attemptId\":\""
+    return "{\"attempt_id\":\""
         + UUID.randomUUID()
-        + "\",\"challengeId\":\""
+        + "\",\"challenge_id\":\""
         + UUID.randomUUID()
-        + "\",\"courseCohortId\":\""
+        + "\",\"course_cohort_id\":\""
         + cohort
-        + "\",\"learnerId\":\""
+        + "\",\"learner_id\":\""
         + learner
         + "\",\"message\":\"¿Cómo sigo con el paso "
         + n
-        + "?\",\"riskLevel\":\"low\"}";
+        + "?\",\"risk_level\":\"low\"}";
   }
 
   /** Identidad M2M de practice-service; un usuario delegado por llamada evita el anti-flood. */
@@ -279,7 +279,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
                 .header("X-User-Roles", "TEACHER")
                 .header("X-Teacher-Course-Ids", cohortId.toString())
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .param("courseCohortId", cohortId.toString()))
+                .param("course_cohort_id", cohortId.toString()))
         .andExpect(status().isCreated());
   }
 

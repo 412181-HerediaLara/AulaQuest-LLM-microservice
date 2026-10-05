@@ -47,11 +47,11 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
     String body =
         json.writeValueAsString(
             Map.of(
-                "messageId", messageId,
-                "cohortId", cohort.toString(),
-                "threadId", thread,
-                "senderRole", role,
-                "studentId", student,
+                "message_id", messageId,
+                "cohort_id", cohort.toString(),
+                "thread_id", thread,
+                "sender_role", role,
+                "student_id", student,
                 "text", text));
     return mvc.perform(
         post(MENTIONS)
@@ -84,7 +84,7 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
             .header("X-User-Roles", "TEACHER")
             .header("X-Teacher-Course-Ids", cohortId.toString())
             .header("Idempotency-Key", UUID.randomUUID().toString())
-            .param("courseCohortId", cohortId.toString());
+            .param("course_cohort_id", cohortId.toString());
     mvc.perform(sample).andExpect(status().isCreated());
   }
 

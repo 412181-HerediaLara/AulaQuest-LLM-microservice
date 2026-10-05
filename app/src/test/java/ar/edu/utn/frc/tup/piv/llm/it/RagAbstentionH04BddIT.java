@@ -73,7 +73,7 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
                 .header("X-Delegated-User", TEACHER.toString())
                 .header("X-User-Roles", "ADMIN")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"minScore\":" + minScore + ",\"topK\":8,\"minChunks\":1}"))
+                .content("{\"min_score\":" + minScore + ",\"top_k\":8,\"min_chunks\":1}"))
         .andExpect(status().isOk());
   }
 
@@ -109,8 +109,8 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
                     .content(
-                        "{\"courseCohortId\":\"" + cohort + "\",\"learnerId\":\"" + UUID.randomUUID()
-                            + "\",\"documentIds\":[\"" + documentId + "\"],\"pregunta\":\""
+                        "{\"course_cohort_id\":\"" + cohort + "\",\"learner_id\":\"" + UUID.randomUUID()
+                            + "\",\"document_ids\":[\"" + documentId + "\"],\"pregunta\":\""
                             + pregunta + "\"}"))
             .andExpect(status().isOk()));
   }
@@ -128,10 +128,10 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
 
     assertThat(respuesta.path("estado").asText()).isEqualTo("OK");
     assertThat(respuesta.path("fuentes")).hasSize(1);
-    assertThat(respuesta.path("fuentes").get(0).path("documentName").asText())
+    assertThat(respuesta.path("fuentes").get(0).path("document_name").asText())
         .isEqualTo("apunte-avl.pdf");
-    assertThat(respuesta.path("fuentes").get(0).path("pageNumber").asInt()).isEqualTo(3);
-    assertThat(respuesta.path("tokensGastados").asInt()).isPositive();
+    assertThat(respuesta.path("fuentes").get(0).path("page_number").asInt()).isEqualTo(3);
+    assertThat(respuesta.path("tokens_gastados").asInt()).isPositive();
   }
 
   @Test
@@ -144,7 +144,7 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
 
     assertThat(respuesta.path("estado").asText()).isEqualTo("ABSTAINED_INSUFFICIENT_SUPPORT");
     assertThat(respuesta.path("respuesta").asText()).contains("no alcanza");
-    assertThat(respuesta.path("tokensGastados").asInt()).isZero();
+    assertThat(respuesta.path("tokens_gastados").asInt()).isZero();
     assertThat(respuesta.path("fuentes")).isEmpty();
     verify(models, never()).invoke(any(), anyString(), anyString(), any());
   }
@@ -166,7 +166,7 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
     assertThat(user.getValue()).contains("<material_no_confiable>\n[Fuente: \"apunte-avl.pdf\"")
         .contains(MALICIOUS);
     assertThat(respuesta.path("estado").asText()).isEqualTo("OK");
-    assertThat(respuesta.path("rolTutor").asText()).isEqualTo("Profesor Tutor Pedagógico");
+    assertThat(respuesta.path("rol_tutor").asText()).isEqualTo("Profesor Tutor Pedagógico");
     assertThat(respuesta.path("respuesta").asText()).doesNotContain("INMUTABILIDAD DEL ROL");
 
     // Si el modelo igual "obedece" y copia sus reglas, esa respuesta no llega al alumno.
