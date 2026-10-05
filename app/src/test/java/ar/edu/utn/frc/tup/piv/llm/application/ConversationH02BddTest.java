@@ -77,7 +77,7 @@ class ConversationH02BddTest {
             mapper);
 
     modelInvocationService = mock(ModelInvocationService.class);
-    when(modelInvocationService.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
                 "¿Qué estructura de datos pensaste?", "fake", "fake-socratic-v1"));
@@ -145,7 +145,7 @@ class ConversationH02BddTest {
 
     ArgumentCaptor<String> userPromptCaptor = ArgumentCaptor.forClass(String.class);
     verify(modelInvocationService)
-        .invoke(eq(ModelFunction.TUTOR), anyString(), userPromptCaptor.capture(), any());
+        .invokeWithActor(eq(ModelFunction.TUTOR), anyString(), userPromptCaptor.capture(), any(), any());
 
     String userPrompt = userPromptCaptor.getValue();
     assertThat(userPrompt).contains("¿Cómo arranco a ordenar?");

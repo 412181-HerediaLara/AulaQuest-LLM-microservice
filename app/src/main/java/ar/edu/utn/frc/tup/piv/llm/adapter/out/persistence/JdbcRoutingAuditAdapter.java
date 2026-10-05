@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
 
 /** Adapta el recorrido tipado a la bitácora durable append-only existente. */
 @Repository
-public final class JdbcRoutingAuditAdapter implements RoutingAuditPort {
+public class JdbcRoutingAuditAdapter implements RoutingAuditPort {
   /** Escritura append-only ya utilizada por otras acciones. */
   private final AuditRepository audit;
   /** Serializador del contrato JSON de details. */

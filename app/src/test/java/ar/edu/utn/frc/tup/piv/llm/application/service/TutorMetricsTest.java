@@ -104,7 +104,7 @@ class TutorMetricsTest {
 
   @Test
   void aModelFailureCountsAsUnavailable() {
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenThrow(new ModelTimeoutException("timeout"));
 
     service().respond(request("¿me ayudás?", "medium", null), UUID.randomUUID(), actor);
@@ -144,7 +144,7 @@ class TutorMetricsTest {
   }
 
   private void modelAnswers(String text) {
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(text, "fake", "fake"));
   }
 
