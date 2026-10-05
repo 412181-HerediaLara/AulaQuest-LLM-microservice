@@ -341,7 +341,7 @@ public class RagChatService {
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
     String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
-    var modelResult = invokeTutor(systemPrompt, userPrompt);
+    var modelResult = invokeTutor(systemPrompt, userPrompt, actor);
     String respuestaTexto;
     String estado;
     if (modelResult.isPresent()) {
@@ -391,15 +391,15 @@ public class RagChatService {
     return response;
   }
 
-  /** Invoca TUTOR y traduce exclusivamente los fallos controlados del Gateway.
-   * `IllegalStateException` queda limitado a este borde porque hoy representa
-   * una función TUTOR sin configuración válida.
-   * @param systemPrompt instrucciones de sistema para la consulta RAG
+  /** @param systemPrompt instrucciones de sistema para la consulta RAG
    * @param userPrompt consulta RAG con sus fuentes recuperadas
+   * @param actor identidad y correlación de la consulta
    * @return resultado del modelo, o vacío ante un fallo controlado */
-  private Optional<ModelInvocationResult> invokeTutor(String systemPrompt, String userPrompt) {
+  private Optional<ModelInvocationResult> invokeTutor(
+      String systemPrompt, String userPrompt, CallerIdentity actor) {
     try {
-      return Optional.of(models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout));
+      return Optional.of(models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt,
+          modelTimeout, actor));
     } catch (ModelTimeoutException
         | InvalidModelResponseException
         | ProviderUnavailableException

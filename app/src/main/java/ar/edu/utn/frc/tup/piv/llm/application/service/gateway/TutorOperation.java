@@ -23,6 +23,8 @@ public final class TutorOperation implements OperationDeadline {
   private int examinedCount;
   /** Intentos ya despachados. */
   private int attemptCount;
+  /** La inferencia real de un permiso HALF_OPEN respondió correctamente. */
+  private boolean recoveryObserved;
 
   /** @param total plazo de la operación completa
    * @param candidateLimit candidatos que se pueden examinar
@@ -76,6 +78,16 @@ public final class TutorOperation implements OperationDeadline {
   /** @return cantidad de intentos Gateway despachados */
   public synchronized int attempts() {
     return attemptCount;
+  }
+
+  /** Marca éxito confirmado del probe real de recovery. */
+  public synchronized void markRecoverySucceeded() {
+    recoveryObserved = true;
+  }
+
+  /** @return si un permiso HALF_OPEN produjo una respuesta válida */
+  public synchronized boolean recoverySucceeded() {
+    return recoveryObserved;
   }
 
   /** @return si resta capacidad temporal y de intentos */
