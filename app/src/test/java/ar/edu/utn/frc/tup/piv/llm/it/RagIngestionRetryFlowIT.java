@@ -278,7 +278,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
         .when(eventProducer)
         .enqueue(any(), any(), any(), any());
 
-    assertThatThrownBy(tick).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(this::tick).isInstanceOf(IllegalStateException.class);
 
     // La transacción revirtió el UPDATE a DEAD_LETTER: el trabajo sigue RUNNING (el
     // claim sí estaba confirmado) y lo recupera el barrido de huérfanos, en vez de
