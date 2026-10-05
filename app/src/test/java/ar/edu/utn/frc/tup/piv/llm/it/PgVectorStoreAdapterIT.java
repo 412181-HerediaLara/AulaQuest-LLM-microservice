@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -142,6 +143,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @Tag(RagRegressionIT.TAG)
   void searchTopKOnlySearchesTheRequestedDocuments() {
     UUID documentA = setupDocument();
     UUID documentB = setupDocument();
@@ -190,6 +192,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
    * de un documento de otra cohorte no devuelve nada, aunque el llamador se haya equivocado.
    */
   @Test
+  @Tag(RagRegressionIT.TAG)
   void searchTopKNeverReturnsChunksOfAnotherCohort() {
     UUID ajeno = setupDocument(UUID.randomUUID(), true);
     vectorStore.indexChunks(
@@ -206,6 +209,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
    * aplica en la query: no ocupa lugares del top-K que deberian ser de fuentes vigentes.
    */
   @Test
+  @Tag(RagRegressionIT.TAG)
   void searchTopKExcludesRetiredDocumentsWithoutConsumingTopKSlots() {
     UUID vigente = setupDocument();
     UUID retirada = setupDocument(COURSE_COHORT_ID, false);
