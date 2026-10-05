@@ -111,9 +111,12 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
     List<String> rawPages = handler.getPages();
     List<PageSignals> signals = pageSignals(mediaType, documentBytes, rawPages.size());
-    // PDFBox es la fuente autoritativa del paginado de un PDF: si Tika reportó
-    // menos páginas (p.ej. una página en blanco que no emite div), se itera hasta
-    // el máximo para no perder una escaneada sin capa de texto.
+    // PDFBox es la fuente autoritativa del paginado de un PDF: si Tika reportara
+    // menos páginas, se itera hasta el máximo para no perder una escaneada sin
+    // capa de texto. Verificado con Tika 3.2.2: el parser PDF emite un div.page
+    // por cada página, incluidas las intermedias en blanco, así que el índice
+    // del handler coincide con el número de página y las señales de PDFBox no se
+    // corren (A1 PR #81).
     int pageCount = Math.max(rawPages.size(), signals.size());
     for (int i = 0; i < pageCount; i++) {
       String cleanedText = i < rawPages.size() ? cleanText(rawPages.get(i)) : "";
