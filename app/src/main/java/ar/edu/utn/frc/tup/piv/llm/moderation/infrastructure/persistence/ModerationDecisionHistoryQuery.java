@@ -12,7 +12,9 @@ import org.springframework.stereotype.Repository;
 
 /** EP-08 / H07-04: últimas decisiones para la consola (solo perfil demo). Una
  * fila por decisión guardada: un PENDING resuelto aparece dos veces, la final
- * apuntando al PENDING con supersedes_id. Nunca lee el texto del alumno (E-7). */
+ * apuntando al PENDING con supersedes_id; a igual fecha, la final va primero.
+ * Expone message_id como idempotency_key (así lo llama el contrato 1.2.0). Sin
+ * filtro por curso (lo define G02). Nunca lee el texto del alumno (E-7). */
 @Repository
 @Profile("demo")
 public class ModerationDecisionHistoryQuery {
@@ -25,7 +27,7 @@ public class ModerationDecisionHistoryQuery {
       """
       SELECT id, message_id, decision, severity, classifier_used, latency_ms, supersedes_id, created_at
       FROM llm.moderation_decisions
-      ORDER BY created_at DESC, id
+      ORDER BY created_at DESC, (supersedes_id IS NOT NULL) DESC, id
       LIMIT ?
       """;
 

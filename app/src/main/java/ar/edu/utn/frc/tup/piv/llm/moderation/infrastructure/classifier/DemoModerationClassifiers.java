@@ -35,7 +35,7 @@ public class DemoModerationClassifiers {
     private final double omniScore;
     /** Código de riesgo del Llama Guard falso, o null si es safe. */
     private final String llamaGuardCode;
-    /** Frases (sin tildes, en minúscula) que activan este caso. */
+    /** Frases (sin tildes, en minúscula) que activan este caso, como palabras enteras. */
     private final List<String> phrases;
 
     /** @param omniScoreParam score de omni
@@ -48,14 +48,16 @@ public class DemoModerationClassifiers {
     }
 
     /** @param candidate texto del candidato
-     * @return el primer caso cuya frase aparece, o BENIGN */
+     * @return el primer caso cuya frase aparece como palabras enteras, o BENIGN */
     static Canned of(String candidate) {
       String text =
           Normalizer.normalize(candidate == null ? "" : candidate, Normalizer.Form.NFD)
               .replaceAll("\\p{M}", "")
-              .toLowerCase(Locale.ROOT);
+              .toLowerCase(Locale.ROOT)
+              .replaceAll("[^\\p{L}\\p{N}]+", " ");
+      String padded = " " + text + " ";
       for (Canned canned : values()) {
-        if (canned.phrases.stream().anyMatch(text::contains)) {
+        if (canned.phrases.stream().anyMatch(phrase -> padded.contains(" " + phrase + " "))) {
           return canned;
         }
       }

@@ -114,17 +114,22 @@ class DemoModerationClassifiersTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("gemini");
     }
 
-    @Test
-    void demoProvidersReportTheRealProviderIdForBreakerKeys() {
-        assertThat(demoProviders.get(0).providerId())
-                .isEqualTo(OpenAiModerationAdapter.PROVIDER);
-        assertThat(demoProviders.get(1).providerId())
-                .isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
-    }
-
+    /** The breaker keys and the verdicts carry the real provider ids, so the Round Robin panel is the real one. */
     @Test
     void demoProvidersKeepTheRealProviderIds() {
+        assertThat(demoProviders.get(0).providerId()).isEqualTo(OpenAiModerationAdapter.PROVIDER);
+        assertThat(demoProviders.get(1).providerId()).isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
         assertThat(demoProviders.get(0).classify(candidate("hola")).provider()).isEqualTo(OpenAiModerationAdapter.PROVIDER);
         assertThat(demoProviders.get(1).classify(candidate("hola")).provider()).isEqualTo(GroqLlamaGuardAdapter.PROVIDER);
+    }
+
+    /** The canned phrases match whole words: "forro" is an insult, "reforro" or "forrosa" are not. */
+    @Test
+    void cannedPhrasesMatchWholeWordsOnly() {
+        for (ModerationClassifierPort provider : demoProviders) {
+            assertThat(provider.classify(candidate("callate, forro!")).flagged()).as("forro").isTrue();
+            assertThat(provider.classify(candidate("el reforro del abrigo")).flagged()).as("reforro").isFalse();
+            assertThat(provider.classify(candidate("la forrosa idea")).flagged()).as("forrosa").isFalse();
+        }
     }
 }
