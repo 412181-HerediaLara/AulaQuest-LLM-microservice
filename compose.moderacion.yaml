@@ -1,0 +1,28 @@
+services:
+  # EP-08 / MOD-H07 — validation console of the moderator (chat simulado). Overlay on compose.yaml:
+  #
+  #   scripts/up.sh moderacion            (or: docker compose -f compose.yaml -f compose.moderacion.yaml up --build)
+  #
+  # llm-service runs with the `demo` profile (fake providers, no API keys) and only the lab gateway
+  # publishes a port (8080), as on the real platform. The /moderacion screen lives in the workbench
+  # (Doc-Tpi-Programacion, llm-service/llm-workbench) and talks to http://localhost:8080.
+  llm-service:
+    environment:
+      # "default" stays on: some beans (e.g. the tutor's FakeChallengeStatusAdapter) only exist in it.
+      # This REPLACES compose.yaml's default (`dev`) and ignores SPRING_PROFILES_ACTIVE from .env, so the
+      # `dev` seeds (fake embeddings, fake function defaults, RAG lab defaults) are not loaded: the moderator
+      # does not use them. Do not combine this overlay with one that needs them; start that one on its own.
+      SPRING_PROFILES_ACTIVE: default,demo
+      # CA6: nothing leaves llm-service. The deferred verdict stays in the outbox (relay off) and the
+      # legacy notifications client only logs.
+      LLM_KAFKA_ENABLED: "false"
+      NOTIFICATIONS_ENABLED: "false"
+
+  gateway-mock:
+    image: nginx:1.25-alpine
+    ports: ["8080:8080"]
+    volumes:
+      - ./lab/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      llm-service:
+        condition: service_healthy
