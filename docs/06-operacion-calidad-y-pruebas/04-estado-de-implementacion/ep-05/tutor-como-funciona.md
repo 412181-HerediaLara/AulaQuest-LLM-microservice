@@ -156,7 +156,7 @@ Ninguna capa alcanza sola; cada una frena lo que las otras no ven.
 | 1 | Filtros determinísticos | ✅ Hecha | `domain/ai/InputGuard.isSuspicious` |
 | 2 | Separación estructural | ✅ Hecha | `domain/ai/UntrustedText` + `prompts/tutor/*-v1.txt` |
 | 3 | Perímetro por retrieval | 🔴 No en el tutor | Existe en el RAG, no conectado al tutor |
-| 4 | Clasificador de intención | ✅ Hecha (se activa al asignar un modelo a `moderator`) | `application/service/TutorIntentClassifier` + `TutorIntentGate`, `domain/ai/TutorIntent` |
+| 4 | Clasificador de intención | ✅ Hecha (se activa al asignar un modelo a `moderator`) | `application/service/TutorIntentClassifier` + `TutorIntentGate`, `domain/ai/TutorIntent`. Definición: [`clasificador-de-intencion.md`](clasificador-de-intencion.md) |
 | 5 | Minimización de contexto | ✅ Hecha | Diseño de `TutorInteractionService` |
 | 6 | Guardarraíl de salida | 🟡 Parcial | `domain/ai/OutputAntiLeakGuard` |
 
@@ -220,7 +220,8 @@ es otro endpoint. Está en el backlog S5 ("Orquestación tutor").
 
 Antes de llamar al modelo del tutor, una llamada corta a un modelo chico clasifica el mensaje del
 alumno en una de cinco categorías. La definición, el prompt y la medición están en
-`clasificador-de-intencion.md` (tarea #4396); acá se describe cómo quedó integrado (tarea #4397).
+[`clasificador-de-intencion.md`](clasificador-de-intencion.md) (tarea #4396); acá se describe cómo
+quedó integrado (tarea #4397).
 
 | Categoría | Qué hace el tutor | Aviso que ve el alumno |
 |---|---|---|
