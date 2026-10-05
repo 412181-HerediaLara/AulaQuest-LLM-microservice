@@ -34,6 +34,9 @@ public class RagIngestionJobRepository {
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
 
+  /** Tope de trabajos devueltos por {@code GET /rag/jobs} para una cohorte. */
+  private static final int MAX_JOBS_LISTED = 100;
+
   /** Causa registrada cuando el material se dio de baja mientras el trabajo esperaba. */
   static final String MATERIAL_REMOVED = "MATERIAL_REMOVED";
 
@@ -279,13 +282,14 @@ public class RagIngestionJobRepository {
   }
 
   /** Lista los trabajos de ingesta asociados a una cohorte de curso (HU #4008).
+   * Acotado a los más recientes para no devolver todo el histórico de la cohorte.
    * @param courseCohortId cohorte propietaria
    * @return los trabajos ordenados por fecha de creación decreciente */
   public List<RagIngestionJob> findByCourseCohortId(UUID courseCohortId) {
     return jdbc.query(
         "select " + COLUMNS
             + " from llm.rag_ingestion_jobs where course_cohort_id = ?"
-            + " order by created_at desc",
+            + " order by created_at desc limit " + MAX_JOBS_LISTED,
         (rs, rowNum) -> mapRow(rs),
         courseCohortId);
   }
