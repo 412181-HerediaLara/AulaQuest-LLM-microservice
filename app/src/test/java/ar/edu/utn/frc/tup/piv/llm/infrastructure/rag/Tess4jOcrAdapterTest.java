@@ -7,6 +7,7 @@ import java.io.IOException;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
@@ -32,12 +33,13 @@ class Tess4jOcrAdapterTest {
 
   @Test
   void disabledOcrReturnsEmpty() throws Exception {
-    assertThat(new Tess4jOcrAdapter(false, "spa", "").recognize(minimalPdf(), 1)).isEmpty();
+    assertThat(new Tess4jOcrAdapter(false, "spa", "", 25_000_000L).recognize(minimalPdf(), 1))
+        .isEmpty();
   }
 
   @Test
   void invalidInputsReturnEmpty() {
-    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "");
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
     assertThat(adapter.recognize(null, 1)).isEmpty();
     assertThat(adapter.recognize(new byte[0], 1)).isEmpty();
     assertThat(adapter.recognize(new byte[] {1, 2, 3}, 0)).isEmpty();
@@ -45,12 +47,37 @@ class Tess4jOcrAdapterTest {
 
   @Test
   void anOutOfRangePageReturnsEmpty() throws Exception {
-    assertThat(new Tess4jOcrAdapter(true, "spa", "").recognize(minimalPdf(), 5)).isEmpty();
+    assertThat(new Tess4jOcrAdapter(true, "spa", "", 25_000_000L).recognize(minimalPdf(), 5))
+        .isEmpty();
   }
 
   @Test
   void aMissingNativeLibraryDegradesWithoutThrowing() throws Exception {
     // Sin tesseract-ocr instalado, el adaptador debe degradar a vacío, no romper.
-    assertThat(new Tess4jOcrAdapter(true, "spa", "").recognize(minimalPdf(), 1)).isEmpty();
+    assertThat(new Tess4jOcrAdapter(true, "spa", "", 25_000_000L).recognize(minimalPdf(), 1))
+        .isEmpty();
+  }
+
+  @Test
+  void aNormalPageKeepsTheMaximumRenderDpi() {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+    assertThat(adapter.effectiveDpi(new PDPage(new PDRectangle(595, 842)))).isEqualTo(300);
+  }
+
+  @Test
+  void aLargePageLowersTheRenderDpiToStayWithinThePixelCap() {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+    // A0 a 300 DPI supera el tope; el DPI debe bajar para acotar la memoria.
+    int dpi = adapter.effectiveDpi(new PDPage(new PDRectangle(2384, 3370)));
+    assertThat(dpi).isLessThan(300);
+    assertThat(dpi).isGreaterThanOrEqualTo(72);
+  }
+
+  @Test
+  void aRotatedLargePageAccountsForTheSwappedDimensions() {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+    PDPage page = new PDPage(new PDRectangle(2384, 3370));
+    page.setRotation(90);
+    assertThat(adapter.effectiveDpi(page)).isLessThan(300);
   }
 }
