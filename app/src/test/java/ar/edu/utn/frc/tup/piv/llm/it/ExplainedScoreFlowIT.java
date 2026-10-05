@@ -187,7 +187,7 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
   private ClosedAttempt evaluate() {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", TRANSCRIPT_TEXT);
-    var attempt = new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+    var attempt = new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
     org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.REQUEST_ID_MDC_KEY, REQUEST_ID);
     org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.TRACEPARENT_MDC_KEY, TRACEPARENT);
     try {

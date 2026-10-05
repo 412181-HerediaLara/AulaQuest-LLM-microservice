@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -50,21 +51,26 @@ public class PracticeAttemptClosedListener {
   private final DeadLetterPublisher deadLetterPublisher;
   /** Servicio que dispara la evaluación del intento cerrado. */
   private final AttemptEvaluationService evaluation;
+  /** Comprueba si hay calibración activa; si no, encola el intento (T751/T752). */
+  private final EvaluationAvailabilityService availability;
   /** Usado para parsear el envelope del evento recibido. */
   private final ObjectMapper mapper;
 
   /** @param consumedEventsParam repositorio de deduplicación de eventos
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param evaluationParam servicio que evalúa el intento cerrado
+   * @param availabilityParam compuerta de calibración previa a la evaluación
    * @param mapperParam parser del envelope del evento */
   public PracticeAttemptClosedListener(
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       AttemptEvaluationService evaluationParam,
+      EvaluationAvailabilityService availabilityParam,
       ObjectMapper mapperParam) {
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.evaluation = evaluationParam;
+    this.availability = availabilityParam;
     this.mapper = mapperParam;
   }
 
@@ -121,7 +127,7 @@ public class PracticeAttemptClosedListener {
           KafkaTopics.LLM_EVENTS,
           key,
           rawValue,
-          "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
+          "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId, challengeId o transcript válidos");
       return;
     }
     // Correlación del evento en el MDC mientras se evalúa: los SCORE_*
@@ -129,6 +135,14 @@ public class PracticeAttemptClosedListener {
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
     try {
+      if (availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId)) {
+        LOG.info(
+            "Evaluación encolada por falta de calibración [eventId={}, attemptId={}, challengeId={}]",
+            eventId,
+            attempt.attemptId(),
+            attempt.challengeId());
+        return;
+      }
       evaluation.evaluate(attempt);
       LOG.info(
           "Evento procesado [eventId={}, eventType={}, attemptId={}]",
@@ -136,7 +150,7 @@ public class PracticeAttemptClosedListener {
           eventType,
           attempt.attemptId());
     } catch (RuntimeException evalError) {
-      // Una excepción inesperada en la evaluación no debe revertir la reserva
+      // Una excepción inesperada en la evaluación/encolado no debe revertir la reserva
       // del eventId (CA3 #367): el evento va a dead-letter para no perderse.
       LOG.error(
           "Excepción inesperada al evaluar [eventId={}, attemptId={}]",
@@ -235,7 +249,7 @@ public class PracticeAttemptClosedListener {
     return version.isIntegralNumber() && version.asLong() == EventEnvelope.CURRENT_VERSION;
   }
 
-  /** @param payload nodo `payload` del evento `ATTEMPT_CLOSED`
+  /** @param payload nodo {@code payload} del evento {@code ATTEMPT_CLOSED}
    * @return el intento cerrado, o null */
   private static ClosedAttempt closedAttempt(JsonNode payload) {
     try {
@@ -247,6 +261,7 @@ public class PracticeAttemptClosedListener {
           uuid(payload, "attemptId"),
           uuid(payload, "courseCohortId"),
           uuid(payload, "learnerId"),
+          uuid(payload, "challengeId"),
           transcript);
     } catch (IllegalArgumentException notUuid) {
       return null;

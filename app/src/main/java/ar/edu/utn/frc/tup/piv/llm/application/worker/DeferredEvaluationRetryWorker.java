@@ -129,6 +129,8 @@ public class DeferredEvaluationRetryWorker {
                 attempt.attemptId(),
                 attempt.courseCohortId(),
                 attempt.learnerId(),
+                // deferred_evaluations no persiste challengeId (US #369 aún pendiente).
+                null,
                 attempt.transcript()));
     if (outcome == EvaluationOutcome.DEFERRED) {
       // evaluate ya registró el motivo: se conserva.

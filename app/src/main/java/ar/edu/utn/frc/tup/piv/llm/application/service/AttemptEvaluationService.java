@@ -90,14 +90,15 @@ public class AttemptEvaluationService {
     DEFERRED
   }
 
-  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja tal cual
-   * llegó, sin truncar.
+  /** Datos de {@code ATTEMPT_CLOSED}; transcript sin truncar.
    * @param attemptId id del intento cerrado a evaluar
    * @param courseCohortId curso/cohorte al que pertenece el intento
    * @param learnerId id del alumno que hizo el intento
+   * @param challengeId id del desafío del intento
    * @param transcript transcripción completa del intento, tal cual llegó */
   public record ClosedAttempt(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, JsonNode transcript) { }
+      UUID attemptId, UUID courseCohortId, UUID learnerId, UUID challengeId,
+      JsonNode transcript) { }
 
   /** @param provider proveedor que evaluó el intento
    * @param model modelo concreto usado para evaluar */

@@ -56,6 +56,7 @@ class AttemptEvaluationServiceTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
+          UUID.randomUUID(),
           mapper
               .createArrayNode()
               .add(

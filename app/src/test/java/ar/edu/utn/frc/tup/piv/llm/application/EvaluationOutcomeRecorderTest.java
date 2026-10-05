@@ -45,6 +45,7 @@ class EvaluationOutcomeRecorderTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
+          UUID.randomUUID(),
           new ObjectMapper().createArrayNode().add("hola"));
   private final Instant retryFrom = Instant.parse("2026-10-03T12:30:00Z");
 

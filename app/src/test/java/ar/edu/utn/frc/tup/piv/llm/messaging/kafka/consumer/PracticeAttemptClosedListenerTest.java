@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -37,12 +38,16 @@ class PracticeAttemptClosedListenerTest {
   private final UUID attemptId = UUID.randomUUID();
   private final UUID cohortId = UUID.randomUUID();
   private final UUID learnerId = UUID.randomUUID();
+  private final UUID challengeId = UUID.randomUUID();
 
   private final KafkaConsumedEventsRepository consumed = mock(KafkaConsumedEventsRepository.class);
   private final DeadLetterPublisher deadLetter = mock(DeadLetterPublisher.class);
   private final AttemptEvaluationService evaluation = mock(AttemptEvaluationService.class);
+  private final EvaluationAvailabilityService availability =
+      mock(EvaluationAvailabilityService.class);
   private final PracticeAttemptClosedListener listener =
-      new PracticeAttemptClosedListener(consumed, deadLetter, evaluation, new ObjectMapper());
+      new PracticeAttemptClosedListener(
+          consumed, deadLetter, evaluation, availability, new ObjectMapper());
 
   @Test
   void aClosedAttemptIsEvaluatedOnceWithTheFieldsOfTheContract() {
@@ -60,6 +65,7 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().attemptId()).isEqualTo(attemptId);
     assertThat(attempt.getValue().courseCohortId()).isEqualTo(cohortId);
     assertThat(attempt.getValue().learnerId()).isEqualTo(learnerId);
+    assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
     verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
   }
@@ -290,8 +296,34 @@ class PracticeAttemptClosedListenerTest {
         + cohortId
         + "\",\"learnerId\":\""
         + learnerId
+        + "\",\"challengeId\":\""
+        + challengeId
         + "\",\"transcript\":[{\"role\":\"student\"}]}";
   }
+  @Test
+  void whenTheChallengeHasNoCalibrationTheAttemptIsQueuedAndNotEvaluated() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenReturn(true);
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation, never()).evaluate(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void whenTheChallengeHasACalibrationTheAttemptIsEvaluatedDirectly() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenReturn(false);
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
   @Test
   void aMessageReceivedTwiceWithTheSameEventIdIsEvaluatedOnlyOnce() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
