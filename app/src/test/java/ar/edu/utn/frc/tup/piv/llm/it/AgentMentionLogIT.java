@@ -89,7 +89,7 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("Respondida, abstenida, descartada, cortada por cuota y por bucle dejan su fila")
+  @DisplayName("Respondida, abstenida, cortada por cuota y por bucle dejan su fila; por rol no (#6684)")
   void everyOutcomeLeavesARecord() throws Exception {
     UUID conMaterial = UUID.randomUUID();
     UUID sinMaterial = UUID.randomUUID();
@@ -124,9 +124,27 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
     assertThat(abstained.get("reply_text")).isNull();
     assertThat(abstained.get("citations")).isEqualTo("[]");
 
-    assertThat(row(id + "-bot").get("outcome")).isEqualTo("dropped_role");
+    // #6684: dropped_role ya se cuenta en llm.agent.mentions; no ocupa la tabla.
+    assertThat(count(id + "-bot")).isZero();
     assertThat(row(id + "-quota").get("outcome")).isEqualTo("quota_exceeded");
     assertThat(row(id + "-loop-3").get("outcome")).isEqualTo("loop_suspected");
+  }
+
+  @Test
+  @DisplayName("#6684 — Un texto muy largo se guarda truncado al tope configurado")
+  void aVeryLongMentionTextIsStoredTruncated() throws Exception {
+    String messageId = "msg-long-" + UUID.randomUUID();
+    String text = "@agente " + "x".repeat(5000);
+
+    mention(messageId, UUID.randomUUID(), "th-long-" + messageId, "student", "al-long", text);
+
+    String stored = (String) row(messageId).get("mention_text");
+    assertThat(stored).hasSize(2000).isEqualTo(text.substring(0, 2000));
+  }
+
+  private int count(String messageId) {
+    return jdbc.queryForObject(
+        "select count(*) from llm.agent_mentions where message_id = ?", Integer.class, messageId);
   }
 
   @Test

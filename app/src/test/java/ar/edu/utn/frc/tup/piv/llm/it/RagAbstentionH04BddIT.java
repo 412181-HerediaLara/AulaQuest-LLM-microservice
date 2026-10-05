@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -136,6 +137,7 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
 
   @Test
   @DisplayName("2. Sin respaldo, avisa que el material no alcanza y gasta 0 tokens")
+  @Tag(RagRegressionIT.TAG)
   void sinRespaldoAvisaQueElMaterialNoAlcanzaConCeroTokens() throws Exception {
     dadoUnaPoliticaDeRespaldo(0.9);
     UUID doc = dadoMaterialIndexado("apunte-avl.pdf", 3, MATERIAL);
