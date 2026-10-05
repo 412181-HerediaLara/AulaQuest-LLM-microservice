@@ -10,16 +10,18 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RagController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
@@ -490,10 +492,10 @@ class RagControllerTest {
             courses,
             mock(RagReindexService.class));
 
-    ResponseEntity<QualityReport> response = controller.getQualityReport(id);
+    ResponseEntity<QualityReportResponse> response = controller.getQualityReport(id);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isEqualTo(report);
+    assertThat(response.getBody()).isEqualTo(QualityReportResponse.from(report));
     verify(courses).requireTeacher(doc.courseCohortId(), actor);
     verify(ingestion).getQualityReport(id);
   }
@@ -541,10 +543,10 @@ class RagControllerTest {
             courses,
             mock(RagReindexService.class));
 
-    ResponseEntity<RagDocument> response = controller.activateDocument(id);
+    ResponseEntity<RagDocumentResponse> response = controller.activateDocument(id);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isEqualTo(activatedDoc);
+    assertThat(response.getBody()).isEqualTo(RagDocumentResponse.from(activatedDoc));
     verify(courses).requireTeacher(doc.courseCohortId(), actor);
     verify(ingestion).activate(id, doc.courseCohortId());
   }
@@ -574,7 +576,7 @@ class RagControllerTest {
   void listJobsReturnsJobsForCourseCohort() {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var jobs = mock(RagIngestionJobRepository.class);
+    var jobs = mock(RagIngestionJobService.class);
     when(authorization.require()).thenReturn(actor);
     UUID cohortId = UUID.randomUUID();
     UUID jobId = UUID.randomUUID();
@@ -588,7 +590,7 @@ class RagControllerTest {
                 null,
                 1,
                 null),
-            new RagIngestionJob.Progress(RagJobState.COMPLETED, 1, UUID.randomUUID(), null));
+            new RagIngestionJob.Progress(RagJobState.SUCCEEDED, 1, UUID.randomUUID(), null));
     when(jobs.findByCourseCohortId(cohortId)).thenReturn(List.of(job));
     RagController controller =
         new RagController(
@@ -599,11 +601,11 @@ class RagControllerTest {
             mock(RagReindexService.class),
             jobs);
 
-    List<RagController.RagIngestionJobView> result = controller.listJobs(cohortId);
+    List<RagIngestionJobResponse> result = controller.listJobs(cohortId);
 
     assertThat(result).hasSize(1);
     assertThat(result.get(0).id()).isEqualTo(jobId);
-    assertThat(result.get(0).state()).isEqualTo("COMPLETED");
+    assertThat(result.get(0).state()).isEqualTo("SUCCEEDED");
     verify(courses).requireTeacher(cohortId, actor);
   }
 
@@ -621,7 +623,7 @@ class RagControllerTest {
             courses,
             mock(RagReindexService.class));
 
-    List<RagController.RagIngestionJobView> result = controller.listJobs(cohortId);
+    List<RagIngestionJobResponse> result = controller.listJobs(cohortId);
 
     assertThat(result).isEmpty();
   }
@@ -630,7 +632,7 @@ class RagControllerTest {
   void retryJobReturns200WhenJobFailedAndRetrySucceeds() {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var jobs = mock(RagIngestionJobRepository.class);
+    var jobs = mock(RagIngestionJobService.class);
     when(authorization.require()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();
@@ -649,7 +651,7 @@ class RagControllerTest {
         new RagIngestionJob(
             failedJob.identity(),
             failedJob.source(),
-            new RagIngestionJob.Progress(RagJobState.PENDING, 3, null, null));
+            new RagIngestionJob.Progress(RagJobState.QUEUED, 3, null, null));
     when(jobs.findById(jobId)).thenReturn(Optional.of(failedJob), Optional.of(retriedJob));
     when(jobs.retryFailed(jobId)).thenReturn(true);
     RagController controller =
@@ -661,10 +663,10 @@ class RagControllerTest {
             mock(RagReindexService.class),
             jobs);
 
-    ResponseEntity<RagController.RagIngestionJobView> response = controller.retryJob(jobId);
+    ResponseEntity<RagIngestionJobResponse> response = controller.retryJob(jobId);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody().state()).isEqualTo("PENDING");
+    assertThat(response.getBody().state()).isEqualTo("QUEUED");
     verify(courses).requireTeacher(cohortId, actor);
     verify(jobs).retryFailed(jobId);
   }
@@ -672,7 +674,7 @@ class RagControllerTest {
   @Test
   void retryJobThrows404WhenJobNotFound() {
     var authorization = mock(RagGatewayAuthorization.class);
-    var jobs = mock(RagIngestionJobRepository.class);
+    var jobs = mock(RagIngestionJobService.class);
     when(authorization.require()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     when(jobs.findById(jobId)).thenReturn(Optional.empty());
@@ -695,7 +697,7 @@ class RagControllerTest {
   void retryJobThrows409WhenJobNotFailed() {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var jobs = mock(RagIngestionJobRepository.class);
+    var jobs = mock(RagIngestionJobService.class);
     when(authorization.require()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();
@@ -709,7 +711,7 @@ class RagControllerTest {
                 null,
                 1,
                 null),
-            new RagIngestionJob.Progress(RagJobState.PROCESSING, 1, null, null));
+            new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
     when(jobs.findById(jobId)).thenReturn(Optional.of(job));
     RagController controller =
         new RagController(
@@ -730,7 +732,7 @@ class RagControllerTest {
   void retryJobThrows409WhenRetryFailedReturnsFalse() {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var jobs = mock(RagIngestionJobRepository.class);
+    var jobs = mock(RagIngestionJobService.class);
     when(authorization.require()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();

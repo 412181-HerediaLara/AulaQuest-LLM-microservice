@@ -89,8 +89,6 @@ public class RagChatService {
   private final ModelInvocationService models;
   /** Vectorización de la pregunta del alumno. */
   private final EmbeddingInvocationService embeddings;
-  /** Almacén vectorial de búsqueda por similitud. */
-  private final VectorStorePort vectorStore;
   /** Repositorio de documentos RAG, para validar las fuentes autorizadas del
    * curso. */
   private final RagDocumentRepository documents;
@@ -110,6 +108,8 @@ public class RagChatService {
   private final ObjectMapper mapper;
   /** Métricas de consulta y retrieval RAG (#4010). */
   private final RagMetrics metrics;
+  /** Búsqueda vectorial instrumentada, fuera de la orquestación. */
+  private final RagRetrievalService retrievalService;
   /** Revisión de la respuesta del modelo y registro de abstenciones. */
   private final RagAnswerReview review;
   /** Timeout aplicado a la invocación del modelo tutor. */
@@ -177,7 +177,6 @@ public class RagChatService {
       Timeouts timeouts) {
     this.models = modelsParam;
     this.embeddings = retrieval.embeddings();
-    this.vectorStore = retrieval.vectorStore();
     this.documents = retrieval.documents();
     this.supportPolicies = retrieval.supportPolicies();
     this.conversations = conversationStore.conversations();
@@ -187,6 +186,8 @@ public class RagChatService {
     this.idempotency = bookkeeping.idempotency();
     this.mapper = bookkeeping.mapper();
     this.metrics = bookkeeping.metrics();
+    this.retrievalService =
+        new RagRetrievalService(retrieval.vectorStore(), retrieval.supportPolicies(), this.metrics);
     this.review = new RagAnswerReview(bookkeeping.metrics());
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
@@ -303,27 +304,9 @@ public class RagChatService {
     }
 
     SupportPolicy policy = supportPolicies.current();
-    long retrievalStart = System.nanoTime();
-    List<DocumentChunk> retrieved;
-    try {
-      retrieved =
-          supportPolicies.excludeSuspectChunks()
-              ? vectorStore.searchTopKExcludingSuspects(
-                  request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK())
-              : vectorStore.searchTopK(
-                  request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
-      metrics.recordRetrievalDuration(
-          Duration.ofNanos(System.nanoTime() - retrievalStart),
-          retrieved.isEmpty() ? "empty" : "success");
-    } catch (RuntimeException ex) {
-      metrics.recordRetrievalDuration(
-          Duration.ofNanos(System.nanoTime() - retrievalStart), "error");
-      throw ex;
-    }
-    metrics.recordChunksRetrieved(retrieved.size());
-    for (DocumentChunk chunk : retrieved) {
-      metrics.recordSimilarityScore(chunk.similarityScore());
-    }
+    List<DocumentChunk> retrieved =
+        retrievalService.retrieve(
+            request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
     return switch (policy.evaluate(retrieved)) {
       case SupportAssessment.Supported supported ->
           answerWithEvidence(new Answering(request, actor, authorizedDocIds, docKey),
@@ -349,19 +332,7 @@ public class RagChatService {
     List<DocumentChunk> citationChunks =
         contextChunks.subList(0, Math.min(CITATION_TOP_K, contextChunks.size()));
     List<SourceCitation> fuentes =
-        citationChunks.stream()
-            .map(
-                chunk ->
-                    new SourceCitation(
-                        chunk.documentId(),
-                        chunk.documentName() != null ? chunk.documentName() : "Documento",
-                        chunk.pageNumber(),
-                        chunk.chunkIndex(),
-                        chunk.similarityScore(),
-                        truncate(chunk.contentText(), CITATION_SNIPPET_LENGTH),
-                        chunk.pageType(),
-                        chunk.imageRef()))
-            .collect(Collectors.toList());
+        RagCitationFactory.build(citationChunks, CITATION_SNIPPET_LENGTH);
 
     Conversation conversation = resolveConversation(request, authorizedDocIds);
     List<Message> historicoReciente = recentHistory(conversation.id());
@@ -520,13 +491,6 @@ public class RagChatService {
   private List<Message> recentHistory(UUID conversationId) {
     List<Message> all = messages.findByConversationId(conversationId);
     return all.subList(Math.max(0, all.size() - HISTORY_WINDOW), all.size());
-  }
-
-  private String truncate(String text, int maxLength) {
-    if (text == null) {
-      return "";
-    }
-    return text.length() <= maxLength ? text : text.substring(0, maxLength) + "...";
   }
 
   private Response parse(com.fasterxml.jackson.databind.JsonNode node) {

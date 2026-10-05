@@ -4,17 +4,18 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DocumentChunkResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.ImageDetectionResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -61,22 +62,23 @@ public class RagController {
   /** Fragmentos pendientes de reindexar por documento (#3948). */
   private final RagReindexService reindex;
 
-  /** Repositorio de trabajos de ingesta asíncrona (#4008). */
-  private final RagIngestionJobRepository jobs;
+  /** Consulta y reintento de trabajos de ingesta asíncrona (#4008). */
+  private final RagIngestionJobService jobs;
 
   /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
    * @param chatParam servicio de chat RAG.
    * @param authorizationParam resolución de identidad del llamador.
    * @param courseAuthorizationParam autorización de rol docente sobre la cohorte.
    * @param reindexParam fragmentos pendientes de reindexar por documento
-   * @param jobsParam repositorio de trabajos de ingesta */
+   * @param jobsParam servicio de trabajos de ingesta */
+  @org.springframework.beans.factory.annotation.Autowired
   public RagController(
       RagIngestionService ingestionParam,
       RagChatService chatParam,
       RagGatewayAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
       RagReindexService reindexParam,
-      RagIngestionJobRepository jobsParam) {
+      RagIngestionJobService jobsParam) {
     this.ingestion = ingestionParam;
     this.chatService = chatParam;
     this.authorization = authorizationParam;
@@ -190,11 +192,12 @@ public class RagController {
    * @param id identificador del documento.
    * @return el reporte de calidad, o 404 si no existe */
   @GetMapping("/documents/{id}/quality-report")
-  public ResponseEntity<QualityReport> getQualityReport(@PathVariable UUID id) {
+  public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
     authorizeDocument(id, actor);
     return ingestion
         .getQualityReport(id)
+        .map(QualityReportResponse::from)
         .map(ResponseEntity::ok)
         .orElseThrow(
             () ->
@@ -206,7 +209,7 @@ public class RagController {
    * @param id documento a activar.
    * @return 200 OK con el documento activado */
   @PostMapping("/documents/{id}/activate")
-  public ResponseEntity<RagDocument> activateDocument(@PathVariable UUID id) {
+  public ResponseEntity<RagDocumentResponse> activateDocument(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
     RagDocument doc =
         ingestion
@@ -217,7 +220,7 @@ public class RagController {
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
     courseAuthorization.requireTeacher(doc.courseCohortId(), actor);
     ingestion.activate(id, doc.courseCohortId());
-    return ResponseEntity.ok(ingestion.get(id).orElse(doc));
+    return ResponseEntity.ok(RagDocumentResponse.from(ingestion.get(id).orElse(doc)));
   }
 
   /** Lista los fragmentos de texto indexados de un documento.
@@ -293,14 +296,15 @@ public class RagController {
    * @param courseCohortId cohorte a consultar.
    * @return lista de trabajos de ingesta */
   @GetMapping("/jobs")
-  public List<RagIngestionJobView> listJobs(@RequestParam UUID courseCohortId) {
+  public List<RagIngestionJobResponse> listJobs(
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     courseAuthorization.requireTeacher(courseCohortId, actor);
     if (jobs == null) {
       return List.of();
     }
     return jobs.findByCourseCohortId(courseCohortId).stream()
-        .map(RagIngestionJobView::fromDomain)
+        .map(RagIngestionJobResponse::from)
         .toList();
   }
 
@@ -308,7 +312,7 @@ public class RagController {
    * @param id identificador del trabajo.
    * @return 200 OK con el trabajo reencolado, o 409 si no está en estado FAILED */
   @PostMapping("/jobs/{id}/retry")
-  public ResponseEntity<RagIngestionJobView> retryJob(@PathVariable UUID id) {
+  public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
     if (jobs == null) {
       throw new ResponseStatusException(
@@ -332,7 +336,7 @@ public class RagController {
           HttpStatus.CONFLICT, "No se pudo reintentar el trabajo: " + id);
     }
     RagIngestionJob updated = jobs.findById(id).orElse(job);
-    return ResponseEntity.ok(RagIngestionJobView.fromDomain(updated));
+    return ResponseEntity.ok(RagIngestionJobResponse.from(updated));
   }
 
   /** Resuelve la fuente por id y exige que el actor sea docente del curso dueno
@@ -374,46 +378,5 @@ public class RagController {
 
   private Map<UUID, Integer> pending(List<UUID> documentIds) {
     return reindex.pendingByDocument(documentIds);
-  }
-
-  /** Vista de un trabajo de ingesta para la interfaz docente (HU #4008).
-   * @param id identificador del trabajo
-   * @param courseCohortId cohorte propietaria
-   * @param contentId identificador del contenido
-   * @param sourceType tipo de origen (FILE, LINK, VIDEO)
-   * @param url URL de descarga o enlace
-   * @param version versión del material
-   * @param state estado del trabajo
-   * @param attempts intentos consumidos
-   * @param documentId documento resultante si terminó bien, o {@code null}
-   * @param lastError último error registrado si lo hubo */
-  public record RagIngestionJobView(
-      UUID id,
-      UUID courseCohortId,
-      String contentId,
-      String sourceType,
-      String url,
-      int version,
-      String state,
-      int attempts,
-      UUID documentId,
-      String lastError) {
-
-    /** Mapea un trabajo de dominio a su vista de API.
-     * @param job trabajo de dominio
-     * @return vista del trabajo */
-    public static RagIngestionJobView fromDomain(RagIngestionJob job) {
-      return new RagIngestionJobView(
-          job.id(),
-          job.courseCohortId(),
-          job.contentId(),
-          job.sourceType().name(),
-          job.url(),
-          job.version(),
-          job.state().name(),
-          job.attempts(),
-          job.documentId(),
-          job.lastError());
-    }
   }
 }

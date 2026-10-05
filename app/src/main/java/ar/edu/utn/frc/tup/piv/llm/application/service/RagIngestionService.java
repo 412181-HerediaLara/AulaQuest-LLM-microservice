@@ -65,6 +65,8 @@ public class RagIngestionService {
   private static final String SAMPLE_PDF_NAME = "PRD-Plataforma-Gamificada-TP.pdf";
   /** Carpeta donde vive el documento de demostración en cada ubicación candidata. */
   private static final String SAMPLE_PDF_FOLDER = "fuentes";
+  /** Etiqueta de origen usada en las métricas de ingesta de archivos. */
+  private static final String METRIC_SOURCE_FILE = "file";
 
   /** Extrae texto y páginas del documento subido. */
   private final DocumentExtractionPort textExtractor;
@@ -167,11 +169,11 @@ public class RagIngestionService {
       RagMetrics metrics) {
 
     /** Compatibilidad sin métricas explícitas.
-     * @param pageClassification clasifica y persiste las páginas
-     * @param quality evalúa y persiste la calidad */
+     * @param pageClassificationParam clasifica y persiste las páginas
+     * @param qualityParam evalúa y persiste la calidad */
     public PostProcessing(
-        PageClassificationService pageClassification, RagQualityService quality) {
-      this(pageClassification, quality, new RagMetrics());
+        PageClassificationService pageClassificationParam, RagQualityService qualityParam) {
+      this(pageClassificationParam, qualityParam, new RagMetrics());
     }
   }
 
@@ -236,8 +238,8 @@ public class RagIngestionService {
     try {
       extracted = textExtractor.extractTextWithPages(bytes);
     } catch (IOException exception) {
-      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), "file", "failure");
-      metrics.recordIngestionFailure("file", "extraction_error");
+      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
+      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, "extraction_error");
       // Una IOException del extractor se rechaza con 422 y no deja ninguna
       // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
       // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
@@ -300,14 +302,14 @@ public class RagIngestionService {
         vectorStore.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
       }
     } catch (RuntimeException failure) {
-      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), "file", "failure");
-      metrics.recordIngestionFailure("file", "index_error");
+      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
+      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, "index_error");
       documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
     }
-    metrics.recordPagesExtracted(extracted.totalPages(), "file", "text");
-    metrics.recordChunksCreated(chunks.size(), "file");
-    metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), "file", "success");
+    metrics.recordPagesExtracted(extracted.totalPages(), METRIC_SOURCE_FILE, "text");
+    metrics.recordChunksCreated(chunks.size(), METRIC_SOURCE_FILE);
+    metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "success");
     idempotency.complete(OPERATION, actor, idempotencyKey, saved.id(), mapper.valueToTree(saved));
     return saved;
   }

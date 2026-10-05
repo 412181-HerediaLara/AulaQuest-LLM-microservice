@@ -183,7 +183,12 @@ public class RagDocumentRepository {
     String contentId =
         jdbc.query(
             "select content_id from llm.rag_documents where id = ? and course_cohort_id = ?",
-            rs -> rs.next() ? rs.getString("content_id") : null,
+            rs -> {
+              if (rs.next()) {
+                return rs.getString("content_id");
+              }
+              return null;
+            },
             documentId,
             courseCohortId);
     if (contentId != null && !contentId.isBlank()) {
