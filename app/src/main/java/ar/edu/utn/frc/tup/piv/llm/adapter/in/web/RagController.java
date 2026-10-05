@@ -1,14 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DocumentChunkResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.ImageDetectionResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import java.io.IOException;
@@ -35,6 +39,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("${app.api.private-path}/rag")
 public class RagController {
+  /** Nombre de cable del parámetro {@code course_cohort_id}. */
+  private static final String COURSE_COHORT_ID_PARAM = "course_cohort_id";
+
   /** Orquesta la ingesta, indexado y consulta de documentos RAG. */
   private final RagIngestionService ingestion;
 
@@ -72,14 +79,15 @@ public class RagController {
    * @param courseCohortId cohorte a consultar.
    * @return documentos de la cohorte. */
   @GetMapping("/documents")
-  public List<RagDocumentView> listDocuments(
-      @RequestParam UUID courseCohortId) {
+  public List<RagDocumentViewResponse> listDocuments(
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     courseAuthorization.requireTeacher(courseCohortId, actor);
     List<RagDocument> documents = ingestion.list(courseCohortId);
     Map<UUID, Integer> pending = pending(documents.stream().map(RagDocument::id).toList());
     return documents.stream()
-        .map(document -> new RagDocumentView(document, pending.getOrDefault(document.id(), 0)))
+        .map(document -> RagDocumentViewResponse.from(
+            document, pending.getOrDefault(document.id(), 0)))
         .toList();
   }
 
@@ -89,8 +97,8 @@ public class RagController {
    * @return 201 Created con el documento registrado.
    * @throws IOException si no se puede leer el contenido del archivo. */
   @PostMapping("/documents")
-  public ResponseEntity<RagDocumentView> uploadDocument(
-      @RequestParam UUID courseCohortId,
+  public ResponseEntity<RagDocumentViewResponse> uploadDocument(
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @RequestParam("file") MultipartFile file,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
@@ -103,7 +111,7 @@ public class RagController {
             courseCohortId, file.getOriginalFilename(), file.getBytes(), idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(
-            new RagDocumentView(
+            RagDocumentViewResponse.from(
                 document, pending(List.of(document.id())).getOrDefault(document.id(), 0)));
   }
 
@@ -113,14 +121,14 @@ public class RagController {
    * @return 201 Created con el documento de muestra registrado.
    * @throws IOException si no se puede leer el contenido de la muestra. */
   @PostMapping("/documents/sample")
-  public ResponseEntity<RagDocument> uploadSample(
-      @RequestParam UUID courseCohortId,
+  public ResponseEntity<RagDocumentResponse> uploadSample(
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
     CallerIdentity actor = authorization.require();
     courseAuthorization.requireTeacher(courseCohortId, actor);
     RagDocument document = ingestion.uploadSample(courseCohortId, idempotencyKey, actor);
-    return ResponseEntity.status(HttpStatus.CREATED).body(document);
+    return ResponseEntity.status(HttpStatus.CREATED).body(RagDocumentResponse.from(document));
   }
 
   /** Retiro lógico (#672); exige rol docente sobre la cohorte de la fuente.
@@ -151,21 +159,21 @@ public class RagController {
    * @param id documento a consultar.
    * @return los fragmentos del documento. */
   @GetMapping("/documents/{id}/chunks")
-  public List<DocumentChunk> chunks(@PathVariable UUID id) {
+  public List<DocumentChunkResponse> chunks(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
     authorizeDocument(id, actor);
-    return ingestion.getChunks(id);
+    return ingestion.getChunks(id).stream().map(DocumentChunkResponse::from).toList();
   }
 
   /** Detecta las imágenes candidatas a diagrama dentro del PDF de un documento.
    * @param id documento a analizar.
    * @return las imágenes detectadas. */
   @GetMapping("/documents/{id}/images")
-  public List<ImageDetection> images(@PathVariable UUID id) {
+  public List<ImageDetectionResponse> images(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
-    return ingestion.detectImages(bytes);
+    return ingestion.detectImages(bytes).stream().map(ImageDetectionResponse::from).toList();
   }
 
   /** Decodifica una imagen del documento a una descripción textual de diagrama.
@@ -173,12 +181,12 @@ public class RagController {
    * @param imageIndex índice de la imagen dentro del documento.
    * @return el resultado de la decodificación. */
   @PostMapping("/documents/{id}/images/{imageIndex}/decode")
-  public DiagramDecodeResult decodeImage(
+  public DiagramDecodeResponse decodeImage(
       @PathVariable UUID id, @PathVariable int imageIndex) {
     CallerIdentity actor = authorization.require();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
-    return ingestion.decodeImage(bytes, imageIndex);
+    return DiagramDecodeResponse.from(ingestion.decodeImage(bytes, imageIndex));
   }
 
   /** Indexa la descripción decodificada de un diagrama como contenido buscable
@@ -189,10 +197,10 @@ public class RagController {
   @PostMapping("/documents/{id}/diagrams")
   public ResponseEntity<Void> indexDiagram(
       @PathVariable UUID id,
-      @RequestBody DiagramDecodeResult result) {
+      @RequestBody DiagramDecodeRequest result) {
     CallerIdentity actor = authorization.require();
     authorizeDocument(id, actor);
-    ingestion.indexDiagram(id, result);
+    ingestion.indexDiagram(id, result.toDomain());
     return ResponseEntity.status(HttpStatus.CREATED).build();
   }
 
@@ -201,7 +209,7 @@ public class RagController {
    * @param idempotencyKey clave de idempotencia para evitar respuestas
    * @return la respuesta generada. */
   @PostMapping("/chat")
-  public RagChatService.Response chat(
+  public RagChatResponse chat(
       @RequestBody ChatRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorization.require();
@@ -213,7 +221,7 @@ public class RagController {
             body.documentIds(),
             body.pregunta(),
             body.conversacionId());
-    return chatService.responder(request, idempotencyKey, actor);
+    return RagChatResponse.from(chatService.responder(request, idempotencyKey, actor));
   }
 
   /** Resuelve la fuente por id y exige que el actor sea docente del curso dueno
@@ -247,21 +255,14 @@ public class RagController {
    * @param pregunta pregunta del usuario.
    * @param conversacionId conversación a la que se asocia el intercambio */
   public record ChatRequest(
-      UUID courseCohortId,
-      UUID learnerId,
-      List<UUID> documentIds,
+      @com.fasterxml.jackson.annotation.JsonProperty(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
+      @com.fasterxml.jackson.annotation.JsonProperty("learner_id") UUID learnerId,
+      @com.fasterxml.jackson.annotation.JsonProperty("document_ids") List<UUID> documentIds,
       String pregunta,
-      UUID conversacionId) { }
+      @com.fasterxml.jackson.annotation.JsonProperty("conversacion_id") UUID conversacionId) { }
 
   private Map<UUID, Integer> pending(List<UUID> documentIds) {
     return reindex.pendingByDocument(documentIds);
   }
-
-  /** Documento RAG más el avance de su indexación (#3948); los campos del
-   * documento van al mismo nivel que siempre.
-   * @param document el documento
-   * @param pendingChunks fragmentos sin vector del modelo activo (0 = ok) */
-  public record RagDocumentView(
-      @com.fasterxml.jackson.annotation.JsonUnwrapped RagDocument document, int pendingChunks) { }
 
 }

@@ -112,7 +112,7 @@ class ModelAssignmentControllerCoverageTest {
             .header("X-Request-Id", "request-42"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.detail").value("No se pudo administrar la configuración de modelos"))
-        .andExpect(jsonPath("$.requestId").value("request-42"))
+        .andExpect(jsonPath("$.request_id").value("request-42"))
         .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("password"))));
   }
 

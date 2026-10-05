@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.TutorInteractionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Set;
 import java.util.UUID;
@@ -41,7 +43,7 @@ public class TutorInteractionController {
    * @throws IllegalArgumentException si faltan campos o {@code riskLevel}
    *     es inválido */
   @PostMapping("/interactions")
-  public TutorInteractionService.Response create(
+  public TutorInteractionResponse create(
       @RequestBody Request body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorization.requireLearner(body.learnerId());
@@ -52,7 +54,7 @@ public class TutorInteractionController {
                 body.attemptId(), body.challengeId(), body.courseCohortId(), body.learnerId()),
             new TutorInteractionService.Request.Content(body.message(), body.conversacionId()),
             new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution()));
-    return service.respond(request, idempotencyKey, actor);
+    return TutorInteractionResponse.from(service.respond(request, idempotencyKey, actor));
   }
 
   /** Valida los campos obligatorios y el valor de {@code riskLevel}.
@@ -90,17 +92,23 @@ public class TutorInteractionController {
      * @param courseCohortId cohorte del curso
      * @param learnerId alumno que interactúa */
     public record Identity(
-        UUID attemptId, UUID challengeId, UUID courseCohortId, UUID learnerId) { }
+        @JsonProperty("attempt_id") UUID attemptId,
+        @JsonProperty("challenge_id") UUID challengeId,
+        @JsonProperty("course_cohort_id") UUID courseCohortId,
+        @JsonProperty("learner_id") UUID learnerId) { }
 
     /** Mensaje y conversación asociada.
      * @param message mensaje del alumno
      * @param conversacionId conversación asociada, o {@code null} */
-    public record Content(String message, UUID conversacionId) { }
+    public record Content(
+        String message, @JsonProperty("conversacion_id") UUID conversacionId) { }
 
     /** Nivel de riesgo y dato sensible de evaluación.
      * @param riskLevel nivel declarado (high/medium/low)
      * @param expectedSolution solución esperada, o {@code null} */
-    public record Safety(String riskLevel, String expectedSolution) { }
+    public record Safety(
+        @JsonProperty("risk_level") String riskLevel,
+        @JsonProperty("expected_solution") String expectedSolution) { }
 
     /** @return identificador del intento */
     public UUID attemptId() {

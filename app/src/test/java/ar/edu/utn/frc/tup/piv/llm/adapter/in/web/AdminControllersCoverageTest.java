@@ -10,10 +10,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationActivationController
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationRunController.Request;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseGoldenSetController.CreateGoldenSetDraft;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseGoldenSetController.GoldenSetPage;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetCaseInputRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.InstitutionalCalibrationController.ProfileRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RubricController.CreateFromTemplateRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RubricController.RubricPage;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RubricTemplateController.TemplatePage;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
@@ -153,7 +157,7 @@ class AdminControllersCoverageTest {
             new GoldenSetDetail(
                 UUID.randomUUID(), UUID.randomUUID(), "Golden", 1, "DRAFT", null, List.of()));
 
-    GoldenSetDetail detail = controller.get(UUID.randomUUID(), UUID.randomUUID());
+    GoldenSetDetailResponse detail = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(detail.name()).isEqualTo("Golden");
   }
@@ -225,7 +229,7 @@ class AdminControllersCoverageTest {
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
 
-    Profile profile = controller.profile();
+    var profile = controller.profile();
 
     assertThat(profile.goldenSetVersionId()).isNotNull();
   }
@@ -347,7 +351,7 @@ class AdminControllersCoverageTest {
     when(templates.get(any(UUID.class))).thenReturn(version());
 
     TemplatePage page = controller.list();
-    RubricVersion fetched = controller.get(UUID.randomUUID());
+    RubricVersionResponse fetched = controller.get(UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
     assertThat(fetched).isNotNull();
@@ -359,7 +363,7 @@ class AdminControllersCoverageTest {
     var controller = new RubricTemplateController(templates, auth());
     when(templates.create(any(RubricInput.class), any(CallerIdentity.class))).thenReturn(version());
 
-    var response = controller.create(new RubricInput("Plantilla", List.of()));
+    var response = controller.create(new RubricInputRequest("Plantilla", List.of()));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
   }
@@ -371,9 +375,9 @@ class AdminControllersCoverageTest {
     when(templates.update(any(UUID.class), any(Long.class), any(RubricInput.class)))
         .thenReturn(version());
 
-    RubricVersion updated =
+    RubricVersionResponse updated =
         controller.update(
-            UUID.randomUUID(), 1L, new RubricInput("Plantilla", List.of()));
+            UUID.randomUUID(), 1L, new RubricInputRequest("Plantilla", List.of()));
     controller.publish(UUID.randomUUID());
 
     assertThat(updated).isNotNull();
@@ -403,7 +407,7 @@ class AdminControllersCoverageTest {
     when(drafts.get(any(UUID.class), any(UUID.class))).thenReturn(version());
 
     RubricPage page = controller.list(UUID.randomUUID());
-    RubricVersion fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
+    RubricVersionResponse fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
     assertThat(fetched).isNotNull();
@@ -439,12 +443,12 @@ class AdminControllersCoverageTest {
             any(CallerIdentity.class)))
         .thenReturn(version());
 
-    RubricVersion saved =
+    RubricVersionResponse saved =
         controller.autosave(
             UUID.randomUUID(),
             UUID.randomUUID(),
             2L,
-            new RubricInput("Rúbrica", List.of()));
+            new RubricInputRequest("Rúbrica", List.of()));
 
     assertThat(saved).isNotNull();
   }
@@ -603,7 +607,7 @@ class AdminControllersCoverageTest {
 
     var page = controller.list(UUID.randomUUID());
     var groups = controller.groups(UUID.randomUUID());
-    Run fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
+    var fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
     assertThat(groups.items()).hasSize(1);
@@ -668,8 +672,8 @@ class AdminControllersCoverageTest {
         new DeploymentStatus("ACTIVE", Instant.now(), 0, Instant.now(), Map.of()));
   }
 
-  private static GoldenSetCaseInput caseInput() throws Exception {
-    return new GoldenSetCaseInput(
+  private static GoldenSetCaseInputRequest caseInput() throws Exception {
+    return new GoldenSetCaseInputRequest(
         new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"role\":\"TUTOR\"}"),
         null,
         null,

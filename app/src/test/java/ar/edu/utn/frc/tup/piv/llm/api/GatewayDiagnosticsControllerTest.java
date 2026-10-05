@@ -27,8 +27,20 @@ class GatewayDiagnosticsControllerTest {
     assertThat(res.get("path")).isEqualTo("/api/llm/public/ping");
     assertThat(res.get("principal")).isNull();
     @SuppressWarnings("unchecked")
-    Map<String, String> headers = (Map<String, String>) res.get("receivedHeaders");
+    Map<String, String> headers = (Map<String, String>) res.get("received_headers");
     assertThat(headers.get(IdentityHeaders.REQUEST_ID)).isEqualTo("req-123");
+  }
+
+  @Test
+  void pingUsesExactlyTheSnakeCaseTopLevelKeys() {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setRequestURI("/api/llm/public/ping");
+
+    Map<String, Object> res = controller.ping(request);
+
+    assertThat(res.keySet())
+        .containsExactlyInAnyOrder("service", "path", "received_headers", "principal", "authorities")
+        .doesNotContain("receivedHeaders");
   }
 
   @Test

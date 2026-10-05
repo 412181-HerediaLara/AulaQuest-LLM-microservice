@@ -1,10 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.InstitutionalProfileResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -48,10 +53,11 @@ public class InstitutionalCalibrationController {
    * @return el perfil configurado.
    * @throws IllegalStateException si no hay perfil institucional */
   @GetMapping("/profile")
-  public CalibrationRunRepository.Profile profile() {
+  public InstitutionalProfileResponse profile() {
     authorization.requireInstitutionalManager();
-    return runs.profile()
-        .orElseThrow(() -> new IllegalStateException("No hay perfil institucional configurado"));
+    return toProfileResponse(
+        runs.profile()
+            .orElseThrow(() -> new IllegalStateException("No hay perfil institucional configurado")));
   }
 
   /** Configura el perfil de calibración institucional (rúbrica y golden set a
@@ -69,7 +75,7 @@ public class InstitutionalCalibrationController {
   @GetMapping("/runs")
   public Page list() {
     authorization.requireInstitutionalManager();
-    return new Page(runs.listPlatform());
+    return new Page(toRunResponses(runs.listPlatform()));
   }
 
   /** Encola una nueva corrida de calibración institucional contra el perfil y
@@ -78,7 +84,7 @@ public class InstitutionalCalibrationController {
    * @return 202 Accepted con la corrida encolada.
    * @throws IllegalStateException si no hay perfil institucional */
   @PostMapping("/runs")
-  public ResponseEntity<CalibrationRunRepository.Run> create(
+  public ResponseEntity<CalibrationRunResponse> create(
       @RequestHeader("Idempotency-Key") UUID key) {
     CallerIdentity actor = authorization.requireInstitutionalManager();
     var profile =
@@ -94,11 +100,12 @@ public class InstitutionalCalibrationController {
                 () -> new IllegalStateException("Seleccione un modelo candidato para calibrar"));
     return ResponseEntity.accepted()
         .body(
-            runs.createPlatform(
-                new CalibrationRunRepository.CalibrationTarget(
-                    profile.rubricVersionId(), profile.goldenSetVersionId(), target.id()),
-                key,
-                actor.delegatedUserId()));
+            toRunResponse(
+                runs.createPlatform(
+                    new CalibrationRunRepository.CalibrationTarget(
+                        profile.rubricVersionId(), profile.goldenSetVersionId(), target.id()),
+                    key,
+                    actor.delegatedUserId())));
   }
 
   /** Obtiene el detalle de una corrida de calibración institucional, con el
@@ -113,18 +120,50 @@ public class InstitutionalCalibrationController {
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))
             .orElseThrow(() -> new IllegalStateException("La corrida institucional no existe"));
-    return new RunDetail(run, runs.dimensionErrors(runId));
+    return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId));
+  }
+
+  private static CalibrationRunResponse toRunResponse(Run run) {
+    return new CalibrationRunResponse(
+        run.id(),
+        run.courseId(),
+        run.stage(),
+        run.state(),
+        run.progress(),
+        run.rubricVersionId(),
+        run.goldenSetVersionId(),
+        run.modelDeploymentId(),
+        run.maeFinal(),
+        run.maxIndividualError(),
+        run.reason(),
+        run.createdAt(),
+        run.finishedAt(),
+        run.failureCode(),
+        run.failureDetail(),
+        run.expirationReason());
+  }
+
+  private static List<CalibrationRunResponse> toRunResponses(List<Run> runs) {
+    return runs.stream().map(InstitutionalCalibrationController::toRunResponse).toList();
+  }
+
+  private static InstitutionalProfileResponse toProfileResponse(Profile profile) {
+    return new InstitutionalProfileResponse(
+        profile.goldenSetVersionId(), profile.rubricVersionId(), profile.configuredAt());
   }
 
   /** @param goldenSetVersionId versión de golden set a usar como perfil
    * @param rubricVersionId versión de rúbrica a usar como perfil */
-  public record ProfileRequest(UUID goldenSetVersionId, UUID rubricVersionId) { }
+  public record ProfileRequest(
+      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
+      @JsonProperty("rubric_version_id") UUID rubricVersionId) { }
 
   /** @param items corridas de calibración institucional. */
-  public record Page(List<CalibrationRunRepository.Run> items) { }
+  public record Page(List<CalibrationRunResponse> items) { }
 
   /** @param run la corrida de calibración institucional.
    * @param dimensionErrors error de calibración por dimensión de rúbrica. */
   public record RunDetail(
-      CalibrationRunRepository.Run run, Map<Dimension, BigDecimal> dimensionErrors) { }
+      CalibrationRunResponse run,
+      @JsonProperty("dimension_errors") Map<Dimension, BigDecimal> dimensionErrors) { }
 }

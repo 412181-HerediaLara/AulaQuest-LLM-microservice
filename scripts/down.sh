@@ -5,7 +5,7 @@
 #
 #   scripts/down.sh <perfil> [perfil...] [-- <args extra de "docker compose down">]
 #
-# Perfiles: local, workbench, debug, groq, tutor-demo, evaluador-demo, generador-demo (combinables, familia compose.yaml)
+# Perfiles: local, workbench, debug, groq, moderacion, tutor-demo, evaluador-demo, generador-demo (combinables, familia compose.yaml)
 #           mesh, server, shadow (excluyentes entre sí, stacks propios)
 #
 # Ejemplos:
@@ -46,6 +46,7 @@ for p in "${profiles[@]}"; do
     workbench) has_local=true; local_files+=("compose.workbench.yaml") ;;
     debug) has_local=true; local_files+=("compose.debug.yaml") ;;
     groq) has_local=true; local_files+=("compose.groq.yaml") ;;
+    moderacion) has_local=true; local_files+=("compose.moderacion.yaml") ;;
     tutor-demo) has_local=true; local_files+=("compose.tutor-demo.yaml") ;;
     evaluador-demo) has_local=true; local_files+=("compose.evaluador-demo.yaml") ;;
     generador-demo) has_local=true; local_files+=("compose.generador-demo.yaml") ;;

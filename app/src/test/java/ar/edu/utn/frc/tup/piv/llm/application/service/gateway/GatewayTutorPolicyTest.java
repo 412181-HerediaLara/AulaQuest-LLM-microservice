@@ -130,7 +130,7 @@ class GatewayTutorPolicyTest {
   }
 
   @Test
-  void nonTransientLegacyFailureReleasesHalfOpenPermissionAndKeepsItsPublicException() {
+  void tutorNonTransientFailureReleasesHalfOpenPermissionAndKeepsItsPublicException() {
     var original = new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "safe");
     assertThatThrownBy(() -> executor().runTutor(spec(ModelFunction.TUTOR, () -> {
       throw original;
@@ -155,6 +155,26 @@ class GatewayTutorPolicyTest {
       }, ignored -> { }), observations::add)).isInstanceOf(ProviderException.class);
     }
     assertThat(calls).hasValue(12);
+    assertThat(actual.getState()).isEqualTo(CircuitBreaker.State.HALF_OPEN);
+  }
+
+  @Test
+  void legacyNonTransientFailureReleasesHalfOpenPermissionForTheNextRealCall() {
+    var breakers = new ProviderBreakers(FAST);
+    var actual = breakers.of("fake");
+    actual.transitionToOpenState();
+    actual.transitionToHalfOpenState();
+    var executor = new GatewayExecutor(FAST, new GatewayBudget(), new GatewayUsageLog(), breakers);
+    var calls = new AtomicInteger();
+
+    for (int i = 0; i < 2; i++) {
+      assertThatThrownBy(() -> executor.run(spec(ModelFunction.EVALUATOR, () -> {
+        calls.incrementAndGet();
+        throw new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "safe");
+      }, ignored -> { }))).isInstanceOf(ProviderException.class);
+    }
+
+    assertThat(calls).hasValue(2);
     assertThat(actual.getState()).isEqualTo(CircuitBreaker.State.HALF_OPEN);
   }
 
@@ -214,6 +234,36 @@ class GatewayTutorPolicyTest {
       assertThat(caller.isAlive()).isFalse();
       assertThat(error.get()).isInstanceOf(IllegalStateException.class);
       assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.CANCELLED);
+      verify(breaker).releasePermission();
+      verify(breaker, never()).onError(anyLong(), any(), any());
+    } finally {
+      caller.interrupt();
+      caller.join(2000);
+    }
+  }
+
+  @Test
+  void legacyInterruptionDuringAnAttemptReleasesItsPermission() throws Exception {
+    var executor = executor();
+    var entered = new CountDownLatch(1);
+    var block = blocking();
+    var error = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+    var caller = Thread.ofPlatform().start(() -> {
+      try {
+        executor.run(spec(ModelFunction.EVALUATOR, () -> {
+          entered.countDown();
+          return block.get();
+        }, ignored -> { }));
+      } catch (RuntimeException failure) {
+        error.set(failure);
+      }
+    });
+    try {
+      assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+      caller.interrupt();
+      caller.join(2000);
+      assertThat(caller.isAlive()).isFalse();
+      assertThat(error.get()).isInstanceOf(IllegalStateException.class);
       verify(breaker).releasePermission();
       verify(breaker, never()).onError(anyLong(), any(), any());
     } finally {

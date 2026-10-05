@@ -23,7 +23,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
 
   private String batch(UUID c, String goldenSetId, String rows) throws Exception {
     String req =
-        "{\"goldenSetVersionId\":\""
+        "{\"golden_set_version_id\":\""
             + goldenSetId
             + "\",\"format\":\"JSON\",\"rows\":["
             + rows
@@ -78,7 +78,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
             asTeacher(post("/api/llm/courses/" + c + "/golden-set-imports"), c)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .content(
-                    "{\"goldenSetVersionId\":\"" + draft(c) + "\",\"format\":\"XML\",\"rows\":[]}"))
+                    "{\"golden_set_version_id\":\"" + draft(c) + "\",\"format\":\"XML\",\"rows\":[]}"))
         .andExpect(status().isUnprocessableEntity());
   }
 
@@ -90,18 +90,18 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
         body(
             mvc.perform(asAdmin(get("/api/llm/model-assignments/TUTOR")))
                 .andExpect(status().isOk()));
-    assertThat(current.path("modelDeploymentId").asText()).isNotBlank();
+    assertThat(current.path("model_deployment_id").asText()).isNotBlank();
 
     String target = fakeDeployment("evaluator").toString();
     mvc.perform(
             asAdmin(put("/api/llm/model-assignments/TUTOR"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .content("{\"modelDeploymentId\":\"" + target + "\"}"))
+                .content("{\"model_deployment_id\":\"" + target + "\"}"))
         .andExpect(status().isOk());
     assertThat(
             body(mvc.perform(asAdmin(get("/api/llm/model-assignments/tutor")))
                     .andExpect(status().isOk()))
-                .path("modelDeploymentId")
+                .path("model_deployment_id")
                 .asText())
         .isEqualTo(target);
     mvc.perform(asAdmin(get("/api/llm/model-assignments/NOPE")))
@@ -122,7 +122,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     mvc.perform(
             asAdmin(put(candidates))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
-                .content("{\"principalModelDeploymentId\":\"" + tutor + "\",\"backups\":[{\"modelDeploymentId\":\""
+                .content("{\"principal_model_deployment_id\":\"" + tutor + "\",\"backups\":[{\"model_deployment_id\":\""
                     + evaluator + "\",\"priority\":1}]}"))
         .andExpect(status().isUnprocessableEntity());
 
@@ -131,7 +131,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
       mvc.perform(
               asAdmin(put(candidates))
                   .header("Idempotency-Key", UUID.randomUUID().toString())
-                  .content("{\"principalModelDeploymentId\":\"" + tutor + "\",\"backups\":[]}"))
+                  .content("{\"principal_model_deployment_id\":\"" + tutor + "\",\"backups\":[]}"))
           .andExpect(status().isUnprocessableEntity());
     } finally {
       jdbc.update("update llm.model_deployments set state='ENABLED' where id=?", fakeDeployment("tutor"));
@@ -151,9 +151,9 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     mvc.perform(
             asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
                 .content(
-                    "{\"goldenSetVersionId\":\""
+                    "{\"golden_set_version_id\":\""
                         + draft(c)
-                        + "\",\"rubricVersionId\":\"10000000-0000-0000-0000-000000000002\"}"))
+                        + "\",\"rubric_version_id\":\"10000000-0000-0000-0000-000000000002\"}"))
         .andExpect(status().isConflict());
     mvc.perform(asAdmin(get("/api/llm/admin/institutional-calibration/runs")))
         .andExpect(status().isOk());

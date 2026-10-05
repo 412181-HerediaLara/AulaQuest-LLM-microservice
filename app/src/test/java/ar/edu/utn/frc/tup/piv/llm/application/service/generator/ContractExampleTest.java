@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -47,21 +49,59 @@ class ContractExampleTest {
     JsonNode source = question.path("source");
     return new SourceFragment(
         UUID.randomUUID(),
-        UUID.fromString(source.path("documentId").asText()),
-        source.path("documentName").asText(),
-        source.path("pageNumber").asInt(),
-        source.path("chunkIndex").asInt(),
+        UUID.fromString(source.path("document_id").asText()),
+        source.path("document_name").asText(),
+        source.path("page_number").asInt(),
+        source.path("chunk_index").asInt(),
         source.path("text").asText());
+  }
+
+  /**
+   * El ejemplo viaja en snake_case (cable del contrato de Tema 04), pero {@link QuestionJsonReader}
+   * sigue leyendo el JSON camelCase del modelo: se convierte la copia del cable a la forma interna
+   * antes de validarla, sin relajar los nombres de cable del ejemplo.
+   */
+  private static JsonNode readerInput(JsonNode node) {
+    if (node.isObject()) {
+      ObjectNode mapped = JSON.createObjectNode();
+      node.fields()
+          .forEachRemaining(
+              field -> mapped.set(camelCase(field.getKey()), readerInput(field.getValue())));
+      return mapped;
+    }
+    if (node.isArray()) {
+      ArrayNode mapped = JSON.createArrayNode();
+      node.forEach(item -> mapped.add(readerInput(item)));
+      return mapped;
+    }
+    return node;
+  }
+
+  private static String camelCase(String snake) {
+    StringBuilder camel = new StringBuilder(snake.length());
+    boolean uppercaseNext = false;
+    for (int index = 0; index < snake.length(); index++) {
+      char current = snake.charAt(index);
+      if (current == '_') {
+        uppercaseNext = true;
+      } else if (uppercaseNext) {
+        camel.append(Character.toUpperCase(current));
+        uppercaseNext = false;
+      } else {
+        camel.append(current);
+      }
+    }
+    return camel.toString();
   }
 
   @Test
   void theExampleCarriesTheVersionAndTheEnvelopeFields() throws IOException {
     JsonNode root = example();
 
-    assertThat(root.path("contractVersion").asText()).endsWith("EJEMPLO");
-    assertThat(UUID.fromString(root.path("evaluationId").asText())).isNotNull();
-    assertThat(UUID.fromString(root.path("courseCohortId").asText())).isNotNull();
-    assertThat(root.path("generation").path("promptVersion").asText())
+    assertThat(root.path("contract_version").asText()).endsWith("EJEMPLO");
+    assertThat(UUID.fromString(root.path("evaluation_id").asText())).isNotNull();
+    assertThat(UUID.fromString(root.path("course_cohort_id").asText())).isNotNull();
+    assertThat(root.path("generation").path("prompt_version").asText())
         .isEqualTo(QuestionPrompt.VERSION);
   }
 
@@ -82,7 +122,8 @@ class ContractExampleTest {
       Difficulty difficulty = Difficulty.valueOf(question.path("difficulty").asText());
 
       GeneratedQuestion read =
-          reader.read(question.toString(), new PlanSlot(type, difficulty), sourceOf(question));
+          reader.read(
+              readerInput(question).toString(), new PlanSlot(type, difficulty), sourceOf(question));
 
       assertThat(read.type()).isEqualTo(type);
       assertThat(read.difficulty()).isEqualTo(difficulty);
