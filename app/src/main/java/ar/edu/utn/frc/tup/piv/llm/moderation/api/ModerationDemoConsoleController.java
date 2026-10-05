@@ -4,10 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQ
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.DemoModerationClassifiers.DemoProviderState;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationDecisionHistoryQuery;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -80,12 +84,12 @@ public class ModerationDemoConsoleController {
   /** Últimas decisiones guardadas, la más nueva primero, sin texto de alumnos
    * (CA5). No pensado para extensión.
    * @param limit cantidad máxima de filas
-   * @return filas del historial */
+   * @return filas del historial, ya en el formato del contrato */
   @GetMapping("${app.api.private-path:/api/llm}/moderation/demo/decisions")
-  public List<ModerationDecisionHistoryQuery.Row> decisions(
+  public List<DecisionRow> decisions(
       @RequestParam(defaultValue = "20") int limit) {
     authorization.requireScope();
-    return history.recent(limit);
+    return history.recent(limit).stream().map(DecisionRow::from).toList();
   }
 
   /** @return estado actual de proveedores y cola */
@@ -120,4 +124,46 @@ public class ModerationDemoConsoleController {
   public record ConsoleState(
       @JsonProperty("queue_pending") long queuePending,
       @JsonProperty("providers") List<ProviderState> providers) { }
+
+  /** Fila del historial tal como sale al cable: no expone el tipo de persistencia.
+   * @param id id de la fila
+   * @param idempotencyKey clave de idempotencia del mensaje
+   * @param verdict decisión, severidad, proveedor y latencia
+   * @param supersedesId id del PENDING que reemplaza, o null
+   * @param createdAt momento en que se guardó */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record DecisionRow(
+      @JsonProperty("id") UUID id,
+      @JsonProperty("idempotency_key") String idempotencyKey,
+      @JsonUnwrapped DecisionVerdict verdict,
+      @JsonProperty("supersedes_id") UUID supersedesId,
+      @JsonProperty("created_at") Instant createdAt) {
+
+    /** @param row fila de la consulta del historial
+     * @return la misma fila como DTO del cable */
+    static DecisionRow from(ModerationDecisionHistoryQuery.Row row) {
+      var verdict = row.verdict();
+      return new DecisionRow(
+          row.id(),
+          row.idempotencyKey(),
+          new DecisionVerdict(
+              verdict.decision(),
+              verdict.severity(),
+              verdict.classifierUsed(),
+              verdict.latencyMs()),
+          row.supersedesId(),
+          row.createdAt());
+    }
+  }
+
+  /** @param decision ALLOW, BLOCK o PENDING
+   * @param severity BAJA/MEDIA/ALTA, o null
+   * @param classifierUsed proveedor que decidió
+   * @param latencyMs latencia, en ms */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record DecisionVerdict(
+      @JsonProperty("decision") String decision,
+      @JsonProperty("severity") String severity,
+      @JsonProperty("classifier_used") String classifierUsed,
+      @JsonProperty("latency_ms") long latencyMs) { }
 }
