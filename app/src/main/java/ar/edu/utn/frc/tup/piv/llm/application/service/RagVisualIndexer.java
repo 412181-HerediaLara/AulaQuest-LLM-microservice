@@ -99,8 +99,8 @@ final class RagVisualIndexer {
                   .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
         }
       }
-    } catch (RuntimeException ignored) {
-      LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos");
+    } catch (RuntimeException failure) {
+      LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
     }
     return diagramPages;
   }
@@ -129,8 +129,8 @@ final class RagVisualIndexer {
             null,
             chunks);
       }
-    } catch (RuntimeException ignored) {
-      LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas");
+    } catch (RuntimeException failure) {
+      LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
     }
   }
 
