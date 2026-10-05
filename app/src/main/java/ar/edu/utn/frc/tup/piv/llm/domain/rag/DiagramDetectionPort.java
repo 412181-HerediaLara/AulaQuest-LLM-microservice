@@ -4,7 +4,7 @@ import java.util.List;
 
 /** Detección/decodificación determinística (sin IA) de imágenes y diagramas
  * dentro de un PDF. Aísla la heurística de bounding boxes + PDFBox de
- * `application`, mismo criterio que {@link PdfTextExtractionPort}. */
+ * `application`, mismo criterio que {@link DocumentExtractionPort}. */
 public interface DiagramDetectionPort {
   /** @param pdfBytes contenido crudo del PDF
    * @return las imágenes/diagramas detectados en el PDF */
