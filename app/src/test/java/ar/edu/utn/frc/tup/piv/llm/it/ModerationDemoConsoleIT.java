@@ -13,12 +13,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -27,6 +29,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * and history without text (CA5). Requests carry chat's identity, as the lab gateway injects it.
  */
 @ActiveProfiles("demo")
+// The 4 tests share one context, so one set of breakers. Simulated outages must not leave one OPEN for the next test
+// (it would answer PENDING for 5 s): minimum-calls is out of reach here. The breaker itself is covered by RoundRobinProvidersIT.
+@TestPropertySource(properties = "llm.moderation.resilience.minimum-calls=100000")
 class ModerationDemoConsoleIT extends AbstractIntegrationIT {
 
     private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
@@ -149,10 +154,30 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
     @Test
     void outageRequestErrorsAreProblemDetails() throws Exception {
         mvc.perform(asChat(put(CONSOLE + "/outage")).content("{}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
         mvc.perform(asChat(put(CONSOLE + "/outage")).content("{ \"enabled\": true, \"provider\": \"gemini\" }"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        assertThat(providers.isDown("omni-moderation")).isFalse();
+    }
+
+    /** No identity, or chat's identity without the {@code moderation:decide} scope: nothing is read or changed. */
+    @Test
+    void theConsoleRequiresTheModerationDecideScope() throws Exception {
         mvc.perform(get(CONSOLE + "/state"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(CONSOLE + "/state")
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                        .header(IdentityHeaders.SERVICE_ID, "chat-service")
+                        .header(IdentityHeaders.SERVICE_SCOPES, "other:scope"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(CONSOLE + "/outage")
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                        .header(IdentityHeaders.SERVICE_ID, "chat-service")
+                        .header(IdentityHeaders.SERVICE_SCOPES, "other:scope")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ \"enabled\": true }"))
                 .andExpect(status().isUnauthorized());
         assertThat(providers.isDown("omni-moderation")).isFalse();
     }
