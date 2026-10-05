@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
@@ -249,6 +250,11 @@ public class RagIngestionJobWorker {
               ? ingestion.ingestText(job, extracted.pages())
               : ingestion.ingestText(job, extracted.pages(), extracted.bytes());
       jobs.markSucceeded(job.id(), document.id());
+      metrics.recordJobStateTransition(RagJobState.SUCCEEDED);
+      if (!document.active()) {
+        // Shadow Indexing: la versión nueva quedó pendiente de activación manual.
+        metrics.recordUnactivatedIndexAlert();
+      }
     } catch (RuntimeException failure) {
       handleFailure(job, failure);
     } finally {
@@ -336,6 +342,7 @@ public class RagIngestionJobWorker {
           attempts,
           errorCode);
       jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), reason);
+      metrics.recordJobStateTransition(RagJobState.QUEUED);
     } else {
       discardPermanently(
           job, attempts, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
