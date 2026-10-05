@@ -45,7 +45,8 @@ public class EvaluationMetrics {
     this.queueExhausted = new AtomicLong();
     this.latencyTimer =
         Timer.builder(SCORE_LATENCY)
-            .description("Tiempo entre cierre del intento y publicacion de SCORE_CALCULATED")
+            .description("Duracion de la transaccion de evaluacion de un intento")
+            .publishPercentileHistogram()
             .register(this.meters);
     Gauge.builder(QUEUE_GAUGE, queueDeferred, AtomicLong::get)
         .tag("state", "DEFERRED")

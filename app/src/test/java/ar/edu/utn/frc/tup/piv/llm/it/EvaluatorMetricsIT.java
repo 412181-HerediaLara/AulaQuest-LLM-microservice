@@ -42,14 +42,13 @@ class EvaluatorMetricsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aCleanDeploymentWithNoModelAssignedProducesModelUnavailableCounter() {
+  void aDeferredAttemptDoesNotIncrementTheScoredCounter() {
     evaluatorDown();
-    double before = deferredCount("MODEL_UNAVAILABLE");
+    double before = scoredCount();
 
     evaluateAsConsumer(closedAttempt());
-    evaluateAsConsumer(closedAttempt());
 
-    assertThat(deferredCount("MODEL_UNAVAILABLE")).isEqualTo(before + 2.0);
+    assertThat(scoredCount()).isEqualTo(before);
   }
 
   @Test

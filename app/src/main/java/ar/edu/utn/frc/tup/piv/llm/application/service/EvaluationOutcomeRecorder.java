@@ -15,7 +15,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-
 /** Efectos de salida de una evaluación: publica `SCORE_CALCULATED` o
  * `SCORE_DEFERRED` y mantiene la cola diferida y los incidentes de evaluador
  * caído (US #369). Debe llamarse dentro de la transacción de quien evalúa. */
