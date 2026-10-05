@@ -44,6 +44,8 @@ public final class ProviderBreakers {
                       .slidingWindowSize(Math.max(policy.breakerMinCalls(), MIN_SLIDING_WINDOW_SIZE))
                       .failureRateThreshold(policy.breakerFailureRate())
                       .waitDurationInOpenState(policy.breakerOpenWait())
+                      .permittedNumberOfCallsInHalfOpenState(1)
+                      .maxWaitDurationInHalfOpenState(policy.breakerOpenWait())
                       .build());
           cb.getEventPublisher()
               .onStateTransition(
