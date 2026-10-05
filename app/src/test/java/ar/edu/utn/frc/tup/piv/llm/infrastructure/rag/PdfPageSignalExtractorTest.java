@@ -49,6 +49,16 @@ class PdfPageSignalExtractorTest {
   }
 
   @Test
+  void aHighResolutionImageDrawnSmallDoesNotCountAsDominant() throws Exception {
+    // 4000x3000 px dibujados en 40x30 puntos: la cobertura debe medir el área
+    // dibujada (matriz de transformación), no los píxeles del recurso.
+    List<PageSignals> signals = extractor.extract(pdfWithImageDrawnAt(4000, 3000, 40f, 30f));
+
+    assertThat(signals).hasSize(1);
+    assertThat(signals.get(0).imageAreaRatio()).isZero();
+  }
+
+  @Test
   void aPageWithTablesIsMarkedAsTable() throws Exception {
     PdfPageSignalExtractor withTables =
         new PdfPageSignalExtractor(
@@ -88,17 +98,22 @@ class PdfPageSignalExtractorTest {
   }
 
   private byte[] pdfWithImageOnlyPage(int width, int height) throws IOException {
+    return pdfWithImageDrawnAt(width, height, width, height);
+  }
+
+  private byte[] pdfWithImageDrawnAt(
+      int pixelWidth, int pixelHeight, float drawnWidth, float drawnHeight) throws IOException {
     try (PDDocument document = new PDDocument()) {
       PDPage page = new PDPage();
       document.addPage(page);
-      BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+      BufferedImage image = new BufferedImage(pixelWidth, pixelHeight, BufferedImage.TYPE_INT_RGB);
       var graphics = image.createGraphics();
       graphics.setColor(Color.LIGHT_GRAY);
-      graphics.fillRect(0, 0, width, height);
+      graphics.fillRect(0, 0, pixelWidth, pixelHeight);
       graphics.dispose();
       var xobject = LosslessFactory.createFromImage(document, image);
       try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
-        stream.drawImage(xobject, 50, 50);
+        stream.drawImage(xobject, 50, 50, drawnWidth, drawnHeight);
       }
       return save(document);
     }
