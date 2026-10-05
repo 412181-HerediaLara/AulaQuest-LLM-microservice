@@ -309,28 +309,47 @@ public class RagIngestionJobWorker {
       return;
     }
     int attempts = job.attempts() + 1;
-    String reason =
-        failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
+    String errorCode = lastErrorCode(failure);
     if (isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
       // terminal. Queda en FAILED para que se corrija y se reintente.
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
-      jobs.markFailed(job.id(), attempts, reason);
+      jobs.markFailed(job.id(), attempts, errorCode);
       return;
     }
     boolean transientFailure = isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
       Duration wait = backoffFor(attempts);
       LOG.warn(
-          "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}]",
+          "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}, code={}]",
           wait,
           job.id(),
-          attempts);
-      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), reason);
+          attempts,
+          errorCode);
+      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
     } else {
       discardPermanently(
-          job, attempts, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
+          job, attempts, errorCode, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
     }
+  }
+
+  /** Código estable para {@code last_error}, sin mensajes de excepción, SQL ni
+   * URLs: lo que se expone por {@code GET /rag/jobs} no debe filtrar detalles
+   * internos (nombres de constraints, SQL, tokens del Gateway).
+   * @param failure fallo capturado
+   * @return código estable del tipo de fallo */
+  private static String lastErrorCode(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause
+          instanceof
+          ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
+        return "QUALITY_BELOW_THRESHOLD";
+      }
+      if (cause instanceof DataAccessException) {
+        return "DATABASE_ERROR";
+      }
+    }
+    return stableDetails(failure);
   }
 
   /** @param failure fallo capturado al procesar el trabajo

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -407,7 +406,7 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void theRawFailureMessageStaysInternalInLastError() {
+  void theLastErrorIsAStableCodeWithoutTheRawUrl() {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x"))
@@ -419,7 +418,7 @@ class RagIngestionJobWorkerTest {
         .discardAndReport(
             eq(job),
             eq(1),
-            argThat(message -> message.contains("https://x")),
+            eq(RagIngestionJobWorker.SOURCE_REJECTED),
             eq(RagIngestionJobWorker.SOURCE_REJECTED));
   }
 
