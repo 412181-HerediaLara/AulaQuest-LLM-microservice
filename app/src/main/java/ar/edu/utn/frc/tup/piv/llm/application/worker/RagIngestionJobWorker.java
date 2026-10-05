@@ -4,19 +4,15 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
@@ -85,12 +81,6 @@ public class RagIngestionJobWorker {
   /** Intentos máximos antes de descartar un trabajo transitorio en DLQ: un
    * primer intento más tres reintentos (US #4446). */
   private static final int MAX_ATTEMPTS = 4;
-
-  /** Primer status HTTP de la familia 4xx (RFC 9110). */
-  private static final int HTTP_CLIENT_ERROR_MIN = 400;
-
-  /** Primer status HTTP fuera de la familia 4xx. */
-  private static final int HTTP_CLIENT_ERROR_MAX = 500;
 
   /** Antigüedad a partir de la cual un {@code RUNNING} se considera huérfano.
    * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
@@ -323,8 +313,8 @@ public class RagIngestionJobWorker {
       return;
     }
     int attempts = job.attempts() + 1;
-    String errorCode = lastErrorCode(failure);
-    if (isQualityFailure(failure)) {
+    String errorCode = RagIngestionFailureClassifier.lastErrorCode(failure);
+    if (RagIngestionFailureClassifier.isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
       // terminal. Queda en FAILED para que se corrija y se reintente, y se
       // notifica a Tema 02 con el evento de fallo (sin esto la cohorte nunca
@@ -347,25 +337,6 @@ public class RagIngestionJobWorker {
       discardPermanently(
           job, attempts, errorCode, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
     }
-  }
-
-  /** Código estable para {@code last_error}, sin mensajes de excepción, SQL ni
-   * URLs: lo que se expone por {@code GET /rag/jobs} no debe filtrar detalles
-   * internos (nombres de constraints, SQL, tokens del Gateway).
-   * @param failure fallo capturado
-   * @return código estable del tipo de fallo */
-  private static String lastErrorCode(RuntimeException failure) {
-    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause
-          instanceof
-          ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
-        return QUALITY_BELOW_THRESHOLD;
-      }
-      if (cause instanceof DataAccessException) {
-        return "DATABASE_ERROR";
-      }
-    }
-    return stableDetails(failure);
   }
 
   /** @param failure fallo capturado al procesar el trabajo
@@ -393,47 +364,9 @@ public class RagIngestionJobWorker {
   }
 
   /** @param failure fallo que ya se decidió permanente
-   * @return código estable para el campo {@code details} del evento. No incluye
-   *     el mensaje de la excepción ni la URL, porque viaja a un topic consumido
-   *     por Tema 02; el detalle crudo queda solo en {@code last_error}. */
+   * @return código estable para el campo {@code details} del evento */
   static String stableDetails(RuntimeException failure) {
-    Throwable cause = failure;
-    while (cause != null) {
-      String code = codeFor(cause);
-      if (code != null) {
-        return code;
-      }
-      cause = cause.getCause();
-    }
-    return PROCESSING_ERROR;
-  }
-
-  private static String codeFor(Throwable failure) {
-    return switch (failure) {
-      case InvalidDocumentSourceException invalid -> INVALID_SOURCE;
-      case TranscriptNotFoundException missing -> TRANSCRIPT_UNAVAILABLE;
-      case HtmlExtractionException html -> isClientError(html.httpStatus()) ? SOURCE_REJECTED : SOURCE_UNREACHABLE;
-      case CourseContentException content ->
-          isClientError(content.httpStatus()) ? GATEWAY_REJECTED : GATEWAY_UNREACHABLE;
-      default -> null;
-    };
-  }
-
-  private static boolean isClientError(int httpStatus) {
-    return httpStatus >= HTTP_CLIENT_ERROR_MIN && httpStatus < HTTP_CLIENT_ERROR_MAX;
-  }
-
-  /** @param failure fallo capturado al procesar el trabajo
-   * @return {@code true} si es un rechazo por calidad, recuperable (#3989/3996) */
-  private static boolean isQualityFailure(RuntimeException failure) {
-    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause
-          instanceof
-          ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
-        return true;
-      }
-    }
-    return false;
+    return RagIngestionFailureClassifier.stableDetails(failure);
   }
 
   /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.
