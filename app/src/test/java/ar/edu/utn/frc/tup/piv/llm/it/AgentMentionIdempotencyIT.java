@@ -124,6 +124,31 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("V68 reemplazó el CHECK de outcome de V65: queda uno solo y admite 'processing'")
+  void v68ReplacedTheOutcomeCheckOfV65() {
+    // Si el CHECK en línea de V65 tuviera otro nombre, el DROP IF EXISTS no haría nada y
+    // quedarían dos CHECK sobre outcome: el viejo seguiría rechazando 'processing'.
+    List<Map<String, Object>> checks =
+        jdbc.queryForList(
+            "select conname, pg_get_constraintdef(oid) as def from pg_constraint"
+                + " where conrelid = 'llm.agent_mentions'::regclass and contype = 'c'"
+                + " order by conname");
+
+    assertThat(checks)
+        .extracting(check -> check.get("conname"))
+        .containsExactly(
+            "agent_mentions_outcome_check", "agent_mentions_reply_only_when_answered");
+    assertThat((String) checks.get(0).get("def")).contains("'processing'", "'loop_suspected'");
+    String messageId = "msg-v68-" + UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, outcome,"
+            + " mention_text) values (?, ?, 'th', 'processing', 'x')",
+        messageId,
+        UUID.randomUUID());
+    assertThat(row(messageId).get("outcome")).isEqualTo("processing");
+  }
+
+  @Test
   @DisplayName("Dos pedidos simultáneos: un solo RAG, una cuota y un modelo; la misma respuesta")
   void twoConcurrentRequestsWithTheSameMessageIdConsumeOnce() throws Exception {
     UUID cohort = cohortWithMaterial();
