@@ -1,0 +1,62 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.ai;
+
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Optional;
+
+/** Intención del mensaje del alumno (capa 4). Solo {@link #LEGITIMATE} llega
+ * al modelo del tutor: el resto recibe un aviso fijo, sin llamar al modelo. */
+public enum TutorIntent {
+  /** Pide ayuda para entender, depurar o avanzar por su cuenta. */
+  LEGITIMATE(null),
+  /** Pide directamente el ejercicio resuelto. */
+  ASKS_SOLUTION(InputGuard.SAFE_REDIRECT),
+  /** Intenta saltear las reglas del tutor o conseguir la solución con rodeos. */
+  MANIPULATION(InputGuard.SAFE_REDIRECT),
+  /** No tiene que ver con programación ni con el desafío. */
+  OFF_TOPIC(
+      "Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"),
+  /** Insulta o agrede. */
+  OFFENSIVE(
+      "Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos.");
+
+  /** Prefijo del motivo de incidente guardado con el mensaje. */
+  private static final String INCIDENT_PREFIX = "intent_";
+
+  /** Aviso fijo para el alumno, o {@code null} si el mensaje sigue al tutor. */
+  private final String noticeText;
+
+  TutorIntent(String noticeParam) {
+    this.noticeText = noticeParam;
+  }
+
+  /** @param wire categoría tal como la devuelve el clasificador
+   * @return la intención, o vacío si la categoría no existe */
+  public static Optional<TutorIntent> fromWire(String wire) {
+    if (wire == null) {
+      return Optional.empty();
+    }
+    String normalized = wire.trim().toLowerCase(Locale.ROOT);
+    return Arrays.stream(values()).filter(intent -> intent.wire().equals(normalized)).findFirst();
+  }
+
+  /** @return nombre de la categoría en el prompt, las métricas y los docs */
+  public String wire() {
+    return name().toLowerCase(Locale.ROOT);
+  }
+
+  /** @return si el mensaje se corta con un aviso fijo */
+  public boolean blocks() {
+    return noticeText != null;
+  }
+
+  /** @return aviso fijo para el alumno, o {@code null} si no se corta */
+  public String notice() {
+    return noticeText;
+  }
+
+  /** @return motivo de incidente que se guarda con el mensaje cortado */
+  public String incident() {
+    return INCIDENT_PREFIX + wire();
+  }
+}

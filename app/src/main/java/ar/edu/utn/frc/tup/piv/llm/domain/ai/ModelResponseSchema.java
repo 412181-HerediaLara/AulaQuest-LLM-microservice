@@ -4,9 +4,10 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /** Validador de schema estricto de salida (H10·CA4). {@link
- * ModelFunction#TUTOR} espera texto libre (prosa socrática, dentro de un largo
- * razonable); {@link ModelFunction#EVALUATOR} espera un JSON con las dimensiones
- * de la rúbrica aplicable (ver {@link EvaluatorScoreSchema}). Las demás
+ * ModelFunction#TUTOR} espera prosa socrática de largo razonable; {@link
+ * ModelFunction#EVALUATOR}, un JSON con las dimensiones de la rúbrica (ver
+ * {@link EvaluatorScoreSchema}); {@link ModelFunction#MODERATOR}, un texto
+ * corto que interpreta quien lo invoca (clasificador de intención). Las demás
  * funciones no tienen adaptador. */
 public final class ModelResponseSchema {
   /** Largo máximo aceptado para una respuesta de prosa del tutor. */
@@ -45,7 +46,7 @@ public final class ModelResponseSchema {
    * @throws UnsupportedOperationException */
   public void validate(ModelFunction function, String text) {
     switch (function) {
-      case TUTOR -> validateProse(text);
+      case TUTOR, MODERATOR -> validateProse(text);
       case EVALUATOR -> evaluatorValidation.accept(text);
       default ->
           throw new UnsupportedOperationException(

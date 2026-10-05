@@ -179,6 +179,13 @@ llm:
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
+    # Capa 4: clasifica la intención del mensaje antes de llamar al modelo del tutor. Usa la
+    # función "moderator" del AI Gateway; mientras esa función no tenga modelo asignado, o si
+    # falla o tarda más que timeout-ms, el mensaje pasa al tutor como si la capa no existiera.
+    # El tiempo que usa se descuenta de invocation-timeout-ms.
+    intent-classifier:
+      enabled: ${LLM_TUTOR_INTENT_CLASSIFIER_ENABLED:true}
+      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1000}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN}
