@@ -150,7 +150,7 @@ Ninguna capa alcanza sola; cada una frena lo que las otras no ven.
 | 1 | Filtros determinísticos | ✅ Hecha | `domain/ai/InputGuard.isSuspicious` |
 | 2 | Separación estructural | ✅ Hecha | `domain/ai/UntrustedText` + `prompts/tutor/*-v1.txt` |
 | 3 | Perímetro por retrieval | 🔴 No en el tutor | Existe en el RAG, no conectado al tutor |
-| 4 | Clasificador de intención | 🔴 No existe | — |
+| 4 | Clasificador de intención | 🟡 Definido, sin integrar | [`clasificador-de-intencion.md`](clasificador-de-intencion.md) (tarea #4396); falta integrarlo (#4397) |
 | 5 | Minimización de contexto | ✅ Hecha | Diseño de `TutorInteractionService` |
 | 6 | Guardarraíl de salida | 🟡 Parcial | `domain/ai/OutputAntiLeakGuard` |
 
@@ -330,7 +330,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Capas 3 y 4 | Ver sección 3 |
+| Capas 3 y 4 | Ver sección 3. La 4 ya está definida y medida en [`clasificador-de-intencion.md`](clasificador-de-intencion.md); falta integrarla (#4397) |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
 | Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
