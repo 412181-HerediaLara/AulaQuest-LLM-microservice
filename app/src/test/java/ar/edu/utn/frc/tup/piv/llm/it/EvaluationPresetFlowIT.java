@@ -47,6 +47,21 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     assertThat(preset.path("rubric_snapshot").path("dimensions")).hasSize(2);
     assertThat(preset.path("golden_set_snapshot").path("cases")).hasSize(2);
     assertThat(preset.path("suggested_user_prompt").asText()).isEqualTo("Guía sin dar la solución");
+    // Los snapshots viajan con claves estructurales en snake_case, sin tocar el JSONB interno.
+    assertThat(preset.path("rubric_snapshot").path("user_prompt").asText())
+        .isEqualTo("Guía sin dar la solución");
+    assertThat(preset.path("rubric_snapshot").has("userPrompt")).isFalse();
+    JsonNode firstDimension = preset.path("rubric_snapshot").path("dimensions").get(0);
+    assertThat(firstDimension.path("display_order").asInt()).isZero();
+    assertThat(firstDimension.has("displayOrder")).isFalse();
+    assertThat(firstDimension.path("anchors").path("low").path("reference_score").asInt()).isEqualTo(10);
+    JsonNode firstCase = preset.path("golden_set_snapshot").path("cases").get(0);
+    assertThat(firstCase.path("reference_scores").path("AUTONOMY").asInt()).isEqualTo(80);
+    assertThat(firstCase.path("review_state").asText()).isEqualTo("REVIEWED");
+    assertThat(firstCase.has("referenceScores")).isFalse();
+    assertThat(firstCase.path("challengeContext").path("statement").asText())
+        .isEqualTo("Recorrer una lista");
+    assertThat(firstCase.path("transcript").get(0).path("role").asText()).isEqualTo("STUDENT");
 
     UUID target = UUID.randomUUID();
     JsonNode page =

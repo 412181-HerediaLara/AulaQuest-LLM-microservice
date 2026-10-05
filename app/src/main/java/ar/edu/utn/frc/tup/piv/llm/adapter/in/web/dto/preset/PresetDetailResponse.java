@@ -32,9 +32,9 @@ public record PresetDetailResponse(
         detail.authorUserId(),
         detail.authorName(),
         detail.visibility(),
-        detail.rubricSnapshot(),
+        PresetSnapshotWireKeys.toWire(detail.rubricSnapshot()),
         detail.suggestedUserPrompt(),
-        detail.goldenSetSnapshot(),
+        PresetSnapshotWireKeys.toWire(detail.goldenSetSnapshot()),
         detail.createdAt());
   }
 }
