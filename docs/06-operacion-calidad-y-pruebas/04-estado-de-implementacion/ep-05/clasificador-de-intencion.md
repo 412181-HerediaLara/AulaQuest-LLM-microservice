@@ -3,8 +3,10 @@
 - **Historia:** G03 · #4369 · Limitar al tutor al material del curso y clasificar la intención del alumno
 - **Tarea:** #4396 · Definir el clasificador de intención (capa 4 de seguridad del tutor)
 - **Fecha:** 2026-10-05
-- **Estado:** definición escrita y medida. **Falta la revisión de otra persona**, que es el criterio de
-  terminado de la tarea. Integrarlo al tutor es la tarea #4397 y no está hecho.
+- **Estado:** definición escrita, medida y revisada. Integrada al tutor en la tarea #4397: cómo quedó,
+  en «Capa 4» de [`tutor-como-funciona.md`](tutor-como-funciona.md); la decisión de arquitectura, en
+  [ADR-024](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md). El resto de este documento
+  es la foto del momento de la definición.
 - **Código medido:** `develop` en `de41abf4`, compose local, proveedor Groq.
 
 ## Resumen
@@ -175,7 +177,8 @@ No es parte de esta tarea. Se deja anotado para no perderlo:
 - Contar cada decisión en `llm.tutor.guardrails` (capa nueva, motivo por categoría) y las fallas del
   clasificador, y registrar el origen del aviso en el mensaje guardado, como los otros guardarraíles.
 - Decidir bajo qué función del gateway corre y con qué presupuesto diario: hoy `ModelFunction` no tiene una
-  función para esto y usar `MODERATOR` mezclaría su presupuesto con el de moderación.
+  función para esto y usar `MODERATOR` mezclaría su presupuesto con el de moderación. **Resuelto en
+  #4397:** se usa `MODERATOR`, porque la moderación del chat no invoca esa función (ADR-024).
 - Llevar el conjunto de ejemplos del anexo a los tests, como el corpus de guardarraíles.
 - Repetir la medición de latencia con el tutor completo antes de activarlo.
 
