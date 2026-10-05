@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.corpus;
 import ar.edu.utn.frc.tup.piv.llm.moderation.corpus.ModerationCorpusReport.CorpusCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.corpus.ModerationCorpusReport.ProviderStats;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -69,6 +71,35 @@ class ModerationCorpusGateTest {
     @Test
     void noCalibrationCaseLeaksIntoTheGoldenSet() {
         assertThat(overlaps(calibration, golden)).as("casos repetidos entre calibration-set y golden-set").isEmpty();
+    }
+
+    /** README "Second annotation" (H05-02): the stored second labels reproduce the reported agreement, κ ≥ 0.70. */
+    @Test
+    void secondAnnotationKeepsCohensKappaAboveTarget() {
+        List<String[]> pairs = new ArrayList<>();
+        for (String file : List.of("calibration-set.jsonl", "golden-set.jsonl")) {
+            for (JsonNode node : ModerationCorpusReport.readJsonLines(ModerationCorpusReport.CORPUS_DIR.resolve(file))) {
+                if (node.has("second_annotation")) {
+                    pairs.add(new String[] {node.get("expected_severity").asText(), node.get("second_annotation").asText()});
+                }
+            }
+        }
+        assertThat(pairs).as("doubtful cases with a second annotation").hasSize(28);
+
+        double agreement = pairs.stream().filter(p -> p[0].equals(p[1])).count() / (double) pairs.size();
+        Map<String, Long> first = new LinkedHashMap<>();
+        Map<String, Long> second = new LinkedHashMap<>();
+        for (String[] p : pairs) {
+            first.merge(p[0], 1L, Long::sum);
+            second.merge(p[1], 1L, Long::sum);
+        }
+        double chance = first.keySet().stream()
+                .mapToDouble(s -> first.get(s) / (double) pairs.size() * second.getOrDefault(s, 0L) / pairs.size()).sum();
+        double kappa = (agreement - chance) / (1 - chance);
+
+        assertThat(agreement).as("raw agreement (24/28)").isCloseTo(24.0 / 28, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(kappa).as("Cohen's kappa over BAJA/MEDIA/ALTA").isGreaterThanOrEqualTo(0.70)
+                .isCloseTo(0.7083, org.assertj.core.data.Offset.offset(1e-3));
     }
 
     @Test

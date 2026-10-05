@@ -69,6 +69,20 @@ acceptable). The second annotator's independent labels are stored per case in `s
 disputes (g-050, g-059, c-012, c-035) were resolved by discussion (g-050, g-059 → BAJA; c-012 → MEDIA;
 c-035 → BAJA), so `expected_severity` holds the agreed label and all `doubtful` flags are `false`.
 
+Agreement matrix of the 28 doubtful cases (rows: first annotator, columns: second annotator; first-annotator
+column is `expected_severity`, which kept the agreed label in all 4 disputes):
+
+| First \ second | BAJA | MEDIA | ALTA | Total |
+|---|--:|--:|--:|--:|
+| BAJA | 17 | 3 | 0 | 20 |
+| MEDIA | 1 | 3 | 0 | 4 |
+| ALTA | 0 | 0 | 4 | 4 |
+| Total | 18 | 6 | 4 | 28 |
+
+Observed agreement p₀ = 24/28 = 0.8571; expected by chance pₑ = (20·18 + 4·6 + 4·4)/28² = 0.5102;
+κ = (p₀ − pₑ)/(1 − pₑ) = **0.7083**. `ModerationCorpusGateTest.secondAnnotationKeepsCohensKappaAboveTarget`
+recomputes it from the `second_annotation` fields, so the number cannot drift from the data.
+
 MOD-H05 quotas met by the golden set: ≥ 10 Rioplatense false positives that must not be blocked (CA3), the
 "cálculo" / "concentración" Scunthorpe cases (CA5) and ≥ 10 threats or harassment without offensive words
 (CA8). The calibration set holds the 20 seed cases of the spike (`c-001`…`c-020`): they were discussed while

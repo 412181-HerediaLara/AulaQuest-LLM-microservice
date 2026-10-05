@@ -193,7 +193,7 @@ final class ModerationCorpusReport {
                 .orElseGet(ModerationSeverityProperties::new).classifier();
     }
 
-    private static List<JsonNode> readJsonLines(Path file) {
+    static List<JsonNode> readJsonLines(Path file) {
         try {
             List<JsonNode> nodes = new ArrayList<>();
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
