@@ -192,6 +192,11 @@ llm:
       batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
       poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
     max-upload-bytes: 26214400
+    # Tope de páginas por documento: acota el OCR, los embeddings y los fragmentos
+    # en memoria para que un PDF patológico no agote el contenedor.
+    max-pages: ${LLM_RAG_MAX_PAGES:2000}
+    # Tope de tiempo del OCR por documento, en milisegundos. 0 lo deja sin tope.
+    max-processing-ms: ${LLM_RAG_MAX_PROCESSING_MS:300000}
     # HU 4492: parámetros de fragmentación (chunking) configurables sin recompilar.
     chunking:
       size: ${LLM_RAG_CHUNKING_SIZE:1000}

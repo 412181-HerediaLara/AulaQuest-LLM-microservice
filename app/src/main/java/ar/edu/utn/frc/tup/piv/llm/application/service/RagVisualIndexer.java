@@ -44,29 +44,47 @@ final class RagVisualIndexer {
   private final TextChunker chunker;
   /** Timeout aplicado a la generación de embeddings. */
   private final Duration embeddingTimeout;
+  /** Presupuesto de tiempo del OCR de un documento, en nanosegundos. Un valor no
+   * positivo lo deja sin tope. */
+  private final long maxOcrNanos;
 
-  /** @param diagramDetectorParam detector de figuras del PDF
-   * @param embeddingsParam vectorización del contenido
-   * @param tableExtractionParam extracción de tablas
-   * @param ocrParam reconocimiento de texto de escaneadas
-   * @param objectStorageParam almacenamiento de imágenes
+  /** Timeouts de las fases costosas del indexado visual.
+   * @param embedding timeout de la generación de embeddings
+   * @param maxOcr tope de tiempo del OCR por documento; no positivo lo deja sin
+   *     tope */
+  record Timeouts(Duration embedding, Duration maxOcr) { }
+
+  /** Colaboradores de extracción y almacenamiento del indexado visual.
+   * @param diagramDetector detector/decodificador de figuras del PDF
+   * @param embeddings vectorización del contenido
+   * @param tableExtraction extracción de tablas
+   * @param ocr reconocimiento de texto de escaneadas
+   * @param objectStorage almacenamiento de las imágenes extraídas */
+  record Ports(
+      DiagramDetectionPort diagramDetector,
+      EmbeddingInvocationService embeddings,
+      TableExtractionPort tableExtraction,
+      OcrPort ocr,
+      ObjectStoragePort objectStorage) { }
+
+  /** Identidad del material del que se extrae un fragmento visual.
+   * @param courseCohortId cohorte propietaria
+   * @param documentId documento dueño
+   * @param fileName nombre del material */
+  record Source(UUID courseCohortId, UUID documentId, String fileName) { }
+
+  /** @param ports colaboradores de extracción y almacenamiento
    * @param chunkerParam segmenta el texto OCR y de tablas
-   * @param embeddingTimeoutParam timeout de embeddings */
-  RagVisualIndexer(
-      DiagramDetectionPort diagramDetectorParam,
-      EmbeddingInvocationService embeddingsParam,
-      TableExtractionPort tableExtractionParam,
-      OcrPort ocrParam,
-      ObjectStoragePort objectStorageParam,
-      TextChunker chunkerParam,
-      Duration embeddingTimeoutParam) {
-    this.diagramDetector = diagramDetectorParam;
-    this.embeddings = embeddingsParam;
-    this.tableExtraction = tableExtractionParam;
-    this.ocr = ocrParam;
-    this.objectStorage = objectStorageParam;
+   * @param timeoutsParam timeouts de embeddings y del OCR */
+  RagVisualIndexer(Ports ports, TextChunker chunkerParam, Timeouts timeoutsParam) {
+    this.diagramDetector = ports.diagramDetector();
+    this.embeddings = ports.embeddings();
+    this.tableExtraction = ports.tableExtraction();
+    this.ocr = ports.ocr();
+    this.objectStorage = ports.objectStorage();
     this.chunker = chunkerParam;
-    this.embeddingTimeout = embeddingTimeoutParam;
+    this.embeddingTimeout = timeoutsParam.embedding();
+    this.maxOcrNanos = timeoutsParam.maxOcr() == null ? 0L : timeoutsParam.maxOcr().toNanos();
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -116,18 +134,11 @@ final class RagVisualIndexer {
       String fileName,
       byte[] bytes,
       List<DocumentChunk> chunks) {
+    Source source = new Source(courseCohortId, documentId, fileName);
     try {
       for (ExtractedTable table : tableExtraction.extract(bytes)) {
         addSplitChunks(
-            courseCohortId,
-            documentId,
-            fileName,
-            table.pageNumber(),
-            "[Fuente: \"" + fileName + "\" | Pág. " + table.pageNumber() + " | Tabla]\n"
-                + table.markdown(),
-            PageType.TABLE.name(),
-            null,
-            chunks);
+            source, table.pageNumber(), table.markdown(), PageType.TABLE.name(), chunks);
       }
     } catch (RuntimeException failure) {
       LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
@@ -147,65 +158,88 @@ final class RagVisualIndexer {
       byte[] bytes,
       List<RagPage> classified,
       List<DocumentChunk> chunks) {
+    long start = System.nanoTime();
+    Source source = new Source(courseCohortId, documentId, fileName);
     for (RagPage page : classified) {
       if (page.pageType() != PageType.SCANNED_TEXT) {
         continue;
+      }
+      // Tope de tiempo por documento: el OCR es la fase dominante y un PDF
+      // patológico (muchas escaneadas) dejaría al worker ocupado sin fin. Al
+      // agotarse el presupuesto se deja de reconocer; las páginas restantes
+      // quedan sin texto y la evaluación de calidad las considera.
+      if (budgetExhausted(System.nanoTime() - start)) {
+        LOG.warn(
+            "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
+                + " page={}]",
+            documentId,
+            page.pageNumber());
+        break;
       }
       ocr.recognize(bytes, page.pageNumber())
           .ifPresent(
               text ->
                   addSplitChunks(
-                      courseCohortId,
-                      documentId,
-                      fileName,
+                      source,
                       page.pageNumber(),
-                      "[Fuente: \""
-                          + fileName
-                          + "\" | Pág. "
-                          + page.pageNumber()
-                          + " | OCR]\n"
-                          + text,
+                      text,
                       PageType.SCANNED_TEXT.name(),
-                      null,
                       chunks));
     }
   }
 
-  /** Agrega el texto de una página visual (OCR o tabla) fragmentado con el
-   * {@link TextChunker} configurado, respetando {@code llm.rag.chunking.size}.
-   * Si el contenido es más corto que el tamaño mínimo y el segmentador lo
-   * descartaría, se conserva como un único chunk para no perder material.
-   * @param courseCohortId cohorte propietaria
-   * @param documentId documento dueño
-   * @param fileName nombre del material
+  /** @param elapsedNanos tiempo transcurrido del OCR en el documento
+   * @return {@code true} si el presupuesto configurado ya se agotó */
+  boolean budgetExhausted(long elapsedNanos) {
+    return maxOcrNanos > 0 && elapsedNanos >= maxOcrNanos;
+  }
+
+  /** Fragmenta y agrega el texto visual con el encabezado de cita en cada pieza.
+   * @param source cohorte, documento y nombre del material
    * @param pageNumber página de origen
    * @param text texto a fragmentar e indexar
    * @param pageType tipo de página de origen
-   * @param imageRef referencia a la imagen, o {@code null}
    * @param chunks lista a la que se agregan los fragmentos */
   private void addSplitChunks(
-      UUID courseCohortId,
-      UUID documentId,
-      String fileName,
+      Source source,
       int pageNumber,
       String text,
       String pageType,
-      String imageRef,
       List<DocumentChunk> chunks) {
+    // El encabezado de cita se antepone a CADA fragmento, no solo al primero: si
+    // se fragmenta, la cita de la segunda mitad de una página quedaría sin su
+    // origen. Se calcula por tipo de página para no sumar otro parámetro.
+    String label = PageType.TABLE.name().equals(pageType) ? "Tabla" : "OCR";
+    String header =
+        "[Fuente: \"" + source.fileName() + "\" | Pág. " + pageNumber + " | " + label + "]";
     List<DocumentChunk> pieces =
         chunker.createChunks(
-            courseCohortId, documentId, fileName, List.of(new ExtractedPage(pageNumber, text)));
+            source.courseCohortId(),
+            source.documentId(),
+            source.fileName(),
+            List.of(new ExtractedPage(pageNumber, text)));
     if (pieces.isEmpty()) {
       chunks.add(
-          DocumentChunk.nuevo(courseCohortId, documentId, fileName, pageNumber, chunks.size(), text)
-              .conClasificacion(pageType, imageRef));
+          DocumentChunk.nuevo(
+                  source.courseCohortId(),
+                  source.documentId(),
+                  source.fileName(),
+                  pageNumber,
+                  chunks.size(),
+                  header + "\n" + text)
+              .conClasificacion(pageType, null));
       return;
     }
     for (DocumentChunk piece : pieces) {
       chunks.add(
           DocumentChunk.nuevo(
-                  courseCohortId, documentId, fileName, pageNumber, chunks.size(), piece.contentText())
-              .conClasificacion(pageType, imageRef));
+                  source.courseCohortId(),
+                  source.documentId(),
+                  source.fileName(),
+                  pageNumber,
+                  chunks.size(),
+                  header + "\n" + piece.contentText())
+              .conClasificacion(pageType, null));
     }
   }
 

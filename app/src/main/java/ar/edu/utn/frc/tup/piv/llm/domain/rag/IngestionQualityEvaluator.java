@@ -65,45 +65,62 @@ public final class IngestionQualityEvaluator {
         passed);
   }
 
-  /** Reconstruye el texto efectivamente indexado por página. Conserva el texto
-   * extraído cuando existe y, si una página quedó sin texto pero aportó algún
-   * fragmento (OCR, tabla o diagrama), usa el de esos fragmentos. Así una
-   * escaneada rescatada por OCR no cuenta como "página sin texto", y una página
-   * con tabla o diagrama —pero sin capa de texto— tampoco.
+  /** @param report reporte evaluado
+   * @return los códigos de las reglas que no se cumplieron, en orden estable */
+  public List<String> failedRules(QualityReport report) {
+    List<String> failed = new ArrayList<>();
+    if (report.pages() <= 0 || report.charsPerPageAvg() < thresholds.minCharsPerPage()) {
+      failed.add("MIN_CHARS_PER_PAGE");
+    }
+    if (report.nonPrintableRatio() > thresholds.maxNonPrintableRatio()) {
+      failed.add("MAX_NON_PRINTABLE_RATIO");
+    }
+    double withoutRatio =
+        report.pages() == 0 ? 1.0 : (double) report.pagesWithoutText() / report.pages();
+    if (withoutRatio > thresholds.maxPagesWithoutChunksRatio()) {
+      failed.add("MAX_PAGES_WITHOUT_CHUNKS_RATIO");
+    }
+    return failed;
+  }
+
+  /** Reconstruye el texto efectivamente indexado por página: usa el extraído y, si
+   * una página sin texto aportó fragmentos (OCR, tabla o diagrama), el de esos.
    * @param pages páginas extraídas, en orden
    * @param chunks fragmentos reales de la ingesta
-   * @return las páginas con su texto efectivo, sin alterar señales ni orden */
+   * @return las páginas con su texto efectivo */
   public static List<ExtractedPage> withIndexedText(
       List<ExtractedPage> pages, List<DocumentChunk> chunks) {
     if (pages == null) {
       return List.of();
     }
-    Map<Integer, StringBuilder> textByPage = new HashMap<>();
+    Map<Integer, String> textByPage = new HashMap<>();
     if (chunks != null) {
       for (DocumentChunk chunk : chunks) {
         String text = chunk.contentText();
         if (text == null || text.isBlank()) {
           continue;
         }
-        textByPage
-            .computeIfAbsent(chunk.pageNumber(), key -> new StringBuilder())
-            .append(text)
-            .append('\n');
+        textByPage.merge(chunk.pageNumber(), text + "\n", String::concat);
       }
     }
     List<ExtractedPage> effective = new ArrayList<>(pages.size());
     for (ExtractedPage page : pages) {
-      String original = page.text();
-      if (original != null && !original.isBlank()) {
-        effective.add(page);
-        continue;
-      }
-      StringBuilder indexed = textByPage.get(page.pageNumber());
-      effective.add(
-          new ExtractedPage(
-              page.pageNumber(), indexed == null ? "" : indexed.toString(), page.signals()));
+      effective.add(indexedPage(page, textByPage));
     }
     return effective;
+  }
+
+  /** @param page página original
+   * @param textByPage texto indexado por número de página
+   * @return la página con el texto efectivamente indexado */
+  private static ExtractedPage indexedPage(
+      ExtractedPage page, Map<Integer, String> textByPage) {
+    String original = page.text();
+    if (original != null && !original.isBlank()) {
+      return page;
+    }
+    String indexed = textByPage.get(page.pageNumber());
+    return new ExtractedPage(page.pageNumber(), indexed == null ? "" : indexed, page.signals());
   }
 
   private static long countNonPrintable(String text) {

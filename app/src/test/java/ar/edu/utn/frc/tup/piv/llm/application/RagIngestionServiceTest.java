@@ -185,7 +185,7 @@ class RagIngestionServiceTest {
                     new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier(0.15, 0.30)),
                 mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
             new RagIngestionService.IdempotentUpload(idempotency, mapper),
-            new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
 
     RagDocument result =
         service.upload(UUID.randomUUID(), "docker.pdf", fakePdf("bytes"), UUID.randomUUID(), actor);
@@ -229,7 +229,7 @@ class RagIngestionServiceTest {
                 mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
-            new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
 
     UUID idempotencyKey = UUID.randomUUID();
     service.upload(
@@ -636,7 +636,7 @@ class RagIngestionServiceTest {
                 mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
-            new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
     // Un ejecutable renombrado a .pdf: firma "MZ", ni PDF ni ofimático (ZIP).
     byte[] exe = new byte[] {0x4D, 0x5A, (byte) 0x90, 0x00, 0x03, 0x00, 0x00, 0x00};
 
@@ -733,7 +733,7 @@ class RagIngestionServiceTest {
                 mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
             new RagIngestionService.IdempotentUpload(
                 mock(IdempotencyRepository.class), new ObjectMapper().findAndRegisterModules()),
-            new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
 
     service.upload(UUID.randomUUID(), "escaneado.pdf", fakePdf("bytes"), UUID.randomUUID(), actor);
 
@@ -772,7 +772,7 @@ class RagIngestionServiceTest {
             mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
         new RagIngestionService.IdempotentUpload(
             idempotency, new ObjectMapper().findAndRegisterModules()),
-        new RagIngestionService.Limits(26_214_400L, 8000L));
+        new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
   }
 
   /**

@@ -4,19 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
@@ -31,7 +26,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -86,12 +80,6 @@ public class RagIngestionJobWorker {
    * primer intento más tres reintentos (US #4446). */
   private static final int MAX_ATTEMPTS = 4;
 
-  /** Primer status HTTP de la familia 4xx (RFC 9110). */
-  private static final int HTTP_CLIENT_ERROR_MIN = 400;
-
-  /** Primer status HTTP fuera de la familia 4xx. */
-  private static final int HTTP_CLIENT_ERROR_MAX = 500;
-
   /** Antigüedad a partir de la cual un {@code RUNNING} se considera huérfano.
    * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
    * así que el umbral es holgado para no robarle el job a un worker lento. */
@@ -121,8 +109,8 @@ public class RagIngestionJobWorker {
   /** Valida tamaño y firma de un documento descargado (FILE). */
   private final DocumentUploadValidator uploadValidator;
 
-  /** Clasifica los fallos en transitorios o permanentes. */
-  private final RagErrorClassifier classifier = new RagErrorClassifier();
+  /** Clasifica los fallos del trabajo y resuelve su código estable. */
+  private final RagJobFailureClassifier failureClassifier = new RagJobFailureClassifier();
 
   /** Descarta el trabajo y notifica el fallo a Tema 02 en una transacción. */
   private final RagIngestionFailureReporter failures;
@@ -323,8 +311,8 @@ public class RagIngestionJobWorker {
       return;
     }
     int attempts = job.attempts() + 1;
-    String errorCode = lastErrorCode(failure);
-    if (isQualityFailure(failure)) {
+    String errorCode = failureClassifier.lastErrorCode(failure);
+    if (RagJobFailureClassifier.isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
       // terminal. Queda en FAILED para que se corrija y se reintente. No se
       // publica COURSE_MATERIAL_INGESTION_FAILED: ese evento es exclusivo de los
@@ -334,7 +322,7 @@ public class RagIngestionJobWorker {
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
       return;
     }
-    boolean transientFailure = isTransient(failure);
+    boolean transientFailure = failureClassifier.isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
       Duration wait = backoffFor(attempts);
       LOG.warn(
@@ -346,44 +334,11 @@ public class RagIngestionJobWorker {
       jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
     } else {
       discardPermanently(
-          job, attempts, errorCode, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
+          job,
+          attempts,
+          errorCode,
+          transientFailure ? RETRIES_EXHAUSTED : RagJobFailureClassifier.stableDetails(failure));
     }
-  }
-
-  /** Código estable para {@code last_error}, sin mensajes de excepción, SQL ni
-   * URLs: lo que se expone por {@code GET /rag/jobs} no debe filtrar detalles
-   * internos (nombres de constraints, SQL, tokens del Gateway).
-   * @param failure fallo capturado
-   * @return código estable del tipo de fallo */
-  private static String lastErrorCode(RuntimeException failure) {
-    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause
-          instanceof
-          ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
-        return QUALITY_BELOW_THRESHOLD;
-      }
-      if (cause instanceof DataAccessException) {
-        return "DATABASE_ERROR";
-      }
-    }
-    return stableDetails(failure);
-  }
-
-  /** @param failure fallo capturado al procesar el trabajo
-   * @return {@code true} si conviene reintentar; {@code false} si va a DLQ */
-  private boolean isTransient(RuntimeException failure) {
-    // Los fallos de persistencia se deciden acá y no en RagErrorClassifier: Spring
-    // traduce los errores de JDBC a sus propias excepciones y el dominio no puede
-    // importarlas (AGENTS.md §4.B). Un deadlock, un lock agotado o un pool
-    // saturado se curan solos; uno estructural (una restricción violada) consume
-    // los cuatro intentos y cae igual a DLQ con su evento, así que darle el
-    // presupuesto de reintentos a cualquiera no pierde nada.
-    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause instanceof DataAccessException) {
-        return true;
-      }
-    }
-    return classifier.isTransient(failure);
   }
 
   /** @param attempts intentos ya consumidos, incluyendo este
@@ -391,50 +346,6 @@ public class RagIngestionJobWorker {
    *     repite si la lista es más corta que el número de reintentos. */
   private Duration backoffFor(int attempts) {
     return backoff.get(Math.min(attempts, backoff.size()) - 1);
-  }
-
-  /** @param failure fallo que ya se decidió permanente
-   * @return código estable para el campo {@code details} del evento. No incluye
-   *     el mensaje de la excepción ni la URL, porque viaja a un topic consumido
-   *     por Tema 02; el detalle crudo queda solo en {@code last_error}. */
-  static String stableDetails(RuntimeException failure) {
-    Throwable cause = failure;
-    while (cause != null) {
-      String code = codeFor(cause);
-      if (code != null) {
-        return code;
-      }
-      cause = cause.getCause();
-    }
-    return PROCESSING_ERROR;
-  }
-
-  private static String codeFor(Throwable failure) {
-    return switch (failure) {
-      case InvalidDocumentSourceException invalid -> INVALID_SOURCE;
-      case TranscriptNotFoundException missing -> TRANSCRIPT_UNAVAILABLE;
-      case HtmlExtractionException html -> isClientError(html.httpStatus()) ? SOURCE_REJECTED : SOURCE_UNREACHABLE;
-      case CourseContentException content ->
-          isClientError(content.httpStatus()) ? GATEWAY_REJECTED : GATEWAY_UNREACHABLE;
-      default -> null;
-    };
-  }
-
-  private static boolean isClientError(int httpStatus) {
-    return httpStatus >= HTTP_CLIENT_ERROR_MIN && httpStatus < HTTP_CLIENT_ERROR_MAX;
-  }
-
-  /** @param failure fallo capturado al procesar el trabajo
-   * @return {@code true} si es un rechazo por calidad, recuperable (#3989/3996) */
-  private static boolean isQualityFailure(RuntimeException failure) {
-    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause
-          instanceof
-          ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.

@@ -196,14 +196,16 @@ public class RagDocumentRepository {
         jdbc.query(
             "select content_id, version, chunk_count, retired_at from llm.rag_documents where id = ?"
                 + " and course_cohort_id = ?",
-            rs ->
-                rs.next()
-                    ? new Target(
-                        rs.getString("content_id"),
-                        rs.getInt("version"),
-                        rs.getInt("chunk_count"),
-                        rs.getTimestamp("retired_at") != null)
-                    : null,
+            rs -> {
+              if (!rs.next()) {
+                return null;
+              }
+              return new Target(
+                  rs.getString("content_id"),
+                  rs.getInt("version"),
+                  rs.getInt("chunk_count"),
+                  rs.getTimestamp("retired_at") != null);
+            },
             documentId,
             courseCohortId);
     if (target == null) {
@@ -232,7 +234,11 @@ public class RagDocumentRepository {
     }
   }
 
-  /** Identidad mínima de una versión a activar. */
+  /** Identidad mínima de una versión a activar.
+   * @param contentId identidad del material en Tema 02
+   * @param version versión del material
+   * @param chunkCount cantidad de fragmentos indexados
+   * @param retired si la versión fue retirada explícitamente */
   private record Target(String contentId, int version, int chunkCount, boolean retired) { }
 
   private static RagDocument mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {

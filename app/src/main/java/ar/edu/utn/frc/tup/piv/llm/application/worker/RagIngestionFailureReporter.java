@@ -65,12 +65,8 @@ public class RagIngestionFailureReporter {
     publish(job, details);
   }
 
-  /** Marca un trabajo como FAILED (recuperable) y emite métrica, sin publicar
-   * {@code COURSE_MATERIAL_INGESTION_FAILED}. Ese evento está reservado a los
-   * fallos permanentes ({@code reason = PERMANENT_ERROR}): un FAILED por calidad
-   * es reintentable, y publicarlo rompería el contrato AsyncAPI y le diría a
-   * Tema 02 que el material falló de forma definitiva. La cohorte lo ve por
-   * {@code GET /rag/jobs} y lo reintenta por la API.
+  /** Marca un trabajo como FAILED (recuperable) sin publicar
+   * {@code COURSE_MATERIAL_INGESTION_FAILED}: reservado a fallos permanentes.
    * @param job trabajo a marcar
    * @param attempts intentos consumidos
    * @param reason causa legible

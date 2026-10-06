@@ -17,7 +17,7 @@ import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.junit.jupiter.api.Test;
 
 class TikaDocumentExtractionAdapterTest {
-  private final TikaDocumentExtractionAdapter adapter = new TikaDocumentExtractionAdapter();
+  private final TikaDocumentExtractionAdapter adapter = new TikaDocumentExtractionAdapter(2000);
 
   private byte[] minimalDocx(String text) throws IOException {
     ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -107,6 +107,24 @@ class TikaDocumentExtractionAdapterTest {
     assertThat(extracted.pages().get(0).text()).contains("primera pagina");
     assertThat(extracted.pages().get(1).pageNumber()).isEqualTo(2);
     assertThat(extracted.pages().get(1).text()).contains("segunda pagina");
+  }
+
+  @Test
+  void aDocumentAboveThePageCapIsRejected() throws Exception {
+    byte[] pdf = pdfWithText("Primera pagina", "Segunda pagina");
+    TikaDocumentExtractionAdapter capped = new TikaDocumentExtractionAdapter(1);
+
+    assertThatThrownBy(() -> capped.extractTextWithPages(pdf))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("máximo permitido de 1");
+  }
+
+  @Test
+  void aDocumentAtThePageCapIsAccepted() throws Exception {
+    byte[] pdf = pdfWithText("Primera pagina", "Segunda pagina");
+    TikaDocumentExtractionAdapter capped = new TikaDocumentExtractionAdapter(2);
+
+    assertThat(capped.extractTextWithPages(pdf).totalPages()).isEqualTo(2);
   }
 
   @Test

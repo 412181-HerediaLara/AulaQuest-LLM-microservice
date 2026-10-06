@@ -118,8 +118,9 @@ public class RagIngestionService {
 
   /** Límites de la subida, tunables por configuración.
    * @param maxUploadBytes tamaño máximo permitido del documento, en bytes
-   * @param embeddingTimeoutMs timeout de generación de embeddings */
-  public record Limits(long maxUploadBytes, long embeddingTimeoutMs) { }
+   * @param embeddingTimeoutMs timeout de generación de embeddings
+   * @param maxProcessingMs tope de tiempo del OCR por documento, en milisegundos */
+  public record Limits(long maxUploadBytes, long embeddingTimeoutMs, long maxProcessingMs) { }
 
   /** Idempotencia de la subida: repositorio y el mapper de su payload,
    * siempre usados juntos.
@@ -204,13 +205,15 @@ public class RagIngestionService {
     this.embeddingTimeout = Duration.ofMillis(limits.embeddingTimeoutMs());
     this.visualIndexer =
         new RagVisualIndexer(
-            this.diagramDetector,
-            this.embeddings,
-            documentProcessing.tableExtraction(),
-            documentProcessing.ocr(),
-            documentProcessing.objectStorage(),
+            new RagVisualIndexer.Ports(
+                this.diagramDetector,
+                this.embeddings,
+                documentProcessing.tableExtraction(),
+                documentProcessing.ocr(),
+                documentProcessing.objectStorage()),
             this.chunker,
-            this.embeddingTimeout);
+            new RagVisualIndexer.Timeouts(
+                this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())));
   }
 
   /** @param courseCohortId cohorte propietaria

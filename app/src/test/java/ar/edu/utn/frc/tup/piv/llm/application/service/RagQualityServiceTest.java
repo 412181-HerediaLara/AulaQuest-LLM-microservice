@@ -44,7 +44,22 @@ class RagQualityServiceTest {
             () ->
                 service(true)
                     .evaluateAndPersist(UUID.randomUUID(), UUID.randomUUID(), "c", 1, pages))
-        .isInstanceOf(IngestionQualityBelowThresholdException.class);
+        .isInstanceOf(IngestionQualityBelowThresholdException.class)
+        // El mensaje del 409 nombra la regla incumplida, no solo las métricas.
+        .hasMessageContaining("MIN_CHARS_PER_PAGE");
+  }
+
+  @Test
+  void namesEveryFailingRuleInTheMessage() {
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "a".repeat(100) + "\u0000".repeat(20)));
+
+    assertThatThrownBy(
+            () ->
+                service(true)
+                    .evaluateAndPersist(UUID.randomUUID(), UUID.randomUUID(), "c", 1, pages))
+        .isInstanceOf(IngestionQualityBelowThresholdException.class)
+        .hasMessageContaining("MAX_NON_PRINTABLE_RATIO");
   }
 
   @Test
