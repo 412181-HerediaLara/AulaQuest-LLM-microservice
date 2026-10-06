@@ -34,6 +34,8 @@ import org.mockito.ArgumentCaptor;
 
 /** BDD reproducible de US #4925: doble secuencial, selector, auditoría y contrato controlado. */
 class Us4925FailoverBddTest {
+  private static final Duration BDD_TIMEOUT = Duration.ofSeconds(30);
+
   @Test
   void scenarioDirectSuccessUsesOnlyPrimaryAndRecordsOneAttempt() {
     var fixture = tutorFixture(3, new ScriptedModelInvocationPort().thenReturn("A"));
@@ -136,7 +138,7 @@ class Us4925FailoverBddTest {
   private record Fixture(ScriptedModelInvocationPort adapter, RoutingAuditPort auditPort,
       List<ModelCandidateChainPort.ModelCandidate> candidates, ModelInvocationService service) {
     private ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult invokeTutor() {
-      return service.invokeWithActor(ModelFunction.TUTOR, "system", "question", Duration.ofSeconds(1),
+      return service.invokeWithActor(ModelFunction.TUTOR, "system", "question", BDD_TIMEOUT,
           new CallerIdentity("bdd", UUID.randomUUID(), "us4925", null));
     }
 

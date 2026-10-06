@@ -26,7 +26,7 @@ Desde la raíz del repositorio, con Java 21 y Docker disponible (Testcontainers 
 para las clases `*IT`):
 
 ```powershell
-.\mvnw.cmd -B -pl app -Dtest=Us4925FailoverBddTest test
+.\mvnw.cmd -B -pl app -am "-Dsurefire.failIfNoSpecifiedTests=false" "-Dtest=Us4925FailoverBddTest" test
 ```
 
 La clase deja explícitos los escenarios oficiales: A; A→B; A→B→C; agotamiento A/B/C; y
@@ -37,7 +37,7 @@ fixture: no hay estado compartido ni limpieza posterior.
 Para completar la evidencia técnica relacionada sin repetir pruebas ya existentes:
 
 ```powershell
-.\mvnw.cmd -B -pl app -Dtest=Us4925FailoverBddTest,ModelInvocationFailoverSelectorTest,ModelInvocationEvaluatorSingleDeploymentTest,ModelInvocationRoutingAuditTest,ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorDeadlineCandidatesTest,ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ModelInvocationRecoverySelectorTest test
+.\mvnw.cmd -B -pl app -am "-Dsurefire.failIfNoSpecifiedTests=false" "-Dtest=Us4925FailoverBddTest,ModelInvocationFailoverSelectorTest,ModelInvocationEvaluatorSingleDeploymentTest,ModelInvocationRoutingAuditTest,ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorDeadlineCandidatesTest,ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ModelInvocationRecoverySelectorTest" test
 ```
 
 ## Smoke local del backend
@@ -85,6 +85,6 @@ configuración productiva de fallos solo para la demo cambiaría el contrato y q
   requiere autorización administrativa y `Idempotency-Key`; no inyecta fallos.
 - Auditoría: `gateway.routing.completed` queda en `llm.audit_events`; no existe endpoint de lectura
   específico para routing. La UI no debe acceder a PostgreSQL.
-- CORS solo está habilitado por el perfil `workbench`, para las rutas privadas y los orígenes
-  `http://localhost:4200`, `http://192.168.0.250:4200` y `http://100.68.49.115:4200`.
-  Un frontend externo con otro origen necesita coordinación explícita; no se amplió CORS aquí.
+- CORS solo está habilitado por el perfil `workbench` para las rutas privadas; los orígenes
+  permitidos están definidos en `WorkbenchCorsConfiguration`. Un frontend externo con otro origen
+  necesita coordinación explícita; no se amplió CORS aquí.
