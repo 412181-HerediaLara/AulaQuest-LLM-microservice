@@ -37,11 +37,15 @@ public final class RoutingObservability {
       LOG.warn("No se pudieron registrar métricas de routing");
     }
     if (correlated != null && correlated.delegatedUserId() != null) {
-      try {
-        audit.record(event);
-      } catch (RuntimeException ignored) {
-        LOG.warn("No se pudo registrar auditoría de routing");
-      }
+      Thread.startVirtualThread(() -> recordAudit(event));
+    }
+  }
+
+  private void recordAudit(ar.edu.utn.frc.tup.piv.llm.application.model.RoutingAuditEvent event) {
+    try {
+      audit.record(event);
+    } catch (RuntimeException ignored) {
+      LOG.warn("No se pudo registrar auditoría de routing");
     }
   }
 

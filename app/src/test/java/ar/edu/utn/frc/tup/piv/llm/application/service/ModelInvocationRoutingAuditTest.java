@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +30,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -117,6 +121,31 @@ class ModelInvocationRoutingAuditTest {
     assertThat(invoke().text()).isEqualTo("ok");
   }
 
+  @Test
+  void slowDurableAuditDoesNotDelayTutorResult() throws Exception {
+    arrange(candidates(1));
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenReturn(new ModelInvocationResult("ok", "fake", "model-A"));
+    var auditStarted = new CountDownLatch(1);
+    var releaseAudit = new CountDownLatch(1);
+    var auditFinished = new CountDownLatch(1);
+    org.mockito.Mockito.doAnswer(ignored -> {
+      auditStarted.countDown();
+      releaseAudit.await();
+      auditFinished.countDown();
+      return null;
+    }).when(audit).record(any(RoutingAuditEvent.class));
+    var invocation = new FutureTask<>(this::invoke);
+    Thread worker = Thread.startVirtualThread(invocation);
+
+    assertThat(auditStarted.await(1, TimeUnit.SECONDS)).isTrue();
+    worker.join(TimeUnit.SECONDS.toMillis(1));
+    assertThat(worker.isAlive()).isFalse();
+    assertThat(invocation.get().text()).isEqualTo("ok");
+    releaseAudit.countDown();
+    assertThat(auditFinished.await(1, TimeUnit.SECONDS)).isTrue();
+  }
+
   private void arrange(List<ModelCandidateChainPort.ModelCandidate> candidates) {
     when(chains.loadRuntime(ModelFunction.TUTOR)).thenReturn(
         new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, candidates));
@@ -130,7 +159,7 @@ class ModelInvocationRoutingAuditTest {
 
   private RoutingAuditEvent recorded() {
     var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
-    verify(audit).record(captured.capture());
+    verify(audit, timeout(1000)).record(captured.capture());
     return captured.getValue();
   }
 

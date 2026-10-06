@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,7 +45,7 @@ class ModelInvocationRecoverySelectorTest {
     verify(fixture.adapter).invoke(fixture.callFor("model-B"));
     verify(fixture.adapter, never()).invoke(fixture.callFor("model-A"));
     var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
-    verify(fixture.audit).record(captured.capture());
+    verify(fixture.audit, timeout(1000)).record(captured.capture());
     assertThat(captured.getValue().attempts().getFirst().result())
         .isEqualTo(RoutingAuditEvent.Result.SKIPPED);
     assertThat(captured.getValue().attempts().getFirst().failure().failureCategory()).isNull();
@@ -59,7 +60,7 @@ class ModelInvocationRecoverySelectorTest {
     fixture.invoke();
 
     var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
-    verify(fixture.audit).record(captured.capture());
+    verify(fixture.audit, timeout(1000)).record(captured.capture());
     assertThat(captured.getValue().summary().returnToPrimary()).isFalse();
   }
 
@@ -87,7 +88,7 @@ class ModelInvocationRecoverySelectorTest {
     fixture.invoke();
 
     var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
-    verify(fixture.audit).record(captured.capture());
+    verify(fixture.audit, timeout(1000)).record(captured.capture());
     assertThat(captured.getValue().summary().returnToPrimary()).isTrue();
     assertThat(captured.getValue().attempts().getFirst().target().priority()).isZero();
   }
