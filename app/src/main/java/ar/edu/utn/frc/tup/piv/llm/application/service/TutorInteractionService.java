@@ -27,7 +27,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -39,9 +38,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /** Implementa `POST /api/llm/tutor/interactions`: idempotencia →
- * guardarraíl de entrada (jailbreak sin llamar al modelo) → prompt con
- * histórico reciente → invocación del modelo → guardarraíl de salida si
- * `riskLevel` es alto/medio → persiste ambos mensajes → auditoría. */
+ * guardarraíl de entrada (jailbreak sin llamar al modelo) → cuota →
+ * clasificador de intención (aviso fijo si no es legítimo) → prompt con
+ * histórico reciente → modelo → guardarraíl de salida si `riskLevel` es
+ * alto/medio → persiste ambos mensajes → auditoría. */
 @Service
 public class TutorInteractionService {
   /** Logger para las fallas de modelo/proveedor degradadas a "unavailable"
@@ -96,6 +96,8 @@ public class TutorInteractionService {
 
   /** Política de control de cuotas y topes por desafío. */
   private final TutorQuotaPolicy quotaPolicy;
+  /** Capa 4: decide si el mensaje llega al modelo del tutor. */
+  private final TutorIntentGate intentGate;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -112,12 +114,17 @@ public class TutorInteractionService {
   public record Bookkeeping(
       IdempotencyRepository idempotency, AuditRepository audit, ObjectMapper mapper) { }
 
+  /** Controles previos al modelo: cuota y clasificador de intención.
+   * @param quota política de cuotas y tope por desafío
+   * @param classifier clasificador de intención, o {@code null} si no hay */
+  public record Guards(TutorQuotaPolicy quota, TutorIntentClassifier classifier) { }
+
   /** @param modelsParam modelo
    * @param bookkeeping idempotencia y auditoría
    * @param store repositorios
    * @param metricsParam métricas
    * @param timeoutMs timeout en ms
-   * @param quotaPolicyParam política de cuotas y tope por desafío */
+   * @param guards cuota y clasificador de intención */
   @Autowired
   public TutorInteractionService(
       ModelInvocationService modelsParam,
@@ -125,9 +132,11 @@ public class TutorInteractionService {
       ConversationStore store,
       TutorMetrics metricsParam,
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
-      TutorQuotaPolicy quotaPolicyParam) {
+      Guards guards) {
+    TutorQuotaPolicy quotaPolicyParam = guards.quota();
     this.models = modelsParam;
     this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
+    this.intentGate = new TutorIntentGate(guards.classifier(), this.metrics);
     this.idempotency = bookkeeping.idempotency();
     this.audit = bookkeeping.audit();
     this.conversations = store.conversations();
@@ -139,6 +148,22 @@ public class TutorInteractionService {
         quotaPolicyParam != null
             ? quotaPolicyParam
             : new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true);
+  }
+
+  /** @param modelsParam invocación al modelo tutor
+   * @param bookkeeping idempotencia, auditoría y su mapper
+   * @param store repositorios de conversaciones y mensajes
+   * @param metricsParam métricas de resultados y guardarraíles
+   * @param timeoutMs timeout de invocación al modelo
+   * @param quotaPolicyParam política de cuotas y tope por desafío */
+  public TutorInteractionService(
+      ModelInvocationService modelsParam,
+      Bookkeeping bookkeeping,
+      ConversationStore store,
+      TutorMetrics metricsParam,
+      long timeoutMs,
+      TutorQuotaPolicy quotaPolicyParam) {
+    this(modelsParam, bookkeeping, store, metricsParam, timeoutMs, new Guards(quotaPolicyParam, null));
   }
 
   /** Constructor de compatibilidad para pruebas con métricas y timeout.
@@ -194,8 +219,7 @@ public class TutorInteractionService {
     // lo decide practice-service, que es quien invoca al tutor.
     Conversation existing = existingConversation(request);
 
-    String hash = hash(request);
-    var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
+    var replay = idempotency.replay(OPERATION, actor, idempotencyKey, request.fingerprint());
     if (replay.isPresent()) {
       return parse(replay.get());
     }
@@ -209,25 +233,7 @@ public class TutorInteractionService {
     if (inputGuard.isSuspicious(request.message())) {
       Conversation conversation =
           existing != null ? existing : conversations.save(nuevaConversacion(request));
-      Message studentMsg =
-          new Message(
-              new Message.Core(
-                  UUID.randomUUID(),
-                  conversation.id(),
-                  Message.ROL_ALUMNO,
-                  request.message(),
-                  OffsetDateTime.now()),
-              new Message.Audit(request.attemptId(), traceId, Message.ORIGEN_GUARDARRAIL_ENTRADA),
-              new Message.Execution(null, null, 0L, Message.INCIDENTE_JAILBREAK));
-      Message tutorMsg =
-          Message.deTutor(
-              conversation.id(),
-              InputGuard.SAFE_REDIRECT,
-              Message.ORIGEN_GUARDARRAIL_ENTRADA,
-              new Message.AuditMetadata(
-                  request.attemptId(), traceId, null, null, 0L, Message.INCIDENTE_JAILBREAK));
-      messages.saveAll(List.of(studentMsg, tutorMsg));
-      response = new Response(InputGuard.SAFE_REDIRECT, STATE_COMPLETED, conversation.id());
+      response = block(TutorIntentGate.Blocked.jailbreak(), request, conversation, traceId);
       guard = Guardrail.INPUT_SUSPICIOUS;
     } else {
       try {
@@ -245,12 +251,7 @@ public class TutorInteractionService {
 
       Conversation conversation =
           existing != null ? existing : conversations.save(nuevaConversacion(request));
-      List<Message> recentHistory = recentHistory(conversation.id());
-      Message studentMsg =
-          Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId);
-      messages.save(studentMsg);
-      InvocationOutcome outcome = invokeModel(request, conversation, recentHistory);
-      TurnResult turn = processTurn(outcome, request, conversation, traceId);
+      TurnResult turn = classifiedTurn(request, conversation, traceId);
       response = turn.response();
       guard = turn.guard();
     }
@@ -264,6 +265,29 @@ public class TutorInteractionService {
       metrics.recordGuardrail(guard);
     }
     return response;
+  }
+
+  // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
+  // al modelo, con el tiempo que dejó libre el clasificador.
+  private TurnResult classifiedTurn(Request request, Conversation conversation, String traceId) {
+    var decision = intentGate.decide(request.message(), timeout);
+    if (decision.blocked() != null) {
+      return new TurnResult(
+          block(decision.blocked(), request, conversation, traceId), decision.guard());
+    }
+    List<Message> recentHistory = recentHistory(conversation.id());
+    messages.save(
+        Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId));
+    InvocationOutcome outcome =
+        invokeModel(request, conversation, recentHistory, decision.remaining());
+    return processTurn(outcome, request, conversation, traceId);
+  }
+
+  private Response block(
+      TutorIntentGate.Blocked blocked, Request request, Conversation conversation, String traceId) {
+    messages.saveAll(
+        blocked.messages(conversation.id(), request.message(), request.attemptId(), traceId));
+    return new Response(blocked.notice(), STATE_COMPLETED, conversation.id());
   }
 
   // Si solo se ocultó el código, la explicación llegó: cuenta como respondida.
@@ -411,13 +435,13 @@ public class TutorInteractionService {
   }
 
   private InvocationOutcome invokeModel(
-      Request request, Conversation conversation, List<Message> history) {
+      Request request, Conversation conversation, List<Message> history, Duration budget) {
     String userPrompt =
         promptTemplate.buildUserPrompt(request.challengeId(), request.message(), history);
     String system = promptTemplate.buildSystemPrompt();
     long start = System.currentTimeMillis();
     try {
-      var result = models.invoke(ModelFunction.TUTOR, system, userPrompt, timeout);
+      var result = models.invoke(ModelFunction.TUTOR, system, userPrompt, budget);
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),
@@ -487,29 +511,6 @@ public class TutorInteractionService {
     }
   }
 
-  private String hash(Request request) {
-    try {
-      var digest = MessageDigest.getInstance("SHA-256");
-      String canonical =
-          request.attemptId()
-              + "|"
-              + request.challengeId()
-              + "|"
-              + request.courseCohortId()
-              + "|"
-              + request.learnerId()
-              + "|"
-              + request.message()
-              + "|"
-              + request.riskLevel()
-              + "|"
-              + request.conversacionId();
-      return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException exception) {
-      throw new IllegalStateException(exception);
-    }
-  }
-
   /** Solicitud de interacción del alumno con el tutor.
    * @param identity identificadores de la interacción
    * @param content mensaje y conversación asociada
@@ -575,6 +576,30 @@ public class TutorInteractionService {
     /** @return solución esperada, si fue provista */
     public String expectedSolution() {
       return safety.expectedSolution();
+    }
+
+    /** @return huella del pedido, para detectar una Idempotency-Key reusada */
+    String fingerprint() {
+      try {
+        var digest = MessageDigest.getInstance("SHA-256");
+        String canonical =
+            attemptId()
+                + "|"
+                + challengeId()
+                + "|"
+                + courseCohortId()
+                + "|"
+                + learnerId()
+                + "|"
+                + message()
+                + "|"
+                + riskLevel()
+                + "|"
+                + conversacionId();
+        return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
+      } catch (NoSuchAlgorithmException exception) {
+        throw new IllegalStateException(exception);
+      }
     }
 
     @Override

@@ -440,10 +440,11 @@ public class ModelInvocationService {
 
   /** El tutor no reintenta: el API Gateway corta a los 3 s, así que un segundo
    * intento nunca llega a tiempo y conviene responder `unavailable` enseguida.
+   * MODERATOR (clasificador de intención) corre dentro de ese mismo plazo.
    * @param function función de IA invocada
    * @return si el gateway puede reintentar fallas transitorias */
   private static boolean retries(ModelFunction function) {
-    return function != ModelFunction.TUTOR;
+    return function != ModelFunction.TUTOR && function != ModelFunction.MODERATOR;
   }
 
   /** @param function función de IA invocada

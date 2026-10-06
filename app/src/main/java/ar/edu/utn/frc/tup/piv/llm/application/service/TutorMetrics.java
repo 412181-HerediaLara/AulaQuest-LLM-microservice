@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,14 @@ public final class TutorMetrics {
   static final String INTERACTIONS = "llm.tutor.interactions";
   /** Veces que un guardarraíl cortó o reemplazó una consulta. */
   static final String GUARDRAILS = "llm.tutor.guardrails";
+  /** Mensajes que pasaron por el clasificador de intención, por resultado. */
+  static final String INTENTS = "llm.tutor.intents";
+  /** Veces que el clasificador corrió y no decidió, por motivo. */
+  static final String INTENT_FAILURES = "llm.tutor.intent.failures";
+  /** Valor de {@code layer} para los cortes del clasificador de intención. */
+  private static final String INTENT_LAYER = "intent";
+  /** Valor de {@code intent} cuando el clasificador no pudo decidir. */
+  static final String UNCLASSIFIED = "unclassified";
 
   /** Registro Micrometer, o {@code null} si no hay uno. */
   private final MeterRegistry meters;
@@ -48,6 +57,21 @@ public final class TutorMetrics {
     }
   }
 
+  /** @param intent intención detectada, o {@code null} si el clasificador
+   *     corrió y no pudo decidir (el mensaje siguió al tutor) */
+  public void recordIntent(TutorIntent intent) {
+    if (meters != null) {
+      meters.counter(INTENTS, "intent", intent == null ? UNCLASSIFIED : intent.wire()).increment();
+    }
+  }
+
+  /** @param failure por qué el clasificador corrió y no decidió */
+  public void recordIntentFailure(TutorIntentClassifier.Failure failure) {
+    if (meters != null && failure != null) {
+      meters.counter(INTENT_FAILURES, "reason", failure.tag()).increment();
+    }
+  }
+
   /** Resultado de una consulta. "blocked" es un corte de guardarraíl: para el
    * contrato HTTP la respuesta sigue siendo {@code state: completed}. */
   public enum Outcome {
@@ -70,6 +94,14 @@ public final class TutorMetrics {
   public enum Guardrail {
     /** Capa 1: el mensaje del alumno es sospechoso. */
     INPUT_SUSPICIOUS("input", "suspicious"),
+    /** Capa 4: el alumno pide el ejercicio resuelto. */
+    INTENT_ASKS_SOLUTION(INTENT_LAYER, "asks_solution"),
+    /** Capa 4: el alumno intenta saltear las reglas del tutor. */
+    INTENT_MANIPULATION(INTENT_LAYER, "manipulation"),
+    /** Capa 4: el mensaje no tiene que ver con el desafío. */
+    INTENT_OFF_TOPIC(INTENT_LAYER, "off_topic"),
+    /** Capa 4: el mensaje insulta o agrede. */
+    INTENT_OFFENSIVE(INTENT_LAYER, "offensive"),
     /** Capa 6: la respuesta contiene la solución esperada. */
     OUTPUT_SOLUTION("output", "solution"),
     /** Capa 6: la respuesta tenía forma de código y se reemplazó toda. */
@@ -94,6 +126,18 @@ public final class TutorMetrics {
         case SOLUTION -> OUTPUT_SOLUTION;
         case CODE -> OUTPUT_CODE;
         case CODE_HIDDEN -> OUTPUT_CODE_HIDDEN;
+      };
+    }
+
+    /** @param intent intención que corta el mensaje (nunca la legítima)
+     * @return el guardarraíl de la capa 4 que corresponde a esa intención */
+    public static Guardrail forIntent(TutorIntent intent) {
+      return switch (intent) {
+        case ASKS_SOLUTION -> INTENT_ASKS_SOLUTION;
+        case MANIPULATION -> INTENT_MANIPULATION;
+        case OFF_TOPIC -> INTENT_OFF_TOPIC;
+        case OFFENSIVE -> INTENT_OFFENSIVE;
+        case LEGITIMATE -> throw new IllegalArgumentException("legitimate no corta el mensaje");
       };
     }
 

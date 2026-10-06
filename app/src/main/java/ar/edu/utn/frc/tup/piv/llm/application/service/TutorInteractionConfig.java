@@ -22,6 +22,15 @@ public class TutorInteractionConfig {
     return new TutorInteractionService.ConversationStore(conversations, messages);
   }
 
+  /** @param quota política de cuotas y tope por desafío
+   * @param classifier clasificador de intención del mensaje
+   * @return los controles previos al modelo agrupados */
+  @Bean
+  public TutorInteractionService.Guards tutorGuards(
+      TutorQuotaPolicy quota, TutorIntentClassifier classifier) {
+    return new TutorInteractionService.Guards(quota, classifier);
+  }
+
   /** @param idempotency repositorio de idempotencia
    * @param audit registro de auditoría
    * @param mapper mapper Jackson para el payload idempotente
