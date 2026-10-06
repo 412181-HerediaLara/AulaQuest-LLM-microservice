@@ -14,6 +14,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class EventOutboxRepository {
 
+  /** Máximo de reintentos por fila; las superadas se omiten del poll. */
+  public static final int MAX_PUBLISH_ATTEMPTS = 10;
+
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
   /** Usado para serializar el payload del evento a JSON. */
@@ -54,12 +57,13 @@ public class EventOutboxRepository {
   }
 
   /** @param limit cantidad máxima de filas a devolver
-   * @return los eventos aún no publicados, en orden de creación */
+   * @return filas con menos de {@link #MAX_PUBLISH_ATTEMPTS} intentos */
   public List<OutboxRow> findUnpublished(int limit) {
     return jdbc.query(
         "select event_id, topic, message_key, event_type, producer, occurred_at, payload, "
             + "request_id, traceparent, attempts "
-            + "from llm.event_outbox where published_at is null order by created_at asc limit ?",
+            + "from llm.event_outbox where published_at is null and attempts < ? "
+            + "order by created_at asc limit ?",
         (rs, rowNum) ->
             new OutboxRow(
                 new EventIdentity(
@@ -75,7 +79,7 @@ public class EventOutboxRepository {
                     new OutboxRow.Correlation(
                         rs.getString("request_id"), rs.getString("traceparent")),
                     rs.getInt("attempts"))),
-        limit);
+        MAX_PUBLISH_ATTEMPTS, limit);
   }
 
   /** @param eventId evento a marcar como publicado */

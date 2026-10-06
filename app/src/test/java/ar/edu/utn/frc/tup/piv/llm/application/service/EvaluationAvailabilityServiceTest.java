@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -16,7 +17,7 @@ class EvaluationAvailabilityServiceTest {
   @Test
   void queuesEvaluationWhenNoValidCalibrationExists() {
     var store = mock(CalibrationWorkflowStore.class);
-    var service = new EvaluationAvailabilityService(store);
+    var service = new EvaluationAvailabilityService(store, true);
     UUID attemptId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
     UUID idempotencyKey = UUID.randomUUID();
@@ -32,7 +33,7 @@ class EvaluationAvailabilityServiceTest {
   @Test
   void doesNotQueueEvaluationWhenValidCalibrationExists() {
     var store = mock(CalibrationWorkflowStore.class);
-    var service = new EvaluationAvailabilityService(store);
+    var service = new EvaluationAvailabilityService(store, true);
     UUID attemptId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
     UUID idempotencyKey = UUID.randomUUID();
@@ -43,6 +44,35 @@ class EvaluationAvailabilityServiceTest {
 
     assertThat(queued).isFalse();
     verify(store, never()).enqueue(attemptId, challengeId, idempotencyKey);
+  }
+
+  @Test
+  void whenGateIsDisabledQueueWhenUnavailableReturnsFalseWithoutCalibrationCheck() {
+    var store = mock(CalibrationWorkflowStore.class);
+    var service = new EvaluationAvailabilityService(store, false);
+    UUID attemptId = UUID.randomUUID();
+    UUID challengeId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+
+    boolean queued = service.queueWhenUnavailable(attemptId, challengeId, idempotencyKey);
+
+    assertThat(queued).isFalse();
+    verify(store, never()).hasValidCalibration(any());
+    verify(store, never()).enqueue(any(), any(), any());
+  }
+
+  @Test
+  void whenChallengeIdIsNullQueueWhenUnavailableReturnsFalseWithoutCalibrationCheck() {
+    var store = mock(CalibrationWorkflowStore.class);
+    var service = new EvaluationAvailabilityService(store, true);
+    UUID attemptId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+
+    boolean queued = service.queueWhenUnavailable(attemptId, null, idempotencyKey);
+
+    assertThat(queued).isFalse();
+    verify(store, never()).hasValidCalibration(any());
+    verify(store, never()).enqueue(any(), any(), any());
   }
 
   @Test

@@ -1,20 +1,26 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class EventOutboxRepositoryTest {
@@ -43,6 +49,25 @@ class EventOutboxRepositoryTest {
             contains("\"attemptId\":\"a-1\""),
             eq("req-1"),
             eq("tp-1"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void findUnpublishedFiltersRowsExceedingMaxPublishAttempts() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    when(jdbc.query(anyString(), any(RowMapper.class), any(), any()))
+        .thenReturn(Collections.emptyList());
+
+    repository.findUnpublished(5);
+
+    ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+    verify(jdbc).query(
+        sqlCaptor.capture(),
+        any(RowMapper.class),
+        eq(EventOutboxRepository.MAX_PUBLISH_ATTEMPTS),
+        eq(5));
+    assertThat(sqlCaptor.getValue()).contains("attempts < ?");
   }
 
   @Test

@@ -127,7 +127,7 @@ public class PracticeAttemptClosedListener {
           KafkaTopics.LLM_EVENTS,
           key,
           rawValue,
-          "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId, challengeId o transcript válidos");
+          "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
       return;
     }
     // Correlación del evento en el MDC mientras se evalúa: los SCORE_*
@@ -261,7 +261,7 @@ public class PracticeAttemptClosedListener {
           uuid(payload, "attemptId"),
           uuid(payload, "courseCohortId"),
           uuid(payload, "learnerId"),
-          uuid(payload, "challengeId"),
+          uuidOrNull(payload, "challengeId"),
           transcript);
     } catch (IllegalArgumentException notUuid) {
       return null;
@@ -270,6 +270,21 @@ public class PracticeAttemptClosedListener {
 
   private static UUID uuid(JsonNode payload, String field) {
     return UUID.fromString(payload.path(field).asText(""));
+  }
+
+  /** @param payload nodo payload del evento
+   * @param field nombre del campo a leer
+   * @return el UUID del campo, o null si el campo falta o no es un UUID válido */
+  private static UUID uuidOrNull(JsonNode payload, String field) {
+    String text = payload.path(field).asText(null);
+    if (text == null || text.isBlank()) {
+      return null;
+    }
+    try {
+      return UUID.fromString(text);
+    } catch (IllegalArgumentException notUuid) {
+      return null;
+    }
   }
 
   /** Correlación recibida en los headers del evento.

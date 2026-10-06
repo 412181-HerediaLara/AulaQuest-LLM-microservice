@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -300,6 +301,26 @@ class PracticeAttemptClosedListenerTest {
         + challengeId
         + "\",\"transcript\":[{\"role\":\"student\"}]}";
   }
+  @Test
+  void whenChallengeIdIsAbsentFromPayloadGateIsCalledWithNullAndAttemptIsEvaluatedDirectly() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    // availability returns false by default (Mockito) → evaluate directly
+    String payloadWithoutChallengeId =
+        "{\"attemptId\":\""
+            + attemptId
+            + "\",\"courseCohortId\":\""
+            + cohortId
+            + "\",\"learnerId\":\""
+            + learnerId
+            + "\",\"transcript\":[{\"role\":\"student\"}]}";
+
+    receive(attemptClosed("ATTEMPT_CLOSED", payloadWithoutChallengeId));
+
+    verify(availability).queueWhenUnavailable(eq(attemptId), isNull(), eq(eventId));
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
   @Test
   void whenTheChallengeHasNoCalibrationTheAttemptIsQueuedAndNotEvaluated() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);

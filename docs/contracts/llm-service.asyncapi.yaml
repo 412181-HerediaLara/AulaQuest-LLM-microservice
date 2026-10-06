@@ -250,7 +250,7 @@ components:
             eventType: { const: ATTEMPT_CLOSED }
             payload:
               type: object
-              required: [attemptId, courseCohortId, learnerId, challengeId, transcript]
+              required: [attemptId, courseCohortId, learnerId, transcript]
               properties:
                 attemptId: { type: string, format: uuid }
                 courseCohortId: { type: string, format: uuid }

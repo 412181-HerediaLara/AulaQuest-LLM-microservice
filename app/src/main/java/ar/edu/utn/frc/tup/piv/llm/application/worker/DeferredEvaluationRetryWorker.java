@@ -129,7 +129,8 @@ public class DeferredEvaluationRetryWorker {
                 attempt.attemptId(),
                 attempt.courseCohortId(),
                 attempt.learnerId(),
-                // deferred_evaluations no persiste challengeId (US #369 aún pendiente).
+                // deferred_evaluations no persiste challengeId (US #369); con la compuerta
+                // apagada (llm.evaluations.calibration-gate-enabled=false) el null es inocuo.
                 null,
                 attempt.transcript()));
     if (outcome == EvaluationOutcome.DEFERRED) {
