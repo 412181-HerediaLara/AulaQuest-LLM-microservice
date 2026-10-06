@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -68,7 +69,7 @@ class RagChatServiceTest {
 
     assertThat(response.estado()).isEqualTo("BLOCKED_NO_SOURCE");
     assertThat(response.tokensGastados()).isZero();
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     verify(embeddings, never()).embed(anyString(), any());
     verify(vectorStore, never())
         .searchTopK(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
@@ -105,7 +106,7 @@ class RagChatServiceTest {
     assertThat(response.tokensGastados()).isZero();
     assertThat(response.cached()).isFalse();
     assertThat(response.fuentes()).isEmpty();
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     verify(embeddings, never()).embed(any(), any());
     verify(vectorStore, never())
         .searchTopK(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
@@ -157,7 +158,7 @@ class RagChatServiceTest {
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("respuesta", "fake", "fake-socratic-v1"));
 
     var service =
@@ -211,7 +212,7 @@ class RagChatServiceTest {
     assertThat(response.fuentes()).isEmpty();
     verify(vectorStore, never())
         .searchTopK(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   @Test
@@ -312,7 +313,7 @@ class RagChatServiceTest {
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("respuesta", "fake", "fake-socratic-v1"));
     var service =
         buildServiceWithEmbeddings(
@@ -333,7 +334,7 @@ class RagChatServiceTest {
 
     assertThat(second.estado()).isEqualTo("BLOCKED_RATE_LIMIT");
     assertThat(second.tokensGastados()).isZero();
-    verify(models, org.mockito.Mockito.times(1)).invoke(any(), anyString(), anyString(), any());
+    verify(models, org.mockito.Mockito.times(1)).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   private void assertBlockedBeforeTheModel(String pregunta, String expectedStatus) {
@@ -362,7 +363,7 @@ class RagChatServiceTest {
         .isEqualTo(expectedStatus);
     assertThat(response.respuesta()).as("el bloqueo explica el motivo al alumno").isNotBlank();
     assertThat(response.tokensGastados()).isZero();
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     verify(embeddings, never()).embed(any(), any());
     verify(vectorStore, never())
         .searchTopK(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
@@ -390,7 +391,7 @@ class RagChatServiceTest {
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "Docker comparte el kernel del sistema anfitrión.", "fake", "fake-socratic-v1"));
@@ -414,7 +415,7 @@ class RagChatServiceTest {
     assertThat(response.fuentes().get(0).pageNumber()).isEqualTo(4);
     assertThat(response.fuentes().get(0).textoExtracto()).isNotBlank();
     assertThat(response.conversacionId()).isNotNull();
-    verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
+    verify(models).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     verify(messages, org.mockito.Mockito.times(2)).save(any(Message.class));
   }
 
@@ -435,7 +436,7 @@ class RagChatServiceTest {
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
     ModelInvocationService models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "Docker comparte el kernel del sistema anfitrión.", "fake", "fake-socratic-v1"));
@@ -493,7 +494,7 @@ class RagChatServiceTest {
     RagChatService.Response response = service.responder(request, UUID.randomUUID(), actor);
 
     assertThat(response.estado()).isEqualTo("BLOCKED_INJECTION");
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     verify(embeddings, never()).embed(anyString(), any());
   }
 
@@ -518,7 +519,7 @@ class RagChatServiceTest {
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "Docker comparte el kernel del sistema anfitrión.", "fake", "fake-socratic-v1"));
@@ -541,7 +542,7 @@ class RagChatServiceTest {
     assertThat(second.cached()).isTrue();
     assertThat(second.tokensGastados()).isZero();
     assertThat(second.respuesta()).isEqualTo(first.respuesta());
-    verify(models, org.mockito.Mockito.times(1)).invoke(any(), anyString(), anyString(), any());
+    verify(models, org.mockito.Mockito.times(1)).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   /**
@@ -571,7 +572,7 @@ class RagChatServiceTest {
     assertThat(first.cached()).isFalse();
     assertThat(second.cached()).isTrue();
     assertThat(second.tokensGastados()).isZero();
-    verify(models, org.mockito.Mockito.times(1)).invoke(any(), anyString(), anyString(), any());
+    verify(models, org.mockito.Mockito.times(1)).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   /**
@@ -598,7 +599,7 @@ class RagChatServiceTest {
             anotherActor());
 
     assertThat(second.cached()).isFalse();
-    verify(models, org.mockito.Mockito.times(2)).invoke(any(), anyString(), anyString(), any());
+    verify(models, org.mockito.Mockito.times(2)).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   /**
@@ -636,7 +637,7 @@ class RagChatServiceTest {
     assertThat(afterRetire.cached())
         .as("no se sirve la respuesta que citaba la fuente retirada")
         .isFalse();
-    verify(models, org.mockito.Mockito.times(2)).invoke(any(), anyString(), anyString(), any());
+    verify(models, org.mockito.Mockito.times(2)).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   private CallerIdentity anotherActor() {
@@ -664,7 +665,7 @@ class RagChatServiceTest {
 
   private ModelInvocationService answeringModel() {
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "Docker comparte el kernel del sistema anfitrión.", "fake", "fake-socratic-v1"));
@@ -727,7 +728,7 @@ class RagChatServiceTest {
     var response = service.responder(request, UUID.randomUUID(), actor);
 
     assertThat(response.respuesta()).isEqualTo("respuesta guardada");
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   private List<DocumentChunk> sampleChunks(UUID docId, int count) {

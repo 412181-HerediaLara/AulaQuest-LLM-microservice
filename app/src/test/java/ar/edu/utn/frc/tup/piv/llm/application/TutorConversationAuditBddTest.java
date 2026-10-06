@@ -106,7 +106,7 @@ class TutorConversationAuditBddTest {
     UUID courseCohortId = UUID.randomUUID();
     UUID learnerId = actor.delegatedUserId();
 
-    when(models.invoke(any(), any(), any(), any()))
+    when(models.invokeWithActor(any(), any(), any(), any(), any()))
         .thenReturn(new ModelInvocationResult("¿Qué estructura de datos pensás que conviene usar?", "openai", "gpt-4o-mini"));
 
     var request =
@@ -153,7 +153,7 @@ class TutorConversationAuditBddTest {
     UUID learnerId = actor.delegatedUserId();
 
     String codigoProhibido = "public int sumar(int a, int b) { return a + b; }";
-    when(models.invoke(any(), any(), any(), any()))
+    when(models.invokeWithActor(any(), any(), any(), any(), any()))
         .thenReturn(new ModelInvocationResult("Acá tenés el código:\n" + codigoProhibido, "openai", "gpt-4o-mini"));
 
     var request =
@@ -189,7 +189,7 @@ class TutorConversationAuditBddTest {
     UUID courseCohortId = UUID.randomUUID();
     UUID learnerId = actor.delegatedUserId();
 
-    when(models.invoke(any(), any(), any(), any()))
+    when(models.invokeWithActor(any(), any(), any(), any(), any()))
         .thenThrow(new ProviderUnavailableException("HTTP 503 Service Unavailable"));
 
     var req1 =
@@ -211,7 +211,7 @@ class TutorConversationAuditBddTest {
           // CA4: El aviso de unavailable NO debe figurar en el histórico entregado al modelo
           assertThat(userPrompt).doesNotContain("El tutor no está disponible en este momento");
           return new ModelInvocationResult("Muy bien, sigamos.", "openai", "gpt-4o-mini");
-        }).when(models).invoke(any(), any(), any(), any());
+        }).when(models).invokeWithActor(any(), any(), any(), any(), any());
 
     var req2 =
         tutorRequest(
@@ -333,7 +333,7 @@ class TutorConversationAuditBddTest {
             + "}\n"
             + "Pensá en cómo incrementás la variable.";
 
-    when(models.invoke(any(), any(), any(), any()))
+    when(models.invokeWithActor(any(), any(), any(), any(), any()))
         .thenReturn(new ModelInvocationResult(respuestaConCodigo, "gpt-4o-mini", "v1"));
 
     var request =
