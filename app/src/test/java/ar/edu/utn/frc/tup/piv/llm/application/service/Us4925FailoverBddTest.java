@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -141,7 +142,7 @@ class Us4925FailoverBddTest {
 
     private RoutingAuditEvent audit() {
       var capture = ArgumentCaptor.forClass(RoutingAuditEvent.class);
-      verify(auditPort).record(capture.capture());
+      verify(auditPort, timeout(1000)).record(capture.capture());
       return capture.getValue();
     }
 

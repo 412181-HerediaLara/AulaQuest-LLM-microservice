@@ -57,8 +57,9 @@ Para completar la evidencia técnica relacionada sin repetir pruebas ya existent
    `/actuator/prometheus` como `llm_gateway_routing_*`.
 6. En una base local, observar la traza durable con una consulta de solo lectura a
    `llm.audit_events`, filtrando `action = 'gateway.routing.completed'`; `details` contiene
-   resultado, candidato final e intentos ordenados. Reiniciar el stack elimina los registros en
-   memoria de `/calls` y `/usage`; la auditoría permanece en PostgreSQL.
+   resultado, candidato final e intentos ordenados. La escritura durable es eventual y de mejor
+   esfuerzo: consultar con polling acotado, no asumir que estará al retornar TUTOR. Reiniciar el
+   stack elimina los registros en memoria de `/calls` y `/usage`; la auditoría permanece en PostgreSQL.
 
 El backend local no expone un interruptor de fallos de propósito general. Para A→B, A→B→C,
 agotamiento, breaker y recovery se usa la prueba controlada anterior: agregar un endpoint o una
