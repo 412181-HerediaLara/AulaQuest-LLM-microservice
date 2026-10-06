@@ -113,6 +113,14 @@ class RagMetricsTest {
   }
 
   @Test
+  void recordsOcrTruncation() {
+    metrics.recordOcrTruncated();
+
+    assertThat(registry.find("llm.rag.ingestion.ocr.truncated").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
   void exposesTheIngestionMetricsInThePrometheusRegistry() {
     PrometheusMeterRegistry prometheus =
         new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
@@ -120,11 +128,13 @@ class RagMetricsTest {
 
     prometheusMetrics.recordPagesExtracted(2, "file", "text");
     prometheusMetrics.recordJobStateTransition(RagJobState.SUCCEEDED);
+    prometheusMetrics.recordOcrTruncated();
 
     assertThat(prometheus.scrape())
         .contains("llm_rag_ingestion_pages_total")
         .contains("source_type=\"file\"")
         .contains("llm_rag_ingestion_jobs_total")
-        .contains("state=\"succeeded\"");
+        .contains("state=\"succeeded\"")
+        .contains("llm_rag_ingestion_ocr_truncated_total");
   }
 }

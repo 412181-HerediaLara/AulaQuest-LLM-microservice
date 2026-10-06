@@ -708,7 +708,7 @@ class RagIngestionServiceTest {
     when(diagrams.detectImages(any())).thenReturn(List.of());
     ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr =
         mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class);
-    when(ocr.recognize(any(), org.mockito.ArgumentMatchers.eq(1)))
+    when(ocr.recognize(any(), org.mockito.ArgumentMatchers.eq(1), any()))
         .thenReturn(Optional.of("texto reconocido por OCR"));
     VectorStorePort vectorStore = mock(VectorStorePort.class);
     RagDocumentRepository documents = mock(RagDocumentRepository.class);

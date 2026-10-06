@@ -17,4 +17,22 @@ public record QualityReport(
     int pagesWithoutText,
     int thresholdValue,
     boolean passed,
-    OffsetDateTime evaluatedAt) { }
+    OffsetDateTime evaluatedAt) {
+
+  /** @return el mismo reporte pero reprobado: señala material incompleto, por
+   *     ejemplo cuando se agotó el presupuesto de OCR (HU #3989, B1) */
+  public QualityReport incomplete() {
+    return new QualityReport(
+        documentId,
+        courseCohortId,
+        contentId,
+        version,
+        pages,
+        charsPerPageAvg,
+        nonPrintableRatio,
+        pagesWithoutText,
+        thresholdValue,
+        false,
+        evaluatedAt);
+  }
+}

@@ -2,7 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import java.awt.image.BufferedImage;
+import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import net.sourceforge.tess4j.Tesseract;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -34,6 +41,15 @@ public final class Tess4jOcrAdapter implements OcrPort {
   /** Rotación de página de tres cuartos de vuelta: también intercambia ancho y alto. */
   private static final int ROTATION_THREE_QUARTER_TURN = 270;
 
+  /** Ejecutor daemon para acotar el render + OCR con el presupuesto restante (B2). */
+  private static final ExecutorService OCR_EXECUTOR =
+      Executors.newCachedThreadPool(
+          runnable -> {
+            Thread thread = new Thread(runnable, "rag-ocr");
+            thread.setDaemon(true);
+            return thread;
+          });
+
   /** Interruptor del OCR. */
   private final boolean enabled;
   /** Idiomas de Tesseract (p.ej. "spa" o "spa+eng"). */
@@ -60,10 +76,39 @@ public final class Tess4jOcrAdapter implements OcrPort {
   }
 
   @Override
-  public Optional<String> recognize(byte[] pdfBytes, int pageNumber) {
+  public Optional<String> recognize(byte[] pdfBytes, int pageNumber, Duration budget) {
     if (!enabled || pdfBytes == null || pdfBytes.length == 0 || pageNumber < 1) {
       return Optional.empty();
     }
+    if (budget == null || budget.isZero() || budget.isNegative()) {
+      return recognizeNow(pdfBytes, pageNumber);
+    }
+    // El render + Tesseract corren en un hilo aparte para poder cancelarlos si
+    // exceden el presupuesto restante del documento (B2).
+    Future<Optional<String>> task = OCR_EXECUTOR.submit(() -> recognizeNow(pdfBytes, pageNumber));
+    try {
+      return task.get(budget.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (TimeoutException timeout) {
+      task.cancel(true);
+      LOG.warn(
+          "OCR excedió el presupuesto de {} ms en la página {}; se omite",
+          budget.toMillis(),
+          pageNumber);
+      return Optional.empty();
+    } catch (InterruptedException interrupted) {
+      task.cancel(true);
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (ExecutionException failed) {
+      if (failed.getCause() instanceof Error error) {
+        rethrowIfFatal(error);
+      }
+      LOG.warn("OCR falló en la página {}: {}", pageNumber, failed.getMessage());
+      return Optional.empty();
+    }
+  }
+
+  private Optional<String> recognizeNow(byte[] pdfBytes, int pageNumber) {
     try (PDDocument document = Loader.loadPDF(pdfBytes)) {
       if (pageNumber > document.getNumberOfPages()) {
         return Optional.empty();

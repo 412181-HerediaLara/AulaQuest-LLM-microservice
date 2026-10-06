@@ -58,6 +58,9 @@ public final class RagMetrics {
    * estancado, #4010). */
   static final String INGESTION_RUNNING = "llm.rag.ingestion.running";
 
+  /** Páginas escaneadas omitidas por agotar el presupuesto de OCR (HU #3989, B1). */
+  static final String INGESTION_OCR_TRUNCATED = "llm.rag.ingestion.ocr.truncated";
+
   /** Nombre del tag source_type. */
   private static final String TAG_SOURCE_TYPE = "source_type";
 
@@ -154,6 +157,14 @@ public final class RagMetrics {
   /** Marca la finalización de un trabajo de ingesta en ejecución. */
   public void markJobFinished() {
     adjustRunning(-1);
+  }
+
+  /** Registra que el presupuesto de OCR se agotó y quedaron escaneadas sin texto
+   * (HU #3989, B1). */
+  public void recordOcrTruncated() {
+    if (meters != null) {
+      meters.counter(INGESTION_OCR_TRUNCATED).increment();
+    }
   }
 
   private void adjustRunning(int delta) {

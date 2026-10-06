@@ -97,13 +97,15 @@ public class RagIngestionServiceConfig {
    * @param embeddings vectorización del contenido
    * @param chunker segmentador del texto OCR y de tablas
    * @param maxProcessingMs tope de tiempo del OCR por documento
+   * @param metrics métricas de observabilidad RAG
    * @return constructor de chunks visuales */
   @Bean
   public RagVisualIndexer ragVisualIndexer(
       RagIngestionService.DocumentProcessing documentProcessing,
       EmbeddingInvocationService embeddings,
       TextChunker chunker,
-      @Value("${llm.rag.max-processing-ms:300000}") long maxProcessingMs) {
+      @Value("${llm.rag.max-processing-ms:300000}") long maxProcessingMs,
+      RagMetrics metrics) {
     return new RagVisualIndexer(
         new RagVisualIndexer.Ports(
             documentProcessing.diagramDetector(),
@@ -114,7 +116,8 @@ public class RagIngestionServiceConfig {
         chunker,
         new RagVisualIndexer.Timeouts(
             java.time.Duration.ofMillis(DEFAULT_EMBEDDING_TIMEOUT_MS),
-            java.time.Duration.ofMillis(maxProcessingMs)));
+            java.time.Duration.ofMillis(maxProcessingMs)),
+        metrics);
   }
 
   /** @param properties propiedades de fragmentación

@@ -13,6 +13,8 @@
 | Endpoint / flujo | Código | Estado | Nota |
 |---|---|---|---|
 | [Ingesta e indexado](ingesta.md) | `RagController` (`/documents`), `RagIngestionService` | 🟡 | Sin embeddings reales; PDF en `BYTEA`, no filesystem ni referencia externa |
+| [Ingesta visual (diagramas, tablas, OCR)](ingesta-visual.md) | `RagVisualIndexer`, `Tess4jOcrAdapter`, `PdfBoxTableExtractionAdapter`, `PageClassifier` | 🟢 | Tesseract en la imagen; topes de páginas y de OCR (HU #3989) |
+| [Reporte de calidad](calidad.md) | `RagQualityService`, `IngestionQualityEvaluator`, `rag_quality_reports` | 🟢 | `enforce=false` por defecto; OCR truncado → `passed=false` (HU #3989) |
 | [Chat con citas](chat.md) | `RagController` (`/chat`), `RagChatService`, `RagQueryGuardrail` | 🟡 | Sin proveedor real de LLM; `state=blocked` heredado sin usar |
 | [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
 
@@ -37,7 +39,7 @@ versionado en el repo) — resumen:
 ## Huecos a dejar dicho, no inventado
 
 1. **Decodificación de diagramas es heurística** (bounding boxes + texto vectorial de PDFBox),
-   no el pipeline de visión por computadora (OpenCV/Tess4J) que describe el spike
+   no el pipeline de visión por computadora (OpenCV) que describe el spike
    [`docs/31`](../../../03-capacidades-de-ia/rag-e-ingesta/02-spike-rag-multifuente.md). No presentarlo como
    "detección con IA".
 2. **Sin proveedor real de embeddings ni de LLM conectado.** `FakeEmbeddingAdapter` y

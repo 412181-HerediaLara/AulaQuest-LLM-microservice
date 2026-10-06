@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -47,6 +48,8 @@ final class RagVisualIndexer {
   /** Presupuesto de tiempo del OCR de un documento, en nanosegundos. Un valor no
    * positivo lo deja sin tope. */
   private final long maxOcrNanos;
+  /** Métricas de observabilidad del RAG (HU #4008/#3989). */
+  private final RagMetrics metrics;
 
   /** Timeouts de las fases costosas del indexado visual.
    * @param embedding timeout de la generación de embeddings
@@ -75,8 +78,10 @@ final class RagVisualIndexer {
 
   /** @param ports colaboradores de extracción y almacenamiento
    * @param chunkerParam segmenta el texto OCR y de tablas
-   * @param timeoutsParam timeouts de embeddings y del OCR */
-  RagVisualIndexer(Ports ports, TextChunker chunkerParam, Timeouts timeoutsParam) {
+   * @param timeoutsParam timeouts de embeddings y del OCR
+   * @param metricsParam métricas de observabilidad */
+  RagVisualIndexer(
+      Ports ports, TextChunker chunkerParam, Timeouts timeoutsParam, RagMetrics metricsParam) {
     this.diagramDetector = ports.diagramDetector();
     this.embeddings = ports.embeddings();
     this.tableExtraction = ports.tableExtraction();
@@ -85,6 +90,7 @@ final class RagVisualIndexer {
     this.chunker = chunkerParam;
     this.embeddingTimeout = timeoutsParam.embedding();
     this.maxOcrNanos = timeoutsParam.maxOcr() == null ? 0L : timeoutsParam.maxOcr().toNanos();
+    this.metrics = metricsParam == null ? new RagMetrics() : metricsParam;
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -145,21 +151,16 @@ final class RagVisualIndexer {
     }
   }
 
-  /** @param courseCohortId cohorte propietaria
-   * @param documentId id del documento en proceso
-   * @param fileName nombre del material
+  /** @param source cohorte, documento y nombre del material
    * @param bytes contenido del PDF
    * @param classified páginas clasificadas del documento
-   * @param chunks lista a la que se agregan los textos OCR */
-  void appendOcrChunks(
-      UUID courseCohortId,
-      UUID documentId,
-      String fileName,
-      byte[] bytes,
-      List<RagPage> classified,
-      List<DocumentChunk> chunks) {
+   * @param chunks lista a la que se agregan los textos OCR
+   * @return {@code true} si el presupuesto de OCR se agotó y quedaron
+   *     escaneadas sin reconocer */
+  boolean appendOcrChunks(
+      Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
     long start = System.nanoTime();
-    Source source = new Source(courseCohortId, documentId, fileName);
+    boolean truncated = false;
     for (RagPage page : classified) {
       if (page.pageType() != PageType.SCANNED_TEXT) {
         continue;
@@ -172,20 +173,38 @@ final class RagVisualIndexer {
         LOG.warn(
             "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
                 + " page={}]",
-            documentId,
+            source.documentId(),
             page.pageNumber());
+        truncated = true;
         break;
       }
-      ocr.recognize(bytes, page.pageNumber())
-          .ifPresent(
-              text ->
-                  addSplitChunks(
-                      source,
-                      page.pageNumber(),
-                      text,
-                      PageType.SCANNED_TEXT.name(),
-                      chunks));
+      // B2: además del corte entre páginas, la propia página se acota con el
+      // presupuesto restante para que una escaneada lenta no se pase del tope.
+      Duration budget = remainingOcrBudget(start);
+      Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget);
+      recognized.ifPresent(
+          text ->
+              addSplitChunks(
+                  source,
+                  page.pageNumber(),
+                  text,
+                  PageType.SCANNED_TEXT.name(),
+                  chunks));
     }
+    if (truncated) {
+      metrics.recordOcrTruncated();
+    }
+    return truncated;
+  }
+
+  /** @param startNanos instante de inicio del OCR del documento
+   * @return el presupuesto restante, o {@code null} si el OCR no tiene tope */
+  private Duration remainingOcrBudget(long startNanos) {
+    if (maxOcrNanos <= 0) {
+      return null;
+    }
+    long remaining = maxOcrNanos - (System.nanoTime() - startNanos);
+    return remaining <= 0 ? Duration.ZERO : Duration.ofNanos(remaining);
   }
 
   /** @param elapsedNanos tiempo transcurrido del OCR en el documento
@@ -217,7 +236,8 @@ final class RagVisualIndexer {
             source.courseCohortId(),
             source.documentId(),
             source.fileName(),
-            List.of(new ExtractedPage(pageNumber, text)));
+            List.of(new ExtractedPage(pageNumber, text)),
+            header.length() + 1);
     if (pieces.isEmpty()) {
       chunks.add(
           DocumentChunk.nuevo(
