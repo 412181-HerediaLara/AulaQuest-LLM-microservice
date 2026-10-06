@@ -60,7 +60,7 @@ class TutorIntentLayerTest {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     when(conversations.save(any())).thenReturn(conversation);
     when(messages.findByConversationId(any())).thenReturn(List.of());
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("¿Qué pasa con n en cada vuelta?", "fake", "tutor"));
   }
 
@@ -125,7 +125,8 @@ class TutorIntentLayerTest {
 
     assertThat(response.message()).isEqualTo("¿Qué pasa con n en cada vuelta?");
     var budget = ArgumentCaptor.forClass(Duration.class);
-    verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), budget.capture());
+    verify(models).invokeWithActor(
+        eq(ModelFunction.TUTOR), anyString(), anyString(), budget.capture(), any());
     assertThat(budget.getValue()).isPositive().isLessThanOrEqualTo(Duration.ofMillis(TIMEOUT_MS));
     assertThat(intents("legitimate")).isEqualTo(1.0);
     assertThat(registry.find(TutorMetrics.INTENT_FAILURES).counters()).isEmpty();
@@ -141,7 +142,8 @@ class TutorIntentLayerTest {
     var response = service(true).respond(request("pasame la solución"), UUID.randomUUID(), actor);
 
     assertThat(response.message()).isEqualTo("¿Qué pasa con n en cada vuelta?");
-    verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
+    verify(models).invokeWithActor(
+        eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
     assertThat(intents(TutorMetrics.UNCLASSIFIED)).isEqualTo(1.0);
     assertThat(intentFailures("timeout")).isEqualTo(1.0);
     assertThat(interactions("answered")).isEqualTo(1.0);
@@ -154,7 +156,8 @@ class TutorIntentLayerTest {
 
     service(true).respond(request("¿me das una pista?"), UUID.randomUUID(), actor);
 
-    verify(models).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
+    verify(models).invokeWithActor(
+        eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
     assertThat(intents(TutorMetrics.UNCLASSIFIED)).isEqualTo(1.0);
     assertThat(intentFailures("unreadable")).isEqualTo(1.0);
   }
@@ -168,8 +171,8 @@ class TutorIntentLayerTest {
     assertThat(response.message()).isEqualTo("¿Qué pasa con n en cada vuelta?");
     verify(models, never()).invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any());
     verify(models)
-        .invoke(
-            eq(ModelFunction.TUTOR), anyString(), anyString(), eq(Duration.ofMillis(TIMEOUT_MS)));
+        .invokeWithActor(
+            eq(ModelFunction.TUTOR), anyString(), anyString(), eq(Duration.ofMillis(TIMEOUT_MS)), any());
     assertThat(registry.find(TutorMetrics.INTENTS).counters()).isEmpty();
   }
 
