@@ -69,6 +69,13 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
   private static final ObjectMapper JSON = new ObjectMapper();
   /** Valor de category cuando no hay violación. */
   private static final String NONE = "none";
+  /** Otros nombres de una categoría → clave del mapa de severidad. */
+  private static final Map<String, String> CATEGORY_ALIASES =
+      Map.of(
+          "HATE_SPEECH", "HATE",
+          "SUICIDE", "SELF_HARM",
+          "SELFHARM", "SELF_HARM",
+          "PRIVACY", "DOXXING");
   /** Bytes del hash que forman la huella (8 caracteres hexadecimales). */
   private static final int FINGERPRINT_BYTES = 4;
 
@@ -192,9 +199,19 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
     if (!flagged) {
       return ClassificationResult.allow(PROVIDER);
     }
-    String category = node.path("category").asText("").strip().toUpperCase(Locale.ROOT);
+    String category = normalizeCategory(node.path("category").asText(""));
     boolean known = !category.isEmpty() && !NONE.equalsIgnoreCase(category);
     return ClassificationResult.block(known ? category : OTHER, 1.0, PROVIDER);
+  }
+
+  /** Lleva "self-harm", "self harm" o "hate speech" a la clave del mapa
+   * (SELF_HARM, HATE): sin esto caerían en MEDIA en vez de ALTA.
+   * @param raw categoría como la devolvió el modelo
+   * @return categoría en mayúsculas con separadores unificados, o vacía */
+  static String normalizeCategory(String raw) {
+    String key =
+        raw.strip().replaceAll("[^A-Za-z]+", "_").replaceAll("^_+|_+$", "").toUpperCase(Locale.ROOT);
+    return CATEGORY_ALIASES.getOrDefault(key, key);
   }
 
   /** Solo 0, 1, true o false: otro valor no es un veredicto y no se interpreta
