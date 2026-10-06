@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.S
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder.EvaluatorRecovered;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder.EvaluatorUnavailable;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder.RetryExhausted;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -36,7 +37,8 @@ class EvaluationOutcomeRecorderTest {
   private final DeferredEvaluationRepository deferred = mock(DeferredEvaluationRepository.class);
   private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
   private final EvaluationOutcomeRecorder recorder =
-      new EvaluationOutcomeRecorder(events, deferred, incidents);
+      new EvaluationOutcomeRecorder(
+          events, deferred, incidents, new EvaluationMetrics(null));
 
   private final ClosedAttempt attempt =
       new ClosedAttempt(
@@ -120,7 +122,7 @@ class EvaluationOutcomeRecorderTest {
     when(deferred.countOpenByIncident(incidentId)).thenReturn(0);
     when(incidents.resolveIncident(incidentId)).thenReturn(true);
 
-    recorder.recordScored(scoreOf(attempt));
+    recorder.recordScored(scoreOf(attempt), Instant.now());
 
     verify(incidents).resolveIncident(incidentId);
     verify(events)

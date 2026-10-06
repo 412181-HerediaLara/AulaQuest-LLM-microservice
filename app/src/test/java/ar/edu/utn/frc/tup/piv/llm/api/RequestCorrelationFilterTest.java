@@ -46,6 +46,21 @@ class RequestCorrelationFilterTest {
   }
 
   @Test
+  void replacesOverlongRequestIdWithPersistableCorrelation()
+      throws ServletException, IOException {
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Request-Id", "x".repeat(201));
+    var response = new MockHttpServletResponse();
+    AtomicReference<String> duringChain = new AtomicReference<>();
+
+    filter.doFilter(request, response,
+        (req, res) -> duringChain.set(MDC.get("requestId")));
+
+    assertThat(UUID.fromString(response.getHeader("X-Request-Id"))).isNotNull();
+    assertThat(duringChain.get()).isEqualTo(response.getHeader("X-Request-Id"));
+  }
+
+  @Test
   void retainsHeaderEvenWhenFilterChainThrowsException() {
     var request = new MockHttpServletRequest();
     request.addHeader("X-Request-Id", "error-flow-id");

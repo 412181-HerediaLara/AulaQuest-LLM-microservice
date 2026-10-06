@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -28,7 +27,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -112,8 +110,8 @@ public class RagIngestionJobWorker {
   /** Valida tamaño y firma de un documento descargado (FILE). */
   private final DocumentUploadValidator uploadValidator;
 
-  /** Clasifica los fallos en transitorios o permanentes. */
-  private final RagErrorClassifier classifier = new RagErrorClassifier();
+  /** Clasifica los fallos del trabajo y resuelve su código estable. */
+  private final RagJobFailureClassifier failureClassifier = new RagJobFailureClassifier();
 
   /** Descarta el trabajo y notifica el fallo a Tema 02 en una transacción. */
   private final RagIngestionFailureReporter failures;
@@ -326,20 +324,18 @@ public class RagIngestionJobWorker {
       return;
     }
     int attempts = job.attempts() + 1;
-    String errorCode = RagIngestionFailureClassifier.lastErrorCode(failure);
-    if (RagIngestionFailureClassifier.isQualityFailure(failure)) {
+    String errorCode = failureClassifier.lastErrorCode(failure);
+    if (RagJobFailureClassifier.isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
-      // terminal. Queda en FAILED para que se corrija y se reintente, y se
-      // notifica a Tema 02 con el evento de fallo (sin esto la cohorte nunca
-      // se enteraba de un rechazo recuperable).
+      // terminal. Queda en FAILED para que se corrija y se reintente. No se
+      // publica COURSE_MATERIAL_INGESTION_FAILED: ese evento es exclusivo de los
+      // fallos permanentes (reason PERMANENT_ERROR) y este es reintentable; la
+      // cohorte lo consulta por GET /rag/jobs y lo reintenta por la API.
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
       return;
     }
-    boolean transientFailure = isTransient(failure);
-    String rawReason =
-        failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
-    String reason = RagIngestionFailureClassifier.hasSensitiveUrl(failure) ? errorCode : rawReason;
+    boolean transientFailure = failureClassifier.isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
       Duration wait = backoffFor(attempts);
       LOG.warn(
@@ -348,29 +344,15 @@ public class RagIngestionJobWorker {
           job.id(),
           attempts,
           errorCode);
-      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), reason);
+      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
       metrics.recordJobStateTransition(RagJobState.QUEUED);
     } else {
       discardPermanently(
-          job, attempts, reason, transientFailure ? RETRIES_EXHAUSTED : stableDetails(failure));
+          job,
+          attempts,
+          errorCode,
+          transientFailure ? RETRIES_EXHAUSTED : RagJobFailureClassifier.stableDetails(failure));
     }
-  }
-
-  /** @param failure fallo capturado al procesar el trabajo
-   * @return {@code true} si conviene reintentar; {@code false} si va a DLQ */
-  private boolean isTransient(RuntimeException failure) {
-    // Los fallos de persistencia se deciden acá y no en RagErrorClassifier: Spring
-    // traduce los errores de JDBC a sus propias excepciones y el dominio no puede
-    // importarlas (AGENTS.md §4.B). Un deadlock, un lock agotado o un pool
-    // saturado se curan solos; uno estructural (una restricción violada) consume
-    // los cuatro intentos y cae igual a DLQ con su evento, así que darle el
-    // presupuesto de reintentos a cualquiera no pierde nada.
-    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause instanceof DataAccessException) {
-        return true;
-      }
-    }
-    return classifier.isTransient(failure);
   }
 
   /** @param attempts intentos ya consumidos, incluyendo este
@@ -378,12 +360,6 @@ public class RagIngestionJobWorker {
    *     repite si la lista es más corta que el número de reintentos. */
   private Duration backoffFor(int attempts) {
     return backoff.get(Math.min(attempts, backoff.size()) - 1);
-  }
-
-  /** @param failure fallo que ya se decidió permanente
-   * @return código estable para el campo {@code details} del evento */
-  static String stableDetails(RuntimeException failure) {
-    return RagIngestionFailureClassifier.stableDetails(failure);
   }
 
   /** Manda el trabajo a DLQ y emite el evento de fallo hacia Tema 02.

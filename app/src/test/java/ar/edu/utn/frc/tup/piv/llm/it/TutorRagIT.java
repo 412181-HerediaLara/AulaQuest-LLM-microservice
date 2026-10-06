@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.RagQueryService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -221,6 +222,7 @@ class TutorRagIT extends AbstractIntegrationIT {
    * busquedas nuevas, pero su registro y sus chunks siguen en la base (borrado logico).
    */
   @Test
+  @Tag(RagRegressionIT.TAG)
   void retiringASourceHidesItFromListingAndSearchButKeepsItsAuditTrail() throws Exception {
     UUID cohort = UUID.randomUUID();
     UUID learner = UUID.randomUUID();
@@ -397,21 +399,23 @@ class TutorRagIT extends AbstractIntegrationIT {
     UUID otherCohort = UUID.randomUUID();
     String docId = uploadSample(ownerCohort);
 
-    // Un docente de otro curso no puede leer, decodificar ni retirar la fuente ajena (IDOR).
+    // Un docente de otro curso no puede leer, decodificar ni retirar la fuente ajena
+    // (IDOR): todo responde 404, que no confirma la existencia de la fuente.
     mvc.perform(
             cohortTeacher(
                 practice(get("/api/llm/rag/documents/" + docId + "/chunks")), otherCohort))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
     mvc.perform(
             cohortTeacher(
                 practice(get("/api/llm/rag/documents/" + docId + "/images")), otherCohort))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
     // El retiro responde 404 y no 403 (#672): un 403 confirmaria que la fuente existe.
     mvc.perform(cohortTeacher(practice(delete("/api/llm/rag/documents/" + docId)), otherCohort))
         .andExpect(status().isNotFound());
   }
 
   @Test
+  @Tag(RagRegressionIT.TAG)
   void chatWithoutSourceReturnsBlockedNoSource() throws Exception {
     UUID cohort = UUID.randomUUID();
     var answer =

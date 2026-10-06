@@ -61,7 +61,7 @@ public class RagQualityService {
         evaluator.evaluate(documentId, courseCohortId, contentId, version, pages);
     reports.save(report);
     if (enforce && !report.passed()) {
-      throw new IngestionQualityBelowThresholdException(report);
+      throw new IngestionQualityBelowThresholdException(report, evaluator.failedRules(report));
     }
     return report;
   }

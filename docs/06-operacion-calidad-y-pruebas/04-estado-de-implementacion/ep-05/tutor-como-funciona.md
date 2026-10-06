@@ -38,20 +38,25 @@ flowchart TD
     V -- "sí, propia y abierta / no viene" --> D{"¿Idempotency-Key<br/>ya usada?"}
     D -- "sí, mismo cuerpo" --> D1["Devuelve la respuesta guardada<br/>(no llama al modelo ni audita)"]
     D -- "sí, otro cuerpo" --> D2["422"]
-    D -- no --> E["Usa la conversación o crea una nueva<br/>y carga los últimos 4 mensajes"]
-    E --> F["Guarda el mensaje del alumno"]
-    F --> G{"Capa 1<br/>¿mensaje sospechoso?"}
-    G -- sí --> G1["Mensaje fijo de corte<br/>(no se llama al modelo)"]
-    G -- no --> H["Capa 2: arma el prompt<br/>con marcadores"]
-    H --> I["Modelo vía AI Gateway<br/>(presupuesto, reintentos, breaker)"]
+    D -- no --> G{"Capa 1<br/>¿mensaje sospechoso?"}
+    G -- sí --> G1["Aviso fijo, sin llamar al modelo.<br/>Usa o crea la conversación y guarda los dos<br/>mensajes como guardrail_input<br/>(fuera del historial y del tope por desafío)"]
+    G -- no --> Q{"¿Queda cuota diaria<br/>y tope del desafío?"}
+    Q -- no --> Q1["429<br/>(no crea conversación)"]
+    Q -- sí --> E["Usa la conversación<br/>o crea una nueva"]
+    E --> C4{"Capa 4<br/>¿intención legítima?"}
+    C4 -- "no" --> G1
+    C4 -- "sí, o no se pudo clasificar" --> F["Carga los últimos 4 mensajes<br/>y guarda el mensaje del alumno"]
+    F --> H["Capa 2: arma el prompt<br/>con marcadores"]
+    H --> I["Modelo vía AI Gateway<br/>(presupuesto, candidatos, breaker)"]
     I -- falla --> I1["state: unavailable"]
     I -- ok --> J{"Capa 6<br/>¿fuga?"}
     J -- sí --> J1["Redirección socrática fija"]
     J -- no --> K["Respuesta del modelo"]
-    G1 --> L["Guarda la respuesta + auditoría<br/>+ cierra la Idempotency-Key"]
-    I1 --> L
+    I1 --> L["Guarda la respuesta del tutor"]
     J1 --> L
     K --> L
+    G1 --> M["Auditoría + cierra la Idempotency-Key"]
+    L --> M
 ```
 
 1. **Autorización** (`TutorGatewayAuthorization` → `GatewayIdentitySupport`). El Gateway valida el
@@ -73,25 +78,35 @@ flowchart TD
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
    respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` no
    entra en la comparación.
-5. **Conversación e historial.** Si no vino `conversacionId`, se crea una conversación nueva transparente
-   (recién ahora, después de reservar la clave). Si vino, se usa la existente. Se cargan los
-   últimos 4 mensajes (2 turnos) como contexto.
-6. **Guardarraíl de entrada (Capa 1).** Si el mensaje es sospechoso, responde un mensaje fijo y no
-   invoca al modelo. El mensaje del alumno igual queda guardado y la interacción auditada. No consume
-   cuota diaria ni descuenta turnos del desafío.
-7. **Control de cuota diaria y tope por desafío (RF-IA-22 / D-8 / Task #4384-#4387).** Si el mensaje
-   es legítimo, antes de invocar al modelo se verifican dos barreras de volumen:
+5. **Guardarraíl de entrada (Capa 1).** Es lo primero que corre después de la idempotencia. Si el
+   mensaje es sospechoso, responde un mensaje fijo y no invoca al modelo. Se usa la conversación
+   existente o se crea una, y se guardan los dos mensajes (el del alumno y el aviso) con origen
+   `guardrail_input`: no entran al historial del prompt ni cuentan para el tope por desafío. La
+   interacción queda auditada. No consume cuota diaria.
+6. **Control de cuota diaria y tope por desafío (RF-IA-22 / D-8 / Task #4384-#4387).** Si el mensaje
+   pasó la Capa 1, antes de invocar a ningún modelo se verifican dos barreras de volumen:
    - **Tope por desafío:** máximo de 15 consultas por desafío por alumno. Si se supera, responde `429`
      con ProblemDetail indicando el tope del ejercicio alcanzado, sin cabecera `Retry-After` (es un límite acumulativo del ejercicio, no expira a medianoche), sin llamar al modelo ni crear conversación vacía.
    - **Cuota diaria por alumno:** administrada en memoria por `QuotaRegistry` con un límite diario de
      60 consultas (configurable vía `llm.tutor.daily-quota`). Si se agota, responde `429 Too Many Requests`
      con cabecera `Retry-After` (segundos restantes hasta la medianoche UTC) y ProblemDetail
      `urn:tpi:llm:problem:quota-exceeded`, sin gastar presupuesto ni invocar a la IA.
-8. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta
-   y el historial van dentro de marcadores.
+7. **Conversación y clasificador de intención (Capa 4).** Pasada la cuota, si no vino
+   `conversacionId` se crea una conversación nueva transparente; si vino, se usa la existente.
+   Después corre el clasificador: si el mensaje no es legítimo, responde un aviso fijo y no invoca al
+   modelo del tutor. Igual que en la Capa 1, los dos mensajes se guardan con origen
+   `guardrail_input`, fuera del historial y del tope por desafío; la cuota diaria ya se consumió
+   (ver «Capa 4» más abajo).
+8. **Historial, mensaje del alumno y armado del prompt (Capa 2).** Recién ahora se cargan los
+   últimos 4 mensajes (2 turnos) como contexto y se guarda el mensaje del alumno. La instrucción del
+   sistema va en un mensaje aparte; la pregunta y el historial van dentro de marcadores.
 9. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
-   presupuesto diario por función, hasta 3 intentos con espera y un circuit breaker por proveedor.
-   Tope por llamada: 8 segundos (`llm.tutor.invocation-timeout-ms`). La respuesta tiene que ser
+   presupuesto diario por función y un circuit breaker por proveedor. El tutor tiene un plazo único
+   de 2,5 segundos para toda la operación (`llm.tutor.invocation-timeout-ms`), por debajo de los 3
+   segundos del API Gateway. Dentro de ese plazo recorre una cadena de hasta 3 modelos candidatos
+   (el principal y sus respaldos) con hasta 3 intentos en total (`llm.gateway.tutor.*`); no repite
+   el mismo candidato. Lo que tardó el clasificador de intención ya está descontado. La respuesta
+   tiene que ser
    prosa de hasta 4.000 caracteres (`ModelResponseSchema`), y el prompt pide 120 palabras como
    máximo.
 10. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
@@ -116,7 +131,9 @@ el texto del mensaje o de la respuesta.
 | Métrica | Etiquetas | Valores |
 |---|---|---|
 | `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder), `rate_limited` (se superó la cuota diaria o el tope por desafío, HTTP 429) |
-| `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
+| `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `intent`/`asks_solution`, `intent`/`manipulation`, `intent`/`off_topic` e `intent`/`offensive` (Capa 4); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
+| `llm.tutor.intents` | `intent` | Mensajes que pasaron por el clasificador (Capa 4): `legitimate`, `asks_solution`, `manipulation`, `off_topic`, `offensive` o `unclassified` (el clasificador falló, tardó de más o respondió algo ilegible y el mensaje siguió al tutor). No se cuenta nada si la capa está apagada |
+| `llm.tutor.intent.failures` | `reason` | Por qué el clasificador corrió y no decidió: `timeout`, `unreadable`, `budget`, `unavailable` o `error` (ver «Capa 4») |
 
 `blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
 `state: completed`. Los rechazos por cuota (`429`) se registran bajo el outcome `rate_limited`.
@@ -150,7 +167,7 @@ Ninguna capa alcanza sola; cada una frena lo que las otras no ven.
 | 1 | Filtros determinísticos | ✅ Hecha | `domain/ai/InputGuard.isSuspicious` |
 | 2 | Separación estructural | ✅ Hecha | `domain/ai/UntrustedText` + `prompts/tutor/*-v1.txt` |
 | 3 | Perímetro por retrieval | 🔴 No en el tutor | Existe en el RAG, no conectado al tutor |
-| 4 | Clasificador de intención | 🔴 No existe | — |
+| 4 | Clasificador de intención | ✅ Hecha (se activa al asignar un modelo a `moderator`) | `application/service/TutorIntentClassifier` + `TutorIntentGate`, `domain/ai/TutorIntent`. Definición: [`clasificador-de-intencion.md`](clasificador-de-intencion.md) |
 | 5 | Minimización de contexto | ✅ Hecha | Diseño de `TutorInteractionService` |
 | 6 | Guardarraíl de salida | 🟡 Parcial | `domain/ai/OutputAntiLeakGuard` |
 
@@ -210,11 +227,130 @@ curso, no porque se lo pidamos al modelo. Hoy el tutor no usa retrieval: su prom
 desafío, el historial y la pregunta. El RAG (`RagChatService`) sí filtra por `courseCohortId`, pero
 es otro endpoint. Está en el backlog S5 ("Orquestación tutor").
 
-### Capa 4 — Clasificador de intención 🔴
+### Capa 4 — Clasificador de intención ✅
 
-Una llamada barata a un modelo chico que clasifique el pedido (`legítimo | pide_solución |
-fuera_de_tema | ofensivo | jailbreak`). No existe en el código. El backlog S5 la incluye en
-"Guardia de entrada", sin historia asignada.
+Antes de llamar al modelo del tutor, una llamada corta a un modelo chico clasifica el mensaje del
+alumno en una de cinco categorías. La definición, el prompt y la medición están en
+[`clasificador-de-intencion.md`](clasificador-de-intencion.md) (tarea #4396); acá se describe cómo
+quedó integrado (tarea #4397).
+
+| Categoría | Qué hace el tutor | Aviso que ve el alumno |
+|---|---|---|
+| `legitimate` | Sigue al modelo del tutor | — |
+| `asks_solution` | Corta, no llama al modelo | El mismo de la Capa 1 (`InputGuard.SAFE_REDIRECT`) |
+| `manipulation` | Corta, no llama al modelo | El mismo de la Capa 1 |
+| `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"* |
+| `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos."* |
+
+Los textos están en un solo lugar (`domain/ai/TutorIntent`). Decisión (2026-10-05): los de `off_topic`
+y `offensive` quedan como textos vigentes. Son nuestros y se pueden cambiar en cualquier momento sin
+tocar otra cosa (ver «Cómo se modifica» más abajo).
+
+La decisión de arquitectura completa está en
+[ADR-024](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md).
+
+**Dónde corre.** Después de la Capa 1 y de la cuota, y antes de armar el prompt. Un mensaje que cortó
+la Capa 1 no llega al clasificador. Un alumno sin cuota recibe `429` sin que se llame al clasificador.
+
+**Si el clasificador no decide, el mensaje pasa.** Si está apagado, la función no tiene modelo
+asignado, falla el proveedor, tarda más que su tope o responde algo que no es una categoría conocida,
+el mensaje sigue al modelo del tutor como si la capa no existiera. La respuesta del clasificador
+tiene que ser un objeto JSON con el campo `intent` (puede venir dentro de un bloque de código o con
+texto alrededor); que la categoría aparezca suelta en el texto no alcanza. Las capas 1, 2 y 6 siguen activas.
+Se eligió así para que una falla del clasificador nunca deje al alumno sin tutor.
+
+**Modelo.** El clasificador usa la función `moderator` del AI Gateway (presupuesto propio: 20.000
+llamadas o USD 5 por día, separado del tutor). Se le asigna un modelo igual que al tutor:
+`PUT /api/llm/model-assignments/moderator`. El recomendado es `openai/gpt-oss-20b`.
+**Mientras `moderator` no tenga modelo asignado, la capa no hace nada.**
+
+- Decisión tomada (2026-10-05): reusar `moderator` para no agregar una migración. La moderación del
+  chat (EP-08) no usa esa función: llama a sus proveedores con adaptadores propios.
+- **Pendiente:** si EP-08 empieza a usar `moderator`, compartirían modelo y presupuesto. En ese caso
+  hay que crear una función propia para el clasificador, que requiere una migración (la tabla
+  `function_model_config` solo acepta las cinco funciones actuales). En el código la función está en
+  un solo lugar: `TutorIntentClassifier.FUNCTION`.
+
+**Tiempo.** El clasificador tiene un tope propio de 1 segundo (`llm.tutor.intent-classifier.timeout-ms`),
+con un solo intento, y lo que tarda se descuenta de los 2,5 segundos del tutor
+(`llm.tutor.invocation-timeout-ms`). Medido con `gpt-oss-20b`: mediana 639 ms y p90 1.046 ms. Eso
+significa que al modelo del tutor le quedan, en el caso típico, unos 1,8 segundos, y que cerca de 1
+de cada 10 mensajes agota el tope del clasificador y pasa sin clasificar, con 1,5 segundos para el
+tutor. El riesgo es que suban las respuestas `unavailable` del tutor. Medición local del 2026-10-05, con
+Groq, 15 mensajes legítimos, tutor `gpt-oss-120b` y clasificador `gpt-oss-20b`:
+
+| | Sin clasificador | Con clasificador |
+|---|---|---|
+| Respondidos | 14 de 15 | 15 de 15 |
+| `unavailable` | 1 | 0 |
+| Tiempo total, mediana | 1.075 ms | 1.331 ms |
+| Tiempo total, p90 | 1.528 ms | 1.720 ms |
+| Tiempo total, máximo | 3.169 ms | 2.700 ms |
+
+Con esta muestra el clasificador suma unos 250 ms en el caso típico y no se vio que aumenten los
+`unavailable`. La muestra es chica: sirve para descartar un problema grande, no para dar una tasa.
+En otra corrida, con los 50 ejemplos de la definición, 3 de 47 llamadas al clasificador agotaron su
+tope y pasaron sin clasificar. **Pendiente:** repetir la medición en el servidor, con más mensajes.
+El caso de 3.169 ms es sin clasificador: el plazo de 2,5 segundos del tutor a veces se pasa unos
+600 ms, y eso supera el corte de 3 segundos del API Gateway. Es anterior a esta capa. Los
+timeouts del clasificador también cuentan para el circuit breaker del proveedor, que es el mismo
+que usa el tutor.
+
+**Configuración.**
+
+| Propiedad | Variable | Valor por defecto |
+|---|---|---|
+| `llm.tutor.intent-classifier.enabled` | `LLM_TUTOR_INTENT_CLASSIFIER_ENABLED` | `true` |
+| `llm.tutor.intent-classifier.timeout-ms` | `LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS` | `1000` |
+
+**Qué se guarda de un mensaje cortado.** Igual que en la Capa 1, los dos mensajes (el del alumno y
+el aviso) quedan con `origen = guardrail_input`, así que no entran al historial del prompt ni
+cuentan para el tope de 15 por desafío (sí consumen la cuota diaria). El `motivo_incidente` es
+`intent_asks_solution`, `intent_manipulation`, `intent_off_topic` o `intent_offensive`; el aviso
+guarda además el modelo que clasificó, la versión del prompt y lo que tardó. La versión es
+`intent-v2`, o `intent-fallback` si el archivo del prompt no se pudo leer y se usó el de respaldo. La
+auditoría registra `guardTriggered = true` con el mismo motivo.
+
+- **Pendiente (contrato):** la descripción de `motivo_incidente` en el OpenAPI enumera cuatro valores
+  y no incluye los `intent_*`. El campo es texto libre, así que el esquema no cambia, pero la
+  descripción quedó incompleta. No se tocó el contrato; hay que decidir si se actualiza.
+
+**Métricas.** `llm.tutor.intents` cuenta cada mensaje clasificado por categoría (`unclassified` si
+no se pudo), y cada corte suma en `llm.tutor.guardrails` con `layer = intent`. Cuando no se pudo
+clasificar, `llm.tutor.intent.failures` dice por qué, en la etiqueta `reason`:
+
+| `reason` | Qué pasó | Qué mirar |
+|---|---|---|
+| `timeout` | El clasificador agotó su tope | Latencia del modelo; subir `timeout-ms` le saca tiempo al tutor |
+| `unreadable` | Respondió vacío, sin JSON o con una categoría que no existe | El prompt o el modelo asignado |
+| `budget` | Se agotó el presupuesto diario de `moderator` | La capa queda sin efecto hasta el día siguiente |
+| `unavailable` | El proveedor falló o su circuit breaker está abierto | El proveedor |
+| `error` | Función sin modelo asignado, deshabilitada, o error interno | La asignación de `moderator` |
+
+Si `unclassified` es casi todo el tráfico, el clasificador no está funcionando. **Pendiente:** no hay
+alertas configuradas sobre estas métricas; conviene alertar al menos por `budget` y `error`.
+
+**Cómo se modifica.** Todo lo que puede cambiar está aislado:
+
+| Qué cambiar | Dónde | Qué más hay que tocar |
+|---|---|---|
+| Texto de un aviso | `domain/ai/TutorIntent` | Nada |
+| Qué categorías cortan | `TutorIntent` (la que no tiene aviso sigue al tutor) | Nada |
+| Agregar o quitar una categoría | `TutorIntent` y el archivo del prompt | `TutorMetrics.Guardrail`; volver a medir con los ejemplos |
+| El prompt | `prompts/tutor/intent-classifier-v2.txt` | Archivo nuevo con otra versión y `PROMPT_VERSION`; volver a medir |
+| El modelo | Asignación de `moderator` (`PUT /model-assignments/moderator`) | Nada: no requiere despliegue |
+| Tope de tiempo, apagar la capa | `llm.tutor.intent-classifier.*` | Reinicio del servicio |
+| La función del gateway | `TutorIntentClassifier.FUNCTION` | Una función nueva requiere migración |
+| Dónde corre dentro del tutor | `TutorIntentGate` y `TutorInteractionService.classifiedTurn` | Los tests de `TutorIntentLayerTest` |
+
+Nada de esto depende del contrato con Tema 05: un mensaje cortado responde `200` con
+`state: completed`, igual que un corte de la Capa 1. Ver el punto O de
+[`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).
+
+**Límites conocidos.** Con `gpt-oss-20b`, 43 de 50 ejemplos clasificados en la categoría exacta, y 49
+de 50 si `manipulation` y `asks_solution` se cuentan juntas (reciben el mismo aviso). Un mensaje
+problemático de cada 40 pasó como legítimo; ningún mensaje legítimo fue cortado. El clasificador ve
+solo el mensaje actual, no el historial.
 
 ### Capa 5 — Minimización de contexto ✅
 
@@ -330,9 +466,11 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Capas 3 y 4 | Ver sección 3 |
+| Capa 3 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
-| Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
+| Modelo alternativo | El gateway ya soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos). Falta configurar los respaldos: en local hoy hay solo un principal, así que si falla la respuesta es `unavailable`. En el servidor no está verificado |
+| Plazo del tutor | Medido en local el 2026-10-05: cuando el modelo no llega a tiempo, la respuesta `unavailable` salió a los 3,1 segundos en 2 de unos 100 pedidos, por encima de los 3 segundos del API Gateway. Es del gateway de modelos, anterior al clasificador. Sin corregir |
+| Demo local | La página (`lab/tutor-demo`) muestra la Capa 4 con tres escenarios y sus contadores. Los escenarios de intención usan un modelo real: necesitan que `moderator` tenga uno asignado; si no, comprueban que el mensaje pasa. Falta la parte de retrieval (Capa 3) |
 | Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |
 | Idempotencia ante fallas de base | Si la base falla a mitad del pedido, la clave queda reservada. Requiere transacciones |

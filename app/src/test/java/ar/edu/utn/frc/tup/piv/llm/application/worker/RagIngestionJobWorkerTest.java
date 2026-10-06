@@ -164,7 +164,7 @@ class RagIngestionJobWorkerTest {
     when(ingestion.ingestText(any(), anyList()))
         .thenThrow(
             new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
-                report));
+                report, java.util.List.of("MIN_CHARS_PER_PAGE")));
 
     worker.processNext();
 
@@ -439,19 +439,19 @@ class RagIngestionJobWorkerTest {
 
   @Test
   void stableDetailsMapsEveryPermanentFailureToItsCode() {
-    assertThat(RagIngestionJobWorker.stableDetails(new InvalidDocumentSourceException("cifrado")))
+    assertThat(RagJobFailureClassifier.stableDetails(new InvalidDocumentSourceException("cifrado")))
         .isEqualTo(RagIngestionJobWorker.INVALID_SOURCE);
-    assertThat(RagIngestionJobWorker.stableDetails(new TranscriptNotFoundException("u")))
+    assertThat(RagJobFailureClassifier.stableDetails(new TranscriptNotFoundException("u")))
         .isEqualTo(RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE);
-    assertThat(RagIngestionJobWorker.stableDetails(new HtmlExtractionException("u", 403)))
+    assertThat(RagJobFailureClassifier.stableDetails(new HtmlExtractionException("u", 403)))
         .isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
-    assertThat(RagIngestionJobWorker.stableDetails(new HtmlExtractionException("u", 502)))
+    assertThat(RagJobFailureClassifier.stableDetails(new HtmlExtractionException("u", 502)))
         .isEqualTo(RagIngestionJobWorker.SOURCE_UNREACHABLE);
-    assertThat(RagIngestionJobWorker.stableDetails(new CourseContentException("/d", 404, "no")))
+    assertThat(RagJobFailureClassifier.stableDetails(new CourseContentException("/d", 404, "no")))
         .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
-    assertThat(RagIngestionJobWorker.stableDetails(new CourseContentException("/d", 503, "caido")))
+    assertThat(RagJobFailureClassifier.stableDetails(new CourseContentException("/d", 503, "caido")))
         .isEqualTo(RagIngestionJobWorker.GATEWAY_UNREACHABLE);
-    assertThat(RagIngestionJobWorker.stableDetails(new IllegalStateException("raro")))
+    assertThat(RagJobFailureClassifier.stableDetails(new IllegalStateException("raro")))
         .isEqualTo(RagIngestionJobWorker.PROCESSING_ERROR);
   }
 
@@ -460,7 +460,7 @@ class RagIngestionJobWorkerTest {
     RuntimeException wrapped =
         new RuntimeException("outer", new CourseContentException("/d", 404, "no existe"));
 
-    assertThat(RagIngestionJobWorker.stableDetails(wrapped))
+    assertThat(RagJobFailureClassifier.stableDetails(wrapped))
         .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
   }
 

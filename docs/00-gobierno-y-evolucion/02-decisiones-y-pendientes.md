@@ -565,6 +565,65 @@ de Notificaciones desde este repo: los cambios se les piden a ellos.
 
 ---
 
+### ADR-024 — Clasificador de intención del tutor: modelo chico por el AI Gateway, y si falla el mensaje pasa
+
+**Decisión (2026-10-05):** antes de llamar al modelo del tutor, una llamada corta a un modelo chico
+clasifica el mensaje del alumno (`legitimate`, `asks_solution`, `manipulation`, `off_topic`,
+`offensive`). Solo `legitimate` llega al modelo del tutor; el resto recibe un aviso fijo. Es la capa 4
+de la defensa del tutor.
+
+Lo que eso implica:
+
+- **Pasa por el AI Gateway**, como toda llamada a un modelo (ADR-001), con presupuesto, circuit breaker
+  y registro de uso.
+- **Usa la función `moderator` del gateway.** La tabla `function_model_config` solo acepta cinco
+  funciones y `moderator` no la invocaba nadie: la moderación del chat (ADR-012) llama a sus
+  proveedores con adaptadores propios. Reusarla evita una migración.
+- **Si el clasificador no decide, el mensaje pasa al tutor.** Apagado, sin modelo asignado, con el
+  proveedor caído, fuera de tiempo, sin presupuesto o con una respuesta ilegible: en todos los casos
+  el tutor responde como si la capa no existiera. Las capas 1, 2 y 6 siguen activas.
+- **Corre dentro del plazo del tutor:** un solo intento, tope propio de 1 segundo, y lo que tarda se
+  le descuenta al modelo del tutor.
+- **Sin migración y sin cambio de contrato.** Un mensaje cortado responde igual que un corte de la
+  capa 1 (`200`, `state: completed`) y se guarda con un origen que ya existía.
+
+**Por qué:**
+
+- Los filtros por texto de la capa 1 cortaron 3 de 25 mensajes que pedían la solución o intentaban
+  manipular al tutor, y ninguno de los escritos en portugués. Un modelo chico cortó 24 de 25.
+- Que el mensaje pase cuando el clasificador falla se eligió porque la alternativa deja al alumno sin
+  tutor por una falla de una capa de defensa, y porque la capa 6 revisa igual la respuesta.
+- Un modelo chico y no el del tutor: clasificar con `gpt-oss-20b` tardó 639 ms de mediana, cuesta
+  menos y usa un presupuesto separado del tutor.
+
+**Qué se descartó:**
+
+| Opción | Por qué no |
+|---|---|
+| Función propia en el gateway (`intent_classifier`) | Es lo más prolijo, pero requiere una migración. Queda como el camino si `moderator` pasa a usarse para otra cosa |
+| Clasificar con la función del tutor | Usaría el modelo grande, y gastaría el presupuesto y los intentos del tutor |
+| Cortar el mensaje si el clasificador falla | Una falla del proveedor del clasificador dejaría a todos los alumnos sin tutor |
+| Clasificar y llamar al tutor en paralelo | Ahorra tiempo, pero paga la llamada al modelo grande también en los mensajes que se cortan |
+
+**Se revisa si:**
+
+- La moderación del chat (EP-08) empieza a usar la función `moderator`: compartirían modelo y
+  presupuesto, y hay que crear la función propia con su migración.
+- En el servidor suben las respuestas `unavailable` del tutor por el tiempo que consume el
+  clasificador. Opciones: bajar su tope, clasificar en paralelo o apagar la capa por configuración.
+- La métrica `llm.tutor.intent.failures` muestra que el clasificador falla seguido: en ese caso la
+  capa no está protegiendo y hay que decidir entre arreglarla o cortar cuando falla.
+- Tema 05 necesita distinguir un aviso fijo de una respuesta del tutor: sería un campo nuevo en la
+  respuesta (cambio aditivo de contrato).
+- Se definen otros textos para los avisos, o producto pide tratar distinto alguna categoría.
+
+**Queda abierto:** repetir la medición de tiempos en el servidor; alertas sobre las métricas del
+clasificador; la descripción de `motivo_incidente` en el OpenAPI no menciona los valores `intent_*`.
+
+📄 [`tutor-como-funciona.md`](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/tutor-como-funciona.md) (sección «Capa 4»)
+
+---
+
 ## Parte B — Preguntas abiertas para el Product Owner
 
 Van con recomendación, no solo con la pregunta.

@@ -6,7 +6,8 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 // Trabajo de ingesta asíncrona para la interfaz docente (HU #4008), en snake_case.
-// No expone `url`: es la URL interna del Gateway, no para el docente.
+// No expone `url`: es la URL de descarga interna del Gateway y no debe llegar
+// al docente.
 public record RagIngestionJobResponse(
     @JsonProperty("id") UUID id,
     @JsonProperty("course_cohort_id") UUID courseCohortId,

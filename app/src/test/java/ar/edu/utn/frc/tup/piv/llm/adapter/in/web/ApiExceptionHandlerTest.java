@@ -138,7 +138,7 @@ class ApiExceptionHandlerTest {
     ProblemDetail problem =
         handler.qualityBelowThreshold(
             new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
-                report),
+                report, java.util.List.of("MIN_CHARS_PER_PAGE")),
             request);
 
     assertThat(problem.getStatus()).isEqualTo(409);

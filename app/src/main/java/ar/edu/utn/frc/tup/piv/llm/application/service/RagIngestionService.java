@@ -118,8 +118,9 @@ public class RagIngestionService {
 
   /** Límites de la subida, tunables por configuración.
    * @param maxUploadBytes tamaño máximo permitido del documento, en bytes
-   * @param embeddingTimeoutMs timeout de generación de embeddings */
-  public record Limits(long maxUploadBytes, long embeddingTimeoutMs) { }
+   * @param embeddingTimeoutMs timeout de generación de embeddings
+   * @param maxProcessingMs tope de tiempo del OCR por documento, en milisegundos */
+  public record Limits(long maxUploadBytes, long embeddingTimeoutMs, long maxProcessingMs) { }
 
   /** Idempotencia de la subida: repositorio y el mapper de su payload,
    * siempre usados juntos.
@@ -204,14 +205,15 @@ public class RagIngestionService {
     this.embeddingTimeout = Duration.ofMillis(limits.embeddingTimeoutMs());
     this.visualIndexer =
         new RagVisualIndexer(
-            this.diagramDetector,
-            this.embeddings,
-            new RagVisualIndexer.VisualPorts(
+            new RagVisualIndexer.Ports(
+                this.diagramDetector,
+                this.embeddings,
                 documentProcessing.tableExtraction(),
                 documentProcessing.ocr(),
                 documentProcessing.objectStorage()),
             this.chunker,
-            this.embeddingTimeout);
+            new RagVisualIndexer.Timeouts(
+                this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())));
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -439,9 +441,12 @@ public class RagIngestionService {
             .filter(found -> found.belongsTo(courseCohortId))
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     RagDocument retired = document.retire();
-    if (document.active()) {
-      documents.retire(id);
-    }
+    // retired_at se fija SIEMPRE, también si ya estaba inactivo: un material
+    // desactivado (p. ej. reemplazado por Shadow Indexing) seguía siendo
+    // reactivable aunque la API lo hubiera retirado. Los materiales retirados
+    // antes de V73 no son distinguibles por la migración, así que ese caso
+    // histórico sigue siendo reactivable (limitación conocida).
+    documents.retire(id);
     return retired;
   }
 

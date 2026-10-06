@@ -44,12 +44,14 @@ public class RagIngestionServiceConfig {
 
   /** @param maxUploadBytes tamaño máximo permitido del documento, en bytes
    * @param embeddingTimeoutMs timeout de generación de embeddings
+   * @param maxProcessingMs tope de tiempo del OCR por documento
    * @return límites de subida agrupados */
   @Bean
   public RagIngestionService.Limits ragIngestionLimits(
       @Value("${llm.rag.max-upload-bytes:26214400}") long maxUploadBytes,
-      @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs) {
-    return new RagIngestionService.Limits(maxUploadBytes, embeddingTimeoutMs);
+      @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs,
+      @Value("${llm.rag.max-processing-ms:300000}") long maxProcessingMs) {
+    return new RagIngestionService.Limits(maxUploadBytes, embeddingTimeoutMs, maxProcessingMs);
   }
 
   /** @param idempotency repositorio de idempotencia
@@ -91,35 +93,28 @@ public class RagIngestionServiceConfig {
         vectorStoreParam, documentsParam, embeddingsParam, chunkerParam, postProcessingParam);
   }
 
-  /** @param tableExtraction extracción de tablas con líneas
-   * @param ocr reconocimiento de texto de escaneadas
-   * @param objectStorage almacenamiento de imágenes
-   * @return puertos de procesamiento visual agrupados */
-  @Bean
-  public RagVisualIndexer.VisualPorts ragVisualPorts(
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort tableExtraction,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage) {
-    return new RagVisualIndexer.VisualPorts(tableExtraction, ocr, objectStorage);
-  }
-
-  /** @param diagramDetector detector de figuras del PDF
+  /** @param documentProcessing extracción, tablas, OCR y almacenamiento de imágenes
    * @param embeddings vectorización del contenido
-   * @param ports puertos de procesamiento visual
-   * @param chunker segmentador de texto configurado
+   * @param chunker segmentador del texto OCR y de tablas
+   * @param maxProcessingMs tope de tiempo del OCR por documento
    * @return constructor de chunks visuales */
   @Bean
   public RagVisualIndexer ragVisualIndexer(
-      DiagramDetectionPort diagramDetector,
+      RagIngestionService.DocumentProcessing documentProcessing,
       EmbeddingInvocationService embeddings,
-      RagVisualIndexer.VisualPorts ports,
-      TextChunker chunker) {
+      TextChunker chunker,
+      @Value("${llm.rag.max-processing-ms:300000}") long maxProcessingMs) {
     return new RagVisualIndexer(
-        diagramDetector,
-        embeddings,
-        ports,
+        new RagVisualIndexer.Ports(
+            documentProcessing.diagramDetector(),
+            embeddings,
+            documentProcessing.tableExtraction(),
+            documentProcessing.ocr(),
+            documentProcessing.objectStorage()),
         chunker,
-        java.time.Duration.ofMillis(DEFAULT_EMBEDDING_TIMEOUT_MS));
+        new RagVisualIndexer.Timeouts(
+            java.time.Duration.ofMillis(DEFAULT_EMBEDDING_TIMEOUT_MS),
+            java.time.Duration.ofMillis(maxProcessingMs)));
   }
 
   /** @param properties propiedades de fragmentación

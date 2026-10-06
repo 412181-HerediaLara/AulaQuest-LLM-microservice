@@ -67,7 +67,7 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     long inicio = System.nanoTime();
     String requestId = request.getHeader(requestIdHeader);
-    if (requestId == null || requestId.isBlank()) {
+    if (!TraceContext.isValidRequestId(requestId)) {
       requestId = UUID.randomUUID().toString();
     }
     response.setHeader(requestIdHeader, requestId);

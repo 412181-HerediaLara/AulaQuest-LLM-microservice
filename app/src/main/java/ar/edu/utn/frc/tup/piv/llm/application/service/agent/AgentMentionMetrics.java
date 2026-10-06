@@ -2,7 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Métricas del @agente en {@code /actuator/prometheus}: menciones recibidas y
@@ -23,11 +27,22 @@ public final class AgentMentionMetrics {
   static final String LOOP_REJECTED = "llm.agent.loop.rejected";
   /** Etiqueta con el curso-cohorte de la mención. */
   static final String COURSE_TAG = "course_cohort_id";
-  /** Valor de la etiqueta cuando la mención no trae curso. */
+  /** Valor de la etiqueta cuando la mención no trae curso o no es un UUID. */
   static final String UNKNOWN_COURSE = "unknown";
+  /** Valor de la etiqueta para cursos válidos que superan el tope (#6685). */
+  static final String OTHER_COURSE = "other";
+  /** Tope de cursos etiquetados por defecto. */
+  static final int DEFAULT_MAX_COURSES = 500;
+  /** UUID canónico (8-4-4-4-12 hex): lo demás no abre series nuevas (#6685). */
+  private static final Pattern CANONICAL_UUID =
+      Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
 
   /** Registro Micrometer, o {@code null} si no hay uno. */
   private final MeterRegistry meters;
+  /** Máximo de cursos distintos con serie propia en este proceso. */
+  private final int maxCourses;
+  /** Cursos que ya tienen serie propia; nunca supera {@link #maxCourses}. */
+  private final Set<String> labeledCourses = ConcurrentHashMap.newKeySet();
 
   /** Sin registro: no cuenta nada. */
   public AgentMentionMetrics() {
@@ -35,9 +50,22 @@ public final class AgentMentionMetrics {
   }
 
   /** @param metersParam registro Micrometer, o {@code null} si no hay uno */
+  public AgentMentionMetrics(MeterRegistry metersParam) {
+    this(metersParam, DEFAULT_MAX_COURSES);
+  }
+
+  /** @param metersParam registro Micrometer, o {@code null} si no hay uno
+   * @param maxCoursesParam tope de cursos con serie propia (>= 1) */
   @Autowired
-  public AgentMentionMetrics(@Autowired(required = false) MeterRegistry metersParam) {
+  public AgentMentionMetrics(
+      @Autowired(required = false) MeterRegistry metersParam,
+      @Value("${llm.agent.metrics.max-courses:500}") int maxCoursesParam) {
+    if (maxCoursesParam <= 0) {
+      throw new IllegalArgumentException(
+          "llm.agent.metrics.max-courses debe ser >= 1: " + maxCoursesParam);
+    }
     this.meters = metersParam;
+    this.maxCourses = maxCoursesParam;
   }
 
   /** @param courseCohortId curso-cohorte de la mención recibida */
@@ -70,10 +98,29 @@ public final class AgentMentionMetrics {
     }
   }
 
-  private static String course(String courseCohortId) {
-    return courseCohortId == null || courseCohortId.isBlank()
-        ? UNKNOWN_COURSE
-        : courseCohortId.trim();
+  /** El curso llega del cuerpo: solo un UUID canónico (en minúsculas) tiene
+   * serie propia, y como mucho {@link #maxCourses} cursos distintos; el resto
+   * va a {@link #UNKNOWN_COURSE} o {@link #OTHER_COURSE} (#6685).
+   * @param courseCohortId curso-cohorte tal como llegó, o {@code null}
+   * @return valor acotado para la etiqueta {@code course_cohort_id} */
+  String course(String courseCohortId) {
+    if (courseCohortId == null) {
+      return UNKNOWN_COURSE;
+    }
+    String trimmed = courseCohortId.trim();
+    if (!CANONICAL_UUID.matcher(trimmed).matches()) {
+      return UNKNOWN_COURSE;
+    }
+    String course = trimmed.toLowerCase(Locale.ROOT);
+    return labeledCourses.contains(course) || admit(course) ? course : OTHER_COURSE;
+  }
+
+  private synchronized boolean admit(String course) {
+    if (labeledCourses.size() >= maxCourses) {
+      return false;
+    }
+    labeledCourses.add(course);
+    return true;
   }
 
   /** Resultado de una mención (valores cerrados para la etiqueta). */

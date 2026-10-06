@@ -17,7 +17,7 @@ import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.junit.jupiter.api.Test;
 
 class TikaDocumentExtractionAdapterTest {
-  private final TikaDocumentExtractionAdapter adapter = new TikaDocumentExtractionAdapter();
+  private final TikaDocumentExtractionAdapter adapter = new TikaDocumentExtractionAdapter(2000);
 
   private byte[] minimalDocx(String text) throws IOException {
     ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -110,6 +110,24 @@ class TikaDocumentExtractionAdapterTest {
   }
 
   @Test
+  void aDocumentAboveThePageCapIsRejected() throws Exception {
+    byte[] pdf = pdfWithText("Primera pagina", "Segunda pagina");
+    TikaDocumentExtractionAdapter capped = new TikaDocumentExtractionAdapter(1);
+
+    assertThatThrownBy(() -> capped.extractTextWithPages(pdf))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("máximo permitido de 1");
+  }
+
+  @Test
+  void aDocumentAtThePageCapIsAccepted() throws Exception {
+    byte[] pdf = pdfWithText("Primera pagina", "Segunda pagina");
+    TikaDocumentExtractionAdapter capped = new TikaDocumentExtractionAdapter(2);
+
+    assertThat(capped.extractTextWithPages(pdf).totalPages()).isEqualTo(2);
+  }
+
+  @Test
   void extractsTheTextOfAPptx() throws Exception {
     byte[] pptx = minimalPptx("Contenido de prueba PPTX");
 
@@ -182,6 +200,65 @@ class TikaDocumentExtractionAdapterTest {
     assertThat(extracted.pages().get(0).pageNumber()).isEqualTo(1);
     assertThat(extracted.pages().get(0).signals().imageAreaRatio()).isGreaterThan(0.0);
     assertThat(extracted.pages().get(0).text()).isBlank();
+  }
+
+  @Test
+  void aBlankMiddlePageDoesNotShiftTheSignalsOfTheFollowingPages() throws Exception {
+    byte[] pdf = pdfWithTextImageAndText();
+
+    var extracted = adapter.extractTextWithPages(pdf);
+
+    assertThat(extracted.totalPages()).isEqualTo(3);
+    assertThat(extracted.pages()).extracting(p -> p.pageNumber()).containsExactly(1, 2, 3);
+    // La página 2 (escaneada, sin capa de texto) conserva su propia señal de
+    // imagen y la 3 no hereda la de la 2: Tika emite un div.page por página, de
+    // modo que el índice de PDFBox coincide con el número de página (A1 PR #81).
+    assertThat(extracted.pages().get(1).text()).isBlank();
+    assertThat(extracted.pages().get(1).signals().imageAreaRatio()).isGreaterThan(0.0);
+    assertThat(extracted.pages().get(2).text()).contains("Tercera pagina");
+    assertThat(extracted.pages().get(2).signals().imageAreaRatio()).isZero();
+  }
+
+  private byte[] pdfWithTextImageAndText() throws IOException {
+    try (PDDocument document = new PDDocument()) {
+      addTextPage(document, "Primera pagina");
+      addImageOnlyPage(document);
+      addTextPage(document, "Tercera pagina");
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      document.save(out);
+      return out.toByteArray();
+    }
+  }
+
+  private void addTextPage(PDDocument document, String text) throws IOException {
+    PDPage page = new PDPage();
+    document.addPage(page);
+    try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+      stream.beginText();
+      stream.setFont(
+          new org.apache.pdfbox.pdmodel.font.PDType1Font(
+              org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA),
+          12);
+      stream.newLineAtOffset(50, 700);
+      stream.showText(text);
+      stream.endText();
+    }
+  }
+
+  private void addImageOnlyPage(PDDocument document) throws IOException {
+    PDPage page = new PDPage();
+    document.addPage(page);
+    java.awt.image.BufferedImage image =
+        new java.awt.image.BufferedImage(600, 800, java.awt.image.BufferedImage.TYPE_INT_RGB);
+    var graphics = image.createGraphics();
+    graphics.setColor(java.awt.Color.LIGHT_GRAY);
+    graphics.fillRect(0, 0, 600, 800);
+    graphics.dispose();
+    var xobject =
+        org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document, image);
+    try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+      stream.drawImage(xobject, 50, 50);
+    }
   }
 
   private byte[] pdfWithImageOnlyPage(int width, int height) throws IOException {

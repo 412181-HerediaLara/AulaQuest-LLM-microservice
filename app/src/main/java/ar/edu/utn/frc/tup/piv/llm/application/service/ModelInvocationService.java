@@ -14,6 +14,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailureP
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Action;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingAuditTrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -56,14 +60,36 @@ public class ModelInvocationService {
   private final ModelCandidateChainPort candidateChains;
   /** Revalidación viva inmediatamente antes de cada inferencia TUTOR. */
   private final CandidateEligibilityService candidateEligibility;
+  /** Auditoría durable y métricas del recorrido TUTOR. */
+  private final RoutingObservability routingObservability;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
    * @param adaptersParam adaptadores de invocación disponibles, uno
    * @param executorParam decorador del AI Gateway
-   * @param candidateChainsParam cadena administrativa de candidatos TUTOR
-   * @param candidateEligibilityParam revalidación viva de candidatos TUTOR */
+   * @param routingParam selección, elegibilidad y observabilidad TUTOR */
   @org.springframework.beans.factory.annotation.Autowired
+  public ModelInvocationService(
+      FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam,
+      List<ModelInvocationPort> adaptersParam,
+      GatewayExecutor executorParam,
+      TutorRoutingDependencies routingParam) {
+    this.configs = configsParam;
+    this.deployments = deploymentsParam;
+    this.adapter = singleRuntimeAdapter(adaptersParam);
+    this.executor = executorParam;
+    this.candidateChains = routingParam.chains();
+    this.candidateEligibility = routingParam.eligibility();
+    this.routingObservability = routingParam.observability();
+  }
+
+  /** @param configsParam configuración de funciones
+   * @param deploymentsParam repositorio de deployments
+   * @param adaptersParam adaptadores runtime
+   * @param executorParam decorador del AI Gateway
+   * @param candidateChainsParam cadena TUTOR
+   * @param candidateEligibilityParam elegibilidad de candidatos */
   public ModelInvocationService(
       FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam,
@@ -71,12 +97,8 @@ public class ModelInvocationService {
       GatewayExecutor executorParam,
       ModelCandidateChainPort candidateChainsParam,
       CandidateEligibilityService candidateEligibilityParam) {
-    this.configs = configsParam;
-    this.deployments = deploymentsParam;
-    this.adapter = singleRuntimeAdapter(adaptersParam);
-    this.executor = executorParam;
-    this.candidateChains = candidateChainsParam;
-    this.candidateEligibility = candidateEligibilityParam;
+    this(configsParam, deploymentsParam, adaptersParam, executorParam,
+        new TutorRoutingDependencies(candidateChainsParam, candidateEligibilityParam, null));
   }
 
   /** Constructor compatible para pruebas sin cadena administrativa.
@@ -89,7 +111,8 @@ public class ModelInvocationService {
       ModelDeploymentRepository deploymentsParam,
       List<ModelInvocationPort> adaptersParam,
       GatewayExecutor executorParam) {
-    this(configsParam, deploymentsParam, adaptersParam, executorParam, null, null);
+    this(configsParam, deploymentsParam, adaptersParam, executorParam,
+        new TutorRoutingDependencies(null, null, null));
   }
 
   /** @param configsParam configuración de qué modelo atiende cada función
@@ -147,6 +170,7 @@ public class ModelInvocationService {
     this.executor = executorParam;
     this.candidateChains = null;
     this.candidateEligibility = null;
+    this.routingObservability = null;
   }
 
   /** @param function función de IA
@@ -157,7 +181,7 @@ public class ModelInvocationService {
    * @throws IllegalStateException si no hay modelo */
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
-    return invoke(function, systemPrompt, userPrompt, timeout, null);
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null);
   }
 
   /** @param function función de IA
@@ -172,8 +196,29 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       List<String> expectedScoreKeys) {
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, null);
+  }
+
+  /** @param function función solicitada
+   * @param systemPrompt instrucciones del sistema
+   * @param userPrompt contenido del usuario
+   * @param timeout plazo de la invocación
+   * @param actor identidad y correlación existentes
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithActor(
+      ModelFunction function,
+      String systemPrompt,
+      String userPrompt,
+      Duration timeout,
+      CallerIdentity actor) {
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, actor);
+  }
+
+  private ModelInvocationResult invokeInternal(
+      ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
+      List<String> expectedScoreKeys, CallerIdentity actor) {
     if (function == ModelFunction.TUTOR && candidateChains != null) {
-      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys);
+      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
     }
     TutorOperation operation = function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
     var config =
@@ -250,38 +295,57 @@ public class ModelInvocationService {
   }
 
   private ModelInvocationResult invokeTutor(
-      String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys) {
+      String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
+      CallerIdentity actor) {
     TutorOperation operation = executor.startTutorOperation(timeout);
-    var chain = candidateChains.loadRuntime(ModelFunction.TUTOR);
-    if (!chain.enabled()) {
-      throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
+    var trail = new RoutingAuditTrail();
+    try {
+      var chain = candidateChains.loadRuntime(ModelFunction.TUTOR);
+      if (!chain.enabled()) {
+        throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
+      }
+      var failures = new TutorFailures(operation, trail);
+      for (var candidate : chain.candidates()) {
+        long candidateStarted = trail.startCandidate();
+        guardCandidate(candidate, operation, failures, trail);
+        if (!candidateEligibility.isEligible(candidate)) {
+          trail.skipped(candidate, candidateStarted);
+          continue;
+        }
+        var access = access(candidate);
+        if (!failures.allows(access)) {
+          trail.skipped(candidate, candidateStarted);
+          continue;
+        }
+        int attemptsBefore = operation.attempts();
+        var attempt = attemptCandidate(candidate, systemPrompt, userPrompt, timeout,
+            expectedScoreKeys, operation);
+        if (attempt.result() != null) {
+          trail.succeeded(candidate, candidateStarted, operation.recoverySucceeded());
+          return attempt.result();
+        }
+        trail.failed(candidate, candidateStarted, attempt.failure().observation(),
+            operation.attempts() > attemptsBefore);
+        failures.record(candidate, attempt.failure(), access);
+      }
+      trail.exhausted();
+      failures.exhausted();
+      throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
+    } finally {
+      if (routingObservability != null) {
+        routingObservability.record(trail, actor);
+      }
     }
-    var failures = new TutorFailures(operation);
-    for (var candidate : chain.candidates()) {
-      guardCandidate(candidate, operation, failures);
-      if (!candidateEligibility.isEligible(candidate)) {
-        continue;
-      }
-      var access = access(candidate);
-      if (!failures.allows(access)) {
-        continue;
-      }
-      var attempt = attemptCandidate(candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys, operation);
-      if (attempt.result() != null) {
-        return attempt.result();
-      }
-      failures.record(candidate, attempt.failure(), access);
-    }
-    failures.exhausted();
-    throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
   }
 
   private void guardCandidate(
-      ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation, TutorFailures failures) {
+      ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation,
+      TutorFailures failures, RoutingAuditTrail trail) {
     if (failures.present() && !operation.canAttempt()) {
       failures.cannotContinue();
     }
     if (!operation.examineCandidate()) {
+      trail.exhausted();
       throw deadlineExhausted(candidate, operation);
     }
   }
@@ -319,6 +383,8 @@ public class ModelInvocationService {
   private final class TutorFailures {
     /** Operación compartida por todos los candidatos del recorrido. */
     private final TutorOperation operation;
+    /** Historia segura de la misma operación. */
+    private final RoutingAuditTrail trail;
     /** Último fallo de candidato que habilitó avanzar. */
     private RuntimeException failure;
     /** Decisión obtenida para el último fallo de candidato. */
@@ -330,9 +396,11 @@ public class ModelInvocationService {
      * Crea el acumulador para una única operación TUTOR.
      *
      * @param operationParam operación compartida por el recorrido
+     * @param trailParam auditoría del mismo recorrido
      */
-    private TutorFailures(TutorOperation operationParam) {
+    private TutorFailures(TutorOperation operationParam, RoutingAuditTrail trailParam) {
       operation = operationParam;
+      trail = trailParam;
     }
 
     private boolean present() {
@@ -362,6 +430,7 @@ public class ModelInvocationService {
     }
 
     private void cannotContinue() {
+      trail.exhausted();
       String terminal = operation.remaining().isZero()
           ? "DEADLINE_EXHAUSTED" : "ATTEMPT_LIMIT_EXHAUSTED";
       recordTutorTerminal(terminal, operation.attempts());
@@ -440,10 +509,11 @@ public class ModelInvocationService {
 
   /** El tutor no reintenta: el API Gateway corta a los 3 s, así que un segundo
    * intento nunca llega a tiempo y conviene responder `unavailable` enseguida.
+   * MODERATOR (clasificador de intención) corre dentro de ese mismo plazo.
    * @param function función de IA invocada
    * @return si el gateway puede reintentar fallas transitorias */
   private static boolean retries(ModelFunction function) {
-    return function != ModelFunction.TUTOR;
+    return function != ModelFunction.TUTOR && function != ModelFunction.MODERATOR;
   }
 
   /** @param function función de IA invocada
