@@ -45,7 +45,7 @@ flowchart TD
     G -- no --> C4{"Capa 4<br/>¿intención legítima?"}
     C4 -- "no" --> G1
     C4 -- "sí, o no se pudo clasificar" --> H["Capa 2: arma el prompt<br/>con marcadores"]
-    H --> I["Modelo vía AI Gateway<br/>(presupuesto, reintentos, breaker)"]
+    H --> I["Modelo vía AI Gateway<br/>(presupuesto, candidatos, breaker)"]
     I -- falla --> I1["state: unavailable"]
     I -- ok --> J{"Capa 6<br/>¿fuga?"}
     J -- sí --> J1["Redirección socrática fija"]
@@ -94,8 +94,12 @@ flowchart TD
 8. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta
    y el historial van dentro de marcadores.
 9. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
-   presupuesto diario por función, hasta 3 intentos con espera y un circuit breaker por proveedor.
-   Tope por llamada: 8 segundos (`llm.tutor.invocation-timeout-ms`). La respuesta tiene que ser
+   presupuesto diario por función y un circuit breaker por proveedor. El tutor tiene un plazo único
+   de 2,5 segundos para toda la operación (`llm.tutor.invocation-timeout-ms`), por debajo de los 3
+   segundos del API Gateway. Dentro de ese plazo recorre una cadena de hasta 3 modelos candidatos
+   (el principal y sus respaldos) con hasta 3 intentos en total (`llm.gateway.tutor.*`); no repite
+   el mismo candidato. Lo que tardó el clasificador de intención ya está descontado. La respuesta
+   tiene que ser
    prosa de hasta 4.000 caracteres (`ModelResponseSchema`), y el prompt pide 120 palabras como
    máximo.
 10. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
@@ -457,7 +461,9 @@ delegado). Ninguno valida el estado del desafío.
 |---|---|
 | Capa 3 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
-| Modelo alternativo | Hay reintentos y breaker, pero si falla el proveedor la respuesta es `unavailable` |
+| Modelo alternativo | El gateway ya soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos). Falta configurar los respaldos: en local hoy hay solo un principal, así que si falla la respuesta es `unavailable`. En el servidor no está verificado |
+| Plazo del tutor | Medido en local el 2026-10-05: cuando el modelo no llega a tiempo, la respuesta `unavailable` salió a los 3,1 segundos en 2 de unos 100 pedidos, por encima de los 3 segundos del API Gateway. Es del gateway de modelos, anterior al clasificador. Sin corregir |
+| Demo local | La página (`lab/tutor-demo`) muestra la Capa 4 con tres escenarios y sus contadores. Los escenarios de intención usan un modelo real: necesitan que `moderator` tenga uno asignado; si no, comprueban que el mensaje pasa. Falta la parte de retrieval (Capa 3) |
 | Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |
 | Idempotencia ante fallas de base | Si la base falla a mitad del pedido, la clave queda reservada. Requiere transacciones |
