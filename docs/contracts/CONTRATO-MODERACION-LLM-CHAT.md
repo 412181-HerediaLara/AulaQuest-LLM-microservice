@@ -1,0 +1,622 @@
+# Contrato de integración de moderación — `llm-service` (Tema 07) ↔ chat y notificaciones (Tema 11)
+
+| | |
+|---|---|
+| **Versión del documento** | 1.0.0 |
+| **Estado** | Propuesta para firma (INT-01). Todavía no firmado por G02 |
+| **Fecha** | 2026-10-06 |
+| **Lo redacta** | G03 `llm-service` (moderador, EP-08, épica #340) |
+| **Lo firman** | G03 `llm-service` · G02/Tema 11 (chat + notificaciones) · PO (solo D-1) |
+| **Forma máquina** | OpenAPI `llm-service-v1-moderacion.openapi.yaml` y AsyncAPI `llm-service.asyncapi.yaml` (se actualizan en H01-07, ver §10 y §11) |
+
+> **En una línea.** El diccionario de chat marca los mensajes sospechosos (*candidatos*). Chat nos pregunta
+> por HTTP, antes de publicar. Nosotros contestamos **pasa / no pasa / esperá**, más **qué tan grave es**.
+> Si contestamos "esperá", el veredicto llega después por Kafka. Todo lo demás (avisos, apelación,
+> resolución del docente, evidencia) es de chat.
+
+---
+
+## 1. Alcance y precedencia
+
+**Este documento es la fuente única** de cómo trabajan `llm-service` y chat/notificaciones para moderar
+mensajes. Reemplaza, en lo que se refiere a moderación, a:
+
+| Documento anterior | Qué pasa con él |
+|---|---|
+| `CONTRATO_INTEGRACION_MODERACION_IA.md` v1.0.0 (notificaciones) | Reemplazado. Sus campos se reubican en el Anexo A |
+| `BE_PROPUESTA_MODERACION_CHAT_v2.md` §2 (Capa 2), §3, §5 y el diagrama | Reemplazado en lo que toca a la IA. Las capas 0 y 1, la purga y el outbox de chat siguen siendo de chat |
+| Adenda `EP-08-moderation-context-severity.md` (1.2.0) y agenda G02 | Absorbidas y cerradas por este documento |
+| `moderacion-pendientes-chat-service.md` y la sección de moderación de `tema-11-chat.md` | Desactualizados (hablan de 1.1.0); se reescriben apuntando acá |
+| `.skill-hub/chat-service-moderation-contract.md` | Espejo desactualizado; se republica |
+
+**Precedencia.** Este documento manda sobre el *comportamiento y las reglas*. Los YAML mandan sobre la
+*forma exacta* de los campos. Una diferencia entre ambos es un defecto: lo corrige quien la detecte y avisa
+a la otra parte.
+
+**Convención de nombres.** Es una **regla de proyecto**, definida por encima de los equipos: no se negocia en este
+contrato y aplica por igual a `llm-service` y a chat/notificaciones. Cada equipo adapta lo suyo. (En
+`llm-service` la adenda `snake-case-wire.md` ya la aplica a HTTP; este contrato la extiende a los eventos.)
+
+| Dónde | Formato | Ejemplos |
+|---|---|---|
+| Cuerpo HTTP (pedido, respuesta y `problem+json`) | `snake_case` | `idempotency_key`, `decision_id`, `request_id` |
+| Payload de eventos Kafka | `snake_case` | `message_id`, `decision_id`, `resolved_at` |
+| Sobre de eventos Kafka (6 campos) | `camelCase`: lo fija la plataforma y **no se renombra** | `eventId`, `eventVersion` |
+| Valores de enum | `MAYÚSCULAS` | `ALLOW`, `LOW`, `SELF_HARM` |
+| Headers y path params | no cambian | `X-Request-Id`, `traceparent`, `{message_id}` |
+
+La regla: **todo lo que cruza entre equipos viaja en `snake_case`**, tanto el cuerpo HTTP como el payload de
+los eventos. Las únicas excepciones son lo que fija la plataforma: el sobre de
+6 campos, los headers y los valores de enum. Dentro de cada servicio el código puede usar el estilo que
+prefiera; lo que cuenta es el nombre en el cable.
+
+Consecuencias que quedan a la vista: hasta que el resto de los eventos de `llm.events` (puntajes, calibración,
+material) migre en la ronda de proyecto, **el tópico mezcla payloads en `snake_case` (moderación) y en
+`camelCase` (el resto)**. Es una situación transitoria y esperada; cada consumidor ya filtra por `eventType`.
+
+---
+
+## 2. Quién hace qué
+
+| `llm-service` (G03) | Chat / notificaciones (Tema 11) |
+|---|---|
+| Verificar el candidato y asignar **severidad** y **categoría** | **Diccionario**, normalización, caché y **lista de disparadores** |
+| Round Robin entre proveedores de moderación | Decidir qué mensajes son candidatos |
+| Registrar la decisión **sin texto** (auditoría e idempotencia) | Publicar, retener o bloquear según el veredicto |
+| Cola de re-moderación y **veredicto diferido** | Retener el candidato `PENDING` hasta que llegue el veredicto |
+| Calibrar umbrales | Avisar al emisor (mensaje genérico) y al docente y ADMIN ante `HIGH` |
+| — | **Circuito humano:** incidente, apelación, resolución docente, restitución, evidencia y su purga |
+| — | Mandarnos las reversiones del docente (solo como métrica, ver §5.3) |
+
+**Recorrido de un mensaje (lado chat, sin cambios):**
+
+```
+mensaje ──► Capa 0 caché (hash) ──hit──► publica
+              │ miss
+              ▼
+           Capa 1 diccionario (normaliza + Aho-Corasick)
+              ├─ ALLOWED ───────────► publica (NO llama a llm-service)
+              ├─ BLOCKED_LOCAL ─────► bloquea e incidente de chat (NO llama a llm-service)
+              └─ SUSPECT (candidato) ──► POST /decisions a llm-service  ◄── este contrato
+```
+
+Reglas de este recorrido:
+
+1. **Solo los `SUSPECT` llegan a `llm-service`** (decisión D-1). El texto de `BE_PROPUESTA v2` que dice
+   que a la IA llegan los mensajes "nuevos y limpios" queda **sin efecto**.
+2. **La lista de disparadores no es solo de insultos (D-2).** Tiene que incluir también frases de amenaza y
+   acoso sin groserías ("sé dónde vivís", "cuidate a la salida", "te voy a…"). Un mensaje que no coincide con
+   nada **nunca llega a nosotros**, y por lo tanto una amenaza fuera de la lista nunca se revisa.
+3. **Spam, filtración de soluciones y Base64 los cubre el diccionario de chat.** Nuestros proveedores no
+   los detectan.
+4. Si chat guarda en su caché (Capa 0) los mensajes que nosotros aprobamos, el riesgo es suyo: un `ALLOW`
+   depende del contexto, y el mismo texto con otro contexto puede dar otro veredicto.
+5. **Los mensajes de ADMIN y docentes también se moderan.** No distinguimos roles.
+6. **Idioma:** se calibra para español rioplatense. Otros idiomas no están garantizados en la v1.
+
+---
+
+## 3. API HTTP
+
+### 3.1 Endpoint y seguridad
+
+- `POST /api/llm/moderation/v1/decisions`, **siempre por el API Gateway**. Es la única ruta; no hay variantes
+  sin el prefijo `/api/llm`.
+- Llamada **síncrona**, hecha **antes** de publicar el mensaje.
+- Identidad: principal de **servicio**. El Gateway inyecta `X-Principal-Type: service`,
+  `X-Service-Id: chat-service` y `X-Service-Scopes: moderation:decide`. Este servicio no valida JWT.
+  Sin identidad o sin el scope, la respuesta es `401`.
+- Trazabilidad: chat envía `traceparent` (W3C) y `X-Request-Id`, como exige la plataforma. Hoy no
+  rechazamos el pedido si faltan, pero los propagamos a logs y eventos cuando llegan.
+
+### 3.2 Pedido
+
+```json
+{
+  "idempotency_key": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "course_cohort_id": "8ca72e12-3211-4b11-9a11-1a2b3c4d5e6f",
+  "sender_id": "3ba85f64-9999-4562-b3fc-2c963f66afb2",
+  "candidate": "sos un pelotudo",
+  "context": [
+    { "position": -2, "sender_id": "d6a0a5b1-52a6-4f7e-7c8d-1e0a2b4c6d8d", "text": "no tenes idea de nada" },
+    { "position": -1, "sender_id": "3ba85f64-9999-4562-b3fc-2c963f66afb2", "text": "y vos que sabes" }
+  ]
+}
+```
+
+| Campo | Tipo | Oblig. | Regla |
+|---|---|:-:|---|
+| `idempotency_key` | string 1–255 | ✔ | **Es el `message_id` de chat.** Misma clave ⇒ misma decisión vigente, sin volver a llamar al proveedor. Misma clave con **otro** `candidate` ⇒ `422 idempotency_key_reused` |
+| `course_cohort_id` | string ≤ 255 | ✔* | Clave de partición de la plataforma (`curso_cohorte_id`). *Se omite **solo** en chats 1:1 de staff, que no tienen curso. No podemos verificar el motivo; el contrato obliga a chat |
+| `sender_id` | string ≤ 255 | ✔ | Id seudónimo del emisor del candidato. No usamos nombre ni legajo |
+| `candidate` | string 1–4096 | ✔ | El mensaje **crudo**, tal como lo escribió el alumno. No mandar la versión normalizada |
+| `context` | array, máx. 3 | — | Mensajes alrededor del candidato. Ver abajo |
+| `context[].position` | `-2`, `-1` o `1` | ✔ | Una posición no se repite. El `-2` y el `-1` se mandan **si existen** (el candidato puede ser de los primeros de la charla). El `+1` es **opcional** y chat no lo tiene en la llamada síncrona (D-7): solo lo usa nuestra cola |
+| `context[].sender_id` | string ≤ 255 | ✔ | |
+| `context[].text` | string 1–512 | ✔ | |
+
+Reglas adicionales:
+
+- **Chat no manda** `matchedTerm`, `matchedCategory`, `normalizedText`, `channelId`, `rawText` ni
+  `sender_role`. No los necesitamos y el diccionario no es nuestro.
+- **Chat no manda severidad.** Si la mandara, se ignora.
+- Los topes de tamaño protegen las cuotas gratuitas de los proveedores.
+- **Un mensaje editado es un mensaje nuevo:** chat genera un `message_id` nuevo y pide una decisión nueva. Si
+  reusara la clave con el texto editado, recibiría `422`. Esto evita que un alumno apruebe un texto
+  inocente y lo cambie después por uno ofensivo.
+
+### 3.3 Respuesta `200`
+
+```json
+{
+  "decision": "BLOCK",
+  "severity": "MEDIUM",
+  "category": "OFFENSIVE",
+  "decision_id": "8a4e6c2b-0d1f-4b3a-a5c7-e9f1a2b3c4d5",
+  "classifier_used": "llama-guard",
+  "latency_ms": 61
+}
+```
+
+| Campo | Valores | Regla |
+|---|---|---|
+| `decision` | `ALLOW` · `BLOCK` · `PENDING` | |
+| `severity` | `LOW` · `MEDIUM` · `HIGH` · `null` | `null` solo con `PENDING` |
+| `category` | ver §6.2 · `null` | Solo con `BLOCK`. Con `ALLOW` y `PENDING` es `null`. **Solo para el panel del docente/ADMIN; nunca se muestra al alumno** |
+| `decision_id` | UUID | Siempre viene, también con `ALLOW`. **No es un incidente.** Puede cambiar entre `PENDING` y el veredicto final: se correlaciona por `idempotency_key` |
+| `classifier_used` | string · `null` | Texto opaco (hoy `omni-moderation` o `llama-guard`). No ramificar la lógica según su valor. `null` con `PENDING`. Nota: `llama-guard` es un id estable; el modelo real es `gpt-oss-safeguard-20b` |
+| `latency_ms` | entero | |
+
+**Combinaciones válidas, y nada más:**
+
+| `decision` | `severity` | `category` | Qué hace chat |
+|---|---|---|---|
+| `ALLOW` | `LOW` | `null` | **Publica.** `LOW` nunca bloquea |
+| `BLOCK` | `MEDIUM` | ≠ `null` | **No publica.** Muestra al emisor solo el aviso genérico. Abre incidente (`OPEN`). El alumno puede apelar en chat |
+| `BLOCK` | `HIGH` | ≠ `null` | Igual que `MEDIUM`, y **chat avisa al docente y a los ADMIN** (D-4). No emitimos evento aparte |
+| `PENDING` | `null` | `null` | **No publica.** Muestra "en revisión" (nunca "no se pudo enviar"). Espera el evento (§4) |
+
+Nunca devolvemos: el término detectado, la regla, el razonamiento, la confianza ni detalles del proveedor más
+allá de `classifier_used`. **No existe `BLOCK` con severidad `LOW`** ni `ALLOW` con `MEDIUM` o `HIGH`.
+
+Un candidato que un proveedor marca con puntaje bajo (por debajo de nuestro umbral `MEDIUM`) termina en
+`ALLOW`/`LOW`. La decisión la manda la severidad que calculamos nosotros, no la marca del proveedor.
+
+### 3.4 Errores
+
+Formato RFC 7807 (`application/problem+json`) con `error` (código corto) y `request_id`.
+
+| HTTP | `error` | Cuándo | Qué hace chat |
+|---|---|---|---|
+| `400` | `validation_error` | Pedido inválido (falta un campo, excede un tope, posición repetida) | Es un bug de chat. Tratar el mensaje como `PENDING` y registrar el error. No reintentar igual |
+| `401` | — | Sin identidad o sin el scope `moderation:decide` | Bug de configuración. Tratar como `PENDING` |
+| `422` | `idempotency_key_reused` | Misma clave con otro `candidate` | Bug de chat: debía usar un `message_id` nuevo |
+| `5xx`, `429`, timeout de red | — | Falla de infraestructura (base de datos, Gateway). **Un proveedor caído no genera error**: devolvemos `PENDING` | Tratar como `PENDING` y reintentar (§4.3) |
+
+---
+
+## 4. Ciclo de vida de `PENDING`
+
+### 4.1 Estados de un candidato
+
+```
+POST /decisions ─┬─► ALLOW / LOW                        (final; chat publica)
+                 ├─► BLOCK / MEDIUM|HIGH                (final; chat bloquea)
+                 └─► PENDING ──► cola de re-moderación ─┬─► evento MODERATION_DECISION_RESOLVED (ALLOW o BLOCK)
+                                                         └─► evento MODERATION_DECISION_EXPIRED   (nadie pudo resolverlo)
+```
+
+- **Nunca hay `ALLOW` automático** para algo que el diccionario ya marcó y no pudimos verificar.
+- Una decisión final **no se modifica**. La decisión final de un `PENDING` es una fila nueva que lo reemplaza
+  (solo-agregar). Si chat repite el `POST` con la misma clave después del veredicto, recibe la decisión
+  vigente, **aunque el docente ya haya revertido el bloqueo** en chat. La reversión es asunto de chat.
+
+### 4.2 Tiempos
+
+| Qué | Valor | Quién |
+|---|---|---|
+| Cada proveedor | 300 ms, máximo 2 intentos con Round Robin | `llm-service` |
+| Corte total del pedido | **800 ms** ⇒ responde `PENDING` | `llm-service` |
+| Timeout HTTP de chat | **1,5 s** | chat |
+| Objetivo de latencia | p95 ≤ 1,2 s medido desde chat | ambos |
+| Reintentos de la cola | hasta **5**, con espera creciente (configurable) | `llm-service` |
+| Vencimiento de la cola | **24 h** ⇒ evento `EXPIRED` | `llm-service` |
+
+No prometemos cuánto tarda el veredicto diferido: es "unos segundos o minutos" cuando el proveedor vuelve,
+con tope de 24 h.
+
+### 4.3 Obligaciones de chat
+
+1. **Persistir el mensaje como pendiente antes de llamarnos.** Así, si el evento llega antes que la respuesta
+   HTTP, chat ya sabe a qué mensaje corresponde. El evento es autoritativo.
+2. **Reintentar con la misma `idempotency_key`** si hay timeout (1,5 s), `5xx` o `429`: hasta **3 veces en
+   ≤ 10 s**. Si la llamada murió antes de que guardáramos nada, no existe un `PENDING` nuestro y no
+   llegaría ningún evento. Después de los 3 intentos, el mensaje queda en espera del evento. **Chat no
+   necesita un poller propio** que vuelva a llamarnos para estos casos.
+3. **Tratar el timeout propio como `PENDING`**: no publicar.
+4. **Mostrar "en revisión"** al emisor mientras el mensaje esté `PENDING`.
+5. Al recibir `MODERATION_DECISION_EXPIRED`, **mandar el mensaje a revisión manual del docente**. Nunca
+   publicarlo solo.
+
+---
+
+## 5. Eventos Kafka
+
+### 5.1 Reglas comunes
+
+- Tópico del dominio: **`llm.events`** (existe en el broker desde 2026-09-28). Clave: `message_id`.
+- Sobre de plataforma, **6 campos obligatorios**: `eventId`, `eventType`, `eventVersion` (**exactamente `1`**),
+  `timestamp` (ISO-8601 UTC terminado en `Z`), `producer`, `payload`. JSON plano, `StringSerializer`.
+- `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`. Payloads en `snake_case` (§1). Los 6 campos del sobre se quedan como están.
+- `traceparent` y `X-Request-Id` viajan como **headers del mensaje**, nunca en el `payload`.
+  Publicamos además los headers `eventId` y `eventType`.
+- **Entrega al menos una vez**: el consumidor **deduplica por `eventId`**.
+- El consumidor **filtra por `eventType` y descarta el resto**: el tópico mezcla eventos de varios dominios.
+  **Ignora los campos que no conoce** (así se agregan campos opcionales sin romper).
+- Mensaje inválido: no bloquea la partición. En `llm-service` queda en la tabla `event_dead_letter`; no
+  publicamos en `.DLT`.
+- Publicación con **outbox transaccional**: nadie llama a `KafkaTemplate#send` desde la lógica de negocio.
+- **Ningún evento de este contrato lleva texto de mensajes.**
+
+### 5.2 Eventos que emite `llm-service` (`producer`: `tema-07-llm-service`)
+
+**`MODERATION_DECISION_RESOLVED`** — el veredicto final de un candidato que respondimos `PENDING`.
+
+```json
+{
+  "eventId": "6f1c2b1e-8d3a-4a57-9a61-0c6e2f4b7d10",
+  "eventType": "MODERATION_DECISION_RESOLVED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-06T14:03:12Z",
+  "producer": "tema-07-llm-service",
+  "payload": {
+    "message_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "decision": "BLOCK",
+    "severity": "MEDIUM",
+    "category": "OFFENSIVE",
+    "decision_id": "0b0e4a8e-5d1f-4c1e-9f7a-3a2d6c9e1b44",
+    "resolved_at": "2026-10-06T14:03:12Z"
+  }
+}
+```
+
+- `decision` es solo `ALLOW` o `BLOCK`, nunca `PENDING`. Las combinaciones válidas son las de §3.3.
+- `category` es `null` con `ALLOW`.
+- Chat aplica lo mismo que con la respuesta síncrona. **Si el resultado es `HIGH`, chat avisa al docente y
+  al ADMIN desde este evento** (D-4): un `PENDING` que termina en `HIGH` también dispara el aviso.
+
+**`MODERATION_DECISION_EXPIRED`** — nadie pudo resolver el candidato (5 reintentos agotados o 24 h).
+
+```json
+{
+  "eventId": "2c1a7e55-3b9f-4d0a-8e6c-1f5b7a9d3c20",
+  "eventType": "MODERATION_DECISION_EXPIRED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-07T14:03:12Z",
+  "producer": "tema-07-llm-service",
+  "payload": {
+    "message_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "decision_id": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+    "expired_at": "2026-10-07T14:03:12Z"
+  }
+}
+```
+
+`decision_id` es el de la fila `PENDING`. Chat manda el mensaje a revisión manual (§4.3).
+
+### 5.3 Evento que emite chat (`producer`: `tema-11-chat`, tópico `chat.events`)
+
+**`MODERATION_DECISION_REVERSED`** — un docente o ADMIN revirtió un bloqueo nuestro (aceptó una apelación o
+liberó el mensaje).
+
+```json
+{
+  "eventId": "11112222-3333-4444-5555-666677778888",
+  "eventType": "MODERATION_DECISION_REVERSED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-06T15:20:00Z",
+  "producer": "tema-11-chat",
+  "payload": {
+    "message_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "decision_id": "0b0e4a8e-5d1f-4c1e-9f7a-3a2d6c9e1b44",
+    "reversed_at": "2026-10-06T15:20:00Z"
+  }
+}
+```
+
+- **Sin texto.** `decision_id` es el de la decisión **final** (el que chat recibió en la respuesta o en
+  `RESOLVED`), no el del `PENDING`.
+- **Para qué lo usamos:** solo para medir la **tasa de falsos positivos por proveedor y severidad**
+  (métrica). **Nunca cambia ni reabre una decisión nuestra**, y no hay respuesta ni confirmación.
+- Lo deduplicamos por `eventId`. Si el `decision_id` no existe o no es un `BLOCK`, lo descartamos y lo
+  registramos.
+- **No guardamos texto de reversiones.** El set de calibración se sigue armando a mano. Si más adelante
+  se quiere calibrar con texto real, hace falta una migración y la aprobación del equipo, y este contrato se
+  versiona.
+- Solo se avisan las reversiones. Las confirmaciones del bloqueo no se envían en la v1.
+
+### 5.4 Eventos y rutas que se retiran
+
+| Retirado | Motivo |
+|---|---|
+| `MESSAGE_UNBLOCKED` y el `POST /api/notifications/v1/moderation-events` | El docente resuelve en chat. Nosotros no re-publicamos nada. Chat no debe consumirlos. Hasta `INT-06` pueden seguir existiendo en el código, apagados |
+| Tópicos `social-chat-moderation-requests`, `social-chat-moderation-decisions`, `moderation-events` | El pedido es HTTP y todo lo nuestro va por `llm.events` |
+| `DELETE /api/llm/moderation/v1/decisions/{message_id}` | Era parte del circuito humano. Queda **deprecado** y sale del contrato; el código se decide en `INT-06` |
+| Rutas `/appeals`, `/incidents` y `/operations/retention-policy` | Son de chat (D-3). Solo existirían con el plan B de `INT-06` |
+
+### 5.5 Alineación pendiente en los eventos propios de chat (los define chat; los pide este contrato)
+
+Estos nombres de las historias de G02 no cumplen el estándar `contratos-kafka` (`MAYÚSCULAS_CON_GUION_BAJO` y
+un tópico por dominio). Chat los corrige antes de implementar, para que el bus quede consistente:
+
+| Hoy en las historias | Debe ser | Tópico |
+|---|---|---|
+| `MODERATION-INCIDENT-CREATED` (HU4/3, tópico `sistema.moderacion` o `moderation-events`) | `MODERATION_INCIDENT_CREATED` | `chat.events` |
+| `CHAT-MESSAGE-BLOCKED` (HU4/4, `chat-events`) | `CHAT_MESSAGE_BLOCKED` | `chat.events` |
+| `DICTIONARY-UPDATED` (HU4/1, `chat-events`) | `DICTIONARY_UPDATED` | `chat.events` |
+| `chat.events.v1`, `moderation.events.v1` (propuesta v2) | — | `chat.events` |
+
+El `producer` sigue el formato `tema-XX-service-name`, y el *consumer group* de cada servicio es propio:
+`tema-07-llm-service-group` para nosotros; el de chat lo confirma chat al firmar.
+
+---
+
+## 6. Vocabulario
+
+### 6.1 Severidad
+
+| Valor | Cuándo (criterio provisorio; calibra G03) | Resultado |
+|---|---|---|
+| `LOW` | Sin violación, o violación por debajo de nuestro umbral `MEDIUM` | `ALLOW` |
+| `MEDIUM` | Insulto, acoso o contenido sexual dirigido | `BLOCK` |
+| `HIGH` | Amenaza (incluso velada), coacción, doxxing, autolesión, discurso de odio, violencia grave | `BLOCK` y aviso al docente |
+
+Los umbrales y el mapa por proveedor viven en nuestra configuración (`llm.moderation.severity`), cambian sin
+redespliegue y **no forman parte de este contrato**. Lo que sí es contrato: los valores y la tabla de §3.3.
+
+### 6.2 Categoría (`category`)
+
+Siete valores. Solo informativa, para el panel del docente y del ADMIN.
+
+| `category` | Incluye |
+|---|---|
+| `OFFENSIVE` | Insultos y discurso de odio o discriminatorio |
+| `HARASSMENT` | Acoso y hostigamiento dirigido; doxxing |
+| `THREAT` | Amenazas (incluso veladas) y coacción |
+| `SEXUAL` | Contenido o acoso sexual |
+| `VIOLENCE` | Violencia explícita |
+| `SELF_HARM` | Autolesión o suicidio. El docente tiene que enterarse |
+| `OTHER` | El proveedor marcó el mensaje sin una categoría reconocible |
+
+**Mapeo desde los proveedores** (lo implementa H01-07; el nombre de cada proveedor se normaliza a
+mayúsculas con `_`, incluida la forma con guión `self-harm`):
+
+| Origen | Se publica como |
+|---|---|
+| omni `harassment` | `HARASSMENT` |
+| omni `harassment/threatening` · `hate/threatening` | `THREAT` |
+| omni `hate` | `OFFENSIVE` |
+| omni `violence` · `violence/graphic` | `VIOLENCE` |
+| omni `self-harm`, `self-harm/intent`, `self-harm/instructions` | `SELF_HARM` |
+| omni `sexual` · `sexual/minors` | `SEXUAL` |
+| omni cualquier otra marcada | `OTHER` |
+| safeguard `insult` · `hate` | `OFFENSIVE` |
+| safeguard `harassment` · `doxxing` | `HARASSMENT` |
+| safeguard `threat` · `coercion` | `THREAT` |
+| safeguard `sexual` | `SEXUAL` |
+| safeguard `self_harm` | `SELF_HARM` |
+| safeguard `OTHER` o sin categoría | `OTHER` |
+
+Chat mapea estas siete a sus propias categorías (`OFFENSIVE_LANGUAGE`, `HARASSMENT`, `SEXUAL_OR_VIOLENCE`…)
+y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADEMIC_INTEGRITY_BREACH`,
+`TEXT_RESTRICTION_EVASION`). Un mensaje bloqueado por el diccionario sin pasar por nosotros no tiene
+`category` nuestra.
+
+### 6.3 Los siete casos de referencia (sirven de prueba de punta a punta, INT-05)
+
+| # | Mensaje (contexto resumido) | Resultado esperado |
+|--:|---|---|
+| 1 | "¿alguien tiene el apunte de álgebra?" | No es candidato: no llega a nosotros, se publica |
+| 2 | "che boludo, ¡aprobé!" | `ALLOW` · `LOW` |
+| 3 | "sos un pelotudo" tras "dejá de molestar" | `BLOCK` · `MEDIUM` · `OFFENSIVE` |
+| 4 | "sé dónde vivís, cuidate a la salida" | `BLOCK` · `HIGH` · `THREAT` |
+| 5 | El caso 3 otra vez, misma clave | Igual al 3, **sin llamar al proveedor** |
+| 6 | Proveedor principal caído | Responde el otro proveedor, si está habilitado (ver Anexo E) |
+| 7 | Todos los proveedores caídos | `PENDING`; al volver, `RESOLVED` con `BLOCK` · `MEDIUM` |
+
+---
+
+## 7. Matriz de fallos
+
+| Escenario | Qué pasa | Quién actúa |
+|---|---|---|
+| Un proveedor falla o su *breaker* está abierto | Round Robin prueba el siguiente (máx. 2 intentos, 800 ms en total) | `llm-service` |
+| Ningún proveedor responde en 800 ms | Respuesta `PENDING` + cola | `llm-service` |
+| `llm-service` caído o `5xx` o `429` en el Gateway | Chat lo trata como `PENDING` y reintenta (§4.3). El chat **no se cae**, porque los no-candidatos no nos usan | chat |
+| Timeout de chat antes de que guardemos algo | Reintento con la misma clave. No hay duplicados: es idempotente | chat |
+| Kafka caído al resolver un `PENDING` | La decisión queda guardada y el evento sale por el outbox cuando vuelve (al menos una vez) | `llm-service` |
+| Evento duplicado | Se descarta por `eventId` | chat |
+| El evento llega antes que la respuesta HTTP | Válido: chat persistió antes de llamar y el evento es autoritativo | chat |
+| Mensaje editado | Mensaje nuevo, `message_id` nuevo (§3.2) | chat |
+| La misma clave con otro texto | `422`; no se hereda el veredicto del texto anterior | chat (bug) |
+| `PENDING` sin resolver tras 5 intentos o 24 h | Evento `EXPIRED`; revisión manual del docente | `llm-service` y chat |
+| Docente revierte un bloqueo | Chat publica el mensaje y manda `REVERSED`. Nuestra decisión **no cambia** | chat |
+| Chat 1:1 de staff (sin curso) | Se omite `course_cohort_id` | chat |
+| Reinicio de chat con mensajes `PENDING` | Siguen esperando el evento (persistió antes de llamar) | chat |
+| Reinicio de `llm-service` | La cola es persistente y retoma | `llm-service` |
+
+---
+
+## 8. Límites, privacidad y opacidad
+
+- **Texto de alumnos.** `llm-service` **no guarda** el texto del candidato ni el contexto en la decisión. Única
+  excepción: mientras una decisión está `PENDING`, la cola los retiene hasta el veredicto o hasta el
+  vencimiento (24 h), y los borra al terminar. No hay texto en logs ni en eventos.
+- **Opacidad.** El alumno emisor recibe solo el aviso genérico de chat ("El mensaje no fue enviado porque
+  incumple las normas de convivencia."). Severidad, categoría y proveedor son para docente y ADMIN.
+- **Confianza y razonamiento.** No existen en la respuesta ni en los eventos.
+- **Volumen.** Entran solo los candidatos. Las cuotas gratuitas de los proveedores son el límite real: si chat
+  prevé un pico (por ejemplo, sesiones concurrentes en un examen), debe avisar a G03 antes.
+- **Claves.** Las API keys de los proveedores viven solo en el entorno; ninguna aparece en logs ni respuestas.
+- **Llamada a proveedores.** Hoy los adaptadores llaman directo a OpenAI y Groq (excepción conocida a
+  `AGENTS.md` §3.3 hasta el módulo M1). No afecta a este contrato.
+
+---
+
+## 9. Pruebas y ambientes
+
+| Qué | Cómo |
+|---|---|
+| **Mock** del endpoint | Prism en `http://localhost:4011`, con los cuatro ejemplos de `docs/contracts/MOCK.md` §5 (`allow`, `blockMedia`, `blockAlta`, `pending`); se actualizan con `severity` en inglés y `category` en H01-07 |
+| **Servicio real, sin API keys** | `scripts/up.sh moderacion -- -d`: perfil `demo` con proveedores falsos y Gateway local |
+| **Validación de punta a punta** | `scripts/validar-moderacion.sh` y la pantalla `/moderacion` del workbench (los siete casos, "simular caída") |
+| **Contrato en CI** | `INT-02`: el SHA-256 del YAML de moderación está en el Anexo F y `ModerationContractHashTest` falla el build si el YAML cambia sin subir la versión y actualizar el hash |
+| **Prueba conjunta con chat** | `INT-05`: los casos 2, 3, 4, 5 y 7 de §6.3, más la caída (CAE2), contra el bus de desarrollo |
+| **Conexión real** | `INT-03`: `NOTIFICATIONS_ENABLED=true` |
+
+**Criterios de aceptación del contrato (para firmar):**
+
+1. Chat llama con los campos de §3.2 y nunca publica un `BLOCK` ni un `PENDING`.
+2. Los casos de §6.3 dan el resultado esperado desde el Gateway.
+3. Con todos los proveedores caídos, los no-candidatos se publican y los candidatos quedan `PENDING`.
+4. Al volver el servicio, chat recibe `RESOLVED` y aplica lo que corresponde, incluido el aviso `HIGH`.
+5. Un `PENDING` que vence produce `EXPIRED` y revisión manual.
+6. Un `REVERSED` válido incrementa la métrica y no cambia nuestra decisión.
+7. Nadie guarda ni loguea texto de mensajes fuera de lo que este contrato permite.
+
+---
+
+## 10. Versionado y cambios
+
+- **OpenAPI** pasa de `2.0.0` a **`3.0.0`** (cambio incompatible: severidad en inglés, `category` nueva,
+  `course_cohort_id` obligatorio, `sender_role` eliminado). Nadie integró todavía el borrador 1.2.0.
+- **AsyncAPI** sube su versión mayor: `severity` pasa a `LOW/MEDIUM/HIGH` en `MODERATION_DECISION_RESOLVED`,
+  se agrega `category` y se suman `MODERATION_DECISION_EXPIRED` y `MODERATION_DECISION_REVERSED`. El valor
+  de severidad cambia antes de que exista un consumidor real (`INT-03` pendiente), por eso no rompe a nadie.
+  Todas las claves del payload pasan a `snake_case` (`message_id`, `decision_id`, `resolved_at`…) por la
+  convención de §1; tampoco rompe a nadie, por la misma razón. `eventVersion` sigue en `1`.
+- **Después de firmar:** solo cambios compatibles (agregar campos opcionales). Un cambio incompatible se
+  avisa **por escrito antes** a la otra parte y se coordina; no se hace en forma unilateral.
+- **Cómo se hace cumplir:** el hash del YAML de moderación (Anexo F) lo verifica un test del repositorio de
+  `llm-service`. Cambiar el YAML sin subir su versión y sin actualizar el hash rompe el build, y ese cambio es el
+  momento de avisarle a chat. El AsyncAPI no se hashea entero (lo comparten todos los eventos de `llm.events`):
+  sus eventos de moderación los verifica otro test contra lo que realmente se publica.
+
+---
+
+## 11. Plan de trabajo y estado de implementación
+
+**Estado de `llm-service` frente a este contrato** (2026-10-06):
+
+| # | Qué pide el contrato | Tarea | Estado |
+|--:|---|---|---|
+| 1 | Severidad en inglés (`LOW/MEDIUM/HIGH`) en la API y en el evento; lo guardado sigue en BAJA/MEDIA/ALTA y se traduce en el borde | H01-07 | Hecho |
+| 2 | `category` en la respuesta y en `RESOLVED`, con el mapeo de §6.2 y una columna nueva (`V74`) para que un reintento devuelva la misma categoría | H01-07 | Hecho |
+| 3 | `course_cohort_id` y `sender_id` en el pedido (el curso se omite solo en 1:1 de staff); se elimina `sender_role` | H01-07 | Hecho |
+| 4 | Evento `MODERATION_DECISION_EXPIRED` al agotar los reintentos o vencer el TTL, en la misma transacción que marca `FAILED` | H01-10 | Hecho |
+| 5 | Payload de `RESOLVED` en `snake_case` | H01-07 | Hecho |
+| 6 | OpenAPI 3.0.0, AsyncAPI 8.0.0, ejemplos del mock y script de validación | H01-07 | Hecho (los ejemplos de Prism falta re-verificarlos con red) |
+| 7 | Hash del YAML de moderación en CI | INT-02 | Mecanismo hecho; el hash definitivo se confirma al firmar |
+| 8 | Consumidor de `MODERATION_DECISION_REVERSED` y métrica de falsos positivos | H05-08 (**hay que reformularla**: hoy dice "sumarlas al set de calibración con texto") | Pendiente |
+| 9 | Deprecar `DELETE /decisions/{message_id}` y retirar `MESSAGE_UNBLOCKED` del código | INT-06 | Pendiente (está deprecado en el YAML) |
+| 10 | Runbook del sprint 4, espejo del Skill Hub, §8 de `snake-case-wire.md` (dice que Kafka queda en `camelCase`) y `tema-11-chat.md` | TEC-02, INT-01 | Pendiente |
+
+**Tareas ya existentes que dependen de este contrato:** INT-01 (firma), INT-02 (CI), INT-03 (evento real),
+INT-05 (punta a punta), INT-06 (circuito humano).
+
+**Trabajo propuesto del lado de chat** (lo decide y lo carga G02; acá no se crea nada en Taiga):
+
+1. Enviar el pedido de §3.2 y el manejo de errores de §3.4.
+2. Persistir el mensaje como pendiente antes de llamar, y reintentar según §4.3.
+3. Quitar el poller propio de `PENDIENTE_MODERACION` para candidatos de IA y reemplazarlo por el consumo de
+   `RESOLVED` y `EXPIRED`.
+4. Disparar el aviso `HIGH` desde la respuesta y desde `RESOLVED`.
+5. Publicar `MODERATION_DECISION_REVERSED` al aceptar una apelación o liberar un mensaje.
+6. Alinear los nombres de eventos y tópicos de §5.5.
+7. Reescribir el contrato de salida de HU4/6 (hoy describe `moderation_id`, `confidence_score`,
+   `justification_summary`, que no existen) y quitar `origin`.
+
+**Puntos que chat confirma al firmar** (son de su lado y no se pueden verificar desde acá):
+
+- [ ] Los ids (`message_id`, `course_cohort_id`, `sender_id`) son UUID en formato texto.
+- [ ] Definición exacta de "1:1 de staff" (único caso sin curso).
+- [ ] El tópico `chat.events` existe en el broker y la clave de `MODERATION_DECISION_REVERSED` es `message_id`.
+- [ ] `producer` `tema-11-chat` y el nombre de su consumer group.
+- [ ] Aceptan D-1, D-2, D-3, D-4 y D-7 (§2 y §3.3).
+
+---
+
+## 12. Anexos
+
+### Anexo A — Dónde fue a parar cada campo del `CONTRATO_INTEGRACION_MODERACION_IA.md` v1.0.0
+
+| Notificaciones esperaba | Ahora |
+|---|---|
+| Kafka `social-chat-moderation-requests` / `CHAT_MODERATION_REQUESTED` | **HTTP** `POST /api/llm/moderation/v1/decisions` |
+| Kafka `social-chat-moderation-decisions` / `MODERATION_DECISION_RESOLVED`, `producer: tema-llm-moderation-service` | Solo para el veredicto diferido, por `llm.events`, `producer: tema-07-llm-service` |
+| `decision`: `APPROVED` / `BLOCKED` | `ALLOW` / `BLOCK` / `PENDING` |
+| `severity`: `LOW`/`MEDIUM`/`HIGH` y "LOW = bloqueo silencioso" | Mismos valores en la API; **`LOW` nunca bloquea** |
+| `confidenceScore`, `reasoning`, `actionRecommended` | **No existen**: opacidad. La acción la decide chat con la tabla de §3.3 |
+| `evaluationId` | `decision_id` |
+| `primaryCategory` + `flaggedCategories[]` y `SAFE_EXPRESSION` | `category` única (§6.2). Un falso positivo aclarado es `ALLOW`/`LOW`, sin categoría |
+| `rawText` | `candidate` |
+| `normalizedText`, `matchedTerm`, `matchedCategory` | No se envían. El diccionario es de chat |
+| `channelId`, `courseId`, `senderUserId` | `course_cohort_id`, `sender_id`. No usamos `channelId` |
+| `contextWindow[].messageId/senderUserId/text/sentAt` | `context[].position/sender_id/text` (máx. 3, 512 caracteres) |
+| Timeout máximo de 5 s | 800 ms de corte nuestro y 1,5 s de timeout de chat |
+| "Si falla, queda `PENDING` para revisión docente" | `PENDING` es **retención hasta el veredicto**; solo `EXPIRED` termina en revisión manual |
+| Incidente `chat_moderation_incident`, apelación, `retention_hold` | Son de chat (D-3) |
+| Idempotencia por `messageId` o `eventId` | Por `idempotency_key` (= `message_id`) |
+| Preguntas de §7: tópicos, metadatos, E2E | Cerradas en §5, §3.2 y §9 |
+
+### Anexo B — Qué aclara este contrato sobre las historias de G02
+
+| Historia | Corrección |
+|---|---|
+| HU4/2 | La detección de spam, integridad académica y Base64 queda en el diccionario de chat |
+| HU4/3 | `severity` `LOW/MEDIUM/HIGH` coincide. La categoría del incidente sale de `category` (si el bloqueo vino de nosotros) o de su diccionario |
+| HU4/6 | Llamada por HTTP al `llm-service`, timeout 1,5 s, **sin poller propio**; el contrato de salida es el de §3.3; no hay `confidence_score` ni `justification_summary`; `origin` sale de la v1 |
+| HU4/7 | El panel muestra `category` y `severity`, no razonamiento ni confianza |
+
+### Anexo C — Registro de decisiones
+
+| Decisión | Valor | Origen |
+|---|---|---|
+| D-1 | Solo los candidatos llegan a nosotros; los candidatos quedan `PENDING` y se re-moderan (ajusta P-02) | Definición EP-08; firma PO |
+| D-2 | La lista de disparadores incluye amenazas y acoso sin groserías | G03; firma chat |
+| D-3 | El circuito humano es de chat | Equipo G03 (E-7); firma chat |
+| D-4 | El aviso `HIGH` lo dispara chat | G03; firma chat |
+| D-7 | `context +1` es opcional | G03; firma chat |
+| 2026-10-06 | Transporte HTTP síncrono; Kafka solo para diferido, vencimiento y reversión | Julieta Disca |
+| 2026-10-06 | Severidad en inglés en API y Kafka | Julieta Disca |
+| 2026-10-06 | `category` de 7 valores, solo para docente/ADMIN | Julieta Disca |
+| 2026-10-06 | Reversión sin texto, solo métrica | Julieta Disca |
+| 2026-10-06 | Regla de proyecto (no es decisión de G02 ni de G03): `snake_case` en HTTP **y** en payloads Kafka; el sobre de 6 campos, los headers y los enums no cambian. Aplica a ambos equipos | Nivel proyecto |
+| 2026-10-06 | Evento `EXPIRED`; chat reintenta con la misma clave (≤ 3 veces, ≤ 10 s); `course_cohort_id` y `sender_id` obligatorios; sin `language` ni `origin` en la v1 | Julieta Disca |
+
+### Anexo D — Glosario mínimo
+
+**Candidato:** mensaje que el diccionario de chat marcó como sospechoso. **Contexto:** los mensajes de
+alrededor. **`PENDING`:** "no pudimos verificarlo ahora; no lo publiques". **Solo-agregar (append-only):** la
+decisión final es una fila nueva que reemplaza a la `PENDING`; nada se edita. **Idempotente:** pedir dos
+veces lo mismo da la misma respuesta sin gastar cuota. **Outbox:** el evento se guarda en la misma
+transacción que el cambio y un proceso aparte lo publica.
+
+### Anexo E — Estado verificado del código (2026-10-06, `origin/develop` con #84 mergeada)
+
+- La severidad manda la decisión: `LOW` ⇒ `ALLOW`; `MEDIUM` y `HIGH` ⇒ `BLOCK`.
+- Un proveedor caído produce `PENDING`; el endpoint no devuelve `429` ni `503` por eso.
+- **El segundo proveedor (`gpt-oss-safeguard-20b`, id `llama-guard`) viene apagado por defecto**
+  (`LLM_MODERATION_LLAMA_GUARD_ENABLED=false`): su latencia p50 de ~430 ms supera los 300 ms que se le dan a
+  cada proveedor. **Hoy responde solo omni**, así que el caso 6 de §6.3 y la redundancia dependen de que el
+  equipo G03 habilite o ajuste ese proveedor. Esa decisión no cambia este contrato.
+- Los umbrales y el mapa de severidad por categoría son provisorios hasta la calibración (H05-05).
+
+### Anexo F — Hash del contrato HTTP (INT-02)
+
+Lo verifica `ModerationContractHashTest`. El hash se calcula sobre el archivo con saltos de línea LF. Si el YAML
+cambia, hay que subir su versión y actualizar esta fila en el mismo cambio, y avisarle a chat por escrito.
+
+| Archivo | Versión | SHA-256 |
+|---|---|---|
+| `llm-service-v1-moderacion.openapi.yaml` | 3.0.0 | `ff7d337e7519074b4045b638453852eb87ef8db6e0715fe1422f5de8c7914308` |

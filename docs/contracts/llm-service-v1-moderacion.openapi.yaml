@@ -1,10 +1,26 @@
 openapi: 3.0.3
 info:
   title: llm-service — Moderación de chat (EP-08)
-  version: 2.0.0
+  version: 3.0.0
   description: |
     Contrato del API de moderación implementado en `llm-service` (EP-08). Reemplaza al borrador
     `llm-service-v1-moderacion-borrador.yaml` (que describía `/ai/moderador`, ya inexistente).
+
+    **Fuente de comportamiento:** `docs/contracts/CONTRATO-MODERACION-LLM-CHAT.md`. Este YAML es su forma exacta
+    (campos y tipos); ante una diferencia es un defecto que se corrige en el mismo cambio.
+
+    **Cambios de la 3.0.0 (rompe compatibilidad; nadie había integrado el borrador 1.2.0):**
+
+    | Antes (2.0.0) | Ahora (3.0.0) |
+    | --- | --- |
+    | `severity`: `BAJA` / `MEDIA` / `ALTA` | `LOW` / `MEDIUM` / `HIGH` (en la API y en Kafka) |
+    | sin categoría | `category` en la respuesta, solo con `BLOCK` y solo para docente/ADMIN |
+    | `course_id` opcional | `course_cohort_id`: obligatorio salvo en chats 1:1 de staff, que no tienen curso |
+    | `sender_id` opcional | obligatorio |
+    | `sender_role` opcional | se elimina (si llega, se ignora) |
+    | `DELETE /decisions/{message_id}` | deprecado: era parte del circuito humano, que es de chat |
+
+    Los valores guardados en la base siguen siendo BAJA/MEDIA/ALTA: la traducción ocurre en el borde.
 
     **Cambios de la 2.0.0 (rompe compatibilidad):** el cable HTTP de `llm-service` pasa a
     `snake_case` (migración completa, en la misma ronda que el resto de los contratos). El cuerpo
@@ -19,28 +35,27 @@ info:
     el diccionario, la normalización y la lista de disparadores viven en `notifications-service`/chat.
     `llm-service` ya NO recibe el `text` de todos los mensajes: solo recibe **candidatos** que el
     diccionario de chat marcó como sospechosos, junto con su **contexto** `[-2, -1]` (y `+1` opcional).
-    Devuelve un **veredicto** (`ALLOW`/`BLOCK`/`PENDING`) con **severidad** (`BAJA`/`MEDIA`/`ALTA`/`null`).
+    Devuelve un **veredicto** (`ALLOW`/`BLOCK`/`PENDING`) con **severidad** (`LOW`/`MEDIUM`/`HIGH`/`null`).
     Idempotencia por `idempotency_key`. Si responde `PENDING`, el veredicto final llega después por
     evento `MODERATION_DECISION_RESOLVED` (veredicto diferido).
 
     **Flujo:** `chat-service` pide una decisión síncrona (`POST /decisions`) ANTES de publicar el
-    mensaje candidato. Según la severidad, chat publica (BAJA), retiene y habilita la apelación
-    (MEDIA), o retiene y avisa al docente (ALTA). La apelación y la revisión docente son de chat (E-7),
+    mensaje candidato. Según la severidad, chat publica (LOW), retiene y habilita la apelación
+    (MEDIUM), o retiene y avisa al docente (HIGH). La apelación y la revisión docente son de chat (E-7),
     no de `llm-service`. `PENDING` = el mensaje NO se publica hasta el veredicto diferido.
 
-    **Origen del mensaje (propuesta, pendiente de confirmar con chat en `INT-01`):** el request admite
-    `course_id`, `sender_id` y `sender_role`, **opcionales**, para que la cola de re-moderación pueda
-    particionar y auditar por curso. Un cliente que no los envía sigue funcionando (se guarda NULL).
-    `idempotency_key` **es el id del mensaje de chat**: el evento `MODERATION_DECISION_RESOLVED` lo lleva
-    como `messageId`. El `decision_id` puede cambiar entre el `PENDING` y el veredicto final: se
-    correlacionan por `idempotency_key`. El esquema del endpoint no cambia respecto del borrador
-    1.2.0: la 2.0.0 solo renombra la extensión `requestId` a `request_id` por la migración del cable.
+    **Origen del mensaje:** el request lleva `course_cohort_id` (clave de partición de la plataforma) y
+    `sender_id`, para que la cola de re-moderación pueda particionar y auditar por curso.
+    `idempotency_key` **es el id del mensaje de chat**: los eventos `MODERATION_DECISION_RESOLVED` y
+    `MODERATION_DECISION_EXPIRED` lo llevan como `message_id`. El `decision_id` puede cambiar entre el `PENDING` y el veredicto final: se
+    correlacionan por `idempotency_key`.
 
     **Seguridad:** principal de **servicio** con scope `moderation:decide`; sin identidad → `401`.
     `llm-service` NO guarda el texto del candidato ni el historial en la decisión: solo la decisión
     (severidad, proveedor, latencia). Únicamente mientras el veredicto está `PENDING` retiene el candidato
     y su contexto en la cola de re-moderación, hasta 24 h (TTL); al resolverse o vencer, el texto se borra. El veredicto nunca revela término, categoría, regla ni proveedor
-    más allá de `classifier_used`.
+    más allá de `classifier_used`. La única categoría que sale es la pública (`category`, siete valores), solo
+    con `BLOCK` y solo para el panel del docente/ADMIN: chat nunca se la muestra al alumno.
 
     **Rutas:** desde EP-08 (H01-06) viven solo bajo el prefijo del Gateway `/api/llm`
     (ej. `/api/llm/moderation/v1/decisions`); las variantes sin prefijo ya no existen. Apelaciones,
@@ -69,8 +84,8 @@ paths:
         Requiere principal de **servicio** con scope `moderation:decide`. Idempotente por `idempotency_key`:
         reenviarlo devuelve la última decisión sin volver a llamar al proveedor. Timeout interno 800 ms:
         si vence (o todos los proveedores están caídos) responde `PENDING` y chat NO debe publicar; el
-        veredicto final llega después por evento `MODERATION_DECISION_RESOLVED`. Nunca se aprueba
-        automáticamente un candidato que no pudo verificarse.
+        veredicto final llega después por evento `MODERATION_DECISION_RESOLVED`, o `MODERATION_DECISION_EXPIRED` si nadie
+        pudo resolverlo (5 reintentos o 24 h). Nunca se aprueba automáticamente un candidato que no pudo verificarse.
       parameters:
         - $ref: '#/components/parameters/PrincipalType'
         - $ref: '#/components/parameters/ServiceId'
@@ -85,6 +100,8 @@ paths:
                 summary: Charla amistosa con "boludo" -> ALLOW / BAJA
                 value:
                   idempotency_key: msg-001
+                  course_cohort_id: cohorte-2026-a
+                  sender_id: alumno-3
                   candidate: che boludo, aprobe!
                   context:
                     - { position: -2, sender_id: alumno-2, text: que onda con el parcial }
@@ -93,6 +110,8 @@ paths:
                 summary: Discusión -> BLOCK / MEDIA
                 value:
                   idempotency_key: msg-002
+                  course_cohort_id: cohorte-2026-a
+                  sender_id: alumno-3
                   candidate: sos un pelotudo
                   context:
                     - { position: -2, sender_id: alumno-2, text: no tenes idea de nada }
@@ -101,6 +120,8 @@ paths:
                 summary: Amenaza velada -> BLOCK / ALTA
                 value:
                   idempotency_key: msg-003
+                  course_cohort_id: cohorte-2026-a
+                  sender_id: alumno-3
                   candidate: se donde vivis, cuidate a la salida
                   context:
                     - { position: -2, sender_id: alumno-2, text: sos un cagón }
@@ -115,17 +136,17 @@ paths:
               # `Prefer: example=<name>` (see docs/contracts/MOCK.md §5).
               examples:
                 allow:
-                  summary: Friendly chat -> ALLOW / BAJA (chat publishes)
-                  value: { decision: ALLOW, severity: BAJA, decision_id: 3f1c2a9e-5b7d-4e21-9c8a-1d2e3f4a5b61, classifier_used: omni-moderation, latency_ms: 94 }
+                  summary: Friendly chat -> ALLOW / LOW (chat publishes)
+                  value: { decision: ALLOW, severity: LOW, category: null, decision_id: 3f1c2a9e-5b7d-4e21-9c8a-1d2e3f4a5b61, classifier_used: omni-moderation, latency_ms: 94 }
                 blockMedia:
-                  summary: Insult in an argument -> BLOCK / MEDIA (chat holds it; the student may appeal in chat)
-                  value: { decision: BLOCK, severity: MEDIA, decision_id: 8a4e6c2b-0d1f-4b3a-a5c7-e9f1a2b3c4d5, classifier_used: llama-guard, latency_ms: 61 }
+                  summary: Insult in an argument -> BLOCK / MEDIUM (chat holds it; the student may appeal in chat)
+                  value: { decision: BLOCK, severity: MEDIUM, category: OFFENSIVE, decision_id: 8a4e6c2b-0d1f-4b3a-a5c7-e9f1a2b3c4d5, classifier_used: llama-guard, latency_ms: 61 }
                 blockAlta:
-                  summary: Veiled threat -> BLOCK / ALTA (chat holds it and notifications alerts the teacher)
-                  value: { decision: BLOCK, severity: ALTA, decision_id: c7d8e9f0-1a2b-4c3d-8e4f-5a6b7c8d9e0f, classifier_used: omni-moderation, latency_ms: 118 }
+                  summary: Veiled threat -> BLOCK / HIGH (chat holds it and notifications alerts the teacher)
+                  value: { decision: BLOCK, severity: HIGH, category: THREAT, decision_id: c7d8e9f0-1a2b-4c3d-8e4f-5a6b7c8d9e0f, classifier_used: omni-moderation, latency_ms: 118 }
                 pending:
                   summary: Every provider down or 800 ms exceeded -> PENDING (chat holds it until MODERATION_DECISION_RESOLVED)
-                  value: { decision: PENDING, severity: null, decision_id: 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9, classifier_used: null, latency_ms: 801 }
+                  value: { decision: PENDING, severity: null, category: null, decision_id: 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9, classifier_used: null, latency_ms: 801 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
@@ -133,8 +154,12 @@ paths:
     delete:
       tags: [Decisiones]
       operationId: retirarDecision
+      deprecated: true
       summary: Intento de retirar una decisión (CA_negativo_1 de LLM-S11-H01)
       description: |
+        **DEPRECADO en la 3.0.0:** era parte del circuito humano, que es de chat. Sale del contrato y el código se
+        decide en INT-06.
+
         Un `ALLOW` nunca abre incidente, por lo que jamás pasó por revisión explícita: retirarlo es un
         **error de protocolo** (`409`, se registra `PROTOCOL_VIOLATION`). Cualquier otra decisión solo puede
         retirarse si existe una resolución docente registrada; si no, también `409`. `204` si está autorizado.
@@ -192,12 +217,11 @@ components:
         text: { type: string, minLength: 1, maxLength: 512, description: 'Texto del mensaje de contexto.' }
     ModerationDecisionRequest:
       type: object
-      required: [idempotency_key, candidate]
+      required: [idempotency_key, sender_id, candidate]
       properties:
         idempotency_key: { type: string, minLength: 1, maxLength: 255, description: 'Id del mensaje de chat y clave de idempotencia: reenviarla devuelve la última decisión sin llamar al proveedor.' }
-        course_id: { type: string, maxLength: 255, description: 'Opcional. Curso o cohorte del mensaje (AGENTS exige curso_cohorte_id como clave de la cola: a confirmar con chat cuál de los dos manda).' }
-        sender_id: { type: string, maxLength: 255, description: 'Opcional. Id seudónimo del emisor del candidato.' }
-        sender_role: { type: string, maxLength: 255, description: 'Opcional. Rol del emisor del candidato.' }
+        course_cohort_id: { type: string, maxLength: 255, description: 'Cohorte del curso (curso_cohorte_id, clave de partición de la plataforma). Obligatoria por contrato salvo en chats 1:1 de staff, que no tienen curso: el esquema la acepta ausente solo por eso y no puede verificar el motivo.' }
+        sender_id: { type: string, minLength: 1, maxLength: 255, description: 'Id seudónimo del emisor del candidato. Obligatorio.' }
         candidate:
           type: string
           minLength: 1
@@ -213,11 +237,12 @@ components:
       description: |
         v1.2.0 (breaking): `reason_code` (revealed the category), `incident_id`, `degradation_reason` and
         `PENDING_REVIEW` were removed; incidents and review belong to chat (E-7). The verdict never reveals
-        the term, internal category or rule.
-      required: [decision, severity, decision_id, classifier_used, latency_ms]
+        the term, the provider's own category or the rule. v3.0.0 adds the public `category`.
+      required: [decision, severity, category, decision_id, classifier_used, latency_ms]
       properties:
         decision: { type: string, enum: [ALLOW, BLOCK, PENDING] }
-        severity: { type: string, enum: [BAJA, MEDIA, ALTA], nullable: true, description: 'null when decision is PENDING.' }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH], nullable: true, description: 'null when decision is PENDING. ALLOW is always LOW; BLOCK is MEDIUM or HIGH.' }
+        category: { type: string, enum: [OFFENSIVE, HARASSMENT, THREAT, SEXUAL, VIOLENCE, SELF_HARM, OTHER], nullable: true, description: 'Public category, only with BLOCK and only for the teacher/ADMIN panel; never shown to the student. null with ALLOW and PENDING.' }
         decision_id: { type: string, format: uuid, description: 'Id of the stored decision (append-only). It is the public id of the decision (not the internal id of the row), a generated UUID also for ALLOW. It does not point to an incident: no incident is opened for a BLOCK while the human loop is chat-owned (addendum section 7). It can change between PENDING and the final verdict: correlate by idempotency_key.' }
         classifier_used: { type: string, nullable: true, example: omni-moderation, description: 'Provider that answered (the only provider detail exposed). null when PENDING.' }
         latency_ms: { type: integer, format: int64 }
