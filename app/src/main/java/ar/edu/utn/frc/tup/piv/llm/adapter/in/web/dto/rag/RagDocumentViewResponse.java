@@ -6,7 +6,9 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 // Documento RAG listado/subido con su avance de indexación, en snake_case
-// (contrato v1 de la interfaz docente, HU #4008).
+// (contrato v1 de la interfaz docente, HU #4008). Compatibilidad hacia atrás:
+// `uploaded_at`, `file_name` y `pending_chunks` siguen emitiéndose (deprecados)
+// junto a sus nombres nuevos `created_at`, `filename` y `pending_reindex_chunks`.
 public record RagDocumentViewResponse(
     UUID id,
     @JsonProperty("course_cohort_id") UUID courseCohortId,
@@ -38,5 +40,23 @@ public record RagDocumentViewResponse(
         document.uploadedAt(),
         document.fileSizeBytes(),
         document.previewText());
+  }
+
+  /** @return alias deprecado de {@code created_at} (contrato v1 previo). */
+  @JsonProperty("uploaded_at")
+  public OffsetDateTime uploadedAt() {
+    return createdAt;
+  }
+
+  /** @return alias deprecado de {@code filename} (contrato v1 previo). */
+  @JsonProperty("file_name")
+  public String legacyFileName() {
+    return fileName;
+  }
+
+  /** @return alias deprecado de {@code pending_reindex_chunks} (contrato v1 previo). */
+  @JsonProperty("pending_chunks")
+  public int pendingChunks() {
+    return pendingReindexChunks;
   }
 }

@@ -97,6 +97,48 @@ class RagVisualIndexerTest {
   }
 
   @Test
+  void aPageThatTimesOutInsideTheOcrMarksTheDocumentTruncated() {
+    OcrPort ocr = mock(OcrPort.class);
+    when(ocr.recognize(any(), eq(1), any()))
+        .thenAnswer(
+            invocation -> {
+              Thread.sleep(20);
+              return Optional.empty();
+            });
+    RagVisualIndexer indexer = indexer(ocr, 1000, Duration.ofMillis(5));
+    List<DocumentChunk> chunks = new ArrayList<>();
+
+    boolean truncated =
+        indexer.appendOcrChunks(
+            new RagVisualIndexer.Source(courseCohortId, documentId, "a.pdf"),
+            new byte[] {1},
+            List.of(
+                new RagPage(1, PageType.SCANNED_TEXT, ExtractionRoute.OCR, 30, 0.9),
+                new RagPage(2, PageType.SCANNED_TEXT, ExtractionRoute.OCR, 30, 0.9)),
+            chunks);
+
+    assertThat(truncated).isTrue();
+    assertThat(chunks).isEmpty();
+    verify(ocr, never()).recognize(any(), eq(2), any());
+  }
+
+  @Test
+  void aBlankPageWithBudgetToSpareIsNotTruncated() {
+    OcrPort ocr = mock(OcrPort.class);
+    when(ocr.recognize(any(), eq(1), any())).thenReturn(Optional.empty());
+    RagVisualIndexer indexer = indexer(ocr, 1000, Duration.ofMinutes(5));
+
+    boolean truncated =
+        indexer.appendOcrChunks(
+            new RagVisualIndexer.Source(courseCohortId, documentId, "a.pdf"),
+            new byte[] {1},
+            List.of(new RagPage(1, PageType.SCANNED_TEXT, ExtractionRoute.OCR, 30, 0.9)),
+            new ArrayList<>());
+
+    assertThat(truncated).isFalse();
+  }
+
+  @Test
   void aNonPositiveBudgetNeverExhausts() {
     RagVisualIndexer indexer = indexer(mock(OcrPort.class), 200, Duration.ZERO);
 

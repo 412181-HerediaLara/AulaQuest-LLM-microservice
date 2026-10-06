@@ -383,8 +383,3 @@ app:
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"
-  # Log estructurado JSON en consola (HU #4008, #4012): incluye los campos del
-  # MDC (requestId, traceparent, course_cohort_id) para correlación W3C.
-  structured:
-    format:
-      console: ecs

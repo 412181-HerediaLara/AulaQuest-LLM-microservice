@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.Duration;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -56,6 +57,30 @@ class Tess4jOcrAdapterTest {
     // Sin tesseract-ocr instalado, el adaptador debe degradar a vacío, no romper.
     assertThat(new Tess4jOcrAdapter(true, "spa", "", 25_000_000L).recognize(minimalPdf(), 1))
         .isEmpty();
+  }
+
+  @Test
+  void aBudgetedPageRunsOnTheBoundedPoolAndDegradesWithoutTheNativeLibrary() throws Exception {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+
+    assertThat(adapter.recognize(minimalPdf(), 1, Duration.ofSeconds(30))).isEmpty();
+    assertThat(adapter.recognize(minimalPdf(), 5, Duration.ofSeconds(30))).isEmpty();
+  }
+
+  @Test
+  void aPageThatCannotFinishInsideTheBudgetIsSkipped() throws Exception {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+    byte[] pdf = minimalPdf();
+
+    // 1 ns: el timeout vence antes de que el hilo termine; no debe lanzar ni colgar.
+    assertThat(adapter.recognize(pdf, 1, Duration.ofNanos(1))).isEmpty();
+  }
+
+  @Test
+  void aNonPositiveBudgetRunsWithoutTheExecutor() throws Exception {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+
+    assertThat(adapter.recognize(minimalPdf(), 1, Duration.ZERO)).isEmpty();
   }
 
   @Test

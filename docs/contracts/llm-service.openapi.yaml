@@ -1158,7 +1158,7 @@ paths:
   /rag/documents:
     get:
       summary: Lista los documentos RAG indexados de una cohorte
-      description: Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`.
+      description: Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. Devuelve las versiones activas e inactivas (pendientes de activación por Shadow Indexing) no retiradas; antes solo devolvía las activas.
       operationId: listRagDocuments
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
@@ -1204,8 +1204,7 @@ paths:
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Reporte de calidad vigente, content: {application/json: {schema: {$ref: '#/components/schemas/QualityReport'}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
-        '404': {description: No existe reporte de calidad para el documento, content: {application/problem+json: {schema: {type: object}}}}
+        '404': {description: 'No existe el documento o su reporte de calidad, o el documento es de otra cohorte o sin rol docente sobre ella (no se distingue para no filtrar su existencia)', content: {application/problem+json: {schema: {type: object}}}}
   /rag/documents/{id}/activate:
     post:
       summary: Activa una versión del material para la cohorte (Shadow Indexing)
@@ -1214,8 +1213,7 @@ paths:
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Documento activado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
-        '404': {description: Fuente inexistente, content: {application/problem+json: {schema: {type: object}}}}
+        '404': {description: 'Fuente inexistente, de otra cohorte o sin rol docente sobre ella (no se distingue para no filtrar su existencia)', content: {application/problem+json: {schema: {type: object}}}}
         '409': {description: La versión no puede activarse (retirada, sin fragmentos o más vieja que la activa), content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs:
     get:
@@ -1239,7 +1237,7 @@ paths:
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Trabajo reencolado, content: {application/json: {schema: {$ref: '#/components/schemas/RagIngestionJob'}}}}
-        '404': {description: Trabajo de ingesta inexistente, content: {application/problem+json: {schema: {type: object}}}}
+        '404': {description: 'Trabajo de ingesta inexistente, de otra cohorte o sin rol docente sobre ella (no se distingue para no filtrar su existencia)', content: {application/problem+json: {schema: {type: object}}}}
         '409': {description: El trabajo no está en estado FAILED, content: {application/problem+json: {schema: {type: object}}}}
   /admin/rag/support-policy:
     get:
@@ -1379,7 +1377,7 @@ components:
         active: {type: boolean}
     RagDocumentView:
       type: object
-      required: [id, course_cohort_id, filename, source_type, active, version, page_count, chunk_count, pending_reindex_chunks, created_at]
+      required: [id, course_cohort_id, uploaded_at, file_name, file_size_bytes, page_count, chunk_count, active, pending_chunks, filename, source_type, version, pending_reindex_chunks, created_at]
       properties:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
@@ -1393,6 +1391,9 @@ components:
         created_at: {type: string, format: date-time}
         file_size_bytes: {type: integer, format: int64}
         preview_text: {type: string}
+        uploaded_at: {type: string, format: date-time, deprecated: true, description: 'Alias deprecado de created_at (contrato v1 previo); se mantiene por compatibilidad'}
+        file_name: {type: string, deprecated: true, description: 'Alias deprecado de filename (contrato v1 previo); se mantiene por compatibilidad'}
+        pending_chunks: {type: integer, deprecated: true, description: 'Alias deprecado de pending_reindex_chunks (contrato v1 previo); se mantiene por compatibilidad'}
     RagIngestionJob:
       type: object
       required: [id, course_cohort_id, content_id, source_type, version, state, attempts]

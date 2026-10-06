@@ -100,6 +100,24 @@ class RequestCorrelationFilterTest {
   }
 
   @Test
+  void anInvalidSpanIdIsNotPublishedToTheMdc() throws ServletException, IOException {
+    for (String traceparent :
+        new String[] {
+          "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+          "00-4bf92f3577b34da6a3ce929d0e0e4736-zzzzzzzzzzzzzzzz-01"
+        }) {
+      var request = new MockHttpServletRequest();
+      request.addHeader("traceparent", traceparent);
+      AtomicReference<String> spanId = new AtomicReference<>("sin-valor");
+
+      filter.doFilter(
+          request, new MockHttpServletResponse(), (req, res) -> spanId.set(MDC.get("spanId")));
+
+      assertThat(spanId.get()).isNull();
+    }
+  }
+
+  @Test
   void publishesTheFullValidTraceparentToTheMdcOnlyDuringTheRequest()
       throws ServletException, IOException {
     var request = new MockHttpServletRequest();

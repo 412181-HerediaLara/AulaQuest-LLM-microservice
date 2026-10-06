@@ -81,17 +81,15 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
       String traceId = extractTraceId(traceparent);
       MDC.put(TRACE_ID_MDC_KEY, traceId);
       traceIdSet = true;
-      String spanId = extractSpanId(traceparent);
-      if (spanId != null) {
-        MDC.put(SPAN_ID_MDC_KEY, spanId);
-        spanIdSet = true;
-      }
     }
     // El traceparent W3C válido es el padre de los eventos que encole
     // esta request (KafkaEventProducer deriva de él el del mensaje).
     boolean traceparentSet = TraceContext.isValidTraceparent(traceparent);
     if (traceparentSet) {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, traceparent);
+      // El span id solo se publica de un traceparent W3C válido (16 hex, no nulo).
+      MDC.put(SPAN_ID_MDC_KEY, extractSpanId(traceparent));
+      spanIdSet = true;
     }
 
     try {
@@ -125,10 +123,6 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
   }
 
   private String extractSpanId(String traceparent) {
-    String[] parts = traceparent.split("-");
-    if (parts.length >= TRACEPARENT_PARTS && parts[0].length() == 2) {
-      return parts[2];
-    }
-    return null;
+    return traceparent.split("-")[2];
   }
 }

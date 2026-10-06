@@ -131,3 +131,21 @@ Para corregirlo:
 
 Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohorte responde 404
 (sin revelar existencia).
+
+### Notas de compatibilidad (HU #4008)
+
+- `GET /documents` devuelve las versiones **activas e inactivas** no retiradas (las inactivas son
+  las pendientes de activación por Shadow Indexing); antes devolvía solo las activas.
+- `RagDocumentView` agrega `filename`, `source_type`, `version`, `created_at` y
+  `pending_reindex_chunks`. Los nombres previos `file_name`, `uploaded_at` y `pending_chunks`
+  **se siguen emitiendo (deprecados)** hasta que los consumidores migren.
+- Las respuestas 404 de `activate`, `retry` y `quality-report` no distinguen entre "no existe" y
+  "otra cohorte / sin rol docente"; esos endpoints ya no responden 403.
+- La métrica `llm.rag.abstentions` cambia el valor de la etiqueta `reason` de `no_source` a
+  `blocked_no_source` (los otros dos valores no cambian): los paneles o alertas que filtren por el
+  valor viejo deben actualizarse.
+- La alerta `RagWorkerStalled` exige trabajo `RUNNING` **y** ninguna transición terminal en 30
+  minutos; una cola ocupada pero sana no la dispara.
+- El OCR corre en un pool acotado de 2 hilos; Tesseract es una llamada nativa no interrumpible, así
+  que una página que vence por timeout queda sin texto, el reporte de calidad se marca
+  `passed=false` (regla `OCR_BUDGET_EXHAUSTED`) y se incrementa `llm.rag.ingestion.ocr.truncated`.

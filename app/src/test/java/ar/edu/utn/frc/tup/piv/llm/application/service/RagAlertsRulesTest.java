@@ -52,9 +52,13 @@ class RagAlertsRulesTest {
             prometheusName(RagMetrics.INGESTION_JOBS) + "_total");
     assertThat(expressions.get("RagRetrievalHighLatency"))
         .contains(prometheusName(RagMetrics.RETRIEVAL_DURATION) + "_seconds_bucket");
-    // El stall cuenta cualquier trabajo RUNNING, no sólo exactamente uno.
+    // El stall exige trabajo RUNNING Y ausencia de transiciones terminales: una cola
+    // ocupada pero sana (con jobs que terminan) no debe disparar la alerta.
     assertThat(expressions.get("RagWorkerStalled"))
-        .contains(prometheusName(RagMetrics.INGESTION_RUNNING) + " > 0");
+        .contains(
+            prometheusName(RagMetrics.INGESTION_RUNNING) + " > 0",
+            "increase(" + prometheusName(RagMetrics.INGESTION_JOBS) + "_total",
+            "or vector(0)");
   }
 
   @SuppressWarnings("unchecked")

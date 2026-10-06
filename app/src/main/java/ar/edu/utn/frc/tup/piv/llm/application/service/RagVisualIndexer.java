@@ -190,6 +190,17 @@ final class RagVisualIndexer {
                   text,
                   PageType.SCANNED_TEXT.name(),
                   chunks));
+      // Una página sin texto que consumió el presupuesto restante venció por
+      // timeout dentro del OCR: queda sin texto igual que las omitidas, y el
+      // reporte de calidad debe marcarse incompleto (B1).
+      if (recognized.isEmpty() && budgetExhausted(System.nanoTime() - start)) {
+        LOG.warn(
+            "Presupuesto de OCR agotado dentro de la página [documentId={}, page={}]",
+            source.documentId(),
+            page.pageNumber());
+        truncated = true;
+        break;
+      }
     }
     if (truncated) {
       metrics.recordOcrTruncated();
