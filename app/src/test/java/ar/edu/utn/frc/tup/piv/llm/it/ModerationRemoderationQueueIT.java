@@ -149,9 +149,9 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     repository.enqueue(new RemoderationWorkItem(0, freshKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto nuevo", List.of(), 0));
     jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", oldKey);
 
-    int expired = repository.expireOlderThan(java.time.Duration.ofHours(24));
+    List<String> expired = repository.expireOlderThan(java.time.Duration.ofHours(24));
 
-    assertThat(expired).isGreaterThanOrEqualTo(1);
+    assertThat(expired).contains(oldKey).doesNotContain(freshKey);
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEqualTo("FAILED");
     assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEmpty();
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");

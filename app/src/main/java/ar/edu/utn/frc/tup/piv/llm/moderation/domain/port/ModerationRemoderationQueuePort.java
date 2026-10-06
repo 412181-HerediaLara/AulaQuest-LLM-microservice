@@ -32,8 +32,8 @@ public interface ModerationRemoderationQueuePort {
 
   /** Pasa a FAILED los PENDING más viejos que el TTL y borra su texto (E-7).
    * @param ttl antigüedad máxima de un trabajo pendiente
-   * @return cantidad de trabajos vencidos */
-  int expireOlderThan(java.time.Duration ttl);
+   * @return los message_id de los trabajos vencidos */
+  List<String> expireOlderThan(java.time.Duration ttl);
 
   /** @return cantidad de trabajos PENDING (métrica de la cola) */
   long pendingCount();

@@ -18,7 +18,7 @@ import java.util.Set;
 /** @param idempotencyKey id del mensaje y clave de idempotencia
  * @param candidate mensaje sospechoso que se juzga
  * @param context hasta 3 mensajes de contexto
- * @param origin curso, emisor y rol, opcionales
+ * @param origin cohorte del curso y emisor del candidato
  * @param clientSeverity descartada y logueada */
 public record ModerationDecisionRequest(
     @NotBlank(message = "idempotency_key is required")
@@ -43,25 +43,23 @@ public record ModerationDecisionRequest(
   /** Cantidad máxima de mensajes de contexto. */
   static final int MAX_CONTEXT_MESSAGES = 3;
 
-  /** Origen opcional del mensaje, plano en el JSON.
-   * @param courseId curso del mensaje
-   * @param senderId emisor del candidato
-   * @param senderRole rol del emisor */
+  /** Origen del mensaje, plano en el JSON. La cohorte falta solo en chats 1:1
+   * de staff, que no tienen curso: no podemos verificar el motivo.
+   * @param courseCohortId cohorte del curso (clave de partición)
+   * @param senderId emisor del candidato, obligatorio */
   public record Origin(
-      @Size(max = MAX_KEY_LENGTH, message = "course_id must be at most 255 characters")
-          @JsonProperty("course_id")
-          String courseId,
-      @Size(max = MAX_KEY_LENGTH, message = "sender_id must be at most 255 characters")
+      @Size(max = MAX_KEY_LENGTH, message = "course_cohort_id must be at most 255 characters")
+          @JsonProperty("course_cohort_id")
+          String courseCohortId,
+      @NotBlank(message = "sender_id is required")
+          @Size(max = MAX_KEY_LENGTH, message = "sender_id must be at most 255 characters")
           @JsonProperty("sender_id")
-          String senderId,
-      @Size(max = MAX_KEY_LENGTH, message = "sender_role must be at most 255 characters")
-          @JsonProperty("sender_role")
-          String senderRole) { }
+          String senderId) { }
 
   /** Normaliza el contexto ausente a una lista vacía inmutable. */
   public ModerationDecisionRequest {
     if (origin == null) {
-      origin = new Origin(null, null, null);
+      origin = new Origin(null, null);
     }
     if (context == null) {
       context = List.of();

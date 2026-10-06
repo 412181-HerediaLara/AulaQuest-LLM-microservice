@@ -91,6 +91,8 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         assertThat(decisions.findLatestByKey(key)).get().satisfies(d -> {
             assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
             assertThat(d.getSeverity()).isEqualTo("MEDIA");
+            // The category the provider reported (harassment) is stored with the final decision.
+            assertThat(d.getCategory()).isEqualTo("HARASSMENT");
         });
         assertThat(rows(key)).isEqualTo(2);
         assertThat(supersedesThePending(key)).isTrue();
@@ -98,7 +100,8 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         assertThat(events).singleElement().satisfies(e -> {
             assertThat(e.messageId()).isEqualTo(key);
             assertThat(e.decision()).isEqualTo("BLOCK");
-            assertThat(e.severity()).isEqualTo("MEDIA");
+            assertThat(e.severity()).isEqualTo("MEDIUM");
+            assertThat(e.category()).isEqualTo("HARASSMENT");
         });
     }
 
@@ -202,13 +205,17 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                 "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_RESOLVED' AND message_key = ?",
                 Integer.class, key)).isEqualTo(1);
         var payload = jdbc.queryForMap(
-                "SELECT payload->>'messageId' AS message_id, payload->>'decision' AS decision, payload->>'severity' AS severity,"
-                        + " payload->>'decisionId' AS decision_id, payload->>'resolvedAt' AS resolved_at"
+                "SELECT payload->>'message_id' AS message_id, payload->>'decision' AS decision, payload->>'severity' AS severity,"
+                        + " payload->>'category' AS category, payload->>'decision_id' AS decision_id,"
+                        + " payload->>'resolved_at' AS resolved_at"
                         + " FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_RESOLVED' AND message_key = ?", key);
         var stored = decisions.findLatestByKey(key).orElseThrow();
         assertThat(payload.get("message_id")).isEqualTo(key);
         assertThat(payload.get("decision")).isEqualTo(stored.getDecision().name());
-        assertThat(payload.get("severity")).isEqualTo(stored.getSeverity());
+        // Stored as MEDIA/ALTA, it travels as MEDIUM/HIGH; the category is the public one.
+        assertThat(payload.get("severity")).isEqualTo(
+                ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.toWire(stored.getSeverity()));
+        assertThat(payload.get("category")).isEqualTo(stored.getCategory());
         assertThat(java.util.UUID.fromString((String) payload.get("decision_id"))).isEqualTo(stored.getIncidentId());
         assertThat(java.time.OffsetDateTime.parse((String) payload.get("resolved_at"))).isNotNull();
     }
@@ -226,6 +233,11 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
             @Override
             public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
                 throw new IllegalStateException("outbox down");
+            }
+
+            @Override
+            public void publishDecisionExpired(
+                    ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent event) {
             }
         };
         ModerationRemoderationWorker worker = worker(queue, decisions, router(), failing,
@@ -282,6 +294,69 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
 
     // ---- helpers ----
 
+    /** Must fail if running out of retries leaves the message held for good: FAILED and EXPIRED commit together. */
+    @Test
+    void exhaustedRetriesCommitFailedAndTheExpiredEventTogether() {
+        String key = key("exhausted");
+        pendingAndQueued(key);
+        providerUp.set(false);
+        ModerationRemoderationWorker worker = worker(queue, decisions, router(), realPublisher,
+                new ModerationRemoderationWorker.QueueSettings(50, 1, 0, 0));
+
+        worker.processQueue();
+
+        assertThat(queuedStatus(key)).isEqualTo("FAILED");
+        var pending = decisions.findLatestByKey(key).orElseThrow();
+        assertThat(pending.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        assertExpiredEventFor(key, pending);
+    }
+
+    /** Same guarantee for the 24 h TTL: the job leaves the queue and chat is told in one transaction. */
+    @Test
+    void ttlExpiryCommitsFailedAndTheExpiredEventTogether() {
+        String key = key("ttl");
+        pendingAndQueued(key);
+        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", key);
+
+        new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
+                new ModerationRemoderationWorker.Storage(queue, decisions, tx), realPublisher,
+                java.time.Duration.ofHours(24), new SimpleMeterRegistry()).expire();
+
+        assertThat(queuedStatus(key)).isEqualTo("FAILED");
+        assertExpiredEventFor(key, decisions.findLatestByKey(key).orElseThrow());
+    }
+
+    /** A message that already has its verdict is never reported as expired, even if its job lingered in the queue. */
+    @Test
+    void aResolvedMessageIsNotReportedAsExpired() {
+        String key = key("resolved-ttl");
+        pendingAndQueued(key);
+        decisions.insertSuperseding(key, ModerationDecision.allow(key,
+                new ModerationDecision.ClassifierRun(ModerationReasonCode.CLEAN, "fake", 5), "h", "BAJA"), COURSE, null, null);
+        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", key);
+
+        new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
+                new ModerationRemoderationWorker.Storage(queue, decisions, tx), realPublisher,
+                java.time.Duration.ofHours(24), new SimpleMeterRegistry()).expire();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_EXPIRED' AND message_key = ?",
+                Integer.class, key)).isZero();
+    }
+
+    private void assertExpiredEventFor(String key, ModerationDecision pending) {
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_EXPIRED' AND message_key = ?",
+                Integer.class, key)).isEqualTo(1);
+        var payload = jdbc.queryForMap(
+                "SELECT payload->>'message_id' AS message_id, payload->>'decision_id' AS decision_id,"
+                        + " payload->>'expired_at' AS expired_at FROM llm.event_outbox"
+                        + " WHERE event_type = 'MODERATION_DECISION_EXPIRED' AND message_key = ?", key);
+        assertThat(payload.get("message_id")).isEqualTo(key);
+        assertThat(java.util.UUID.fromString((String) payload.get("decision_id"))).isEqualTo(pending.getIncidentId());
+        assertThat(java.time.OffsetDateTime.parse((String) payload.get("expired_at"))).isNotNull();
+    }
+
     private static String key(String name) {
         return "it-h0605-" + name + "-" + UUID.randomUUID();
     }
@@ -331,6 +406,11 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
             @Override
             public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
                 events.add(event);
+            }
+
+            @Override
+            public void publishDecisionExpired(
+                    ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent event) {
             }
         };
     }

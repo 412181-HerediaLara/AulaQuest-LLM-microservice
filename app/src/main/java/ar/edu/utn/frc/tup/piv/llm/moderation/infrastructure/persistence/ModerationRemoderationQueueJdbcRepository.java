@@ -122,12 +122,14 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
 
   /** No pensado para extensión.
    * @param ttl antigüedad máxima de un trabajo pendiente
-   * @return cantidad de trabajos vencidos */
+   * @return los message_id de los trabajos vencidos */
   @Override
-  public int expireOlderThan(java.time.Duration ttl) {
-    return jdbc.update(
+  public List<String> expireOlderThan(java.time.Duration ttl) {
+    return jdbc.queryForList(
         "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
-            + " WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)",
+            + " WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)"
+            + " RETURNING message_id",
+        String.class,
         (double) ttl.toSeconds());
   }
 

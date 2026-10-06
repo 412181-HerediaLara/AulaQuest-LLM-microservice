@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging;
 
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionDomainEvent;
 import java.io.IOException;
@@ -89,10 +90,35 @@ class ModerationEventsAsyncApiContractTest {
         assertThat(emitted.keySet()).containsAll(required);
     }
 
+    /** Must fail if the expiry event the producer emits drifts from the AsyncAPI (contract section 5.2). */
+    @Test
+    void moderationDecisionExpiredPayloadMatchesTheContract() throws IOException {
+        publisher.publishDecisionExpired(new ModerationDecisionExpiredEvent("msg-1", UUID.randomUUID(), null));
+
+        Map<String, Object> emitted = emittedPayload("MODERATION_DECISION_EXPIRED");
+        Map<String, Object> schema = payloadSchema("ModerationDecisionExpiredEvent");
+
+        assertThat(declaredKeys(schema)).containsAll(emitted.keySet());
+        @SuppressWarnings("unchecked")
+        List<String> required = (List<String>) schema.get("required");
+        assertThat(emitted.keySet()).containsAll(required);
+    }
+
+    /** Every moderation payload key is snake_case: it is the project rule for what crosses between teams. */
+    @Test
+    void moderationPayloadKeysAreSnakeCase() {
+        publisher.publishDecisionResolved(
+                new ModerationDecisionResolvedEvent("msg-1", "BLOCK", "HIGH", "THREAT", UUID.randomUUID(), null));
+        publisher.publishDecisionExpired(new ModerationDecisionExpiredEvent("msg-2", UUID.randomUUID(), null));
+
+        assertThat(emittedPayload("MODERATION_DECISION_RESOLVED").keySet()).allMatch(k -> k.matches("[a-z]+(_[a-z]+)*"));
+        assertThat(emittedPayload("MODERATION_DECISION_EXPIRED").keySet()).allMatch(k -> k.matches("[a-z]+(_[a-z]+)*"));
+    }
+
     @Test
     void moderationDecisionResolvedPayloadMatchesTheContract() throws IOException {
         publisher.publishDecisionResolved(
-                new ModerationDecisionResolvedEvent("msg-1", "BLOCK", "MEDIA", UUID.randomUUID(), null));
+                new ModerationDecisionResolvedEvent("msg-1", "BLOCK", "MEDIUM", "OFFENSIVE", UUID.randomUUID(), null));
 
         Map<String, Object> emitted = emittedPayload("MODERATION_DECISION_RESOLVED");
         Map<String, Object> schema = payloadSchema("ModerationDecisionResolvedEvent");
