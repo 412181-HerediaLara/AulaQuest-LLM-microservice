@@ -1155,6 +1155,78 @@ paths:
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacion_id de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
         '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/documents:
+    post:
+      summary: Sube un documento y lo indexa (texto, chunking, clasificación por página, embeddings)
+      description: |
+        Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. El archivo
+        se procesa de forma síncrona: extracción, chunking, clasificación de páginas, OCR/tablas/diagramas
+        y embeddings. Si el material no supera el umbral de calidad (`llm.rag.quality.enforce=true`),
+        responde 409 con `quality_report`. Idempotencia por `Idempotency-Key`.
+      operationId: uploadRagDocument
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {description: Documento registrado e indexado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
+        '400': {description: Falta el archivo o el header Idempotency-Key, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '409': {description: El material no supera el umbral de calidad de la ingesta, content: {application/problem+json: {schema: {type: object}}}}
+        '422': {description: Archivo inválido, dañado, cifrado o fuera de la lista blanca, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/documents/{id}/quality-report:
+    get:
+      summary: Último reporte de calidad de ingesta de una fuente documental
+      description: Devuelve el reporte de calidad de la ingesta vigente del documento. Requiere scope de RAG e identidad delegada con rol docente sobre la cohorte propietaria.
+      operationId: getRagQualityReport
+      parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses:
+        '200': {description: Reporte de calidad vigente, content: {application/json: {schema: {$ref: '#/components/schemas/QualityReport'}}}}
+        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '404': {description: No existe reporte de calidad para el documento, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/documents/{id}/activate:
+    post:
+      summary: Activa una versión del material para la cohorte (Shadow Indexing)
+      description: Marca como activa la versión del material para que participe en las búsquedas de la cohorte. Requiere rol docente sobre la cohorte propietaria.
+      operationId: activateRagDocument
+      parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses:
+        '200': {description: Documento activado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocument'}}}}
+        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '404': {description: Fuente inexistente, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/jobs:
+    get:
+      summary: Lista los trabajos de ingesta asíncrona de una cohorte
+      description: Requiere rol docente sobre la cohorte consultada.
+      operationId: listRagIngestionJobs
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Trabajos de ingesta de la cohorte
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/RagIngestionJob'}}
+        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/jobs/{id}/retry:
+    post:
+      summary: Reintenta un trabajo de ingesta en estado FAILED
+      description: Reencola un trabajo marcado FAILED (error recuperable) y lo devuelve a QUEUED. Requiere rol docente sobre la cohorte del trabajo.
+      operationId: retryRagIngestionJob
+      parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses:
+        '200': {description: Trabajo reencolado, content: {application/json: {schema: {$ref: '#/components/schemas/RagIngestionJob'}}}}
+        '404': {description: Trabajo de ingesta inexistente, content: {application/problem+json: {schema: {type: object}}}}
+        '409': {description: El trabajo no está en estado FAILED, content: {application/problem+json: {schema: {type: object}}}}
   /admin/rag/support-policy:
     get:
       summary: Get the RAG support policy (similarity threshold, top-k, minimum chunks)
@@ -1276,6 +1348,62 @@ components:
         chunk_index: {type: integer, minimum: 0}
         score: {type: number, description: 'Similitud coseno con la pregunta'}
         texto_extracto: {type: string, maxLength: 183}
+        page_type: {type: string, enum: [TEXT, SCANNED_TEXT, TABLE, FIGURE, DIAGRAM], description: 'Tipo de página de origen del fragmento (HU #3989); ausente en citas textuales previas'}
+        image_ref: {type: string, description: 'Referencia al objeto de la imagen de la figura (HU #3989/3994); ausente si el fragmento no vino de una imagen'}
+    RagDocument:
+      type: object
+      required: [id, course_cohort_id, uploaded_at, file_name, file_size_bytes, page_count, chunk_count, active]
+      properties:
+        id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        uploaded_at: {type: string, format: date-time}
+        file_name: {type: string}
+        file_size_bytes: {type: integer, format: int64}
+        page_count: {type: integer}
+        chunk_count: {type: integer}
+        preview_text: {type: string}
+        active: {type: boolean}
+    RagDocumentView:
+      type: object
+      required: [id, course_cohort_id, uploaded_at, file_name, file_size_bytes, page_count, chunk_count, active]
+      properties:
+        id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        uploaded_at: {type: string, format: date-time}
+        file_name: {type: string}
+        file_size_bytes: {type: integer, format: int64}
+        page_count: {type: integer}
+        chunk_count: {type: integer}
+        preview_text: {type: string}
+        active: {type: boolean}
+        pending_chunks: {type: integer, description: 'Fragmentos sin vector del modelo activo (0 = ok)'}
+    RagIngestionJob:
+      type: object
+      required: [id, course_cohort_id, content_id, source_type, version, state, attempts]
+      properties:
+        id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        content_id: {type: string}
+        source_type: {type: string, enum: [FILE, LINK, VIDEO]}
+        version: {type: integer}
+        state: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DEAD_LETTER]}
+        attempts: {type: integer, minimum: 0}
+        document_id: {type: string, format: uuid, description: 'Documento indexado si el trabajo terminó bien'}
+        last_error: {type: string, description: 'Último error registrado, si lo hubo'}
+    QualityReport:
+      type: object
+      required: [document_id, course_cohort_id, version, pages, chars_per_page_avg, non_printable_ratio, pages_without_text, threshold_value, passed]
+      properties:
+        document_id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        content_id: {type: string}
+        version: {type: integer}
+        pages: {type: integer, minimum: 0}
+        chars_per_page_avg: {type: number}
+        non_printable_ratio: {type: number}
+        pages_without_text: {type: integer, minimum: 0}
+        threshold_value: {type: integer}
+        passed: {type: boolean}
     RagSupportPolicyInput:
       type: object
       required: [min_score, top_k, min_chunks]

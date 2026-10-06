@@ -8,6 +8,9 @@ public enum RagJobState {
   RUNNING,
   /** Terminado con el material indexado. */
   SUCCEEDED,
+  /** Error recuperable: el trabajo espera una acción (p.ej. corregir el material
+   * o reintentar) y puede volver a la cola. */
+  FAILED,
   /** Error permanente: el trabajo queda en la Dead-Letter Queue, sin reintentos. */
   DEAD_LETTER
 }

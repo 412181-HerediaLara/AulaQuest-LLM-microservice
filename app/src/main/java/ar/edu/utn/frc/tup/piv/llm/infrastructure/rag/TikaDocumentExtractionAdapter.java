@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageSignals;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -14,6 +15,9 @@ import org.apache.tika.exception.TikaException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.parser.AutoDetectParser;
 import org.apache.tika.parser.ParseContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.xml.sax.Attributes;
 import org.xml.sax.SAXException;
@@ -22,6 +26,9 @@ import org.xml.sax.helpers.DefaultHandler;
 /** Adaptador de {@link DocumentExtractionPort} usando Apache Tika SAX. */
 @Component
 public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
+
+  /** Diagnóstico de desajustes de paginado entre Tika y PDFBox. */
+  private static final Logger LOG = LoggerFactory.getLogger(TikaDocumentExtractionAdapter.class);
 
   /** Tope de caracteres que el handler acumula antes de cortar la extracción.
    * 25 MiB: holgado para un curso, acotado para no retener un archivo hostil. */
@@ -51,10 +58,23 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
    * todos los parsers. */
   private final AutoDetectParser parser;
 
-  /** Crea el adaptador con el detector y el parser compartidos entre subidas. */
-  public TikaDocumentExtractionAdapter() {
+  /** Tope de páginas de un documento: acota el trabajo aguas abajo (OCR,
+   * embeddings y fragmentos en memoria) para que un PDF patológico no agote el
+   * contenedor. */
+  private final int maxPages;
+
+  /** Calcula las señales por página de un PDF (HU #3989, tarea 3990). */
+  private final PdfPageSignalExtractor signalExtractor =
+      new PdfPageSignalExtractor(
+          PdfPageSignalExtractor.DEFAULT_MIN_IMAGE_AREA, new PdfBoxTableExtractionAdapter());
+
+  /** Crea el adaptador con el detector y el parser compartidos entre subidas.
+   * @param maxPagesParam tope de páginas por documento */
+  public TikaDocumentExtractionAdapter(
+      @Value("${llm.rag.max-pages:2000}") int maxPagesParam) {
     this.tika = new org.apache.tika.Tika();
     this.parser = new AutoDetectParser();
+    this.maxPages = maxPagesParam;
   }
 
   /** Extrae el texto página por página, del PDF, DOCX o PPTX.
@@ -95,23 +115,78 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
           "El archivo no se pudo abrir como documento: esta danado o su formato es desconocido.", e);
     }
 
-    List<ExtractedPage> extractedPages = new ArrayList<>();
-    StringBuilder fullTextBuilder = new StringBuilder();
-
     List<String> rawPages = handler.getPages();
-    for (int i = 0; i < rawPages.size(); i++) {
-      String cleanedText = cleanText(rawPages.get(i));
-      if (!cleanedText.isBlank()) {
-        int pageNumber = i + 1;
-        extractedPages.add(new ExtractedPage(pageNumber, cleanedText));
-        fullTextBuilder.append(cleanedText).append("\n\n");
-      }
-    }
-
-    return new ExtractedDocument(rawPages.size(), extractedPages, fullTextBuilder.toString().trim());
+    List<PageSignals> signals = pageSignals(mediaType, documentBytes, rawPages.size());
+    // PDFBox es la fuente autoritativa del paginado de un PDF: si Tika reportara
+    // menos páginas, se itera hasta el máximo para no perder una escaneada sin
+    // capa de texto. Verificado con Tika 3.2.2: el parser PDF emite un div.page
+    // por cada página, incluidas las intermedias en blanco, así que el índice
+    // del handler coincide con el número de página y las señales de PDFBox no se
+    // corren (A1 PR #81).
+    int pageCount = Math.max(rawPages.size(), signals.size());
+    enforcePageCap(pageCount);
+    return buildDocument(pageCount, rawPages, signals);
   }
 
-  private String cleanText(String text) {
+  /** @param pageCount cantidad de páginas detectadas
+   * @param rawPages texto por página extraído por Tika
+   * @param signals señales por página extraídas por PDFBox
+   * @return el documento paginado, sin las páginas totalmente en blanco */
+  private static ExtractedDocument buildDocument(
+      int pageCount, List<String> rawPages, List<PageSignals> signals) {
+    List<ExtractedPage> extractedPages = new ArrayList<>();
+    StringBuilder fullTextBuilder = new StringBuilder();
+    for (int i = 0; i < pageCount; i++) {
+      String cleanedText = i < rawPages.size() ? cleanText(rawPages.get(i)) : "";
+      PageSignals pageSignals = i < signals.size() ? signals.get(i) : PageSignals.NONE;
+      // Una página sin capa de texto pero con imágenes (escaneada) no se omite:
+      // se conserva para que el clasificador la enrute a OCR (#3989).
+      if (!cleanedText.isBlank() || pageSignals.imageAreaRatio() > 0.0) {
+        extractedPages.add(new ExtractedPage(i + 1, cleanedText, pageSignals));
+        if (!cleanedText.isBlank()) {
+          fullTextBuilder.append(cleanedText).append("\n\n");
+        }
+      }
+    }
+    return new ExtractedDocument(pageCount, extractedPages, fullTextBuilder.toString().trim());
+  }
+
+  /** @param pageCount páginas detectadas del documento
+   * @throws InvalidDocumentSourceException si el documento supera el tope */
+  private void enforcePageCap(int pageCount) {
+    if (pageCount > maxPages) {
+      // Un documento enorme no se procesa aguas abajo (OCR, embeddings y
+      // fragmentos en memoria). Es un rechazo permanente: la subida responde 422
+      // y el worker lo manda a DLQ sin quedar RUNNING.
+      throw new InvalidDocumentSourceException(
+          "El documento tiene "
+              + pageCount
+              + " páginas y supera el máximo permitido de "
+              + maxPages
+              + " páginas.");
+    }
+  }
+
+  /** @param mediaType tipo MIME detectado
+   * @param documentBytes contenido crudo
+   * @param tikaPageCount cantidad de páginas que reportó Tika
+   * @return una señal por página de PDFBox; lista vacía si no es un PDF */
+  private List<PageSignals> pageSignals(String mediaType, byte[] documentBytes, int tikaPageCount) {
+    if (!"application/pdf".equals(mediaType)) {
+      return List.of();
+    }
+    List<PageSignals> signals = signalExtractor.extract(documentBytes);
+    if (signals.size() != tikaPageCount) {
+      LOG.warn(
+          "Desajuste de paginado: Tika reportó {} páginas y PDFBox {}; se conservan las señales de"
+              + " PDFBox para no perder páginas escaneadas",
+          tikaPageCount,
+          signals.size());
+    }
+    return signals;
+  }
+
+  private static String cleanText(String text) {
     if (text == null) {
       return "";
     }

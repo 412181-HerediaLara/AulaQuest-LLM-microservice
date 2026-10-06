@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
@@ -22,42 +23,50 @@ public class RagIngestionJobWorkerConfig {
   /** @param vectorStore almacén vectorial
    * @param documents repositorio de documentos RAG
    * @param jobs cola interna de trabajos
-   * @return almacenes que escribe el indexador */
+   * @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad
+   * @return almacenes y post-proceso que escribe el indexador */
   @Bean
   public RagMaterialIndexer.Stores ragMaterialIndexerStores(
       VectorStorePort vectorStore,
       RagDocumentRepository documents,
-      RagIngestionJobRepository jobs) {
-    return new RagMaterialIndexer.Stores(vectorStore, documents, jobs);
+      RagIngestionJobRepository jobs,
+      ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService pageClassification,
+      ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService quality) {
+    return new RagMaterialIndexer.Stores(vectorStore, documents, jobs, pageClassification, quality);
   }
 
   /** @param urlExtraction extractor de enlaces
    * @param courseContent descarga de contenido de Cursos
    * @param videoTranscript extractor de transcripciones de video
    * @param documentExtraction extracción de documentos
+   * @param diagramDetector detección de diagramas del PDF (#3989)
    * @return extractores por tipo de material */
   @Bean
   public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
       UrlExtractionPort urlExtraction,
       CourseContentPort courseContent,
       VideoTranscriptPort videoTranscript,
-      DocumentExtractionPort documentExtraction) {
+      DocumentExtractionPort documentExtraction,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector) {
     return new RagIngestionJobWorker.Extractors(
-        urlExtraction, courseContent, videoTranscript, documentExtraction);
+        urlExtraction, courseContent, videoTranscript, documentExtraction, diagramDetector);
   }
 
   /** @param jobs cola interna de trabajos
    * @param ingestion servicio de indexado
    * @param extractors extractores por tipo de material
    * @param failures descarte transaccional con su evento de aviso
+   * @param metrics métricas de observabilidad RAG
    * @return colaboradores de extracción, indexado y reporte agrupados */
   @Bean
   public RagIngestionJobWorker.Dependencies ragIngestionJobDependencies(
       RagIngestionJobRepository jobs,
       RagMaterialIndexer ingestion,
       RagIngestionJobWorker.Extractors extractors,
-      RagIngestionFailureReporter failures) {
-    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors, failures);
+      RagIngestionFailureReporter failures,
+      RagMetrics metrics) {
+    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors, failures, metrics);
   }
 
   /** @param videoEnabled extracción de video habilitada

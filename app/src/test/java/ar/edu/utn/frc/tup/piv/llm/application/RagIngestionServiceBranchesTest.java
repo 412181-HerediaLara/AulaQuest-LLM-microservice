@@ -45,14 +45,17 @@ class RagIngestionServiceBranchesTest {
       new CallerIdentity("practice-service", UUID.randomUUID(), null, null);
   private final RagIngestionService service =
       new RagIngestionService(
-          new RagIngestionService.DocumentProcessing(extractor, diagrams),
+          new RagIngestionService.DocumentProcessing(extractor, diagrams, mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
           new RagIngestionService.Indexing(
               vectorStore,
               documents,
               embeddings,
-              new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(100, 0, 10)),
+              new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(100, 0, 10),
+              new ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService(
+                  new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier(0.15, 0.30)),
+              mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
           new RagIngestionService.IdempotentUpload(idempotency, mapper),
-          new RagIngestionService.Limits(1_000_000L, 5000L));
+          new RagIngestionService.Limits(1_000_000L, 5000L, 300_000L));
 
   private static final String LONG_TEXT = "Docker es una plataforma de contenedores. ".repeat(20);
 

@@ -175,14 +175,17 @@ class RagIngestionServiceTest {
     RagIngestionService service =
         new RagIngestionService(
             new RagIngestionService.DocumentProcessing(
-                mock(DocumentExtractionPort.class), mock(DiagramDetectionPort.class)),
+                mock(DocumentExtractionPort.class), mock(DiagramDetectionPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
             new RagIngestionService.Indexing(
                 mock(VectorStorePort.class),
                 mock(RagDocumentRepository.class),
                 mock(EmbeddingInvocationService.class),
-                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100),
+                new ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService(
+                    new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier(0.15, 0.30)),
+                mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
             new RagIngestionService.IdempotentUpload(idempotency, mapper),
-            new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
 
     RagDocument result =
         service.upload(UUID.randomUUID(), "docker.pdf", fakePdf("bytes"), UUID.randomUUID(), actor);
@@ -215,15 +218,18 @@ class RagIngestionServiceTest {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     RagIngestionService service =
         new RagIngestionService(
-            new RagIngestionService.DocumentProcessing(extractor, diagrams),
+            new RagIngestionService.DocumentProcessing(extractor, diagrams, mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
             new RagIngestionService.Indexing(
                 vectorStore,
                 documents,
                 embeddings,
-                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100),
+                new ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService(
+                    new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier(0.15, 0.30)),
+                mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
-            new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
 
     UUID idempotencyKey = UUID.randomUUID();
     service.upload(
@@ -578,6 +584,9 @@ class RagIngestionServiceTest {
     RagDocument result = service.retire(id, alreadyRetired.courseCohortId());
 
     assertThat(result.active()).isFalse();
+    // Aunque ya esté inactivo, el retiro marca retired_at para que activate() no
+    // lo resucite: antes el guard `if active()` lo dejaba reactivable (A2 PR #81).
+    verify(documents).retire(id);
     verify(documents, never()).deactivate(any());
   }
 
@@ -600,7 +609,7 @@ class RagIngestionServiceTest {
 
     assertThat(result.active()).isFalse();
     assertThat(result.id()).isEqualTo(id);
-    verify(documents).deactivate(id);
+    verify(documents).retire(id);
     verify(vectorStore, never()).deleteChunks(any());
   }
 
@@ -616,15 +625,18 @@ class RagIngestionServiceTest {
     var idempotency = mock(IdempotencyRepository.class);
     var service =
         new RagIngestionService(
-            new RagIngestionService.DocumentProcessing(extractor, mock(DiagramDetectionPort.class)),
+            new RagIngestionService.DocumentProcessing(extractor, mock(DiagramDetectionPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
             new RagIngestionService.Indexing(
                 vectorStore,
                 documents,
                 mock(EmbeddingInvocationService.class),
-                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100),
+                new ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService(
+                    new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier(0.15, 0.30)),
+                mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
             new RagIngestionService.IdempotentUpload(
                 idempotency, new ObjectMapper().findAndRegisterModules()),
-            new RagIngestionService.Limits(26_214_400L, 8000L));
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
     // Un ejecutable renombrado a .pdf: firma "MZ", ni PDF ni ofimático (ZIP).
     byte[] exe = new byte[] {0x4D, 0x5A, (byte) 0x90, 0x00, 0x03, 0x00, 0x00, 0x00};
 
@@ -678,6 +690,61 @@ class RagIngestionServiceTest {
     verify(documents, never()).save(any(), any());
   }
 
+  @Test
+  void aScannedPageGetsItsOcrTextIndexed() throws Exception {
+    DocumentExtractionPort extractor = mock(DocumentExtractionPort.class);
+    when(extractor.extractTextWithPages(any()))
+        .thenReturn(
+            new ExtractedDocument(
+                1,
+                List.of(
+                    new ExtractedPage(
+                        1,
+                        "",
+                        new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageSignals(
+                            0.9, false, false))),
+                ""));
+    DiagramDetectionPort diagrams = mock(DiagramDetectionPort.class);
+    when(diagrams.detectImages(any())).thenReturn(List.of());
+    ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr =
+        mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class);
+    when(ocr.recognize(any(), org.mockito.ArgumentMatchers.eq(1)))
+        .thenReturn(Optional.of("texto reconocido por OCR"));
+    VectorStorePort vectorStore = mock(VectorStorePort.class);
+    RagDocumentRepository documents = mock(RagDocumentRepository.class);
+    when(documents.save(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
+    when(embeddings.embedBatch(anyList(), any())).thenReturn(List.of());
+    RagIngestionService service =
+        new RagIngestionService(
+            new RagIngestionService.DocumentProcessing(
+                extractor,
+                diagrams,
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class),
+                ocr,
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
+            new RagIngestionService.Indexing(
+                vectorStore,
+                documents,
+                embeddings,
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100),
+                new ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService(
+                    new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier(0.15, 0.30)),
+                mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
+            new RagIngestionService.IdempotentUpload(
+                mock(IdempotencyRepository.class), new ObjectMapper().findAndRegisterModules()),
+            new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
+
+    service.upload(UUID.randomUUID(), "escaneado.pdf", fakePdf("bytes"), UUID.randomUUID(), actor);
+
+    @SuppressWarnings("unchecked")
+    org.mockito.ArgumentCaptor<List<ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk>> captor =
+        org.mockito.ArgumentCaptor.forClass(List.class);
+    verify(vectorStore).indexChunks(any(), captor.capture(), any());
+    assertThat(captor.getValue())
+        .anyMatch(chunk -> chunk.contentText().contains("texto reconocido por OCR"));
+  }
+
   private RagDocument sampleDocument(UUID id) {
     return new RagDocument(
         new RagDocument.Identity(id, UUID.randomUUID(), OffsetDateTime.now()),
@@ -694,15 +761,18 @@ class RagIngestionServiceTest {
     IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     return new RagIngestionService(
-        new RagIngestionService.DocumentProcessing(extractor, diagrams),
+        new RagIngestionService.DocumentProcessing(extractor, diagrams, mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class), mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
         new RagIngestionService.Indexing(
             vectorStore,
             documents,
             embeddings,
-            new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100)),
+            new ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker(1000, 200, 100),
+            new ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService(
+                new ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier(0.15, 0.30)),
+            mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService.class)),
         new RagIngestionService.IdempotentUpload(
             idempotency, new ObjectMapper().findAndRegisterModules()),
-        new RagIngestionService.Limits(26_214_400L, 8000L));
+        new RagIngestionService.Limits(26_214_400L, 8000L, 300_000L));
   }
 
   /**

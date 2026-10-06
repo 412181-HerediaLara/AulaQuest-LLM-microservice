@@ -77,13 +77,15 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             chunk.contentText(),
             toPgVector(embedding),
             instructionSuspectIds.contains(chunk.id()),
-            modelKey(embedding)
+            modelKey(embedding),
+            chunk.pageType(),
+            chunk.imageRef()
           });
     }
     jdbc.batchUpdate(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding, instruction_suspect, embedding_model)"
-            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, instruction_suspect, embedding_model, page_type, image_ref)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         batchArgs);
   }
 
@@ -94,7 +96,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
     jdbc.update(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding, embedding_model) values (?, ?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, embedding_model, page_type, image_ref) values (?, ?, ?, ?, ?, ?,"
+            + " ?, ?, ?, ?)",
         chunk.id(),
         chunk.documentId(),
         chunk.documentName(),
@@ -102,7 +105,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
         chunk.chunkIndex(),
         chunk.contentText(),
         toPgVector(embedding),
-        modelKey(embedding));
+        modelKey(embedding),
+        chunk.pageType(),
+        chunk.imageRef());
   }
 
   /** Busca los fragmentos más similares al vector de consulta, restringidos.
@@ -150,7 +155,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // una fuente ajena o retirada no ocupa lugares del top-K aunque el
     // llamador la haya pedido por id.
     String sql =
-        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number, c.chunk_index, c.content, (1 -"
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.page_type, c.image_ref, (1 -"
             + " (c.embedding OPERATOR(llm.<=>) ?)) as similarity from llm.rag_chunks c join"
             + " llm.rag_documents d on d.id = c.document_id and d.active = true and"
             + " d.course_cohort_id = ? where c.document_id in ("
@@ -178,7 +184,11 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
                     rs.getInt("chunk_index")),
-                new DocumentChunk.Content(rs.getString("content"), rs.getDouble("similarity"))),
+                new DocumentChunk.Content(
+                    rs.getString("content"),
+                    rs.getDouble("similarity"),
+                    rs.getString("page_type"),
+                    rs.getString("image_ref"))),
         params.toArray());
   }
 
@@ -188,7 +198,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> getChunks(UUID documentId) {
     return jdbc.query(
-        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number, c.chunk_index, c.content from"
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.page_type, c.image_ref from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id where c.document_id = ? order by c.chunk_index asc",
         (rs, row) ->
             DocumentChunk.of(
@@ -198,7 +209,11 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
                     rs.getInt("chunk_index")),
-                new DocumentChunk.Content(rs.getString("content"), 0.0)),
+                new DocumentChunk.Content(
+                    rs.getString("content"),
+                    0.0,
+                    rs.getString("page_type"),
+                    rs.getString("image_ref"))),
         documentId);
   }
 

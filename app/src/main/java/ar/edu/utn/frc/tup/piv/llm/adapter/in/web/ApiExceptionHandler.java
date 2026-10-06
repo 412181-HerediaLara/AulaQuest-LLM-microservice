@@ -152,6 +152,24 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Material que no supera el umbral de calidad de la ingesta: 409.
+   * @param exception reporte de calidad que no pasó.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409 y el reporte de calidad. */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException.class)
+  ProblemDetail qualityBelowThreshold(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "quality_below_threshold");
+    p.setProperty(
+        "quality_report",
+        ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse.from(
+            exception.report()));
+    return p;
+  }
+
   /** Clave de idempotencia ya usada con otro pedido: 422.
    * @param exception error de reuso de la clave.
    * @param request petición HTTP en curso, usada para propagar el request id.
@@ -364,6 +382,15 @@ public final class ApiExceptionHandler {
       ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException exception,
       HttpServletRequest request) {
     return problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+  }
+
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException.class)
+  ProblemDetail ragDocumentCannotBeActivated(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "document_cannot_be_activated");
+    return p;
   }
 
   @ExceptionHandler(EvaluatorSkillsController.UnknownSkillKeyException.class)

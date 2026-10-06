@@ -210,11 +210,35 @@ llm:
       batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
       poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
     max-upload-bytes: 26214400
+    # Tope de páginas por documento: acota el OCR, los embeddings y los fragmentos
+    # en memoria para que un PDF patológico no agote el contenedor.
+    max-pages: ${LLM_RAG_MAX_PAGES:2000}
+    # Tope de tiempo del OCR por documento, en milisegundos. 0 lo deja sin tope.
+    max-processing-ms: ${LLM_RAG_MAX_PROCESSING_MS:300000}
     # HU 4492: parámetros de fragmentación (chunking) configurables sin recompilar.
     chunking:
       size: ${LLM_RAG_CHUNKING_SIZE:1000}
       overlap: ${LLM_RAG_CHUNKING_OVERLAP:200}
       min-size: ${LLM_RAG_CHUNKING_MIN_SIZE:100}
+    # HU #3989 (tarea 3990): umbrales del clasificador heurístico de páginas.
+    page-classifier:
+      text-density-threshold: ${LLM_RAG_PAGE_TEXT_DENSITY_THRESHOLD:0.15}
+      image-area-ratio-threshold: ${LLM_RAG_PAGE_IMAGE_AREA_RATIO_THRESHOLD:0.30}
+    # HU #3989 (tareas 3991/3995/3996): OCR de escaneadas, reporte de calidad y
+    # estado FAILED recuperable. El OCR requiere tesseract-ocr en la imagen.
+    ocr:
+      enabled: ${LLM_RAG_OCR_ENABLED:false}
+      language: ${LLM_RAG_OCR_LANGUAGE:spa+eng}
+      data-path: ${LLM_RAG_OCR_DATA_PATH:}
+      # Píxeles máximos por página renderizada: en páginas muy grandes (planos
+      # A0, etc.) se baja el DPI para no agotar la memoria del contenedor.
+      max-pixels: ${LLM_RAG_OCR_MAX_PIXELS:25000000}
+    quality:
+      # Si es true, un material bajo el umbral se rechaza con 409.
+      enforce: ${LLM_RAG_QUALITY_ENFORCE:false}
+      min-chars-per-page: ${LLM_RAG_QUALITY_MIN_CHARS_PER_PAGE:100}
+      max-non-printable-ratio: ${LLM_RAG_QUALITY_MAX_NON_PRINTABLE_RATIO:0.05}
+      max-pages-without-chunks-ratio: ${LLM_RAG_QUALITY_MAX_PAGES_WITHOUT_CHUNKS_RATIO:0.10}
     # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
     extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
     video:

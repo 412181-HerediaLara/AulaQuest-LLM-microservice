@@ -4,17 +4,22 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DocumentChunkResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.ImageDetectionResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -57,22 +62,28 @@ public class RagController {
   /** Fragmentos pendientes de reindexar por documento (#3948). */
   private final RagReindexService reindex;
 
+  /** Consulta y reintento de trabajos de ingesta asíncrona (#4008). */
+  private final RagIngestionJobService jobs;
+
   /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
    * @param chatParam servicio de chat RAG.
    * @param authorizationParam resolución de identidad del llamador.
    * @param courseAuthorizationParam autorización de rol docente sobre la cohorte.
-   * @param reindexParam fragmentos pendientes de reindexar por documento */
+   * @param reindexParam fragmentos pendientes de reindexar por documento
+   * @param jobsParam servicio de trabajos de ingesta */
   public RagController(
       RagIngestionService ingestionParam,
       RagChatService chatParam,
       RagGatewayAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
-      RagReindexService reindexParam) {
+      RagReindexService reindexParam,
+      RagIngestionJobService jobsParam) {
     this.ingestion = ingestionParam;
     this.chatService = chatParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
     this.reindex = reindexParam;
+    this.jobs = jobsParam;
   }
 
   /** Lista los documentos RAG indexados para una cohorte de curso.
@@ -155,6 +166,41 @@ public class RagController {
     return ResponseEntity.noContent().build();
   }
 
+  /** Obtiene el último reporte de calidad de una fuente documental (HU #4008).
+   * @param id identificador del documento.
+   * @return el reporte de calidad, o 404 si no existe */
+  @GetMapping("/documents/{id}/quality-report")
+  public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
+    CallerIdentity actor = authorization.require();
+    authorizeDocument(id, actor);
+    return ingestion
+        .getQualityReport(id)
+        .map(QualityReportResponse::from)
+        .map(ResponseEntity::ok)
+        .orElseThrow(
+            () ->
+                new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "No existe reporte de calidad para el documento: " + id));
+  }
+
+  /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
+   * @param id documento a activar.
+   * @return 200 OK con el documento activado */
+  @PostMapping("/documents/{id}/activate")
+  public ResponseEntity<RagDocumentResponse> activateDocument(@PathVariable UUID id) {
+    CallerIdentity actor = authorization.require();
+    RagDocument doc =
+        ingestion
+            .get(id)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
+    requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
+    ingestion.activate(id, doc.courseCohortId());
+    return ResponseEntity.ok(RagDocumentResponse.from(ingestion.get(id).orElse(doc)));
+  }
+
   /** Lista los fragmentos de texto indexados de un documento.
    * @param id documento a consultar.
    * @return los fragmentos del documento. */
@@ -224,6 +270,51 @@ public class RagController {
     return RagChatResponse.from(chatService.responder(request, idempotencyKey, actor));
   }
 
+  /** Lista los trabajos de ingesta asíncrona de una cohorte (HU #4008).
+   * @param courseCohortId cohorte a consultar.
+   * @return lista de trabajos de ingesta */
+  @GetMapping("/jobs")
+  public List<RagIngestionJobResponse> listJobs(
+      @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
+    CallerIdentity actor = authorization.require();
+    courseAuthorization.requireTeacher(courseCohortId, actor);
+    return jobs.findByCourseCohortId(courseCohortId).stream()
+        .map(RagIngestionJobResponse::from)
+        .toList();
+  }
+
+  /** Reintenta un trabajo de ingesta en estado FAILED (HU #4008).
+   * @param id identificador del trabajo.
+   * @return 200 OK con el trabajo reencolado, o 409 si no está en estado FAILED */
+  @PostMapping("/jobs/{id}/retry")
+  public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
+    CallerIdentity actor = authorization.require();
+    RagIngestionJob job =
+        jobs.findById(id)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id));
+    try {
+      courseAuthorization.requireTeacher(job.courseCohortId(), actor);
+    } catch (ResponseStatusException forbidden) {
+      throw new ResponseStatusException(
+          HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id, forbidden);
+    }
+    if (job.state() != RagJobState.FAILED) {
+      throw new ResponseStatusException(
+          HttpStatus.CONFLICT,
+          "Solo se pueden reintentar trabajos en estado FAILED (estado actual: " + job.state() + ")");
+    }
+    boolean retried = jobs.retryFailed(id);
+    if (!retried) {
+      throw new ResponseStatusException(
+          HttpStatus.CONFLICT, "No se pudo reintentar el trabajo: " + id);
+    }
+    RagIngestionJob updated = jobs.findById(id).orElse(job);
+    return ResponseEntity.ok(RagIngestionJobResponse.from(updated));
+  }
+
   /** Resuelve la fuente por id y exige que el actor sea docente del curso dueno
    * de esa fuente: sin esto cualquier docente autenticado podia operar sobre
    * documentos de otro curso (IDOR).
@@ -238,7 +329,23 @@ public class RagController {
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
-    courseAuthorization.requireTeacher(document.courseCohortId(), actor);
+    requireTeacherOrNotFound(document.courseCohortId(), actor, id);
+  }
+
+  /** Exige rol docente sobre la cohorte de una fuente; si el actor no lo tiene,
+   * responde 404 (RagDocumentNotFoundException) para no filtrar la existencia de
+   * material de otra cohorte (IDOR), igual que {@link #deleteDocument}.
+   * @param courseCohortId cohorte propietaria de la fuente
+   * @param actor identidad del llamador
+   * @param id id de la fuente, para el mensaje de no encontrada */
+  private void requireTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
+    try {
+      courseAuthorization.requireTeacher(courseCohortId, actor);
+    } catch (ResponseStatusException forbidden) {
+      var notFound = new RagDocumentNotFoundException(id);
+      notFound.initCause(forbidden);
+      throw notFound;
+    }
   }
 
   private byte[] resolvePdfBytesOrThrow(UUID id) {
@@ -264,5 +371,4 @@ public class RagController {
   private Map<UUID, Integer> pending(List<UUID> documentIds) {
     return reindex.pendingByDocument(documentIds);
   }
-
 }
