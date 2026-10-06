@@ -38,22 +38,25 @@ flowchart TD
     V -- "sí, propia y abierta / no viene" --> D{"¿Idempotency-Key<br/>ya usada?"}
     D -- "sí, mismo cuerpo" --> D1["Devuelve la respuesta guardada<br/>(no llama al modelo ni audita)"]
     D -- "sí, otro cuerpo" --> D2["422"]
-    D -- no --> E["Usa la conversación o crea una nueva<br/>y carga los últimos 4 mensajes"]
-    E --> F["Guarda el mensaje del alumno"]
-    F --> G{"Capa 1<br/>¿mensaje sospechoso?"}
-    G -- sí --> G1["Mensaje fijo de corte<br/>(no se llama al modelo)"]
-    G -- no --> C4{"Capa 4<br/>¿intención legítima?"}
+    D -- no --> G{"Capa 1<br/>¿mensaje sospechoso?"}
+    G -- sí --> G1["Aviso fijo, sin llamar al modelo.<br/>Usa o crea la conversación y guarda los dos<br/>mensajes como guardrail_input<br/>(fuera del historial y del tope por desafío)"]
+    G -- no --> Q{"¿Queda cuota diaria<br/>y tope del desafío?"}
+    Q -- no --> Q1["429<br/>(no crea conversación)"]
+    Q -- sí --> E["Usa la conversación<br/>o crea una nueva"]
+    E --> C4{"Capa 4<br/>¿intención legítima?"}
     C4 -- "no" --> G1
-    C4 -- "sí, o no se pudo clasificar" --> H["Capa 2: arma el prompt<br/>con marcadores"]
+    C4 -- "sí, o no se pudo clasificar" --> F["Carga los últimos 4 mensajes<br/>y guarda el mensaje del alumno"]
+    F --> H["Capa 2: arma el prompt<br/>con marcadores"]
     H --> I["Modelo vía AI Gateway<br/>(presupuesto, candidatos, breaker)"]
     I -- falla --> I1["state: unavailable"]
     I -- ok --> J{"Capa 6<br/>¿fuga?"}
     J -- sí --> J1["Redirección socrática fija"]
     J -- no --> K["Respuesta del modelo"]
-    G1 --> L["Guarda la respuesta + auditoría<br/>+ cierra la Idempotency-Key"]
-    I1 --> L
+    I1 --> L["Guarda la respuesta del tutor"]
     J1 --> L
     K --> L
+    G1 --> M["Auditoría + cierra la Idempotency-Key"]
+    L --> M
 ```
 
 1. **Autorización** (`TutorGatewayAuthorization` → `GatewayIdentitySupport`). El Gateway valida el
@@ -75,24 +78,28 @@ flowchart TD
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
    respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` no
    entra en la comparación.
-5. **Conversación e historial.** Si no vino `conversacionId`, se crea una conversación nueva transparente
-   (recién ahora, después de reservar la clave). Si vino, se usa la existente. Se cargan los
-   últimos 4 mensajes (2 turnos) como contexto.
-6. **Guardarraíl de entrada (Capa 1).** Si el mensaje es sospechoso, responde un mensaje fijo y no
-   invoca al modelo. El mensaje del alumno igual queda guardado y la interacción auditada. No consume
-   cuota diaria ni descuenta turnos del desafío.
-7. **Control de cuota diaria y tope por desafío (RF-IA-22 / D-8 / Task #4384-#4387).** Si el mensaje
-   es legítimo, antes de invocar al modelo se verifican dos barreras de volumen:
+5. **Guardarraíl de entrada (Capa 1).** Es lo primero que corre después de la idempotencia. Si el
+   mensaje es sospechoso, responde un mensaje fijo y no invoca al modelo. Se usa la conversación
+   existente o se crea una, y se guardan los dos mensajes (el del alumno y el aviso) con origen
+   `guardrail_input`: no entran al historial del prompt ni cuentan para el tope por desafío. La
+   interacción queda auditada. No consume cuota diaria.
+6. **Control de cuota diaria y tope por desafío (RF-IA-22 / D-8 / Task #4384-#4387).** Si el mensaje
+   pasó la Capa 1, antes de invocar a ningún modelo se verifican dos barreras de volumen:
    - **Tope por desafío:** máximo de 15 consultas por desafío por alumno. Si se supera, responde `429`
      con ProblemDetail indicando el tope del ejercicio alcanzado, sin cabecera `Retry-After` (es un límite acumulativo del ejercicio, no expira a medianoche), sin llamar al modelo ni crear conversación vacía.
    - **Cuota diaria por alumno:** administrada en memoria por `QuotaRegistry` con un límite diario de
      60 consultas (configurable vía `llm.tutor.daily-quota`). Si se agota, responde `429 Too Many Requests`
      con cabecera `Retry-After` (segundos restantes hasta la medianoche UTC) y ProblemDetail
      `urn:tpi:llm:problem:quota-exceeded`, sin gastar presupuesto ni invocar a la IA.
-   Después de la cuota corre el **clasificador de intención (Capa 4)**: si el mensaje no es legítimo,
-   responde un aviso fijo y no invoca al modelo del tutor (ver «Capa 4» más abajo).
-8. **Armado del prompt (Capa 2).** La instrucción del sistema va en un mensaje aparte; la pregunta
-   y el historial van dentro de marcadores.
+7. **Conversación y clasificador de intención (Capa 4).** Pasada la cuota, si no vino
+   `conversacionId` se crea una conversación nueva transparente; si vino, se usa la existente.
+   Después corre el clasificador: si el mensaje no es legítimo, responde un aviso fijo y no invoca al
+   modelo del tutor. Igual que en la Capa 1, los dos mensajes se guardan con origen
+   `guardrail_input`, fuera del historial y del tope por desafío; la cuota diaria ya se consumió
+   (ver «Capa 4» más abajo).
+8. **Historial, mensaje del alumno y armado del prompt (Capa 2).** Recién ahora se cargan los
+   últimos 4 mensajes (2 turnos) como contexto y se guarda el mensaje del alumno. La instrucción del
+   sistema va en un mensaje aparte; la pregunta y el historial van dentro de marcadores.
 9. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
    presupuesto diario por función y un circuit breaker por proveedor. El tutor tiene un plazo único
    de 2,5 segundos para toda la operación (`llm.tutor.invocation-timeout-ms`), por debajo de los 3
