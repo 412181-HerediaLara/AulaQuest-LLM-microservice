@@ -88,6 +88,20 @@ MOD-H05 quotas met by the golden set: ≥ 10 Rioplatense false positives that mu
 (CA8). The calibration set holds the 20 seed cases of the spike (`c-001`…`c-020`): they were discussed while
 designing the method, so they can only be practice, never exam.
 
+## Recordings are local until a provider passes
+
+`recorded/<provider>.jsonl` (written by `ModerationProviderRecorderTest`) is ignored by git on purpose (see the
+repository `.gitignore`). Do not commit the recording of a provider that does not meet the targets: the gate turns on
+with the file and fails the build. When a provider meets them, add its file with `git add -f` (or remove the line from
+`.gitignore`). At the time of writing `omni-moderation` records 62.5 % blocked with 19 false
+positives on the golden set with the provisional thresholds, so its recording waits for `H05-05` (calibration).
+
+## Pending: examples of the safeguard policy
+
+The policy of `GroqSafeguardAdapter` quotes four phrases that are also calibration cases (`c-001`, `c-009`, `c-010`,
+`c-015`). A change is pending: replace them with phrases that are not in either set and repeat the safeguard
+recording. Until then the safeguard figures are preliminary (see §7.2 of the spike).
+
 ## Changing the files
 
 - A doubtful label that the second annotator disputes is discussed against this README. If it stays

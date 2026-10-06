@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqLlamaGuardAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoundRobinConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * EP-08 / H04-05 — the Round Robin assembled end to end: the real router (H04-03), the real per-provider breakers
- * (H04-04) and the real omni and Llama-Guard adapters (H04-02), wired by the production
+ * (H04-04) and the real omni and safeguard adapters (H04-02), wired by the production
  * {@link ModerationRoundRobinConfig}, against two WireMock providers.
  */
 class RoundRobinProvidersIT {
@@ -71,7 +71,7 @@ class RoundRobinProvidersIT {
     resilience = new ModerationProviderResilience(300, 2, 50f, 30_000, new SimpleMeterRegistry());
     router = new ModerationRoundRobinConfig().moderationRouter(List.of(
         new OpenAiModerationAdapter("http://127.0.0.1:" + omni.port(), OMNI_KEY, "omni-moderation-latest", 300),
-        new GroqLlamaGuardAdapter("http://127.0.0.1:" + groq.port(), GROQ_KEY, "meta-llama/llama-guard-4-12b", 300)),
+        new GroqSafeguardAdapter("http://127.0.0.1:" + groq.port(), GROQ_KEY, "openai/gpt-oss-safeguard-20b", 300)),
         resilience);
   }
 
@@ -92,7 +92,7 @@ class RoundRobinProvidersIT {
 
   private void groqHealthy() {
     groq.stubFor(post(urlEqualTo(GROQ_PATH)).willReturn(okJson(
-        "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"unsafe\\nS5\"}}]}")));
+        "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"violation\\\":1,\\\"category\\\":\\\"insult\\\"}\"}}]}")));
   }
 
   private int omniCalls() {
@@ -121,7 +121,7 @@ class RoundRobinProvidersIT {
     Optional<ClassificationResult> result = router.classify(CANDIDATE); // turn 0 = omni
     long elapsedMs = (System.nanoTime() - started) / 1_000_000;
 
-    assertThat(result).map(ClassificationResult::provider).contains(GroqLlamaGuardAdapter.PROVIDER);
+    assertThat(result).map(ClassificationResult::provider).contains(GroqSafeguardAdapter.PROVIDER);
     assertThat(elapsedMs).isLessThan(800);
   }
 
@@ -130,7 +130,7 @@ class RoundRobinProvidersIT {
     omni.stubFor(post(urlEqualTo(OMNI_PATH)).willReturn(aResponse().withStatus(503)));
 
     for (int i = 0; i < 10; i++) {
-      assertThat(router.classify(CANDIDATE)).isPresent(); // Llama-Guard keeps answering
+      assertThat(router.classify(CANDIDATE)).isPresent(); // the safeguard keeps answering
     }
 
     assertThat(omniCalls()).as("omni must stop being called once its breaker is open").isLessThanOrEqualTo(2);
