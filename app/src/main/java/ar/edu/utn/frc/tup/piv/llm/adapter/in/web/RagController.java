@@ -194,7 +194,7 @@ public class RagController {
    * @param id documento a activar.
    * @return 200 OK con el documento activado */
   @PostMapping("/documents/{id}/activate")
-  public ResponseEntity<RagDocumentResponse> activateDocument(@PathVariable UUID id) {
+  public ResponseEntity<RagDocumentViewResponse> activateDocument(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
     RagDocument doc =
         ingestion
@@ -205,7 +205,9 @@ public class RagController {
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
     requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
     ingestion.activate(id, doc.courseCohortId());
-    return ResponseEntity.ok(RagDocumentResponse.from(ingestion.get(id).orElse(doc)));
+    RagDocument updated = ingestion.get(id).orElse(doc);
+    int pending = pending(List.of(updated.id())).getOrDefault(updated.id(), 0);
+    return ResponseEntity.ok(RagDocumentViewResponse.from(updated, pending));
   }
 
   /** Lista los fragmentos de texto indexados de un documento.

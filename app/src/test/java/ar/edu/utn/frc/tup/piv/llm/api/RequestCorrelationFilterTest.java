@@ -69,15 +69,19 @@ class RequestCorrelationFilterTest {
     var response = new MockHttpServletResponse();
 
     AtomicReference<String> mdcTraceIdDuringChain = new AtomicReference<>();
+    AtomicReference<String> mdcSpanIdDuringChain = new AtomicReference<>();
     FilterChain capturingChain =
         (req, res) -> {
           mdcTraceIdDuringChain.set(MDC.get("traceId"));
+          mdcSpanIdDuringChain.set(MDC.get("spanId"));
         };
 
     filter.doFilter(request, response, capturingChain);
 
     assertThat(mdcTraceIdDuringChain.get()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
+    assertThat(mdcSpanIdDuringChain.get()).isEqualTo("00f067aa0ba902b7");
     assertThat(MDC.get("traceId")).isNull();
+    assertThat(MDC.get("spanId")).isNull();
   }
 
   @Test

@@ -34,7 +34,8 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
-            "buildTarget": "rag-interfaz:build"
+            "buildTarget": "rag-interfaz:build",
+            "proxyConfig": "proxy.conf.json"
           }
         },
         "test": {

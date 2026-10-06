@@ -239,9 +239,13 @@ public final class RagMetrics {
     /** La respuesta del modelo citaba una fuente o página no recuperada. */
     INVALID_CITATION;
 
-    /** @return valor de la etiqueta {@code reason} */
+    /** @return valor cerrado de la etiqueta {@code reason} (HU #4008, §4.1) */
     String tag() {
-      return name().toLowerCase(Locale.ROOT);
+      return switch (this) {
+        case NO_SOURCE -> "blocked_no_source";
+        case INSUFFICIENT_SUPPORT -> "insufficient_support";
+        case INVALID_CITATION -> "invalid_citation";
+      };
     }
   }
 }

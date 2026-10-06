@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 // Reporte de calidad de una ingesta por versión (HU #3989, tarea 3995).
+// `evaluatedAt` es el instante de evaluación; queda null en un reporte en
+// memoria que todavía no se persistió (HU #4008).
 public record QualityReport(
     UUID documentId,
     UUID courseCohortId,
@@ -13,4 +16,5 @@ public record QualityReport(
     double nonPrintableRatio,
     int pagesWithoutText,
     int thresholdValue,
-    boolean passed) { }
+    boolean passed,
+    OffsetDateTime evaluatedAt) { }

@@ -223,6 +223,7 @@ public class RagIngestionJobWorker {
   /** @param job trabajo reclamado */
   private void process(RagIngestionJob job) {
     metrics.markJobRunning();
+    long start = System.nanoTime();
     LOG.info(
         "Ingesta RAG [jobId={}, type={}, requestId={}, traceparent={}]",
         job.id(),
@@ -251,11 +252,17 @@ public class RagIngestionJobWorker {
               : ingestion.ingestText(job, extracted.pages(), extracted.bytes());
       jobs.markSucceeded(job.id(), document.id());
       metrics.recordJobStateTransition(RagJobState.SUCCEEDED);
+      metrics.recordPagesExtracted(document.pageCount(), job.sourceType().name(), "text");
+      metrics.recordChunksCreated(document.chunkCount(), job.sourceType().name());
+      metrics.recordIngestionDuration(
+          Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
       if (!document.active()) {
         // Shadow Indexing: la versión nueva quedó pendiente de activación manual.
         metrics.recordUnactivatedIndexAlert();
       }
     } catch (RuntimeException failure) {
+      metrics.recordIngestionDuration(
+          Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "failure");
       handleFailure(job, failure);
     } finally {
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);

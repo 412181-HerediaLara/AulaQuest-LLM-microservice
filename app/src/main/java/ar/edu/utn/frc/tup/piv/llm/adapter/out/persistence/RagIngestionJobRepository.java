@@ -29,7 +29,7 @@ public class RagIngestionJobRepository {
   /** Columnas devueltas por los SELECT de esta clase. */
   private static final String COLUMNS =
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
-          + " attempts, document_id, last_error, traceparent, request_id";
+          + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at";
 
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
@@ -315,7 +315,9 @@ public class RagIngestionJobRepository {
             state,
             job.attempts(),
             job.documentId(),
-            job.lastError()));
+            job.lastError(),
+            job.createdAt(),
+            job.updatedAt()));
   }
 
   private static RagIngestionJob mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -334,6 +336,8 @@ public class RagIngestionJobRepository {
             RagJobState.valueOf(rs.getString("state")),
             rs.getInt("attempts"),
             rs.getObject("document_id", UUID.class),
-            rs.getString("last_error")));
+            rs.getString("last_error"),
+            rs.getObject("created_at", OffsetDateTime.class),
+            rs.getObject("updated_at", OffsetDateTime.class)));
   }
 }

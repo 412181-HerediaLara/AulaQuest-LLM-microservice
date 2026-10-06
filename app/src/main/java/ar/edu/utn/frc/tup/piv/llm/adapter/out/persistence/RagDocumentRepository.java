@@ -24,7 +24,10 @@ public class RagDocumentRepository {
    * de esta clase. */
   private static final String COLUMNS =
       "id, course_cohort_id, file_name, file_size_bytes, page_count, chunk_count, uploaded_at,"
-          + " preview_text, active";
+          + " preview_text, active, source_type, version, content_id";
+
+  /** Prefijo común de los SELECT de esta clase. */
+  private static final String SELECT = "select ";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -62,7 +65,7 @@ public class RagDocumentRepository {
   public Optional<RagDocument> findById(UUID id) {
     return jdbc
         .query(
-            "select " + COLUMNS + " from llm.rag_documents where id = ?",
+            SELECT + COLUMNS + " from llm.rag_documents where id = ?",
             (rs, rowNum) -> mapRow(rs),
             id)
         .stream()
@@ -74,10 +77,25 @@ public class RagDocumentRepository {
    * @return los documentos activos de la cohorte, más recientes primero. */
   public List<RagDocument> findActiveByCourse(UUID courseCohortId) {
     return jdbc.query(
-        "select "
+        SELECT
             + COLUMNS
             + " from llm.rag_documents where course_cohort_id = ? and active = true order by"
             + " uploaded_at desc",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
+  }
+
+  /** Lista todas las versiones indexadas (activas e inactivas) de una cohorte,
+   * excluyendo las retiradas: el docente necesita ver las pendientes de
+   * activación antes de conmutarlas (Shadow Indexing, HU #4008).
+   * @param courseCohortId cohorte a consultar.
+   * @return las versiones de la cohorte, más recientes primero. */
+  public List<RagDocument> findAllByCourse(UUID courseCohortId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and retired_at is null"
+            + " order by uploaded_at desc",
         (rs, rowNum) -> mapRow(rs),
         courseCohortId);
   }
@@ -161,7 +179,7 @@ public class RagDocumentRepository {
    * @return los documentos activos con ese content_id. */
   public List<RagDocument> findActiveByContent(UUID courseCohortId, String contentId) {
     return jdbc.query(
-        "select "
+        SELECT
             + COLUMNS
             + " from llm.rag_documents where course_cohort_id = ? and content_id = ? and active ="
             + " true",
@@ -252,7 +270,10 @@ public class RagDocumentRepository {
             rs.getLong("file_size_bytes"),
             rs.getInt("page_count"),
             rs.getInt("chunk_count"),
-            rs.getString("preview_text")),
+            rs.getString("preview_text"),
+            rs.getString("source_type"),
+            rs.getInt("version"),
+            rs.getString("content_id")),
         new RagDocument.Lifecycle(rs.getBoolean("active")));
   }
 }

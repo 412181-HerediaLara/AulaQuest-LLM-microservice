@@ -5,12 +5,18 @@ groups:
   - name: rag-ingestion
     rules:
       # > 5% de fallos sobre el total de trabajos procesados durante 5 minutos.
+      # El denominador cuenta sólo las transiciones terminales/recuperables
+      # (succeeded/failed/dead_letter), no cada QUEUED: un único fallo no debe
+      # disparar la alerta por dividir contra sus propios reintentos.
       - alert: RagHighIngestionFailureRate
         expr: |
           (
             sum(rate(llm_rag_ingestion_failures_total[5m]))
             /
-            clamp_min(sum(rate(llm_rag_ingestion_jobs_total[5m])), 1)
+            clamp_min(
+              sum(rate(llm_rag_ingestion_jobs_total{state=~"succeeded|failed|dead_letter"}[5m])),
+              1
+            )
           ) > 0.05
         for: 5m
         labels:
@@ -43,7 +49,7 @@ groups:
       # DEAD_LETTER). Sin ese gauge el stall no es expresable en PromQL porque el
       # estado RUNNING vive en PostgreSQL, no en una serie temporal.
       - alert: RagWorkerStalled
-        expr: llm_rag_ingestion_running == 1
+        expr: llm_rag_ingestion_running > 0
         for: 30m
         labels:
           severity: critical

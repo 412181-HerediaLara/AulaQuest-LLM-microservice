@@ -8,7 +8,8 @@ activar versiones (Shadow Indexing) y reintentar trabajos fallidos.
 
 - **Angular 22** (Standalone, Signals, `OnPush`, zoneless).
 - **`@2026-p4-fe/ui`** — librería oficial de componentes del TPI 2026 (GitHub Packages).
-- Consume `llm-service` vía `/api/llm/v1/rag/**` (detrás del API Gateway corporativo).
+- Consume `llm-service` vía `/api/llm/rag/**` (detrás del API Gateway corporativo). En
+  desarrollo, `proxy.conf.json` redirige `/api/llm` al gateway del lab (`http://localhost:8080`).
 
 ## Requisitos y autenticación
 

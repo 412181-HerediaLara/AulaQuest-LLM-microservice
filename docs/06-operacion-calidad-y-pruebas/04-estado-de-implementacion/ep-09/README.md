@@ -109,3 +109,26 @@ y, ya con eso funcionando, agregar tests de integración para los cuatro reposit
 > `EmbeddingInvocationService.embedBatch` documenta que los tolera (no era alcanzable porque
 > `TextChunker` descarta chunks vacíos). Ahora lo guarda como chunk sin vector, igual que `null`
 > (`PgVectorStoreAdapterIT.anEmptyVectorIsStoredAsAChunkWithoutVectorInsteadOfFailingTheBatch`).
+
+## Estado de implementación y cobertura (2026-10-06, LLM-EP09-H09 · Taiga #4008)
+
+Historias documentadas en este repo:
+
+| Historia | Alcance | Estado |
+|---|---|---|
+| LLM-EP09-H01 | Ingesta e indexado de un PDF como fuente de consulta | 🟢 |
+| LLM-EP09-H02 | Consulta al tutor con citas de fuente/página y abstención | 🟢 |
+| LLM-EP09-H09 | Monitorear la ingesta y operar el material desde la interfaz docente | 🟢 |
+
+Las historias H03–H08 de la épica (embeddings, ingesta visual, calidad, etc.) no tienen ficha
+propia en `docs/07-…/historias/ep-09/`; su estado se sigue en el tablero de la épica #339. El
+índice de historias quedó sincronizado en
+[`docs/07-…/historias/ep-09/README.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-09/README.md).
+
+**Cobertura real medida con Jacoco** (`./mvnw jacoco:report` sobre el bundle `llm-service`):
+
+- Instrucciones: **95.4%** cubiertas (78 611 de 82 368).
+- Líneas: **95.3%** cubiertas (16 023 de 16 806).
+
+Cumple el umbral obligatorio del 90% (`AGENTS.md` §6) y las reglas de dominio de RAG
+(`domain.rag`, con 90% mínimo por paquete).

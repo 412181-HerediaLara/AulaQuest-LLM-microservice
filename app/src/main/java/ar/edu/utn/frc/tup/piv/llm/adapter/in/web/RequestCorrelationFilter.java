@@ -39,6 +39,10 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
   /** Clave del MDC bajo la que se publica el trace id para el logging. */
   public static final String TRACE_ID_MDC_KEY = "traceId";
 
+  /** Clave del MDC bajo la que se publica el span id (parent-id W3C) para el
+   * logging (HU #4008, #4012). */
+  public static final String SPAN_ID_MDC_KEY = "spanId";
+
   /** Factor de conversión nanosegundos a milisegundos, para medir la duración
    * del request. */
   private static final long NANOS_PER_MILLI = 1_000_000;
@@ -72,10 +76,16 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
 
     String traceparent = request.getHeader(TRACEPARENT_HEADER);
     boolean traceIdSet = false;
+    boolean spanIdSet = false;
     if (traceparent != null && !traceparent.isBlank()) {
       String traceId = extractTraceId(traceparent);
       MDC.put(TRACE_ID_MDC_KEY, traceId);
       traceIdSet = true;
+      String spanId = extractSpanId(traceparent);
+      if (spanId != null) {
+        MDC.put(SPAN_ID_MDC_KEY, spanId);
+        spanIdSet = true;
+      }
     }
     // El traceparent W3C válido es el padre de los eventos que encole
     // esta request (KafkaEventProducer deriva de él el del mensaje).
@@ -97,6 +107,9 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
       if (traceIdSet) {
         MDC.remove(TRACE_ID_MDC_KEY);
       }
+      if (spanIdSet) {
+        MDC.remove(SPAN_ID_MDC_KEY);
+      }
       if (traceparentSet) {
         MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
       }
@@ -109,5 +122,13 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
       return parts[1];
     }
     return traceparent;
+  }
+
+  private String extractSpanId(String traceparent) {
+    String[] parts = traceparent.split("-");
+    if (parts.length >= TRACEPARENT_PARTS && parts[0].length() == 2) {
+      return parts[2];
+    }
+    return null;
   }
 }

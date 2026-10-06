@@ -16,22 +16,26 @@ export interface RagIngestionJobView {
   version: number;
   state: RagJobState;
   attempts: number;
-  document_id: string | null;
   last_error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  document_id: string | null;
 }
 
 /** Documento RAG listado por GET /rag/documents. */
 export interface RagDocumentView {
   id: string;
   course_cohort_id: string;
-  uploaded_at: string;
-  file_name: string;
-  file_size_bytes: number;
+  filename: string;
+  source_type: RagSourceType | null;
+  active: boolean;
+  version: number;
   page_count: number;
   chunk_count: number;
+  pending_reindex_chunks: number;
+  created_at: string;
+  file_size_bytes: number;
   preview_text: string;
-  active: boolean;
-  pending_chunks: number;
 }
 
 /** Reporte de calidad devuelto por GET /rag/documents/{id}/quality-report. */
@@ -46,6 +50,7 @@ export interface RagQualityReport {
   pages_without_text: number;
   threshold_value: number;
   passed: boolean;
+  evaluated_at: string | null;
 }
 
 /** Detalle de error RFC 7807 (application/problem+json). */

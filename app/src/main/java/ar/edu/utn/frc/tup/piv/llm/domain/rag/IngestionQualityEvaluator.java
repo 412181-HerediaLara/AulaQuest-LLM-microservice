@@ -62,7 +62,8 @@ public final class IngestionQualityEvaluator {
         nonPrintableRatio,
         pagesWithoutText,
         thresholds.minCharsPerPage(),
-        passed);
+        passed,
+        null);
   }
 
   /** Reconstruye el texto efectivo por página: usa el extraído y, si quedó sin

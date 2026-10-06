@@ -15,14 +15,16 @@ function doc(overrides: Partial<RagDocumentView> = {}): RagDocumentView {
   return {
     id: 'doc-1',
     course_cohort_id: 'cohort-1',
-    uploaded_at: '2026-10-05T00:00:00Z',
-    file_name: 'algebra.pdf',
-    file_size_bytes: 1024,
+    filename: 'algebra.pdf',
+    source_type: 'FILE',
+    active: true,
+    version: 1,
     page_count: 10,
     chunk_count: 20,
+    pending_reindex_chunks: 0,
+    created_at: '2026-10-05T00:00:00Z',
+    file_size_bytes: 1024,
     preview_text: 'preview',
-    active: true,
-    pending_chunks: 0,
     ...overrides,
   };
 }
@@ -36,8 +38,10 @@ function job(overrides: Partial<RagIngestionJobView> = {}): RagIngestionJobView 
     version: 1,
     state: 'FAILED',
     attempts: 2,
-    document_id: null,
     last_error: 'timeout',
+    created_at: '2026-10-05T00:00:00Z',
+    updated_at: '2026-10-05T00:01:00Z',
+    document_id: null,
     ...overrides,
   };
 }
@@ -53,6 +57,7 @@ const report: RagQualityReport = {
   pages_without_text: 0,
   threshold_value: 100,
   passed: true,
+  evaluated_at: '2026-10-05T00:02:00Z',
 };
 
 describe('RagDashboardComponent', () => {
@@ -135,5 +140,32 @@ describe('RagDashboardComponent', () => {
     expect(service.activate).toHaveBeenCalledWith('doc-2');
     expect(fixture.componentInstance.documents()[0].active).toBe(true);
     expect(toast.show).toHaveBeenCalled();
+  });
+
+  it('shows the RFC 7807 detail when activating fails', () => {
+    const pending = doc({ id: 'doc-9', active: false });
+    service.activate.mockReturnValue(
+      throwError(() => ({ problem: { detail: 'El material fue retirado' } })),
+    );
+    const fixture = TestBed.createComponent(RagDashboardComponent);
+
+    fixture.componentInstance.activate(pending);
+
+    expect(fixture.componentInstance.error()).toBe('El material fue retirado');
+  });
+
+  it('shows the RFC 7807 detail when retrying fails', () => {
+    service.retryJob.mockReturnValue(
+      throwError(() => ({
+        problem: { detail: 'Solo se pueden reintentar trabajos en estado FAILED' },
+      })),
+    );
+    const fixture = TestBed.createComponent(RagDashboardComponent);
+
+    fixture.componentInstance.retryJob('job-1');
+
+    expect(fixture.componentInstance.error()).toBe(
+      'Solo se pueden reintentar trabajos en estado FAILED',
+    );
   });
 });

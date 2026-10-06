@@ -359,11 +359,11 @@ class RagIngestionServiceTest {
   }
 
   @Test
-  void listDelegatesToTheActiveDocumentsOfTheCourse() {
+  void listDelegatesToAllTheIndexedDocumentsOfTheCourse() {
     var documents = mock(RagDocumentRepository.class);
     UUID courseCohortId = UUID.randomUUID();
     var expected = List.of(sampleDocument(UUID.randomUUID()));
-    when(documents.findActiveByCourse(courseCohortId)).thenReturn(expected);
+    when(documents.findAllByCourse(courseCohortId)).thenReturn(expected);
     var service =
         buildService(
             mock(DocumentExtractionPort.class),

@@ -279,7 +279,10 @@ public class RagIngestionService {
                 bytes.length,
                 extracted.totalPages(),
                 chunks.size(),
-                preview),
+                preview,
+                "FILE",
+                1,
+                null),
             new RagDocument.Lifecycle(true));
 
     // El documento se guarda primero: rag_chunks.document_id tiene FK
@@ -413,7 +416,7 @@ public class RagIngestionService {
   /** @param courseCohortId id del curso/cohorte
    * @return fuentes activas del curso */
   public List<RagDocument> list(UUID courseCohortId) {
-    return documents.findActiveByCourse(courseCohortId);
+    return documents.findAllByCourse(courseCohortId);
   }
 
   /** @param id id del documento

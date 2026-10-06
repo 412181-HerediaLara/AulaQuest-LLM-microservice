@@ -111,7 +111,7 @@ export class RagDashboardComponent {
     this.service.activate(document.id).subscribe({
       next: updated => {
         this.documents.update(list => list.map(d => (d.id === updated.id ? updated : d)));
-        this.toast.show(`Material "${updated.file_name}" activado.`, { tone: 'green' });
+        this.toast.show(`Material "${updated.filename}" activado.`, { tone: 'green' });
       },
       error: (err: { problem?: ProblemDetail }) => {
         this.error.set(RagDashboardService.describeError(err.problem));

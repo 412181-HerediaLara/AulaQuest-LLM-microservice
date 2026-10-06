@@ -83,7 +83,7 @@ class RagOperationsControllerIT extends AbstractIntegrationIT {
     UUID cohort = UUID.randomUUID();
     UUID documentId = seedDocument(cohort, true, 5);
     reports.save(
-        new QualityReport(documentId, cohort, "mat-1", 2, 48, 1820.5, 0.004, 1, 100, true));
+        new QualityReport(documentId, cohort, "mat-1", 2, 48, 1820.5, 0.004, 1, 100, true, null));
 
     JsonNode view =
         body(
@@ -97,6 +97,7 @@ class RagOperationsControllerIT extends AbstractIntegrationIT {
     assertThat(view.get("pages").asInt()).isEqualTo(48);
     assertThat(view.get("chars_per_page_avg").asDouble()).isEqualTo(1820.5);
     assertThat(view.get("passed").asBoolean()).isTrue();
+    assertThat(view.get("evaluated_at").asText()).isNotBlank();
   }
 
   @Test
@@ -114,7 +115,7 @@ class RagOperationsControllerIT extends AbstractIntegrationIT {
     UUID cohort = UUID.randomUUID();
     UUID documentId = seedDocument(cohort, true, 5);
     reports.save(
-        new QualityReport(documentId, cohort, "mat-1", 1, 2, 500.0, 0.01, 0, 100, true));
+        new QualityReport(documentId, cohort, "mat-1", 1, 2, 500.0, 0.01, 0, 100, true, null));
 
     // El docente declara OTRA cohorte: no debe ver el material ajeno (404, no 403).
     mvc.perform(
@@ -188,5 +189,39 @@ class RagOperationsControllerIT extends AbstractIntegrationIT {
     UUID cohort = UUID.randomUUID();
     mvc.perform(asRagTeacher(post(RAG + "/jobs/" + UUID.randomUUID() + "/retry"), cohort))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void documentsAreListedForTheCohort() throws Exception {
+    UUID cohort = UUID.randomUUID();
+    seedDocument(cohort, true, 5);
+    seedDocument(cohort, false, 3);
+
+    JsonNode list =
+        body(
+            mvc.perform(
+                    asRagTeacher(get(RAG + "/documents?course_cohort_id=" + cohort), cohort))
+                .andExpect(status().isOk()));
+
+    assertThat(list.size()).isEqualTo(2);
+    assertThat(list.get(0).get("filename").asText()).isEqualTo("doc.pdf");
+    assertThat(list.get(0).get("source_type").asText()).isEqualTo("FILE");
+    assertThat(list.get(0).get("version").asInt()).isEqualTo(1);
+    assertThat(list.get(0).get("pending_reindex_chunks").asInt()).isZero();
+    assertThat(list.get(0).get("created_at").asText()).isNotBlank();
+  }
+
+  @Test
+  void activatingADocumentFromAnotherCohortIs404() throws Exception {
+    UUID cohort = UUID.randomUUID();
+    UUID documentId = seedDocument(cohort, false, 5);
+
+    // El docente declara OTRA cohorte: no debe activar el material ajeno (404, no 403).
+    mvc.perform(
+            asRagTeacher(
+                post(RAG + "/documents/" + documentId + "/activate"), UUID.randomUUID()))
+        .andExpect(status().isNotFound());
+
+    assertThat(documents.findById(documentId).orElseThrow().active()).isFalse();
   }
 }

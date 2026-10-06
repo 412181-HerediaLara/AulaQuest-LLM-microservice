@@ -160,7 +160,10 @@ public class RagMaterialIndexer {
                 text.getBytes(StandardCharsets.UTF_8).length,
                 pages.size(),
                 chunks.size(),
-                preview),
+                preview,
+                job.sourceType().name(),
+                version,
+                contentId),
             // Si reemplaza, entra inactivo hasta que el switch lo active.
             new RagDocument.Lifecycle(!replacing));
 

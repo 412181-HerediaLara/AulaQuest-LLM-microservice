@@ -10,7 +10,7 @@ import {
 
 /**
  * Cliente HTTP de la interfaz docente del RAG (HU #4008).
- * Única frontera con `/api/llm/v1/rag/**`: los componentes no llaman al
+ * Única frontera con `/api/llm/rag/**`: los componentes no llaman al
  * backend por su cuenta.
  */
 @Injectable({ providedIn: 'root' })
@@ -20,7 +20,7 @@ export class RagDashboardService {
   /** Id del recurso con una mutación en curso (activar / reintentar). */
   readonly mutating = signal<string | null>(null);
 
-  private static readonly BASE = '/api/llm/v1/rag';
+  private static readonly BASE = '/api/llm/rag';
 
   /** @param courseCohortId cohorte a consultar */
   listDocuments(courseCohortId: string): Observable<RagDocumentView[]> {

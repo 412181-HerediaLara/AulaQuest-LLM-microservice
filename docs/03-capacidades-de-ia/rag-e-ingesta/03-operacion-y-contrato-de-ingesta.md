@@ -105,12 +105,16 @@ Para corregirlo:
 
 | Síntoma | Causa probable | Resolución |
 |---|---|---|
-| `DOWNLOAD_TIMEOUT` / `SOURCE_UNREACHABLE` | El storage de origen o la URL no respondió | Verificar accesibilidad del origen y **Reintentar** |
+| `SOURCE_UNREACHABLE` / `GATEWAY_UNREACHABLE` | El storage de origen, la URL o el Gateway no respondió | Verificar accesibilidad del origen y **Reintentar** |
+| `SOURCE_REJECTED` / `GATEWAY_REJECTED` | El origen o el Gateway rechazó la petición (4xx) | Revisar el material y la integración con el origen |
+| `TRANSCRIPT_UNAVAILABLE` | El video no expone subtítulos | Subir la transcripción a Cursos o deshabilitar el video |
+| `INVALID_SOURCE` | El material no es una fuente indexable | Verificar formato/firma del archivo |
 | Caracteres extraños o `non_printable_ratio` alto | PDF corrupto o tabla mal interpretada | Re-exportar el PDF desde la fuente original |
 | `pages_without_text > 0` | Escaneo sin OCR | Aplicar OCR (ver §3) y volver a indexar |
 | `QUALITY_BELOW_THRESHOLD` | Material bajo el umbral de calidad | Corregir legibilidad y **Reintentar** |
-| `OCR_ENGINE_UNAVAILABLE` | Fallo crítico del motor OCR | Reportar a la operación del servicio |
-| `VECTOR_INDEXING_FAILED` | Error de persistencia en pgvector | Reportar; puede requerir reindexado |
+| `OCR_ERROR` | Fallo del motor OCR sobre páginas escaneadas | Reportar a la operación del servicio |
+| `DATABASE_ERROR` | Error de persistencia en pgvector o en la base | Reportar; puede requerir reindexado |
+| `RETRIES_EXHAUSTED` | Fallo transitorio que agotó los reintentos | Reintentar; si persiste, coordinar con Tema 02 |
 | Trabajo `DEAD_LETTER` | Error permanente o reintentos agotados | Coordinar con Tema 02 para re-publicar el material |
 
 ---
@@ -119,11 +123,11 @@ Para corregirlo:
 
 | Método | Ruta | Uso |
 |---|---|---|
-| GET | `/api/llm/v1/rag/documents?course_cohort_id=` | Listar materiales indexados |
-| GET | `/api/llm/v1/rag/jobs?course_cohort_id=` | Listar trabajos de ingesta |
-| GET | `/api/llm/v1/rag/documents/{id}/quality-report` | Ver reporte de calidad |
-| POST | `/api/llm/v1/rag/documents/{id}/activate` | Activar versión (Shadow Indexing) |
-| POST | `/api/llm/v1/rag/jobs/{id}/retry` | Reintentar un trabajo `FAILED` |
+| GET | `/api/llm/rag/documents?course_cohort_id=` | Listar materiales indexados |
+| GET | `/api/llm/rag/jobs?course_cohort_id=` | Listar trabajos de ingesta |
+| GET | `/api/llm/rag/documents/{id}/quality-report` | Ver reporte de calidad |
+| POST | `/api/llm/rag/documents/{id}/activate` | Activar versión (Shadow Indexing) |
+| POST | `/api/llm/rag/jobs/{id}/retry` | Reintentar un trabajo `FAILED` |
 
 Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohorte responde 404
 (sin revelar existencia).

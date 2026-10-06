@@ -134,7 +134,7 @@ class ApiExceptionHandlerTest {
     var report =
         new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
             java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), "c", 1, 1, 10.0, 0.0, 0, 100,
-            false);
+            false, null);
     ProblemDetail problem =
         handler.qualityBelowThreshold(
             new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(

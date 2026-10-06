@@ -68,7 +68,7 @@ class RagControllerTest {
     assertThat(result).hasSize(1);
     assertThat(result.get(0).courseCohortId()).isEqualTo(expected.get(0).courseCohortId());
     assertThat(result.get(0).fileName()).isEqualTo(expected.get(0).fileName());
-    assertThat(result.get(0).pendingChunks()).isZero();
+    assertThat(result.get(0).pendingReindexChunks()).isZero();
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
     order.verify(authorization).require();
     order.verify(courses).requireTeacher(courseCohortId, actor);
@@ -482,7 +482,7 @@ class RagControllerTest {
     RagDocument doc = document(id);
     when(ingestion.get(id)).thenReturn(Optional.of(doc));
     QualityReport report =
-        new QualityReport(id, doc.courseCohortId(), "mat-1", 1, 10, 500.0, 0.01, 0, 100, true);
+        new QualityReport(id, doc.courseCohortId(), "mat-1", 1, 10, 500.0, 0.01, 0, 100, true, null);
     when(ingestion.getQualityReport(id)).thenReturn(Optional.of(report));
     RagController controller =
         new RagController(
@@ -543,10 +543,10 @@ class RagControllerTest {
             courses,
             mock(RagReindexService.class), mock(RagIngestionJobService.class));
 
-    ResponseEntity<RagDocumentResponse> response = controller.activateDocument(id);
+    ResponseEntity<RagDocumentViewResponse> response = controller.activateDocument(id);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody()).isEqualTo(RagDocumentResponse.from(activatedDoc));
+    assertThat(response.getBody()).isEqualTo(RagDocumentViewResponse.from(activatedDoc, 0));
     verify(courses).requireTeacher(doc.courseCohortId(), actor);
     verify(ingestion).activate(id, doc.courseCohortId());
   }
