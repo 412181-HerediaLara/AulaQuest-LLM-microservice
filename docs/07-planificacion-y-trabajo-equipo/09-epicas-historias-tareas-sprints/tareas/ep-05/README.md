@@ -8,8 +8,8 @@
 > **Horas.** H01 y H02 son referencia retroactiva (código ya construido, ver
 > [`../../historias/ep-05/h01.md`](../../historias/ep-05/h01.md) y
 > [`h02.md`](../../historias/ep-05/h02.md)); las tareas quedan marcadas ✅ hecho / ⚠️ pendiente
-> según lo que documentan sus fichas de estado de implementación. H03 está en borrador, sin
-> código: sus 23 h caen dentro del rango 20–25 h que ya trae la propia historia.
+> según lo que documentan sus fichas de estado de implementación. H03 cuenta con 6 tareas
+> implementadas en backend y 2 tareas delegadas a `practice-service` (T1 y T5); sus 23 h caen dentro del rango 20–25 h.
 
 ## Índice
 
@@ -17,7 +17,7 @@
 |---|---|---:|---:|---|
 | LLM-EP05-H01 *(LLM-S05-H01)* | [`h01.md`](h01.md) | 9 | 28 | 🟢 8 hechas · 1 pendiente (CA6: prueba dedicada) |
 | LLM-EP05-H02 *(LLM-S05-H02)* | [`h02.md`](h02.md) | 8 | 26 | 🟢 7 hechas · 1 pendiente (integración real con Postgres, bloqueada por Docker) |
-| LLM-EP05-H03 *(sin alias histórico)* | [`h03.md`](h03.md) | 8 | 23 | ⚪ 0 hechas — historia en borrador |
+| LLM-EP05-H03 *(sin alias histórico)* | [`h03.md`](h03.md) | 8 | 23 | 🟢 6 hechas · 2 delegadas a `practice-service` |
 | **Total** | | **25** | **77** | |
 
 ## Cómo se generaron

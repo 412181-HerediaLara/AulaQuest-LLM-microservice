@@ -30,6 +30,8 @@ public class GatewayUsageLog {
   /** Unidad de tokens sobre la que se expresan los precios por proveedor (por
    * 1000 tokens). */
   private static final double PRICING_UNIT_TOKENS = 1000.0;
+  /** Clave del tag Micrometer para la función de IA. */
+  private static final String TAG_FUNCTION = "function";
   /** Buffer circular en memoria de las últimas {@link #CAPACITY} llamadas. */
   private final Deque<CallRecord> records = new ArrayDeque<>();
   /** Registro Micrometer opcional; {@code null} si no hay uno configurado. */
@@ -262,14 +264,34 @@ public class GatewayUsageLog {
     }
     if (meters != null) {
       String fn = call.identity().function().name().toLowerCase(java.util.Locale.ROOT);
+      String prov = call.identity().provider() != null ? call.identity().provider() : "unknown";
+      String mdl = call.identity().model() != null ? call.identity().model() : "unknown";
       meters
-          .counter("llm.gateway.calls", "function", fn, "outcome", call.metrics().outcome().name())
+          .counter("llm.gateway.calls", TAG_FUNCTION, fn, "outcome", call.metrics().outcome().name())
           .increment();
       meters
-          .timer("llm.gateway.latency", "function", fn)
+          .timer("llm.gateway.latency", TAG_FUNCTION, fn)
           .record(Duration.ofMillis(call.metrics().latencyMs()));
       if (cost > 0) {
-        meters.counter("llm.gateway.cost.usd", "function", fn).increment(cost);
+        meters
+            .counter("llm.gateway.cost.usd", TAG_FUNCTION, fn, "provider", prov, "model", mdl)
+            .increment(cost);
+      }
+      int inTok = call.metrics().inputTokens();
+      int outTok = call.metrics().outputTokens();
+      if (inTok > 0) {
+        meters
+            .counter(
+                "llm.gateway.tokens",
+                TAG_FUNCTION, fn, "provider", prov, "model", mdl, "direction", "input")
+            .increment(inTok);
+      }
+      if (outTok > 0) {
+        meters
+            .counter(
+                "llm.gateway.tokens",
+                TAG_FUNCTION, fn, "provider", prov, "model", mdl, "direction", "output")
+            .increment(outTok);
       }
     }
   }

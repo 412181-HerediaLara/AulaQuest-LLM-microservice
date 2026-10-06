@@ -76,7 +76,7 @@ public class TutorPromptTemplate {
     return out.toString();
   }
 
-  private static String readPrompt(String file) {
+  static String readPrompt(String file) {
     ClassLoader loader = Thread.currentThread().getContextClassLoader();
     try (InputStream in =
         loader != null

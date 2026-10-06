@@ -11,6 +11,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RoutingAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.RoutingAuditEvent;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CandidateEligibilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -25,6 +28,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class ModelInvocationRecoverySelectorTest {
   private static final Duration OPEN_WAIT = Duration.ofMinutes(1);
@@ -39,6 +43,24 @@ class ModelInvocationRecoverySelectorTest {
 
     verify(fixture.adapter).invoke(fixture.callFor("model-B"));
     verify(fixture.adapter, never()).invoke(fixture.callFor("model-A"));
+    var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
+    verify(fixture.audit).record(captured.capture());
+    assertThat(captured.getValue().attempts().getFirst().result())
+        .isEqualTo(RoutingAuditEvent.Result.SKIPPED);
+    assertThat(captured.getValue().attempts().getFirst().failure().failureCategory()).isNull();
+    assertThat(captured.getValue().summary().returnToPrimary()).isFalse();
+  }
+
+  @Test
+  void normalPrimarySuccessIsNotARecoveryReturn() {
+    var fixture = fixture();
+    when(fixture.adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer("A"));
+
+    fixture.invoke();
+
+    var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
+    verify(fixture.audit).record(captured.capture());
+    assertThat(captured.getValue().summary().returnToPrimary()).isFalse();
   }
 
   @Test
@@ -53,6 +75,21 @@ class ModelInvocationRecoverySelectorTest {
 
     assertThat(fixture.invoke().text()).isEqualTo("A");
     verify(fixture.adapter, never()).invoke(fixture.callFor("model-B"));
+  }
+
+  @Test
+  void onlySuccessfulHalfOpenProbeMarksReturnToPrimary() {
+    var fixture = fixture();
+    fixture.openPrincipal();
+    fixture.advancePastOpenWindow();
+    when(fixture.adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer("A"));
+
+    fixture.invoke();
+
+    var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
+    verify(fixture.audit).record(captured.capture());
+    assertThat(captured.getValue().summary().returnToPrimary()).isTrue();
+    assertThat(captured.getValue().attempts().getFirst().target().priority()).isZero();
   }
 
   @Test
@@ -100,6 +137,7 @@ class ModelInvocationRecoverySelectorTest {
     var chains = org.mockito.Mockito.mock(ModelCandidateChainPort.class);
     var eligibility = org.mockito.Mockito.mock(CandidateEligibilityService.class);
     var adapter = org.mockito.Mockito.mock(ModelInvocationPort.class);
+    var audit = org.mockito.Mockito.mock(RoutingAuditPort.class);
     var candidates = List.of(candidate(0, "provider-a"), candidate(1, "provider-b"));
     when(chains.loadRuntime(ModelFunction.TUTOR)).thenReturn(
         new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, candidates));
@@ -107,8 +145,10 @@ class ModelInvocationRecoverySelectorTest {
       when(eligibility.isEligible(candidate)).thenReturn(true);
     }
     var service = new ModelInvocationService(org.mockito.Mockito.mock(FunctionModelConfigRepository.class),
-        org.mockito.Mockito.mock(ModelDeploymentRepository.class), List.of(adapter), executor, chains, eligibility);
-    return new Fixture(breakers.of("provider-a"), adapter, service);
+        org.mockito.Mockito.mock(ModelDeploymentRepository.class), List.of(adapter), executor,
+        new TutorRoutingDependencies(chains, eligibility,
+            new RoutingObservability(audit, new RoutingMetrics(null))));
+    return new Fixture(breakers.of("provider-a"), adapter, service, audit);
   }
 
   private static GatewayPolicy policy() {
@@ -132,7 +172,7 @@ class ModelInvocationRecoverySelectorTest {
   }
 
   private record Fixture(CircuitBreaker principalBreaker, ModelInvocationPort adapter,
-      ModelInvocationService service) {
+      ModelInvocationService service, RoutingAuditPort audit) {
     private void openPrincipal() {
       principalBreaker.transitionToOpenState();
     }
@@ -142,7 +182,8 @@ class ModelInvocationRecoverySelectorTest {
     }
 
     private ModelInvocationResult invoke() {
-      return service.invoke(ModelFunction.TUTOR, "system", "question", Duration.ofSeconds(1));
+      return service.invokeWithActor(ModelFunction.TUTOR, "system", "question", Duration.ofSeconds(1),
+          new CallerIdentity("chat-service", UUID.randomUUID(), "ABC", null));
     }
 
     private ResolvedModelInvocation callFor(String model) {

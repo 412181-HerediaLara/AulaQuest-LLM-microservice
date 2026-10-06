@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.RagQueryService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -221,6 +222,7 @@ class TutorRagIT extends AbstractIntegrationIT {
    * busquedas nuevas, pero su registro y sus chunks siguen en la base (borrado logico).
    */
   @Test
+  @Tag(RagRegressionIT.TAG)
   void retiringASourceHidesItFromListingAndSearchButKeepsItsAuditTrail() throws Exception {
     UUID cohort = UUID.randomUUID();
     UUID learner = UUID.randomUUID();
@@ -413,6 +415,7 @@ class TutorRagIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @Tag(RagRegressionIT.TAG)
   void chatWithoutSourceReturnsBlockedNoSource() throws Exception {
     UUID cohort = UUID.randomUUID();
     var answer =

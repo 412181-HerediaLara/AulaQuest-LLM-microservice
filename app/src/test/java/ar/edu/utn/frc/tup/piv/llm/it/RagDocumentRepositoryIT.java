@@ -10,6 +10,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -44,6 +45,7 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @Tag(RagRegressionIT.TAG)
   void findActiveByCourseReturnsOnlyTheActiveDocumentsOfThatCohort() {
     UUID cohort = UUID.randomUUID();
     RagDocument active = document(cohort, "active.pdf", true);
@@ -57,6 +59,7 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @Tag(RagRegressionIT.TAG)
   void findActiveByCourseNeverLeaksDocumentsFromAnotherCohort() {
     UUID cohortA = UUID.randomUUID();
     UUID cohortB = UUID.randomUUID();

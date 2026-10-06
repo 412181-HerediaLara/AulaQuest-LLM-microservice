@@ -17,9 +17,19 @@ class ModelResponseSchemaCoverageTest {
 
   @Test
   void rejectsFunctionsWithoutASchemaYet() {
-    assertThatThrownBy(() -> schema.validate(ModelFunction.MODERATOR, "ok"))
+    assertThatThrownBy(() -> schema.validate(ModelFunction.GENERATOR, "ok"))
         .isInstanceOf(UnsupportedOperationException.class)
-        .hasMessageContaining("MODERATOR");
+        .hasMessageContaining("GENERATOR");
+  }
+
+  @Test
+  void acceptsTheShortTextOfTheIntentClassifierAndRejectsAnEmptyOne() {
+    assertThatCode(() -> schema.validate(ModelFunction.MODERATOR, "{\"intent\":\"legitimate\"}"))
+        .doesNotThrowAnyException();
+    assertThat(schema.normalize(ModelFunction.MODERATOR, " {\"intent\":\"off_topic\"} "))
+        .isEqualTo(" {\"intent\":\"off_topic\"} ");
+    assertThatThrownBy(() -> schema.validate(ModelFunction.MODERATOR, " "))
+        .isInstanceOf(InvalidModelResponseException.class);
   }
 
   @Test

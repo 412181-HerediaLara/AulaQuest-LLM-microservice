@@ -147,6 +147,7 @@ final class TutorGatewayExecution {
       observer.accept(observe(rejected, 0));
       throw rejected;
     }
+    boolean recoveryProbe = RecoveryObservation.isProbe(ctx.breaker());
     Duration effective = operation == null ? null : operation.startAttempt(spec.timeout());
     if (operation != null && effective.isZero()) {
       finish(ctx, Availability.IGNORE, null);
@@ -154,7 +155,9 @@ final class TutorGatewayExecution {
     }
     try {
       int attempt = operation == null ? 1 : operation.attempts();
-      return executor.attemptOnce(spec, ctx, attempt, effective, operation);
+      T result = executor.attemptOnce(spec, ctx, attempt, effective, operation);
+      RecoveryObservation.succeeded(operation, recoveryProbe);
+      return result;
     } catch (RuntimeException failure) {
       throw failure(spec, ctx, failure, observer, operation);
     } finally {

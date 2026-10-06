@@ -13,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * activos de la cohorte de la mención, aunque otra cohorte o un documento retirado tengan el mismo
  * texto (y por lo tanto el mismo vector).
  */
+@Tag(RagRegressionIT.TAG)
 @DisplayName("LLM-S18-H01 #4043 — Aislamiento por cohorte del contexto del agente (pgvector real)")
 class AgentCohortIsolationIT extends AbstractIntegrationIT {
 

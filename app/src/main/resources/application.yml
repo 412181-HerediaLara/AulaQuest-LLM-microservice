@@ -170,6 +170,17 @@ llm:
     # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
     mentions:
       retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
+      # #6684: tope de mention_text guardado (caracteres); el resto se descarta al registrar.
+      mention-text-max-chars: ${LLM_AGENT_MENTIONS_MENTION_TEXT_MAX_CHARS:2000}
+      # #6686: un reintento simultáneo del mismo message_id espera el resultado hasta este tope
+      # (menor al corte de 3 s del API Gateway) y si no llega responde 409. Una reserva sin
+      # resultado (instancia caída) se puede retomar pasados claim-ttl-seconds.
+      in-flight-wait-ms: ${LLM_AGENT_MENTIONS_IN_FLIGHT_WAIT_MS:2500}
+      claim-ttl-seconds: ${LLM_AGENT_MENTIONS_CLAIM_TTL_SECONDS:60}
+    # #6685: máximo de cursos distintos con serie propia en llm.agent.mentions* y llm.agent.loop.*
+    # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
+    metrics:
+      max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
@@ -179,6 +190,13 @@ llm:
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
+    # Capa 4: clasifica la intención del mensaje antes de llamar al modelo del tutor. Usa la
+    # función "moderator" del AI Gateway; mientras esa función no tenga modelo asignado, o si
+    # falla o tarda más que timeout-ms, el mensaje pasa al tutor como si la capa no existiera.
+    # El tiempo que usa se descuenta de invocation-timeout-ms.
+    intent-classifier:
+      enabled: ${LLM_TUTOR_INTENT_CLASSIFIER_ENABLED:true}
+      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1000}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN}
