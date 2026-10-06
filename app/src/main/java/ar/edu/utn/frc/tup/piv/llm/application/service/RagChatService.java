@@ -89,8 +89,6 @@ public class RagChatService {
   private final ModelInvocationService models;
   /** Vectorización de la pregunta del alumno. */
   private final EmbeddingInvocationService embeddings;
-  /** Almacén vectorial de búsqueda por similitud. */
-  private final VectorStorePort vectorStore;
   /** Repositorio de documentos RAG, para validar las fuentes autorizadas del
    * curso. */
   private final RagDocumentRepository documents;
@@ -108,6 +106,10 @@ public class RagChatService {
   private final IdempotencyRepository idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
+  /** Métricas de consulta y retrieval RAG (#4010). */
+  private final RagMetrics metrics;
+  /** Búsqueda vectorial instrumentada, fuera de la orquestación. */
+  private final RagRetrievalService retrievalService;
   /** Revisión de la respuesta del modelo y registro de abstenciones. */
   private final RagAnswerReview review;
   /** Timeout aplicado a la invocación del modelo tutor. */
@@ -175,7 +177,6 @@ public class RagChatService {
       Timeouts timeouts) {
     this.models = modelsParam;
     this.embeddings = retrieval.embeddings();
-    this.vectorStore = retrieval.vectorStore();
     this.documents = retrieval.documents();
     this.supportPolicies = retrieval.supportPolicies();
     this.conversations = conversationStore.conversations();
@@ -184,6 +185,9 @@ public class RagChatService {
     this.audit = bookkeeping.audit();
     this.idempotency = bookkeeping.idempotency();
     this.mapper = bookkeeping.mapper();
+    this.metrics = bookkeeping.metrics();
+    this.retrievalService =
+        new RagRetrievalService(retrieval.vectorStore(), retrieval.supportPolicies(), this.metrics);
     this.review = new RagAnswerReview(bookkeeping.metrics());
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
@@ -211,16 +215,26 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    long startTime = System.nanoTime();
     String hash = hash(request);
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
     if (replay.isPresent()) {
       return parse(replay.get());
     }
 
-    Response response = doRespond(request, actor);
-    idempotency.complete(
-        OPERATION, actor, idempotencyKey, UUID.randomUUID(), mapper.valueToTree(response));
-    return response;
+    Response response;
+    try {
+      response = doRespond(request, actor);
+      idempotency.complete(
+          OPERATION, actor, idempotencyKey, UUID.randomUUID(), mapper.valueToTree(response));
+      String outcome = "OK".equals(response.estado()) ? "answered"
+          : ("UNAVAILABLE".equals(response.estado()) ? "error" : "abstained");
+      metrics.recordQueryDuration(Duration.ofNanos(System.nanoTime() - startTime), outcome);
+      return response;
+    } catch (RuntimeException ex) {
+      metrics.recordQueryDuration(Duration.ofNanos(System.nanoTime() - startTime), "error");
+      throw ex;
+    }
   }
 
   private Response doRespond(Request request, CallerIdentity actor) {
@@ -291,11 +305,8 @@ public class RagChatService {
 
     SupportPolicy policy = supportPolicies.current();
     List<DocumentChunk> retrieved =
-        supportPolicies.excludeSuspectChunks()
-            ? vectorStore.searchTopKExcludingSuspects(
-                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK())
-            : vectorStore.searchTopK(
-                request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
+        retrievalService.retrieve(
+            request.courseCohortId(), authorizedDocIds, queryEmbedding.vector(), policy.topK());
     return switch (policy.evaluate(retrieved)) {
       case SupportAssessment.Supported supported ->
           answerWithEvidence(new Answering(request, actor, authorizedDocIds, docKey),
@@ -321,17 +332,7 @@ public class RagChatService {
     List<DocumentChunk> citationChunks =
         contextChunks.subList(0, Math.min(CITATION_TOP_K, contextChunks.size()));
     List<SourceCitation> fuentes =
-        citationChunks.stream()
-            .map(
-                chunk ->
-                    new SourceCitation(
-                        chunk.documentId(),
-                        chunk.documentName() != null ? chunk.documentName() : "Documento",
-                        chunk.pageNumber(),
-                        chunk.chunkIndex(),
-                        chunk.similarityScore(),
-                        truncate(chunk.contentText(), CITATION_SNIPPET_LENGTH)))
-            .collect(Collectors.toList());
+        RagCitationFactory.build(citationChunks, CITATION_SNIPPET_LENGTH);
 
     Conversation conversation = resolveConversation(request, authorizedDocIds);
     List<Message> historicoReciente = recentHistory(conversation.id());
@@ -341,7 +342,7 @@ public class RagChatService {
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
     String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
-    var modelResult = invokeTutor(systemPrompt, userPrompt);
+    var modelResult = invokeTutor(systemPrompt, userPrompt, actor);
     String respuestaTexto;
     String estado;
     if (modelResult.isPresent()) {
@@ -391,15 +392,15 @@ public class RagChatService {
     return response;
   }
 
-  /** Invoca TUTOR y traduce exclusivamente los fallos controlados del Gateway.
-   * `IllegalStateException` queda limitado a este borde porque hoy representa
-   * una función TUTOR sin configuración válida.
-   * @param systemPrompt instrucciones de sistema para la consulta RAG
+  /** @param systemPrompt instrucciones de sistema para la consulta RAG
    * @param userPrompt consulta RAG con sus fuentes recuperadas
+   * @param actor identidad y correlación de la consulta
    * @return resultado del modelo, o vacío ante un fallo controlado */
-  private Optional<ModelInvocationResult> invokeTutor(String systemPrompt, String userPrompt) {
+  private Optional<ModelInvocationResult> invokeTutor(
+      String systemPrompt, String userPrompt, CallerIdentity actor) {
     try {
-      return Optional.of(models.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout));
+      return Optional.of(models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt,
+          modelTimeout, actor));
     } catch (ModelTimeoutException
         | InvalidModelResponseException
         | ProviderUnavailableException
@@ -490,13 +491,6 @@ public class RagChatService {
   private List<Message> recentHistory(UUID conversationId) {
     List<Message> all = messages.findByConversationId(conversationId);
     return all.subList(Math.max(0, all.size() - HISTORY_WINDOW), all.size());
-  }
-
-  private String truncate(String text, int maxLength) {
-    if (text == null) {
-      return "";
-    }
-    return text.length() <= maxLength ? text : text.substring(0, maxLength) + "...";
   }
 
   private Response parse(com.fasterxml.jackson.databind.JsonNode node) {
@@ -606,17 +600,40 @@ public class RagChatService {
     }
   }
 
-  /** @param documentId id del documento fuente
-   * @param documentName nombre del documento fuente
-   * @param pageNumber página del documento donde está el fragmento citado
-   * @param chunkIndex índice del fragmento dentro del documento
-   * @param score score de similitud del fragmento con la pregunta
-   * @param textoExtracto extracto truncado del fragmento citado */
+  // Cita de una fuente recuperada por el chat RAG, con ubicación y, si vino de
+  // una figura, su clasificación visual (HU #3989).
   public record SourceCitation(
       UUID documentId,
       String documentName,
       int pageNumber,
       int chunkIndex,
       double score,
-      String textoExtracto) { }
+      String textoExtracto,
+      String pageType,
+      String imageRef) {
+
+    /** @param documentIdParam id del documento fuente
+     * @param documentNameParam nombre del documento fuente
+     * @param pageNumberParam página del fragmento
+     * @param chunkIndexParam índice del fragmento
+     * @param scoreParam similitud con la pregunta
+     * @param textoExtractoParam extracto citado */
+    public SourceCitation(
+        UUID documentIdParam,
+        String documentNameParam,
+        int pageNumberParam,
+        int chunkIndexParam,
+        double scoreParam,
+        String textoExtractoParam) {
+      this(
+          documentIdParam,
+          documentNameParam,
+          pageNumberParam,
+          chunkIndexParam,
+          scoreParam,
+          textoExtractoParam,
+          null,
+          null);
+    }
+  }
 }

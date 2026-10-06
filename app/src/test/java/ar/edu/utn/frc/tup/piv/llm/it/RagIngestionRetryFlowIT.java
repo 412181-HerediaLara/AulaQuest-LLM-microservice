@@ -133,8 +133,8 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
     assertThat(published[3]).as("flags heredados").isEqualTo("01");
     assertThat(TraceContext.isValidTraceparent(publishedTraceparent)).isTrue();
     assertThat(outbox).containsEntry("request_id", "req");
-    // El detalle crudo sí queda en la columna interna, para soporte.
-    assertThat(jobs.findById(job.id()).orElseThrow().lastError()).contains("timeout");
+    // `last_error` guarda el código estable, sin mensajes crudos (finding #7).
+    assertThat(jobs.findById(job.id()).orElseThrow().lastError()).contains("PROCESSING_ERROR");
     // Un solo evento por trabajo: el agotamiento no publica en cada reintento.
     assertThat(outboxCount()).isEqualTo(1);
   }
@@ -158,7 +158,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
     assertThat(row).containsEntry("content_id", contentId);
     assertThat(row).containsEntry("course_cohort_id", cohortId.toString());
     assertThat(row).containsEntry("attempts", "4");
-    assertThat(String.valueOf(row.get("reason"))).contains("timeout");
+    assertThat(String.valueOf(row.get("reason"))).contains("PROCESSING_ERROR");
   }
 
   @Test

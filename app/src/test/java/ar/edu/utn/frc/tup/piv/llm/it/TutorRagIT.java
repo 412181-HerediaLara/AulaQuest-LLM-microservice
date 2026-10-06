@@ -399,15 +399,16 @@ class TutorRagIT extends AbstractIntegrationIT {
     UUID otherCohort = UUID.randomUUID();
     String docId = uploadSample(ownerCohort);
 
-    // Un docente de otro curso no puede leer, decodificar ni retirar la fuente ajena (IDOR).
+    // Un docente de otro curso no puede leer, decodificar ni retirar la fuente ajena
+    // (IDOR): todo responde 404, que no confirma la existencia de la fuente.
     mvc.perform(
             cohortTeacher(
                 practice(get("/api/llm/rag/documents/" + docId + "/chunks")), otherCohort))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
     mvc.perform(
             cohortTeacher(
                 practice(get("/api/llm/rag/documents/" + docId + "/images")), otherCohort))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
     // El retiro responde 404 y no 403 (#672): un 403 confirmaria que la fuente existe.
     mvc.perform(cohortTeacher(practice(delete("/api/llm/rag/documents/" + docId)), otherCohort))
         .andExpect(status().isNotFound());

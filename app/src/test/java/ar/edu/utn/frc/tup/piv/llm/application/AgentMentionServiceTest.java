@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -101,7 +102,7 @@ class AgentMentionServiceTest {
               .conSimilitud(0.85);
       when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
           .thenReturn(List.of(chunk));
-      when(modelInvocationService.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+      when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
           .thenReturn(
               new ModelInvocationResult(
                   "Un puntero es una variable que guarda la dirección.", "tok", "model-v1"));
@@ -120,7 +121,7 @@ class AgentMentionServiceTest {
       assertThat(resp.citations().get(0).documentName()).isEqualTo("Apunte de Sistemas");
       assertThat(resp.citations().get(0).pageNumber()).isEqualTo(47);
       assertThat(resp.replyText()).isNotBlank();
-      verify(modelInvocationService).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
+      verify(modelInvocationService).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     }
 
     @Test
@@ -134,7 +135,7 @@ class AgentMentionServiceTest {
               .conSimilitud(0.75);
       when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
           .thenReturn(List.of(chunk1, chunk2));
-      when(modelInvocationService.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+      when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
           .thenReturn(new ModelInvocationResult("Respuesta combinada", "tok", "model-v1"));
       when(moderationDecisionUseCase.decide(any()))
           .thenReturn(ModerationDecision.allow("msg-2", "CLEAN", "mock", 5, "h2"));
@@ -163,7 +164,7 @@ class AgentMentionServiceTest {
               .conSimilitud(0.8);
       when(ragQueryService.queryCohortContext(eq(specificCohort), anyString(), anyInt()))
           .thenReturn(List.of(chunk));
-      when(modelInvocationService.invoke(any(), anyString(), anyString(), any()))
+      when(modelInvocationService.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
           .thenReturn(new ModelInvocationResult("Respuesta", "tok", "model-v1"));
       when(moderationDecisionUseCase.decide(any()))
           .thenReturn(ModerationDecision.allow("msg-3", "CLEAN", "mock", 5, "h3"));
@@ -206,7 +207,7 @@ class AgentMentionServiceTest {
       assertThat(result.get().replyText()).isEqualTo(AgentMentionService.ABSTENTION_MESSAGE);
       assertThat(result.get().citations()).isEmpty();
       // El modelo nunca fue invocado (0 tokens consumidos)
-      verify(modelInvocationService, never()).invoke(any(), anyString(), anyString(), any());
+      verify(modelInvocationService, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     }
 
     @Test

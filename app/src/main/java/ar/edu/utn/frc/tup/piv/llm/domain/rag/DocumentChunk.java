@@ -45,8 +45,22 @@ public record DocumentChunk(
   /** Contenido vectorizable y puntaje de similitud. El texto puede ser nulo:
    * un chunk recuperado sin contenido se cita como extracto vacío.
    * @param text texto indexado del fragmento, o {@code null}
-   * @param similarityScore similitud calculada contra una consulta */
-  public record Content(@com.fasterxml.jackson.annotation.JsonProperty("content") String text, double similarityScore) { }
+   * @param similarityScore similitud calculada contra una consulta
+   * @param pageType tipo de página de origen (HU #3989), o {@code null}
+   * @param imageRef referencia a la imagen, o {@code null} */
+  public record Content(
+      @com.fasterxml.jackson.annotation.JsonProperty("content") String text,
+      double similarityScore,
+      String pageType,
+      String imageRef) {
+
+    /** Compatibilidad: contenido sin clasificación de página.
+     * @param textParam texto indexado del fragmento
+     * @param similarityScoreParam similitud calculada */
+    public Content(String textParam, double similarityScoreParam) {
+      this(textParam, similarityScoreParam, null, null);
+    }
+  }
 
   /** Crea un fragmento a partir de sus grupos semánticos.
    * @param identity identidad del fragmento y documento
@@ -75,7 +89,25 @@ public record DocumentChunk(
     return new DocumentChunk(
         identity,
         location,
-        new Content(content.text(), score));
+        new Content(content.text(), score, content.pageType(), content.imageRef()));
+  }
+
+  /** @param pageType tipo de página de origen
+   * @param imageRef referencia al objeto de la imagen
+   * @return una copia de este fragmento con su clasificación visual */
+  public DocumentChunk conClasificacion(String pageType, String imageRef) {
+    return new DocumentChunk(
+        identity, location, new Content(content.text(), content.similarityScore(), pageType, imageRef));
+  }
+
+  /** @return el tipo de página de origen, o {@code null} */
+  public String pageType() {
+    return content.pageType();
+  }
+
+  /** @return la referencia al objeto de la imagen, o {@code null} */
+  public String imageRef() {
+    return content.imageRef();
   }
 
   /** @return el identificador del fragmento */

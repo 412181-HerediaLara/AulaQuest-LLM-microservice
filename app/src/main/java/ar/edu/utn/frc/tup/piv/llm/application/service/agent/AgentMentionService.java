@@ -325,7 +325,8 @@ public class AgentMentionService {
             + " material oficial.";
     String userPrompt = buildPromptWithContext(citations, request.text());
     var modelResult =
-        modelInvocationService.invoke(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout);
+        modelInvocationService.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt,
+            modelTimeout, actor);
     String generatedReply = modelResult != null ? modelResult.text() : "";
 
     // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2)

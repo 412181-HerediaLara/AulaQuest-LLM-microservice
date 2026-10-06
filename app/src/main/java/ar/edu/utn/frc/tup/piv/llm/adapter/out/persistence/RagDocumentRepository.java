@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -98,15 +100,28 @@ public class RagDocumentRepository {
     jdbc.update("update llm.rag_documents set active = false where id = ?", id);
   }
 
-  /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477).
+  /** Retiro explícito del material (#4008): además de desactivarlo, lo marca
+   * como retirado para que {@link #activate} no pueda resucitarlo — a diferencia
+   * de {@link #deactivate}, que sí es reversible (Shadow Indexing).
+   * @param id documento a retirar. */
+  public void retire(UUID id) {
+    jdbc.update(
+        "update llm.rag_documents set active = false, retired_at = now() where id = ?", id);
+  }
+
+  /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477) y
+   * con el hash del contenido indexado (HU #3989, tarea 3994).
    * @param document metadata del documento
    * @param source material con su tipo, URL, identidad y versión
+   * @param contentHash SHA-256 del contenido indexado, o {@code null}
    * @return el mismo documento recibido */
-  public RagDocument saveMaterial(RagDocument document, RagIngestionJob.Source source) {
+  public RagDocument saveMaterial(
+      RagDocument document, RagIngestionJob.Source source, String contentHash) {
     jdbc.update(
         "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
             + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
-            + " source_url, content_id, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " source_url, content_id, version, content_hash) values (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+            + " ?, ?, ?, ?, ?)",
         document.id(),
         document.courseCohortId(),
         document.fileName(),
@@ -119,7 +134,8 @@ public class RagDocumentRepository {
         source.sourceType().name(),
         source.url(),
         source.contentId(),
-        source.version());
+        source.version(),
+        contentHash);
     return document;
   }
 
@@ -168,6 +184,62 @@ public class RagDocumentRepository {
         contentId);
     jdbc.update("update llm.rag_documents set active = true where id = ?", newDocumentId);
   }
+
+  /** Activa una versión de documento en la cohorte; si posee content_id reemplaza la
+   * versión anterior activa (Shadow Indexing, HU #4008). Rechaza activar un
+   * documento sin fragmentos o volver a una versión más vieja que la activa.
+   * @param courseCohortId cohorte propietaria
+   * @param documentId identificador del documento a activar */
+  @Transactional
+  public void activate(UUID courseCohortId, UUID documentId) {
+    var target =
+        jdbc.query(
+            "select content_id, version, chunk_count, retired_at from llm.rag_documents where id = ?"
+                + " and course_cohort_id = ?",
+            rs -> {
+              if (!rs.next()) {
+                return null;
+              }
+              return new Target(
+                  rs.getString("content_id"),
+                  rs.getInt("version"),
+                  rs.getInt("chunk_count"),
+                  rs.getTimestamp("retired_at") != null);
+            },
+            documentId,
+            courseCohortId);
+    if (target == null) {
+      throw new RagDocumentNotFoundException(documentId);
+    }
+    if (target.retired()) {
+      throw new RagDocumentActivationException("El material fue retirado y no puede reactivarse");
+    }
+    if (target.chunkCount() <= 0) {
+      throw new RagDocumentActivationException(
+          "El documento no tiene fragmentos indexados y no puede activarse");
+    }
+    String contentId = target.contentId();
+    if (contentId != null && !contentId.isBlank()) {
+      Integer activeVersion = activeVersion(courseCohortId, contentId).orElse(null);
+      if (activeVersion != null && activeVersion > target.version()) {
+        throw new RagDocumentActivationException(
+            "Ya existe una versión más nueva activa del material");
+      }
+      replaceActiveMaterial(courseCohortId, contentId, documentId);
+    } else {
+      jdbc.update(
+          "update llm.rag_documents set active = true where id = ? and course_cohort_id = ?",
+          documentId,
+          courseCohortId);
+    }
+  }
+
+  /** Identidad mínima de una versión a activar.
+   * @param contentId identidad del material en Tema 02
+   * @param version versión del material
+   * @param chunkCount cantidad de fragmentos indexados
+   * @param retired si la versión fue retirada explícitamente */
+  private record Target(String contentId, int version, int chunkCount, boolean retired) { }
 
   private static RagDocument mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
     return new RagDocument(
