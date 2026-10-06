@@ -338,7 +338,7 @@ public class RagController {
                 () ->
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
-    courseAuthorization.requireTeacher(document.courseCohortId(), actor);
+    requireTeacherOrNotFound(document.courseCohortId(), actor, id);
   }
 
   /** Exige rol docente sobre la cohorte de una fuente; si el actor no lo tiene,
