@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RoutingAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingAuditTrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Action;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -144,6 +146,27 @@ class ModelInvocationRoutingAuditTest {
     assertThat(invocation.get().text()).isEqualTo("ok");
     releaseAudit.countDown();
     assertThat(auditFinished.await(1, TimeUnit.SECONDS)).isTrue();
+  }
+
+  @Test
+  void saturatedAuditCapacityDropsTheNextEventWithoutBlockingTutor() throws Exception {
+    var limitedAudit = mock(RoutingAuditPort.class);
+    var observability = new RoutingObservability(limitedAudit, new RoutingMetrics(null), 1);
+    var auditStarted = new CountDownLatch(1);
+    var releaseAudit = new CountDownLatch(1);
+    org.mockito.Mockito.doAnswer(ignored -> {
+      auditStarted.countDown();
+      releaseAudit.await();
+      return null;
+    }).when(limitedAudit).record(any(RoutingAuditEvent.class));
+
+    observability.record(new RoutingAuditTrail(), actor);
+    assertThat(auditStarted.await(1, TimeUnit.SECONDS)).isTrue();
+    observability.record(new RoutingAuditTrail(), actor);
+
+    verify(limitedAudit, timeout(100)).record(any(RoutingAuditEvent.class));
+    verify(limitedAudit, times(1)).record(any(RoutingAuditEvent.class));
+    releaseAudit.countDown();
   }
 
   private void arrange(List<ModelCandidateChainPort.ModelCandidate> candidates) {
