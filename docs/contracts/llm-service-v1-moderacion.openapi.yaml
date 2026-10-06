@@ -242,7 +242,7 @@ components:
       properties:
         decision: { type: string, enum: [ALLOW, BLOCK, PENDING] }
         severity: { type: string, enum: [LOW, MEDIUM, HIGH], nullable: true, description: 'null when decision is PENDING. ALLOW is always LOW; BLOCK is MEDIUM or HIGH.' }
-        category: { type: string, enum: [OFFENSIVE, HARASSMENT, THREAT, SEXUAL, VIOLENCE, SELF_HARM, OTHER], nullable: true, description: 'Public category, only with BLOCK and only for the teacher/ADMIN panel; never shown to the student. null with ALLOW and PENDING.' }
+        category: { type: string, enum: [OFFENSIVE, HARASSMENT, THREAT, SEXUAL, VIOLENCE, SELF_HARM, OTHER], nullable: true, description: 'Public category, only with BLOCK and only for the teacher/ADMIN panel; never shown to the student. null with ALLOW and PENDING. A BLOCK saved before the category existed (migration V74) is reported as OTHER, never null.' }
         decision_id: { type: string, format: uuid, description: 'Id of the stored decision (append-only). It is the public id of the decision (not the internal id of the row), a generated UUID also for ALLOW. It does not point to an incident: no incident is opened for a BLOCK while the human loop is chat-owned (addendum section 7). It can change between PENDING and the final verdict: correlate by idempotency_key.' }
         classifier_used: { type: string, nullable: true, example: omni-moderation, description: 'Provider that answered (the only provider detail exposed). null when PENDING.' }
         latency_ms: { type: integer, format: int64 }

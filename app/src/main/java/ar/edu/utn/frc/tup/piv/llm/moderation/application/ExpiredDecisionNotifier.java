@@ -28,6 +28,8 @@ public class ExpiredDecisionNotifier {
    * extensión.
    * @param messageId clave de idempotencia del mensaje */
   public void notifyExpired(String messageId) {
+    // Una consulta por vencido: aceptable hoy; si una caída larga deja lotes
+    // enormes, conviene leer las decisiones por lotes.
     decisions
         .findLatestByKey(messageId)
         .filter(decision -> decision.getDecision() == ModerationDecisionEnum.PENDING)

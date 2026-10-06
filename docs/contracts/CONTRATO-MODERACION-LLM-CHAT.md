@@ -176,6 +176,10 @@ Reglas adicionales:
 | `BLOCK` | `HIGH` | ≠ `null` | Igual que `MEDIUM`, y **chat avisa al docente y a los ADMIN** (D-4). No emitimos evento aparte |
 | `PENDING` | `null` | `null` | **No publica.** Muestra "en revisión" (nunca "no se pudo enviar"). Espera el evento (§4) |
 
+Un `BLOCK` guardado antes de la migración `V74` (que agregó la categoría) no tiene categoría guardada: se informa
+`OTHER` ("sin categoría reconocible"), nunca `null` ni una categoría inventada. Pasa solo con decisiones anteriores a
+esa versión.
+
 Nunca devolvemos: el término detectado, la regla, el razonamiento, la confianza ni detalles del proveedor más
 allá de `classifier_used`. **No existe `BLOCK` con severidad `LOW`** ni `ALLOW` con `MEDIUM` o `HIGH`.
 
@@ -619,4 +623,4 @@ cambia, hay que subir su versión y actualizar esta fila en el mismo cambio, y a
 
 | Archivo | Versión | SHA-256 |
 |---|---|---|
-| `llm-service-v1-moderacion.openapi.yaml` | 3.0.0 | `ff7d337e7519074b4045b638453852eb87ef8db6e0715fe1422f5de8c7914308` |
+| `llm-service-v1-moderacion.openapi.yaml` | 3.0.0 | `7f4e941d95b7087adc006e1c6a2863d325dd223bb480fd88f77dbadb497cd4c5` |

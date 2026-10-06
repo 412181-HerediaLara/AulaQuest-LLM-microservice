@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQ
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
-import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,23 +55,46 @@ public class ModerationRemoderationExpiryWorker {
             .register(meterRegistry);
   }
 
-  /** Vence los trabajos viejos de la cola. La primera pasada espera una
-   * hora, como las siguientes: al arrancar no hay nada que haya envejecido. */
+  /** Vence los trabajos viejos de la cola, uno por transacción: si falla el
+   * aviso de uno, ese vuelve a PENDING y se reintenta en la próxima pasada, y
+   * los demás siguen. La primera pasada espera una hora, como las siguientes:
+   * al arrancar no hay nada que haya envejecido. */
   @Scheduled(
       initialDelayString = "${llm.moderation.queue.expiry-delay-ms:3600000}",
       fixedDelayString = "${llm.moderation.queue.expiry-delay-ms:3600000}")
   public void expire() {
-    List<String> expired =
-        transactions.execute(
-            status -> {
-              List<String> messageIds = queue.expireOlderThan(ttl);
-              messageIds.forEach(expiredNotifier::notifyExpired);
-              return messageIds;
-            });
-    if (expired != null && !expired.isEmpty()) {
-      failedCounter.increment(expired.size());
-      LOG.warn(
-          "{} trabajos de re-moderación vencieron (TTL {}): FAILED, sin texto.", expired.size(), ttl);
+    int expired = 0;
+    for (String messageId : queue.findExpired(ttl)) {
+      if (expireOne(messageId)) {
+        expired++;
+      }
+    }
+    if (expired > 0) {
+      failedCounter.increment(expired);
+      LOG.warn("{} trabajos de re-moderación vencieron (TTL {}): FAILED, sin texto.", expired, ttl);
+    }
+  }
+
+  /** FAILED y EXPIRED de un mensaje en una sola transacción. Solo el tipo de
+   * la excepción: su mensaje puede traer datos del alumno (E-7).
+   * @param messageId mensaje del trabajo a vencer
+   * @return {@code true} si quedó vencido y avisado */
+  private boolean expireOne(String messageId) {
+    try {
+      return Boolean.TRUE.equals(
+          transactions.execute(
+              status -> {
+                boolean expired = queue.expire(messageId, ttl);
+                if (expired) {
+                  expiredNotifier.notifyExpired(messageId);
+                }
+                return expired;
+              }));
+    } catch (RuntimeException e) {
+      LOG.error(
+          "No se pudo vencer message_id='{}': {}. Se reintenta en la próxima pasada.",
+          LogSafe.value(messageId), e.getClass().getSimpleName());
+      return false;
     }
   }
 }

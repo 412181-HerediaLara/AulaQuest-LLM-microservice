@@ -45,8 +45,11 @@ channels:
       filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
       demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_* (incluido
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incidentId` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
-      `messageId` para MESSAGE_UNBLOCKED, `message_id` para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED,
-      `rubricVersionId` para CALIBRATION_*.
+      `messageId` para MESSAGE_UNBLOCKED; para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
+      campo `message_id` de su payload (la key es el valor, no el nombre del campo); `rubricVersionId` para CALIBRATION_*.
+      ESTILOS: los payloads de moderación viajan en snake_case (regla de proyecto) y los demás eventos de este tópico
+      siguen en camelCase hasta la ronda de proyecto; cada consumidor filtra por eventType y debe leer cada payload
+      con el estilo de su evento. El sobre de 6 campos es camelCase para todos.
       Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.

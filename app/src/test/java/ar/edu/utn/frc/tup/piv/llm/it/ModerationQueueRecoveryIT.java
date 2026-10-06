@@ -344,6 +344,45 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                 Integer.class, key)).isZero();
     }
 
+    /** Review of PR 91: when the outbox fails for one message, only that one is rolled back and retried. */
+    @Test
+    void aFailingEventRollsBackOnlyItsOwnMessage() {
+        String broken = key("expiry-broken");
+        String healthy = key("expiry-healthy");
+        pendingAndQueued(broken);
+        pendingAndQueued(healthy);
+        jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id IN (?, ?)",
+                broken, healthy);
+        ModerationEventPublisherPort failingForOne = new ModerationEventPublisherPort() {
+            @Override
+            public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
+            }
+
+            @Override
+            public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
+            }
+
+            @Override
+            public void publishDecisionExpired(
+                    ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent event) {
+                if (broken.equals(event.messageId())) {
+                    throw new IllegalStateException("outbox down");
+                }
+                realPublisher.publishDecisionExpired(event);
+            }
+        };
+
+        new ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationExpiryWorker(
+                new ModerationRemoderationWorker.Storage(queue, decisions, tx), failingForOne,
+                java.time.Duration.ofHours(24), new SimpleMeterRegistry()).expire();
+
+        // The broken one is rolled back whole: still PENDING in the queue, so the next pass retries it.
+        assertThat(queuedStatus(broken)).isEqualTo("PENDING");
+        // The healthy one is not dragged down with it.
+        assertThat(queuedStatus(healthy)).isEqualTo("FAILED");
+        assertExpiredEventFor(healthy, decisions.findLatestByKey(healthy).orElseThrow());
+    }
+
     private void assertExpiredEventFor(String key, ModerationDecision pending) {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'MODERATION_DECISION_EXPIRED' AND message_key = ?",
