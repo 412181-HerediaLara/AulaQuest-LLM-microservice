@@ -14,7 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
  * activación atómica y retiro, invalidando la caché de consultas de la cohorte
  * (Tarea #4664). El switch atómico vive en
  * {@link RagDocumentRepository#activate}; acá se valida la pertenencia a la
- * cohorte y se purga la caché. */
+ * cohorte y se purga la caché.
+ *
+ * <p>Sobre la invalidación: la clave de caché del chat ({@code docKey} de
+ * {@code RagChatService}) se arma con la cohorte y los ids de las fuentes
+ * autorizadas, así que activar o retirar cambia la clave y una consulta
+ * posterior no puede pegar en un hit obsoleto. La purga por cohorte aquí es un
+ * refuerzo que además ocurre dentro del {@code @Transactional}, antes del
+ * commit; la garantía fuerte la da el {@code docKey}. */
 @Service
 public class RagVersionActivationService {
   /** Traza de activaciones y retiros de versiones. */
@@ -56,7 +63,9 @@ public class RagVersionActivationService {
 
     // Switch atómico en BD: desactiva la versión vigente y activa la nueva.
     documents.activate(courseCohortId, documentId);
-    // CA1: ninguna consulta posterior puede servirse de la versión anterior.
+    // CA1: refuerzo. La garantía de no servir la versión anterior la da el
+    // docKey del chat (cohorte + fuentes autorizadas); esta purga ocurre dentro
+    // del @Transactional, antes del commit, así que por sí sola no la asegura.
     guardrail.invalidateCohort(courseCohortId);
 
     LOG.info("Shadow Indexing activado [documento={}, cohorte={}]", documentId, courseCohortId);
@@ -82,6 +91,7 @@ public class RagVersionActivationService {
     // antes de V73 no son distinguibles por la migración, así que ese caso
     // histórico sigue siendo reactivable (limitación conocida).
     documents.retire(documentId);
+    // Mismo refuerzo que en activate: la garantía la da el docKey del chat.
     guardrail.invalidateCohort(courseCohortId);
     return document.retire();
   }

@@ -234,8 +234,11 @@ public class RagQueryGuardrail {
   }
 
   /** Invalida la caché de consultas de una cohorte (Tarea #4664): se ejecuta
-   * tras activar o retirar una versión, para que nadie reciba fuentes
-   * desactualizadas (CA1). El prefijo de la clave es el id de cohorte.
+   * tras activar o retirar una versión (CA1). Es un refuerzo, no la garantía:
+   * la clave de caché del chat incluye los ids de las fuentes autorizadas, así
+   * que el cambio de versión cambia la clave y evita el hit obsoleto por sí
+   * mismo. Además se invoca dentro de la transacción de la operación, antes del
+   * commit. El prefijo de la clave es el id de cohorte.
    * @param courseCohortId cohorte a purgar; {@code null} no hace nada */
   public void invalidateCohort(UUID courseCohortId) {
     if (courseCohortId == null) {
