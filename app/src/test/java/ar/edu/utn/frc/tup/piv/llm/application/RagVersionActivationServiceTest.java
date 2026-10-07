@@ -42,8 +42,6 @@ class RagVersionActivationServiceTest {
   void activateValidDocument_switchesVersionAndInvalidatesCache() {
     UUID cohort = UUID.randomUUID();
     UUID id = UUID.randomUUID();
-    RagDocument target = document(id, cohort, 3);
-    when(documents.findById(id)).thenReturn(Optional.of(target));
     // El repositorio devuelve el documento releído ya activo (S6).
     when(documents.activate(cohort, id)).thenReturn(activeDocument(id, cohort, 3));
 
@@ -70,41 +68,44 @@ class RagVersionActivationServiceTest {
   }
 
   @Test
-  void activateEmptyDocument_throwsException() {
+  void activatePropagatesTheRejectionForAnEmptyDocument() {
     UUID cohort = UUID.randomUUID();
     UUID id = UUID.randomUUID();
-    when(documents.findById(id)).thenReturn(Optional.of(document(id, cohort, 0)));
+    // La validación de fragmentos vive en el repositorio (S5): la fuente de
+    // verdad es una sola.
+    when(documents.activate(cohort, id))
+        .thenThrow(new RagDocumentActivationException("El documento no tiene fragmentos indexados"));
 
     assertThatThrownBy(() -> service.activate(id, cohort))
         .isInstanceOf(RagDocumentActivationException.class)
         .hasMessageContaining("fragmentos");
 
-    verify(documents, never()).activate(any(), any());
     verify(guardrail, never()).invalidateCohort(any());
   }
 
   @Test
-  void activateForeignCohortDocument_throwsException() {
+  void activateTreatsADocumentOfAnotherCohortAsNotFound() {
     UUID id = UUID.randomUUID();
-    when(documents.findById(id)).thenReturn(Optional.of(document(id, UUID.randomUUID(), 5)));
+    UUID cohort = UUID.randomUUID();
+    // Coherencia 404 con retire: la pertenencia la valida el repositorio (S5).
+    when(documents.activate(cohort, id)).thenThrow(new RagDocumentNotFoundException(id));
 
-    assertThatThrownBy(() -> service.activate(id, UUID.randomUUID()))
-        .isInstanceOf(RagDocumentActivationException.class)
-        .hasMessageContaining("cohorte");
+    assertThatThrownBy(() -> service.activate(id, cohort))
+        .isInstanceOf(RagDocumentNotFoundException.class);
 
-    verify(documents, never()).activate(any(), any());
     verify(guardrail, never()).invalidateCohort(any());
   }
 
   @Test
   void activateThrowsNotFoundWhenTheDocumentDoesNotExist() {
     UUID id = UUID.randomUUID();
-    when(documents.findById(id)).thenReturn(Optional.empty());
+    UUID cohort = UUID.randomUUID();
+    when(documents.activate(cohort, id)).thenThrow(new RagDocumentNotFoundException(id));
 
-    assertThatThrownBy(() -> service.activate(id, UUID.randomUUID()))
+    assertThatThrownBy(() -> service.activate(id, cohort))
         .isInstanceOf(RagDocumentNotFoundException.class);
 
-    verify(documents, never()).activate(any(), any());
+    verify(guardrail, never()).invalidateCohort(any());
   }
 
   @Test

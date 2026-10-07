@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -12,9 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Coordina el ciclo de vida de las versiones de material (HU #4008):
  * activación atómica y retiro, invalidando la caché de consultas de la cohorte
- * (Tarea #4664). El switch atómico vive en
- * {@link RagDocumentRepository#activate}; acá se valida la pertenencia a la
- * cohorte y se purga la caché.
+ * (Tarea #4664). El switch atómico y sus validaciones viven en
+ * {@link RagDocumentRepository#activate}; acá solo se orquesta y se purga la
+ * caché.
  *
  * <p>Sobre la invalidación: la clave de caché del chat ({@code docKey} de
  * {@code RagChatService}) se arma con la cohorte y los ids de las fuentes
@@ -41,27 +40,24 @@ public class RagVersionActivationService {
   }
 
   /** Activa atómicamente una versión y purga la caché de la cohorte.
+   *
+   * <p>El repositorio es la única fuente de verdad de las validaciones: acá no
+   * se repiten la pertenencia a la cohorte ni la cantidad de fragmentos. Un
+   * documento inexistente o de otra cohorte responde 404, igual que
+   * {@link #retire} (S5, PR #96).
    * @param documentId versión a activar
    * @param courseCohortId cohorte propietaria
-   * @return el documento ya activo
-   * @throws RagDocumentNotFoundException si el documento no existe
-   * @throws RagDocumentActivationException si no es activable */
+   * @return el documento ya activo, releído de la base
+   * @throws IllegalArgumentException si los argumentos son nulos
+   * @throws RagDocumentNotFoundException si el documento no existe en la cohorte
+   * @throws RagDocumentActivationException si está retirado o sin fragmentos */
   @Transactional
   public RagDocument activate(UUID documentId, UUID courseCohortId) {
     if (documentId == null || courseCohortId == null) {
       throw new IllegalArgumentException("documentId y courseCohortId son obligatorios");
     }
-    RagDocument target =
-        documents.findById(documentId).orElseThrow(() -> new RagDocumentNotFoundException(documentId));
-    if (!target.belongsTo(courseCohortId)) {
-      throw new RagDocumentActivationException("El documento no pertenece a la cohorte indicada");
-    }
-    if (target.chunkCount() <= 0) {
-      throw new RagDocumentActivationException(
-          "No se puede activar un documento sin fragmentos indexados");
-    }
-
-    // Switch atómico en BD: desactiva la versión vigente y activa la nueva.
+    // Switch atómico en BD: valida retiro, fragmentos y versión, desactiva la
+    // vigente y activa la nueva. Devuelve el documento releído.
     RagDocument activated = documents.activate(courseCohortId, documentId);
     // CA1: refuerzo. La garantía de no servir la versión anterior la da el
     // docKey del chat (cohorte + fuentes autorizadas); esta purga ocurre dentro
