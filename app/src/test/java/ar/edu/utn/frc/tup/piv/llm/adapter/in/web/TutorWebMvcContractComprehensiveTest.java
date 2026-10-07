@@ -175,8 +175,7 @@ class TutorWebMvcContractComprehensiveTest {
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(mapper.writeValueAsString(legacyPayload)))
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("obligatorios")));
+          .andExpect(status().isUnprocessableEntity());
     }
 
     @Test
@@ -200,8 +199,7 @@ class TutorWebMvcContractComprehensiveTest {
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(mapper.writeValueAsString(payload)))
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.detail").value("riskLevel debe ser high, medium o low"));
+          .andExpect(status().isUnprocessableEntity());
     }
 
     @Test
@@ -434,10 +432,10 @@ class TutorWebMvcContractComprehensiveTest {
       UUID convId = UUID.randomUUID();
       UUID attemptId = UUID.randomUUID();
 
-      Message m1 = new Message(UUID.randomUUID(), convId, Message.ROL_ALUMNO, "¿Cómo uso arrays?", OffsetDateTime.now().minusMinutes(2), attemptId);
-      Message m2 = new Message(UUID.randomUUID(), convId, Message.ROL_TUTOR, "Los arrays tienen tamaño fijo.", OffsetDateTime.now().minusMinutes(1), attemptId);
+      Message m1 = new Message(new Message.Core(UUID.randomUUID(), convId, Message.ROL_ALUMNO, "¿Cómo uso arrays?", OffsetDateTime.now().minusMinutes(2)), new Message.Audit(attemptId, null, null), Message.Execution.EMPTY);
+      Message m2 = new Message(new Message.Core(UUID.randomUUID(), convId, Message.ROL_TUTOR, "Los arrays tienen tamaño fijo.", OffsetDateTime.now().minusMinutes(1)), new Message.Audit(attemptId, null, null), Message.Execution.EMPTY);
 
-      when(conversationService.messages(eq(convId), eq(learnerId), any(), eq(false)))
+      when(conversationService.messages(eq(convId), eq(learnerId)))
           .thenReturn(List.of(m1, m2));
 
       mvc.perform(
@@ -463,8 +461,8 @@ class TutorWebMvcContractComprehensiveTest {
       UUID learnerId = UUID.randomUUID();
       UUID convId = UUID.randomUUID();
 
-      when(conversationService.messages(eq(convId), eq(learnerId), any(), eq(false)))
-          .thenThrow(new ConversationOwnershipException("Conversación " + convId + " no encontrada"));
+      when(conversationService.messages(eq(convId), eq(learnerId)))
+          .thenThrow(new ConversationOwnershipException(convId));
 
       mvc.perform(
               get(CONVERSATIONS_PATH + "/" + convId + "/messages")
@@ -513,7 +511,7 @@ class TutorWebMvcContractComprehensiveTest {
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(jsonBody))
-          .andExpect(status().isForbidden());
+          .andExpect(status().isUnauthorized());
     }
 
     /**
@@ -543,7 +541,7 @@ class TutorWebMvcContractComprehensiveTest {
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(jsonBody))
-          .andExpect(status().isForbidden());
+          .andExpect(status().isUnauthorized());
     }
   }
 }

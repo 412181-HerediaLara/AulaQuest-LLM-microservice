@@ -91,12 +91,10 @@ class TutorConversationHistoryComprehensiveBddTest {
     tutorInteractionService =
         new TutorInteractionService(
             modelInvocationService,
-            idempotencyRepo,
-            auditRepo,
-            conversationRepo,
-            messageRepo,
-            mapper,
+            new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
+            new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
             mock(TutorMetrics.class),
+            8000L,
             quotaPolicy);
 
     callerActor =
@@ -192,8 +190,8 @@ class TutorConversationHistoryComprehensiveBddTest {
               new Conversation.Details("Dudas con árboles binarios", "ABIERTA", OffsetDateTime.now()));
 
       // Simular que el repositorio de idempotencia YA tiene un registro procesado para esta clave
-      when(idempotencyRepo.replay(eq("tutor.conversation.create"), eq(idempotencyKey), any(), any()))
-          .thenReturn(Optional.of(convExistente));
+      when(idempotencyRepo.replay(eq("tutor.conversation.create"), any(), eq(idempotencyKey), any()))
+          .thenReturn(Optional.of(mapper.valueToTree(convExistente)));
 
       // WHEN: Se ejecuta la creación
       Conversation resultado = conversationService.create(request);
@@ -315,7 +313,7 @@ class TutorConversationHistoryComprehensiveBddTest {
 
       // WHEN & THEN: El Alumno B intenta consultar el historial de convId
       assertThatThrownBy(() -> conversationService.messages(convId, alumnoB))
-          .isInstanceOf(ResourceNotFoundException.class)
+          .isInstanceOf(ConversationOwnershipException.class)
           .hasMessageContaining("no encontrada");
     }
 
@@ -351,18 +349,9 @@ class TutorConversationHistoryComprehensiveBddTest {
 
       Message mensajeConAuditoria =
           new Message(
-              msgId,
-              convId,
-              Message.ROL_TUTOR,
-              "Pensá en la condición de corte de tu bucle.",
-              now,
-              attemptId,
-              Message.ORIGEN_MODELO,
-              "gemini-1.5-flash",
-              "system-v1.txt",
-              1250L,
-              "trace-uuid-abc-123",
-              null);
+              new Message.Core(msgId, convId, Message.ROL_TUTOR, "Pensá en la condición de corte de tu bucle.", now),
+              new Message.Audit(attemptId, "trace-uuid-abc-123", Message.ORIGEN_MODELO),
+              new Message.Execution("gemini-1.5-flash", "system-v1.txt", 1250L, null));
 
       // WHEN: Se enmascara para la visualización del alumno
       Message paraAlumno = mensajeConAuditoria.paraAlumno();
@@ -418,8 +407,8 @@ class TutorConversationHistoryComprehensiveBddTest {
       messageRepo.save(
           new Message(UUID.randomUUID(), convId, Message.ROL_TUTOR, "¿Probaste con el caso 0?", OffsetDateTime.now().minusMinutes(1)));
 
-      when(modelInvocationService.invoke(any(), any(), any(), any()))
-          .thenReturn(new ModelInvocationResult("Exacto, factorial de 0 es 1. ¿Y para n > 0?", 45, 120, "gemini-flash"));
+      when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
+          .thenReturn(new ModelInvocationResult("Exacto, factorial de 0 es 1. ¿Y para n > 0?", "fake-provider", "gemini-flash", 45, 120));
 
       TutorInteractionService.Request request =
           new TutorInteractionService.Request(
@@ -455,8 +444,8 @@ class TutorConversationHistoryComprehensiveBddTest {
       UUID courseCohortId = UUID.randomUUID();
       UUID attemptId = UUID.randomUUID();
 
-      when(modelInvocationService.invoke(any(), any(), any(), any()))
-          .thenReturn(new ModelInvocationResult("¿Qué valor inicial tiene tu acumulador?", 30, 80, "gemini-flash"));
+      when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
+          .thenReturn(new ModelInvocationResult("¿Qué valor inicial tiene tu acumulador?", "fake-provider", "gemini-flash", 30, 80));
 
       TutorInteractionService.Request request =
           new TutorInteractionService.Request(

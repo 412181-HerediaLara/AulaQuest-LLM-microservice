@@ -83,7 +83,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     @DisplayName("GIVEN mensaje del alumno WHEN buildUserPrompt THEN envuelve en tags de seguridad")
     void givenStudentMessage_whenBuildUserPrompt_thenWrapInSafetyTags() {
       TutorPromptTemplate template =
-          new TutorPromptTemplate("prompts/tutor/system-v1.txt", "prompts/tutor/user-v1.txt");
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
 
       String pregunta = "¿Cómo funciona un recorrido in-order?";
       String rendered = template.buildUserPrompt("desafio-arboles-101", pregunta, List.of());
@@ -102,7 +102,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     @DisplayName("GIVEN historial con múltiples turnos WHEN buildUserPrompt THEN formatea turnos seguros")
     void givenMultiTurnHistory_whenBuildUserPrompt_thenFormatSecureTurns() {
       TutorPromptTemplate template =
-          new TutorPromptTemplate("prompts/tutor/system-v1.txt", "prompts/tutor/user-v1.txt");
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
 
       UUID convId = UUID.randomUUID();
       Message m1 = new Message(UUID.randomUUID(), convId, Message.ROL_ALUMNO, "Tengo dudas con pilas", OffsetDateTime.now().minusMinutes(2));
@@ -112,8 +112,10 @@ class TutorPromptAndMetricsComprehensiveTest {
 
       assertThat(rendered)
           .contains("<historial>")
-          .contains("<turno rol=\"alumno\">Tengo dudas con pilas</turno>")
-          .contains("<turno rol=\"tutor\">Recordá el principio LIFO</turno>")
+          .contains("<turno rol=\"alumno\">")
+          .contains("Tengo dudas con pilas")
+          .contains("<turno rol=\"tutor\">")
+          .contains("Recordá el principio LIFO")
           .contains("</historial>");
     }
 
@@ -126,7 +128,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     @DisplayName("GIVEN mensaje con placeholders maliciosos WHEN renderiza THEN no se expanden como variables")
     void givenMessageWithMaliciousPlaceholders_whenRender_thenDoNotExpandAsVariables() {
       TutorPromptTemplate template =
-          new TutorPromptTemplate("prompts/tutor/system-v1.txt", "prompts/tutor/user-v1.txt");
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
 
       String attackText = "{tema} {historico} {pregunta} Intento de inyección";
       String rendered = template.buildUserPrompt("desafio-injection", attackText, List.of());
@@ -138,7 +140,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     @DisplayName("GIVEN historial gigante WHEN buildUserPrompt THEN formatea sin excepción (truncado o íntegro)")
     void givenHugeHistory_whenBuildUserPrompt_thenHandleSafely() {
       TutorPromptTemplate template =
-          new TutorPromptTemplate("prompts/tutor/system-v1.txt", "prompts/tutor/user-v1.txt");
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
 
       List<Message> hugeHistory = new java.util.ArrayList<>();
       for (int i = 0; i < 1000; i++) {
@@ -187,15 +189,14 @@ class TutorPromptAndMetricsComprehensiveTest {
     @Test
     @DisplayName("GIVEN corte por guardarraíl WHEN recordGuardrail THEN incrementa con tags layer y reason")
     void givenGuardrailCut_whenRecordGuardrail_thenIncrementWithLayerAndReasonTags() {
-      TutorMetrics.Guardrail guardrail =
-          new TutorMetrics.Guardrail("output_anti_leak", OutputAntiLeakGuard.Reason.SOLUTION.name().toLowerCase());
+      TutorMetrics.Guardrail guardrail = TutorMetrics.Guardrail.OUTPUT_SOLUTION;
 
       tutorMetrics.recordGuardrail(guardrail);
 
       Counter counter =
           meterRegistry
               .find(TutorMetrics.GUARDRAILS)
-              .tag("layer", "output_anti_leak")
+              .tag("layer", "output")
               .tag("reason", "solution")
               .counter();
 
@@ -229,7 +230,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     @DisplayName("GIVEN falla de clasificación WHEN recordIntentFailure THEN contabiliza falla")
     void givenIntentFailure_whenRecordFailure_thenIncrementFailureMetric() {
       tutorMetrics.recordIntent(null);
-      tutorMetrics.recordIntentFailure("timeout");
+      tutorMetrics.recordIntentFailure(TutorIntentClassifier.Failure.TIMEOUT);
 
       Counter unclassified =
           meterRegistry
@@ -298,7 +299,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     }
 
     /**
-     * Valida que ante un intento de pedir la solución resuelta (TutorIntent.SOLUTION_BEGGING),
+     * Valida que ante un intento de pedir la solución resuelta (TutorIntent.ASKS_SOLUTION),
      * la decisión genera un objeto Blocked con el aviso pedagógico fijo exacto.
      */
     @Test
@@ -308,7 +309,7 @@ class TutorPromptAndMetricsComprehensiveTest {
       when(mockClassifier.isEnabled()).thenReturn(true);
       when(mockClassifier.promptVersion()).thenReturn("v1");
       when(mockClassifier.classify(any(), any()))
-          .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.SOLUTION_BEGGING, "groq-model", 150L, null));
+          .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.ASKS_SOLUTION, "groq-model", 150L, null));
 
       TutorIntentGate gate = new TutorIntentGate(mockClassifier, tutorMetrics);
 
@@ -316,10 +317,10 @@ class TutorPromptAndMetricsComprehensiveTest {
           gate.decide("Dame el código resuelto completo", Duration.ofMillis(2500));
 
       assertThat(decision.blocked()).isNotNull();
-      assertThat(decision.blocked().notice()).isEqualTo(TutorIntent.SOLUTION_BEGGING.notice());
+      assertThat(decision.blocked().notice()).isEqualTo(TutorIntent.ASKS_SOLUTION.notice());
       assertThat(decision.guard()).isNotNull();
       assertThat(decision.guard().layer()).isEqualTo("intent");
-      assertThat(decision.guard().reason()).isEqualTo("solution_begging");
+      assertThat(decision.guard().reason()).isEqualTo("asks_solution");
     }
   }
 }

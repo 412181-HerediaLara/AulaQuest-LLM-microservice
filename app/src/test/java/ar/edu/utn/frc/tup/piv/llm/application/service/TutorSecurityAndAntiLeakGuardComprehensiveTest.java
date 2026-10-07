@@ -84,12 +84,10 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
     tutorInteractionService =
         new TutorInteractionService(
             modelInvocationService,
-            idempotencyRepo,
-            auditRepo,
-            conversationRepo,
-            messageRepo,
-            mapper,
+            new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
+            new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
             metrics,
+            8000L,
             quotaPolicy);
 
     callerActor =
@@ -298,8 +296,8 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
               new Conversation.Identity(convId, cohortId, learnerId, challengeId),
               new Conversation.Details("Desafío Secreto", "ABIERTA", OffsetDateTime.now())));
 
-      when(modelInvocationService.invoke(any(), any(), any(), any()))
-          .thenReturn(new ModelInvocationResult("¿Qué valor retorna la función?", 20, 50, "fake-model"));
+      when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
+          .thenReturn(new ModelInvocationResult("¿Qué valor retorna la función?", "fake-provider", "fake-model", 20, 50));
 
       TutorInteractionService.Request request =
           new TutorInteractionService.Request(
@@ -312,7 +310,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
 
       // THEN: Se captura el prompt enviado al servicio de modelos y se comprueba que NO contiene la solución
       ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
-      verify(modelInvocationService).invoke(any(), promptCaptor.capture(), any(), any());
+      verify(modelInvocationService).invokeWithActor(any(), any(), promptCaptor.capture(), any(), any());
 
       String promptEnviado = promptCaptor.getValue();
       assertThat(promptEnviado).isNotBlank(); // Garantiza que no pase por estar vacío
@@ -339,8 +337,8 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
               new Conversation.Identity(convId, cohortId, learnerId, challengeId),
               new Conversation.Details("Desafío Confidencial", "ABIERTA", OffsetDateTime.now())));
 
-      when(modelInvocationService.invoke(any(), any(), any(), any()))
-          .thenReturn(new ModelInvocationResult("¿Revisaste las condiciones iniciales?", 20, 50, "fake-model"));
+      when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
+          .thenReturn(new ModelInvocationResult("¿Revisaste las condiciones iniciales?", "fake-provider", "fake-model", 20, 50));
 
       TutorInteractionService.Request request =
           new TutorInteractionService.Request(
@@ -384,7 +382,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
               new Conversation.Identity(convId, cohortId, learnerId, challengeId),
               new Conversation.Details("Desafío Lento", "ABIERTA", OffsetDateTime.now())));
 
-      when(modelInvocationService.invoke(any(), any(), any(), any()))
+      when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
           .thenThrow(new ModelTimeoutException("Timeout de 2500ms excedido"));
 
       TutorInteractionService.Request request =
@@ -414,7 +412,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
       UUID challengeId = UUID.randomUUID();
       UUID cohortId = UUID.randomUUID();
 
-      when(modelInvocationService.invoke(any(), any(), any(), any()))
+      when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
           .thenThrow(new ProviderUnavailableException("Servicio de inferencia no disponible (503)"));
 
       TutorInteractionService.Request request =
@@ -441,8 +439,8 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
       UUID challengeId = UUID.randomUUID();
       UUID cohortId = UUID.randomUUID();
 
-      when(modelInvocationService.invoke(any(), any(), any(), any()))
-          .thenThrow(new BudgetExceededException("Presupuesto diario de tokens agotado"));
+      when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
+          .thenThrow(new BudgetExceededException(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR, "Presupuesto diario de tokens agotado"));
 
       TutorInteractionService.Request request =
           new TutorInteractionService.Request(
@@ -468,8 +466,11 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
       when(brokenRepo.save(any())).thenThrow(new RuntimeException("DB Connection Refused"));
       
       TutorInteractionService brokenService = new TutorInteractionService(
-            modelInvocationService, idempotencyRepo, auditRepo, brokenRepo, messageRepo, 
-            new com.fasterxml.jackson.databind.ObjectMapper(), metrics, 
+            modelInvocationService,
+            new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, new com.fasterxml.jackson.databind.ObjectMapper()),
+            new TutorInteractionService.ConversationStore(brokenRepo, messageRepo),
+            metrics,
+            8000L,
             new TutorQuotaPolicy(null, 15, false));
 
       TutorInteractionService.Request request =

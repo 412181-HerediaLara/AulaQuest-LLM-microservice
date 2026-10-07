@@ -122,12 +122,10 @@ class TutorQuotaPolicyExhaustiveBddTest {
       TutorInteractionService service =
           new TutorInteractionService(
               modelInvocationService,
-              idempotencyRepo,
-              auditRepo,
-              conversationRepo,
-              messageRepo,
-              mapper,
+              new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
+              new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
               metrics,
+              8000L,
               policy);
 
       TutorInteractionService.Request request =
@@ -172,7 +170,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
 
       for (int i = 1; i <= 15; i++) {
         messageRepo.save(
-            new Message(UUID.randomUUID(), convId1, Message.ROL_ALUMNO, "Intento 1 Msg " + i, OffsetDateTime.now().minusHours(1).plusMinutes(i), attemptId1));
+            new Message(new Message.Core(UUID.randomUUID(), convId1, Message.ROL_ALUMNO, "Intento 1 Msg " + i, OffsetDateTime.now().minusHours(1).plusMinutes(i)), new Message.Audit(attemptId1, null, null), Message.Execution.EMPTY));
       }
 
       TutorQuotaPolicy policy = new TutorQuotaPolicy(new QuotaRegistry(), 15, false);
@@ -198,7 +196,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
     @Test
     @DisplayName("GIVEN peticiones concurrentes WHEN consumen cuota THEN registry maneja race conditions correctamente")
     void givenConcurrentRequests_whenConsumingQuota_thenRegistryHandlesRaceConditions() throws InterruptedException {
-      QuotaRegistry registry = new QuotaRegistry(60, 100, 100, Clock.systemUTC());
+      QuotaRegistry registry = new QuotaRegistry(Clock.systemUTC(), 60);
       TutorQuotaPolicy policy = new TutorQuotaPolicy(registry, 100, true);
       UUID learnerId = UUID.randomUUID();
       UUID challengeId = UUID.randomUUID();
@@ -287,7 +285,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
       // GIVEN: Cuota diaria configurada en 60 consultas con Clock fijo a las 20:00 UTC
       Instant fixedInstant = Instant.parse("2026-10-07T20:00:00Z");
       Clock fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC);
-      QuotaRegistry registry = new QuotaRegistry(60, 100, 100, fixedClock);
+      QuotaRegistry registry = new QuotaRegistry(fixedClock, 60);
 
       TutorQuotaPolicy policy = new TutorQuotaPolicy(registry, 100, true); // Límite de desafío holgado
       UUID learnerId = UUID.randomUUID();
@@ -322,7 +320,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
       // GIVEN: Alumno agota sus 60 consultas a las 23:55 UTC
       Instant day1 = Instant.parse("2026-10-07T23:55:00Z");
       MutableTestClock clock = new MutableTestClock(day1);
-      QuotaRegistry registry = new QuotaRegistry(60, 100, 100, clock);
+      QuotaRegistry registry = new QuotaRegistry(clock, 60);
       TutorQuotaPolicy policy = new TutorQuotaPolicy(registry, 100, true);
 
       UUID learnerId = UUID.randomUUID();
@@ -378,12 +376,10 @@ class TutorQuotaPolicyExhaustiveBddTest {
       TutorInteractionService service =
           new TutorInteractionService(
               modelInvocationService,
-              idempotencyRepo,
-              auditRepo,
-              conversationRepo,
-              messageRepo,
-              mapper,
+              new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
+              new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
               metrics,
+              8000L,
               policy);
 
       // Mensaje con frase típica de jailbreak
@@ -414,7 +410,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
     @Test
     @DisplayName("GIVEN Alumno A con cuota agotada WHEN Alumno B interactúa THEN Alumno B opera normalmente")
     void givenLearnerAExhausted_whenLearnerBInteracts_thenLearnerBOperatesNormally() {
-      QuotaRegistry registry = new QuotaRegistry(5, 100, 100, Clock.systemUTC());
+      QuotaRegistry registry = new QuotaRegistry(Clock.systemUTC(), 5);
       TutorQuotaPolicy policy = new TutorQuotaPolicy(registry, 5, true);
 
       UUID alumnoA = UUID.randomUUID();
