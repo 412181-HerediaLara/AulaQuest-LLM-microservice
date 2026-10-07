@@ -114,10 +114,18 @@ public class RagMaterialIndexer {
     return ingestText(job, pages, null);
   }
 
-  /** @param job trabajo de ingesta reclamado
+  /** Indexa el texto de un trabajo de ingesta.
+   *
+   * <p>Deduplicación por contenido (CA2, Tarea #4605): si ya existe una versión
+   * no retirada con el mismo SHA-256 para el mismo {@code content_id}, se
+   * devuelve esa versión y el trabajo cierra exitoso <b>sin persistir una
+   * versión nueva</b>. Es decir, un duplicado exacto no registra la
+   * {@code job.version()}; las capas que consuman el resultado no deben asumir
+   * que el documento devuelto tiene la versión del trabajo.
+   * @param job trabajo de ingesta reclamado
    * @param pages páginas del material, en orden
    * @param bytes contenido crudo del PDF, o {@code null} sin archivo
-   * @return el documento indexado */
+   * @return el documento indexado, o la versión ya indexada con el mismo hash */
   public RagDocument ingestText(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
     UUID courseCohortId = job.courseCohortId();
     String contentId = job.contentId();
