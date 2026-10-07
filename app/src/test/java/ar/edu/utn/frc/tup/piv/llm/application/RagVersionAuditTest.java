@@ -134,4 +134,33 @@ class RagVersionAuditTest {
     assertThat(plain.activate(v2, COHORT).active()).isTrue();
     assertThat(plain.retire(v2, COHORT).active()).isFalse();
   }
+
+  @Test
+  @DisplayName("#3984: activar una versión retirada es una transición inválida y no toca la base")
+  void activatingARetiredVersionIsRejectedByTheStateMachine() {
+    UUID v1 = UUID.randomUUID();
+    when(documents.findById(v1)).thenReturn(Optional.of(version(v1, 1, false)));
+    when(documents.isRetired(v1)).thenReturn(true);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.activate(v1, COHORT, TEACHER))
+        .isInstanceOf(
+            ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidMaterialVersionTransitionException.class)
+        .hasMessageContaining("RETIRED -> ACTIVE");
+    verify(documents, never()).activate(any(), any());
+    verify(audit, never()).record(any());
+  }
+
+  @Test
+  @DisplayName("#3984: si otra activación del material gana la carrera, responde 409 y no audita")
+  void aConcurrentActivationOfTheSameMaterialIsAConflict() {
+    UUID v2 = UUID.randomUUID();
+    when(documents.findById(v2)).thenReturn(Optional.of(version(v2, 2, false)));
+    var collision = new org.springframework.dao.DuplicateKeyException("rag_documents_one_active_version_idx");
+    when(documents.activate(COHORT, v2)).thenThrow(collision);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.activate(v2, COHORT, TEACHER))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException.class)
+        .hasCause(collision);
+    verify(audit, never()).record(any());
+  }
 }

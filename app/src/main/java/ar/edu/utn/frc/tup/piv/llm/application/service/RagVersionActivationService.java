@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -80,9 +82,17 @@ public class RagVersionActivationService {
     RagDocument before =
         documents.findById(documentId).filter(found -> found.belongsTo(courseCohortId)).orElse(null);
     List<RagDocument> replaced = replacedBy(before, courseCohortId);
+    if (before != null && !before.active()) {
+      // #3984: solo una versión READY se activa; una retirada responde 409.
+      MaterialVersionState.ofIndexed(false, documents.isRetired(documentId))
+          .transitionTo(MaterialVersionState.ACTIVE);
+      if (!replaced.isEmpty()) {
+        MaterialVersionState.ACTIVE.transitionTo(MaterialVersionState.READY);
+      }
+    }
     // Switch atómico en BD: valida existencia, retiro, fragmentos y versión,
     // desactiva la vigente y activa la nueva. Devuelve el documento releído.
-    RagDocument activated = documents.activate(courseCohortId, documentId);
+    RagDocument activated = switchTo(courseCohortId, documentId);
     if (before != null && !before.active()) {
       for (RagDocument previous : replaced) {
         record(previous, MaterialVersionState.ACTIVE, MaterialVersionState.READY, actor,
@@ -137,6 +147,23 @@ public class RagVersionActivationService {
     // Mismo refuerzo que en activate: la garantía la da el docKey del chat.
     guardrail.invalidateCohort(courseCohortId);
     return document.retire();
+  }
+
+  /** Una activación simultánea del mismo material choca con el índice de V75:
+   * se responde 409 en vez de dejar dos versiones activas.
+   * @param courseCohortId cohorte propietaria
+   * @param documentId versión a activar
+   * @return el documento ya activo */
+  private RagDocument switchTo(UUID courseCohortId, UUID documentId) {
+    try {
+      return documents.activate(courseCohortId, documentId);
+    } catch (DuplicateKeyException concurrent) {
+      var conflict =
+          new RagDocumentActivationException(
+              "Otra activación del mismo material terminó primero; reintentá");
+      conflict.initCause(concurrent);
+      throw conflict;
+    }
   }
 
   /** @param target la versión pedida, o {@code null} si no es de la cohorte

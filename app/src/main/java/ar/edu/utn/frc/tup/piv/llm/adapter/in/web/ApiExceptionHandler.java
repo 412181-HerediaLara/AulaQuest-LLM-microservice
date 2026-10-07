@@ -393,6 +393,27 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  // Transición de versión que la máquina de estados no autoriza (#3984): 409 con
+  // el mismo código que el resto de los rechazos de activación.
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidMaterialVersionTransitionException.class)
+  ProblemDetail invalidVersionTransition(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidMaterialVersionTransitionException exception,
+      HttpServletRequest request) {
+    boolean activation =
+        exception.to() == ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState.ACTIVE;
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(
+        PROP_ERROR, activation ? "document_cannot_be_activated" : "invalid_version_transition");
+    p.setProperty("from_state", stateTag(exception.from()));
+    p.setProperty("to_state", stateTag(exception.to()));
+    return p;
+  }
+
+  private static String stateTag(ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState state) {
+    return state == null ? null : state.name().toLowerCase(java.util.Locale.ROOT);
+  }
+
   @ExceptionHandler(EvaluatorSkillsController.UnknownSkillKeyException.class)
   ProblemDetail unknownSkillKey(
       EvaluatorSkillsController.UnknownSkillKeyException exception, HttpServletRequest request) {
