@@ -177,6 +177,32 @@ class EventOutboxRelayPublishPendingTest {
   }
 
   @Test
+  void aSendThatThrowsIllegalStateIsATransientFailureNotACorruptRow() {
+    var outbox = mock(EventOutboxRepository.class);
+    KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    when(kafka.send(any(Message.class))).thenThrow(new IllegalStateException("producer closed"));
+    UUID validId = UUID.randomUUID();
+    when(outbox.findUnpublished(anyInt()))
+        .thenReturn(
+            List.of(
+                new EventOutboxRepository.OutboxRow(
+                    new EventOutboxRepository.EventIdentity(
+                        validId, KafkaTopics.LLM_EVENTS, "k1"),
+                    new EventOutboxRepository.EventMetadata(
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                    new EventOutboxRepository.Delivery(
+                        "{\"score\":77}",
+                        new EventOutboxRepository.OutboxRow.Correlation("req-1", TRACEPARENT),
+                        0))));
+    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30);
+
+    relay.publishPending();
+
+    verify(outbox).recordAttemptFailure(validId);
+    verify(outbox, never()).markCorrupt(validId);
+  }
+
+  @Test
   void purgePublishedDelegatesToTheRepositoryWithTheConfiguredRetentionDays() {
     var outbox = mock(EventOutboxRepository.class);
     when(outbox.purgePublished(7)).thenReturn(3);

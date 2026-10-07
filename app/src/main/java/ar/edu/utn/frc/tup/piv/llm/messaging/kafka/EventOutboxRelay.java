@@ -66,12 +66,19 @@ public class EventOutboxRelay {
     for (EventOutboxRepository.OutboxRow row : pending) {
       try {
         publishOne(row);
-      } catch (IllegalStateException corrupt) {
+      } catch (CorruptPayloadException corrupt) {
         outboxRepository.markCorrupt(row.eventId());
         LOG.warn(
             "Fila del outbox con payload inválido [eventId={}], se descarta del poll",
             row.eventId(),
             corrupt);
+      } catch (IllegalStateException sendFailure) {
+        outboxRepository.recordAttemptFailure(row.eventId());
+        LOG.warn(
+            "El envío del evento falló de forma síncrona [eventId={}], reintentará en el próximo"
+                + " poll",
+            row.eventId(),
+            sendFailure);
       }
     }
   }
@@ -141,7 +148,7 @@ public class EventOutboxRelay {
    * @param row fila del outbox con los datos del evento
    * @param mapper serializador JSON a usar
    * @return el envelope del evento serializado como JSON
-   * @throws IllegalStateException */
+   * @throws CorruptPayloadException si el payload guardado no es JSON válido */
   static String envelopeJson(EventOutboxRepository.OutboxRow row, ObjectMapper mapper) {
     try {
       ObjectNode envelope = mapper.createObjectNode();
@@ -153,7 +160,7 @@ public class EventOutboxRelay {
       envelope.set("payload", mapper.readTree(row.payloadJson()));
       return mapper.writeValueAsString(envelope);
     } catch (JsonProcessingException invalid) {
-      throw new IllegalStateException(
+      throw new CorruptPayloadException(
           "El payload del evento " + row.eventId() + " no es JSON válido", invalid);
     }
   }
