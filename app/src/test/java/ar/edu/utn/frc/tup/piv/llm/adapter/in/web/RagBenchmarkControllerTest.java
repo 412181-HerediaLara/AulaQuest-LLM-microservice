@@ -272,4 +272,20 @@ class RagBenchmarkControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("validation_error"));
   }
+
+  @Test
+  void postCaseWithAnOverlongQueryTextIsAValidationError() throws Exception {
+    String longQuery = "q".repeat(501);
+    mvc.perform(
+            post(URL + "/cases")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"course_cohort_id\":\""
+                        + COHORT
+                        + "\",\"query_text\":\""
+                        + longQuery
+                        + "\",\"expect_abstention\":true}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+  }
 }

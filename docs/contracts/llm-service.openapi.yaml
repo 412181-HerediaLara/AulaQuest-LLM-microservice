@@ -1490,7 +1490,7 @@ components:
       required: [course_cohort_id, query_text]
       properties:
         course_cohort_id: {type: string, format: uuid}
-        query_text: {type: string}
+        query_text: {type: string, maxLength: 500}
         expected_document_id: {type: string, format: uuid}
         expected_document_name: {type: string}
         expected_page_number: {type: integer, minimum: 1}

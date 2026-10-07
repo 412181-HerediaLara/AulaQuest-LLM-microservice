@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.util.UUID;
 
 /** @param courseCohortId cohorte del corpus
@@ -16,7 +17,7 @@ import java.util.UUID;
  * @param expectAbstention {@code true} si busca forzar una abstención */
 public record CreateBenchmarkCaseRequest(
     @NotNull @JsonProperty("course_cohort_id") UUID courseCohortId,
-    @NotBlank @JsonProperty("query_text") String queryText,
+    @NotBlank @Size(max = 500) @JsonProperty("query_text") String queryText,
     @JsonProperty("expected_document_id") UUID expectedDocumentId,
     @JsonProperty("expected_document_name") String expectedDocumentName,
     @JsonProperty("expected_page_number") Integer expectedPageNumber,
