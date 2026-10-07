@@ -522,7 +522,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 | 6 | OpenAPI 3.0.0, AsyncAPI 8.0.0, ejemplos del mock y script de validación | H01-07 | Hecho (los ejemplos de Prism falta re-verificarlos con red) |
 | 7 | Hash del YAML de moderación en CI | INT-02 | Mecanismo hecho; el hash definitivo se confirma al firmar |
 | 8 | Consumidor de `MODERATION_DECISION_REVERSED` y métrica de falsos positivos | H05-08 (**hay que reformularla**: hoy dice "sumarlas al set de calibración con texto") | Pendiente |
-| 9 | Retirar `DELETE /decisions/{message_id}` y `MESSAGE_UNBLOCKED` del código y del YAML | INT-06 | Hecho: avisar a chat |
+| 9 | Retirar `DELETE /decisions/{message_id}` y `MESSAGE_UNBLOCKED` del código y del YAML | INT-06 | Hecho; chat confirmó el 2026-10-07 que no usa el DELETE, ni MESSAGE_UNBLOCKED ni el POST de moderation-events |
 | 10 | Runbook del sprint 4, espejo del Skill Hub, §8 de `snake-case-wire.md` (dice que Kafka queda en `camelCase`) y `tema-11-chat.md` | TEC-02, INT-01 | Pendiente |
 
 **Tareas ya existentes que dependen de este contrato:** INT-01 (firma), INT-02 (CI), INT-03 (evento real),
