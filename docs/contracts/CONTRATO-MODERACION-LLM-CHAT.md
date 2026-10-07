@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Versión del documento** | 1.0.0 |
-| **Estado** | Propuesta para firma (INT-01). Todavía no firmado por G02 |
+| **Estado** | **Congelado de hecho el 2026-10-07** por decisión de Juli (G03), sin firma formal de G02: no se esperan cambios. INT-01 sigue abierta en Taiga hasta que G02 acepte por escrito |
 | **Fecha** | 2026-10-06 |
 | **Lo redacta** | G03 `llm-service` (moderador, EP-08, épica #340) |
 | **Lo firman** | G03 `llm-service` · G02/Tema 11 (chat + notificaciones) · PO (solo D-1) |
