@@ -1,5 +1,10 @@
 # EP-08 / H07-03 — validation console: a simulated outage must recover in seconds, not minutes.
 llm:
+  gateway:
+    resilience:
+      # Solo perfil demo: permite observar OPEN -> HALF_OPEN -> CLOSED sin esperas largas.
+      breaker-min-calls: ${LLM_DEMO_GATEWAY_BREAKER_MIN_CALLS:2}
+      breaker-open-wait-s: ${LLM_DEMO_GATEWAY_BREAKER_OPEN_WAIT_S:5}
   moderation:
     resilience:
       # Breaker opens after the usual 5 calls but tries again (half-open) after 5 s instead of 30 s.
