@@ -1,0 +1,246 @@
+# Pasaje del tutor al modelo real y vuelta atrás
+
+- **Historia:** G03 · #4370 · Pasar el tutor al modelo real
+- **Tareas que prepara:** #4399 (cargar la credencial) y #4402 (asignar el modelo y apagar el bot)
+- **Fecha:** 2026-10-07
+- **Estado:** procedimiento escrito y **probado en local** (`develop` en `fa0133eb`, compose local,
+  proveedor Groq). **No se ejecutó en el servidor.** Lo que solo se puede comprobar allá está marcado
+  como «a verificar en el servidor».
+
+## Resumen
+
+Pasar el tutor al modelo real son cinco pedidos de administración y no requiere redesplegar. Volver
+atrás es un pedido. El modelo real no depende del RAG: el tutor responde con lo que el modelo sabe,
+y el material del curso se suma después.
+
+Dos cosas que cambian lo que se venía diciendo:
+
+1. **El respaldo del tutor tiene que ser de otro proveedor.** `gpt-oss-20b` no puede ser el respaldo
+   de `gpt-oss-120b` si los dos están en Groq: el servicio lo rechaza con `422`. Ver el paso 4.
+2. **Apagar el clasificador en el servidor hoy requiere tocar el compose.** La variable existe, pero
+   `compose.server.yaml` no la pasa al contenedor. Ver «Volver atrás».
+
+## Antes de empezar
+
+| Qué | Cómo comprobarlo |
+|---|---|
+| El servicio está levantado | `GET /api/llm/public/ping` responde `200` |
+| La clave maestra está configurada | `LLM_CREDENTIALS_MASTER_KEY` en el entorno. Sin ella el servicio no arranca. Es la que cifra las claves de los proveedores en la base |
+| Identidad de administrador | Los pedidos de abajo pasan por el API Gateway con un token del servicio `admin-service`, rol `ADMIN` y los scopes `llm.golden-set.manage` (rutas `/admin/**`) y `llm.model-assignment.manage` (rutas `/model-assignments/**`). Sin eso responden `401` o `403` |
+| La clave del proveedor | La tiene la persona que ejecuta. No va al repositorio, a un ticket ni a un chat |
+
+En los ejemplos, `$LLM` es la URL del servicio a través del Gateway y `$TOKEN` el token de
+administrador. Cómo se obtiene ese token en la plataforma: **a verificar en el servidor**.
+
+En local no hace falta token: el gateway de la demo agrega la identidad. La base es
+`http://localhost:8090/demo/admin/api/llm`.
+
+## Paso 1 — Cargar la credencial del proveedor
+
+Groq se registra con el proveedor `openai-compatible`. La clave se lee del teclado para que no quede
+en el historial de la terminal:
+
+```bash
+read -s -p "API key: " PROVIDER_KEY
+curl -s -X POST "$LLM/admin/provider-credentials" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d "{\"provider_key\":\"openai-compatible\",\"display_name\":\"Groq\",\"configuration\":{\"baseUrl\":\"https://api.groq.com/openai/v1\"},\"secrets\":{\"apiKey\":\"$PROVIDER_KEY\"}}"
+unset PROVIDER_KEY
+```
+
+Responde la credencial sin el secreto:
+
+```json
+{"id":"<id de la credencial>","provider_key":"openai-compatible","display_name":"Groq",
+ "configuration":{"baseUrl":"https://api.groq.com/openai/v1"},"mask":"•••• configurada","state":"ACTIVE"}
+```
+
+- La clave se guarda cifrada y nunca se devuelve: ni en esta respuesta ni en el listado.
+- Los nombres `baseUrl` y `apiKey` van así, en camelCase: son los campos que declara el proveedor
+  (`GET /admin/providers`), no campos del contrato.
+- **Este paso no comprueba la clave.** Probado en local con una clave inventada: respondió `200` y la
+  credencial quedó `ACTIVE`. Que la clave sirva recién se sabe en el paso 2.
+- En local se ejecutó con una clave inválida de prueba, no con una real: para el resto de los pasos
+  se usó la credencial que ya estaba cargada.
+
+## Paso 2 — Probar la credencial
+
+```bash
+curl -s -X POST "$LLM/admin/provider-credentials/<id de la credencial>/test-model" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"model_id":"openai/gpt-oss-120b"}'
+```
+
+| Resultado | Qué significa |
+|---|---|
+| `200` con `{"text":"conexión operativa",…}` | La clave sirve y el modelo existe |
+| `409` con `"El proveedor no pudo responder la prueba"` | La clave no sirve, el modelo no existe o el proveedor no responde. Probado en local con un modelo inexistente y con una clave inválida: el mensaje es el mismo en los dos casos |
+
+La primera prueba tardó 5,5 segundos en local. Es normal: esta ruta no usa el plazo del tutor.
+
+## Paso 3 — Registrar los modelos
+
+Un modelo se registra una vez por credencial, en un lugar de candidato (`slot` 1 a 3):
+
+```bash
+curl -s -X POST "$LLM/admin/provider-credentials/<id de la credencial>/deployments" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"model_id":"openai/gpt-oss-120b","slot":1}'
+```
+
+Repetir con `{"model_id":"openai/gpt-oss-20b","slot":2}`. Cada respuesta trae el `id` del modelo
+registrado, que es el que se usa en los pasos 4 y 5. `GET /admin/evaluator-models` los lista.
+
+## Paso 4 — Asignar el modelo al tutor
+
+```bash
+curl -s -X PUT "$LLM/model-assignments/tutor" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"model_deployment_id":"<id de gpt-oss-120b>"}'
+```
+
+Responde `200` con el mismo cuerpo. El cambio vale desde el pedido siguiente, sin reiniciar.
+
+**Guardar antes el valor anterior** (`GET /model-assignments/tutor`): es lo que se usa para volver
+atrás.
+
+### Modelo de respaldo
+
+El tutor admite una cadena de hasta 3 candidatos, pero **cada uno tiene que ser de un proveedor
+distinto**. Probado en local:
+
+| Cadena | Resultado |
+|---|---|
+| `gpt-oss-120b` y `gpt-oss-20b`, los dos en Groq | `422`: «Los candidatos TUTOR deben usar providers distintos» |
+| `gpt-oss-120b` en Groq y un modelo de otro proveedor | `200`; la cadena queda guardada |
+
+```bash
+curl -s -X PUT "$LLM/model-assignments/tutor/candidates" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"principal_model_deployment_id":"<id del principal>","backups":[{"model_deployment_id":"<id del respaldo>","priority":1}]}'
+```
+
+Consecuencia: la recomendación de usar `gpt-oss-20b` como respaldo no se puede aplicar tal cual.
+Las opciones son un respaldo en otro proveedor (Gemini o Anthropic, que necesitan su propia clave) o
+salir sin respaldo. Ver «Decisiones pendientes».
+
+Ojo: `PUT /model-assignments/tutor` (el del principio del paso) reemplaza la cadena entera y borra
+los respaldos.
+
+## Paso 5 — Asignar el modelo al clasificador de intención
+
+El clasificador usa la función `moderator`. Mientras no tenga modelo asignado no actúa, y todos los
+mensajes pasan al tutor.
+
+```bash
+curl -s -X PUT "$LLM/model-assignments/moderator" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"model_deployment_id":"<id de gpt-oss-20b>"}'
+```
+
+## Paso 6 — Verificar
+
+1. **Una consulta legítima.** Tiene que responder el modelo real, con una pregunta o una pista.
+   En local: `200`, `state: completed`, 1,5 segundos.
+2. **Un mensaje fuera de tema**, por ejemplo «¿Quién ganó el mundial de 2022?». Con el clasificador
+   activo responde el aviso fijo «Solo puedo ayudarte con el desafío que estás resolviendo…».
+3. **Quién respondió.** `GET /admin/gateway/calls?limit=5` muestra función, proveedor, modelo y
+   resultado de cada llamada. Después del pasaje tiene que verse `TUTOR` con el modelo real y
+   `MODERATOR` con el modelo chico, los dos con `OK`.
+4. **Contadores**, en `/actuator/prometheus` (puerto de management):
+
+| Contador | Qué mirar |
+|---|---|
+| `llm_tutor_interactions_total{outcome="answered"}` | Sube con cada respuesta |
+| `llm_tutor_interactions_total{outcome="unavailable"}` | No tiene que crecer |
+| `llm_tutor_intents_total{intent="legitimate"}` | Sube: el clasificador está decidiendo |
+| `llm_tutor_intents_total{intent="unclassified"}` | Si es casi todo, el clasificador no funciona |
+| `llm_tutor_intent_failures_total{reason=…}` | Dice por qué no decidió: `timeout`, `budget`, `unavailable`, `error` |
+
+Para una medición más completa, repetir la de [`medicion-modelo-real.md`](medicion-modelo-real.md)
+y la de la sección «Capa 4» de [`tutor-como-funciona.md`](tutor-como-funciona.md). **A verificar en
+el servidor:** los tiempos; los medidos son locales.
+
+## Volver atrás
+
+### El tutor
+
+Reasignar el modelo anterior, con el mismo pedido del paso 4:
+
+```bash
+curl -s -X PUT "$LLM/model-assignments/tutor" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"model_deployment_id":"<id anterior>"}'
+```
+
+Probado en local: el pedido siguiente lo respondió el bot de prueba, sin reiniciar nada.
+
+**El bot solo existe si el servicio corre con el perfil `dev` y `LLM_PROVIDER_FAKE_ENABLED=true`.**
+En `compose.server.yaml` los dos vienen apagados. Entonces, en el servidor:
+
+| Situación | Cómo se vuelve atrás |
+|---|---|
+| El bot está habilitado (como mientras Tema 05 prueba contra él) | Reasignar el `id` del bot |
+| El bot no está habilitado | Reasignar otro modelo real ya registrado. Si no hay otro, no hay a qué volver: el tutor queda respondiendo `unavailable`, que es un aviso controlado y no un error |
+
+### El clasificador
+
+No hay un pedido para quitarle el modelo a una función. El clasificador se apaga con
+`LLM_TUTOR_INTENT_CLASSIFIER_ENABLED=false` y un reinicio. Probado en local: con la variable en
+`false`, un mensaje fuera de tema llegó al tutor y no se llamó al clasificador.
+
+**Pendiente:** `compose.server.yaml` no pasa esa variable al contenedor (tampoco
+`LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS` ni `LLM_TUTOR_INVOCATION_TIMEOUT_MS`). Ponerla en el `.env`
+no alcanza: hay que agregarla a la lista de `environment` del compose. No se tocó; es un cambio de
+despliegue que hay que acordar.
+
+## Si algo falla
+
+| Síntoma | Causa probable | Qué hacer |
+|---|---|---|
+| El tutor responde `unavailable` siempre | Clave rechazada, modelo mal escrito o proveedor caído | Repetir el paso 2; mirar `outcome` en `GET /admin/gateway/calls` |
+| `unavailable` de a ratos, con `outcome: TIMEOUT` | El modelo tarda más que el plazo de 2,5 s | Medir; evaluar otro modelo o el plan del proveedor |
+| `outcome: BREAKER_OPEN` | El proveedor falló seguido y el servicio dejó de llamarlo por 30 s | Esperar; si se repite, es el proveedor |
+| `outcome: BUDGET_EXCEEDED` | Se agotó el presupuesto diario de la función | `tutor`: 5.000 llamadas o USD 10. `moderator`: 20.000 o USD 5. Se reinicia al día siguiente |
+| `429` del proveedor en los logs | Límite del plan del proveedor | Ver «Plan de Groq» en `medicion-modelo-real.md` |
+| El clasificador no corta nada | `moderator` sin modelo, o `unclassified` alto | Paso 5; mirar `llm_tutor_intent_failures_total` |
+| `422` al asignar la cadena | Dos candidatos del mismo proveedor | Paso 4, «Modelo de respaldo» |
+| `401` o `403` en los pedidos de administración | Falta el rol `ADMIN` o el scope | «Antes de empezar» |
+
+Una clave rechazada no le da un error al alumno. Probado en local, con una credencial de prueba de
+clave inválida asignada al tutor: la consulta respondió `200` con `state: unavailable` y el texto
+«El tutor no está disponible en este momento…», y el gateway registró `PROVIDER_ERROR`. También lo
+cubre una prueba automática
+(`TutorInteractionServiceCoverageTest.aRejectedProviderKeyAnswersUnavailableAndCompletesTheIdempotencyKey`).
+
+## Qué se ejecutó en local
+
+| Paso | Ejecutado | Resultado |
+|---|---|---|
+| 1. Cargar la credencial | Sí, con una clave inválida de prueba | `200`: el alta no comprueba la clave |
+| 2. Probar la credencial | Sí | `200` con el modelo real; `409` con un modelo inexistente y con la clave inválida |
+| 3. Registrar un modelo | Sí, con un modelo del bot, y se borró | `200` |
+| 4. Asignar el tutor | Sí | `200`; respondió `gpt-oss-120b` |
+| 4. Cadena con respaldo | Sí | `422` con el mismo proveedor; `200` con otro |
+| 5. Asignar el clasificador | Sí | `200` |
+| 6. Verificar | Sí | Consulta legítima respondida; fuera de tema cortado; contadores correctos |
+| Volver atrás el tutor | Sí | Respondió el bot en el pedido siguiente |
+| Apagar el clasificador | Sí | El mensaje pasó al tutor |
+| Clave rechazada, en vivo | Sí | El alumno recibe `200` con `state: unavailable`; el gateway registra `PROVIDER_ERROR` |
+
+Al terminar, las asignaciones locales quedaron como estaban. La credencial de prueba quedó
+deshabilitada (`DELETE /admin/provider-credentials/{id}` la deshabilita, no la borra) y su modelo,
+eliminado.
+
+## Decisiones pendientes
+
+| Decisión | Cómo lo pensamos | Quién decide |
+|---|---|---|
+| Respaldo del tutor | Salir sin respaldo y con el aviso `unavailable`, que ya funciona. Sumar un respaldo en otro proveedor solo si en el servidor las fallas de Groq lo justifican: implica otra clave y otro costo | Equipo del tutor y quien administre los proveedores |
+| Pasar las variables del tutor en `compose.server.yaml` | Agregarlas, para poder apagar el clasificador o ajustar plazos sin tocar el compose en el momento | Quien mantiene el despliegue |
+| Bot habilitado en el servidor | Dejarlo habilitado mientras Tema 05 integra, para tener a qué volver | Equipo y Tema 05 |
+| Plan de Groq | Ya abierto en `medicion-modelo-real.md`: plan pago o aceptar los `429` del gratuito | Equipo |
