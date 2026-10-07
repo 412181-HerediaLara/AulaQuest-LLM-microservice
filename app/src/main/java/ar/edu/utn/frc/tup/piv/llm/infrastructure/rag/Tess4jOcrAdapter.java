@@ -43,11 +43,12 @@ public final class Tess4jOcrAdapter implements OcrPort {
 
   /** Hilos de OCR simultáneos. Tesseract es una llamada nativa que no se puede
    * interrumpir: tras un timeout el hilo sigue hasta que la librería termina, así
-   * que el pool está acotado para que esos hilos no se acumulen sin límite. Las
-   * páginas que no consiguen hilo esperan en cola y vencen con su presupuesto. */
+   * que el pool limita la cantidad de hilos para que los colgados no se acumulen.
+   * La cola no tiene tope: las páginas que no consiguen hilo esperan en ella y,
+   * al vencer su presupuesto, se retiran de la cola (ver {@code abandon}). */
   private static final int OCR_MAX_THREADS = 2;
 
-  /** Ejecutor daemon acotado para limitar el render + OCR por presupuesto (B2). */
+  /** Ejecutor daemon de hilos limitados para el render + OCR por presupuesto (B2). */
   private static final ThreadPoolExecutor OCR_EXECUTOR = newOcrExecutor();
 
   /** Interruptor del OCR. */
