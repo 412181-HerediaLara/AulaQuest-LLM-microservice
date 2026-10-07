@@ -90,7 +90,7 @@ public class AttemptEvaluationService {
     DEFERRED
   }
 
-  /** Datos de {@code ATTEMPT_CLOSED}; transcript sin truncar.
+  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
    * @param attemptId id del intento cerrado a evaluar
    * @param courseCohortId curso/cohorte al que pertenece el intento
    * @param learnerId id del alumno que hizo el intento

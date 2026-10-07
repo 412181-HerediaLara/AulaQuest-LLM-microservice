@@ -87,6 +87,17 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
+  void aRetryRunsWithoutChallengeIdBecauseTheQueueDoesNotStoreIt() {
+    when(evaluation.evaluate(any())).thenReturn(EvaluationOutcome.COMPLETED);
+
+    worker.retryDue();
+
+    var attempt = ArgumentCaptor.forClass(ClosedAttempt.class);
+    verify(evaluation).evaluate(attempt.capture());
+    assertThat(attempt.getValue().challengeId()).isNull();
+  }
+
+  @Test
   void aRetryThatIsDeferredAgainKeepsTheReasonAndBacksOff() {
     when(evaluation.evaluate(any())).thenReturn(EvaluationOutcome.DEFERRED);
     Instant before = Instant.now();

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -23,11 +24,27 @@ class EvaluationAvailabilityServiceTest {
     UUID idempotencyKey = UUID.randomUUID();
 
     when(store.hasValidCalibration(challengeId)).thenReturn(false);
+    when(store.enqueue(attemptId, challengeId, idempotencyKey)).thenReturn(true);
 
     boolean queued = service.queueWhenUnavailable(attemptId, challengeId, idempotencyKey);
 
     assertThat(queued).isTrue();
     verify(store).enqueue(attemptId, challengeId, idempotencyKey);
+  }
+
+  @Test
+  void aChallengeWithoutAssignedCalibrationFailsInsteadOfPretendingToQueue() {
+    var store = mock(CalibrationWorkflowStore.class);
+    var service = new EvaluationAvailabilityService(store, true);
+    UUID attemptId = UUID.randomUUID();
+    UUID challengeId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+    when(store.hasValidCalibration(challengeId)).thenReturn(false);
+    when(store.enqueue(attemptId, challengeId, idempotencyKey)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.queueWhenUnavailable(attemptId, challengeId, idempotencyKey))
+        .isInstanceOf(CalibrationNotAssignedException.class)
+        .hasMessageContaining(challengeId.toString());
   }
 
   @Test

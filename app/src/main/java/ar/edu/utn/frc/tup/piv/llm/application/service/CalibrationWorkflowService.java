@@ -120,8 +120,10 @@ public class CalibrationWorkflowService {
 
     /** @param attemptId id del intento que originó la evaluación
      * @param challengeId id del desafío evaluado
-     * @param key clave de idempotencia del encolado */
-    void enqueue(UUID attemptId, UUID challengeId, UUID key);
+     * @param key clave de idempotencia del encolado
+     * @return true si el intento quedó en cola (recién encolado o ya lo estaba);
+     *     false si el desafío no tiene calibración asignada y no se encoló nada */
+    boolean enqueue(UUID attemptId, UUID challengeId, UUID key);
 
     /** @return la próxima evaluación en cola reclamada, si hay alguna */
     java.util.Optional<QueuedEvaluation> claimNextQueued();

@@ -129,8 +129,9 @@ public class DeferredEvaluationRetryWorker {
                 attempt.attemptId(),
                 attempt.courseCohortId(),
                 attempt.learnerId(),
-                // deferred_evaluations no persiste challengeId (US #369); con la compuerta
-                // apagada (llm.evaluations.calibration-gate-enabled=false) el null es inocuo.
+                // La compuerta corre antes de la primera evaluación y falla cerrada. Acá
+                // no se repite: deferred_evaluations no guarda challengeId. Revalidar
+                // la calibración al reintentar es la tarea #761 (pide una migración).
                 null,
                 attempt.transcript()));
     if (outcome == EvaluationOutcome.DEFERRED) {

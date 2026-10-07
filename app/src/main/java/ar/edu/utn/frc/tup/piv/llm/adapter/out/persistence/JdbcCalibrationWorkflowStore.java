@@ -113,22 +113,30 @@ public class JdbcCalibrationWorkflowStore
             challenge));
   }
 
-  /** Encola una evaluación pendiente para un intento, contra la calibración
-   * vigente del desafío.
+  /** Encola el intento contra la calibración asignada a su desafío.
    * @param attempt intento a evaluar.
    * @param challenge desafío del intento.
-   * @param key clave de idempotencia para evitar encolados duplicados. */
+   * @param key clave de idempotencia para evitar encolados duplicados.
+   * @return true si quedó en cola (nuevo o ya encolado); false si el desafío
+   *     no tiene calibración asignada. */
   @Override
-  public void enqueue(UUID attempt, UUID challenge, UUID key) {
-    jdbc.update(
-        "insert into"
-            + " llm.pending_evaluations(attempt_id,assignment_challenge_id,calibration_run_id,idempotency_key)"
-            + " select ?,a.challenge_id,a.calibration_run_id,? from"
-            + " llm.challenge_calibration_assignments a where a.challenge_id=? on"
-            + " conflict(attempt_id) do nothing",
-        attempt,
-        key,
-        challenge);
+  public boolean enqueue(UUID attempt, UUID challenge, UUID key) {
+    int inserted =
+        jdbc.update(
+            "insert into"
+                + " llm.pending_evaluations(attempt_id,assignment_challenge_id,calibration_run_id,idempotency_key)"
+                + " select ?,a.challenge_id,a.calibration_run_id,? from"
+                + " llm.challenge_calibration_assignments a where a.challenge_id=? on"
+                + " conflict(attempt_id) do nothing",
+            attempt,
+            key,
+            challenge);
+    return inserted > 0
+        || Boolean.TRUE.equals(
+            jdbc.queryForObject(
+                "select exists(select 1 from llm.pending_evaluations where attempt_id=?)",
+                Boolean.class,
+                attempt));
   }
 
   /** Reclama la próxima evaluación en cola, con {@code SELECT ... FOR UPDATE

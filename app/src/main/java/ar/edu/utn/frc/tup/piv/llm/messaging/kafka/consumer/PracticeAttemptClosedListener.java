@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
@@ -141,24 +142,48 @@ public class PracticeAttemptClosedListener {
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
     try {
-      // Un error inesperado no revierte la reserva del eventId (CA3 #367): el guard
-      // deshace lo que quedó a medias y deja el intento en la cola de reintentos.
-      guard.run(attempt, () -> evaluateOrQueue(attempt, eventId, eventType));
+      // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
+      // evalúa sin ella. Solo la evaluación se aísla (CA3 #367): el guard deshace
+      // lo que quedó a medias y encola el intento para reintentarlo.
+      if (!gateHandled(attempt, eventId, key, rawValue)) {
+        guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
+      }
     } finally {
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
       MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
     }
   }
 
-  private void evaluateOrQueue(ClosedAttempt attempt, UUID eventId, String eventType) {
-    if (availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId)) {
+  // true si la compuerta resolvió el aviso y no hay que evaluarlo.
+  private boolean gateHandled(ClosedAttempt attempt, UUID eventId, String key, String rawValue) {
+    try {
+      boolean queued =
+          availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId);
+      if (!queued) {
+        return false;
+      }
       LOG.info(
           "Evaluación encolada por falta de calibración [eventId={}, attemptId={}, challengeId={}]",
           eventId,
           attempt.attemptId(),
           attempt.challengeId());
-      return;
+    } catch (CalibrationNotAssignedException unassigned) {
+      LOG.error(
+          "Desafío sin calibración asignada, el intento no se evalúa [eventId={}, attemptId={},"
+              + " challengeId={}]",
+          eventId,
+          attempt.attemptId(),
+          attempt.challengeId());
+      deadLetterPublisher.send(
+          KafkaTopics.LLM_EVENTS,
+          key,
+          rawValue,
+          "Desafío sin calibración asignada: " + attempt.challengeId());
     }
+    return true;
+  }
+
+  private void evaluate(ClosedAttempt attempt, UUID eventId, String eventType) {
     evaluation.evaluate(attempt);
     LOG.info(
         "Evento procesado [eventId={}, eventType={}, attemptId={}]",

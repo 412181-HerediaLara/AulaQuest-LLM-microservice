@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -350,6 +351,39 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(evaluation, never()).evaluate(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void aChallengeWithoutAssignedCalibrationGoesToDeadLetterAndIsNeverEvaluated() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenThrow(new CalibrationNotAssignedException(challengeId));
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation, never()).evaluate(any());
+    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
+    var reason = ArgumentCaptor.forClass(String.class);
+    verify(deadLetter)
+        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
+    assertThat(reason.getValue())
+        .contains("sin calibración asignada")
+        .contains(challengeId.toString());
+  }
+
+  @Test
+  void ifTheGateFailsTheErrorPropagatesAndTheAttemptIsNeverEvaluatedWithoutIt() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenThrow(new IllegalStateException("DB error"));
+
+    assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("DB error");
+
+    verify(evaluation, never()).evaluate(any());
+    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
     verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
   }
 
