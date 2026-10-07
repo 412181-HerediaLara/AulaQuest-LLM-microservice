@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
@@ -229,6 +230,21 @@ public class RagQueryGuardrail {
   public void cacheResponse(String cacheKey, String pregunta, RagChatService.Response response) {
     if (response != null && "OK".equals(response.estado())) {
       queryCache.put(cacheKey + ":" + normalizeForCache(pregunta), response);
+    }
+  }
+
+  /** Invalida la caché de consultas de una cohorte (Tarea #4664). Es refuerzo,
+   * no garantía: la clave del chat incluye las fuentes autorizadas, así que el
+   * cambio de versión ya evita el hit obsoleto. Se invoca dentro de la
+   * transacción, antes del commit.
+   * @param courseCohortId cohorte a purgar; {@code null} no hace nada */
+  public void invalidateCohort(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return;
+    }
+    String prefix = courseCohortId + "|";
+    synchronized (queryCache) {
+      queryCache.keySet().removeIf(key -> key.startsWith(prefix));
     }
   }
 

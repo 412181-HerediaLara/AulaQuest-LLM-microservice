@@ -188,6 +188,31 @@ public class RagDocumentRepository {
         contentId);
   }
 
+  /** Versión no retirada ya indexada con ese hash (Tarea #4605, CA2); las
+   * retiradas se excluyen porque no pueden reactivarse ({@link #activate}).
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @param contentHash SHA-256 del contenido
+   * @return la versión no retirada con ese hash, si ya fue indexada */
+  public Optional<RagDocument> findByContentAndHash(
+      UUID courseCohortId, String contentId, String contentHash) {
+    if (courseCohortId == null || contentId == null || contentHash == null) {
+      return Optional.empty();
+    }
+    return jdbc
+        .query(
+            SELECT
+                + COLUMNS
+                + " from llm.rag_documents where course_cohort_id = ? and content_id = ?"
+                + " and content_hash = ? and retired_at is null limit 1",
+            (rs, rowNum) -> mapRow(rs),
+            courseCohortId,
+            contentId,
+            contentHash)
+        .stream()
+        .findFirst();
+  }
+
   /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en
    * una sola transacción; el nuevo ya tiene sus chunks insertados.
    * @param courseCohortId cohorte propietaria.
@@ -207,9 +232,10 @@ public class RagDocumentRepository {
    * versión anterior activa (Shadow Indexing, HU #4008). Rechaza activar un
    * documento sin fragmentos o volver a una versión más vieja que la activa.
    * @param courseCohortId cohorte propietaria
-   * @param documentId identificador del documento a activar */
+   * @param documentId identificador del documento a activar
+   * @return el documento releído ya con el estado activo resultante */
   @Transactional
-  public void activate(UUID courseCohortId, UUID documentId) {
+  public RagDocument activate(UUID courseCohortId, UUID documentId) {
     var target =
         jdbc.query(
             "select content_id, version, chunk_count, retired_at from llm.rag_documents where id = ?"
@@ -250,6 +276,9 @@ public class RagDocumentRepository {
           documentId,
           courseCohortId);
     }
+    // Relee el estado real ya persistido, en la misma transacción: la respuesta
+    // no se fabrica a mano (S6, PR #96).
+    return findById(documentId).orElseThrow(() -> new RagDocumentNotFoundException(documentId));
   }
 
   /** Identidad mínima de una versión a activar.
