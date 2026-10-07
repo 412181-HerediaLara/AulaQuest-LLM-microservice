@@ -1524,7 +1524,7 @@ components:
         total_cases: {type: integer, minimum: 0}
         successful_cases: {type: integer, minimum: 0}
         recall_at_3: {type: number, minimum: 0, maximum: 1}
-        citation_rate: {type: number, minimum: 0, maximum: 1}
+        citation_rate: {type: number, minimum: 0, maximum: 1, description: 'Casos que no se abstuvieron sobre el total de casos evaluados; no mide citas verificadas.'}
         abstention_rate: {type: number, minimum: 0, maximum: 1}
         cross_cohort_violations: {type: integer, minimum: 0}
         kpi_achieved: {type: boolean}
