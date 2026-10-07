@@ -37,12 +37,17 @@ administrador en la plataforma: **a verificar en el servidor**.
 
 ### El token y la clave no van en la línea de comandos
 
+En local no hace falta token: el gateway de la demo agrega la identidad. La base es
+`http://localhost:8090/demo/admin/api/llm`. Al correr el bloque de abajo en local, se puede escribir
+cualquier valor cuando pide el token.
+
 Lo que se pasa como argumento a `curl` lo puede ver cualquier usuario de la máquina con `ps` mientras
 el pedido corre. Por eso el token va en un archivo que solo lee su dueño y `curl` lo toma de ahí, y
 la clave del proveedor viaja por la entrada estándar (paso 1).
 
-Los comandos son para una terminal `bash` (Linux, macOS, WSL o Git Bash). No sirven tal cual en
-PowerShell, donde `curl` es otro programa y no acepta `-H @archivo`.
+Los comandos son para una terminal `bash` (Linux, WSL o Git Bash; en macOS, ejecutar `bash` antes,
+porque `zsh` interpreta distinto `read -p`). No sirven tal cual en PowerShell, donde `curl` es otro
+programa y no acepta `-H @archivo`.
 
 ```bash
 AUTH=$(mktemp)
@@ -58,7 +63,8 @@ unset TOKEN
 - `read -s` no muestra lo que se escribe ni lo deja en el historial, y `printf` es un comando interno
   de la terminal: no aparece en `ps`.
 
-Todos los pedidos de abajo usan `-H @"$AUTH"`. **Al terminar, borrarlo sin esperar a cerrar la
+`$AUTH` es una variable de esa terminal: todo el procedimiento se hace en la misma sesión. Todos los
+pedidos de abajo usan `-H @"$AUTH"`. **Al terminar, borrarlo sin esperar a cerrar la
 terminal:**
 
 ```bash
@@ -69,9 +75,6 @@ rm -f "$AUTH"
 
 Las asignaciones la exigen, con un identificador nuevo en cada pedido. Los ejemplos usan
 `$(uuidgen)`. Si no está instalado, en Linux sirve `$(cat /proc/sys/kernel/random/uuid)`.
-
-En local no hace falta token: el gateway de la demo agrega la identidad. La base es
-`http://localhost:8090/demo/admin/api/llm`.
 
 ## Paso 1 — Cargar la credencial del proveedor
 
