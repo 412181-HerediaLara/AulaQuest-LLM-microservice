@@ -218,9 +218,10 @@ public class RagDocumentRepository {
    * versión anterior activa (Shadow Indexing, HU #4008). Rechaza activar un
    * documento sin fragmentos o volver a una versión más vieja que la activa.
    * @param courseCohortId cohorte propietaria
-   * @param documentId identificador del documento a activar */
+   * @param documentId identificador del documento a activar
+   * @return el documento releído ya con el estado activo resultante */
   @Transactional
-  public void activate(UUID courseCohortId, UUID documentId) {
+  public RagDocument activate(UUID courseCohortId, UUID documentId) {
     var target =
         jdbc.query(
             "select content_id, version, chunk_count, retired_at from llm.rag_documents where id = ?"
@@ -261,6 +262,9 @@ public class RagDocumentRepository {
           documentId,
           courseCohortId);
     }
+    // Relee el estado real ya persistido, en la misma transacción: la respuesta
+    // no se fabrica a mano (S6, PR #96).
+    return findById(documentId).orElseThrow(() -> new RagDocumentNotFoundException(documentId));
   }
 
   /** Identidad mínima de una versión a activar.

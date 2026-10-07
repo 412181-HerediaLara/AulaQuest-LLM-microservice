@@ -62,14 +62,14 @@ public class RagVersionActivationService {
     }
 
     // Switch atómico en BD: desactiva la versión vigente y activa la nueva.
-    documents.activate(courseCohortId, documentId);
+    RagDocument activated = documents.activate(courseCohortId, documentId);
     // CA1: refuerzo. La garantía de no servir la versión anterior la da el
     // docKey del chat (cohorte + fuentes autorizadas); esta purga ocurre dentro
     // del @Transactional, antes del commit, así que por sí sola no la asegura.
     guardrail.invalidateCohort(courseCohortId);
 
     LOG.info("Shadow Indexing activado [documento={}, cohorte={}]", documentId, courseCohortId);
-    return new RagDocument(target.identity(), target.metadata(), new RagDocument.Lifecycle(true));
+    return activated;
   }
 
   /** Retira lógicamente una versión y purga la caché de la cohorte (Tarea

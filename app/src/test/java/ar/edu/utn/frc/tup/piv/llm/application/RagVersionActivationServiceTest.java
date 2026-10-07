@@ -33,12 +33,19 @@ class RagVersionActivationServiceTest {
         new RagDocument.Lifecycle(false));
   }
 
+  private RagDocument activeDocument(UUID id, UUID cohort, int chunkCount) {
+    RagDocument base = document(id, cohort, chunkCount);
+    return new RagDocument(base.identity(), base.metadata(), new RagDocument.Lifecycle(true));
+  }
+
   @Test
   void activateValidDocument_switchesVersionAndInvalidatesCache() {
     UUID cohort = UUID.randomUUID();
     UUID id = UUID.randomUUID();
     RagDocument target = document(id, cohort, 3);
     when(documents.findById(id)).thenReturn(Optional.of(target));
+    // El repositorio devuelve el documento releído ya activo (S6).
+    when(documents.activate(cohort, id)).thenReturn(activeDocument(id, cohort, 3));
 
     RagDocument result = service.activate(id, cohort);
 
