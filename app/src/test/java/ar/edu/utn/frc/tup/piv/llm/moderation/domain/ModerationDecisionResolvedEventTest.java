@@ -6,29 +6,65 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** El contrato AsyncAPI marca decision (ALLOW|BLOCK) y severity como obligatorias: el record lo exige. */
+/** El contrato AsyncAPI marca decision (ALLOW|BLOCK), severity (LOW|MEDIUM|HIGH) y decision_id como obligatorios;
+ * category va solo con BLOCK: el record lo exige. */
 class ModerationDecisionResolvedEventTest {
 
+    private static ModerationDecisionResolvedEvent event(String decision, String severity, String category, UUID id) {
+        return new ModerationDecisionResolvedEvent("m", decision, severity, category, id, null);
+    }
+
     @Test
-    void acceptsAllowAndBlock() {
-        assertThat(new ModerationDecisionResolvedEvent("m", "ALLOW", "BAJA", UUID.randomUUID(), null).decision()).isEqualTo("ALLOW");
-        assertThat(new ModerationDecisionResolvedEvent("m", "BLOCK", "MEDIA", UUID.randomUUID(), null).decision()).isEqualTo("BLOCK");
+    void acceptsAllowWithoutCategoryAndBlockWithIt() {
+        assertThat(event("ALLOW", "LOW", null, UUID.randomUUID()).decision()).isEqualTo("ALLOW");
+        assertThat(event("BLOCK", "MEDIUM", "OFFENSIVE", UUID.randomUUID()).category()).isEqualTo("OFFENSIVE");
+        assertThat(event("BLOCK", "HIGH", "THREAT", UUID.randomUUID()).severity()).isEqualTo("HIGH");
     }
 
     /** Must fail if PENDING can be published as a final verdict: chat would treat it as resolved. */
     @Test
     void rejectsPendingAndUnknownDecisions() {
-        assertThatThrownBy(() -> new ModerationDecisionResolvedEvent("m", "PENDING", "MEDIA", UUID.randomUUID(), null))
+        assertThatThrownBy(() -> event("PENDING", "MEDIUM", "OFFENSIVE", UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ModerationDecisionResolvedEvent("m", null, "MEDIA", UUID.randomUUID(), null))
+        assertThatThrownBy(() -> event(null, "MEDIUM", "OFFENSIVE", UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void rejectsMissingSeverity() {
-        assertThatThrownBy(() -> new ModerationDecisionResolvedEvent("m", "BLOCK", null, UUID.randomUUID(), null))
+    void rejectsMissingOrNonWireSeverity() {
+        assertThatThrownBy(() -> event("BLOCK", null, "OFFENSIVE", UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ModerationDecisionResolvedEvent("m", "BLOCK", " ", UUID.randomUUID(), null))
+        assertThatThrownBy(() -> event("BLOCK", " ", "OFFENSIVE", UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
+        // The stored Spanish value must be translated before it reaches the event.
+        assertThatThrownBy(() -> event("BLOCK", "MEDIA", "OFFENSIVE", UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** Must fail if a BLOCK leaves without category or an ALLOW leaves with one (contract section 3.3). */
+    @Test
+    void categoryTravelsOnlyWithBlock() {
+        assertThatThrownBy(() -> event("BLOCK", "MEDIUM", null, UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> event("ALLOW", "LOW", "OFFENSIVE", UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void rejectsAnUnknownCategory() {
+        assertThatThrownBy(() -> event("BLOCK", "MEDIUM", "NOPE", UUID.randomUUID()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void requiresDecisionIdAndMessageId() {
+        assertThatThrownBy(() -> event("BLOCK", "MEDIUM", "OFFENSIVE", null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ModerationDecisionResolvedEvent(" ", "BLOCK", "MEDIUM", "OFFENSIVE", UUID.randomUUID(), null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void defaultsTheTimestamp() {
+        assertThat(event("BLOCK", "MEDIUM", "OFFENSIVE", UUID.randomUUID()).resolvedAt()).isNotNull();
     }
 }

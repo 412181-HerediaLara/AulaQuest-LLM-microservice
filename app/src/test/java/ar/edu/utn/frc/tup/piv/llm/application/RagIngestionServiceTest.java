@@ -359,11 +359,11 @@ class RagIngestionServiceTest {
   }
 
   @Test
-  void listDelegatesToTheActiveDocumentsOfTheCourse() {
+  void listDelegatesToAllTheIndexedDocumentsOfTheCourse() {
     var documents = mock(RagDocumentRepository.class);
     UUID courseCohortId = UUID.randomUUID();
     var expected = List.of(sampleDocument(UUID.randomUUID()));
-    when(documents.findActiveByCourse(courseCohortId)).thenReturn(expected);
+    when(documents.findAllByCourse(courseCohortId)).thenReturn(expected);
     var service =
         buildService(
             mock(DocumentExtractionPort.class),
@@ -529,90 +529,6 @@ class RagIngestionServiceTest {
     verify(vectorStore).indexChunks(any(), anyList(), anyList());
   }
 
-  @Test
-  void retireThrowsNotFoundWhenTheDocumentDoesNotExist() {
-    var documents = mock(RagDocumentRepository.class);
-    when(documents.findById(any())).thenReturn(Optional.empty());
-    var service =
-        buildService(
-            mock(DocumentExtractionPort.class),
-            mock(DiagramDetectionPort.class),
-            mock(VectorStorePort.class),
-            documents,
-            mock(EmbeddingInvocationService.class));
-    UUID id = UUID.randomUUID();
-
-    assertThatThrownBy(() -> service.retire(id, UUID.randomUUID()))
-        .isInstanceOf(RagDocumentNotFoundException.class)
-        .hasMessageContaining(id.toString());
-    verify(documents, never()).deactivate(any());
-  }
-
-  @Test
-  void retireTreatsADocumentOfAnotherCohortAsNotFound() {
-    var documents = mock(RagDocumentRepository.class);
-    UUID id = UUID.randomUUID();
-    when(documents.findById(id)).thenReturn(Optional.of(sampleDocument(id)));
-    var service =
-        buildService(
-            mock(DocumentExtractionPort.class),
-            mock(DiagramDetectionPort.class),
-            mock(VectorStorePort.class),
-            documents,
-            mock(EmbeddingInvocationService.class));
-
-    // Misma excepción que "no existe": no se filtra la existencia de material de otra cohorte.
-    assertThatThrownBy(() -> service.retire(id, UUID.randomUUID()))
-        .isInstanceOf(RagDocumentNotFoundException.class);
-    verify(documents, never()).deactivate(any());
-  }
-
-  @Test
-  void retireIsIdempotentForAnAlreadyRetiredDocument() {
-    var documents = mock(RagDocumentRepository.class);
-    UUID id = UUID.randomUUID();
-    RagDocument alreadyRetired = sampleDocument(id).retire();
-    when(documents.findById(id)).thenReturn(Optional.of(alreadyRetired));
-    var service =
-        buildService(
-            mock(DocumentExtractionPort.class),
-            mock(DiagramDetectionPort.class),
-            mock(VectorStorePort.class),
-            documents,
-            mock(EmbeddingInvocationService.class));
-
-    RagDocument result = service.retire(id, alreadyRetired.courseCohortId());
-
-    assertThat(result.active()).isFalse();
-    // Aunque ya esté inactivo, el retiro marca retired_at para que activate() no
-    // lo resucite: antes el guard `if active()` lo dejaba reactivable (A2 PR #81).
-    verify(documents).retire(id);
-    verify(documents, never()).deactivate(any());
-  }
-
-  @Test
-  void retireMarksAnExistingDocumentOfTheCohortAsInactiveWithoutDeletingAnything() {
-    var documents = mock(RagDocumentRepository.class);
-    var vectorStore = mock(VectorStorePort.class);
-    UUID id = UUID.randomUUID();
-    RagDocument document = sampleDocument(id);
-    when(documents.findById(id)).thenReturn(Optional.of(document));
-    var service =
-        buildService(
-            mock(DocumentExtractionPort.class),
-            mock(DiagramDetectionPort.class),
-            vectorStore,
-            documents,
-            mock(EmbeddingInvocationService.class));
-
-    RagDocument result = service.retire(id, document.courseCohortId());
-
-    assertThat(result.active()).isFalse();
-    assertThat(result.id()).isEqualTo(id);
-    verify(documents).retire(id);
-    verify(vectorStore, never()).deleteChunks(any());
-  }
-
   /**
    * #669 — un archivo rechazado no deja rastro: ni fila en `rag_documents`, ni chunks, ni
    * `pdf_bytes` a medio guardar. La validación corre antes de tocar la base.
@@ -708,7 +624,7 @@ class RagIngestionServiceTest {
     when(diagrams.detectImages(any())).thenReturn(List.of());
     ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr =
         mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort.class);
-    when(ocr.recognize(any(), org.mockito.ArgumentMatchers.eq(1)))
+    when(ocr.recognize(any(), org.mockito.ArgumentMatchers.eq(1), any()))
         .thenReturn(Optional.of("texto reconocido por OCR"));
     VectorStorePort vectorStore = mock(VectorStorePort.class);
     RagDocumentRepository documents = mock(RagDocumentRepository.class);

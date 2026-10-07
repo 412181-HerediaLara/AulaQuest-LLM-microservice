@@ -61,7 +61,7 @@ class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
         String key = "it-h0203-allow-id-" + UUID.randomUUID();
 
         ModerationDecision stored = repository.insertIfAbsent(
-                ModerationDecision.verdict(key, "omni-moderation", 90L, "hash-" + key, ModerationSeverity.BAJA),
+                ModerationDecision.verdict(key, "omni-moderation", 90L, "hash-" + key, new ModerationDecision.Outcome(ModerationSeverity.BAJA, null)),
                 "curso-42", "student", null);
 
         assertThat(stored.getIncidentId()).isNotNull();
@@ -177,5 +177,68 @@ class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
         assertThat(replaced.getSeverity()).isEqualTo("ALTA");
         assertThat(rows(key)).isEqualTo(2);
         assertThat(repository.findLatestByKey(key).orElseThrow().getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+    }
+
+    // V74 — the public category is stored so that an idempotent retry answers the same BLOCK with its category.
+    @Test
+    void blockKeepsItsCategoryWhenReadBackAndOnAnIdempotentRetry() {
+        String key = "it-v74-category-" + UUID.randomUUID();
+        ModerationDecision block = ModerationDecision.verdict(
+                key, "omni-moderation", 90L, "hash-" + key, new ModerationDecision.Outcome(ModerationSeverity.ALTA, ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory.THREAT));
+
+        ModerationDecision first = repository.insertIfAbsent(block, "cohorte-7", null, null);
+        ModerationDecision retry = repository.insertIfAbsent(block, "cohorte-7", null, null);
+
+        assertThat(first.getCategory()).isEqualTo("THREAT");
+        assertThat(retry.getCategory()).isEqualTo("THREAT");
+        assertThat(repository.findLatestByKey(key)).get().satisfies(d -> {
+            assertThat(d.getSeverity()).isEqualTo("ALTA");
+            assertThat(d.getCategory()).isEqualTo("THREAT");
+        });
+        assertThat(rows(key)).isEqualTo(1);
+    }
+
+    /** An ALLOW is stored without a category: the column stays null. */
+    @Test
+    void allowIsStoredWithoutACategory() {
+        String key = "it-v74-allow-" + UUID.randomUUID();
+
+        repository.insertIfAbsent(ModerationDecision.verdict(key, "omni-moderation", 90L, "hash-" + key, new ModerationDecision.Outcome(ModerationSeverity.BAJA, ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory.THREAT)), "cohorte-7", null, null);
+
+        assertThat(jdbc.queryForObject("SELECT category FROM llm.moderation_decisions WHERE message_id = ?", String.class, key)).isNull();
+    }
+
+    /** The final decision that replaces a PENDING carries its category too (the deferred verdict path). */
+    @Test
+    void theSupersedingFinalDecisionKeepsItsCategory() {
+        String key = "it-v74-superseding-" + UUID.randomUUID();
+        repository.insertIfAbsent(decision(key, ModerationDecisionEnum.PENDING, null), "cohorte-7", null, null);
+
+        ModerationDecision finalDecision = repository.insertSuperseding(key, ModerationDecision.verdict(
+                key, "omni-moderation", 90L, "hash-" + key, new ModerationDecision.Outcome(ModerationSeverity.MEDIA, ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory.OFFENSIVE)), "cohorte-7", null, null);
+
+        assertThat(finalDecision.getCategory()).isEqualTo("OFFENSIVE");
+        assertThat(repository.findLatestByKey(key)).get().satisfies(d -> assertThat(d.getCategory()).isEqualTo("OFFENSIVE"));
+        assertThat(rows(key)).isEqualTo(2);
+    }
+
+    /** Rows saved before V74 have no category: they read back as null, nothing is made up. */
+    @Test
+    void rowsWithoutACategoryReadBackAsNull() {
+        String key = "it-v74-legacy-" + UUID.randomUUID();
+        repository.insertIfAbsent(decision(key, ModerationDecisionEnum.BLOCK, "MEDIA"), "cohorte-7", null, null);
+
+        assertThat(repository.findLatestByKey(key)).get().satisfies(d -> assertThat(d.getCategory()).isNull());
+    }
+
+    /** The CHECK of V74 refuses a value that is not one of the seven public categories. */
+    @Test
+    void theDatabaseRefusesAnUnknownCategory() {
+        String key = "it-v74-check-" + UUID.randomUUID();
+        repository.insertIfAbsent(decision(key, ModerationDecisionEnum.BLOCK, "MEDIA"), "cohorte-7", null, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "UPDATE llm.moderation_decisions SET category = 'NOPE' WHERE message_id = ?", key))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 }

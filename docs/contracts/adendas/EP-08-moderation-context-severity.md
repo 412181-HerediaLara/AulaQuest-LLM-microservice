@@ -1,5 +1,9 @@
 # Addendum v1.2.0 — Moderation: candidate + context → verdict with severity (EP-08)
 
+> **REEMPLAZADA (2026-10-06)** por [`../CONTRATO-MODERACION-LLM-CHAT.md`](../CONTRATO-MODERACION-LLM-CHAT.md), que es la
+> fuente única del acuerdo con chat y notificaciones (severidad `LOW/MEDIUM/HIGH`, `category`, `EXPIRED`, `snake_case`).
+> Este documento queda como historia de las decisiones D-1 a D-7; no se firma.
+
 > **Status: DRAFT (internal, `llm-service` side).** Written in S1 (`H01-01`). It is negotiated and
 > signed with notifications-service / chat in S2 (`INT-01`). Until then S1 builds against this draft
 > and the mock (decision E-2 in `EP-08-DEFINICION-FINAL.md`).

@@ -142,16 +142,19 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
 
   /** TTL: un trabajo PENDING más viejo que el plazo pasa a FAILED y olvida el texto (E-7). */
   @Test
-  void expireOlderThanFailsOldPendingJobsOnly() {
+  void expireFailsOldPendingJobsOnly() {
     String oldKey = "it-ttl-old-" + System.nanoTime();
     String freshKey = "it-ttl-fresh-" + System.nanoTime();
     repository.enqueue(new RemoderationWorkItem(0, oldKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto viejo", List.of(), 0));
     repository.enqueue(new RemoderationWorkItem(0, freshKey, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "texto nuevo", List.of(), 0));
     jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = now() - interval '25 hours' WHERE message_id = ?", oldKey);
 
-    int expired = repository.expireOlderThan(java.time.Duration.ofHours(24));
+    List<String> expired = repository.findExpired(java.time.Duration.ofHours(24));
 
-    assertThat(expired).isGreaterThanOrEqualTo(1);
+    assertThat(expired).contains(oldKey).doesNotContain(freshKey);
+    assertThat(repository.expire(oldKey, java.time.Duration.ofHours(24))).isTrue();
+    assertThat(repository.expire(freshKey, java.time.Duration.ofHours(24))).isFalse();
+    assertThat(repository.expire(oldKey, java.time.Duration.ofHours(24))).as("already closed").isFalse();
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEqualTo("FAILED");
     assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, oldKey)).isEmpty();
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");

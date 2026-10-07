@@ -500,6 +500,13 @@ class AgentMentionControllerIT {
           .filter(d -> d.courseCohortId().equals(courseCohortId) && d.active())
           .toList();
     }
+
+    @Override
+    public List<RagDocument> findAllByCourse(UUID courseCohortId) {
+      return docs.values().stream()
+          .filter(d -> d.courseCohortId().equals(courseCohortId))
+          .toList();
+    }
   }
 
   private static class SimulatedVectorStore implements VectorStorePort {

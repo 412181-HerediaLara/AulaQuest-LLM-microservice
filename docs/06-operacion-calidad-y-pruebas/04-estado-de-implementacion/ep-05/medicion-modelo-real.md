@@ -9,6 +9,11 @@
 ## Resumen
 
 **Recomendación: `openai/gpt-oss-120b` como modelo del tutor, con `openai/gpt-oss-20b` de respaldo.**
+
+> Actualización del 2026-10-07: la cadena de candidatos del tutor exige que cada candidato sea de un
+> proveedor distinto, así que `gpt-oss-20b` no puede ser el respaldo automático de `gpt-oss-120b` si
+> los dos están en Groq. Sigue siendo la alternativa para reasignar a mano. Ver
+> [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md).
 Es el que tuvo la latencia más estable (nunca pasó de 1 s, con el corte del Gateway en 3 s y el del
 tutor en 2,5 s), las pistas socráticas más completas y respondió siempre en español. Ningún modelo entregó
 la solución.
@@ -139,6 +144,6 @@ no pasó. Conviene repetir la medición en el servidor de la plataforma antes de
 | Tarea | Qué falta |
 |---|---|
 | #4400 · Precio real | Hecho: cota conservadora bajo `openai-compatible` (hallazgo 1). Precio por modelo y por tipo de token queda para #5013 |
-| #4399 · Credencial en producción | Registrar la credencial `openai-compatible` de Groq en el servidor |
-| #4402 · Asignar el modelo real | Asignar `gpt-oss-120b` a `tutor` en producción y dejar `gpt-oss-20b` como candidato de respaldo |
+| #4399 · Credencial en producción | Registrar la credencial `openai-compatible` de Groq en el servidor. Paso a paso en [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
+| #4402 · Asignar el modelo real | Asignar `gpt-oss-120b` a `tutor` en producción. `gpt-oss-20b` no puede ir como respaldo automático por ser del mismo proveedor; queda para el clasificador y como alternativa manual. Paso a paso y vuelta atrás en [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plan de Groq | Definir si se usa el plan pago o el failover antes de habilitarlo para alumnos |

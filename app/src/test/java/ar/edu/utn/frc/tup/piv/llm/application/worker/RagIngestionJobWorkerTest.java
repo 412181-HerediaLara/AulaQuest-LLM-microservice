@@ -160,7 +160,7 @@ class RagIngestionJobWorkerTest {
     when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
     var report =
         new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
-            UUID.randomUUID(), cohort, "c1", 1, 1, 1.0, 0.0, 0, 100, false);
+            UUID.randomUUID(), cohort, "c1", 1, 1, 1.0, 0.0, 0, 100, false, null);
     when(ingestion.ingestText(any(), anyList()))
         .thenThrow(
             new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(

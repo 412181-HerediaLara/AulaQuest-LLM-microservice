@@ -227,7 +227,7 @@ class ModerationCandidateDecisionServiceTest {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any())).thenReturn(Optional.empty());
         ModerationDecision verdictFromOtherThread = ModerationDecision.verdict(
-                "msg-1", "fake", 10, "h", ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA);
+                "msg-1", "fake", 10, "h", new ModerationDecision.Outcome(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA, null));
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(verdictFromOtherThread);
 
         var decision = service.decideCandidate(command("hola"));
@@ -282,7 +282,7 @@ class ModerationCandidateDecisionServiceTest {
     private static ModerationDecision stored(String candidate) {
         // Una decisión 1.2.x guarda el SHA-256 del candidato.
         return ModerationDecision.verdict("msg-1", "fake", 5, sha256(candidate),
-                ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.BAJA);
+                new ModerationDecision.Outcome(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.BAJA, null));
     }
 
     private static String sha256(String text) {
