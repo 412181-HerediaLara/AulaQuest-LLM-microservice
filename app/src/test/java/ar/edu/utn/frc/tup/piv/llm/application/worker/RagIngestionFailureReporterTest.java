@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -83,6 +84,18 @@ class RagIngestionFailureReporterTest {
             eq(cohort.toString()),
             eq(RagIngestionJobWorker.INGESTION_FAILED),
             any());
+  }
+
+  @Test
+  void aRecoverableFailureMarksTheJobFailedWithoutPublishingTheEvent() {
+    RagIngestionJob job = aJob();
+
+    reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
+
+    verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+    // COURSE_MATERIAL_INGESTION_FAILED es exclusivo de los fallos permanentes
+    // (reason PERMANENT_ERROR); un FAILED recuperable no rompe el contrato (B1 PR #81).
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
   }
 
   @Test

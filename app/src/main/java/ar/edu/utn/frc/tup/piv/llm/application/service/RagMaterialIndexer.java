@@ -5,19 +5,27 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,6 +39,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * subir el umbral. */
 @Service
 public class RagMaterialIndexer {
+  /** Diagnóstico de lotes de embeddings fallidos. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagMaterialIndexer.class);
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
   /** Largo máximo del nombre visible (columna VARCHAR(255)). */
@@ -40,6 +50,10 @@ public class RagMaterialIndexer {
   private final VectorStorePort vectorStore;
   /** Repositorio de documentos RAG. */
   private final RagDocumentRepository documents;
+  /** Clasifica y persiste las páginas del material (HU #3989). */
+  private final PageClassificationService pageClassification;
+  /** Evalúa y persiste la calidad de la ingesta (HU #3989). */
+  private final RagQualityService quality;
 
   /** Cola de ingesta: permite confirmar que el trabajo sigue vigente. */
   private final RagIngestionJobRepository ingestionJobs;
@@ -47,37 +61,48 @@ public class RagMaterialIndexer {
   private final EmbeddingInvocationService embeddings;
   /** Divide el texto extraído en fragmentos indexables. */
   private final TextChunker chunker;
+  /** Construye los chunks visuales del PDF (HU #3989). */
+  private final RagVisualIndexer visualIndexer;
   /** Timeout aplicado a la generación de embeddings. */
   private final Duration embeddingTimeout;
   /** Envuelve el switch de Shadow Indexing en una transacción. */
   private final TransactionTemplate transactionTemplate;
 
-  /** Almacenes que escribe el indexador.
+  /** Almacenes y post-proceso que escribe el indexador.
    * @param vectorStore almacén vectorial
    * @param documents repositorio de documentos RAG
-   * @param ingestionJobs cola de ingesta, para confirmar que el job sigue vigente */
+   * @param ingestionJobs cola de ingesta, para confirmar que el job sigue vigente
+   * @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad */
   public record Stores(
       VectorStorePort vectorStore,
       RagDocumentRepository documents,
-      RagIngestionJobRepository ingestionJobs) {
+      RagIngestionJobRepository ingestionJobs,
+      PageClassificationService pageClassification,
+      RagQualityService quality) {
   }
 
-  /** @param stores almacenes donde se indexa
+  /** @param stores almacenes y post-proceso donde se indexa
    * @param embeddingsParam vectorización de chunks
    * @param chunkerParam segmentador de texto
+   * @param visualIndexerParam construye los chunks visuales del PDF
    * @param transactionManagerParam gestor de transacciones
    * @param embeddingTimeoutMs timeout de embeddings, en milisegundos */
   public RagMaterialIndexer(
       Stores stores,
       EmbeddingInvocationService embeddingsParam,
       TextChunker chunkerParam,
+      RagVisualIndexer visualIndexerParam,
       PlatformTransactionManager transactionManagerParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs) {
     this.vectorStore = stores.vectorStore();
     this.documents = stores.documents();
     this.ingestionJobs = stores.ingestionJobs();
+    this.pageClassification = stores.pageClassification();
+    this.quality = stores.quality();
     this.embeddings = embeddingsParam;
     this.chunker = chunkerParam;
+    this.visualIndexer = visualIndexerParam;
     this.embeddingTimeout = Duration.ofMillis(embeddingTimeoutMs);
     this.transactionTemplate = new TransactionTemplate(transactionManagerParam);
   }
@@ -86,6 +111,14 @@ public class RagMaterialIndexer {
    * @param pages páginas del material, en orden
    * @return el documento indexado */
   public RagDocument ingestText(RagIngestionJob job, List<ExtractedPage> pages) {
+    return ingestText(job, pages, null);
+  }
+
+  /** @param job trabajo de ingesta reclamado
+   * @param pages páginas del material, en orden
+   * @param bytes contenido crudo del PDF, o {@code null} sin archivo
+   * @return el documento indexado */
+  public RagDocument ingestText(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
     UUID courseCohortId = job.courseCohortId();
     String contentId = job.contentId();
     int version = job.version();
@@ -105,12 +138,18 @@ public class RagMaterialIndexer {
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
-    String text = pages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
+    List<ExtractedPage> classifiedPages =
+        appendVisualChunks(courseCohortId, documentId, fileName, bytes, pages, chunks);
+    List<RagPage> classified = pageClassification.classify(classifiedPages);
+    appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    String text =
+        classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
     String preview =
         text.length() > PREVIEW_LENGTH ? text.substring(0, PREVIEW_LENGTH) + "..." : text;
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    // La red (embeddings) queda FUERA de la transacción.
-    List<EmbeddingResult> chunkEmbeddings = embeddings.embedBatch(chunkTexts, embeddingTimeout);
+    // La red (embeddings) queda FUERA de la transacción. Se vectoriza por lotes:
+    // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job.
+    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts);
 
     boolean replacing = !documents.findActiveByContent(courseCohortId, contentId).isEmpty();
     RagDocument document =
@@ -134,13 +173,96 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
-          documents.saveMaterial(document, job.source());
+          documents.saveMaterial(document, job.source(), contentHash(bytes));
+          pageClassification.persist(documentId, classified);
+          quality.evaluateAndPersist(
+              documentId,
+              courseCohortId,
+              contentId,
+              version,
+              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks));
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
           if (replacing) {
             documents.replaceActiveMaterial(courseCohortId, contentId, documentId);
           }
           return document;
         });
+  }
+
+  // Diagramas y tablas del PDF recién extraído (HU #3989); sin bytes, no hay.
+  private List<ExtractedPage> appendVisualChunks(
+      UUID courseCohortId,
+      UUID documentId,
+      String fileName,
+      byte[] bytes,
+      List<ExtractedPage> pages,
+      List<DocumentChunk> chunks) {
+    if (bytes == null || bytes.length == 0) {
+      return pages;
+    }
+    Set<Integer> diagramPages =
+        visualIndexer.appendDiagramChunks(courseCohortId, documentId, fileName, bytes, chunks);
+    List<ExtractedPage> classifiedPages = visualIndexer.withDiagramSignal(pages, diagramPages);
+    visualIndexer.appendTableChunks(courseCohortId, documentId, fileName, bytes, chunks);
+    return classifiedPages;
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param documentId id del documento en proceso
+   * @param fileName nombre del material
+   * @param bytes contenido del PDF, o {@code null}
+   * @param classified páginas clasificadas
+   * @param chunks lista a la que se agregan los textos OCR */
+  private void appendOcrChunks(
+      UUID courseCohortId,
+      UUID documentId,
+      String fileName,
+      byte[] bytes,
+      List<RagPage> classified,
+      List<DocumentChunk> chunks) {
+    if (bytes != null && bytes.length > 0) {
+      visualIndexer.appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    }
+  }
+
+  /** Vectoriza por lotes tolerando fallos parciales: un lote que falla deja sus
+   * fragmentos sin vector en vez de abortar la ingesta (consistente con el
+   * upload sincrónico).
+   * @param texts textos de los fragmentos, en orden
+   * @return un resultado por texto; {@code null} si el lote falló */
+  private List<EmbeddingResult> embedInLots(List<String> texts) {
+    List<EmbeddingResult> results = new ArrayList<>(texts.size());
+    for (int from = 0; from < texts.size(); from += RagIngestionService.EMBEDDING_LOT_SIZE) {
+      List<String> lot =
+          texts.subList(from, Math.min(from + RagIngestionService.EMBEDDING_LOT_SIZE, texts.size()));
+      try {
+        List<EmbeddingResult> embedded = embeddings.embedBatch(lot, embeddingTimeout);
+        for (int i = 0; i < lot.size(); i++) {
+          results.add(i < embedded.size() ? embedded.get(i) : null);
+        }
+      } catch (RuntimeException failure) {
+        LOG.warn(
+            "Lote de embeddings fallido, fragmentos pendientes [desde={}, hasta={}, motivo={}]",
+            from,
+            from + lot.size(),
+            failure.getClass().getSimpleName());
+        results.addAll(java.util.Collections.nCopies(lot.size(), null));
+      }
+    }
+    return results;
+  }
+
+  /** @param bytes contenido indexado, o {@code null}
+   * @return el SHA-256 hexadecimal del contenido, o {@code null} sin bytes */
+  private static String contentHash(byte[] bytes) {
+    if (bytes == null || bytes.length == 0) {
+      return null;
+    }
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException(exception);
+    }
   }
 
   /** El material fue dado de baja mientras se procesaba su trabajo. Desenrolla

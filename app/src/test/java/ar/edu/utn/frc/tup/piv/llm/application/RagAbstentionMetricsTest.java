@@ -108,7 +108,7 @@ class RagAbstentionMetricsTest {
     when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(
             DocumentChunk.nuevo(cohort, documentId, "apunte.pdf", 1, 0, "x").conSimilitud(0.9)));
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult("[Fuente: \"apunte.pdf\" | Página 40] dice...", "fake", "m"));
     ask(List.of(documentId), "pregunta con cita inventada por el modelo");
@@ -130,7 +130,7 @@ class RagAbstentionMetricsTest {
     when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(
             DocumentChunk.nuevo(cohort, documentId, "apunte.pdf", 1, 0, "x").conSimilitud(0.9)));
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("respuesta", "fake", "m"));
 
     assertThat(ask(List.of(documentId), "pregunta con respaldo").estado()).isEqualTo("OK");

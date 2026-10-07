@@ -18,8 +18,12 @@ public class GenerationRequestWorker {
     this.runner = runnerParam;
   }
 
-  /** Procesa el pedido más viejo que toque; si no hay, espera al próximo ciclo. */
-  @Scheduled(fixedDelayString = "${llm.generator.jobs.poll-delay-ms:2000}")
+  /** Procesa el pedido más viejo que toque; si no hay, espera al próximo ciclo.
+   * La primera pasada también espera poll-delay: sin eso corre al arrancar el
+   * contexto y compite con quien maneja la cola a mano (GenerationRequestIT). */
+  @Scheduled(
+      initialDelayString = "${llm.generator.jobs.poll-delay-ms:2000}",
+      fixedDelayString = "${llm.generator.jobs.poll-delay-ms:2000}")
   public void dispatch() {
     runner.runNext();
   }

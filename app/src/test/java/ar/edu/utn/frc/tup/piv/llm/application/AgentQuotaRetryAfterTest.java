@@ -87,7 +87,7 @@ class AgentQuotaRetryAfterTest {
             .conSimilitud(0.9);
     when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
         .thenReturn(List.of(chunk));
-    when(modelInvocationService.invoke(any(), anyString(), anyString(), any()))
+    when(modelInvocationService.invokeWithActor(any(), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("Respuesta", "tok", "model-v1"));
     when(moderation.decide(any()))
         .thenReturn(ModerationDecision.allow("msg", "CLEAN", "mock", 5, "h"));
@@ -107,7 +107,7 @@ class AgentQuotaRetryAfterTest {
       assertThat(service.processMention(request(cohort, i), actor)).isPresent();
     }
     verify(modelInvocationService, times(AGENT_DAILY_LIMIT))
-        .invoke(any(), anyString(), anyString(), any());
+        .invokeWithActor(any(), anyString(), anyString(), any(), any());
     clearInvocations(modelInvocationService, ragQueryService);
 
     assertThatThrownBy(() -> service.processMention(request(cohort, AGENT_DAILY_LIMIT), actor))
@@ -117,7 +117,7 @@ class AgentQuotaRetryAfterTest {
               assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
               assertThat(ex.getRetryAfterSeconds()).isEqualTo(43_200L);
             });
-    verify(modelInvocationService, never()).invoke(any(), anyString(), anyString(), any());
+    verify(modelInvocationService, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
     verify(ragQueryService, never()).queryCohortContext(any(), anyString(), anyInt());
   }
 

@@ -128,4 +128,21 @@ class ApiExceptionHandlerTest {
                 "request_id", "req-quota"))
         .doesNotContainKey("retryAfter");
   }
+
+  @Test
+  void mapsAnIngestionQualityFailureTo409WithItsReport() {
+    var report =
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
+            java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), "c", 1, 1, 10.0, 0.0, 0, 100,
+            false);
+    ProblemDetail problem =
+        handler.qualityBelowThreshold(
+            new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
+                report, java.util.List.of("MIN_CHARS_PER_PAGE")),
+            request);
+
+    assertThat(problem.getStatus()).isEqualTo(409);
+    assertThat(problem.getProperties()).containsEntry("error", "quality_below_threshold");
+    assertThat(problem.getProperties()).containsKey("quality_report");
+  }
 }

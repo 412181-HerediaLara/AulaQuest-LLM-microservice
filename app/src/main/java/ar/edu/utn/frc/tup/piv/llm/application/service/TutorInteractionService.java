@@ -251,7 +251,7 @@ public class TutorInteractionService {
 
       Conversation conversation =
           existing != null ? existing : conversations.save(nuevaConversacion(request));
-      TurnResult turn = classifiedTurn(request, conversation, traceId);
+      TurnResult turn = classifiedTurn(request, conversation, traceId, actor);
       response = turn.response();
       guard = turn.guard();
     }
@@ -269,7 +269,8 @@ public class TutorInteractionService {
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
   // al modelo, con el tiempo que dejó libre el clasificador.
-  private TurnResult classifiedTurn(Request request, Conversation conversation, String traceId) {
+  private TurnResult classifiedTurn(
+      Request request, Conversation conversation, String traceId, CallerIdentity actor) {
     var decision = intentGate.decide(request.message(), timeout);
     if (decision.blocked() != null) {
       return new TurnResult(
@@ -279,7 +280,7 @@ public class TutorInteractionService {
     messages.save(
         Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId));
     InvocationOutcome outcome =
-        invokeModel(request, conversation, recentHistory, decision.remaining());
+        invokeModel(request, conversation, recentHistory, decision.remaining(), actor);
     return processTurn(outcome, request, conversation, traceId);
   }
 
@@ -435,13 +436,17 @@ public class TutorInteractionService {
   }
 
   private InvocationOutcome invokeModel(
-      Request request, Conversation conversation, List<Message> history, Duration budget) {
+      Request request,
+      Conversation conversation,
+      List<Message> history,
+      Duration budget,
+      CallerIdentity actor) {
     String userPrompt =
         promptTemplate.buildUserPrompt(request.challengeId(), request.message(), history);
     String system = promptTemplate.buildSystemPrompt();
     long start = System.currentTimeMillis();
     try {
-      var result = models.invoke(ModelFunction.TUTOR, system, userPrompt, budget);
+      var result = models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor);
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),

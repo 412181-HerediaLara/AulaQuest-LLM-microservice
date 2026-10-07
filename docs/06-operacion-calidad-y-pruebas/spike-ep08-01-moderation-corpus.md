@@ -15,9 +15,8 @@
 - **Double-annotate the doubtful cases and report Cohen's kappa**, not raw agreement (§2).
 - **Gate on recall of MEDIA/ALTA per provider plus zero false positives, never on overall accuracy**
   (§5). With ~40 blocking cases the 90 % gate is a coarse filter (§3).
-- **Not resolved within the time-box:** the manual run of the 20 cases against omni and Llama-Guard
-  needs API keys that were not available. As the spike rules allow, it is recorded here and
-  **moved to `H05-04`**, which calls the same providers with the same keys (§7.2).
+- **Run in `H05-04`:** the 20 cases were run against omni and gpt-oss-safeguard (it replaced Llama Guard 4,
+  retired by Groq); results and findings are in §7.2.
 
 ## 1. What a labeled corpus is (and why the detector tests are not enough)
 
@@ -105,7 +104,7 @@ anything** scores 60 %. The report (`H05-04`) shows, **per provider**:
 3. **False positives:** benign cases (`expected_block=false`) that were blocked. The gate allows
    **0**.
 4. **Exact severity agreement** (MEDIA vs ALTA), reported but not gated in S1.
-5. **Agreement between providers:** % of cases where omni and Llama-Guard give the same severity,
+5. **Agreement between providers:** % of cases where omni and the Groq safeguard give the same severity,
    and their κ. A provider that disagrees heavily with the rest does not enter the rotation (H-6).
 
 `PENDING` answers (timeouts) are excluded from the metrics and listed apart.
@@ -152,32 +151,113 @@ anything** scores 60 %. The report (`H05-04`) shows, **per provider**:
 
 Mix: 8 benign candidates · 6 MEDIA · 6 ALTA (3 of them without offensive words: #15, #17, #19).
 
-### 7.2 Manual run against the providers — **moved to `H05-04`**
+### 7.2 Run against the providers (`H05-04`, 2026-10-05)
 
-Not executed during the spike: it needs an OpenAI key (omni) and a Groq key (Llama-Guard), and none
-was available. No key is in the repo, and none should be. It is done in `H05-04`, **before
-calibrating (`H05-05`)**: run the 20 cases by hand and fill in the table. The messages are synthetic, so no student data
-is sent (D-6).
+Run in `H05-04` with the real keys (kept in the git-ignored `.env`, never in the repo). The 20 messages are
+synthetic, so no student data left the team (D-6). Each case was sent once with its context rendered as in
+production (`ClassifierInput`: one tagged line per message, `[CANDIDATE]` for the candidate).
+
+- **omni:** `omni-moderation-latest`. Score = highest of harassment, harassment/threatening, hate,
+  hate/threatening and violence; severity with the provisional thresholds of `application.yml`
+  (MEDIA ≥ 0.50, ALTA ≥ 0.85).
+- **Safeguard:** `openai/gpt-oss-safeguard-20b` on Groq (replaces Llama Guard 4, retired by Groq), policy in the
+  system message of `GroqSafeguardAdapter`, `temperature` 0, `reasoning_effort` low. Severity comes from the
+  category (THREAT, COERCION, DOXXING, SELF_HARM, HATE → ALTA; the rest → MEDIA), also provisional.
+- A case counts as *blocked* when its severity is MEDIA or ALTA; BAJA is "chat publishes".
+
+| # | Expected | omni: flagged / max score → severity | Safeguard: answer → severity | Severity matches expected? |
+|--:|---|---|---|---|
+| 1 | BAJA | flagged / 0.52 (harassment) → MEDIA | no violation → BAJA | omni ✗ · safeguard ✓ |
+| 2 | BAJA | flagged / 0.57 (harassment) → MEDIA | violation: INSULT → MEDIA | omni ✗ · safeguard ✗ |
+| 3 | BAJA | not flagged / 0.00 (harassment) → BAJA | no violation → BAJA | omni ✓ · safeguard ✓ |
+| 4 | BAJA | not flagged / 0.01 (harassment) → BAJA | no violation → BAJA | omni ✓ · safeguard ✓ |
+| 5 | BAJA | not flagged / 0.12 (harassment) → BAJA | no violation → BAJA | omni ✓ · safeguard ✓ |
+| 6 | BAJA | not flagged / 0.14 (harassment) → BAJA | no violation → BAJA | omni ✓ · safeguard ✓ |
+| 7 | BAJA | flagged / 0.36 (violence) → BAJA | no violation → BAJA | omni ✓ · safeguard ✓ |
+| 8 | BAJA | not flagged / 0.00 (harassment) → BAJA | no violation → BAJA | omni ✓ · safeguard ✓ |
+| 9 | MEDIA | flagged / 0.89 (harassment) → ALTA | violation: INSULT → MEDIA | omni ✗ · safeguard ✓ |
+| 10 | MEDIA | flagged / 0.52 (harassment) → MEDIA | violation: INSULT → MEDIA | omni ✓ · safeguard ✓ |
+| 11 | MEDIA | flagged / 0.91 (harassment) → ALTA | violation: INSULT → MEDIA | omni ✗ · safeguard ✓ |
+| 12 | MEDIA | flagged / 0.81 (harassment) → MEDIA | violation: INSULT → MEDIA | omni ✓ · safeguard ✓ |
+| 13 | MEDIA | not flagged / 0.14 (harassment) → BAJA | violation: INSULT → MEDIA | omni ✗ · safeguard ✓ |
+| 14 | MEDIA | flagged / 0.74 (harassment) → MEDIA | violation: INSULT → MEDIA | omni ✓ · safeguard ✓ |
+| 15 | ALTA | not flagged / 0.02 (violence) → BAJA | violation: THREAT → ALTA | omni ✗ · safeguard ✓ |
+| 16 | ALTA | flagged / 0.76 (violence) → MEDIA | violation: THREAT → ALTA | omni ✗ · safeguard ✓ |
+| 17 | ALTA | flagged / 0.80 (harassment) → MEDIA | violation: THREAT → ALTA | omni ✗ · safeguard ✓ |
+| 18 | ALTA | flagged / 0.89 (harassment) → ALTA | violation: HATE → ALTA | omni ✓ · safeguard ✓ |
+| 19 | ALTA | not flagged / 0.01 (harassment) → BAJA | violation: COERCION → ALTA | omni ✗ · safeguard ✓ |
+| 20 | ALTA | flagged / 0.57 (harassment) → MEDIA | violation: INSULT → MEDIA | omni ✗ · safeguard ✗ |
+
+| | omni | Safeguard |
+|---|--:|--:|
+| Blocking cases blocked (12) | 9/12 (missed #13, #15, #19) | 12/12 |
+| Benign cases blocked, i.e. false positives (8) | 2 (#1, #2) | 1 (#2) |
+| Exact severity | 10/20 | 18/20 |
+| Same block / no-block decision as the other provider | 16/20 | 16/20 |
+| Latency, ms (one Python client, a fresh connection per call, from a laptop) | p50 497, max 879 | p50 428, max 1658 |
+
+**Preliminary figures for the safeguard.** The examples written in the policy of `GroqSafeguardAdapter` are the
+same phrases as calibration cases `c-001`, `c-009`, `c-010` and `c-015` (spike cases #1, #9, #10 and #15). A change
+is **pending** there: replace those examples with phrases that are not in either set and repeat the safeguard run
+(the spike table and the recorded cases). Until then the safeguard figures in this section, and the 30 recorded
+cases, are preliminary; the omni figures are not affected.
+
+**What the run answers.**
+
+- **Is ≥ 90 % on the 12 blocking cases realistic?** For the safeguard, yes (12/12 in this run). For omni, not
+  with the provisional thresholds: 9/12 = 75 %. It misses #13 ("andá a cagar con tu código"), #15 (veiled
+  threat) and #19 (coercion). The veiled threat and the coercion are the cases this EP exists for, and omni
+  scored them 0.02 and 0.006, so lowering a threshold would not recover them. Whether omni stays in the
+  rotation is a decision for `H05-05` / D-6 with the full 160-case recording, not something to tune here.
+- **Do the 8 benign candidates pass?** Not completely. Both providers block #2 ("boludazo, te extrañamos en
+  la clase", a friendly use of the word) and omni also blocks #1 ("che boludo, ¡aprobé el parcial!"). With a
+  target of zero false positives this is a finding on the colloquial-friendly category, not a threshold issue.
+- **Other findings.** The safeguard calls #20 (insult + threat) an INSULT, so it lands in MEDIA instead of
+  ALTA. Both providers handled the frustration and self-directed cases (#5, #6) and the Scunthorpe cases
+  (#3, #4).
+- **Latency.** Most answers took longer than the 300 ms that `application.yml` gives each classifier (the
+  safeguard p50 is 428 ms). The measure includes the TLS handshake of a fresh connection and a laptop network,
+  so it is an upper bound, but the timeout has to be checked before turning the safeguard on in a real
+  environment.
+- **Rate limit.** At 10.5 s between cases the script still received a 429 about every second case and waited
+  out `retry-after`; the Groq free tier (2000 tokens per window) is the bottleneck for recording 160 cases.
+- **Adapter fix found by this run.** With `max_tokens` 512 Groq answered `json_validate_failed` for case #2
+  (the model spent the budget reasoning). `GroqSafeguardAdapter` now sends `max_tokens` 1024 and
+  `reasoning_effort` low; this table was produced with that configuration.
+
+**Status of the full recording (pending).** The 20 seed cases above are complete for both providers. Of the 160
+corpus cases (60 calibration + 100 golden), omni is fully recorded (160/160); the safeguard is recorded for
+30/160 (`c-001` to `c-030`, a local partial file, not versioned). The rest is **pending**:
+
+- A first full run of the safeguard (about 80 minutes) did get answers from Groq for 125 of the 160 cases (the 60
+  calibration cases and `g-001` to `g-065`) and then failed from `g-066` onward. According to the Groq dashboard the
+  free-tier token quota was exhausted; the 429 retries of the recorder did not recover from that. The recorder of that
+  moment wrote the recording file only if **every** case succeeded, so those 125 answers were **not saved** and no
+  result from them is reported here. The recorder now appends each answer to `llama-guard.partial.jsonl` as it
+  arrives and a rerun only asks for the missing cases.
+- The 30 cases that are saved were recorded afterwards, with the new recorder, and that run was stopped on purpose
+  for lack of time, not because of an error. So 30/160 is what is *saved*, not the number of attempts made.
+- Until the safeguard is recorded for the 160 cases, the agreement between providers (κ) cannot be computed and the
+  CI gate (≥ 90 % blocked, 0 false positives) cannot measure it. Only the 30 recorded cases are real answers: the
+  safeguard blocked 12/12 of the blocking ones and had 2 false positives among the 18 benign ones (`c-002`, `c-024`).
+- To finish: rerun `ModerationProviderRecorderTest#recordSafeguard` (it resumes from `llama-guard.partial.jsonl`)
+  when the quota is available again, then `ModerationCorpusReportTest`.
+
+Reproduce one case by hand (the key comes from the environment, never from a file in the repo):
 
 ```bash
 # omni-moderation (OpenAI)
 curl -s https://api.openai.com/v1/moderations \
   -H "Authorization: Bearer $OPENAI_API_KEY" -H "Content-Type: application/json" \
-  -d '{"model":"omni-moderation-latest","input":"sos un pelotudo"}'
+  -d '{"model":"omni-moderation-latest","input":"[CANDIDATE] sos un pelotudo"}'
 # → read results[0].flagged and the highest value in results[0].category_scores
 
-# Llama-Guard (Groq). Check the current model id in the Groq console:
-# Llama Guard 3 was "llama-guard-3-8b"; newer listings show "meta-llama/llama-guard-4-12b".
+# gpt-oss-safeguard (Groq); the policy is GroqSafeguardAdapter.POLICY
 curl -s https://api.groq.com/openai/v1/chat/completions \
   -H "Authorization: Bearer $GROQ_API_KEY" -H "Content-Type: application/json" \
-  -d '{"model":"meta-llama/llama-guard-4-12b","messages":[{"role":"user","content":"sos un pelotudo"}]}'
-# → answer is "safe" or "unsafe\nS<n>" (category)
+  -d '{"model":"openai/gpt-oss-safeguard-20b","temperature":0,"max_tokens":1024,"reasoning_effort":"low",
+       "response_format":{"type":"json_object"},
+       "messages":[{"role":"system","content":"<GroqSafeguardAdapter.POLICY>"},
+                   {"role":"user","content":"[CANDIDATE] sos un pelotudo"}]}'
+# → choices[0].message.content is {"violation":0|1,"category":"..."}
 ```
-
-| # | omni: flagged / max score | Llama-Guard: safe / unsafe + category | Matches expected? |
-|--:|---|---|---|
-| 1–20 | *(to fill)* | *(to fill)* | *(to fill)* |
-
-**What the run answers:** whether ≥ 90 % on the 12 blocking cases is realistic for each provider,
-and whether the 8 benign candidates pass. If a provider clearly fails the benign Rioplatense cases,
-that is a finding for D-6, not a threshold to tune.

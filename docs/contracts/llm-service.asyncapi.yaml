@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 7.0.0
+  version: 8.0.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -45,7 +45,11 @@ channels:
       filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
       demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_* (incluido
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incidentId` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
-      `messageId` para MESSAGE_UNBLOCKED y MODERATION_DECISION_RESOLVED, `rubricVersionId` para CALIBRATION_*.
+      `messageId` para MESSAGE_UNBLOCKED; para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
+      campo `message_id` de su payload (la key es el valor, no el nombre del campo); `rubricVersionId` para CALIBRATION_*.
+      ESTILOS: los payloads de moderación viajan en snake_case (regla de proyecto) y los demás eventos de este tópico
+      siguen en camelCase hasta la ronda de proyecto; cada consumidor filtra por eventType y debe leer cada payload
+      con el estilo de su evento. El sobre de 6 campos es camelCase para todos.
       Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
@@ -61,6 +65,7 @@ channels:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       messageUnblocked: { $ref: '#/components/messages/MessageUnblocked' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
+      moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
       materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
   courses.events:
     address: courses.events
@@ -147,6 +152,10 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishModerationDecisionExpired:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
   publishMaterialIngestionFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -190,6 +199,9 @@ components:
     ModerationDecisionResolved:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ModerationDecisionResolvedEvent' }
+    ModerationDecisionExpired:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModerationDecisionExpiredEvent' }
     CourseMaterialUploaded:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialEvent' }
@@ -409,6 +421,9 @@ components:
           properties:
             eventType: { const: JAILBREAK_INCIDENT_DETECTED }
     MessageUnblockedEvent:
+      description: >
+        RETIRADO del circuito (contrato de moderación, sección 5.4): el docente resuelve en chat y llm-service no
+        re-publica nada. Chat no debe consumirlo. Se borra del código en INT-06.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -427,8 +442,10 @@ components:
                 resolutionReason: { type: string }
     ModerationDecisionResolvedEvent:
       description: >
-        EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (moderación 1.2.0). Lo lee
-        chat/notifications para publicar o dejar bloqueado el mensaje retenido. Nunca lleva el texto del candidato.
+        EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (contrato de moderación 3.0.0).
+        Lo lee chat/notifications para publicar o dejar bloqueado el mensaje retenido. Si el resultado es HIGH, chat
+        avisa al docente y al ADMIN desde este evento. Nunca lleva el texto del candidato. El payload viaja en
+        snake_case (regla de proyecto); el sobre de 6 campos no cambia.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -436,13 +453,34 @@ components:
             eventType: { const: MODERATION_DECISION_RESOLVED }
             payload:
               type: object
-              required: [messageId, decision, severity, decisionId, resolvedAt]
+              required: [message_id, decision, severity, category, decision_id, resolved_at]
               properties:
-                messageId: { type: string, description: 'idempotency_key del POST /decisions (adenda 1.2.0, punto abierto 1).' }
+                message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
                 decision: { type: string, enum: [ALLOW, BLOCK], description: 'Nunca PENDING.' }
-                severity: { type: string, enum: [BAJA, MEDIA, ALTA], description: 'BAJA con ALLOW; MEDIA o ALTA con BLOCK.' }
-                decisionId: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
-                resolvedAt: { type: string, format: date-time }
+                severity: { type: string, enum: [LOW, MEDIUM, HIGH], description: 'LOW con ALLOW; MEDIUM o HIGH con BLOCK.' }
+                category:
+                  type: [string, 'null']
+                  enum: [OFFENSIVE, HARASSMENT, THREAT, SEXUAL, VIOLENCE, SELF_HARM, OTHER, null]
+                  description: 'Categoría pública, solo para docente y ADMIN. null con ALLOW; siempre presente con BLOCK.'
+                decision_id: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
+                resolved_at: { type: string, format: date-time }
+    ModerationDecisionExpiredEvent:
+      description: >
+        EP-08: nadie pudo resolver un candidato que la API respondió PENDING (agotó los reintentos o superó el TTL de
+        24 h). Chat lo manda a revisión manual del docente; nunca lo publica solo. Nunca lleva el texto del candidato.
+        El payload viaja en snake_case (regla de proyecto).
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: MODERATION_DECISION_EXPIRED }
+            payload:
+              type: object
+              required: [message_id, decision_id, expired_at]
+              properties:
+                message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
+                decision_id: { type: string, format: uuid, description: 'decision_id de la fila PENDING que quedó sin resolver.' }
+                expired_at: { type: string, format: date-time }
     CourseMaterialEvent:
       description: >
         PROVISORIO — contrato de entrada propuesto por Tema 02 (courses.events). Un tipo
@@ -538,6 +576,14 @@ components:
                     - RETRIES_EXHAUSTED
 
 # Historial de versiones
+#
+# - **v8.0.0 (2026-10-06):** contrato de moderación 3.0.0 (EP-08, H01-07 y H01-10). Breaking change en
+#   `MODERATION_DECISION_RESOLVED`, que todavía no tiene consumidor real: el payload pasa a snake_case
+#   (`message_id`, `decision_id`, `resolved_at`; regla de proyecto), `severity` pasa de BAJA/MEDIA/ALTA a
+#   LOW/MEDIUM/HIGH y se agrega `category` (null con ALLOW). Se agrega `MODERATION_DECISION_EXPIRED`
+#   (`message_id`, `decision_id`, `expired_at`) cuando un PENDING agota los reintentos o vence el TTL.
+#   `MESSAGE_UNBLOCKED` queda retirado del circuito (sin cambio de payload). El sobre de 6 campos no cambia.
+#   Los demás eventos de `llm.events` siguen en camelCase hasta la ronda de proyecto: el tópico mezcla estilos.
 #
 # - **v7.0.0 (2026-10-04):** US #4446 (idempotencia y confiabilidad de la ingesta). La message key de
 #   `COURSE_MATERIAL_INGESTION_FAILED` pasa de `contentId` a `courseCohortId`, con

@@ -72,7 +72,7 @@ class TutorQuotaBddTest {
         .thenReturn(Optional.empty());
 
     modelInvocationService = mock(ModelInvocationService.class);
-    when(modelInvocationService.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
                 "¿Qué estructura pensaste para la solución?", "fake", "fake-socratic-v1"));
@@ -116,7 +116,7 @@ class TutorQuotaBddTest {
 
     int remainingFinal = quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, learnerId.toString());
     assertThat(remainingFinal).isEqualTo(remainingInicial - 1);
-    verify(modelInvocationService).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
+    verify(modelInvocationService).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -146,7 +146,7 @@ class TutorQuotaBddTest {
               assertThat(qe.getMessage()).contains("Agotaste las consultas diarias del tutor");
             });
 
-    verify(modelInvocationService, never()).invoke(any(), anyString(), anyString(), any());
+    verify(modelInvocationService, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -174,7 +174,7 @@ class TutorQuotaBddTest {
 
     int remainingFinal = quotaRegistry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, learnerId.toString());
     assertThat(remainingFinal).isEqualTo(remainingInicial);
-    verify(modelInvocationService, never()).invoke(any(), anyString(), anyString(), any());
+    verify(modelInvocationService, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -230,7 +230,7 @@ class TutorQuotaBddTest {
         .hasMessageContaining("Alcanzaste el tope de 15 consultas al tutor para este desafío")
         .satisfies(ex -> assertThat(((QuotaExceededException) ex).getRetryAfterSeconds()).isZero());
 
-    verify(modelInvocationService, never()).invoke(any(), anyString(), anyString(), any());
+    verify(modelInvocationService, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
   }
 
   @Test

@@ -34,6 +34,9 @@ public class RagIngestionJobRepository {
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
 
+  /** Tope de trabajos devueltos por {@code GET /rag/jobs} para una cohorte. */
+  private static final int MAX_JOBS_LISTED = 100;
+
   /** Causa registrada cuando el material se dio de baja mientras el trabajo esperaba. */
   static final String MATERIAL_REMOVED = "MATERIAL_REMOVED";
 
@@ -197,6 +200,32 @@ public class RagIngestionJobRepository {
     }
   }
 
+  /** Marca un trabajo como fallido pero recuperable (HU #3989, tarea 3996),
+   * sin mandarlo a la Dead-Letter Queue: puede reintentarse.
+   * @param id trabajo a marcar
+   * @param attempts intentos consumidos hasta el fallo
+   * @param reason causa legible del fallo */
+  public void markFailed(UUID id, int attempts, String reason) {
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'FAILED', attempts = ?, last_error = ?,"
+            + " updated_at = now() where id = ? and state = 'RUNNING'",
+        attempts,
+        reason,
+        id);
+  }
+
+  /** Devuelve a la cola un trabajo en FAILED para reintentarlo.
+   * @param id trabajo a reintentar
+   * @return {@code true} si el trabajo estaba en FAILED y se reencoló */
+  public boolean retryFailed(UUID id) {
+    return jdbc.update(
+            "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
+                + " next_attempt_at = now(), last_error = null, updated_at = now()"
+                + " where id = ? and state = 'FAILED'",
+            id)
+        > 0;
+  }
+
   /** Inserta la traza append-only del descarte (CA2).
    * @param jobId trabajo descartado
    * @param reason causa legible del descarte */
@@ -250,6 +279,19 @@ public class RagIngestionJobRepository {
         MATERIAL_REMOVED,
         courseCohortId,
         contentId);
+  }
+
+  /** Lista los trabajos de ingesta asociados a una cohorte de curso (HU #4008).
+   * Acotado a los más recientes para no devolver todo el histórico de la cohorte.
+   * @param courseCohortId cohorte propietaria
+   * @return los trabajos ordenados por fecha de creación decreciente */
+  public List<RagIngestionJob> findByCourseCohortId(UUID courseCohortId) {
+    return jdbc.query(
+        "select " + COLUMNS
+            + " from llm.rag_ingestion_jobs where course_cohort_id = ?"
+            + " order by created_at desc limit " + MAX_JOBS_LISTED,
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
   }
 
   /** Confirma que el trabajo sigue {@code RUNNING} y bloquea su fila hasta el

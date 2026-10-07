@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -39,7 +40,7 @@ class TutorInteractionServiceCoverageTest {
   @Test
   void timesOutAndAnswersUnavailableWithoutThrowing() {
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new ModelTimeoutException("timeout"));
     var service = service(models);
 
@@ -52,7 +53,7 @@ class TutorInteractionServiceCoverageTest {
   @Test
   void exhaustedTutorCandidatesAnswerUnavailableWithoutThrowing() {
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new ProviderUnavailableException("Se agotaron los candidatos TUTOR invocables"));
     var service = service(models);
 
@@ -65,7 +66,7 @@ class TutorInteractionServiceCoverageTest {
   @Test
   void invalidModelResponseAnswersUnavailable() {
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new InvalidModelResponseException("vacía"));
     var service = service(models);
 
@@ -77,7 +78,7 @@ class TutorInteractionServiceCoverageTest {
   @Test
   void aRejectedProviderKeyAnswersUnavailableAndCompletesTheIdempotencyKey() {
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenThrow(
             new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "credencial rechazada"));
     var idempotency = mock(IdempotencyRepository.class);
@@ -95,7 +96,7 @@ class TutorInteractionServiceCoverageTest {
   void buildsThePromptFromTheUserTemplateAndCompletes() {
     var models = mock(ModelInvocationService.class);
     UUID challengeId = UUID.randomUUID();
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("una pista socrática", "fake", "fake-socratic-v1"));
     var service = service(models);
     var request =
@@ -110,14 +111,15 @@ class TutorInteractionServiceCoverageTest {
     assertThat(response.message()).isEqualTo("una pista socrática");
     assertThat(response.state()).isEqualTo("completed");
     verify(models)
-        .invoke(
+        .invokeWithActor(
             eq(ModelFunction.TUTOR),
             anyString(),
             argThat(
                 value ->
                     value.contains("Desafío " + challengeId)
                         && value.contains("¿cómo valido el tope?")),
-            any());
+            any(),
+            nullable(CallerIdentity.class));
   }
 
   @Test
@@ -134,13 +136,13 @@ class TutorInteractionServiceCoverageTest {
     assertThat(response.state()).isEqualTo("completed");
     assertThat(response.message())
         .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard.SAFE_REDIRECT);
-    verify(models, org.mockito.Mockito.never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, org.mockito.Mockito.never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   @Test
   void replacesTheCompletionWhenItLeaksAnInlineInstructionInHigh() {
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "mirá, la solución es `while (i < n) { i++; }`", "fake", "fake"));
@@ -156,7 +158,7 @@ class TutorInteractionServiceCoverageTest {
   @Test
   void hidesOnlyTheLongCodeAndKeepsTheExplanationInMedium() {
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "Pensá en cada elemento.\n```java\nint a = 1;\nint b = 2;\nint c = 3;\n"
@@ -179,7 +181,7 @@ class TutorInteractionServiceCoverageTest {
     var models = mock(ModelInvocationService.class);
     String onlyCode = "```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```";
     String withExplanation = "Pensá en cada elemento.\n" + onlyCode;
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult(onlyCode, "fake", "fake"))
         .thenReturn(new ModelInvocationResult(withExplanation, "fake", "fake"));
     var service = service(models);
@@ -197,7 +199,7 @@ class TutorInteractionServiceCoverageTest {
   void letsAHintWithANameBetweenBackticksReachTheLearnerInMedium() {
     var models = mock(ModelInvocationService.class);
     String hint = "¿Qué pasa con `while` cuando la condición nunca cambia?";
-    when(models.invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult(hint, "fake", "fake"));
     var service = service(models);
 
@@ -221,7 +223,7 @@ class TutorInteractionServiceCoverageTest {
 
     assertThat(response.message()).isEqualTo("pista previa");
     assertThat(response.state()).isEqualTo("completed");
-    verify(models, org.mockito.Mockito.never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, org.mockito.Mockito.never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   @Test

@@ -12,8 +12,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -63,11 +67,15 @@ public class RagIngestionService {
   private static final String SAMPLE_PDF_NAME = "PRD-Plataforma-Gamificada-TP.pdf";
   /** Carpeta donde vive el documento de demostración en cada ubicación candidata. */
   private static final String SAMPLE_PDF_FOLDER = "fuentes";
+  /** Etiqueta de origen usada en las métricas de ingesta de archivos. */
+  private static final String METRIC_SOURCE_FILE = "file";
 
   /** Extrae texto y páginas del documento subido. */
   private final DocumentExtractionPort textExtractor;
   /** Detecta y decodifica diagramas/imágenes dentro del documento. */
   private final DiagramDetectionPort diagramDetector;
+  /** Construye los chunks visuales: diagramas, tablas y OCR (HU #3989). */
+  private final RagVisualIndexer visualIndexer;
   /** Almacén vectorial donde se indexan los chunks del documento. */
   private final VectorStorePort vectorStore;
   /** Mismas reglas que la consulta del alumno, aplicadas al material para
@@ -85,22 +93,34 @@ public class RagIngestionService {
   private final TextChunker chunker;
   /** Valida tamaño/formato del documento subido. */
   private final DocumentUploadValidator uploadValidator;
+  /** Clasifica y persiste las páginas del material subido (HU #3989). */
+  private final PageClassificationService pageClassification;
+  /** Evalúa y persiste la calidad de la ingesta (HU #3989). */
+  private final RagQualityService quality;
+  /** Métricas de observabilidad RAG (#4009). */
+  private final RagMetrics metrics;
   /** Tamaño máximo permitido del documento, en bytes. */
   private final long maxUploadBytes;
   /** Timeout aplicado a la generación de embeddings de los chunks. */
   private final Duration embeddingTimeout;
 
-  /** Extracción de texto y detección de diagramas del documento: siempre se invocan
-   * juntas al subir.
-   * @param textExtractor extrae texto y páginas del documento
-   * @param diagramDetector detecta y decodifica diagramas/imágenes del documento */
+  /** @param textExtractor extrae texto y páginas del documento
+   * @param diagramDetector detecta y decodifica diagramas/imágenes del documento
+   * @param tableExtraction extrae tablas con líneas del PDF (#3989)
+   * @param ocr reconoce texto de páginas escaneadas (#3989)
+   * @param objectStorage almacena las imágenes extraídas (#3989) */
   public record DocumentProcessing(
-      DocumentExtractionPort textExtractor, DiagramDetectionPort diagramDetector) { }
+      DocumentExtractionPort textExtractor,
+      DiagramDetectionPort diagramDetector,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort tableExtraction,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort objectStorage) { }
 
   /** Límites de la subida, tunables por configuración.
    * @param maxUploadBytes tamaño máximo permitido del documento, en bytes
-   * @param embeddingTimeoutMs timeout de generación de embeddings */
-  public record Limits(long maxUploadBytes, long embeddingTimeoutMs) { }
+   * @param embeddingTimeoutMs timeout de generación de embeddings
+   * @param maxProcessingMs tope de tiempo del OCR por documento, en milisegundos */
+  public record Limits(long maxUploadBytes, long embeddingTimeoutMs, long maxProcessingMs) { }
 
   /** Idempotencia de la subida: repositorio y el mapper de su payload,
    * siempre usados juntos.
@@ -108,16 +128,57 @@ public class RagIngestionService {
    * @param mapper mapper Jackson para el payload idempotente */
   public record IdempotentUpload(IdempotencyRepository idempotency, ObjectMapper mapper) { }
 
-  /** Colaboradores que participan en la indexación de los fragmentos.
-   * @param vectorStoreParam almacén vectorial de indexación
-   * @param documentsParam repositorio de documentos RAG
-   * @param embeddingsParam vectorización de los chunks
-   * @param chunkerParam divide el texto extraído en fragmentos indexables */
+  /** @param vectorStore almacén vectorial de indexación
+   * @param documents repositorio de documentos RAG
+   * @param embeddings vectorización de los chunks
+   * @param chunker divide el texto extraído en fragmentos indexables
+   * @param postProcessing clasificación de páginas y calidad */
   public record Indexing(
-      VectorStorePort vectorStoreParam,
-      RagDocumentRepository documentsParam,
-      EmbeddingInvocationService embeddingsParam,
-      TextChunker chunkerParam) { }
+      VectorStorePort vectorStore,
+      RagDocumentRepository documents,
+      EmbeddingInvocationService embeddings,
+      TextChunker chunker,
+      PostProcessing postProcessing) {
+
+    /** @param vectorStoreParam almacén vectorial de indexación
+     * @param documentsParam repositorio de documentos RAG
+     * @param embeddingsParam vectorización de los chunks
+     * @param chunkerParam divide el texto extraído en fragmentos indexables
+     * @param pageClassificationParam clasifica y persiste las páginas
+     * @param qualityParam evalúa y persiste la calidad */
+    public Indexing(
+        VectorStorePort vectorStoreParam,
+        RagDocumentRepository documentsParam,
+        EmbeddingInvocationService embeddingsParam,
+        TextChunker chunkerParam,
+        PageClassificationService pageClassificationParam,
+        RagQualityService qualityParam) {
+      this(
+          vectorStoreParam,
+          documentsParam,
+          embeddingsParam,
+          chunkerParam,
+          new PostProcessing(pageClassificationParam, qualityParam));
+    }
+  }
+
+  /** Post-proceso del material tras indexarlo (HU #3989, #4008).
+   * @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad
+   * @param metrics métricas de observabilidad RAG */
+  public record PostProcessing(
+      PageClassificationService pageClassification,
+      RagQualityService quality,
+      RagMetrics metrics) {
+
+    /** Compatibilidad sin métricas explícitas.
+     * @param pageClassificationParam clasifica y persiste las páginas
+     * @param qualityParam evalúa y persiste la calidad */
+    public PostProcessing(
+        PageClassificationService pageClassificationParam, RagQualityService qualityParam) {
+      this(pageClassificationParam, qualityParam, new RagMetrics());
+    }
+  }
 
   /** @param documentProcessing extracción de texto y detección de diagramas
    * @param indexing colaboradores de indexación de fragmentos
@@ -130,15 +191,29 @@ public class RagIngestionService {
       Limits limits) {
     this.textExtractor = documentProcessing.textExtractor();
     this.diagramDetector = documentProcessing.diagramDetector();
-    this.vectorStore = indexing.vectorStoreParam();
-    this.documents = indexing.documentsParam();
-    this.embeddings = indexing.embeddingsParam();
+    this.vectorStore = indexing.vectorStore();
+    this.documents = indexing.documents();
+    this.embeddings = indexing.embeddings();
     this.idempotency = idempotentUpload.idempotency();
     this.mapper = idempotentUpload.mapper();
-    this.chunker = indexing.chunkerParam();
+    this.chunker = indexing.chunker();
+    this.pageClassification = indexing.postProcessing().pageClassification();
+    this.quality = indexing.postProcessing().quality();
+    this.metrics = indexing.postProcessing().metrics();
     this.maxUploadBytes = limits.maxUploadBytes();
     this.uploadValidator = new DocumentUploadValidator(limits.maxUploadBytes());
     this.embeddingTimeout = Duration.ofMillis(limits.embeddingTimeoutMs());
+    this.visualIndexer =
+        new RagVisualIndexer(
+            new RagVisualIndexer.Ports(
+                this.diagramDetector,
+                this.embeddings,
+                documentProcessing.tableExtraction(),
+                documentProcessing.ocr(),
+                documentProcessing.objectStorage()),
+            this.chunker,
+            new RagVisualIndexer.Timeouts(
+                this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())));
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -164,10 +239,13 @@ public class RagIngestionService {
     }
 
     UUID documentId = UUID.randomUUID();
+    long start = System.nanoTime();
     ExtractedDocument extracted;
     try {
       extracted = textExtractor.extractTextWithPages(bytes);
     } catch (IOException exception) {
+      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
+      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, RagFailureReason.CORRUPTED_DOCUMENT);
       // Una IOException del extractor se rechaza con 422 y no deja ninguna
       // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
       // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
@@ -180,15 +258,20 @@ public class RagIngestionService {
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, extracted.pages()));
 
-    appendDiagramChunks(courseCohortId, documentId, fileName, bytes, chunks);
+    Set<Integer> diagramPages =
+        visualIndexer.appendDiagramChunks(courseCohortId, documentId, fileName, bytes, chunks);
+
+    List<ExtractedPage> classifiedPages = visualIndexer.withDiagramSignal(extracted.pages(), diagramPages);
+
+    visualIndexer.appendTableChunks(courseCohortId, documentId, fileName, bytes, chunks);
+    List<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage> classified =
+        pageClassification.classify(classifiedPages);
+    visualIndexer.appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
 
     String preview =
         extracted.fullText().length() > PREVIEW_LENGTH
             ? extracted.fullText().substring(0, PREVIEW_LENGTH) + "..."
             : extracted.fullText();
-
-    List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
 
     RagDocument document =
         new RagDocument(
@@ -204,6 +287,19 @@ public class RagIngestionService {
     // El documento se guarda primero: rag_chunks.document_id tiene FK
     // contra rag_documents.
     RagDocument saved = documents.save(document, bytes);
+    pageClassification.persist(saved.id(), classified);
+    // La calidad se evalúa sobre el texto realmente indexado (texto + OCR,
+    // tablas y diagramas) y antes de pagar los embeddings: un material que no
+    // pasa el umbral se rechaza sin vectorizar.
+    quality.evaluateAndPersist(
+        saved.id(),
+        courseCohortId,
+        null,
+        1,
+        IngestionQualityEvaluator.withIndexedText(extracted.pages(), chunks));
+
+    List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
+    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
     Set<UUID> suspects = instructionSuspects(chunks);
     try {
       if (suspects.isEmpty()) {
@@ -220,9 +316,14 @@ public class RagIngestionService {
         vectorStore.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
       }
     } catch (RuntimeException failure) {
+      metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
+      metrics.recordIngestionFailure(METRIC_SOURCE_FILE, RagFailureReason.STORAGE_ERROR);
       documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
     }
+    metrics.recordPagesExtracted(extracted.totalPages(), METRIC_SOURCE_FILE, "text");
+    metrics.recordChunksCreated(chunks.size(), METRIC_SOURCE_FILE);
+    metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "success");
     idempotency.complete(OPERATION, actor, idempotencyKey, saved.id(), mapper.valueToTree(saved));
     return saved;
   }
@@ -302,35 +403,6 @@ public class RagIngestionService {
     }
   }
 
-  /** Auto-indexa las imágenes genuinas; las `DESCONOCIDO` se descartan.
-   * @param courseCohortId cohorte propietaria
-   * @param documentId id del documento en proceso de subida
-   * @param fileName nombre del archivo
-   * @param bytes contenido del PDF
-   * @param chunks lista de chunks a la que se agregan los diagramas */
-  private void appendDiagramChunks(
-      UUID courseCohortId, UUID documentId, String fileName, byte[] bytes, List<DocumentChunk> chunks) {
-    try {
-      List<ImageDetection> images = diagramDetector.detectImages(bytes);
-      for (ImageDetection image : images) {
-        DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
-        if (!DiagramDecodeResult.TIPO_DESCONOCIDO.equalsIgnoreCase(
-            decoded.classification().tipoDiagrama())) {
-          chunks.add(
-              DocumentChunk.nuevo(
-                  courseCohortId,
-                  documentId,
-                  fileName,
-                  decoded.pageNumber(),
-                  chunks.size(),
-                  diagramChunkContent(fileName, decoded)));
-        }
-      }
-    } catch (Exception ignored) {
-      // Aviso, no aborta la indexación del documento — mismo criterio que la demo.
-    }
-  }
-
   /** Tamaño declarado por el cliente, para cortar antes de cargar el archivo
    * entero en memoria (#669). El límite real lo vuelve a verificar {@link
    * #upload} sobre los bytes ya leídos.
@@ -366,10 +438,27 @@ public class RagIngestionService {
             .filter(found -> found.belongsTo(courseCohortId))
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     RagDocument retired = document.retire();
-    if (document.active()) {
-      documents.deactivate(id);
-    }
+    // retired_at se fija SIEMPRE, también si ya estaba inactivo: un material
+    // desactivado (p. ej. reemplazado por Shadow Indexing) seguía siendo
+    // reactivable aunque la API lo hubiera retirado. Los materiales retirados
+    // antes de V73 no son distinguibles por la migración, así que ese caso
+    // histórico sigue siendo reactivable (limitación conocida).
+    documents.retire(id);
     return retired;
+  }
+
+  /** Obtiene el último reporte de calidad de un documento (HU #4008).
+   * @param documentId identificador del documento
+   * @return el reporte de calidad, si existe */
+  public Optional<QualityReport> getQualityReport(UUID documentId) {
+    return quality.latest(documentId);
+  }
+
+  /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
+   * @param documentId identificador del documento a activar
+   * @param courseCohortId cohorte propietaria */
+  public void activate(UUID documentId, UUID courseCohortId) {
+    documents.activate(courseCohortId, documentId);
   }
 
   /** @param id id del documento
@@ -408,7 +497,7 @@ public class RagIngestionService {
             .findById(documentId)
             .orElseThrow(() -> new IllegalArgumentException("Fuente no encontrada: " + documentId));
 
-    String content = diagramChunkContent(document.fileName(), result);
+    String content = visualIndexer.diagramChunkContent(document.fileName(), result);
     DocumentChunk chunk =
         DocumentChunk.nuevo(
             document.courseCohortId(),
@@ -417,31 +506,7 @@ public class RagIngestionService {
             result.pageNumber(),
             document.chunkCount() + 1,
             content);
-    vectorStore.addChunk(chunk, embedSafely(content));
-  }
-
-  /** Igual que la demo: un embedding fallido no bloquea la indexación del
-   * chunk, solo lo deja sin vector.
-   * @param content texto del chunk a vectorizar
-   * @return el embedding, o {@code null} si la generación falló */
-  private EmbeddingResult embedSafely(String content) {
-    try {
-      return embeddings.embed(content, embeddingTimeout);
-    } catch (Exception exception) {
-      return null;
-    }
-  }
-
-  private String diagramChunkContent(String fileName, DiagramDecodeResult result) {
-    return String.format(
-        "[Fuente: \"%s\" | Pág. %d | Figura/Diagrama: %s]%nTipo:"
-            + " %s%n%nInterpretación:%n%s%n%nEstructura:%n```mermaid%n%s%n```",
-        fileName,
-        result.pageNumber(),
-        result.classification().tituloDetectado(),
-        result.classification().tipoDiagrama(),
-        result.interpretacion() != null ? result.interpretacion() : "",
-        result.mermaidCode() != null ? result.mermaidCode() : "");
+    vectorStore.addChunk(chunk, visualIndexer.embedSafely(content));
   }
 
   /** Carga y auto-indexa el PDF de demostración PRD en la base de datos.

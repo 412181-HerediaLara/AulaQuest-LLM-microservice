@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -15,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
@@ -92,8 +92,10 @@ class RagIngestionJobWorkerTest {
             jobs,
             ingestion,
             new RagIngestionJobWorker.Extractors(
-                urlExtraction, courseContent, videoTranscript, documentExtraction),
-            failures),
+                urlExtraction, courseContent, videoTranscript, documentExtraction,
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
+            failures,
+            new RagMetrics()),
         new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
   }
 
@@ -152,6 +154,25 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aQualityRejectionLeavesTheJobInFailedForRetry() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    var report =
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
+            UUID.randomUUID(), cohort, "c1", 1, 1, 1.0, 0.0, 0, 100, false);
+    when(ingestion.ingestText(any(), anyList()))
+        .thenThrow(
+            new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
+                report, java.util.List.of("MIN_CHARS_PER_PAGE")));
+
+    worker.processNext();
+
+    verify(failures).reportFailed(eq(job), anyInt(), any(), any());
+    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
+  }
+
+  @Test
   void processesAFileJobDownloadingThroughTheGateway() throws Exception {
     RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
     onlyOneJob(job);
@@ -159,7 +180,7 @@ class RagIngestionJobWorkerTest {
     when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
-    when(ingestion.ingestText(any(), anyList())).thenReturn(document());
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
 
     worker.processNext();
 
@@ -387,7 +408,7 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void theRawFailureMessageStaysInternalInLastError() {
+  void theLastErrorIsAStableCodeWithoutTheRawUrl() {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x"))
@@ -399,7 +420,7 @@ class RagIngestionJobWorkerTest {
         .discardAndReport(
             eq(job),
             eq(1),
-            argThat(message -> message.contains("https://x")),
+            eq(RagIngestionJobWorker.SOURCE_REJECTED),
             eq(RagIngestionJobWorker.SOURCE_REJECTED));
   }
 
@@ -418,19 +439,19 @@ class RagIngestionJobWorkerTest {
 
   @Test
   void stableDetailsMapsEveryPermanentFailureToItsCode() {
-    assertThat(RagIngestionJobWorker.stableDetails(new InvalidDocumentSourceException("cifrado")))
+    assertThat(RagJobFailureClassifier.stableDetails(new InvalidDocumentSourceException("cifrado")))
         .isEqualTo(RagIngestionJobWorker.INVALID_SOURCE);
-    assertThat(RagIngestionJobWorker.stableDetails(new TranscriptNotFoundException("u")))
+    assertThat(RagJobFailureClassifier.stableDetails(new TranscriptNotFoundException("u")))
         .isEqualTo(RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE);
-    assertThat(RagIngestionJobWorker.stableDetails(new HtmlExtractionException("u", 403)))
+    assertThat(RagJobFailureClassifier.stableDetails(new HtmlExtractionException("u", 403)))
         .isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
-    assertThat(RagIngestionJobWorker.stableDetails(new HtmlExtractionException("u", 502)))
+    assertThat(RagJobFailureClassifier.stableDetails(new HtmlExtractionException("u", 502)))
         .isEqualTo(RagIngestionJobWorker.SOURCE_UNREACHABLE);
-    assertThat(RagIngestionJobWorker.stableDetails(new CourseContentException("/d", 404, "no")))
+    assertThat(RagJobFailureClassifier.stableDetails(new CourseContentException("/d", 404, "no")))
         .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
-    assertThat(RagIngestionJobWorker.stableDetails(new CourseContentException("/d", 503, "caido")))
+    assertThat(RagJobFailureClassifier.stableDetails(new CourseContentException("/d", 503, "caido")))
         .isEqualTo(RagIngestionJobWorker.GATEWAY_UNREACHABLE);
-    assertThat(RagIngestionJobWorker.stableDetails(new IllegalStateException("raro")))
+    assertThat(RagJobFailureClassifier.stableDetails(new IllegalStateException("raro")))
         .isEqualTo(RagIngestionJobWorker.PROCESSING_ERROR);
   }
 
@@ -439,7 +460,7 @@ class RagIngestionJobWorkerTest {
     RuntimeException wrapped =
         new RuntimeException("outer", new CourseContentException("/d", 404, "no existe"));
 
-    assertThat(RagIngestionJobWorker.stableDetails(wrapped))
+    assertThat(RagJobFailureClassifier.stableDetails(wrapped))
         .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
   }
 

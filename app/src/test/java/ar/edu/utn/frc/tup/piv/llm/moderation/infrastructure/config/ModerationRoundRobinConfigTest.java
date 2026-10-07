@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqLlamaGuardAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.BreakerWrappedClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
@@ -24,7 +24,7 @@ class ModerationRoundRobinConfigTest {
   void adaptersReportTheProviderIdUsedAsSeverityKey() {
     assertThat(new OpenAiModerationAdapter("http://127.0.0.1:1", "", "m", 300).providerId())
         .isEqualTo("omni-moderation");
-    assertThat(new GroqLlamaGuardAdapter("http://127.0.0.1:1", "", "m", 300).providerId())
+    assertThat(new GroqSafeguardAdapter("http://127.0.0.1:1", "k", "m", 300).providerId())
         .isEqualTo("llama-guard");
   }
 

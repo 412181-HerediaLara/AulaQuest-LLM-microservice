@@ -74,6 +74,21 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void storesAndReadsBackTheVisualClassificationOfAChunk() {
+    UUID documentId = setupDocument();
+    DocumentChunk figure =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 3, 0, "contenido de figura")
+            .conClasificacion("DIAGRAM", "figure/0");
+
+    vectorStore.indexChunks(documentId, java.util.List.of(figure), java.util.List.of(embedding(axisVector(2))));
+
+    var chunks = vectorStore.getChunks(documentId);
+    assertThat(chunks).hasSize(1);
+    assertThat(chunks.get(0).pageType()).isEqualTo("DIAGRAM");
+    assertThat(chunks.get(0).imageRef()).isEqualTo("figure/0");
+  }
+
+  @Test
   void indexChunksReplacesTheChunksOfTheDocument() {
     UUID documentId = setupDocument();
     vectorStore.indexChunks(
