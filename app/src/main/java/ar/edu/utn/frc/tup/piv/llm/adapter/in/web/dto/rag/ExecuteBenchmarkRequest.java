@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
 
@@ -33,5 +35,17 @@ public record ExecuteBenchmarkRequest(
         minScore,
         topK == null ? DEFAULT_TOP_K : topK,
         minChunks == null ? DEFAULT_MIN_CHUNKS : minChunks);
+  }
+
+  /** Indica si los parámetros de política son coherentes: {@code top_k} y
+   * {@code min_chunks} solo tienen efecto junto a {@code min_score}, por lo que
+   * enviarlos sin {@code min_score} es una entrada inválida. Es una regla de
+   * validación derivada, no un campo del contrato HTTP (de ahí {@code @JsonIgnore}).
+   * @return {@code true} si la corrida puede evaluar una política o usar la
+   *     vigente */
+  @JsonIgnore
+  @AssertTrue(message = "top_k y min_chunks requieren min_score")
+  public boolean isPolicyCoherent() {
+    return minScore != null || (topK == null && minChunks == null);
   }
 }

@@ -178,6 +178,26 @@ class RagBenchmarkControllerTest {
   }
 
   @Test
+  void postRunWithTopKButWithoutMinScoreIsAValidationError() throws Exception {
+    mvc.perform(
+            post(URL + "/runs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"course_cohort_id\":\"" + COHORT + "\",\"top_k\":4}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+  }
+
+  @Test
+  void postRunWithMinChunksButWithoutMinScoreIsAValidationError() throws Exception {
+    mvc.perform(
+            post(URL + "/runs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"course_cohort_id\":\"" + COHORT + "\",\"min_chunks\":2}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+  }
+
+  @Test
   void postRunWithoutCasesIsAProblemWithItsOwnCode() throws Exception {
     when(service.execute(eq(COHORT), any()))
         .thenThrow(new RagBenchmarkService.NoBenchmarkCasesException("sin casos"));
