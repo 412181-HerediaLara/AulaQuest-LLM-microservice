@@ -1295,6 +1295,7 @@ paths:
         '400': {description: Faltan campos obligatorios o la expectativa es incoherente, content: {application/problem+json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '422': {description: 'Ya existe un caso de benchmark con esa consulta para la cohorte (índice único idx_rag_bm_cases_cohort_query).', content: {application/problem+json: {schema: {type: object}}}}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
