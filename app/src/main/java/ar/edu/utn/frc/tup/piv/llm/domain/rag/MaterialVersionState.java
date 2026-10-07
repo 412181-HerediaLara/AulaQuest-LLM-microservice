@@ -5,11 +5,11 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /** Estado de una versión de material del RAG (LLM-EP09-H06, #3981).
- * Solo se activa una versión {@link #READY}; {@link #FAILED} puede volver a
- * {@link #QUEUED} (reintento) y {@link #RETIRED} es final. Una transición
- * fuera de la tabla lanza {@link InvalidMaterialVersionTransitionException}.
- * Regla pura: quien persiste el estado (activación atómica, #4604) la
- * consulta antes de escribir. */
+ * Solo se activa una versión {@link #READY}; {@link #FAILED} vuelve a
+ * {@link #QUEUED}, una activa reemplazada vuelve a {@link #READY} (#3986) y
+ * {@link #RETIRED} es final. Fuera de la tabla se lanza
+ * {@link InvalidMaterialVersionTransitionException}; quien persiste el estado
+ * la consulta antes de escribir. */
 public enum MaterialVersionState {
   /** Encolada, a la espera de que la ingesta la tome. */
   QUEUED,
@@ -33,7 +33,8 @@ public enum MaterialVersionState {
           case RUNNING -> EnumSet.of(READY, FAILED);
           case FAILED -> EnumSet.of(QUEUED, RETIRED);
           case READY -> EnumSet.of(ACTIVE, RETIRED);
-          case ACTIVE -> EnumSet.of(RETIRED);
+          // Reemplazada por una versión más nueva: queda lista para un rollback.
+          case ACTIVE -> EnumSet.of(READY, RETIRED);
           case RETIRED -> EnumSet.noneOf(MaterialVersionState.class);
         });
   }

@@ -118,6 +118,14 @@ public class RagDocumentRepository {
     jdbc.update("update llm.rag_documents set active = false where id = ?", id);
   }
 
+  /** @param id documento a consultar
+   * @return si la versión fue retirada explícitamente (#3986) */
+  public boolean isRetired(UUID id) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select retired_at is not null from llm.rag_documents where id = ?", Boolean.class, id));
+  }
+
   /** Retiro explícito del material (#4008): además de desactivarlo, lo marca
    * como retirado para que {@link #activate} no pueda resucitarlo — a diferencia
    * de {@link #deactivate}, que sí es reversible (Shadow Indexing).

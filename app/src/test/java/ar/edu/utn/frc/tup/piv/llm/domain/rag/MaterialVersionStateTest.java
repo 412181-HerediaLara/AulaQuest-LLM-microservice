@@ -34,6 +34,7 @@ class MaterialVersionStateTest {
           List.of(FAILED, RETIRED),
           List.of(READY, ACTIVE),
           List.of(READY, RETIRED),
+          List.of(ACTIVE, READY),
           List.of(ACTIVE, RETIRED));
 
   static Stream<Arguments> validTransitions() {
@@ -75,10 +76,10 @@ class MaterialVersionStateTest {
   }
 
   @Test
-  @DisplayName("La matriz cubre las 36 combinaciones: 9 válidas y 27 inválidas")
+  @DisplayName("La matriz cubre las 36 combinaciones: 10 válidas y 26 inválidas")
   void theMatrixCoversEveryPair() {
-    assertThat(validTransitions()).hasSize(9);
-    assertThat(invalidTransitions()).hasSize(27);
+    assertThat(validTransitions()).hasSize(10);
+    assertThat(invalidTransitions()).hasSize(26);
   }
 
   @ParameterizedTest
@@ -87,6 +88,12 @@ class MaterialVersionStateTest {
     assertThat(from.canTransitionTo(null)).isFalse();
     assertThatThrownBy(() -> from.transitionTo(null))
         .isInstanceOf(InvalidMaterialVersionTransitionException.class);
+  }
+
+  @Test
+  @DisplayName("#3986: una versión activa reemplazada vuelve a READY y puede reactivarse")
+  void aReplacedActiveVersionGoesBackToReady() {
+    assertThat(ACTIVE.transitionTo(READY).transitionTo(ACTIVE)).isEqualTo(ACTIVE);
   }
 
   @Test
