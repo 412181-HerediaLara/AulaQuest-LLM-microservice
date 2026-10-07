@@ -6,6 +6,8 @@
 - **Historia:** [`docs/historias/ep-09/h01.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-09/h01.md)
 - **Código:** `api/RagController`, `application/RagIngestionService`, `domain/rag/*`,
   `infrastructure/rag/{TikaDocumentExtractionAdapter,PdfDiagramDetectionAdapter}`,
+  `application/service/RagVisualIndexer` (diagramas, tablas y OCR — ver
+  [ingesta-visual.md](ingesta-visual.md)),
   `infrastructure/persistence/{RagDocumentRepository,PgVectorStoreAdapter}`
 
 ## Qué hace
@@ -42,8 +44,9 @@ y sus services de `rag/service/`:
   de despliegue sobre esa recomendación futura; a revisar antes de escalar.
 - **`InMemoryRagVectorStore`** (fallback TF-IDF automático sin Postgres) — no es rama de
   producción en `llm-service` (siempre hay pgvector). No se portó ni como test double activo.
-- **Pipeline de visión (OpenCV/Tess4J)** del spike `docs/31` — la decodificación de diagramas
-  sigue siendo la heurística de la demo, no el pipeline completo que el spike investigó.
+- **Pipeline de visión completo (OpenCV)** del spike `docs/31` — la *decodificación* de diagramas
+  sigue siendo la heurística de la demo (bounding boxes + texto vectorial). El **OCR** de páginas
+  escaneadas sí usa Tess4J/Tesseract (ver [ingesta-visual.md](ingesta-visual.md)).
 
 ## Autorización
 

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,7 +101,7 @@ class RagMetricsTest {
     metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
 
     assertThat(
-            registry.find("llm.rag.abstentions").tag("reason", "no_source").counter().count())
+            registry.find("llm.rag.abstentions").tag("reason", "blocked_no_source").counter().count())
         .isEqualTo(1.0);
     assertThat(registry.find("llm.rag.unactivated.indices").counter().count()).isEqualTo(1.0);
     assertThat(
@@ -108,5 +110,31 @@ class RagMetricsTest {
     assertThat(
             registry.find("llm.rag.ingestion.jobs").tag("state", "dead_letter").counter().count())
         .isEqualTo(1.0);
+  }
+
+  @Test
+  void recordsOcrTruncation() {
+    metrics.recordOcrTruncated();
+
+    assertThat(registry.find("llm.rag.ingestion.ocr.truncated").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
+  void exposesTheIngestionMetricsInThePrometheusRegistry() {
+    PrometheusMeterRegistry prometheus =
+        new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+    RagMetrics prometheusMetrics = new RagMetrics(prometheus);
+
+    prometheusMetrics.recordPagesExtracted(2, "file", "text");
+    prometheusMetrics.recordJobStateTransition(RagJobState.SUCCEEDED);
+    prometheusMetrics.recordOcrTruncated();
+
+    assertThat(prometheus.scrape())
+        .contains("llm_rag_ingestion_pages_total")
+        .contains("source_type=\"file\"")
+        .contains("llm_rag_ingestion_jobs_total")
+        .contains("state=\"succeeded\"")
+        .contains("llm_rag_ingestion_ocr_truncated_total");
   }
 }

@@ -129,7 +129,7 @@ class RagEmbeddingsH03BddIT extends AbstractIntegrationIT {
                     + " pequeños hasta llegar a un caso base que corta la llamada.",
                 "Unidad 11. El modelo relacional organiza los datos en tablas con filas, columnas,"
                     + " claves primarias y claves foráneas entre las tablas."));
-    assertThat(document.path("pending_chunks").asInt()).isZero();
+    assertThat(document.path("pending_reindex_chunks").asInt()).isZero();
 
     List<DocumentChunk> top3 =
         ragQuery.retrieveCohortContext(
@@ -169,16 +169,16 @@ class RagEmbeddingsH03BddIT extends AbstractIntegrationIT {
     JsonNode document = upload(pdf(pages));
 
     assertThat(document.path("chunk_count").asInt()).isEqualTo(20);
-    assertThat(document.path("pending_chunks").asInt()).isEqualTo(4);
+    assertThat(document.path("pending_reindex_chunks").asInt()).isEqualTo(4);
     JsonNode listed = listDocuments().get(0);
-    assertThat(listed.path("pending_chunks").asInt()).isEqualTo(4);
+    assertThat(listed.path("pending_reindex_chunks").asInt()).isEqualTo(4);
 
     // Cuando el proveedor vuelve, el reindexado completa los pendientes.
     PROVIDER.removeStub(down);
     while (reindex.reindexNextBatch() > 0) {
       // un lote por vuelta
     }
-    assertThat(listDocuments().get(0).path("pending_chunks").asInt()).isZero();
+    assertThat(listDocuments().get(0).path("pending_reindex_chunks").asInt()).isZero();
   }
 
   @Test

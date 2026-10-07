@@ -1,0 +1,115 @@
+<div class="dashboard">
+  <header class="header">
+    <h1>Monitoreo de ingesta</h1>
+    <div class="cohort-picker">
+      <label for="cohort-id">Cohorte</label>
+      <input
+        id="cohort-id"
+        type="text"
+        placeholder="course_cohort_id"
+        [value]="courseCohortId()"
+        (input)="courseCohortId.set($any($event.target).value)" />
+      <generic-button [variant]="'cyan'" [disabled]="loading()" (click)="load()">
+        Cargar
+      </generic-button>
+    </div>
+  </header>
+
+  @if (error(); as err) {
+    <generic-callout [tone]="'red'" title="Error">
+      {{ err }}
+    </generic-callout>
+  }
+
+  @if (loading()) {
+    <div class="loading">
+      <generic-spinner [label]="'Cargando cohorte…'" />
+    </div>
+  }
+
+  @if (!loading() && documents().length === 0 && jobs().length === 0 && !error()) {
+    <generic-empty-state
+      title="Sin datos"
+      description="Ingresá una cohorte y cargá su material." />
+  } @else if (!loading()) {
+    <div class="kpis">
+      <generic-card [tone]="'cyan'" [padding]="'sm'">
+        <generic-stat label="Documentos" [value]="documents().length" [tone]="'cyan'" />
+      </generic-card>
+      <generic-card [tone]="'green'" [padding]="'sm'">
+        <generic-stat label="Activos" [value]="activeCount()" [tone]="'green'" />
+      </generic-card>
+      <generic-card [tone]="'gold'" [padding]="'sm'">
+        <generic-stat label="Ingestas en curso" [value]="inProgressCount()" [tone]="'gold'" />
+      </generic-card>
+      <generic-card [tone]="'red'" [padding]="'sm'">
+        <generic-stat label="Fallidas" [value]="failedCount()" [tone]="'red'" />
+      </generic-card>
+    </div>
+
+    <section class="materials" aria-labelledby="materials-title">
+      <h2 id="materials-title">Materiales indexados</h2>
+      @if (documents().length === 0) {
+        <generic-empty-state
+          title="Sin materiales"
+          description="Los documentos indexados de la cohorte aparecerán acá." />
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Material</th>
+                <th scope="col">Páginas</th>
+                <th scope="col">Chunks</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (doc of documents(); track doc.id) {
+                <tr>
+                  <td>
+                    <span class="file-name">{{ doc.filename }}</span>
+                    <small class="muted">{{ doc.preview_text }}</small>
+                  </td>
+                  <td>{{ doc.page_count }}</td>
+                  <td>{{ doc.chunk_count }}</td>
+                  <td>
+                    <generic-badge [tone]="doc.active ? 'green' : 'gold'" [appearance]="'solid'">
+                      {{ doc.active ? 'Activo' : 'Pendiente' }}
+                    </generic-badge>
+                  </td>
+                  <td class="actions">
+                    <generic-button [variant]="'ghost'" [size]="'sm'" (click)="openReport(doc)">
+                      Ver Reporte
+                    </generic-button>
+                    @if (!doc.active) {
+                      <generic-button
+                        [variant]="'gold'"
+                        [size]="'sm'"
+                        [disabled]="mutating() === doc.id"
+                        (click)="activate(doc)">
+                        {{ mutating() === doc.id ? 'Activando…' : 'Activar Material' }}
+                      </generic-button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <app-job-monitor [jobs]="jobs()" [retryingId]="mutating()" (retry)="retryJob($event)" />
+  }
+
+  <app-quality-report-modal
+    [(open)]="reportOpen"
+    [report]="report()"
+    (closed)="onReportClosed()" />
+
+  @if (reportLoading()) {
+    <generic-spinner [label]="'Cargando reporte…'" />
+  }
+</div>

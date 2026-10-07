@@ -114,10 +114,12 @@ public class RagMaterialIndexer {
     return ingestText(job, pages, null);
   }
 
-  /** @param job trabajo de ingesta reclamado
+  /** Indexa el texto de un trabajo; si ya hay una versión no retirada con el
+   * mismo hash, la devuelve sin registrar la nueva (CA2, Tarea #4605).
+   * @param job trabajo de ingesta reclamado
    * @param pages páginas del material, en orden
    * @param bytes contenido crudo del PDF, o {@code null} sin archivo
-   * @return el documento indexado */
+   * @return el documento indexado, o la versión ya indexada con el mismo hash */
   public RagDocument ingestText(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
     UUID courseCohortId = job.courseCohortId();
     String contentId = job.contentId();
@@ -134,6 +136,24 @@ public class RagMaterialIndexer {
       return documents.findActiveByContent(courseCohortId, contentId).get(0);
     }
 
+    // Tarea #4605 (CA2): si el mismo contenido ya fue indexado, no se vuelve a
+    // vectorizar ni se crea una versión duplicada. El hash cubre archivos
+    // (bytes) y materiales web/video (texto extraído).
+    String contentHash = contentHash(bytes, pages);
+    Optional<RagDocument> alreadyIndexed =
+        contentHash == null
+            ? Optional.empty()
+            : documents.findByContentAndHash(courseCohortId, contentId, contentHash);
+    if (alreadyIndexed.isPresent()) {
+      LOG.info(
+          "Material idéntico ya indexado; se omite el reprocesamiento [cohorte={}, contentId={},"
+              + " hash={}]",
+          courseCohortId,
+          contentId,
+          contentHash);
+      return alreadyIndexed.get();
+    }
+
     String fileName = materialName(job.sourceType(), contentId, job.url());
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
@@ -141,7 +161,8 @@ public class RagMaterialIndexer {
     List<ExtractedPage> classifiedPages =
         appendVisualChunks(courseCohortId, documentId, fileName, bytes, pages, chunks);
     List<RagPage> classified = pageClassification.classify(classifiedPages);
-    appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    boolean ocrTruncated =
+        appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
     String text =
         classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
     String preview =
@@ -160,7 +181,10 @@ public class RagMaterialIndexer {
                 text.getBytes(StandardCharsets.UTF_8).length,
                 pages.size(),
                 chunks.size(),
-                preview),
+                preview,
+                job.sourceType().name(),
+                version,
+                contentId),
             // Si reemplaza, entra inactivo hasta que el switch lo active.
             new RagDocument.Lifecycle(!replacing));
 
@@ -173,18 +197,17 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
-          documents.saveMaterial(document, job.source(), contentHash(bytes));
+          documents.saveMaterial(document, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
-          quality.evaluateAndPersist(
-              documentId,
-              courseCohortId,
-              contentId,
-              version,
-              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks));
-          vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
-          if (replacing) {
-            documents.replaceActiveMaterial(courseCohortId, contentId, documentId);
+          List<ExtractedPage> indexed =
+              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks);
+          if (ocrTruncated) {
+            quality.evaluateAndPersistIncomplete(
+                documentId, courseCohortId, contentId, version, indexed);
+          } else {
+            quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
           }
+          vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
           return document;
         });
   }
@@ -207,22 +230,21 @@ public class RagMaterialIndexer {
     return classifiedPages;
   }
 
-  /** @param courseCohortId cohorte propietaria
-   * @param documentId id del documento en proceso
-   * @param fileName nombre del material
-   * @param bytes contenido del PDF, o {@code null}
-   * @param classified páginas clasificadas
-   * @param chunks lista a la que se agregan los textos OCR */
-  private void appendOcrChunks(
+  private boolean appendOcrChunks(
       UUID courseCohortId,
       UUID documentId,
       String fileName,
       byte[] bytes,
       List<RagPage> classified,
       List<DocumentChunk> chunks) {
-    if (bytes != null && bytes.length > 0) {
-      visualIndexer.appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    if (bytes == null || bytes.length == 0) {
+      return false;
     }
+    return visualIndexer.appendOcrChunks(
+        new RagVisualIndexer.Source(courseCohortId, documentId, fileName),
+        bytes,
+        classified,
+        chunks);
   }
 
   /** Vectoriza por lotes tolerando fallos parciales: un lote que falla deja sus
@@ -253,13 +275,26 @@ public class RagMaterialIndexer {
   }
 
   /** @param bytes contenido indexado, o {@code null}
-   * @return el SHA-256 hexadecimal del contenido, o {@code null} sin bytes */
-  private static String contentHash(byte[] bytes) {
-    if (bytes == null || bytes.length == 0) {
+   * @param pages páginas extraídas, usadas como contenido para materiales sin
+   *     archivo (LINK/VIDEO)
+   * @return el SHA-256 hexadecimal del contenido, o {@code null} si no hay
+   *     contenido que hashear */
+  private static String contentHash(byte[] bytes, List<ExtractedPage> pages) {
+    byte[] payload;
+    if (bytes != null && bytes.length > 0) {
+      payload = bytes;
+    } else {
+      String text =
+          pages == null
+              ? ""
+              : pages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
+      payload = text.getBytes(StandardCharsets.UTF_8);
+    }
+    if (payload.length == 0) {
       return null;
     }
     try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException(exception);
     }

@@ -1,11 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgVectorStoreAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -114,6 +119,39 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.findById(UUID.randomUUID())).isEmpty();
   }
 
+  /** Tarea #4605 (CA2): la re-ingesta idéntica se detecta por cohorte + content_id + hash. */
+  @Test
+  void findByContentAndHashFindsTheVersionWithThatExactContent() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "material.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-1", SourceType.FILE, "http://example.com/f.pdf", null, 1, null);
+    repository.saveMaterial(doc, source, "hash-v1");
+
+    assertThat(repository.findByContentAndHash(cohort, "cnt-1", "hash-v1"))
+        .map(RagDocument::id)
+        .contains(doc.id());
+    assertThat(repository.findByContentAndHash(cohort, "cnt-1", "otro-hash")).isEmpty();
+    assertThat(repository.findByContentAndHash(UUID.randomUUID(), "cnt-1", "hash-v1")).isEmpty();
+  }
+
+  /** C1 (PR #96): una versión retirada no puede reutilizarse como "ya indexada".
+   * Como {@code activate} rechaza reactivar un material retirado, reutilizarlo
+   * dejaría el contenido sin forma de volver a entrar. */
+  @Test
+  void findByContentAndHashIgnoresRetiredVersions() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "retirado.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-r", SourceType.FILE, "http://example.com/r.pdf", null, 1, null);
+    repository.saveMaterial(doc, source, "hash-retirado");
+    repository.retire(doc.id());
+
+    assertThat(repository.findByContentAndHash(cohort, "cnt-r", "hash-retirado")).isEmpty();
+  }
+
   /** El retiro lógico conserva los chunks para auditoría (no hay DELETE en cascada): solo dejan de
    * participar de la búsqueda porque {@code searchTopK} filtra {@code active} en el join. */
   @Test
@@ -133,5 +171,47 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     assertThat(vectorStore.getChunks(document.id()))
         .extracting(DocumentChunk::contentText)
         .containsExactly("uno", "dos");
+  }
+
+  @Test
+  void activateTurnsAPendingVersionActive() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "doc.pdf", false);
+    repository.save(document, "pdf".getBytes());
+
+    repository.activate(cohort, document.id());
+
+    assertThat(repository.findById(document.id()).orElseThrow().active()).isTrue();
+  }
+
+  @Test
+  void activateRejectsAnUnknownDocument() {
+    assertThatThrownBy(() -> repository.activate(UUID.randomUUID(), UUID.randomUUID()))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+  }
+
+  @Test
+  void activateRejectsARetiredDocument() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "doc.pdf", true);
+    repository.save(document, "pdf".getBytes());
+    repository.retire(document.id());
+
+    assertThatThrownBy(() -> repository.activate(cohort, document.id()))
+        .isInstanceOf(RagDocumentActivationException.class);
+  }
+
+  @Test
+  void activateRejectsADocumentWithoutChunks() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument empty =
+        new RagDocument(
+            new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("empty.pdf", 10, 1, 0, "preview"),
+            new RagDocument.Lifecycle(false));
+    repository.save(empty, "pdf".getBytes());
+
+    assertThatThrownBy(() -> repository.activate(cohort, empty.id()))
+        .isInstanceOf(RagDocumentActivationException.class);
   }
 }

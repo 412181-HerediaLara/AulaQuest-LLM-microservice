@@ -1,0 +1,35 @@
+.job-monitor {
+  margin-top: 2rem;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--tpi-border, #1e293b);
+}
+
+th {
+  font-weight: 600;
+  color: var(--tpi-text-muted, #94a3b8);
+}
+
+.content-id {
+  display: block;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--tpi-text-muted, #94a3b8);
+  font-size: 0.8rem;
+}
