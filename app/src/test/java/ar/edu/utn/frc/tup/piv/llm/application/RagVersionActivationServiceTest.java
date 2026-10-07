@@ -1,0 +1,154 @@
+package ar.edu.utn.frc.tup.piv.llm.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** Activación/retiro atómico de versiones de material (HU #4008, tareas #4604 y #4664). */
+class RagVersionActivationServiceTest {
+  private final RagDocumentRepository documents = mock(RagDocumentRepository.class);
+  private final RagQueryGuardrail guardrail = mock(RagQueryGuardrail.class);
+  private final RagVersionActivationService service =
+      new RagVersionActivationService(documents, guardrail);
+
+  private RagDocument document(UUID id, UUID cohort, int chunkCount) {
+    return new RagDocument(
+        new RagDocument.Identity(id, cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("doc.pdf", 100, 1, chunkCount, "preview"),
+        new RagDocument.Lifecycle(false));
+  }
+
+  @Test
+  void activateSwitchesVersionAndInvalidatesTheCohortsCache() {
+    UUID cohort = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    RagDocument target = document(id, cohort, 3);
+    when(documents.findById(id)).thenReturn(Optional.of(target));
+
+    RagDocument result = service.activate(id, cohort);
+
+    assertThat(result.active()).isTrue();
+    assertThat(result.id()).isEqualTo(id);
+    verify(documents).activate(cohort, id);
+    verify(guardrail).invalidateCohort(cohort);
+  }
+
+  @Test
+  void activateRejectsNullArguments() {
+    UUID id = UUID.randomUUID();
+    UUID cohort = UUID.randomUUID();
+
+    assertThatThrownBy(() -> service.activate(null, cohort))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> service.activate(id, null))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    verify(documents, never()).activate(any(), any());
+    verify(guardrail, never()).invalidateCohort(any());
+  }
+
+  @Test
+  void activateRejectsADocumentWithoutIndexedChunks() {
+    UUID cohort = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    when(documents.findById(id)).thenReturn(Optional.of(document(id, cohort, 0)));
+
+    assertThatThrownBy(() -> service.activate(id, cohort))
+        .isInstanceOf(RagDocumentActivationException.class)
+        .hasMessageContaining("fragmentos");
+
+    verify(documents, never()).activate(any(), any());
+    verify(guardrail, never()).invalidateCohort(any());
+  }
+
+  @Test
+  void activateRejectsADocumentOfAnotherCohort() {
+    UUID id = UUID.randomUUID();
+    when(documents.findById(id)).thenReturn(Optional.of(document(id, UUID.randomUUID(), 5)));
+
+    assertThatThrownBy(() -> service.activate(id, UUID.randomUUID()))
+        .isInstanceOf(RagDocumentActivationException.class)
+        .hasMessageContaining("cohorte");
+
+    verify(documents, never()).activate(any(), any());
+    verify(guardrail, never()).invalidateCohort(any());
+  }
+
+  @Test
+  void activateThrowsNotFoundWhenTheDocumentDoesNotExist() {
+    UUID id = UUID.randomUUID();
+    when(documents.findById(id)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.activate(id, UUID.randomUUID()))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+
+    verify(documents, never()).activate(any(), any());
+  }
+
+  @Test
+  void retireDeactivatesAndInvalidatesTheCohortsCache() {
+    UUID cohort = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    when(documents.findById(id)).thenReturn(Optional.of(document(id, cohort, 3)));
+
+    RagDocument result = service.retire(id, cohort);
+
+    assertThat(result.active()).isFalse();
+    verify(documents).retire(id);
+    verify(guardrail).invalidateCohort(cohort);
+  }
+
+  @Test
+  void retireTreatsADocumentOfAnotherCohortAsNotFound() {
+    UUID id = UUID.randomUUID();
+    when(documents.findById(id)).thenReturn(Optional.of(document(id, UUID.randomUUID(), 1)));
+
+    assertThatThrownBy(() -> service.retire(id, UUID.randomUUID()))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+
+    verify(documents, never()).retire(any());
+    verify(guardrail, never()).invalidateCohort(any());
+  }
+
+  @Test
+  void retireThrowsNotFoundWhenTheDocumentDoesNotExist() {
+    UUID id = UUID.randomUUID();
+    when(documents.findById(id)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.retire(id, UUID.randomUUID()))
+        .isInstanceOf(RagDocumentNotFoundException.class)
+        .hasMessageContaining(id.toString());
+
+    verify(documents, never()).retire(any());
+  }
+
+  @Test
+  void retireIsIdempotentForAnAlreadyRetiredDocument() {
+    UUID cohort = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    RagDocument alreadyRetired = document(id, cohort, 3).retire();
+    when(documents.findById(id)).thenReturn(Optional.of(alreadyRetired));
+
+    RagDocument result = service.retire(id, cohort);
+
+    assertThat(result.active()).isFalse();
+    // El retiro marca retired_at SIEMPRE, aún si ya estaba inactivo (A2 PR #81).
+    verify(documents).retire(id);
+    verify(guardrail).invalidateCohort(cohort);
+  }
+}

@@ -134,6 +134,24 @@ public class RagMaterialIndexer {
       return documents.findActiveByContent(courseCohortId, contentId).get(0);
     }
 
+    // Tarea #4605 (CA2): si el mismo contenido ya fue indexado, no se vuelve a
+    // vectorizar ni se crea una versión duplicada. El hash cubre archivos
+    // (bytes) y materiales web/video (texto extraído).
+    String contentHash = contentHash(bytes, pages);
+    Optional<RagDocument> alreadyIndexed =
+        contentHash == null
+            ? Optional.empty()
+            : documents.findByContentAndHash(courseCohortId, contentId, contentHash);
+    if (alreadyIndexed.isPresent()) {
+      LOG.info(
+          "Material idéntico ya indexado; se omite el reprocesamiento [cohorte={}, contentId={},"
+              + " hash={}]",
+          courseCohortId,
+          contentId,
+          contentHash);
+      return alreadyIndexed.get();
+    }
+
     String fileName = materialName(job.sourceType(), contentId, job.url());
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
@@ -173,7 +191,7 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
-          documents.saveMaterial(document, job.source(), contentHash(bytes));
+          documents.saveMaterial(document, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
           quality.evaluateAndPersist(
               documentId,
@@ -182,9 +200,6 @@ public class RagMaterialIndexer {
               version,
               IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks));
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
-          if (replacing) {
-            documents.replaceActiveMaterial(courseCohortId, contentId, documentId);
-          }
           return document;
         });
   }
@@ -253,13 +268,26 @@ public class RagMaterialIndexer {
   }
 
   /** @param bytes contenido indexado, o {@code null}
-   * @return el SHA-256 hexadecimal del contenido, o {@code null} sin bytes */
-  private static String contentHash(byte[] bytes) {
-    if (bytes == null || bytes.length == 0) {
+   * @param pages páginas extraídas, usadas como contenido para materiales sin
+   *     archivo (LINK/VIDEO)
+   * @return el SHA-256 hexadecimal del contenido, o {@code null} si no hay
+   *     contenido que hashear */
+  private static String contentHash(byte[] bytes, List<ExtractedPage> pages) {
+    byte[] payload;
+    if (bytes != null && bytes.length > 0) {
+      payload = bytes;
+    } else {
+      String text =
+          pages == null
+              ? ""
+              : pages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
+      payload = text.getBytes(StandardCharsets.UTF_8);
+    }
+    if (payload.length == 0) {
       return null;
     }
     try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException(exception);
     }

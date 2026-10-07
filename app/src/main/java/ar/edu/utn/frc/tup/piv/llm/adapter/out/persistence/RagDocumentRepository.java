@@ -26,6 +26,10 @@ public class RagDocumentRepository {
       "id, course_cohort_id, file_name, file_size_bytes, page_count, chunk_count, uploaded_at,"
           + " preview_text, active";
 
+  /** Prefijo común de los SELECT de metadata de esta clase. */
+  private static final String SELECT_METADATA =
+      "select " + COLUMNS + " from llm.rag_documents";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -62,7 +66,7 @@ public class RagDocumentRepository {
   public Optional<RagDocument> findById(UUID id) {
     return jdbc
         .query(
-            "select " + COLUMNS + " from llm.rag_documents where id = ?",
+            SELECT_METADATA + " where id = ?",
             (rs, rowNum) -> mapRow(rs),
             id)
         .stream()
@@ -74,10 +78,8 @@ public class RagDocumentRepository {
    * @return los documentos activos de la cohorte, más recientes primero. */
   public List<RagDocument> findActiveByCourse(UUID courseCohortId) {
     return jdbc.query(
-        "select "
-            + COLUMNS
-            + " from llm.rag_documents where course_cohort_id = ? and active = true order by"
-            + " uploaded_at desc",
+        SELECT_METADATA
+            + " where course_cohort_id = ? and active = true order by uploaded_at desc",
         (rs, rowNum) -> mapRow(rs),
         courseCohortId);
   }
@@ -161,13 +163,34 @@ public class RagDocumentRepository {
    * @return los documentos activos con ese content_id. */
   public List<RagDocument> findActiveByContent(UUID courseCohortId, String contentId) {
     return jdbc.query(
-        "select "
-            + COLUMNS
-            + " from llm.rag_documents where course_cohort_id = ? and content_id = ? and active ="
-            + " true",
+        SELECT_METADATA
+            + " where course_cohort_id = ? and content_id = ? and active = true",
         (rs, rowNum) -> mapRow(rs),
         courseCohortId,
         contentId);
+  }
+
+  /** Busca la versión ya indexada de un material por su hash SHA-256 (Tarea
+   * #4605), para evitar re-vectorizar una re-ingesta idéntica (CA2).
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @param contentHash SHA-256 del contenido
+   * @return la versión con ese hash, si ya fue indexada */
+  public Optional<RagDocument> findByContentAndHash(
+      UUID courseCohortId, String contentId, String contentHash) {
+    if (courseCohortId == null || contentId == null || contentHash == null) {
+      return Optional.empty();
+    }
+    return jdbc
+        .query(
+            SELECT_METADATA
+                + " where course_cohort_id = ? and content_id = ? and content_hash = ? limit 1",
+            (rs, rowNum) -> mapRow(rs),
+            courseCohortId,
+            contentId,
+            contentHash)
+        .stream()
+        .findFirst();
   }
 
   /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en

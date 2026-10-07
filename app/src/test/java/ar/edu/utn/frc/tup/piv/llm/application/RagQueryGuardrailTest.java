@@ -169,4 +169,74 @@ class RagQueryGuardrailTest {
 
     assertThat(guardrail.getCachedResponse("doc-2", "pregunta cualquiera larga")).isEmpty();
   }
+
+  /**
+   * #4664 — al activar o retirar una versión se purga solo la caché de esa cohorte; la de otra
+   * cohorte sigue vigente.
+   */
+  @Test
+  void invalidateCohortRemovesOnlyThatCohortsCachedAnswers() {
+    UUID cohortA = UUID.randomUUID();
+    UUID cohortB = UUID.randomUUID();
+    String keyA = cohortA + "|" + UUID.randomUUID();
+    String keyB = cohortB + "|" + UUID.randomUUID();
+    var response =
+        new RagChatService.Response(
+            new RagChatService.Answer("respuesta", "OK", "msg"),
+            new RagChatService.Usage(10, false, "Profesor Tutor Pedagógico"),
+            new RagChatService.Sources(List.of(), null));
+    guardrail.cacheResponse(keyA, "¿qué es Docker?", response);
+    guardrail.cacheResponse(keyA, "¿qué es un contenedor?", response);
+    guardrail.cacheResponse(keyB, "¿qué es Docker?", response);
+
+    guardrail.invalidateCohort(cohortA);
+
+    assertThat(guardrail.getCachedResponse(keyA, "¿qué es Docker?")).isEmpty();
+    assertThat(guardrail.getCachedResponse(keyA, "¿qué es un contenedor?")).isEmpty();
+    assertThat(guardrail.getCachedResponse(keyB, "¿qué es Docker?"))
+        .as("la caché de otra cohorte no se toca")
+        .isPresent();
+  }
+
+  @Test
+  void invalidatingANullCohortDoesNotPurgeAnything() {
+    UUID cohort = UUID.randomUUID();
+    String key = cohort + "|" + UUID.randomUUID();
+    var response =
+        new RagChatService.Response(
+            new RagChatService.Answer("respuesta", "OK", "msg"),
+            new RagChatService.Usage(10, false, "Profesor Tutor Pedagógico"),
+            new RagChatService.Sources(List.of(), null));
+    guardrail.cacheResponse(key, "¿qué es Docker?", response);
+
+    guardrail.invalidateCohort(null);
+
+    assertThat(guardrail.getCachedResponse(key, "¿qué es Docker?")).isPresent();
+  }
+
+  /** #4664 — invalidar una clave de fuentes puntual no toca las demás. */
+  @Test
+  void invalidateKeyRemovesOnlyThatSourceEntry() {
+    UUID cohort = UUID.randomUUID();
+    String keyA = cohort + "|" + UUID.randomUUID();
+    String keyB = cohort + "|" + UUID.randomUUID();
+    var response =
+        new RagChatService.Response(
+            new RagChatService.Answer("respuesta", "OK", "msg"),
+            new RagChatService.Usage(10, false, "Profesor Tutor Pedagógico"),
+            new RagChatService.Sources(List.of(), null));
+    guardrail.cacheResponse(keyA, "¿qué es Docker?", response);
+    guardrail.cacheResponse(keyB, "¿qué es un contenedor?", response);
+
+    guardrail.invalidateKey(keyA);
+
+    assertThat(guardrail.getCachedResponse(keyA, "¿qué es Docker?")).isEmpty();
+    assertThat(guardrail.getCachedResponse(keyB, "¿qué es un contenedor?")).isPresent();
+  }
+
+  @Test
+  void invalidateKeyIgnoresNullAndBlankKeys() {
+    guardrail.invalidateKey(null);
+    guardrail.invalidateKey("   ");
+  }
 }

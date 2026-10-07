@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
@@ -229,6 +230,32 @@ public class RagQueryGuardrail {
   public void cacheResponse(String cacheKey, String pregunta, RagChatService.Response response) {
     if (response != null && "OK".equals(response.estado())) {
       queryCache.put(cacheKey + ":" + normalizeForCache(pregunta), response);
+    }
+  }
+
+  /** Invalida la caché de consultas de una cohorte (Tarea #4664): se ejecuta
+   * tras activar o retirar una versión, para que nadie reciba fuentes
+   * desactualizadas (CA1). El prefijo de la clave es el id de cohorte.
+   * @param courseCohortId cohorte a purgar; {@code null} no hace nada */
+  public void invalidateCohort(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return;
+    }
+    String prefix = courseCohortId + "|";
+    synchronized (queryCache) {
+      queryCache.keySet().removeIf(key -> key.startsWith(prefix));
+    }
+  }
+
+  /** Invalida una entrada puntual de caché por su clave de fuentes.
+   * @param cacheKey clave de fuentes a purgar; {@code null}/blanca no hace nada */
+  public void invalidateKey(String cacheKey) {
+    if (cacheKey == null || cacheKey.isBlank()) {
+      return;
+    }
+    String prefix = cacheKey + ":";
+    synchronized (queryCache) {
+      queryCache.keySet().removeIf(key -> key.startsWith(prefix));
     }
   }
 

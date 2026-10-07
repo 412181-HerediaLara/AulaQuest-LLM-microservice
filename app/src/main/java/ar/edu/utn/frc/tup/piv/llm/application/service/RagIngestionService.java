@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -424,41 +423,11 @@ public class RagIngestionService {
     return documents.findById(id);
   }
 
-  /** Retiro lógico (#672); idempotente, nunca borra fila/chunks/PDF. Otra
-   * cohorte da 404 (no 403), para no filtrar existencia.
-   * @param id id del documento a retirar
-   * @param courseCohortId curso/cohorte dueño esperado del documento
-   * @return el documento retirado
-   * @throws RagDocumentNotFoundException si no existe o no es de esa cohorte */
-  @Transactional
-  public RagDocument retire(UUID id, UUID courseCohortId) {
-    RagDocument document =
-        documents
-            .findById(id)
-            .filter(found -> found.belongsTo(courseCohortId))
-            .orElseThrow(() -> new RagDocumentNotFoundException(id));
-    RagDocument retired = document.retire();
-    // retired_at se fija SIEMPRE, también si ya estaba inactivo: un material
-    // desactivado (p. ej. reemplazado por Shadow Indexing) seguía siendo
-    // reactivable aunque la API lo hubiera retirado. Los materiales retirados
-    // antes de V73 no son distinguibles por la migración, así que ese caso
-    // histórico sigue siendo reactivable (limitación conocida).
-    documents.retire(id);
-    return retired;
-  }
-
   /** Obtiene el último reporte de calidad de un documento (HU #4008).
    * @param documentId identificador del documento
    * @return el reporte de calidad, si existe */
   public Optional<QualityReport> getQualityReport(UUID documentId) {
     return quality.latest(documentId);
-  }
-
-  /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
-   * @param documentId identificador del documento a activar
-   * @param courseCohortId cohorte propietaria */
-  public void activate(UUID documentId, UUID courseCohortId) {
-    documents.activate(courseCohortId, documentId);
   }
 
   /** @param id id del documento
