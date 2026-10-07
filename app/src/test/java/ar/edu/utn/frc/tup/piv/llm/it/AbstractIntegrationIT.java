@@ -30,6 +30,9 @@ import org.testcontainers.utility.DockerImageName;
       "llm.shadow.dispatch-delay-ms=3600000",
       // El worker de ingesta RAG tampoco debe levantar los jobs que cada IT arma a mano.
       "llm.rag.worker-delay-ms=3600000",
+      // fixedDelay no evita la primera pasada al arrancar el contexto: sin esto el scheduler le roba
+      // el job a los ITs que manejan el worker a mano (RagIngestionRetryFlowIT).
+      "llm.rag.worker-initial-delay-ms=3600000",
       // El worker de re-moderación (EP-08) reclama TODA la cola: si corriera de fondo le robaría los
       // trabajos a los ITs que lo manejan a mano (ModerationQueueRecoveryIT).
       "llm.moderation.queue.poll-delay-ms=3600000",

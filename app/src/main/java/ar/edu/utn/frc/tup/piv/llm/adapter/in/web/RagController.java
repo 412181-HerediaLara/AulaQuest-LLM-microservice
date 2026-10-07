@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -65,25 +66,37 @@ public class RagController {
   /** Consulta y reintento de trabajos de ingesta asíncrona (#4008). */
   private final RagIngestionJobService jobs;
 
+  /** Activación/retiro de versiones de material e invalidación de caché. */
+  private final RagVersionActivationService versionActivation;
+
+  /** Colaboradores de gestión documental del controller: reindexado, cola de
+   * ingesta y ciclo de vida de versiones.
+   * @param reindex fragmentos pendientes de reindexar por documento
+   * @param jobs consulta y reintento de trabajos de ingesta
+   * @param versionActivation activación/retiro de versiones */
+  public record MaterialManagement(
+      RagReindexService reindex,
+      RagIngestionJobService jobs,
+      RagVersionActivationService versionActivation) { }
+
   /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
    * @param chatParam servicio de chat RAG.
    * @param authorizationParam resolución de identidad del llamador.
    * @param courseAuthorizationParam autorización de rol docente sobre la cohorte.
-   * @param reindexParam fragmentos pendientes de reindexar por documento
-   * @param jobsParam servicio de trabajos de ingesta */
+   * @param materialParam colaboradores de gestión documental del controller */
   public RagController(
       RagIngestionService ingestionParam,
       RagChatService chatParam,
       RagGatewayAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
-      RagReindexService reindexParam,
-      RagIngestionJobService jobsParam) {
+      MaterialManagement materialParam) {
     this.ingestion = ingestionParam;
     this.chatService = chatParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
-    this.reindex = reindexParam;
-    this.jobs = jobsParam;
+    this.reindex = materialParam.reindex();
+    this.jobs = materialParam.jobs();
+    this.versionActivation = materialParam.versionActivation();
   }
 
   /** Lista los documentos RAG indexados para una cohorte de curso.
@@ -162,7 +175,7 @@ public class RagController {
       notFound.initCause(forbidden);
       throw notFound;
     }
-    ingestion.retire(id, courseCohortId);
+    versionActivation.retire(id, courseCohortId);
     return ResponseEntity.noContent().build();
   }
 
@@ -172,7 +185,14 @@ public class RagController {
   @GetMapping("/documents/{id}/quality-report")
   public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
-    authorizeDocument(id, actor);
+    RagDocument doc =
+        ingestion
+            .get(id)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "No existe reporte de calidad para el documento: " + id));
+    requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
     return ingestion
         .getQualityReport(id)
         .map(QualityReportResponse::from)
@@ -187,7 +207,7 @@ public class RagController {
    * @param id documento a activar.
    * @return 200 OK con el documento activado */
   @PostMapping("/documents/{id}/activate")
-  public ResponseEntity<RagDocumentResponse> activateDocument(@PathVariable UUID id) {
+  public ResponseEntity<RagDocumentViewResponse> activateDocument(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
     RagDocument doc =
         ingestion
@@ -197,8 +217,9 @@ public class RagController {
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
     requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
-    ingestion.activate(id, doc.courseCohortId());
-    return ResponseEntity.ok(RagDocumentResponse.from(ingestion.get(id).orElse(doc)));
+    RagDocument activated = versionActivation.activate(id, doc.courseCohortId());
+    int pending = pending(List.of(activated.id())).getOrDefault(activated.id(), 0);
+    return ResponseEntity.ok(RagDocumentViewResponse.from(activated, pending));
   }
 
   /** Lista los fragmentos de texto indexados de un documento.

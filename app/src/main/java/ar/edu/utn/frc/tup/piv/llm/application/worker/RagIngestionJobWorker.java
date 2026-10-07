@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
@@ -186,7 +187,9 @@ public class RagIngestionJobWorker {
       boolean videoEnabled, long maxUploadBytes, Clock clock, List<Duration> backoff) { }
 
   /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
-  @Scheduled(fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
+  @Scheduled(
+      initialDelayString = "${llm.rag.worker-initial-delay-ms:0}",
+      fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
   public void processNext() {
     recoverOrphanedJobs();
     Optional<RagIngestionJob> next = jobs.claimNextQueued();
@@ -220,6 +223,7 @@ public class RagIngestionJobWorker {
   /** @param job trabajo reclamado */
   private void process(RagIngestionJob job) {
     metrics.markJobRunning();
+    long start = System.nanoTime();
     LOG.info(
         "Ingesta RAG [jobId={}, type={}, requestId={}, traceparent={}]",
         job.id(),
@@ -247,7 +251,18 @@ public class RagIngestionJobWorker {
               ? ingestion.ingestText(job, extracted.pages())
               : ingestion.ingestText(job, extracted.pages(), extracted.bytes());
       jobs.markSucceeded(job.id(), document.id());
+      metrics.recordJobStateTransition(RagJobState.SUCCEEDED);
+      metrics.recordPagesExtracted(document.pageCount(), job.sourceType().name(), "text");
+      metrics.recordChunksCreated(document.chunkCount(), job.sourceType().name());
+      metrics.recordIngestionDuration(
+          Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
+      if (!document.active()) {
+        // Shadow Indexing: la versión nueva quedó pendiente de activación manual.
+        metrics.recordUnactivatedIndexAlert();
+      }
     } catch (RuntimeException failure) {
+      metrics.recordIngestionDuration(
+          Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "failure");
       handleFailure(job, failure);
     } finally {
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
@@ -332,6 +347,7 @@ public class RagIngestionJobWorker {
           attempts,
           errorCode);
       jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
+      metrics.recordJobStateTransition(RagJobState.QUEUED);
     } else {
       discardPermanently(
           job,

@@ -1,0 +1,120 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Throughput de Ingesta",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(llm_rag_ingestion_pages_total[1m]))",
+          "legendFormat": "páginas/min"
+        },
+        {
+          "expr": "sum(rate(llm_rag_ingestion_chunks_total[1m]))",
+          "legendFormat": "chunks/min"
+        },
+        {
+          "expr": "sum(rate(llm_rag_ingestion_jobs_total[1m]))",
+          "legendFormat": "trabajos/min"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 }
+    },
+    {
+      "id": 2,
+      "type": "barchart",
+      "title": "Tasa de Error y Causas",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (reason) (rate(llm_rag_ingestion_failures_total[5m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Percentiles de Latencia de Ingesta",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(llm_rag_ingestion_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(llm_rag_ingestion_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(llm_rag_ingestion_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Calidad del Material (rechazos por umbral)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(llm_rag_ingestion_failures_total{reason=\"quality_threshold\"}[5m]))",
+          "legendFormat": "rechazados por calidad"
+        },
+        {
+          "expr": "sum(rate(llm_rag_ingestion_jobs_total[5m]))",
+          "legendFormat": "total procesado"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Latencia de Recuperación Vectorial (p95)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(llm_rag_retrieval_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95 retrieval"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Relevancia del Contexto (similitud coseno)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(llm_rag_retrieval_similarity_sum[5m])) / clamp_min(sum(rate(llm_rag_retrieval_similarity_count[5m])), 1)",
+          "legendFormat": "similitud media"
+        },
+        {
+          "expr": "sum(rate(llm_rag_retrieval_chunks_sum[5m])) / clamp_min(sum(rate(llm_rag_retrieval_chunks_count[5m])), 1)",
+          "legendFormat": "chunks inyectados media"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 }
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["rag", "ingestion", "tema-07"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "title": "RAG · Ingesta y recuperación",
+  "uid": "rag-ingestion",
+  "version": 1
+}
