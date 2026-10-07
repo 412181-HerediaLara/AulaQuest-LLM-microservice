@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.LogSafe;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionDomainEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
@@ -88,7 +89,7 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
   @Override
   public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
     LOG.info(
-        "Publicando veredicto diferido '{}' [messageId={}, decision={}, severity={}, decisionId={}]",
+        "Publicando veredicto diferido '{}' [message_id={}, decision={}, severity={}, decision_id={}]",
         "MODERATION_DECISION_RESOLVED",
         LogSafe.value(event.messageId()),
         event.decision(),
@@ -96,14 +97,35 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
         event.decisionId());
 
     Map<String, Object> payload = new LinkedHashMap<>();
-    // camelCase como todo payload de llm.events (KAFKA_EVENT_STANDARD.md).
-    payload.put("messageId", event.messageId());
+    // snake_case: regla de proyecto para lo que cruza entre equipos
+    // (contrato de moderación, sección 1).
+    payload.put("message_id", event.messageId());
     payload.put("decision", event.decision());
     payload.put("severity", event.severity());
-    payload.put("decisionId", event.decisionId());
-    payload.put("resolvedAt", event.resolvedAt().toString());
+    payload.put("category", event.category());
+    payload.put("decision_id", event.decisionId());
+    payload.put("resolved_at", event.resolvedAt().toString());
 
     kafkaEventProducer.enqueue(
         KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_RESOLVED", payload);
+  }
+
+  /** Vencimiento de un candidato PENDING al outbox Kafka, sin texto.
+   * @param event candidato que nadie pudo resolver */
+  @Override
+  public void publishDecisionExpired(ModerationDecisionExpiredEvent event) {
+    LOG.info(
+        "Publicando vencimiento '{}' [message_id={}, decision_id={}]",
+        "MODERATION_DECISION_EXPIRED",
+        LogSafe.value(event.messageId()),
+        event.decisionId());
+
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("message_id", event.messageId());
+    payload.put("decision_id", event.decisionId());
+    payload.put("expired_at", event.expiredAt().toString());
+
+    kafkaEventProducer.enqueue(
+        KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_EXPIRED", payload);
   }
 }

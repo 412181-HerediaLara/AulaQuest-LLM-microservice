@@ -47,6 +47,13 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
           // Columna ausente en esquemas antiguos o proyecciones parciales
         }
 
+        String category = null;
+        try {
+          category = rs.getString("category");
+        } catch (java.sql.SQLException ignored) {
+          // Columna ausente en esquemas antiguos o proyecciones parciales
+        }
+
         return new ModerationDecision(
             messageId,
             decision,
@@ -54,7 +61,8 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
             incidentId,
             contentHash,
             degradationReason)
-            .withSeverity(severity);
+            .withSeverity(severity)
+            .withCategory(category);
       };
 
   /** Vigente = la fila de la clave que ninguna otra reemplaza (append-only,
@@ -63,7 +71,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
   private static final String LATEST_BY_KEY_SQL =
       """
       SELECT d.message_id, d.decision, d.reason_code, d.classifier_used, d.latency_ms, d.incident_id,
-             d.content_hash, d.degradation_reason, d.severity
+             d.content_hash, d.degradation_reason, d.severity, d.category
       FROM llm.moderation_decisions d
       WHERE d.message_id = ?
         AND NOT EXISTS (SELECT 1 FROM llm.moderation_decisions s WHERE s.supersedes_id = d.id)
@@ -73,7 +81,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
   /** Columnas que devuelven los INSERT ... RETURNING de EP-08. */
   private static final String RETURNING_COLUMNS =
       " RETURNING message_id, decision, reason_code, classifier_used, latency_ms, incident_id,"
-          + " content_hash, degradation_reason, severity";
+          + " content_hash, degradation_reason, severity, category";
 
   /** @param jdbcTemplateParam acceso JDBC directo a la tabla de decisiones */
   public ModerationDecisionJdbcRepository(JdbcTemplate jdbcTemplateParam) {
@@ -138,8 +146,9 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
         """
         INSERT INTO llm.moderation_decisions (
             message_id, course_id, sender_role, decision, reason_code, classifier_used, latency_ms,
-            incident_id, content_hash, message_text, degradation_reason, severity, supersedes_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
+            incident_id, content_hash, message_text, degradation_reason, severity, category,
+            supersedes_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)
         ON CONFLICT (message_id, supersedes_id) DO NOTHING
         """
             + RETURNING_COLUMNS;
@@ -158,7 +167,8 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
             decision.getIncidentId(),
             decision.getContentHash(),
             decision.getDegradationReason(),
-            decision.getSeverity());
+            decision.getSeverity(),
+            decision.getCategory());
 
     if (!inserted.isEmpty()) {
       return inserted.get(0);
@@ -184,8 +194,9 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
         """
         INSERT INTO llm.moderation_decisions (
             message_id, course_id, sender_role, decision, reason_code, classifier_used, latency_ms,
-            incident_id, content_hash, message_text, degradation_reason, severity, supersedes_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, (SELECT d.id FROM llm.moderation_decisions d
+            incident_id, content_hash, message_text, degradation_reason, severity, category,
+            supersedes_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, (SELECT d.id FROM llm.moderation_decisions d
                  WHERE d.message_id = ? AND d.decision = 'PENDING'
                    AND NOT EXISTS (SELECT 1 FROM llm.moderation_decisions s WHERE s.supersedes_id = d.id)))
         ON CONFLICT (message_id, supersedes_id) DO NOTHING
@@ -207,6 +218,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
             decision.getContentHash(),
             decision.getDegradationReason(),
             decision.getSeverity(),
+            decision.getCategory(),
             messageId);
 
     if (!inserted.isEmpty()) {
@@ -228,8 +240,9 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
         """
         INSERT INTO llm.moderation_decisions (
             message_id, course_id, sender_role, decision, reason_code, classifier_used, latency_ms,
-            incident_id, content_hash, message_text, degradation_reason, severity, supersedes_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, (SELECT d.id FROM llm.moderation_decisions d
+            incident_id, content_hash, message_text, degradation_reason, severity, category,
+            supersedes_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, (SELECT d.id FROM llm.moderation_decisions d
                  WHERE d.message_id = ?
                    AND NOT EXISTS (SELECT 1 FROM llm.moderation_decisions s WHERE s.supersedes_id = d.id)))
         ON CONFLICT (message_id, supersedes_id) DO NOTHING
@@ -251,6 +264,7 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
             decision.getContentHash(),
             decision.getDegradationReason(),
             decision.getSeverity(),
+            decision.getCategory(),
             decision.getMessageId());
 
     if (!inserted.isEmpty()) {

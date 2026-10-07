@@ -67,7 +67,7 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
 
     private JsonNode decide(String key) throws Exception {
         return call(post(DECISIONS).content("""
-                { "idempotency_key": "%s", "candidate": "%s",
+                { "idempotency_key": "%s", "course_cohort_id": "cohorte-demo", "sender_id": "alumno-1", "candidate": "%s",
                   "context": [ { "position": -1, "sender_id": "a1", "text": "dejá de molestar" } ] }
                 """.formatted(key, INSULT)));
     }
@@ -103,7 +103,9 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         JsonNode verdict = decide("it-h07-verdict-" + UUID.randomUUID());
 
         assertThat(verdict.get("decision").asText()).isEqualTo("BLOCK");
-        assertThat(verdict.get("severity").asText()).isEqualTo("MEDIA");
+        assertThat(verdict.get("severity").asText()).isEqualTo("MEDIUM");
+        assertThat(verdict.get("category").asText())
+                .isIn("OFFENSIVE", "HARASSMENT", "THREAT", "SEXUAL", "VIOLENCE", "SELF_HARM", "OTHER");
         assertThat(verdict.get("classifier_used").asText()).isIn("omni-moderation", "llama-guard");
         assertThat(verdict.get("latency_ms").asLong()).isNotNegative();
 
@@ -133,7 +135,7 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         assertThat(rows).hasSize(2);
         JsonNode pending = rows.stream().filter(r -> r.get("decision").asText().equals("PENDING")).findFirst().orElseThrow();
         JsonNode resolved = rows.stream().filter(r -> r.get("decision").asText().equals("BLOCK")).findFirst().orElseThrow();
-        assertThat(resolved.get("severity").asText()).isEqualTo("MEDIA");
+        assertThat(resolved.get("severity").asText()).isEqualTo("MEDIUM");
         assertThat(resolved.get("supersedes_id").asText()).isEqualTo(pending.get("id").asText());
         assertThat(pending.get("severity").isNull()).isTrue();
         assertThat(rows.toString()).doesNotContain(INSULT).doesNotContain("dejá de molestar");

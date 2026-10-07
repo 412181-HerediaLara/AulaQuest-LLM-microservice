@@ -130,6 +130,9 @@ class ContractCoherenceTest {
       "runs",
       "safety",
       "secret",
+      // AgentMentionRequest (agent mentions, not in the OpenAPI). Until moderation 3.0.0 the moderation request
+      // declared this name too (sender_role), which hid the gap; the field left that contract on purpose.
+      "sender_role",
       "seed",
       "similarity_score",
       "stage",

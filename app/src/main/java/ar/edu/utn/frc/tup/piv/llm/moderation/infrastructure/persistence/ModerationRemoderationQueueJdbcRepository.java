@@ -104,7 +104,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
 
   /** Cuenta el intento y difiere el próximo. El tope de intentos NO vive acá:
    * lo decide el worker (llm.moderation.queue.max-attempts) y marca FAILED con
-   * {@code markFailed}; y el TTL de la cola ({@code expireOlderThan}) corta lo
+   * {@code markFailed}; y el TTL de la cola ({@code expire}) corta lo
    * que quede colgado. No pensado para extensión.
    * @param id id del trabajo
    * @param delayMillis espera antes del próximo intento, en ms */
@@ -122,13 +122,30 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
 
   /** No pensado para extensión.
    * @param ttl antigüedad máxima de un trabajo pendiente
-   * @return cantidad de trabajos vencidos */
+   * @return los message_id de los trabajos vencidos */
   @Override
-  public int expireOlderThan(java.time.Duration ttl) {
-    return jdbc.update(
-        "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
+  public List<String> findExpired(java.time.Duration ttl) {
+    return jdbc.queryForList(
+        "SELECT message_id FROM llm.moderation_remoderation_queue"
             + " WHERE status = 'PENDING' AND enqueued_at < now() - make_interval(secs => ?)",
+        String.class,
         (double) ttl.toSeconds());
+  }
+
+  /** Hay a lo sumo un PENDING por mensaje (índice único parcial). No pensado
+   * para extensión.
+   * @param messageId mensaje del trabajo a vencer
+   * @param ttl antigüedad máxima de un trabajo pendiente
+   * @return {@code true} si lo venció */
+  @Override
+  public boolean expire(String messageId, java.time.Duration ttl) {
+    return jdbc.update(
+            "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
+                + " WHERE message_id = ? AND status = 'PENDING'"
+                + " AND enqueued_at < now() - make_interval(secs => ?)",
+            messageId,
+            (double) ttl.toSeconds())
+        > 0;
   }
 
   /** No pensado para extensión.

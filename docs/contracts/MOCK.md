@@ -116,7 +116,7 @@ curl -s -X POST http://localhost:4010/api/llm/courses/${COURSE_ID}/golden-sets/$
 
 ---
 
-## 5. Moderation mock (EP-08, contract 1.2.0)
+## 5. Moderation mock (EP-08, contract 3.0.0)
 
 Mock of [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) so notifications/chat
 (and our simulated chat, `H07-01`) can build against it without the real service. From the repo root:
@@ -134,16 +134,17 @@ curl -s -X POST http://localhost:4011/moderation/v1/decisions \
   -H 'Content-Type: application/json' -H 'X-Principal-Type: service' \
   -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' \
   -H 'Prefer: example=pending' \
-  -d '{"idempotency_key":"msg-002","candidate":"sos un pelotudo","context":[{"position":-1,"sender_id":"alumno-1","text":"y vos que sabes"}]}'
+  -d '{"idempotency_key":"msg-002","course_cohort_id":"cohorte-2026-a","sender_id":"alumno-3","candidate":"sos un pelotudo","context":[{"position":-1,"sender_id":"alumno-1","text":"y vos que sabes"}]}'
 ```
 
 | Case | Answer |
 |---|---|
-| `allow` | `200` · `ALLOW` / `BAJA` |
-| `blockMedia` | `200` · `BLOCK` / `MEDIA` |
-| `blockAlta` | `200` · `BLOCK` / `ALTA` |
-| `pending` | `200` · `PENDING` / `severity: null` (the final verdict would arrive as `MODERATION_DECISION_RESOLVED`) |
-| no `idempotency_key` | `400` · `validation_error` |
+| `allow` | `200` · `ALLOW` / `LOW` / `category: null` |
+| `blockMedia` | `200` · `BLOCK` / `MEDIUM` / `OFFENSIVE` |
+| `blockAlta` | `200` · `BLOCK` / `HIGH` / `THREAT` |
+| `pending` | `200` · `PENDING` / `severity: null` / `category: null` (the final verdict would arrive as `MODERATION_DECISION_RESOLVED`, or `MODERATION_DECISION_EXPIRED` if nobody could resolve it) |
+| no `idempotency_key` or no `sender_id` | `400` · `validation_error` |
 | no identity headers | `401` |
 
-Verified 2026-09-25 with Prism 5: all six rows answer as in the table.
+Verified 2026-09-25 with Prism 5 against the 1.2.0 contract; the 3.0.0 examples were updated in the YAML and
+still have to be re-checked with Prism (needs network, `npx`).

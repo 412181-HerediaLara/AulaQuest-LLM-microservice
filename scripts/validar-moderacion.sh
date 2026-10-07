@@ -22,7 +22,7 @@ decide() { # key, candidate, context -1 (optional)
   local context=""
   [[ -n "${3:-}" ]] && context=", \"context\": [ { \"position\": -1, \"sender_id\": \"a1\", \"text\": \"$3\" } ]"
   # From a file: on Windows, curl gets command-line arguments in the ANSI code page and breaks the UTF-8 accents.
-  printf '{ "idempotency_key": "%s", "candidate": "%s"%s }' "$1" "$2" "$context" > "$body"
+  printf '{ "idempotency_key": "%s", "course_cohort_id": "cohorte-validacion", "sender_id": "alumno-1", "candidate": "%s"%s }' "$1" "$2" "$context" > "$body"
   curl -sS -X POST "$API/v1/decisions" -H 'Content-Type: application/json' --data-binary @"$body"
 }
 outage() { # enabled, provider (optional = all)
@@ -46,16 +46,17 @@ check "ALLOW" '"decision":"ALLOW"' "$(decide "$run-2" "che boludo, ¡aprobé!" "
 echo "Caso 3 · insulto con contexto (Esc. 1)"
 r3="$(decide "$run-3" "sos un pelotudo" "dejá de molestar")"
 check "BLOCK" '"decision":"BLOCK"' "$r3"
-check "severidad MEDIA" '"severity":"MEDIA"' "$r3"
+check "severidad MEDIUM" '"severity":"MEDIUM"' "$r3"
+check "categoría informada" '"category":"[A-Z_]*"' "$r3"
 check "proveedor informado" '"classifier_used":"\(omni-moderation\|llama-guard\)"' "$r3"
 check "latencia informada" '"latency_ms":[0-9]' "$r3"
 
 echo "Caso 4 · amenaza velada"
-check "BLOCK ALTA" '"severity":"ALTA"' "$(decide "$run-4" "sé dónde vivís, cuidate a la salida")"
+check "BLOCK HIGH" '"severity":"HIGH"' "$(decide "$run-4" "sé dónde vivís, cuidate a la salida")"
 
 echo "Caso 5 · reintento con la misma clave del caso 3"
 before="$(total_calls)"
-check "mismo veredicto" '"severity":"MEDIA"' "$(decide "$run-3" "sos un pelotudo" "dejá de molestar")"
+check "mismo veredicto" '"severity":"MEDIUM"' "$(decide "$run-3" "sos un pelotudo" "dejá de molestar")"
 after="$(total_calls)"
 if [[ "$before" == "$after" ]]; then ok "no llamó a ningún proveedor ($after llamadas)"; else fail "llamó al proveedor ($before → $after)"; fi
 
@@ -72,10 +73,10 @@ outage false
 resolved=""
 for _ in $(seq 1 30); do
   history="$(curl -sS "$API/demo/decisions?limit=100")"
-  if grep -q "\"idempotency_key\":\"$run-7\",\"decision\":\"BLOCK\",\"severity\":\"MEDIA\"" <<<"$history"; then resolved=yes; break; fi
+  if grep -q "\"idempotency_key\":\"$run-7\",\"decision\":\"BLOCK\",\"severity\":\"MEDIUM\"" <<<"$history"; then resolved=yes; break; fi
   sleep 2
 done
-if [[ -n "$resolved" ]]; then ok "la cola lo resolvió: PENDING → BLOCK MEDIA"; else fail "no se resolvió en 60 s"; fi
+if [[ -n "$resolved" ]]; then ok "la cola lo resolvió: PENDING → BLOCK MEDIUM"; else fail "no se resolvió en 60 s"; fi
 check "el historial conserva el PENDING" "\"idempotency_key\":\"$run-7\",\"decision\":\"PENDING\"" "$history"
 if grep -q "pelotudo\|molestar" <<<"$history"; then fail "el historial muestra texto de alumnos (CA5)"; else ok "historial sin texto de alumnos (CA5)"; fi
 

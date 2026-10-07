@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
@@ -49,6 +51,8 @@ public class ModerationRemoderationWorker {
   private final Counter failedCounter;
   /** Transacción de la resolución (decisión final + outbox + DONE). */
   private final TransactionOperations transactions;
+  /** Avisa a chat cuando un candidato agota los reintentos. */
+  private final ExpiredDecisionNotifier expiredNotifier;
   /** Avisa una sola vez que no hay proveedores configurados. */
   private final AtomicBoolean noProvidersWarned = new AtomicBoolean();
 
@@ -95,6 +99,7 @@ public class ModerationRemoderationWorker {
     this.decisionRepository = storageParam.decisions();
     this.transactions = storageParam.transactions();
     this.eventPublisher = eventPublisherParam;
+    this.expiredNotifier = new ExpiredDecisionNotifier(decisionRepository, eventPublisherParam);
     this.classifiers = classifiersParam;
     this.settings = settingsParam;
     this.failedCounter =
@@ -191,7 +196,9 @@ public class ModerationRemoderationWorker {
             provider,
             latency,
             ContentHash.sha256(item.candidate()),
-            classifiers.severity().severity(classification));
+            new ModerationDecision.Outcome(
+                classifiers.severity().severity(classification),
+                ModerationCategory.fromProvider(classification.category())));
 
     // Decisión final, evento (outbox) y DONE en una transacción: si el
     // proceso muere en el medio, el lease devuelve el trabajo sin perder
@@ -217,7 +224,8 @@ public class ModerationRemoderationWorker {
           new ModerationDecisionResolvedEvent(
               item.messageId(),
               saved.getDecision().name(),
-              saved.getSeverity(),
+              ModerationSeverity.toWire(saved.getSeverity()),
+              saved.getCategory(),
               saved.getIncidentId(),
               null));
     }
@@ -232,7 +240,13 @@ public class ModerationRemoderationWorker {
   private void handleFailure(RemoderationWorkItem item) {
     try {
       if (item.attempts() + 1 >= settings.maxAttempts()) {
-        queue.markFailed(item.id());
+        // FAILED y EXPIRED en una transacción: sin el aviso, chat
+        // retendría el mensaje para siempre.
+        transactions.executeWithoutResult(
+            status -> {
+              queue.markFailed(item.id());
+              expiredNotifier.notifyExpired(item.messageId());
+            });
         failedCounter.increment();
         LOG.error(
             "Re-moderación FAILED tras {} intentos para message_id='{}'",
