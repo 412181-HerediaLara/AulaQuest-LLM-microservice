@@ -1,20 +1,69 @@
 # Runbook — AI Gateway (llm-service)
 
-## Cómo funciona una llamada
-`ModelInvocationService.invoke` → busca la función en `function_model_config` → elige el adaptador
-por proveedor → chequea presupuesto → chequea circuit breaker del proveedor → llama con timeout y
-hasta 3 intentos en el perfil legacy → valida el formato → registra latencia/costo/resultado.
-TUTOR usa el perfil específico descrito abajo: no habilita retries del Gateway.
+## Propósito, frontera y consumidores
 
-La política es configurable sin tocar código: `llm.gateway.resilience.*` (`max-attempts`, `backoff-ms`,
-`breaker-min-calls`, `breaker-failure-rate`, `breaker-open-wait-s`, o las variables `LLM_GATEWAY_*`) y
-`llm.gateway.pricing.usd-per-1k-tokens.<proveedor>`. Embeddings y el chat de prueba admin pasan por el mismo camino.
+El AI Gateway concentra la ejecución contra proveedores LLM: evita que cada flujo implemente por
+su cuenta credenciales, timeout, presupuesto, circuit breaker, normalización y validación. El
+selector no llama SDKs ni proveedores; el Gateway ejecuta **un candidato concreto** y devuelve un
+outcome normalizado para que el selector decida `STOP` o `NEXT_CANDIDATE`.
 
-## Catálogo de modelos
-- Proveedores con adaptador: `fake` (pruebas) y `groq` (real, requiere `GROQ_API_KEY`).
-- Ver/cambiar el modelo de una función: `GET`/`PUT {private-path}/model-assignments/{function}`
-  (`tutor`, `evaluator`, `moderator`, `generator`, `embedding`). Rige de inmediato, sin redeploy.
-- Solo `TUTOR` y `EVALUATOR` tienen schema de salida; asignar otra función a un proveedor hace fallar la validación.
+```mermaid
+flowchart TD
+  T[Tutor] --> M[ModelInvocationService]
+  R[RAG chat] --> M
+  A[Menciones/agentes] --> M
+  M -->|TUTOR| S[Selector: cadena A → B → C]
+  S --> P[Política STOP / NEXT_CANDIDATE]
+  P --> G[Gateway: budget, timeout, breaker]
+  G --> PR[Provider]
+  E[EVALUATOR] -->|deployment único; sin failover| G
+  G -. estado local .-> B[Breaker y recovery]
+  S -. evento cerrado .-> O[Auditoría durable y métricas]
+```
+
+`TutorInteractionService`, `RagChatService` y `AgentMentionService` invocan
+`ModelFunction.TUTOR`; por ello comparten la cadena TUTOR y su deadline de modelo. RAG y menciones
+no son candidatos independientes: llegan al mismo selector cuando usan esa función. EVALUATOR no
+entra a la cadena y conserva su ejecución legacy de un deployment.
+
+## Administración y configuración
+
+`ModelInvocationService` carga la configuración por operación. Para las funciones generales,
+`function_model_config` identifica el deployment principal. Para TUTOR, el principal (prioridad 0)
+y hasta dos respaldos (prioridades 1 y 2) forman una cadena persistida y ordenada en
+`function_model_config` y `function_model_backups`.
+
+La cadena se consulta o reemplaza de forma administrativa con
+`GET`/`PUT /api/llm/model-assignments/TUTOR/candidates`; no requiere restart. Al actualizarla se
+validan deployments únicos, habilitados, con credencial activa, provider instalado y providers
+distintos. Antes de cada inferencia se revalida el estado vivo: un deployment o credencial que dejó
+de ser elegible se marca `SKIPPED` y no se invoca. El detalle de rutas y autorización está en
+[model-deployments](model-deployments.md).
+
+La política general se configura con `llm.gateway.resilience.*` (`max-attempts`, `backoff-ms`,
+`breaker-min-calls`, `breaker-failure-rate`, `breaker-open-wait-s`) y los límites exclusivos TUTOR
+con `llm.gateway.tutor.max-candidates` y `max-attempts`. El catálogo de adapters proviene de
+`ProviderRegistry`, no de una lista fija en el controlador.
+
+## Normalización y política de avance
+
+Cada adapter transforma excepciones tipadas de provider/SDK a `ProviderFailureCategory`; el SPI no
+decide routing. `GatewayFailureSignal` agrega señales propias (breaker, budget, schema, timeout o
+deadline) sin inspeccionar mensajes arbitrarios. Finalmente `InvocationFailurePolicy` aplica la
+matriz exclusiva de TUTOR:
+
+| Hecho normalizado | Acción TUTOR | Efecto sobre breaker |
+|---|---|---|
+| `TIMEOUT`, `TRANSPORT_FAILURE`, `PROVIDER_FAILURE` o timeout de intento | `NEXT_CANDIDATE` mientras quede plazo/intento | fallo de disponibilidad |
+| `INVALID_CONFIGURATION`, `RESOURCE_NOT_FOUND`, `CAPACITY_LIMITED` | `NEXT_CANDIDATE` | no altera disponibilidad |
+| `ACCESS_DENIED` | `NEXT_CANDIDATE` solo con provider y credencial independientes | no altera disponibilidad |
+| Rechazo del breaker | `NEXT_CANDIDATE`, sin request física | no altera disponibilidad |
+| `INVALID_RESPONSE` (schema) | `STOP` | respuesta del provider, no caída |
+| `INVALID_REQUEST`, `UNKNOWN`, budget, guardarraíl, cancelación, límite de intentos o deadline global | `STOP` | no altera disponibilidad salvo que el intento ya hubiera respondido |
+
+`RETRY_SAME` existe como extensión futura pero la matriz productiva actual no lo emite. En
+particular, 429 queda como `CAPACITY_LIMITED`: no abre el breaker ni instala un cooldown. Esto evita
+declarar caído a un provider con una señal que no distingue cuota de rate limit temporal.
 
 ## Ver consumo
 - `GET {private-path}/admin/gateway/usage` — resumen por función y estado del presupuesto.
@@ -27,7 +76,7 @@ La política es configurable sin tocar código: `llm.gateway.resilience.*` (`max
 |---|---|---|
 | `429 budget_exceeded` | La función agotó su presupuesto diario | Se resetea a las 00:00 UTC. Para subirlo hoy, cambiar el límite en `GatewayBudget` (hoy hardcodeado) y redesplegar |
 | `503 provider_unavailable` | Breaker abierto: el proveedor falló ≥50 % en las últimas llamadas | Se reintenta solo a los 30 s. Si es urgente, reasignar la función a otro proveedor con `PUT model-assignments` |
-| Logs `ALERTA proveedor X breaker ... OPEN` | Idem | Revisar estado del proveedor y `GROQ_API_KEY`/cuota del lado del proveedor |
+| Logs `ALERTA proveedor X breaker ... OPEN` | Idem | Revisar estado, credencial activa y cuota del provider afectado |
 | Muchos `TIMEOUT` en `/calls` | Proveedor lento | Subir `llm.tutor.invocation-timeout-ms` o cambiar de modelo |
 | `INVALID_RESPONSE` | El modelo no cumple el formato | No se reintenta; revisar el prompt o cambiar de modelo |
 
@@ -107,8 +156,9 @@ No se inspeccionan mensajes para adivinar transporte ni causas específicas de 4
 
 Las invocaciones TUTOR desactivan los retries internos de LangChain4j con `maxRetries(0)`; el
 Gateway conserva la autoridad sobre los intentos y el backoff dentro del deadline. EVALUATOR y
-los perfiles legacy conservan el default SDK. No hay persistencia de candidatos, auditoría durable
-ni cambio de contratos en este bloque.
+los perfiles legacy conservan el default SDK. La cadena administrativa sí es persistente; lo que
+no se persiste es el estado temporal del breaker ni un cambio de prioridad por contingencia. La
+auditoría de cada recorrido cerrado es durable de mejor esfuerzo y no cambia contratos públicos.
 
 ## Política del límite total TUTOR (US #4922 / #4939)
 
@@ -162,3 +212,50 @@ recorrido productivo y `ModelInvocationRecoverySelectorTest` controla determiní
 transición existente a `HALF_OPEN` para cubrir OPEN→probe→CLOSED y probe fallida→OPEN sin sleeps.
 Los tests de los tres adapters
 comprueban `maxRetries(0)` para TUTOR y el default SDK para las invocaciones legacy.
+
+## Auditoría, métricas y datos protegidos
+
+Al finalizar una operación TUTOR, `RoutingAuditTrail` conserva los candidatos examinados en orden
+con `SUCCESS`, `FAILED` o `SKIPPED`, el outcome final (`SUCCESS`, `EXHAUSTED` o `STOPPED`), duración
+y, cuando corresponde, señal/categoría/decisión normalizadas. `RoutingObservability` registra las
+métricas agregadas y despacha el evento `gateway.routing.completed` a `llm.audit_events` mediante
+`JdbcRoutingAuditAdapter`.
+
+La escritura durable es asíncrona, acotada y **fail-open**: no bloquea ni cambia la respuesta de
+TUTOR, y una saturación o error de auditoría se registra de manera sanitizada. La trazabilidad no
+debe consumir el presupuesto temporal de la interacción del alumno. Un proceso que termina antes
+de completar la tarea puede perder ese evento. La auditoría se emite cuando existe identidad
+delegada; conserva request id y traceparent válidos si están disponibles, sin fabricar correlación.
+
+Las métricas de routing son `llm.gateway.routing.failovers`,
+`llm.gateway.routing.exhaustions`, `llm.gateway.routing.results` y
+`llm.gateway.routing.duration`. Sus tags usan vocabulario cerrado: función, outcome, posición final
+(`primary`, `backup` o `none`) y recuperación. No incluyen UUID de deployment, request id, actor,
+modelo, prompt ni respuesta para evitar alta cardinalidad y exposición de datos.
+
+Ni el evento durable ni las métricas registran prompt, respuesta, credenciales, API keys, headers
+completos ni mensajes arbitrarios de excepción. El detalle durable contiene solamente referencias
+de deployment, provider/modelo, prioridades, duración, resultado y hechos normalizados.
+
+## Decisiones y límites conocidos
+
+| Decisión | Motivo materializado |
+|---|---|
+| EVALUATOR no hace failover | D-88 protege la comparabilidad: los scores se producen con un único deployment; ante indisponibilidad se conserva el flujo diferido en lugar de cambiar modelo. |
+| Breaker por provider | Un provider caído no debe arrastrar a otro; por ello los respaldos TUTOR deben usar providers distintos. |
+| El principal no se reemplaza en base | La contingencia es temporal: conserva la prioridad administrativa y evita que una falla efímera reconfigure el servicio. |
+| Sin polling de recuperación | Una request real que obtiene el permiso `HALF_OPEN` funciona como probe; no se agregan tráfico, scheduler ni estado persistido. |
+| Deadline global | Evita que timeout, failover y retries se acumulen como latencia ilimitada; el selector comparte un único presupuesto temporal. |
+| Auditoría fail-open y fuera del camino crítico | La respuesta del alumno no depende de una escritura de observabilidad; la cola acotada evita crecimiento de hilos o conexiones. |
+
+Limitaciones vigentes: el breaker es in-memory por proceso/réplica; no hay coordinación distribuida
+entre réplicas. La auditoría durable no tiene endpoint HTTP de lectura específico. Las invocaciones
+internas que no aportan actor delegado pueden producir métricas, pero no la auditoría correlacionada.
+El presupuesto y la bitácora general de uso del Gateway siguen en memoria y se pierden al reiniciar;
+son distintos de la auditoría durable del routing.
+
+## Evidencia operativa
+
+La matriz A directo, A→B, A→B→C, agotamiento, exclusión de EVALUATOR, deadline, clasificación,
+breaker y recovery está reunida en [US #4925](us4925-failover-smoke.md). Ese documento contiene el
+comando focalizado, el smoke local y la distinción entre evidencia determinista y proveedor real.
