@@ -34,7 +34,7 @@ class RagVersionActivationServiceTest {
   }
 
   @Test
-  void activateSwitchesVersionAndInvalidatesTheCohortsCache() {
+  void activateValidDocument_switchesVersionAndInvalidatesCache() {
     UUID cohort = UUID.randomUUID();
     UUID id = UUID.randomUUID();
     RagDocument target = document(id, cohort, 3);
@@ -63,7 +63,7 @@ class RagVersionActivationServiceTest {
   }
 
   @Test
-  void activateRejectsADocumentWithoutIndexedChunks() {
+  void activateEmptyDocument_throwsException() {
     UUID cohort = UUID.randomUUID();
     UUID id = UUID.randomUUID();
     when(documents.findById(id)).thenReturn(Optional.of(document(id, cohort, 0)));
@@ -77,7 +77,7 @@ class RagVersionActivationServiceTest {
   }
 
   @Test
-  void activateRejectsADocumentOfAnotherCohort() {
+  void activateForeignCohortDocument_throwsException() {
     UUID id = UUID.randomUUID();
     when(documents.findById(id)).thenReturn(Optional.of(document(id, UUID.randomUUID(), 5)));
 

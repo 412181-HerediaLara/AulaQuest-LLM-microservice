@@ -175,7 +175,7 @@ class RagQueryGuardrailTest {
    * cohorte sigue vigente.
    */
   @Test
-  void invalidateCohortRemovesOnlyThatCohortsCachedAnswers() {
+  void whenCohortIsInvalidated_thenMatchingKeysAreRemoved() {
     UUID cohortA = UUID.randomUUID();
     UUID cohortB = UUID.randomUUID();
     String keyA = cohortA + "|" + UUID.randomUUID();
