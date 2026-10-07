@@ -18,4 +18,5 @@
 |---|---|---:|---:|
 | LLM-EP09-H01 *(ex-S14-H01)* | [`h01.md`](h01.md) | 6 | 13 |
 | LLM-EP09-H02 *(ex-S14-H02)* | [`h02.md`](h02.md) | 6 | 11 |
-| **Total conjunto** | | **12** | **24** *(dentro de la referencia ~20–26 h del plan)* |
+| LLM-EP09-H09 *(Taiga #4008)* | [`h09.md`](h09.md) | 9 | — *(Sprint 2)* |
+| **Total** | | **21** | — |

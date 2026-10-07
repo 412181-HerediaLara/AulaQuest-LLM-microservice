@@ -62,7 +62,8 @@ public final class IngestionQualityEvaluator {
         nonPrintableRatio,
         pagesWithoutText,
         thresholds.minCharsPerPage(),
-        passed);
+        passed,
+        null);
   }
 
   /** @param report reporte evaluado

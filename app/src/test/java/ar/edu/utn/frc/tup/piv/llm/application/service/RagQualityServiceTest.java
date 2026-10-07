@@ -81,4 +81,33 @@ class RagQualityServiceTest {
     verify(reports).findLatestByDocument(documentId);
     verify(reports, never()).save(any());
   }
+
+  @Test
+  void anOcrTruncatedMaterialNamesTheOcrRule() {
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "a".repeat(500)));
+
+    // Pasaría los umbrales numéricos, pero el OCR se cortó: material incompleto.
+    assertThatThrownBy(
+            () ->
+                service(true)
+                    .evaluateAndPersistIncomplete(
+                        UUID.randomUUID(), UUID.randomUUID(), "c", 1, pages))
+        .isInstanceOf(IngestionQualityBelowThresholdException.class)
+        .hasMessageContaining("OCR_BUDGET_EXHAUSTED");
+  }
+
+  @Test
+  void anOcrTruncatedMaterialIsPersistedAsReprobatedWhenNotEnforcing() {
+    QualityReport report =
+        service(false)
+            .evaluateAndPersistIncomplete(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "c",
+                1,
+                List.of(new ExtractedPage(1, "a".repeat(500))));
+
+    assertThat(report.passed()).isFalse();
+    verify(reports).save(any());
+  }
 }

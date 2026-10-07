@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityThresholds;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +18,9 @@ import org.springframework.stereotype.Service;
  * corta la ingesta con {@link IngestionQualityBelowThresholdException} (409). */
 @Service
 public class RagQualityService {
+
+  /** Regla incumplida cuando el OCR se cortó por presupuesto (HU #3989, B1). */
+  static final String OCR_TRUNCATED_RULE = "OCR_BUDGET_EXHAUSTED";
 
   /** Evaluador determinístico configurado. */
   private final IngestionQualityEvaluator evaluator;
@@ -57,11 +61,41 @@ public class RagQualityService {
       String contentId,
       int version,
       List<ExtractedPage> pages) {
-    QualityReport report =
+    return persist(documentId, courseCohortId, contentId, version, pages, false);
+  }
+
+  /** @param documentId documento indexado
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material, o {@code null}
+   * @param version versión del material
+   * @param pages páginas extraídas, en orden
+   * @return el reporte persistido, reprobado por OCR truncado (HU #3989, B1) */
+  public QualityReport evaluateAndPersistIncomplete(
+      UUID documentId,
+      UUID courseCohortId,
+      String contentId,
+      int version,
+      List<ExtractedPage> pages) {
+    return persist(documentId, courseCohortId, contentId, version, pages, true);
+  }
+
+  private QualityReport persist(
+      UUID documentId,
+      UUID courseCohortId,
+      String contentId,
+      int version,
+      List<ExtractedPage> pages,
+      boolean ocrTruncated) {
+    QualityReport evaluated =
         evaluator.evaluate(documentId, courseCohortId, contentId, version, pages);
+    QualityReport report = ocrTruncated ? evaluated.incomplete() : evaluated;
     reports.save(report);
     if (enforce && !report.passed()) {
-      throw new IngestionQualityBelowThresholdException(report, evaluator.failedRules(report));
+      List<String> rules = new ArrayList<>(evaluator.failedRules(report));
+      if (ocrTruncated) {
+        rules.add(OCR_TRUNCATED_RULE);
+      }
+      throw new IngestionQualityBelowThresholdException(report, rules);
     }
     return report;
   }

@@ -58,6 +58,9 @@ public final class RagMetrics {
    * estancado, #4010). */
   static final String INGESTION_RUNNING = "llm.rag.ingestion.running";
 
+  /** Páginas escaneadas omitidas por agotar el presupuesto de OCR (HU #3989, B1). */
+  static final String INGESTION_OCR_TRUNCATED = "llm.rag.ingestion.ocr.truncated";
+
   /** Nombre del tag source_type. */
   private static final String TAG_SOURCE_TYPE = "source_type";
 
@@ -156,6 +159,14 @@ public final class RagMetrics {
     adjustRunning(-1);
   }
 
+  /** Registra que el presupuesto de OCR se agotó y quedaron escaneadas sin texto
+   * (HU #3989, B1). */
+  public void recordOcrTruncated() {
+    if (meters != null) {
+      meters.counter(INGESTION_OCR_TRUNCATED).increment();
+    }
+  }
+
   private void adjustRunning(int delta) {
     if (meters == null) {
       return;
@@ -239,9 +250,13 @@ public final class RagMetrics {
     /** La respuesta del modelo citaba una fuente o página no recuperada. */
     INVALID_CITATION;
 
-    /** @return valor de la etiqueta {@code reason} */
+    /** @return valor cerrado de la etiqueta {@code reason} (HU #4008, §4.1) */
     String tag() {
-      return name().toLowerCase(Locale.ROOT);
+      return switch (this) {
+        case NO_SOURCE -> "blocked_no_source";
+        case INSUFFICIENT_SUPPORT -> "insufficient_support";
+        case INVALID_CITATION -> "invalid_citation";
+      };
     }
   }
 }

@@ -187,7 +187,7 @@ class RagReindexIT extends AbstractIntegrationIT {
     assertThat(list).hasSize(1);
     assertThat(list.get(0).path("id").asText()).isEqualTo(doc.toString());
     assertThat(list.get(0).path("chunk_count").asInt()).isEqualTo(3);
-    assertThat(list.get(0).path("pending_chunks").asInt()).isEqualTo(2);
+    assertThat(list.get(0).path("pending_reindex_chunks").asInt()).isEqualTo(2);
   }
 
   @Test
