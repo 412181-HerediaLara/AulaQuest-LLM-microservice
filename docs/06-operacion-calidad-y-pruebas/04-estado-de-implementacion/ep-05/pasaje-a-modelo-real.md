@@ -3,9 +3,12 @@
 - **Historia:** G03 · #4370 · Pasar el tutor al modelo real
 - **Tareas que prepara:** #4399 (cargar la credencial) y #4402 (asignar el modelo y apagar el bot)
 - **Fecha:** 2026-10-07
-- **Estado:** procedimiento escrito y **probado en local** (`develop` en `fa0133eb`, compose local,
-  proveedor Groq). **No se ejecutó en el servidor.** Lo que solo se puede comprobar allá está marcado
-  como «a verificar en el servidor».
+- **Estado:** procedimiento escrito y **probado en local** (compose local, proveedor Groq). **No se
+  ejecutó en el servidor.** Lo que solo se puede comprobar allá está marcado como «a verificar en el
+  servidor».
+- **Probado contra:** `develop` en el commit `fa0133eb`. El servicio puede haber cambiado desde
+  entonces: antes de ejecutarlo en el servidor, repetir en local los pasos 2 a 6 con la versión que
+  se va a desplegar.
 
 ## Resumen
 
@@ -29,24 +32,69 @@ Dos cosas que cambian lo que se venía diciendo:
 | Identidad de administrador | Los pedidos de abajo pasan por el API Gateway con un token del servicio `admin-service`, rol `ADMIN` y los scopes `llm.golden-set.manage` (rutas `/admin/**`) y `llm.model-assignment.manage` (rutas `/model-assignments/**`). Sin eso responden `401` o `403` |
 | La clave del proveedor | La tiene la persona que ejecuta. No va al repositorio, a un ticket ni a un chat |
 
-En los ejemplos, `$LLM` es la URL del servicio a través del Gateway y `$TOKEN` el token de
-administrador. Cómo se obtiene ese token en la plataforma: **a verificar en el servidor**.
+En los ejemplos, `$LLM` es la URL del servicio a través del Gateway. Cómo se obtiene el token de
+administrador en la plataforma: **a verificar en el servidor**.
+
+### El token y la clave no van en la línea de comandos
 
 En local no hace falta token: el gateway de la demo agrega la identidad. La base es
-`http://localhost:8090/demo/admin/api/llm`.
+`http://localhost:8090/demo/admin/api/llm`. Al correr el bloque de abajo en local, se puede escribir
+cualquier valor cuando pide el token.
+
+Lo que se pasa como argumento a `curl` lo puede ver cualquier usuario de la máquina con `ps` mientras
+el pedido corre. Por eso el token va en un archivo que solo lee su dueño y `curl` lo toma de ahí, y
+la clave del proveedor viaja por la entrada estándar (paso 1).
+
+Los comandos son para una terminal `bash` (Linux, WSL o Git Bash; en macOS, ejecutar `bash` antes,
+porque `zsh` interpreta distinto `read -p`). No sirven tal cual en PowerShell, donde `curl` es otro
+programa y no acepta `-H @archivo`.
+
+```bash
+AUTH=$(mktemp)
+trap 'rm -f "$AUTH"' EXIT
+read -s -p "Token de administrador: " TOKEN
+printf 'Authorization: Bearer %s\n' "$TOKEN" > "$AUTH"
+unset TOKEN
+```
+
+- `mktemp` crea el archivo con permisos solo para su dueño; no hace falta cambiar el `umask`.
+- `trap … EXIT` borra el archivo cuando se cierra la terminal, aunque el procedimiento quede a
+  medias. Probado en local.
+- `read -s` no muestra lo que se escribe ni lo deja en el historial, y `printf` es un comando interno
+  de la terminal: no aparece en `ps`.
+
+`$AUTH` es una variable de esa terminal: todo el procedimiento se hace en la misma sesión. Todos los
+pedidos de abajo usan `-H @"$AUTH"`. **Al terminar, borrarlo sin esperar a cerrar la
+terminal:**
+
+```bash
+rm -f "$AUTH"
+```
+
+### La cabecera `Idempotency-Key`
+
+Las asignaciones la exigen, con un identificador nuevo en cada pedido. Los ejemplos usan
+`$(uuidgen)`. Si no está instalado, en Linux sirve `$(cat /proc/sys/kernel/random/uuid)`.
 
 ## Paso 1 — Cargar la credencial del proveedor
 
-Groq se registra con el proveedor `openai-compatible`. La clave se lee del teclado para que no quede
-en el historial de la terminal:
+Groq se registra con el proveedor `openai-compatible`. La clave se lee del teclado y el cuerpo del
+pedido viaja por la entrada estándar (`--data @-`), así no queda en el historial ni en los argumentos
+del proceso:
 
 ```bash
-read -s -p "API key: " PROVIDER_KEY
+read -s -p "API key del proveedor: " PROVIDER_KEY
 curl -s -X POST "$LLM/admin/provider-credentials" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d "{\"provider_key\":\"openai-compatible\",\"display_name\":\"Groq\",\"configuration\":{\"baseUrl\":\"https://api.groq.com/openai/v1\"},\"secrets\":{\"apiKey\":\"$PROVIDER_KEY\"}}"
+  -H @"$AUTH" -H "Content-Type: application/json" --data @- <<EOF
+{"provider_key":"openai-compatible","display_name":"Groq",
+ "configuration":{"baseUrl":"https://api.groq.com/openai/v1"},
+ "secrets":{"apiKey":"$PROVIDER_KEY"}}
+EOF
 unset PROVIDER_KEY
 ```
+
+La clave se inserta tal cual dentro del JSON. Si tuviera una comilla doble o una barra invertida, el
+pedido saldría mal formado y respondería `400`. Las claves de Groq no traen esos caracteres.
 
 Responde la credencial sin el secreto:
 
@@ -67,7 +115,7 @@ Responde la credencial sin el secreto:
 
 ```bash
 curl -s -X POST "$LLM/admin/provider-credentials/<id de la credencial>/test-model" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H @"$AUTH" -H "Content-Type: application/json" \
   -d '{"model_id":"openai/gpt-oss-120b"}'
 ```
 
@@ -84,7 +132,7 @@ Un modelo se registra una vez por credencial, en un lugar de candidato (`slot` 1
 
 ```bash
 curl -s -X POST "$LLM/admin/provider-credentials/<id de la credencial>/deployments" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H @"$AUTH" -H "Content-Type: application/json" \
   -d '{"model_id":"openai/gpt-oss-120b","slot":1}'
 ```
 
@@ -95,7 +143,7 @@ registrado, que es el que se usa en los pasos 4 y 5. `GET /admin/evaluator-model
 
 ```bash
 curl -s -X PUT "$LLM/model-assignments/tutor" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H @"$AUTH" -H "Content-Type: application/json" \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"model_deployment_id":"<id de gpt-oss-120b>"}'
 ```
@@ -117,7 +165,7 @@ distinto**. Probado en local:
 
 ```bash
 curl -s -X PUT "$LLM/model-assignments/tutor/candidates" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H @"$AUTH" -H "Content-Type: application/json" \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"principal_model_deployment_id":"<id del principal>","backups":[{"model_deployment_id":"<id del respaldo>","priority":1}]}'
 ```
@@ -136,7 +184,7 @@ mensajes pasan al tutor.
 
 ```bash
 curl -s -X PUT "$LLM/model-assignments/moderator" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H @"$AUTH" -H "Content-Type: application/json" \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"model_deployment_id":"<id de gpt-oss-20b>"}'
 ```
@@ -172,7 +220,7 @@ Reasignar el modelo anterior, con el mismo pedido del paso 4:
 
 ```bash
 curl -s -X PUT "$LLM/model-assignments/tutor" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H @"$AUTH" -H "Content-Type: application/json" \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"model_deployment_id":"<id anterior>"}'
 ```
@@ -205,7 +253,7 @@ despliegue que hay que acordar.
 | El tutor responde `unavailable` siempre | Clave rechazada, modelo mal escrito o proveedor caído | Repetir el paso 2; mirar `outcome` en `GET /admin/gateway/calls` |
 | `unavailable` de a ratos, con `outcome: TIMEOUT` | El modelo tarda más que el plazo de 2,5 s | Medir; evaluar otro modelo o el plan del proveedor |
 | `outcome: BREAKER_OPEN` | El proveedor falló seguido y el servicio dejó de llamarlo por 30 s | Esperar; si se repite, es el proveedor |
-| `outcome: BUDGET_EXCEEDED` | Se agotó el presupuesto diario de la función | `tutor`: 5.000 llamadas o USD 10. `moderator`: 20.000 o USD 5. Se reinicia al día siguiente |
+| `outcome: BUDGET_EXCEEDED` | Se agotó el presupuesto diario de la función | Se reinicia al día siguiente. Los topes vigentes y lo consumido los devuelve `GET /admin/gateway/usage`, en el campo `budgets` (cada función con su `limit`: `max_calls` y `max_cost_usd`; comprobado en local). Al 2026-10-07: `tutor`, 5.000 llamadas o USD 10; `moderator`, 20.000 o USD 5 (`GatewayBudget`) |
 | `429` del proveedor en los logs | Límite del plan del proveedor | Ver «Plan de Groq» en `medicion-modelo-real.md` |
 | El clasificador no corta nada | `moderator` sin modelo, o `unclassified` alto | Paso 5; mirar `llm_tutor_intent_failures_total` |
 | `422` al asignar la cadena | Dos candidatos del mismo proveedor | Paso 4, «Modelo de respaldo» |
@@ -232,15 +280,27 @@ cubre una prueba automática
 | Apagar el clasificador | Sí | El mensaje pasó al tutor |
 | Clave rechazada, en vivo | Sí | El alumno recibe `200` con `state: unavailable`; el gateway registra `PROVIDER_ERROR` |
 
+Las dos formas de pasar datos sin exponerlos (`-H @archivo` y `--data @-`) se probaron en local
+contra el paso 2, con `curl` 8.9.
+
 Al terminar, las asignaciones locales quedaron como estaban. La credencial de prueba quedó
 deshabilitada (`DELETE /admin/provider-credentials/{id}` la deshabilita, no la borra) y su modelo,
 eliminado.
+
+## Antes de ejecutarlo en el servidor
+
+- [ ] Repetir en local los pasos 2 a 6 con la versión que se va a desplegar.
+- [ ] Ejecutar el paso 1 con la clave real y confirmar con el paso 2 que responde `200`. En local
+      el paso 1 se probó solo con una clave inválida (tarea #4399).
+- [ ] Confirmar cómo se obtiene el token de administrador en la plataforma.
+- [ ] Guardar la asignación actual del tutor, para tener a qué volver.
+- [ ] Decidir si el bot queda habilitado en el servidor (ver abajo).
 
 ## Decisiones pendientes
 
 | Decisión | Cómo lo pensamos | Quién decide |
 |---|---|---|
-| Respaldo del tutor | Salir sin respaldo y con el aviso `unavailable`, que ya funciona. Sumar un respaldo en otro proveedor solo si en el servidor las fallas de Groq lo justifican: implica otra clave y otro costo | Equipo del tutor y quien administre los proveedores |
-| Pasar las variables del tutor en `compose.server.yaml` | Agregarlas, para poder apagar el clasificador o ajustar plazos sin tocar el compose en el momento | Quien mantiene el despliegue |
-| Bot habilitado en el servidor | Dejarlo habilitado mientras Tema 05 integra, para tener a qué volver | Equipo y Tema 05 |
-| Plan de Groq | Ya abierto en `medicion-modelo-real.md`: plan pago o aceptar los `429` del gratuito | Equipo |
+| Respaldo del tutor | Salir sin respaldo y con el aviso `unavailable`, que ya funciona. Sumar un respaldo en otro proveedor solo si en el servidor las fallas de Groq lo justifican: implica otra clave y otro costo | Se define al ejecutar #4402, con quien lleva el AI Gateway |
+| Pasar las variables del tutor en `compose.server.yaml` | Agregarlas, para poder apagar el clasificador o ajustar plazos sin tocar el compose en el momento | Quien mantiene el despliegue; hay que hacerlo antes de #4402. Sin tarea asignada todavía |
+| Bot habilitado en el servidor | Dejarlo habilitado mientras Tema 05 integra, para tener a qué volver | Se define al ejecutar #4399, con Tema 05 |
+| Plan de Groq | Ya abierto en `medicion-modelo-real.md`: plan pago o aceptar los `429` del gratuito | Se define antes de #4402 |
