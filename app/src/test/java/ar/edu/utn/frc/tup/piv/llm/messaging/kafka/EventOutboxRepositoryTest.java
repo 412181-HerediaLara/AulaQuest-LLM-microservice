@@ -71,6 +71,34 @@ class EventOutboxRepositoryTest {
   }
 
   @Test
+  void aKafkaFailureCapsTheCounterBelowTheMaximumSoTheRowStaysInThePoll() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    UUID eventId = UUID.randomUUID();
+
+    repository.recordAttemptFailure(eventId);
+
+    verify(jdbc)
+        .update(
+            contains("least(attempts + 1, ?)"),
+            eq(EventOutboxRepository.MAX_PUBLISH_ATTEMPTS - 1),
+            eq(eventId));
+  }
+
+  @Test
+  void markCorruptSetsTheCounterToTheMaximumSoTheRowLeavesThePoll() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    UUID eventId = UUID.randomUUID();
+
+    repository.markCorrupt(eventId);
+
+    verify(jdbc)
+        .update(
+            contains("set attempts = ?"), eq(EventOutboxRepository.MAX_PUBLISH_ATTEMPTS), eq(eventId));
+  }
+
+  @Test
   void insertFailsWhenThePayloadCannotBeSerialized() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
     var failing = mock(ObjectMapper.class);

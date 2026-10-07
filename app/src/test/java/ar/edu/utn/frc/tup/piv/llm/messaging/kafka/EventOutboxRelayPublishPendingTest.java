@@ -133,6 +133,7 @@ class EventOutboxRelayPublishPendingTest {
     relay.publishPending();
 
     verify(outbox).recordAttemptFailure(idOne);
+    verify(outbox, never()).markCorrupt(any(UUID.class));
     verify(outbox, never()).markPublished(any(UUID.class));
   }
 
@@ -169,7 +170,8 @@ class EventOutboxRelayPublishPendingTest {
 
     relay.publishPending();
 
-    verify(outbox).recordAttemptFailure(corruptId);
+    verify(outbox).markCorrupt(corruptId);
+    verify(outbox, never()).recordAttemptFailure(corruptId);
     verify(outbox, never()).markPublished(corruptId);
     verify(outbox).markPublished(goodId);
   }

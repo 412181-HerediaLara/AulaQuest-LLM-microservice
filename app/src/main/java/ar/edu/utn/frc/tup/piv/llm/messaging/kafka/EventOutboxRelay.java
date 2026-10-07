@@ -58,7 +58,7 @@ public class EventOutboxRelay {
   }
 
   /** Toma hasta {@link #BATCH_SIZE} eventos pendientes del outbox y los publica
-   * en Kafka. Una fila con payload JSON inválido registra el intento fallido
+   * en Kafka. Una fila con payload JSON inválido se descarta del poll
    * (CA3 de #367) y no detiene el procesamiento de las filas siguientes. */
   @Scheduled(fixedDelayString = "${llm.kafka.outbox-poll-ms:2000}")
   public void publishPending() {
@@ -67,9 +67,9 @@ public class EventOutboxRelay {
       try {
         publishOne(row);
       } catch (IllegalStateException corrupt) {
-        outboxRepository.recordAttemptFailure(row.eventId());
+        outboxRepository.markCorrupt(row.eventId());
         LOG.warn(
-            "Fila del outbox con payload inválido [eventId={}], se registra el intento fallido",
+            "Fila del outbox con payload inválido [eventId={}], se descarta del poll",
             row.eventId(),
             corrupt);
       }

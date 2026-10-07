@@ -87,9 +87,24 @@ public class EventOutboxRepository {
     jdbc.update("update llm.event_outbox set published_at = now() where event_id = ?", eventId);
   }
 
-  /** @param eventId evento cuyo intento de publicación falló */
+  /** @param eventId evento cuyo envío a Kafka falló; el contador queda acotado
+   * a {@link #MAX_PUBLISH_ATTEMPTS} - 1 para que la fila nunca salga del poll
+   * por una caída de infraestructura. */
   public void recordAttemptFailure(UUID eventId) {
-    jdbc.update("update llm.event_outbox set attempts = attempts + 1 where event_id = ?", eventId);
+    jdbc.update(
+        "update llm.event_outbox set attempts = least(attempts + 1, ?) where event_id = ?",
+        MAX_PUBLISH_ATTEMPTS - 1,
+        eventId);
+  }
+
+  /** Descarta la fila del poll marcándola con el tope de intentos. Usar solo
+   * cuando el payload es JSON inválido.
+   * @param eventId evento con payload corrupto */
+  public void markCorrupt(UUID eventId) {
+    jdbc.update(
+        "update llm.event_outbox set attempts = ? where event_id = ?",
+        MAX_PUBLISH_ATTEMPTS,
+        eventId);
   }
 
   /** Elimina filas publicadas más antiguas que el período de retención.

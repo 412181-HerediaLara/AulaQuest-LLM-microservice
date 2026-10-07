@@ -283,6 +283,7 @@ public class PracticeAttemptClosedListener {
     try {
       return UUID.fromString(text);
     } catch (IllegalArgumentException notUuid) {
+      LOG.warn("{} no es un UUID válido en el evento [valor={}]", field, text);
       return null;
     }
   }
