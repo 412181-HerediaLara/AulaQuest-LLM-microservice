@@ -17,13 +17,4 @@ class ModerationValueObjectsEdgeTest {
         assertThat(content).isNotEqualTo(new MessageContent("chau"));
         assertThat(content).isNotEqualTo("hola");
     }
-
-    @Test
-    void resolutionEventToStringNamesTheEventWithoutTheReasonText() {
-        ModerationResolutionDomainEvent event = ModerationResolutionDomainEvent.ofReversed(
-                new ModerationResolutionDomainEvent.MessageContext("msg-1", UUID.randomUUID(), "curso-42", "user-1"),
-                "prof-1", "Motivo de prueba con mas de veinte caracteres");
-
-        assertThat(event.toString()).startsWith("ModerationResolutionDomainEvent{").contains("msg-1");
-    }
 }

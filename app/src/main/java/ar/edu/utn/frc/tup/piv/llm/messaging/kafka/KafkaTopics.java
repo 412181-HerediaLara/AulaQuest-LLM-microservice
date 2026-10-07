@@ -8,7 +8,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 public final class KafkaTopics {
 
   /** Tópico del dominio Evaluación LLM: lo emitido por llm-service
-   * (`SCORE_*`, `MESSAGE_UNBLOCKED`, `COURSE_MATERIAL_INGESTION_FAILED`) y lo
+   * (`SCORE_*`, `COURSE_MATERIAL_INGESTION_FAILED`) y lo
    * dirigido a él (`ATTEMPT_CLOSED`). */
   public static final String LLM_EVENTS = "llm.events";
 
