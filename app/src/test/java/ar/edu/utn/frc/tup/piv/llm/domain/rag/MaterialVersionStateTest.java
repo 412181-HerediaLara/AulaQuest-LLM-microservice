@@ -126,4 +126,39 @@ class MaterialVersionStateTest {
     assertThatThrownBy(() -> READY.allowedTargets().add(QUEUED))
         .isInstanceOf(UnsupportedOperationException.class);
   }
+
+  @Test
+  @DisplayName("#3980: una versión indexada es READY, ACTIVE o RETIRED según su fila")
+  void indexedVersionsDeriveFromTheirDocumentRow() {
+    assertThat(MaterialVersionState.ofIndexed(false, false)).isEqualTo(READY);
+    assertThat(MaterialVersionState.ofIndexed(true, false)).isEqualTo(ACTIVE);
+    assertThat(MaterialVersionState.ofIndexed(false, true)).isEqualTo(RETIRED);
+    assertThat(MaterialVersionState.ofIndexed(true, true)).isEqualTo(RETIRED);
+  }
+
+  @Test
+  @DisplayName("#3980: una versión sin documento toma el estado de su trabajo de ingesta")
+  void pendingVersionsDeriveFromTheirJob() {
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.QUEUED)).isEqualTo(QUEUED);
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.RUNNING)).isEqualTo(RUNNING);
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.FAILED)).isEqualTo(FAILED);
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.DEAD_LETTER)).isEqualTo(FAILED);
+  }
+
+  @Test
+  void aSucceededJobOrANullStateIsNotAPendingVersion() {
+    assertThatThrownBy(() -> MaterialVersionState.ofPendingJob(RagJobState.SUCCEEDED))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> MaterialVersionState.ofPendingJob(null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void anActiveVersionReportsItself() {
+    var active = new MaterialVersion(java.util.UUID.randomUUID(), 2, ACTIVE, "abc", null, null);
+    var ready = new MaterialVersion(java.util.UUID.randomUUID(), 3, READY, "def", null, null);
+
+    assertThat(active.active()).isTrue();
+    assertThat(ready.active()).isFalse();
+  }
 }

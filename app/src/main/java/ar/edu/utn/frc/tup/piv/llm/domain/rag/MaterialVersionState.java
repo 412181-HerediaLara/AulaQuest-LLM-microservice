@@ -64,4 +64,36 @@ public enum MaterialVersionState {
   public boolean isSearchable() {
     return this == ACTIVE;
   }
+
+  /** Estado de una versión ya indexada, a partir de su fila en
+   * {@code rag_documents} (#3980).
+   * @param active si la versión es la activa del material
+   * @param retired si la versión fue retirada explícitamente
+   * @return {@link #RETIRED}, {@link #ACTIVE} o {@link #READY} */
+  public static MaterialVersionState ofIndexed(boolean active, boolean retired) {
+    if (retired) {
+      return RETIRED;
+    }
+    return active ? ACTIVE : READY;
+  }
+
+  /** Estado de una versión que todavía no tiene documento, a partir de su
+   * trabajo de ingesta (#3980). Un trabajo en la DLQ es una versión fallida.
+   * @param jobState estado del trabajo de ingesta
+   * @return {@link #QUEUED}, {@link #RUNNING} o {@link #FAILED}
+   * @throws IllegalArgumentException si el trabajo terminó bien: entonces la
+   *     versión tiene documento y su estado sale de {@link #ofIndexed} */
+  public static MaterialVersionState ofPendingJob(RagJobState jobState) {
+    if (jobState == null) {
+      throw new IllegalArgumentException("El estado del trabajo de ingesta es obligatorio");
+    }
+    return switch (jobState) {
+      case QUEUED -> QUEUED;
+      case RUNNING -> RUNNING;
+      case FAILED, DEAD_LETTER -> FAILED;
+      case SUCCEEDED ->
+          throw new IllegalArgumentException(
+              "Un trabajo terminado tiene documento: su estado sale de la versión indexada");
+    };
+  }
 }
