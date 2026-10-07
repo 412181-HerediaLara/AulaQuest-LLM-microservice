@@ -196,6 +196,22 @@ public class RagDocumentRepository {
         contentId);
   }
 
+  /** Versiones de un material que todavía pueden activarse o están activas
+   * (#3983): todas las no retiradas, en cualquier estado.
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @return las versiones no retiradas del material */
+  public List<RagDocument> findNotRetiredByContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and content_id = ?"
+            + " and retired_at is null",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId);
+  }
+
   /** Versión no retirada ya indexada con ese hash (Tarea #4605, CA2); las
    * retiradas se excluyen porque no pueden reactivarse ({@link #activate}).
    * @param courseCohortId cohorte propietaria

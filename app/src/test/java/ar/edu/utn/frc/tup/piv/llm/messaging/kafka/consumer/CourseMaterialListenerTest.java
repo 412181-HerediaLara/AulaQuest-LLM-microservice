@@ -11,7 +11,10 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -34,6 +37,7 @@ class CourseMaterialListenerTest {
   private RagMaterialIngestionService materialIngestion;
   private RagDocumentRepository documents;
   private RagIngestionJobRepository ingestionJobs;
+  private RagVersionActivationService versions;
   private KafkaConsumedEventsRepository consumedEvents;
   private DeadLetterPublisher deadLetterPublisher;
   private CourseMaterialListener listener;
@@ -43,13 +47,13 @@ class CourseMaterialListenerTest {
     materialIngestion = mock(RagMaterialIngestionService.class);
     documents = mock(RagDocumentRepository.class);
     ingestionJobs = mock(RagIngestionJobRepository.class);
+    versions = mock(RagVersionActivationService.class);
     consumedEvents = mock(KafkaConsumedEventsRepository.class);
     deadLetterPublisher = mock(DeadLetterPublisher.class);
     listener =
         new CourseMaterialListener(
             materialIngestion,
-            documents,
-            ingestionJobs,
+            new RagMaterialRetirementService(documents, ingestionJobs, versions),
             consumedEvents,
             deadLetterPublisher,
             new ObjectMapper());
@@ -112,11 +116,11 @@ class CourseMaterialListenerTest {
   }
 
   @Test
-  void aRemovedMaterialCancelsItsOpenJobsBeforeDeactivatingIt() {
+  void aRemovedMaterialCancelsItsOpenJobsBeforeRetiringIt() {
     UUID cohort = UUID.randomUUID();
     UUID docId = UUID.randomUUID();
     when(ingestionJobs.cancelOpenFor(cohort, "c1")).thenReturn(2);
-    when(documents.findActiveByContent(cohort, "c1"))
+    when(documents.findNotRetiredByContent(cohort, "c1"))
         .thenReturn(List.of(new RagDocument(
             new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
             new RagDocument.Metadata("f", 1, 1, 1, "p"),
@@ -129,10 +133,16 @@ class CourseMaterialListenerTest {
     listener.onMessage(body, cohort.toString(), headers());
 
     // El orden importa: si un trabajo en cola sobreviviera al descarte, volvería
-    // a indexar el material que el paso siguiente desactiva.
-    InOrder order = inOrder(ingestionJobs, documents);
+    // a indexar el material que el paso siguiente retira (#3983: retiro auditado,
+    // con retired_at y caché invalidada, en vez de una simple desactivación).
+    InOrder order = inOrder(ingestionJobs, versions);
     order.verify(ingestionJobs).cancelOpenFor(cohort, "c1");
-    order.verify(documents).deactivate(docId);
+    order.verify(versions)
+        .retire(
+            docId,
+            cohort,
+            new RagVersionAuditPort.Actor(null, "req-1", TRACEPARENT),
+            CourseMaterialListener.REMOVED_REASON);
   }
 
   @Test
