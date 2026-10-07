@@ -1267,7 +1267,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkExecuteInput'}}}}
       responses:
         '200': {description: Corrida evaluada, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkRun'}}}}
-        '400': {description: 'La cohorte no tiene casos activos (no_benchmark_cases) ni documentos activos (no_active_documents), o el cuerpo es inválido', content: {application/problem+json: {schema: {type: object}}}}
+        '400': {description: 'La cohorte no tiene casos activos (no_benchmark_cases) ni documentos activos (no_active_documents), el cuerpo es inválido, o la política es incoherente: top_k y min_chunks requieren min_score', content: {application/problem+json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '422': {description: Parámetros de la política de respaldo fuera de rango, content: {application/problem+json: {schema: {type: object}}}}
@@ -1483,8 +1483,8 @@ components:
       properties:
         course_cohort_id: {type: string, format: uuid}
         min_score: {type: number, minimum: -1, maximum: 1, description: 'Opcional; si falta se usa la política de respaldo vigente'}
-        top_k: {type: integer, minimum: 1, description: 'Opcional; por defecto 8'}
-        min_chunks: {type: integer, minimum: 1, description: 'Opcional; por defecto 1'}
+        top_k: {type: integer, minimum: 1, description: 'Opcional; por defecto 8; solo aplica junto a min_score, enviarlo sin min_score es 400'}
+        min_chunks: {type: integer, minimum: 1, description: 'Opcional; por defecto 1; solo aplica junto a min_score, enviarlo sin min_score es 400'}
     RagBenchmarkCaseInput:
       type: object
       required: [course_cohort_id, query_text]
