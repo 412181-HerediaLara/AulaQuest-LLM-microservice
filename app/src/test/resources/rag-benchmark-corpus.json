@@ -1,0 +1,90 @@
+{
+  "cohortKey": "demo-programacion",
+  "status": "DRAFT_PENDING_CATEDRA",
+  "version": 1,
+  "description": "Corpus sintetico de benchmarking RAG (LLM-EP09-H08) para la cohorte demo de Programacion. Borrador a validar con catedra (tarea #4000).",
+  "documents": [
+    {
+      "key": "pdf-recursion",
+      "fileName": "recursion.pdf",
+      "chunks": [
+        { "pageNumber": 1, "chunkIndex": 0, "text": "Una funcion recursiva se define en terminos de si misma y requiere un caso base que corte la recursion." },
+        { "pageNumber": 2, "chunkIndex": 1, "text": "El caso base evita la recursion infinita. Sin el, la pila de llamadas crece hasta desbordar (stack overflow)." },
+        { "pageNumber": 3, "chunkIndex": 2, "text": "La recursion de cola es una forma especial donde la llamada recursiva es la ultima operacion de la funcion." },
+        { "pageNumber": 4, "chunkIndex": 3, "text": "La sucesion de Fibonacci admite una definicion recursiva directa, aunque ineficiente sin memoizacion." },
+        { "pageNumber": 5, "chunkIndex": 4, "text": "Para recorrer arboles, la recursion resulta mas natural que la iteracion con una pila explicita." }
+      ]
+    },
+    {
+      "key": "pdf-punteros",
+      "fileName": "punteros.pdf",
+      "chunks": [
+        { "pageNumber": 1, "chunkIndex": 0, "text": "Un puntero almacena la direccion de memoria de otra variable. El operador & obtiene la direccion y * desreferencia." },
+        { "pageNumber": 2, "chunkIndex": 1, "text": "La aritmetica de punteros avanza en unidades del tipo apuntado, no en bytes." },
+        { "pageNumber": 3, "chunkIndex": 2, "text": "Un puntero nulo no apunta a ninguna direccion valida; desreferenciarlo produce un comportamiento indefinido." },
+        { "pageNumber": 4, "chunkIndex": 3, "text": "El paso por referencia en C se logra pasando la direccion de la variable mediante un puntero." }
+      ]
+    },
+    {
+      "key": "pdf-complejidad",
+      "fileName": "complejidad.pdf",
+      "chunks": [
+        { "pageNumber": 1, "chunkIndex": 0, "text": "La notacion O grande describe una cota superior asintotica del crecimiento de un algoritmo." },
+        { "pageNumber": 2, "chunkIndex": 1, "text": "La busqueda binaria tiene complejidad O(log n) sobre un arreglo ordenado." },
+        { "pageNumber": 3, "chunkIndex": 2, "text": "El ordenamiento por mezcla (merge sort) es O(n log n) en el peor caso y es estable." },
+        { "pageNumber": 4, "chunkIndex": 3, "text": "Un algoritmo cuadratico O(n^2) se vuelve inviable para entradas grandes." }
+      ]
+    },
+    {
+      "key": "pdf-memoria",
+      "fileName": "memoria.pdf",
+      "chunks": [
+        { "pageNumber": 1, "chunkIndex": 0, "text": "La memoria estatica se reserva en tiempo de compilacion y vive durante todo el programa." },
+        { "pageNumber": 2, "chunkIndex": 1, "text": "La memoria dinamica se solicita en tiempo de ejecucion con malloc y se libera con free." },
+        { "pageNumber": 3, "chunkIndex": 2, "text": "Una fuga de memoria ocurre cuando se pierde la referencia a memoria dinamica sin liberarla." }
+      ]
+    }
+  ],
+  "cases": [
+    { "queryText": "Que es una funcion recursiva y para que sirve el caso base?", "expectedDocumentKey": "pdf-recursion", "expectedPageNumber": 1, "expectAbstention": false },
+    { "queryText": "Por que una recursion sin caso base desborda la pila?", "expectedDocumentKey": "pdf-recursion", "expectedPageNumber": 2, "expectAbstention": false },
+    { "queryText": "Que caracteriza a la recursion de cola?", "expectedDocumentKey": "pdf-recursion", "expectedPageNumber": 3, "expectAbstention": false },
+    { "queryText": "Como se define Fibonacci de forma recursiva?", "expectedDocumentKey": "pdf-recursion", "expectedPageNumber": 4, "expectAbstention": false },
+    { "queryText": "Cuando conviene usar recursion para recorrer arboles?", "expectedDocumentKey": "pdf-recursion", "expectedPageNumber": 5, "expectAbstention": false },
+    { "queryText": "Que guarda un puntero en memoria?", "expectedDocumentKey": "pdf-punteros", "expectedPageNumber": 1, "expectAbstention": false },
+    { "queryText": "Como avanza la aritmetica de punteros?", "expectedDocumentKey": "pdf-punteros", "expectedPageNumber": 2, "expectAbstention": false },
+    { "queryText": "Que pasa si desreferencio un puntero nulo?", "expectedDocumentKey": "pdf-punteros", "expectedPageNumber": 3, "expectAbstention": false },
+    { "queryText": "Como se logra el paso por referencia en C?", "expectedDocumentKey": "pdf-punteros", "expectedPageNumber": 4, "expectAbstention": false },
+    { "queryText": "Que describe la notacion O grande?", "expectedDocumentKey": "pdf-complejidad", "expectedPageNumber": 1, "expectAbstention": false },
+    { "queryText": "Cual es la complejidad de la busqueda binaria?", "expectedDocumentKey": "pdf-complejidad", "expectedPageNumber": 2, "expectAbstention": false },
+    { "queryText": "Que complejidad tiene merge sort en el peor caso?", "expectedDocumentKey": "pdf-complejidad", "expectedPageNumber": 3, "expectAbstention": false },
+    { "queryText": "Por que un algoritmo O(n^2) no escala?", "expectedDocumentKey": "pdf-complejidad", "expectedPageNumber": 4, "expectAbstention": false },
+    { "queryText": "Que diferencia hay entre memoria estatica y dinamica?", "expectedDocumentKey": "pdf-memoria", "expectedPageNumber": 1, "expectAbstention": false },
+    { "queryText": "Con que funciones se reserva y libera memoria dinamica?", "expectedDocumentKey": "pdf-memoria", "expectedPageNumber": 2, "expectAbstention": false },
+    { "queryText": "Cuando se produce una fuga de memoria?", "expectedDocumentKey": "pdf-memoria", "expectedPageNumber": 3, "expectAbstention": false },
+    { "queryText": "Explica el caso base en una funcion recursiva", "expectedDocumentName": "recursion.pdf", "expectAbstention": false },
+    { "queryText": "Que es el stack overflow en recursion", "expectedDocumentName": "recursion.pdf", "expectAbstention": false },
+    { "queryText": "Definicion de recursion de cola", "expectedDocumentName": "recursion.pdf", "expectAbstention": false },
+    { "queryText": "Memoizacion aplicada a Fibonacci", "expectedDocumentName": "recursion.pdf", "expectAbstention": false },
+    { "queryText": "Recorrido recursivo de arboles", "expectedDocumentName": "recursion.pdf", "expectAbstention": false },
+    { "queryText": "Que es un puntero y como se desreferencia", "expectedDocumentName": "punteros.pdf", "expectAbstention": false },
+    { "queryText": "Aritmetica de punteros por tipo", "expectedDocumentName": "punteros.pdf", "expectAbstention": false },
+    { "queryText": "Peligro de un puntero nulo", "expectedDocumentName": "punteros.pdf", "expectAbstention": false },
+    { "queryText": "Paso por referencia con punteros en C", "expectedDocumentName": "punteros.pdf", "expectAbstention": false },
+    { "queryText": "Cota superior asintotica de un algoritmo", "expectedDocumentName": "complejidad.pdf", "expectAbstention": false },
+    { "queryText": "Busqueda binaria y su O(log n)", "expectedDocumentName": "complejidad.pdf", "expectAbstention": false },
+    { "queryText": "Estabilidad y complejidad de merge sort", "expectedDocumentName": "complejidad.pdf", "expectAbstention": false },
+    { "queryText": "Por que O(n^2) es inviable a gran escala", "expectedDocumentName": "complejidad.pdf", "expectAbstention": false },
+    { "queryText": "malloc y free en memoria dinamica", "expectedDocumentName": "memoria.pdf", "expectAbstention": false },
+    { "queryText": "Como se despliega un cluster de Kafka en produccion?", "expectAbstention": true },
+    { "queryText": "Cual es la mejor receta de empanadas saltenas?", "expectAbstention": true },
+    { "queryText": "Como se configura un balanceador de carga Nginx con TLS mutuo?", "expectAbstention": true },
+    { "queryText": "Explica la teoria de cuerdas en fisica moderna", "expectAbstention": true },
+    { "queryText": "Cuales son los requisitos legales para abrir una pyme en Argentina?", "expectAbstention": true },
+    { "queryText": "Como funciona el protocolo QUIC a nivel de transporte?", "expectAbstention": true },
+    { "queryText": "Dame la historia del Imperio Romano en la antiguedad", "expectAbstention": true },
+    { "queryText": "Como se calcula el PBI de un pais?", "expectAbstention": true },
+    { "queryText": "Cual es la capital de Australia?", "expectAbstention": true },
+    { "queryText": "Recomendame una rutina de entrenamiento de fuerza", "expectAbstention": true }
+  ]
+}

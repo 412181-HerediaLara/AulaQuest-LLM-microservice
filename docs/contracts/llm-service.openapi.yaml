@@ -1280,6 +1280,43 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '422': {description: 'min_score fuera de [-1, 1], top_k < 1 o min_chunks fuera de [1, top_k]', content: {application/problem+json: {schema: {type: object}}}}
+  /admin/rag/benchmark/runs:
+    post:
+      summary: Run the offline RAG benchmark over a course cohort
+      description: Ejecuta el set de consultas de prueba de la cohorte y mide recall@3, abstención y aislamiento entre cohortes. Requiere rol ADMIN.
+      operationId: executeRagBenchmark
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkExecuteInput'}}}}
+      responses:
+        '200': {description: Corrida evaluada, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkRun'}}}}
+        '400': {description: 'La cohorte no tiene casos activos (no_benchmark_cases) ni documentos activos (no_active_documents), el cuerpo es inválido, o la política es incoherente: top_k y min_chunks requieren min_score', content: {application/problem+json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '422': {description: Parámetros de la política de respaldo fuera de rango, content: {application/problem+json: {schema: {type: object}}}}
+        '503': {description: 'El servicio de embeddings no está disponible; la corrida no se falsea (embedding_unavailable).', content: {application/problem+json: {schema: {type: object}}}}
+  /admin/rag/benchmark/runs/{runId}:
+    get:
+      summary: Get a RAG benchmark run with its per-case detail
+      description: Requiere rol ADMIN.
+      operationId: getRagBenchmarkRun
+      parameters:
+        - {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Corrida almacenada, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkRun'}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /admin/rag/benchmark/cases:
+    post:
+      summary: Create a RAG benchmark test case
+      description: Requiere rol ADMIN. Un caso con respuesta esperada requiere fuente o página; un caso de abstención no.
+      operationId: createRagBenchmarkCase
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkCaseInput'}}}}
+      responses:
+        '201': {description: Caso creado, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkCase'}}}}
+        '400': {description: Faltan campos obligatorios o la expectativa es incoherente, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '422': {description: 'Ya existe un caso de benchmark con esa consulta para la cohorte (índice único idx_rag_bm_cases_cohort_query).', content: {application/problem+json: {schema: {type: object}}}}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -1473,6 +1510,61 @@ components:
           properties:
             updated_at: {type: string, format: date-time}
             updated_by: {type: string, format: uuid, description: 'ADMIN del último cambio; se omite si son los valores iniciales'}
+    RagBenchmarkExecuteInput:
+      type: object
+      required: [course_cohort_id]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        min_score: {type: number, minimum: -1, maximum: 1, description: 'Opcional; si falta se usa la política de respaldo vigente'}
+        top_k: {type: integer, minimum: 1, description: 'Opcional; por defecto 8; solo aplica junto a min_score, enviarlo sin min_score es 400'}
+        min_chunks: {type: integer, minimum: 1, description: 'Opcional; por defecto 1; solo aplica junto a min_score, enviarlo sin min_score es 400'}
+    RagBenchmarkCaseInput:
+      type: object
+      required: [course_cohort_id, query_text]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        query_text: {type: string, maxLength: 500}
+        expected_document_id: {type: string, format: uuid}
+        expected_document_name: {type: string}
+        expected_page_number: {type: integer, minimum: 1}
+        expect_abstention: {type: boolean, default: false}
+    RagBenchmarkCase:
+      allOf:
+        - $ref: '#/components/schemas/RagBenchmarkCaseInput'
+        - type: object
+          required: [case_id, active]
+          properties:
+            case_id: {type: string, format: uuid}
+            active: {type: boolean}
+    RagBenchmarkCaseResult:
+      type: object
+      required: [case_id, query_text, success, rank_found, abstained, cross_cohort_violation, retrieved_chunk_ids]
+      properties:
+        case_id: {type: string, format: uuid}
+        query_text: {type: string}
+        success: {type: boolean}
+        rank_found: {type: integer, minimum: 0, maximum: 3, description: 'Posición del acierto en el top-3, o 0 si no apareció'}
+        abstained: {type: boolean}
+        cross_cohort_violation: {type: boolean}
+        retrieved_chunk_ids: {type: array, items: {type: string, format: uuid}}
+    RagBenchmarkRun:
+      type: object
+      required: [run_id, course_cohort_id, executed_at, total_cases, successful_cases, recall_at_3, citation_rate, abstention_rate, cross_cohort_violations, kpi_achieved, summary, details]
+      properties:
+        run_id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        executed_at: {type: string, format: date-time}
+        total_cases: {type: integer, minimum: 0}
+        successful_cases: {type: integer, minimum: 0}
+        recall_at_3: {type: number, minimum: 0, maximum: 1}
+        citation_rate: {type: number, minimum: 0, maximum: 1, description: 'Casos que no se abstuvieron sobre el total de casos evaluados; no mide citas verificadas.'}
+        abstention_rate: {type: number, minimum: 0, maximum: 1}
+        cross_cohort_violations: {type: integer, minimum: 0}
+        kpi_achieved: {type: boolean}
+        summary: {type: string}
+        details:
+          type: array
+          items: {$ref: '#/components/schemas/RagBenchmarkCaseResult'}
     Dimensions:
       type: object
       required: [AUTONOMY, CLARITY, PROGRESSION, COMPLIANCE, EFFICIENCY]
