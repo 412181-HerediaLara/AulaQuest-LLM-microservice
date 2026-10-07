@@ -34,6 +34,9 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
    * 25 MiB: holgado para un curso, acotado para no retener un archivo hostil. */
   private static final int MAX_EXTRACTED_CHARS = 25 * 1024 * 1024;
 
+  /** Tipo MIME de PDF, que Tika y PDFBox comparten. */
+  private static final String PDF_MEDIA_TYPE = "application/pdf";
+
   /** Tipos MIME documentales aceptados: PDF, ofimáticos OOXML/OLE2,
    * OpenDocument y RTF. */
   private static final java.util.Set<String> SUPPORTED_MEDIA_TYPES =
@@ -101,6 +104,13 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     Metadata metadata = new Metadata();
     ParseContext context = new ParseContext();
 
+    // B3: para un PDF, el tope de páginas se aplica ANTES del parseo completo de
+    // Tika. PDFBox lee el paginado del xref sin extraer el texto, así que un
+    // documento enorme se rechaza temprano y no retiene la memoria del parseo.
+    if (PDF_MEDIA_TYPE.equals(mediaType)) {
+      enforcePdfPageCap(documentBytes);
+    }
+
     PageTrackingHandler handler = new PageTrackingHandler();
     org.apache.tika.sax.WriteOutContentHandler secureHandler =
         new org.apache.tika.sax.WriteOutContentHandler(handler, MAX_EXTRACTED_CHARS);
@@ -151,6 +161,21 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     return new ExtractedDocument(pageCount, extractedPages, fullTextBuilder.toString().trim());
   }
 
+  /** Cuenta las páginas del PDF con PDFBox y aplica el tope antes de que Tika
+   * extraiga todo el texto (B3). Si PDFBox no puede abrirlo, deja que Tika
+   * reporte el archivo dañado con su propio mensaje.
+   * @param documentBytes contenido crudo del PDF
+   * @throws InvalidDocumentSourceException si el documento supera el tope */
+  private void enforcePdfPageCap(byte[] documentBytes) {
+    try (org.apache.pdfbox.pdmodel.PDDocument document =
+        org.apache.pdfbox.Loader.loadPDF(documentBytes)) {
+      enforcePageCap(document.getNumberOfPages());
+    } catch (IOException malformed) {
+      // Formato ilegible: lo clasifica el parseo de Tika más abajo.
+      LOG.debug("PDFBox no pudo contar las páginas del PDF: {}", malformed.getMessage());
+    }
+  }
+
   /** @param pageCount páginas detectadas del documento
    * @throws InvalidDocumentSourceException si el documento supera el tope */
   private void enforcePageCap(int pageCount) {
@@ -172,7 +197,7 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
    * @param tikaPageCount cantidad de páginas que reportó Tika
    * @return una señal por página de PDFBox; lista vacía si no es un PDF */
   private List<PageSignals> pageSignals(String mediaType, byte[] documentBytes, int tikaPageCount) {
-    if (!"application/pdf".equals(mediaType)) {
+    if (!PDF_MEDIA_TYPE.equals(mediaType)) {
       return List.of();
     }
     List<PageSignals> signals = signalExtractor.extract(documentBytes);

@@ -36,14 +36,24 @@ fi
 mvn -q -DskipTests package
 
 start_ts=$(date +%s)
-dc up --build --wait
+# --wait devuelve error porque minio-init es un contenedor de una sola ejecucion que termina (exit 0): se espera
+# la salud de la app a mano.
+dc up --build -d
+for _ in $(seq 1 60); do
+  [[ "$(docker inspect -f '{{.State.Health.Status}}' "${project_name}-app" 2>/dev/null)" == "healthy" ]] && break
+  sleep 5
+done
 end_ts=$(date +%s)
 elapsed=$((end_ts - start_ts))
 
 dc exec -T llm-service wget -qO- http://localhost:8087/actuator/health | grep -q '"status":"UP"'
+dc exec -T llm-service wget -qO- http://localhost:8087/actuator/health/readiness | grep -q '"status":"UP"'
+dc exec -T llm-service wget -qO- http://localhost:8086/api/llm/public/ping >/dev/null
+# Una ruta privada sin identidad tiene que dar 401 (si da 404 o 5xx, la app no monto la API o la seguridad).
+dc exec -T llm-service wget -S -qO- http://localhost:8086/api/llm/whoami 2>&1 | grep -q 'HTTP/1.1 401'
 echo "Docker Compose S1 smoke test: OK"
 if [[ "$mode" == "--cold" ]]; then
-  echo "[T7] Tiempo de arranque en frío (docker compose up --build --wait): ${elapsed}s"
+  echo "[T7] Tiempo de arranque en frío (docker compose up --build + healthy): ${elapsed}s"
 else
-  echo "[T7] Tiempo de arranque (docker compose up --build --wait): ${elapsed}s (usar --cold para medir en frío)"
+  echo "[T7] Tiempo de arranque (docker compose up --build + healthy): ${elapsed}s (usar --cold para medir en frío)"
 fi

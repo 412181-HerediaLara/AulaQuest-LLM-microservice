@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 // Trabajo de ingesta asíncrona para la interfaz docente (HU #4008), en snake_case.
@@ -15,8 +16,10 @@ public record RagIngestionJobResponse(
     @JsonProperty("version") int version,
     @JsonProperty("state") String state,
     @JsonProperty("attempts") int attempts,
-    @JsonProperty("document_id") UUID documentId,
-    @JsonProperty("last_error") String lastError) {
+    @JsonProperty("last_error") String lastError,
+    @JsonProperty("created_at") OffsetDateTime createdAt,
+    @JsonProperty("updated_at") OffsetDateTime updatedAt,
+    @JsonProperty("document_id") UUID documentId) {
 
   /** @param job trabajo de ingesta de dominio.
    * @return el DTO de frontera equivalente. */
@@ -29,7 +32,9 @@ public record RagIngestionJobResponse(
         job.version(),
         job.state().name(),
         job.attempts(),
-        job.documentId(),
-        job.lastError());
+        job.lastError(),
+        job.createdAt(),
+        job.updatedAt(),
+        job.documentId());
   }
 }

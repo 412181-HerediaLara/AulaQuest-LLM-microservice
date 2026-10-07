@@ -113,7 +113,7 @@ class RagAbstentionMetricsTest {
             new ModelInvocationResult("[Fuente: \"apunte.pdf\" | Página 40] dice...", "fake", "m"));
     ask(List.of(documentId), "pregunta con cita inventada por el modelo");
 
-    assertThat(count("no_source")).isEqualTo(1);
+    assertThat(count("blocked_no_source")).isEqualTo(1);
     assertThat(count("insufficient_support")).isEqualTo(1);
     assertThat(count("invalid_citation")).isEqualTo(1);
     assertThat(registry.find(METRIC).meters())

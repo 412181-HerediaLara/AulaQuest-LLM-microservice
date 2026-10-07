@@ -2,7 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import java.awt.image.BufferedImage;
+import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import net.sourceforge.tess4j.Tesseract;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -34,6 +41,16 @@ public final class Tess4jOcrAdapter implements OcrPort {
   /** Rotación de página de tres cuartos de vuelta: también intercambia ancho y alto. */
   private static final int ROTATION_THREE_QUARTER_TURN = 270;
 
+  /** Hilos de OCR simultáneos. Tesseract es una llamada nativa que no se puede
+   * interrumpir: tras un timeout el hilo sigue hasta que la librería termina, así
+   * que el pool limita la cantidad de hilos para que los colgados no se acumulen.
+   * La cola no tiene tope: las páginas que no consiguen hilo esperan en ella y,
+   * al vencer su presupuesto, se retiran de la cola (ver {@code abandon}). */
+  private static final int OCR_MAX_THREADS = 2;
+
+  /** Ejecutor daemon de hilos limitados para el render + OCR por presupuesto (B2). */
+  private static final ThreadPoolExecutor OCR_EXECUTOR = newOcrExecutor();
+
   /** Interruptor del OCR. */
   private final boolean enabled;
   /** Idiomas de Tesseract (p.ej. "spa" o "spa+eng"). */
@@ -60,10 +77,39 @@ public final class Tess4jOcrAdapter implements OcrPort {
   }
 
   @Override
-  public Optional<String> recognize(byte[] pdfBytes, int pageNumber) {
+  public Optional<String> recognize(byte[] pdfBytes, int pageNumber, Duration budget) {
     if (!enabled || pdfBytes == null || pdfBytes.length == 0 || pageNumber < 1) {
       return Optional.empty();
     }
+    if (budget == null || budget.isZero() || budget.isNegative()) {
+      return recognizeNow(pdfBytes, pageNumber);
+    }
+    // El render + Tesseract corren en un hilo aparte para poder cancelarlos si
+    // exceden el presupuesto restante del documento (B2).
+    Future<Optional<String>> task = OCR_EXECUTOR.submit(() -> recognizeNow(pdfBytes, pageNumber));
+    try {
+      return task.get(budget.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (TimeoutException timeout) {
+      abandon(task);
+      LOG.warn(
+          "OCR excedió el presupuesto de {} ms en la página {}; se omite",
+          budget.toMillis(),
+          pageNumber);
+      return Optional.empty();
+    } catch (InterruptedException interrupted) {
+      abandon(task);
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (ExecutionException failed) {
+      if (failed.getCause() instanceof Error error) {
+        rethrowIfFatal(error);
+      }
+      LOG.warn("OCR falló en la página {}: {}", pageNumber, failed.getMessage());
+      return Optional.empty();
+    }
+  }
+
+  private Optional<String> recognizeNow(byte[] pdfBytes, int pageNumber) {
     try (PDDocument document = Loader.loadPDF(pdfBytes)) {
       if (pageNumber > document.getNumberOfPages()) {
         return Optional.empty();
@@ -92,6 +138,28 @@ public final class Tess4jOcrAdapter implements OcrPort {
           nativeFailure.getMessage());
       return Optional.empty();
     }
+  }
+
+  private static ThreadPoolExecutor newOcrExecutor() {
+    return new ThreadPoolExecutor(
+            OCR_MAX_THREADS,
+            OCR_MAX_THREADS,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new LinkedBlockingQueue<>(),
+            runnable -> {
+              Thread thread = new Thread(runnable, "rag-ocr");
+              thread.setDaemon(true);
+              return thread;
+            });
+  }
+
+  /** Cancela la página y la saca de la cola si todavía no empezó, para que una
+   * página vencida no ocupe lugar ni corra después.
+   * @param task tarea de OCR a cancelar */
+  private static void abandon(Future<Optional<String>> task) {
+    task.cancel(true);
+    OCR_EXECUTOR.remove((Runnable) task);
   }
 
   /** @param failure error capturado durante el OCR

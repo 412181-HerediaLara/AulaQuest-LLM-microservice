@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /** Trabajo de ingesta asíncrona de un material del curso (HU 4477).
@@ -33,8 +34,23 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @param state estado actual del trabajo
    * @param attempts intentos consumidos hasta el momento
    * @param documentId documento indexado cuando el trabajo terminó bien
-   * @param lastError último error registrado, si lo hubo */
-  public record Progress(RagJobState state, int attempts, UUID documentId, String lastError) { }
+   * @param lastError último error registrado, si lo hubo
+   * @param createdAt instante de creación del trabajo, o {@code null} si no se leyó
+   * @param updatedAt instante de la última transición, o {@code null} si no se leyó */
+  public record Progress(
+      RagJobState state, int attempts, UUID documentId, String lastError,
+      OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+
+    /** Constructor de compatibilidad sin marcas temporales (HU #4008).
+     * @param stateArg estado actual del trabajo
+     * @param attemptsArg intentos consumidos hasta el momento
+     * @param documentIdArg documento indexado cuando el trabajo terminó bien
+     * @param lastErrorArg último error registrado, si lo hubo */
+    public Progress(
+        RagJobState stateArg, int attemptsArg, UUID documentIdArg, String lastErrorArg) {
+      this(stateArg, attemptsArg, documentIdArg, lastErrorArg, null, null);
+    }
+  }
 
   /** @return identificador del trabajo */
   public UUID id() {
@@ -99,5 +115,15 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @return último error registrado, si lo hubo */
   public String lastError() {
     return progress.lastError();
+  }
+
+  /** @return instante de creación, o {@code null} si no se leyó */
+  public OffsetDateTime createdAt() {
+    return progress.createdAt();
+  }
+
+  /** @return instante de la última transición, o {@code null} si no se leyó */
+  public OffsetDateTime updatedAt() {
+    return progress.updatedAt();
   }
 }
