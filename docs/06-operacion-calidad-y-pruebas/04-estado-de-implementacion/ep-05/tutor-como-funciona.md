@@ -468,8 +468,8 @@ delegado). Ninguno valida el estado del desafío.
 |---|---|
 | Capa 3 | Ver sección 3 |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
-| Modelo alternativo | El gateway ya soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos). Falta configurar los respaldos: en local hoy hay solo un principal, así que si falla la respuesta es `unavailable`. En el servidor no está verificado |
-| Plazo del tutor | Medido en local el 2026-10-05: cuando el modelo no llega a tiempo, la respuesta `unavailable` salió a los 3,1 segundos en 2 de unos 100 pedidos, por encima de los 3 segundos del API Gateway. Es del gateway de modelos, anterior al clasificador. Sin corregir |
+| Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
+| Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |
 | Demo local | La página (`lab/tutor-demo`) muestra la Capa 4 con tres escenarios y sus contadores. Los escenarios de intención usan un modelo real: necesitan que `moderator` tenga uno asignado; si no, comprueban que el mensaje pasa. Falta la parte de retrieval (Capa 3) |
 | Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |
