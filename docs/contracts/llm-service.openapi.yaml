@@ -1271,6 +1271,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '422': {description: Parámetros de la política de respaldo fuera de rango, content: {application/problem+json: {schema: {type: object}}}}
+        '503': {description: 'El servicio de embeddings no está disponible; la corrida no se falsea (embedding_unavailable).', content: {application/problem+json: {schema: {type: object}}}}
   /admin/rag/benchmark/runs/{runId}:
     get:
       summary: Get a RAG benchmark run with its per-case detail
