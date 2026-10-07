@@ -250,18 +250,6 @@ public class RagQueryGuardrail {
     }
   }
 
-  /** Invalida una entrada puntual de caché por su clave de fuentes.
-   * @param cacheKey clave de fuentes a purgar; {@code null}/blanca no hace nada */
-  public void invalidateKey(String cacheKey) {
-    if (cacheKey == null || cacheKey.isBlank()) {
-      return;
-    }
-    String prefix = cacheKey + ":";
-    synchronized (queryCache) {
-      queryCache.keySet().removeIf(key -> key.startsWith(prefix));
-    }
-  }
-
   /** Normalización de la pregunta para la clave de caché (#679): minúsculas,
    * acentos plegados y espacios colapsados. Deliberadamente NO usa {@link
    * #normalizeForProfanity}: ese normalizador sustituye dígitos por letras
