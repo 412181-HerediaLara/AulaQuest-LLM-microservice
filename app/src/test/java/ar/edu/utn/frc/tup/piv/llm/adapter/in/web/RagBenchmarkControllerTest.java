@@ -210,6 +210,18 @@ class RagBenchmarkControllerTest {
   }
 
   @Test
+  void postRunWithoutActiveDocumentsIsAProblemWithItsOwnCode() throws Exception {
+    when(service.execute(eq(COHORT), any()))
+        .thenThrow(new RagBenchmarkService.NoActiveDocumentsException("sin documentos"));
+    mvc.perform(
+            post(URL + "/runs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"course_cohort_id\":\"" + COHORT + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("no_active_documents"));
+  }
+
+  @Test
   void getRunReturnsTheStoredRun() throws Exception {
     RagBenchmarkRun stored = run(true);
     when(service.find(stored.id())).thenReturn(stored);

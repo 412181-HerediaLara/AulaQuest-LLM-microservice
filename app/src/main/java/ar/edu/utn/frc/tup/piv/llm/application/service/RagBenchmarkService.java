@@ -84,6 +84,19 @@ public class RagBenchmarkService {
     }
   }
 
+  /** Se lanza cuando la cohorte no tiene documentos activos: sin material no hay
+   * nada que recuperar y persistir una corrida con recall 0 se leería como una
+   * regresión del RAG. */
+  public static class NoActiveDocumentsException extends RuntimeException {
+    /** Versión de serialización, fija porque la clase no persiste estado. */
+    private static final long serialVersionUID = 1L;
+
+    /** @param message detalle del error */
+    public NoActiveDocumentsException(String message) {
+      super(message);
+    }
+  }
+
   /** Se lanza cuando la vectorización falla y la corrida no puede continuar de
    * forma confiable (fail-fast): se responde 503 y no se falsea el recall. */
   public static class BenchmarkEmbeddingException extends RuntimeException {
@@ -102,6 +115,7 @@ public class RagBenchmarkService {
    * @return la corrida evaluada y persistida
    * @throws IllegalArgumentException si la cohorte es {@code null}
    * @throws NoBenchmarkCasesException si la cohorte no tiene casos activos
+   * @throws NoActiveDocumentsException si la cohorte no tiene documentos activos
    * @throws BenchmarkEmbeddingException si falla la vectorización */
   public RagBenchmarkRun execute(UUID courseCohortId, SupportPolicy policy) {
     if (courseCohortId == null) {
@@ -114,6 +128,10 @@ public class RagBenchmarkService {
     }
     List<UUID> authorizedDocIds =
         documents.findActiveByCourse(courseCohortId).stream().map(RagDocument::id).toList();
+    if (authorizedDocIds.isEmpty()) {
+      throw new NoActiveDocumentsException(
+          "La cohorte no tiene documentos activos para ejecutar el benchmark");
+    }
     SupportPolicy effective = policy != null ? policy : supportPolicies.current();
 
     List<RagCaseResult> results = new ArrayList<>(active.size());

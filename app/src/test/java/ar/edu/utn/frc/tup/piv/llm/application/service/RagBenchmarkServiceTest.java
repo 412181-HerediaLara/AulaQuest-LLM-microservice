@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -192,17 +193,15 @@ class RagBenchmarkServiceTest {
   }
 
   @Test
-  void withoutActiveDocumentsTheRunIsAllAbstention() {
+  void withoutActiveDocumentsTheRunIsRejectedBeforeEvaluating() {
     RagBenchmarkCase answer = answerCase();
-    RagBenchmarkCase abstention =
-        new RagBenchmarkCase(
-            UUID.randomUUID(), COHORT, "capciosa", null, null, null, true, true);
-    when(repository.findActiveCases(COHORT)).thenReturn(List.of(answer, abstention));
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(answer));
     when(documents.findActiveByCourse(COHORT)).thenReturn(List.of());
 
-    RagBenchmarkRun run = service.execute(COHORT, null);
-
-    assertThat(run.details()).allMatch(detail -> detail.abstained());
+    assertThatThrownBy(() -> service.execute(COHORT, null))
+        .isInstanceOf(RagBenchmarkService.NoActiveDocumentsException.class)
+        .hasMessageContaining("documentos activos");
+    verify(repository, never()).saveRun(any());
   }
 
   @Test

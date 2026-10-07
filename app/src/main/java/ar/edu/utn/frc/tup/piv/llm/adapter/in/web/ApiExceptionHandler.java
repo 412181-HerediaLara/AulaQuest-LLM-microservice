@@ -439,6 +439,18 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** La cohorte no tiene documentos activos para el benchmark: 400.
+   * @param exception ausencia de documentos
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 con el código {@code no_active_documents} */
+  @ExceptionHandler(RagBenchmarkService.NoActiveDocumentsException.class)
+  ProblemDetail noActiveDocuments(
+      RagBenchmarkService.NoActiveDocumentsException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "no_active_documents");
+    return p;
+  }
+
   /** La vectorización del benchmark falló: 503, la corrida no se falsea.
    * @param exception falla de embeddings
    * @param request petición HTTP en curso
