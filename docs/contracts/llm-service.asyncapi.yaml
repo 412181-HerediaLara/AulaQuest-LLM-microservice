@@ -267,7 +267,6 @@ components:
                 attemptId: { type: string, format: uuid }
                 courseCohortId: { type: string, format: uuid }
                 learnerId: { type: string, format: uuid }
-                challengeId: { type: string, format: uuid }
                 transcript: { type: array, items: { type: object } }
     CourseArchivedEvent:
       description: "PROPUESTO, no implementado todavía. Evento de otro equipo (courses); el payload lo define el productor."

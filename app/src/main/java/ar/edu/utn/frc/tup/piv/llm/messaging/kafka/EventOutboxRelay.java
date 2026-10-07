@@ -93,6 +93,21 @@ public class EventOutboxRelay {
     }
   }
 
+  /** Avisa de las filas que salieron del poll sin publicarse (payload corrupto o
+   * con 10 o más fallos previos al tope del contador): nada las reintenta ni
+   * las purga, así que sin este aviso quedarían olvidadas. */
+  @Scheduled(fixedDelayString = "${llm.kafka.outbox-stuck-report-delay-ms:3600000}")
+  public void reportStuckRows() {
+    int stuck = outboxRepository.countStuck();
+    if (stuck > 0) {
+      LOG.warn(
+          "Outbox: {} filas sin publicar fuera del poll (attempts >= {}); revisar el payload o"
+              + " reponer attempts a 0 si el destino ya se recuperó",
+          stuck,
+          EventOutboxRepository.MAX_PUBLISH_ATTEMPTS);
+    }
+  }
+
   private void publishOne(EventOutboxRepository.OutboxRow row) {
     Message<String> message =
         MessageBuilder.withPayload(envelopeJson(row, mapper))

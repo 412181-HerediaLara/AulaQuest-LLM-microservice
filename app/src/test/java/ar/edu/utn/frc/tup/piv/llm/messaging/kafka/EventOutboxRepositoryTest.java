@@ -99,6 +99,27 @@ class EventOutboxRepositoryTest {
   }
 
   @Test
+  void countStuckCountsUnpublishedRowsAtTheAttemptCap() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    when(jdbc.queryForObject(
+            contains("published_at is null and attempts >= ?"),
+            eq(Integer.class),
+            eq(EventOutboxRepository.MAX_PUBLISH_ATTEMPTS)))
+        .thenReturn(4);
+
+    assertThat(repository.countStuck()).isEqualTo(4);
+  }
+
+  @Test
+  void countStuckIsZeroWhenTheDatabaseReturnsNoValue() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+
+    assertThat(repository.countStuck()).isZero();
+  }
+
+  @Test
   void insertFailsWhenThePayloadCannotBeSerialized() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
     var failing = mock(ObjectMapper.class);

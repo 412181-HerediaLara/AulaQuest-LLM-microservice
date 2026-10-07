@@ -118,6 +118,19 @@ public class EventOutboxRepository {
         retentionDays);
   }
 
+  /** Cuenta las filas sin publicar que ya no entran al poll: payload corrupto o
+   * con {@link #MAX_PUBLISH_ATTEMPTS} fallos acumulados antes de que el contador
+   * tuviera tope. Nunca se purgan solas, por eso se reportan.
+   * @return cantidad de filas sin publicar con el tope de intentos alcanzado */
+  public int countStuck() {
+    Integer stuck =
+        jdbc.queryForObject(
+            "select count(*) from llm.event_outbox where published_at is null and attempts >= ?",
+            Integer.class,
+            MAX_PUBLISH_ATTEMPTS);
+    return stuck == null ? 0 : stuck;
+  }
+
   private String toJson(Object payload) {
     try {
       return mapper.writeValueAsString(payload);

@@ -212,4 +212,16 @@ class EventOutboxRelayPublishPendingTest {
 
     verify(outbox).purgePublished(7);
   }
+
+  @Test
+  void reportStuckRowsReadsTheCountWhetherOrNotThereAreStuckRows() {
+    var outbox = mock(EventOutboxRepository.class);
+    when(outbox.countStuck()).thenReturn(2, 0);
+    var relay = new EventOutboxRelay(outbox, mock(KafkaTemplate.class), new ObjectMapper(), 30);
+
+    relay.reportStuckRows();
+    relay.reportStuckRows();
+
+    verify(outbox, times(2)).countStuck();
+  }
 }
