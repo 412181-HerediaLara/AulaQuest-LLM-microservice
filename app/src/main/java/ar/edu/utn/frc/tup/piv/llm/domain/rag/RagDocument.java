@@ -19,14 +19,22 @@ public record RagDocument(
    * @param uploadedAt instante de carga */
   public record Identity(UUID id, UUID courseCohortId, OffsetDateTime uploadedAt) { }
 
-  /** Datos del archivo y de su extracción.
-   * @param fileName nombre original
-   * @param fileSizeBytes tamaño en bytes
-   * @param pageCount páginas extraídas
-   * @param chunkCount fragmentos indexados
-   * @param previewText vista previa */
+  // Datos del archivo y de su extracción (origen del material en Tema 02).
   public record Metadata(
-      String fileName, long fileSizeBytes, int pageCount, int chunkCount, String previewText) { }
+      String fileName, long fileSizeBytes, int pageCount, int chunkCount, String previewText,
+      String sourceType, int version, String contentId) {
+
+    /** Constructor de compatibilidad sin metadatos de origen (HU #4008).
+     * @param nameArg nombre original
+     * @param sizeArg tamaño en bytes
+     * @param pagesArg páginas extraídas
+     * @param chunksArg fragmentos indexados
+     * @param previewArg vista previa */
+    public Metadata(
+        String nameArg, long sizeArg, int pagesArg, int chunksArg, String previewArg) {
+      this(nameArg, sizeArg, pagesArg, chunksArg, previewArg, null, 1, null);
+    }
+  }
 
   /** Estado de participación en búsquedas.
    * @param active indica si la fuente está activa */
@@ -75,6 +83,21 @@ public record RagDocument(
   /** @return si participa en búsquedas */
   public boolean active() {
     return lifecycle.active();
+  }
+
+  /** @return tipo de origen (FILE, LINK o VIDEO), o {@code null} si no se conoce */
+  public String sourceType() {
+    return metadata.sourceType();
+  }
+
+  /** @return versión del material en Tema 02 */
+  public int version() {
+    return metadata.version();
+  }
+
+  /** @return identidad del material en Tema 02, o {@code null} */
+  public String contentId() {
+    return metadata.contentId();
   }
 
   /** Retiro lógico (CA5 de `docs/historias/ep-09/h01.md`): la fuente deja de

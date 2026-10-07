@@ -1,5 +1,8 @@
 # Agenda · Reunión G03 (llm-service, moderador) ↔ G02 (chat + notificaciones)
 
+> **REEMPLAZADA (2026-10-06)** por [`../CONTRATO-MODERACION-LLM-CHAT.md`](../CONTRATO-MODERACION-LLM-CHAT.md): los puntos de esta
+> agenda están cerrados ahí. Se conserva como historia.
+
 > Fecha: 2026-09-30 · Objetivo: **firmar la adenda 1.2.0** ([`EP-08-moderation-context-severity.md`](EP-08-moderation-context-severity.md)) — `INT-01`.
 > Cada punto trae **nuestra propuesta**. G02 responde ✅ acepta / ✏️ cambia / ❌ rechaza.
 > Fuente de los choques: historias de G02 en Taiga (HU4/1–HU4/5, épica #16).

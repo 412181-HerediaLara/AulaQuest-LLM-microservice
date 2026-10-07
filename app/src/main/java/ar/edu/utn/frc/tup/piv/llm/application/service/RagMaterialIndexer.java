@@ -161,7 +161,8 @@ public class RagMaterialIndexer {
     List<ExtractedPage> classifiedPages =
         appendVisualChunks(courseCohortId, documentId, fileName, bytes, pages, chunks);
     List<RagPage> classified = pageClassification.classify(classifiedPages);
-    appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    boolean ocrTruncated =
+        appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
     String text =
         classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
     String preview =
@@ -180,7 +181,10 @@ public class RagMaterialIndexer {
                 text.getBytes(StandardCharsets.UTF_8).length,
                 pages.size(),
                 chunks.size(),
-                preview),
+                preview,
+                job.sourceType().name(),
+                version,
+                contentId),
             // Si reemplaza, entra inactivo hasta que el switch lo active.
             new RagDocument.Lifecycle(!replacing));
 
@@ -195,12 +199,14 @@ public class RagMaterialIndexer {
           }
           documents.saveMaterial(document, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
-          quality.evaluateAndPersist(
-              documentId,
-              courseCohortId,
-              contentId,
-              version,
-              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks));
+          List<ExtractedPage> indexed =
+              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks);
+          if (ocrTruncated) {
+            quality.evaluateAndPersistIncomplete(
+                documentId, courseCohortId, contentId, version, indexed);
+          } else {
+            quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
+          }
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
           return document;
         });
@@ -224,22 +230,21 @@ public class RagMaterialIndexer {
     return classifiedPages;
   }
 
-  /** @param courseCohortId cohorte propietaria
-   * @param documentId id del documento en proceso
-   * @param fileName nombre del material
-   * @param bytes contenido del PDF, o {@code null}
-   * @param classified páginas clasificadas
-   * @param chunks lista a la que se agregan los textos OCR */
-  private void appendOcrChunks(
+  private boolean appendOcrChunks(
       UUID courseCohortId,
       UUID documentId,
       String fileName,
       byte[] bytes,
       List<RagPage> classified,
       List<DocumentChunk> chunks) {
-    if (bytes != null && bytes.length > 0) {
-      visualIndexer.appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    if (bytes == null || bytes.length == 0) {
+      return false;
     }
+    return visualIndexer.appendOcrChunks(
+        new RagVisualIndexer.Source(courseCohortId, documentId, fileName),
+        bytes,
+        classified,
+        chunks);
   }
 
   /** Vectoriza por lotes tolerando fallos parciales: un lote que falla deja sus

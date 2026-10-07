@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.domain.port;
 
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionDomainEvent;
 
@@ -15,4 +16,9 @@ public interface ModerationEventPublisherPort {
    * está conectado.
    * @param event veredicto final que reemplaza al {@code PENDING} */
   void publishDecisionResolved(ModerationDecisionResolvedEvent event);
+
+  /** Emite el vencimiento: nadie pudo resolver el {@code PENDING}. Chat lo
+   * manda a revisión manual del docente.
+   * @param event candidato que agotó los reintentos o superó el TTL */
+  void publishDecisionExpired(ModerationDecisionExpiredEvent event);
 }

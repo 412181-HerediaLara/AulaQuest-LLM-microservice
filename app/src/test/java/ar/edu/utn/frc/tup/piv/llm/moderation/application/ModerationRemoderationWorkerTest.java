@@ -137,7 +137,54 @@ class ModerationRemoderationWorkerTest {
         verify(eventPublisher).publishDecisionResolved(captor.capture());
         assertThat(captor.getValue().messageId()).isEqualTo("msg-1");
         assertThat(captor.getValue().decision()).isEqualTo("BLOCK");
-        assertThat(captor.getValue().severity()).isEqualTo("ALTA"); // score 0.9 >= 0.85
+        assertThat(captor.getValue().severity()).isEqualTo("HIGH"); // score 0.9 >= 0.85
+        assertThat(captor.getValue().category()).isEqualTo("OFFENSIVE");
+    }
+
+    /** The category the provider reported is mapped to the public one and stored with the final decision. */
+    @Test
+    void theFinalDecisionIsStoredWithItsPublicCategory() {
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any(ClassificationRequest.class)))
+                .thenReturn(Optional.of(ClassificationResult.block("harassment/threatening", 0.9, "omni")));
+        var stored = org.mockito.ArgumentCaptor.forClass(ModerationDecision.class);
+        when(decisionRepository.insertSuperseding(any(), stored.capture(), any(), any(), any()))
+                .thenAnswer(inv -> inv.getArgument(1));
+
+        worker.processQueue();
+
+        assertThat(stored.getValue().getCategory()).isEqualTo("THREAT");
+    }
+
+    /** Must fail if the last failed attempt stays silent: chat would hold the message for good. */
+    @Test
+    void exhaustedAttemptsTellChatTheMessageExpired() {
+        ModerationDecision pending = ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 5L, "h");
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(pending));
+        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+
+        worker.processQueue();
+
+        var event = org.mockito.ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent.class);
+        verify(queue).markFailed(1);
+        verify(eventPublisher).publishDecisionExpired(event.capture());
+        assertThat(event.getValue().messageId()).isEqualTo("msg-1");
+        assertThat(event.getValue().decisionId()).isEqualTo(pending.getIncidentId());
+    }
+
+    /** A retry that is not the last one is not an expiry. */
+    @Test
+    void aRetryThatIsNotTheLastOneDoesNotExpireAnything() {
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(
+                ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 5L, "h")));
+        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+
+        worker.processQueue();
+
+        verify(eventPublisher, never()).publishDecisionExpired(any());
     }
 
     /** The deferred verdict of an ALLOW points to the stored row, not to an invented id. */
@@ -173,7 +220,8 @@ class ModerationRemoderationWorkerTest {
         var event = org.mockito.ArgumentCaptor.forClass(ModerationDecisionResolvedEvent.class);
         verify(eventPublisher).publishDecisionResolved(event.capture());
         assertThat(event.getValue().decision()).isEqualTo("ALLOW");
-        assertThat(event.getValue().severity()).isEqualTo("BAJA");
+        assertThat(event.getValue().severity()).isEqualTo("LOW");
+        assertThat(event.getValue().category()).isNull();
     }
 
     /** Final decision, deferred verdict and DONE commit together: a crash in between must not lose the verdict. */
@@ -282,7 +330,7 @@ class ModerationRemoderationWorkerTest {
                 .thenReturn(Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "omni")));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenReturn(ModerationDecision.verdict("msg-1", "omni", 5, "h",
-                        ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA));
+                        new ModerationDecision.Outcome(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA, null)));
 
         worker.processQueue();
 

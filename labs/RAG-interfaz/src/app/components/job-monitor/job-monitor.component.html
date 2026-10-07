@@ -1,0 +1,59 @@
+<section class="job-monitor" aria-labelledby="jobs-title">
+  <h2 id="jobs-title">Trabajos de ingesta</h2>
+
+  @if (jobs().length === 0) {
+    <generic-empty-state
+      title="Sin trabajos de ingesta"
+      description="Los materiales encolados por Tema 02 aparecerán acá." />
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Material</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Intentos</th>
+            <th scope="col">Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (job of jobs(); track job.id) {
+            <tr>
+              <td>
+                <span class="content-id">{{ job.content_id }}</span>
+                <small class="muted">v{{ job.version }} · {{ job.source_type }}</small>
+              </td>
+              <td>
+                <generic-tooltip [text]="job.last_error ?? ''" [disabled]="!job.last_error">
+                  @if (job.state === 'QUEUED' || job.state === 'RUNNING') {
+                    <generic-spinner [size]="'sm'" [label]="job.state" />
+                  }
+                  <generic-badge [tone]="toneFor(job.state)" [appearance]="'solid'">
+                    {{ job.state }}
+                    @if (job.state === 'SUCCEEDED') {
+                      &#10003;
+                    }
+                  </generic-badge>
+                </generic-tooltip>
+              </td>
+              <td>{{ job.attempts }}</td>
+              <td>
+                @if (job.state === 'FAILED') {
+                  <generic-button
+                    [variant]="'gold'"
+                    [size]="'sm'"
+                    [disabled]="retryingId() === job.id"
+                    (click)="retry.emit(job.id)">
+                    {{ retryingId() === job.id ? 'Reintentando…' : 'Reintentar' }}
+                  </generic-button>
+                } @else if (job.state === 'DEAD_LETTER') {
+                  <span class="muted" title="Reintentos agotados">—</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

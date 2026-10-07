@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.DemoModerationClassifiers.DemoProviderState;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationDecisionHistoryQuery;
@@ -148,7 +149,7 @@ public class ModerationDemoConsoleController {
           row.idempotencyKey(),
           new DecisionVerdict(
               verdict.decision(),
-              verdict.severity(),
+              ModerationSeverity.toWire(verdict.severity()),
               verdict.classifierUsed(),
               verdict.latencyMs()),
           row.supersedesId(),
@@ -157,7 +158,7 @@ public class ModerationDemoConsoleController {
   }
 
   /** @param decision ALLOW, BLOCK o PENDING
-   * @param severity BAJA/MEDIA/ALTA, o null
+   * @param severity LOW/MEDIUM/HIGH (el cable), o null
    * @param classifierUsed proveedor que decidió
    * @param latencyMs latencia, en ms */
   @JsonInclude(JsonInclude.Include.ALWAYS)

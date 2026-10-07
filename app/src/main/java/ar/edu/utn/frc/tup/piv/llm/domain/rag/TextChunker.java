@@ -45,6 +45,23 @@ public final class TextChunker {
    * @return los fragmentos contextuales del documento, purificados */
   public List<DocumentChunk> createChunks(
       UUID courseCohortId, UUID documentId, String documentName, List<ExtractedPage> pages) {
+    return createChunks(courseCohortId, documentId, documentName, pages, 0);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param documentId identificador del documento fuente
+   * @param documentName nombre del documento fuente
+   * @param pages páginas ya extraídas, en orden
+   * @param reservedChars caracteres reservados para el encabezado (0 = sin reserva)
+   * @return los fragmentos, purificados (B4) */
+  public List<DocumentChunk> createChunks(
+      UUID courseCohortId,
+      UUID documentId,
+      String documentName,
+      List<ExtractedPage> pages,
+      int reservedChars) {
+    int targetSize = Math.max(1, defaultChunkSize - Math.max(0, reservedChars));
+    int overlap = Math.max(0, Math.min(defaultChunkOverlap, targetSize - 1));
     List<DocumentChunk> candidates = new ArrayList<>();
 
     for (ExtractedPage page : pages) {
@@ -53,7 +70,7 @@ public final class TextChunker {
         continue;
       }
 
-      for (String piece : splitIntoPieces(pageText, defaultChunkSize, defaultChunkOverlap)) {
+      for (String piece : splitIntoPieces(pageText, targetSize, overlap)) {
         candidates.add(
             DocumentChunk.nuevo(
                 courseCohortId, documentId, documentName, page.pageNumber(), 0, piece));
