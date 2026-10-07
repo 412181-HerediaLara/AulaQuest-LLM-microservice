@@ -212,6 +212,15 @@ public class RagDocumentRepository {
         contentId);
   }
 
+  /** @param courseCohortId cohorte cuyo material se retira (#3985)
+   * @return todas las versiones no retiradas de la cohorte, de cualquier material */
+  public List<RagDocument> findNotRetiredByCourse(UUID courseCohortId) {
+    return jdbc.query(
+        SELECT + COLUMNS + " from llm.rag_documents where course_cohort_id = ? and retired_at is null",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
+  }
+
   /** Versión no retirada ya indexada con ese hash (Tarea #4605, CA2); las
    * retiradas se excluyen porque no pueden reactivarse ({@link #activate}).
    * @param courseCohortId cohorte propietaria

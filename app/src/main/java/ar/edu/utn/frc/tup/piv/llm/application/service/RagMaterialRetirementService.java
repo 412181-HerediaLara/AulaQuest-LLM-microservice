@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseRetirement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -59,5 +60,31 @@ public class RagMaterialRetirementService {
         retired,
         cancelled);
     return retired;
+  }
+
+  /** Retira todo el material de un curso (#3985): descarta sus trabajos
+   * abiertos y retira cada versión no retirada, conservando la auditoría.
+   * @param courseCohortId cohorte cuyo material se retira
+   * @param actor quién origina el retiro
+   * @param reason motivo auditado
+   * @return cuántos trabajos se descartaron y cuántas versiones se retiraron */
+  @Transactional
+  public CourseRetirement retireCourse(
+      UUID courseCohortId, RagVersionAuditPort.Actor actor, String reason) {
+    if (courseCohortId == null) {
+      throw new IllegalArgumentException("courseCohortId es obligatorio");
+    }
+    int cancelled = jobs.cancelOpenForCourse(courseCohortId);
+    int retired = 0;
+    for (RagDocument version : documents.findNotRetiredByCourse(courseCohortId)) {
+      versions.retire(version.id(), courseCohortId, actor, reason);
+      retired++;
+    }
+    LOG.info(
+        "Material del curso retirado [cohorte={}, versiones={}, jobsDescartados={}]",
+        courseCohortId,
+        retired,
+        cancelled);
+    return new CourseRetirement(cancelled, retired);
   }
 }
