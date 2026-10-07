@@ -170,13 +170,8 @@ public class RagDocumentRepository {
         contentId);
   }
 
-  /** Busca la versión ya indexada de un material por su hash SHA-256 (Tarea
-   * #4605), para evitar re-vectorizar una re-ingesta idéntica (CA2).
-   *
-   * <p>Excluye las versiones retiradas ({@code retired_at is not null}): un
-   * material retirado no puede reactivarse ({@link #activate}), por lo que
-   * reutilizarlo como "ya indexado" dejaría el contenido sin forma de volver a
-   * entrar. Si el mismo contenido se republica, se indexa como versión nueva.
+  /** Versión no retirada ya indexada con ese hash (Tarea #4605, CA2); las
+   * retiradas se excluyen porque no pueden reactivarse ({@link #activate}).
    * @param courseCohortId cohorte propietaria
    * @param contentId identidad del material en Tema 02
    * @param contentHash SHA-256 del contenido

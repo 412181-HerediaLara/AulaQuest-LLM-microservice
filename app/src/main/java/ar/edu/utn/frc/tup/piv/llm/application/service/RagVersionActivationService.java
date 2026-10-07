@@ -9,18 +9,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Coordina el ciclo de vida de las versiones de material (HU #4008):
- * activación atómica y retiro, invalidando la caché de consultas de la cohorte
- * (Tarea #4664). El switch atómico y sus validaciones viven en
- * {@link RagDocumentRepository#activate}; acá solo se orquesta y se purga la
- * caché.
+/** Coordina el ciclo de vida de las versiones (HU #4008): activación atómica
+ * y retiro, purgando la caché de la cohorte (Tarea #4664). El switch y sus
+ * validaciones viven en {@link RagDocumentRepository#activate}.
  *
- * <p>Sobre la invalidación: la clave de caché del chat ({@code docKey} de
- * {@code RagChatService}) se arma con la cohorte y los ids de las fuentes
- * autorizadas, así que activar o retirar cambia la clave y una consulta
- * posterior no puede pegar en un hit obsoleto. La purga por cohorte aquí es un
- * refuerzo que además ocurre dentro del {@code @Transactional}, antes del
- * commit; la garantía fuerte la da el {@code docKey}. */
+ * <p>La purga por cohorte es refuerzo: la garantía la da el docKey. */
 @Service
 public class RagVersionActivationService {
   /** Traza de activaciones y retiros de versiones. */
@@ -39,18 +32,12 @@ public class RagVersionActivationService {
     this.guardrail = guardrailParam;
   }
 
-  /** Activa atómicamente una versión y purga la caché de la cohorte.
-   *
-   * <p>El repositorio es la única fuente de verdad de las validaciones: acá no
-   * se repiten la pertenencia a la cohorte ni la cantidad de fragmentos. Un
-   * documento inexistente o de otra cohorte responde 404, igual que
-   * {@link #retire} (S5, PR #96).
+  /** Activa atómicamente una versión y purga la caché de la cohorte. El
+   * repositorio es la única fuente de verdad: un documento inexistente o ajeno
+   * responde 404, igual que {@link #retire}.
    * @param documentId versión a activar
    * @param courseCohortId cohorte propietaria
-   * @return el documento ya activo, releído de la base
-   * @throws IllegalArgumentException si los argumentos son nulos
-   * @throws RagDocumentNotFoundException si el documento no existe en la cohorte
-   * @throws RagDocumentActivationException si está retirado o sin fragmentos */
+   * @return el documento ya activo, releído de la base */
   @Transactional
   public RagDocument activate(UUID documentId, UUID courseCohortId) {
     if (documentId == null || courseCohortId == null) {
