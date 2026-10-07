@@ -12,7 +12,7 @@
 | KPI | Valor | Objetivo | Estado |
 |---|---:|---:|:---:|
 | recall@3 | 100,0 % | ≥ 85 % | ✓ |
-| Cita o abstención | 100,0 % | 100 % | ✓ |
+| Cita o abstención | 75,0 % | 100 % | ✗ |
 | Cruces entre cohortes | 0 | 0 | ✓ |
 
 Tasa de cita: 100,0 % · tasa de abstención: 0,0 % · KPI de la corrida (`kpi_achieved`): cumplido

@@ -76,6 +76,8 @@ class RagBenchmarkReportTest {
 
     assertThat(md)
         .contains("| recall@3 | 0,0 % | ≥ 85 % | ✗ |")
+        // Solo el AVL se abstuvo: el heap y la de Mongolia respondieron sin la fuente esperada.
+        .contains("| Cita o abstención | 33,3 % | 100 % | ✗ |")
         .contains("KPI de la corrida (`kpi_achieved`): no cumplido")
         .contains("## Consultas fallidas (3)")
         .contains("| ¿Qué es un heap \\| binario? | La fuente esperada no apareció en el top-3 |")

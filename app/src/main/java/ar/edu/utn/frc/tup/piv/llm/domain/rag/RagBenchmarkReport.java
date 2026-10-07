@@ -18,6 +18,8 @@ public final class RagBenchmarkReport {
   static final BigDecimal MIN_RECALL = new BigDecimal("0.85");
   /** Separador de celdas de una tabla markdown. */
   private static final String CELL = " | ";
+  /** Escala de las tasas, igual que {@code NUMERIC(5,4)} de la corrida. */
+  private static final int RATIO_SCALE = 4;
   /** Factor para expresar una tasa como porcentaje. */
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
@@ -36,7 +38,7 @@ public final class RagBenchmarkReport {
   public static String markdown(RagBenchmarkRun run, List<RagBenchmarkCase> cases, Context context) {
     Map<UUID, RagBenchmarkCase> byId =
         cases.stream().collect(Collectors.toMap(RagBenchmarkCase::id, Function.identity()));
-    BigDecimal citeOrAbstain = run.citationRate().add(run.abstentionRate());
+    BigDecimal citeOrAbstain = citedOrAbstained(run.details());
     SupportPolicy policy = context.policy();
     List<String> lines = new ArrayList<>();
     lines.add("# Reporte de la última corrida del benchmark RAG (#4006)");
@@ -93,6 +95,19 @@ public final class RagBenchmarkReport {
       return "Se abstuvo aunque el material tiene la respuesta";
     }
     return "La fuente esperada no apareció en el top-3";
+  }
+
+  /** Cita o abstención (EP-09): las respuestas sin la fuente esperada no cuentan.
+   * {@code citation_rate + abstention_rate} siempre suma 1 y no sirve para esto.
+   * @param details resultados de la corrida
+   * @return proporción que citó la fuente esperada o se abstuvo */
+  static BigDecimal citedOrAbstained(List<RagCaseResult> details) {
+    if (details.isEmpty()) {
+      return BigDecimal.ZERO;
+    }
+    long ok = details.stream().filter(r -> r.abstained() || r.success()).count();
+    return BigDecimal.valueOf(ok)
+        .divide(BigDecimal.valueOf(details.size()), RATIO_SCALE, RoundingMode.HALF_UP);
   }
 
   private static String row(String kpi, String value, String target, boolean met) {
