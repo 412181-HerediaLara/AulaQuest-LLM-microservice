@@ -18,7 +18,7 @@ info:
     | `course_id` opcional | `course_cohort_id`: obligatorio salvo en chats 1:1 de staff, que no tienen curso |
     | `sender_id` opcional | obligatorio |
     | `sender_role` opcional | se elimina (si llega, se ignora) |
-    | `DELETE /decisions/{message_id}` | deprecado: era parte del circuito humano, que es de chat |
+    | `DELETE /decisions/{message_id}` | retirado: era parte del circuito humano, que es de chat |
 
     Los valores guardados en la base siguen siendo BAJA/MEDIA/ALTA: la traducción ocurre en el borde.
 
@@ -97,7 +97,7 @@ paths:
             schema: { $ref: '#/components/schemas/ModerationDecisionRequest' }
             examples:
               amistoso:
-                summary: Charla amistosa con "boludo" -> ALLOW / BAJA
+                summary: Charla amistosa con "boludo" -> ALLOW / LOW
                 value:
                   idempotency_key: msg-001
                   course_cohort_id: cohorte-2026-a
@@ -107,7 +107,7 @@ paths:
                     - { position: -2, sender_id: alumno-2, text: que onda con el parcial }
                     - { position: -1, sender_id: alumno-1, text: llegue a la sala }
               ofensivo:
-                summary: Discusión -> BLOCK / MEDIA
+                summary: Discusión -> BLOCK / MEDIUM
                 value:
                   idempotency_key: msg-002
                   course_cohort_id: cohorte-2026-a
@@ -117,7 +117,7 @@ paths:
                     - { position: -2, sender_id: alumno-2, text: no tenes idea de nada }
                     - { position: -1, sender_id: alumno-1, text: y vos que sabes }
               amenaza:
-                summary: Amenaza velada -> BLOCK / ALTA
+                summary: Amenaza velada -> BLOCK / HIGH
                 value:
                   idempotency_key: msg-003
                   course_cohort_id: cohorte-2026-a
@@ -150,29 +150,6 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
-  /moderation/v1/decisions/{message_id}:
-    delete:
-      tags: [Decisiones]
-      operationId: retirarDecision
-      deprecated: true
-      summary: Intento de retirar una decisión (CA_negativo_1 de LLM-S11-H01)
-      description: |
-        **DEPRECADO en la 3.0.0:** era parte del circuito humano, que es de chat. Sale del contrato y el código se
-        decide en INT-06.
-
-        Un `ALLOW` nunca abre incidente, por lo que jamás pasó por revisión explícita: retirarlo es un
-        **error de protocolo** (`409`, se registra `PROTOCOL_VIOLATION`). Cualquier otra decisión solo puede
-        retirarse si existe una resolución docente registrada; si no, también `409`. `204` si está autorizado.
-      parameters:
-        - { name: message_id, in: path, required: true, schema: { type: string } }
-        - $ref: '#/components/parameters/PrincipalType'
-        - $ref: '#/components/parameters/ServiceId'
-        - $ref: '#/components/parameters/ServiceScopes'
-      responses:
-        '204': { description: Retiro autorizado tras revisión explícita }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { description: No existe decisión para ese message_id }
-        '409': { description: PROTOCOL_VIOLATION — ALLOW o sin revisión explícita previa }
 components:
   securitySchemes:
     GatewayHeaders:
