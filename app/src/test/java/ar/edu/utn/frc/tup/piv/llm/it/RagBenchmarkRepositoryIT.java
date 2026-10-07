@@ -50,6 +50,29 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void ordersCasesWithTheSameCreationTimeById() {
+    UUID cohort = UUID.randomUUID();
+    UUID lower = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    UUID higher = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    insertCaseWithCreatedAt(higher, cohort, "segunda");
+    insertCaseWithCreatedAt(lower, cohort, "primera");
+
+    assertThat(repository.findActiveCases(cohort))
+        .extracting(RagBenchmarkCase::id)
+        .containsExactly(lower, higher);
+  }
+
+  private void insertCaseWithCreatedAt(UUID id, UUID cohort, String query) {
+    jdbc.update(
+        "insert into llm.rag_benchmark_cases (id, course_cohort_id, query_text,"
+            + " expect_abstention, active, created_at)"
+            + " values (?, ?, ?, true, true, timestamp with time zone '2026-01-01 00:00:00+00')",
+        id,
+        cohort,
+        query);
+  }
+
+  @Test
   void rejectsADuplicateCaseForTheSameCohortAndQuery() {
     UUID cohort = UUID.randomUUID();
     RagBenchmarkCase first =

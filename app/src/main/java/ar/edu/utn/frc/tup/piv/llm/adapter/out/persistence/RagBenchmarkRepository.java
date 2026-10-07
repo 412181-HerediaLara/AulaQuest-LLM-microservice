@@ -66,11 +66,12 @@ public class RagBenchmarkRepository {
   }
 
   /** @param courseCohortId cohorte a consultar
-   * @return los casos activos de la cohorte, más recientes primero */
+   * @return los casos activos de la cohorte, más recientes primero y desempatando
+   *     por id para que el orden sea determinista */
   public List<RagBenchmarkCase> findActiveCases(UUID courseCohortId) {
     return jdbc.query(
         SELECT + CASE_COLUMNS + " from llm.rag_benchmark_cases where course_cohort_id = ? and"
-            + " active = true order by created_at desc",
+            + " active = true order by created_at desc, id",
         (rs, rowNum) -> caseRow(rs),
         courseCohortId);
   }
