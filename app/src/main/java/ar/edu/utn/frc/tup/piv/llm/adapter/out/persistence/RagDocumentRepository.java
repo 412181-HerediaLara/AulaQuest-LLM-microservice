@@ -172,10 +172,15 @@ public class RagDocumentRepository {
 
   /** Busca la versión ya indexada de un material por su hash SHA-256 (Tarea
    * #4605), para evitar re-vectorizar una re-ingesta idéntica (CA2).
+   *
+   * <p>Excluye las versiones retiradas ({@code retired_at is not null}): un
+   * material retirado no puede reactivarse ({@link #activate}), por lo que
+   * reutilizarlo como "ya indexado" dejaría el contenido sin forma de volver a
+   * entrar. Si el mismo contenido se republica, se indexa como versión nueva.
    * @param courseCohortId cohorte propietaria
    * @param contentId identidad del material en Tema 02
    * @param contentHash SHA-256 del contenido
-   * @return la versión con ese hash, si ya fue indexada */
+   * @return la versión no retirada con ese hash, si ya fue indexada */
   public Optional<RagDocument> findByContentAndHash(
       UUID courseCohortId, String contentId, String contentHash) {
     if (courseCohortId == null || contentId == null || contentHash == null) {
@@ -184,7 +189,8 @@ public class RagDocumentRepository {
     return jdbc
         .query(
             SELECT_METADATA
-                + " where course_cohort_id = ? and content_id = ? and content_hash = ? limit 1",
+                + " where course_cohort_id = ? and content_id = ? and content_hash = ?"
+                + " and retired_at is null limit 1",
             (rs, rowNum) -> mapRow(rs),
             courseCohortId,
             contentId,
