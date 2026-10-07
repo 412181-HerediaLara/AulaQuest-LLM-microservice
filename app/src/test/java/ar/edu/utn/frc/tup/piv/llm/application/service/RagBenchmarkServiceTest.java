@@ -260,4 +260,65 @@ class RagBenchmarkServiceTest {
     assertThatThrownBy(() -> service.find(missing))
         .isInstanceOf(ResourceNotFoundException.class);
   }
+
+  private static RagDocument version(UUID id, String contentId, int number, boolean active) {
+    return new RagDocument(
+        new RagDocument.Identity(id, COHORT, OffsetDateTime.now()),
+        new RagDocument.Metadata("apunte.pdf", 10, 1, 1, "preview", "PDF", number, contentId),
+        new RagDocument.Lifecycle(active));
+  }
+
+  private static RagBenchmarkCase expecting(UUID documentId) {
+    return new RagBenchmarkCase(
+        UUID.randomUUID(), COHORT, "consulta", documentId, null, null, false, true);
+  }
+
+  /** #3980: un caso cargado contra la versión 1 sigue acertando cuando se activa la 2. */
+  @Test
+  void aCaseForAnOlderVersionHitsTheActiveVersionOfTheSameMaterial() {
+    UUID v1 = UUID.randomUUID();
+    UUID v2 = UUID.randomUUID();
+    when(documents.findActiveByCourse(COHORT)).thenReturn(List.of(version(v2, "mat-1", 2, true)));
+    when(documents.findById(v1)).thenReturn(Optional.of(version(v1, "mat-1", 1, false)));
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(expecting(v1)));
+    when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
+        .thenReturn(List.of(chunkAt(v2, 1)));
+
+    RagBenchmarkRun run = service.execute(COHORT, null);
+
+    assertThat(run.details().get(0).rankFound()).isEqualTo(1);
+    assertThat(run.recallAt3()).isEqualByComparingTo(BigDecimal.ONE);
+  }
+
+  /** El equivalente por versión se busca solo dentro del mismo material. */
+  @Test
+  void anActiveDocumentOfAnotherMaterialDoesNotCountAsTheExpectedOne() {
+    UUID v1 = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    when(documents.findActiveByCourse(COHORT))
+        .thenReturn(List.of(version(other, "mat-2", 1, true)));
+    when(documents.findById(v1)).thenReturn(Optional.of(version(v1, "mat-1", 1, false)));
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(expecting(v1)));
+    when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
+        .thenReturn(List.of(chunkAt(other, 1)));
+
+    RagBenchmarkRun run = service.execute(COHORT, null);
+
+    assertThat(run.details().get(0).rankFound()).isZero();
+    assertThat(run.kpiAchieved()).isFalse();
+  }
+
+  /** Si el caso apunta a la versión activa no hace falta resolver el material. */
+  @Test
+  void aCaseForTheActiveVersionDoesNotLookUpTheMaterial() {
+    UUID active = UUID.randomUUID();
+    when(documents.findActiveByCourse(COHORT))
+        .thenReturn(List.of(version(active, "mat-1", 2, true)));
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(expecting(active)));
+    when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
+        .thenReturn(List.of(chunkAt(active, 1)));
+
+    assertThat(service.execute(COHORT, null).details().get(0).rankFound()).isEqualTo(1);
+    verify(documents, never()).findById(any());
+  }
 }

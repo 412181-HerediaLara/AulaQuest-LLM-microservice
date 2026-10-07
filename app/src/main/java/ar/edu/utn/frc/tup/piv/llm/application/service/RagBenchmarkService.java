@@ -18,7 +18,10 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -113,7 +116,6 @@ public class RagBenchmarkService {
   /** @param courseCohortId cohorte a evaluar
    * @param policy política de respaldo a usar, o {@code null} para la vigente
    * @return la corrida evaluada y persistida
-   * @throws IllegalArgumentException si la cohorte es {@code null}
    * @throws NoBenchmarkCasesException si la cohorte no tiene casos activos
    * @throws NoActiveDocumentsException si la cohorte no tiene documentos activos
    * @throws BenchmarkEmbeddingException si falla la vectorización */
@@ -126,9 +128,8 @@ public class RagBenchmarkService {
       throw new NoBenchmarkCasesException(
           "La cohorte no tiene casos de prueba activos para el benchmark");
     }
-    List<UUID> authorizedDocIds =
-        documents.findActiveByCourse(courseCohortId).stream().map(RagDocument::id).toList();
-    if (authorizedDocIds.isEmpty()) {
+    List<RagDocument> activeDocs = documents.findActiveByCourse(courseCohortId);
+    if (activeDocs.isEmpty()) {
       throw new NoActiveDocumentsException(
           "La cohorte no tiene documentos activos para ejecutar el benchmark");
     }
@@ -136,7 +137,7 @@ public class RagBenchmarkService {
 
     List<RagCaseResult> results = new ArrayList<>(active.size());
     for (RagBenchmarkCase item : active) {
-      RagCaseResult result = evaluate(item, courseCohortId, authorizedDocIds, effective);
+      RagCaseResult result = evaluate(item, courseCohortId, activeDocs, effective);
       results.add(result);
       if (result.crossCohortViolation()) {
         LOG.warn(
@@ -181,7 +182,9 @@ public class RagBenchmarkService {
   }
 
   private RagCaseResult evaluate(
-      RagBenchmarkCase item, UUID courseCohortId, List<UUID> docIds, SupportPolicy policy) {
+      RagBenchmarkCase item, UUID courseCohortId, List<RagDocument> activeDocs,
+      SupportPolicy policy) {
+    List<UUID> docIds = activeDocs.stream().map(RagDocument::id).toList();
     List<DocumentChunk> retrieved = retrieve(courseCohortId, docIds, item.queryText(), policy);
     boolean crossCohort =
         retrieved.stream().anyMatch(chunk -> !courseCohortId.equals(chunk.courseCohortId()));
@@ -194,7 +197,7 @@ public class RagBenchmarkService {
       return new RagCaseResult(
           item.id(), item.queryText(), abstained, 0, abstained, false, chunkIds(retrieved));
     }
-    int rank = rankFor(item, retrieved);
+    int rank = rankFor(item, expectedIds(item, activeDocs), retrieved);
     boolean success = !abstained && rank > 0;
     return new RagCaseResult(
         item.id(), item.queryText(), success, rank, abstained, false, chunkIds(retrieved));
@@ -221,16 +224,38 @@ public class RagBenchmarkService {
     return chunks == null ? List.of() : chunks;
   }
 
+  /** Ids que cuentan como la fuente esperada: la del caso o, si ya no es la
+   * versión activa (#3980), la versión activa del mismo material en la cohorte.
+   * @param item caso con expectativa
+   * @param activeDocs documentos activos de la cohorte
+   * @return los ids aceptados; vacío si el caso espera la fuente por nombre */
+  private Set<UUID> expectedIds(RagBenchmarkCase item, List<RagDocument> activeDocs) {
+    UUID expected = item.expectedDocumentId();
+    if (expected == null || activeDocs.stream().anyMatch(doc -> expected.equals(doc.id()))) {
+      return expected == null ? Set.of() : Set.of(expected);
+    }
+    String contentId = documents.findById(expected).map(RagDocument::contentId).orElse(null);
+    if (contentId == null) {
+      return Set.of(expected);
+    }
+    return activeDocs.stream()
+        .filter(doc -> Objects.equals(contentId, doc.contentId()))
+        .map(RagDocument::id)
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
   /** @param item caso con expectativa
+   * @param expectedIds ids aceptados como la fuente esperada
    * @param retrieved fragmentos recuperados
    * @return 1, 2 o 3 si el esperado aparece en el top-3; 0 si no aparece */
-  private static int rankFor(RagBenchmarkCase item, List<DocumentChunk> retrieved) {
+  private static int rankFor(
+      RagBenchmarkCase item, Set<UUID> expectedIds, List<DocumentChunk> retrieved) {
     int limit = Math.min(RECALL_K, retrieved.size());
     for (int index = 0; index < limit; index++) {
       DocumentChunk chunk = retrieved.get(index);
       boolean documentMatches =
           item.expectedDocumentId() != null
-              ? item.expectedDocumentId().equals(chunk.documentId())
+              ? expectedIds.contains(chunk.documentId())
               : nameMatches(item.expectedDocumentName(), chunk.documentName());
       boolean pageMatches =
           item.expectedPageNumber() == null || item.expectedPageNumber() == chunk.pageNumber();

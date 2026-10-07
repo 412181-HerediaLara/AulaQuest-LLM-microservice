@@ -17,11 +17,15 @@ import java.util.UUID;
  * @param expectAbstention {@code true} si busca forzar una abstención */
 public record CreateBenchmarkCaseRequest(
     @NotNull @JsonProperty("course_cohort_id") UUID courseCohortId,
-    @NotBlank @Size(max = 500) @JsonProperty("query_text") String queryText,
+    @NotBlank @Size(max = CreateBenchmarkCaseRequest.MAX_QUERY_LENGTH) @JsonProperty("query_text") String queryText,
     @JsonProperty("expected_document_id") UUID expectedDocumentId,
     @JsonProperty("expected_document_name") String expectedDocumentName,
     @JsonProperty("expected_page_number") Integer expectedPageNumber,
     @JsonProperty("expect_abstention") boolean expectAbstention) {
+
+  /** Largo máximo de {@code query_text}: mantiene la fila dentro del límite del
+   * índice único (cohorte, consulta) de PostgreSQL. */
+  public static final int MAX_QUERY_LENGTH = 500;
 
   /** @return {@code true} si hay fuente esperada o la abstención es explícita */
   @AssertTrue(message = "Debe especificarse documento esperado o expect_abstention = true")
