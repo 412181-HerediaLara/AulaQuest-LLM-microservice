@@ -4,7 +4,7 @@
 - **Split:** Chachagua 12 h (2 tasks) · Disca 6 h (1 task) · **Estimate:** 18 h
 - **Sprint:** S1 · **Depends on:** MOD-H01
 - **Type:** internal task (enabler) · **Priority:** Must
-- ⚠️ **The V44 migration needs explicit approval before any SQL is written.**
+- ⚠️ **Any new migration needs explicit approval before any SQL is written.** The decision schema is already in `develop` as `V60`.
 - **Rationale ("why"):** `EP-08-DEFINICION-FINAL` (2026-09-24 definition, kept outside the repo) §7 · MOD-H02
 
 ## Description
@@ -17,9 +17,9 @@
 ## Notes
 
 - **No text (E-7):** the decision stores severity, provider, latency and `decision_id`, never the student's text or chat history.
-- **Ready for plan B:** the migration also creates the evidence columns (`candidate_text`, `retention_until`), left empty.
+- **No text on our side:** `V60` has no candidate-text or retention columns (data minimization, E-7): the evidence belongs to chat.
 - The final decision of a `PENDING` is a **new row** with `supersedes_id`; the key returns the latest one (H-8e).
-- Proposed migrations: **V44** (schema) and **V45** (MOD-H06 queue). The repo goes up to V43 (`V43__evaluation_presets`, from develop).
+- Migrations in `develop`: **V60** (decision schema, H02-01), **V61** (MOD-H06 re-moderation queue, H06-01) and **V74** (public `category`, contract 3.0.0). `develop` goes up to V74.
 
 ## Acceptance criteria
 
