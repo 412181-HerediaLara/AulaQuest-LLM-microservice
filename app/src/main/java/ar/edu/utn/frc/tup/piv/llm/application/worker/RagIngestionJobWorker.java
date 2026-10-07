@@ -187,7 +187,9 @@ public class RagIngestionJobWorker {
       boolean videoEnabled, long maxUploadBytes, Clock clock, List<Duration> backoff) { }
 
   /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
-  @Scheduled(fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
+  @Scheduled(
+      initialDelayString = "${llm.rag.worker-initial-delay-ms:0}",
+      fixedDelayString = "${llm.rag.worker-delay-ms:5000}")
   public void processNext() {
     recoverOrphanedJobs();
     Optional<RagIngestionJob> next = jobs.claimNextQueued();
