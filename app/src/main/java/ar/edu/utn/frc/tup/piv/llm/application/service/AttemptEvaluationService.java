@@ -248,6 +248,13 @@ public class AttemptEvaluationService {
     }
   }
 
+  /** Deja el intento en la cola de reintentos tras un error inesperado al
+   * evaluarlo. No publica `SCORE_DEFERRED`: el contrato no prevé ese motivo.
+   * @param attempt intento que no se pudo evaluar */
+  public void deferAfterUnexpectedFailure(ClosedAttempt attempt) {
+    outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter));
+  }
+
   private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
     String kindStr = rubrics.rubricKindOf(versionId);
     RubricKind kind = RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(kindStr)

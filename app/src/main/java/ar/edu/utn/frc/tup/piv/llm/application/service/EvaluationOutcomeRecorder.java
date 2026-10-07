@@ -20,6 +20,8 @@ import org.springframework.stereotype.Service;
  * caído (US #369). Debe llamarse dentro de la transacción de quien evalúa. */
 @Service
 public class EvaluationOutcomeRecorder {
+  /** Motivo del diferimiento por un error inesperado al evaluar. */
+  public static final String UNEXPECTED_ERROR = "UNEXPECTED_ERROR";
   /** Tipo de evento publicado al abrirse un incidente de evaluador caído. */
   public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
   /** Evento publicado cuando un intento agota sus reintentos. */
@@ -142,6 +144,23 @@ public class EvaluationOutcomeRecorder {
         retryFrom);
     // Después del enqueue, para que el alcance informado ya incluya este intento.
     opened.ifPresent(incident -> publishUnavailable(incident, attempt.courseCohortId()));
+  }
+
+  /** Deja en la cola diferida un intento cuya evaluación falló por un error
+   * inesperado. No publica evento ni abre incidente: es un motivo interno.
+   * @param attempt intento que no se pudo evaluar
+   * @param retryFrom momento desde el cual se puede reintentar */
+  public void recordUnexpectedFailure(ClosedAttempt attempt, Instant retryFrom) {
+    metrics.recordDeferred(UNEXPECTED_ERROR);
+    deferred.enqueue(
+        new DeferredAttempt(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            attempt.transcript(),
+            null),
+        UNEXPECTED_ERROR,
+        retryFrom);
   }
 
   private void publishUnavailable(EvaluatorIncident incident, UUID courseCohortId) {

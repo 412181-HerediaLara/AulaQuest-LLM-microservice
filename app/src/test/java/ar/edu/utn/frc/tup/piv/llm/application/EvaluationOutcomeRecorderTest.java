@@ -196,6 +196,22 @@ class EvaluationOutcomeRecorderTest {
     verify(deferred, never()).countOpenByIncident(any());
   }
 
+  @Test
+  void anUnexpectedFailureQueuesTheAttemptWithItsTranscriptAndPublishesNothing() {
+    recorder.recordUnexpectedFailure(attempt, retryFrom);
+
+    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    verify(deferred)
+        .enqueue(queued.capture(), eq(EvaluationOutcomeRecorder.UNEXPECTED_ERROR), eq(retryFrom));
+    assertThat(queued.getValue().attemptId()).isEqualTo(attempt.attemptId());
+    assertThat(queued.getValue().courseCohortId()).isEqualTo(attempt.courseCohortId());
+    assertThat(queued.getValue().learnerId()).isEqualTo(attempt.learnerId());
+    assertThat(queued.getValue().transcript()).isEqualTo(attempt.transcript());
+    assertThat(queued.getValue().incidentId()).isNull();
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(incidents, never()).openIncidentIfNone(any(), any());
+  }
+
   private static ScoreCalculated scoreOf(ClosedAttempt closed) {
     var score = mock(ScoreCalculated.class);
     when(score.attemptId()).thenReturn(closed.attemptId());

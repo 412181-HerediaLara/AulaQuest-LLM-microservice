@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
@@ -55,23 +56,28 @@ public class PracticeAttemptClosedListener {
   private final EvaluationAvailabilityService availability;
   /** Usado para parsear el envelope del evento recibido. */
   private final ObjectMapper mapper;
+  /** Deja en la cola de reintentos el intento cuya evaluación falla sin esperarlo. */
+  private final AttemptEvaluationGuard guard;
 
   /** @param consumedEventsParam repositorio de deduplicación de eventos
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param evaluationParam servicio que evalúa el intento cerrado
    * @param availabilityParam compuerta de calibración previa a la evaluación
-   * @param mapperParam parser del envelope del evento */
+   * @param mapperParam parser del envelope del evento
+   * @param guardParam aísla los errores inesperados de la evaluación */
   public PracticeAttemptClosedListener(
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       AttemptEvaluationService evaluationParam,
       EvaluationAvailabilityService availabilityParam,
-      ObjectMapper mapperParam) {
+      ObjectMapper mapperParam,
+      AttemptEvaluationGuard guardParam) {
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.evaluation = evaluationParam;
     this.availability = availabilityParam;
     this.mapper = mapperParam;
+    this.guard = guardParam;
   }
 
   /** Valida, dedupe y procesa un evento de {@code llm.events}: otro
@@ -135,37 +141,30 @@ public class PracticeAttemptClosedListener {
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
     try {
-      if (availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId)) {
-        LOG.info(
-            "Evaluación encolada por falta de calibración [eventId={}, attemptId={}, challengeId={}]",
-            eventId,
-            attempt.attemptId(),
-            attempt.challengeId());
-        return;
-      }
-      evaluation.evaluate(attempt);
-      LOG.info(
-          "Evento procesado [eventId={}, eventType={}, attemptId={}]",
-          eventId,
-          eventType,
-          attempt.attemptId());
-    } catch (RuntimeException evalError) {
-      // Una excepción inesperada en la evaluación/encolado no debe revertir la reserva
-      // del eventId (CA3 #367): el evento va a dead-letter para no perderse.
-      LOG.error(
-          "Excepción inesperada al evaluar [eventId={}, attemptId={}]",
-          eventId,
-          attempt.attemptId(),
-          evalError);
-      deadLetterPublisher.send(
-          KafkaTopics.LLM_EVENTS,
-          key,
-          rawValue,
-          "Excepción inesperada al evaluar: " + evalError.getMessage());
+      // Un error inesperado no revierte la reserva del eventId (CA3 #367): el guard
+      // deshace lo que quedó a medias y deja el intento en la cola de reintentos.
+      guard.run(attempt, () -> evaluateOrQueue(attempt, eventId, eventType));
     } finally {
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
       MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
     }
+  }
+
+  private void evaluateOrQueue(ClosedAttempt attempt, UUID eventId, String eventType) {
+    if (availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId)) {
+      LOG.info(
+          "Evaluación encolada por falta de calibración [eventId={}, attemptId={}, challengeId={}]",
+          eventId,
+          attempt.attemptId(),
+          attempt.challengeId());
+      return;
+    }
+    evaluation.evaluate(attempt);
+    LOG.info(
+        "Evento procesado [eventId={}, eventType={}, attemptId={}]",
+        eventId,
+        eventType,
+        attempt.attemptId());
   }
 
   /** Además de eventId y eventVersion, exige timestamp ISO-8601 UTC, producer
