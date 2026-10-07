@@ -130,6 +130,31 @@ class RagShadowIndexingFlowIT extends AbstractIntegrationIT {
     assertThat(documentCount()).isEqualTo(2);
   }
 
+  // ------------------------------------------------------------------ CA2 (medible)
+
+  /**
+   * Criterio medible del versionado sin duplicados: el mismo archivo dos veces indexa una sola
+   * versión (aunque se reingeste con una versión mayor), y un archivo modificado crea una versión
+   * nueva e independiente sin tocar la vigente.
+   */
+  @Test
+  void identicalMaterialDoesNotDuplicateButAModifiedOneCreatesAnIndependentVersion() {
+    RagDocument v1 = ingestVersion(1, V1_TEXT);
+    assertThat(documentCount()).isEqualTo(1);
+
+    // Mismo contenido, incluso declarando una versión posterior: no crea una segunda versión.
+    RagDocument repeated = ingestVersion(2, V1_TEXT);
+    assertThat(repeated.id()).isEqualTo(v1.id());
+    assertThat(documentCount()).isEqualTo(1);
+
+    // Contenido distinto (hash nuevo): versión nueva aislada, la vigente no se altera.
+    RagDocument modified = ingestVersion(3, V2_TEXT);
+    assertThat(modified.id()).isNotEqualTo(v1.id());
+    assertThat(modified.active()).isFalse();
+    assertThat(documents.findById(v1.id()).orElseThrow().active()).isTrue();
+    assertThat(documentCount()).isEqualTo(2);
+  }
+
   // ------------------------------------------------------------------ CA3 (negativos)
 
   @Test
@@ -205,7 +230,9 @@ class RagShadowIndexingFlowIT extends AbstractIntegrationIT {
     RagIngestionJob job = jobQueue.enqueue(cohort, source(CONTENT_ID, version)).orElseThrow();
     jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
     RagDocument document = indexer.ingestText(job, List.of(new ExtractedPage(1, pageText)));
-    createdDocuments.add(document.id());
+    if (!createdDocuments.contains(document.id())) {
+      createdDocuments.add(document.id());
+    }
     return document;
   }
 
