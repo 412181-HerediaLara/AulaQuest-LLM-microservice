@@ -213,7 +213,8 @@ public class RagIngestionService {
                 documentProcessing.objectStorage()),
             this.chunker,
             new RagVisualIndexer.Timeouts(
-                this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())));
+                this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())),
+            this.metrics);
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -266,7 +267,12 @@ public class RagIngestionService {
     visualIndexer.appendTableChunks(courseCohortId, documentId, fileName, bytes, chunks);
     List<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage> classified =
         pageClassification.classify(classifiedPages);
-    visualIndexer.appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    boolean ocrTruncated =
+        visualIndexer.appendOcrChunks(
+            new RagVisualIndexer.Source(courseCohortId, documentId, fileName),
+            bytes,
+            classified,
+            chunks);
 
     String preview =
         extracted.fullText().length() > PREVIEW_LENGTH
@@ -281,7 +287,10 @@ public class RagIngestionService {
                 bytes.length,
                 extracted.totalPages(),
                 chunks.size(),
-                preview),
+                preview,
+                "FILE",
+                1,
+                null),
             new RagDocument.Lifecycle(true));
 
     // El documento se guarda primero: rag_chunks.document_id tiene FK
@@ -291,12 +300,13 @@ public class RagIngestionService {
     // La calidad se evalúa sobre el texto realmente indexado (texto + OCR,
     // tablas y diagramas) y antes de pagar los embeddings: un material que no
     // pasa el umbral se rechaza sin vectorizar.
-    quality.evaluateAndPersist(
-        saved.id(),
-        courseCohortId,
-        null,
-        1,
-        IngestionQualityEvaluator.withIndexedText(extracted.pages(), chunks));
+    List<ExtractedPage> indexed =
+        IngestionQualityEvaluator.withIndexedText(extracted.pages(), chunks);
+    if (ocrTruncated) {
+      quality.evaluateAndPersistIncomplete(saved.id(), courseCohortId, null, 1, indexed);
+    } else {
+      quality.evaluateAndPersist(saved.id(), courseCohortId, null, 1, indexed);
+    }
 
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
     List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
@@ -415,7 +425,7 @@ public class RagIngestionService {
   /** @param courseCohortId id del curso/cohorte
    * @return fuentes activas del curso */
   public List<RagDocument> list(UUID courseCohortId) {
-    return documents.findActiveByCourse(courseCohortId);
+    return documents.findAllByCourse(courseCohortId);
   }
 
   /** @param id id del documento

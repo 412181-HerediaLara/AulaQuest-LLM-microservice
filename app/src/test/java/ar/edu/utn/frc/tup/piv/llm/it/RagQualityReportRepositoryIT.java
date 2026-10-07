@@ -35,7 +35,7 @@ class RagQualityReportRepositoryIT extends AbstractIntegrationIT {
     UUID documentId = seedDocument(cohort, "c-1");
 
     reports.save(
-        new QualityReport(documentId, cohort, "c-1", 1, 2, 500.0, 0.01, 0, 100, true));
+        new QualityReport(documentId, cohort, "c-1", 1, 2, 500.0, 0.01, 0, 100, true, null));
 
     Optional<QualityReport> found = reports.findLatestByDocument(documentId);
     assertThat(found).isPresent();

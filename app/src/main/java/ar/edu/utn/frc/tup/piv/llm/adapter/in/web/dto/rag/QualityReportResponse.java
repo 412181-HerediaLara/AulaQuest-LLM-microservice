@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 // Reporte de calidad de una ingesta por versión (HU #3989/4008), en snake_case.
@@ -15,7 +16,8 @@ public record QualityReportResponse(
     @JsonProperty("non_printable_ratio") double nonPrintableRatio,
     @JsonProperty("pages_without_text") int pagesWithoutText,
     @JsonProperty("threshold_value") int thresholdValue,
-    @JsonProperty("passed") boolean passed) {
+    @JsonProperty("passed") boolean passed,
+    @JsonProperty("evaluated_at") OffsetDateTime evaluatedAt) {
 
   /** @param report reporte de calidad de dominio.
    * @return el DTO de frontera equivalente. */
@@ -30,6 +32,7 @@ public record QualityReportResponse(
         report.nonPrintableRatio(),
         report.pagesWithoutText(),
         report.thresholdValue(),
-        report.passed());
+        report.passed(),
+        report.evaluatedAt());
   }
 }

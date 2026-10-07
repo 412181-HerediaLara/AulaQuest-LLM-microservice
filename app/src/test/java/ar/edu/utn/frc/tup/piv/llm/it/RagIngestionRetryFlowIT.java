@@ -41,7 +41,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 @SpringBootTest(
     properties = {
       // El worker se dispara a mano: el scheduler no debe robarle el job al test.
-      "llm.rag.worker-delay-ms=3600000"
+      "llm.rag.worker-delay-ms=3600000",
+      "llm.rag.worker-initial-delay-ms=3600000"
     })
 class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
 
