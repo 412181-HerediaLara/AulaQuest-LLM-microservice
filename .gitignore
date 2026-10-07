@@ -47,3 +47,7 @@ llm-workbench/.angular/
 
 # plantilla local de tpi-system-compose (se re-trae fresca con up.sh, no se versiona)
 .tpi/platform/
+
+# grabaciones locales de respuestas de proveedores del moderador (H05-04): no se versionan hasta que un
+# proveedor cumpla las metas (H05-05); ahí se agrega el archivo con `git add -f` o se quita esta línea
+app/src/test/resources/moderation/recorded/

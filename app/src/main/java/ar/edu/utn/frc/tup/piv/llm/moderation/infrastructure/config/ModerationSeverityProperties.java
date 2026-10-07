@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 
-/** Umbrales de severidad por proveedor (H03-02) y categorías de Llama Guard
+/** Umbrales de severidad por proveedor (H03-02) y categorías del safeguard
  * (H03-03) desde llm.moderation.severity.*. Viven en configuración para que
  * recalibrar (MOD-H05) no requiera redespliegue. */
 @Component

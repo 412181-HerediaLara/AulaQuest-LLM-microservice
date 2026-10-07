@@ -15,7 +15,7 @@ import org.springframework.web.client.RestClient;
 
 /** Adaptador de cliente HTTP para el clasificador contextual externo de
  * moderación (T1 de LLM-S13-H01): - Se conecta vía RestClient al endpoint
- * compatible con OpenAI (omni-moderation-latest) o Groq (Llama Guard 3). -
+ * compatible con OpenAI (omni-moderation-latest) o Groq (gpt-oss-safeguard). -
  * Aplica timeout estricto de conexión (200 ms) y transporte (máximo 300 ms). -
  * Mapea categorías de toxicidad y scores (0.0 a 1.0). - Permite inyección de
  * RestClient personalizado para pruebas con WireMock. */

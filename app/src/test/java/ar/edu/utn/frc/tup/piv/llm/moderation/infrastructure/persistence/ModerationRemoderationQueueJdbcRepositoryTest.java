@@ -107,14 +107,35 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
     }
 
     @Test
-    void expireOlderThanFailsOldPendingJobsAndForgetsTheirText() {
-        when(jdbc.update(anyString(), org.mockito.ArgumentMatchers.eq(86400.0))).thenReturn(3);
+    void findExpiredListsOldPendingJobsWithoutTouchingThem() {
+        when(jdbc.queryForList(anyString(), org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.eq(86400.0)))
+                .thenReturn(java.util.List.of("m-1", "m-2", "m-3"));
 
-        assertThat(repository.expireOlderThan(java.time.Duration.ofHours(24))).isEqualTo(3);
+        assertThat(repository.findExpired(java.time.Duration.ofHours(24))).containsExactly("m-1", "m-2", "m-3");
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc).update(sql.capture(), org.mockito.ArgumentMatchers.eq(86400.0));
-        assertThat(sql.getValue()).contains("status = 'FAILED'", "candidate = ''", "context_json = NULL", "status = 'PENDING'");
+        verify(jdbc).queryForList(sql.capture(), org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.eq(86400.0));
+        assertThat(sql.getValue()).contains("SELECT message_id", "status = 'PENDING'").doesNotContain("UPDATE");
+    }
+
+    @Test
+    void expireFailsOneOldPendingJobAndForgetsItsText() {
+        when(jdbc.update(anyString(), org.mockito.ArgumentMatchers.eq("m-1"), org.mockito.ArgumentMatchers.eq(86400.0))).thenReturn(1);
+
+        assertThat(repository.expire("m-1", java.time.Duration.ofHours(24))).isTrue();
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), org.mockito.ArgumentMatchers.eq("m-1"), org.mockito.ArgumentMatchers.eq(86400.0));
+        assertThat(sql.getValue()).contains("status = 'FAILED'", "candidate = ''", "context_json = NULL",
+                "message_id = ?", "status = 'PENDING'");
+    }
+
+    /** A job another worker already closed is not expired again. */
+    @Test
+    void expireReportsFalseWhenTheJobIsNoLongerPending() {
+        when(jdbc.update(anyString(), org.mockito.ArgumentMatchers.eq("m-1"), org.mockito.ArgumentMatchers.eq(86400.0))).thenReturn(0);
+
+        assertThat(repository.expire("m-1", java.time.Duration.ofHours(24))).isFalse();
     }
 
     /** Must fail if a closed job can be reopened or re-closed: the guard keeps FAILED/DONE terminal. */

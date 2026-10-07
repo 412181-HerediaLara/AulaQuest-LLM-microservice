@@ -6,7 +6,9 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationDecisionResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextMessage;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import java.util.List;
 import java.util.Map;
 
@@ -28,9 +30,8 @@ public final class ModerationApiMapper {
             : request.context().stream().map(ModerationApiMapper::toDomain).toList();
     return new ModerationDecisionCommand(
         request.idempotencyKey(),
-        request.origin().courseId(),
-        new ModerationDecisionCommand.Sender(
-            request.origin().senderRole(), request.origin().senderId()),
+        request.origin().courseCohortId(),
+        new ModerationDecisionCommand.Sender(null, request.origin().senderId()),
         request.candidate(),
         Map.of(),
         context);
@@ -52,9 +53,23 @@ public final class ModerationApiMapper {
             || decision.getDecision() == ModerationDecisionEnum.PENDING_REVIEW;
     return new ModerationDecisionResponse(
         pending ? ModerationDecisionEnum.PENDING : decision.getDecision(),
-        decision.getSeverity(),
+        ModerationSeverity.toWire(decision.getSeverity()),
+        categoryOf(decision),
         decision.getIncidentId(),
         pending ? null : decision.getClassifierUsed(),
         decision.getLatencyMs());
+  }
+
+  /** Solo un BLOCK lleva categoría. Un BLOCK guardado antes de V74 no la tiene:
+   * se informa OTHER, que es "sin categoría reconocible", y no se inventa otra.
+   * @param decision decisión de dominio
+   * @return categoría pública, o {@code null} si no es BLOCK */
+  private static String categoryOf(ModerationDecision decision) {
+    if (decision.getDecision() != ModerationDecisionEnum.BLOCK) {
+      return null;
+    }
+    return decision.getCategory() != null
+        ? decision.getCategory()
+        : ModerationCategory.OTHER.name();
   }
 }

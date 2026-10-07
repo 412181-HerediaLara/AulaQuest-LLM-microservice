@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /** Convierte un resultado de clasificación en severidad (EP-08, H03-02/H03-03).
- * Umbrales por proveedor (H-6); sin marcar es BAJA. Llama Guard usa su mapa
+ * Umbrales por proveedor (H-6); sin marcar es BAJA. El safeguard usa su mapa
  * de categorías; una fuera del mapa es MEDIA. Marcado con score bajo nuestra
  * media es BAJA a propósito hasta calibrar (MOD-H05); qué hace la decisión con
  * eso se define al conectar el Round Robin (PR 3). Dominio puro. */

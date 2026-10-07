@@ -5,7 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.corpus.ModerationCorpusReport.Provi
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqLlamaGuardAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 class ModerationCorpusReportTest {
 
-    private static final List<String> PROVIDERS = List.of(OpenAiModerationAdapter.PROVIDER, GroqLlamaGuardAdapter.PROVIDER);
+    private static final List<String> PROVIDERS = List.of(OpenAiModerationAdapter.PROVIDER, GroqSafeguardAdapter.PROVIDER);
 
     private final SeverityClassifier severity = new SeverityClassifier(Map.of("default", new SeverityThresholds(0.50, 0.85)));
 

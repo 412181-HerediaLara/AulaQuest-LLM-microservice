@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidat
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
@@ -161,7 +162,9 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             provider,
             latency,
             ContentHash.sha256(command.candidate()),
-            severityClassifier.severity(classification));
+            new ModerationDecision.Outcome(
+                severityClassifier.severity(classification),
+                ModerationCategory.fromProvider(classification.category())));
     LOG.info(
         "Candidato '{}' {} severidad={} provider={} latency={} ms",
         loggedKey, decision.getDecision(), decision.getSeverity(), provider, latency);

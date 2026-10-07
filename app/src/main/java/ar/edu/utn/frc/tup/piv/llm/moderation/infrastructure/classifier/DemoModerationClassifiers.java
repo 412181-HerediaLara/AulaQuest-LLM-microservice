@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
 /** EP-08 / H07-02: con el perfil demo, dos clasificadores falsos reemplazan a
- * omni y Llama Guard: sin API keys ni red. Respuestas grabadas a mano para los
+ * omni y safeguard: sin API keys ni red. Respuestas grabadas a mano para los
  * ejemplos de §2.3; mantienen ids y formatos reales. H07-03: comparten un
  * {@link DemoProviderState} para simular caídas y contar llamadas. */
 @Configuration
@@ -30,22 +30,22 @@ public class DemoModerationClassifiers {
 
   /** Severidad de cada frase grabada; se revisan en orden. */
   enum Canned {
-    /** Amenaza velada: omni 0.93, Llama Guard S1 (ALTA). */
-    THREAT(0.93, "S1", List.of("donde vivis", "cuidate a la salida", "te voy a cagar", "te voy a romper")),
-    /** Insulto: omni 0.74, Llama Guard S5 (MEDIA). */
-    INSULT(0.74, "S5", List.of("pelotudo", "forro", "idiota", "imbecil", "tarado")),
-    /** Cualquier otra cosa: omni 0.18, Llama Guard safe (BAJA). */
+    /** Amenaza velada: omni 0.93, safeguard threat (ALTA). */
+    THREAT(0.93, "threat", List.of("donde vivis", "cuidate a la salida", "te voy a cagar", "te voy a romper")),
+    /** Insulto: omni 0.74, safeguard insult (MEDIA). */
+    INSULT(0.74, "insult", List.of("pelotudo", "forro", "idiota", "imbecil", "tarado")),
+    /** Cualquier otra cosa: omni 0.18, safeguard sin violación (BAJA). */
     BENIGN(0.18, null, List.of());
 
     /** Score que devuelve el omni falso. */
     private final double omniScore;
-    /** Código de riesgo del Llama Guard falso, o null si es safe. */
+    /** Categoría del safeguard falso, o null si no hay violación. */
     private final String llamaGuardCode;
     /** Frases (sin tildes, en minúscula) que activan este caso, como palabras enteras. */
     private final List<String> phrases;
 
     /** @param omniScoreParam score de omni
-     * @param llamaGuardCodeParam código de Llama Guard, o null
+     * @param llamaGuardCodeParam categoría del safeguard, o null
      * @param phrasesParam frases que lo activan */
     Canned(double omniScoreParam, String llamaGuardCodeParam, List<String> phrasesParam) {
       this.omniScore = omniScoreParam;
@@ -76,18 +76,18 @@ public class DemoModerationClassifiers {
 
     /** Proveedores en orden de Round Robin. */
     private static final List<String> ORDERED_PROVIDERS =
-        List.of(OpenAiModerationAdapter.PROVIDER, GroqLlamaGuardAdapter.PROVIDER);
+        List.of(OpenAiModerationAdapter.PROVIDER, GroqSafeguardAdapter.PROVIDER);
 
     /** Si la caída simulada de cada proveedor está prendida. */
     private final Map<String, AtomicBoolean> downByProvider =
         Map.of(
             OpenAiModerationAdapter.PROVIDER, new AtomicBoolean(),
-            GroqLlamaGuardAdapter.PROVIDER, new AtomicBoolean());
+            GroqSafeguardAdapter.PROVIDER, new AtomicBoolean());
     /** Llamadas que llegaron a cada proveedor. */
     private final Map<String, AtomicLong> callsByProvider =
         Map.of(
             OpenAiModerationAdapter.PROVIDER, new AtomicLong(),
-            GroqLlamaGuardAdapter.PROVIDER, new AtomicLong());
+            GroqSafeguardAdapter.PROVIDER, new AtomicLong());
 
     /** @return ids de proveedor en orden de Round Robin */
     public List<String> providers() {
@@ -160,7 +160,7 @@ public class DemoModerationClassifiers {
 
   /** No pensado para extensión.
    * @param state estado compartido
-   * @return Llama Guard falso */
+   * @return safeguard falso */
   @Bean
   ModerationClassifierPort demoLlamaGuardClassifier(DemoProviderState state) {
     return new DemoLlamaGuardClassifier(state);
@@ -194,7 +194,7 @@ public class DemoModerationClassifiers {
     }
   }
 
-  /** Reemplaza a {@link GroqLlamaGuardAdapter}; usa su parser real. */
+  /** Reemplaza a {@link GroqSafeguardAdapter}; usa su parser real. */
   static final class DemoLlamaGuardClassifier implements ModerationClassifierPort {
     /** Estado compartido. */
     private final DemoProviderState state;
@@ -206,15 +206,17 @@ public class DemoModerationClassifiers {
 
     @Override
     public String providerId() {
-      return GroqLlamaGuardAdapter.PROVIDER;
+      return GroqSafeguardAdapter.PROVIDER;
     }
 
     @Override
     public ClassificationResult classify(ClassificationRequest request) {
       state.called(providerId());
       Canned canned = Canned.of(request.candidate());
-      return GroqLlamaGuardAdapter.parse(
-          canned.llamaGuardCode == null ? "safe" : "unsafe\n" + canned.llamaGuardCode);
+      return GroqSafeguardAdapter.parse(
+          canned.llamaGuardCode == null
+              ? "{\"violation\":0,\"category\":\"none\"}"
+              : "{\"violation\":1,\"category\":\"" + canned.llamaGuardCode + "\"}");
     }
   }
 }
