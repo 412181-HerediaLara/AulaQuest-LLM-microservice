@@ -6,7 +6,10 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagBenchmarkRepository
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkReport;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -29,7 +32,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * HU #3999 con embeddings reales (ONNX local, ADR-023) sobre el corpus de Lara: corre el runner de
- * benchmarking con varios umbrales y deja la tabla de calibración en docs/ (#4005).
+ * benchmarking con varios umbrales y deja la tabla de calibración en docs/ (#4005), y genera el
+ * reporte de la última corrida con la política vigente (#4006).
  *
  * <p>Se activa a mano porque necesita el modelo (no versionado); en {@code ./mvnw verify} queda
  * salteado y no abre un contexto extra:
@@ -49,6 +53,10 @@ class RagQualityCalibrationIT extends AbstractIntegrationIT {
   static final Path CALIBRATION_DOC =
       Path.of("..", "docs", "06-operacion-calidad-y-pruebas", "04-estado-de-implementacion", "ep-09",
           "calibracion-umbral.md");
+  /** Reporte de la última corrida con la política vigente (#4006). */
+  static final Path REPORT_DOC =
+      Path.of("..", "docs", "06-operacion-calidad-y-pruebas", "04-estado-de-implementacion", "ep-09",
+          "reporte-benchmark.md");
   /** top_k y min_chunks por defecto de V56: solo se calibra min_score. */
   static final int TOP_K = 8;
   static final int MIN_CHUNKS = 1;
@@ -61,6 +69,7 @@ class RagQualityCalibrationIT extends AbstractIntegrationIT {
   @Autowired EmbeddingInvocationService embeddings;
   @Autowired RagBenchmarkRepository benchmark;
   @Autowired RagBenchmarkService runner;
+  @Autowired SupportPolicyPort supportPolicies;
 
   @DynamicPropertySource
   static void onnx(DynamicPropertyRegistry registry) {
@@ -113,6 +122,45 @@ class RagQualityCalibrationIT extends AbstractIntegrationIT {
 
     assertThat(rows).isNotEmpty();
     assertThat(rows.get(0).abstentionCases()).isEqualTo(corpus.abstentionCases());
+  }
+
+  @Test
+  @DisplayName("#4006 — Reporte de la última corrida con la política vigente")
+  void writesTheReportOfTheLastRun() throws IOException {
+    // Política vigente = defaults de V56 (los ITs restauran estos valores al terminar).
+    jdbc.update(
+        "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
+            + " exclude_suspect_chunks = false where id = 1");
+    var corpus = RagBenchmarkCorpusFixture.load(json, documents, vectorStore, embeddings, benchmark);
+    SupportPolicy policy = supportPolicies.current();
+
+    RagBenchmarkRun run = runner.execute(corpus.cohort(), null);
+
+    String report =
+        RagBenchmarkReport.markdown(
+            run,
+            corpus.cases(),
+            new RagBenchmarkReport.Context(
+                commit(),
+                policy,
+                "`rag-benchmark-corpus.json` (" + corpus.status() + ", sintético) con embeddings"
+                    + " `multilingual-e5-base` (ONNX local)"));
+    Files.writeString(REPORT_DOC, report);
+
+    assertThat(report).contains("## KPIs de EP-09", "## Consultas fallidas");
+    assertThat(run.totalCases()).isEqualTo(corpus.cases().size());
+  }
+
+  /** @return el commit corto del checkout, o "desconocido" si git no está disponible */
+  static String commit() {
+    try {
+      Process git = new ProcessBuilder("git", "rev-parse", "--short", "HEAD").start();
+      String sha = new String(git.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+      return git.waitFor() == 0 && !sha.isBlank() ? sha : "desconocido";
+    } catch (IOException | InterruptedException failure) {
+      Thread.currentThread().interrupt();
+      return "desconocido";
+    }
   }
 
   static String percent(BigDecimal ratio) {
