@@ -171,8 +171,8 @@ final class TutorGatewayExecution {
       TutorOperation operation) {
     int attempt = operation == null ? 1 : operation.attempts();
     var original = observe(failure, attempt);
-    // Un timeout tipado del proveedor con el reloj global en cero es el mismo timeout: sin
-    // esto se reintentaba con otro candidato y al agotarlos salía IllegalStateException.
+    // Timeout tipado del proveedor con el reloj global en cero:
+    // es el mismo timeout, no un fallo para probar otro candidato.
     boolean timedOut = failure instanceof Timeout
         || original.facts().failure().category() == ProviderFailureCategory.TIMEOUT;
     boolean deadlineExhausted = original.facts().signal() == Signal.DEADLINE_EXHAUSTED
