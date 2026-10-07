@@ -41,16 +41,25 @@ Lo que se pasa como argumento a `curl` lo puede ver cualquier usuario de la máq
 el pedido corre. Por eso el token va en un archivo que solo lee su dueño y `curl` lo toma de ahí, y
 la clave del proveedor viaja por la entrada estándar (paso 1).
 
+Los comandos son para una terminal `bash` (Linux, macOS, WSL o Git Bash). No sirven tal cual en
+PowerShell, donde `curl` es otro programa y no acepta `-H @archivo`.
+
 ```bash
-umask 077
 AUTH=$(mktemp)
+trap 'rm -f "$AUTH"' EXIT
 read -s -p "Token de administrador: " TOKEN
 printf 'Authorization: Bearer %s\n' "$TOKEN" > "$AUTH"
 unset TOKEN
 ```
 
-Todos los pedidos de abajo usan `-H @"$AUTH"`. `read -s` no muestra lo que se escribe ni lo deja en
-el historial, y `printf` es un comando interno de la terminal: no aparece en `ps`. **Al terminar:**
+- `mktemp` crea el archivo con permisos solo para su dueño; no hace falta cambiar el `umask`.
+- `trap … EXIT` borra el archivo cuando se cierra la terminal, aunque el procedimiento quede a
+  medias. Probado en local.
+- `read -s` no muestra lo que se escribe ni lo deja en el historial, y `printf` es un comando interno
+  de la terminal: no aparece en `ps`.
+
+Todos los pedidos de abajo usan `-H @"$AUTH"`. **Al terminar, borrarlo sin esperar a cerrar la
+terminal:**
 
 ```bash
 rm -f "$AUTH"
@@ -59,8 +68,7 @@ rm -f "$AUTH"
 ### La cabecera `Idempotency-Key`
 
 Las asignaciones la exigen, con un identificador nuevo en cada pedido. Los ejemplos usan
-`$(uuidgen)`. Si no está instalado: en Linux, `$(cat /proc/sys/kernel/random/uuid)`; en PowerShell,
-`[guid]::NewGuid()`.
+`$(uuidgen)`. Si no está instalado, en Linux sirve `$(cat /proc/sys/kernel/random/uuid)`.
 
 En local no hace falta token: el gateway de la demo agrega la identidad. La base es
 `http://localhost:8090/demo/admin/api/llm`.
@@ -81,6 +89,9 @@ curl -s -X POST "$LLM/admin/provider-credentials" \
 EOF
 unset PROVIDER_KEY
 ```
+
+La clave se inserta tal cual dentro del JSON. Si tuviera una comilla doble o una barra invertida, el
+pedido saldría mal formado y respondería `400`. Las claves de Groq no traen esos caracteres.
 
 Responde la credencial sin el secreto:
 
@@ -239,7 +250,7 @@ despliegue que hay que acordar.
 | El tutor responde `unavailable` siempre | Clave rechazada, modelo mal escrito o proveedor caído | Repetir el paso 2; mirar `outcome` en `GET /admin/gateway/calls` |
 | `unavailable` de a ratos, con `outcome: TIMEOUT` | El modelo tarda más que el plazo de 2,5 s | Medir; evaluar otro modelo o el plan del proveedor |
 | `outcome: BREAKER_OPEN` | El proveedor falló seguido y el servicio dejó de llamarlo por 30 s | Esperar; si se repite, es el proveedor |
-| `outcome: BUDGET_EXCEEDED` | Se agotó el presupuesto diario de la función | Se reinicia al día siguiente. Los topes vigentes y lo consumido los devuelve `GET /admin/gateway/usage` (campo `budgets`). Al 2026-10-07: `tutor`, 5.000 llamadas o USD 10; `moderator`, 20.000 o USD 5 (`GatewayBudget`) |
+| `outcome: BUDGET_EXCEEDED` | Se agotó el presupuesto diario de la función | Se reinicia al día siguiente. Los topes vigentes y lo consumido los devuelve `GET /admin/gateway/usage`, en el campo `budgets` (cada función con su `limit`: `max_calls` y `max_cost_usd`; comprobado en local). Al 2026-10-07: `tutor`, 5.000 llamadas o USD 10; `moderator`, 20.000 o USD 5 (`GatewayBudget`) |
 | `429` del proveedor en los logs | Límite del plan del proveedor | Ver «Plan de Groq» en `medicion-modelo-real.md` |
 | El clasificador no corta nada | `moderator` sin modelo, o `unclassified` alto | Paso 5; mirar `llm_tutor_intent_failures_total` |
 | `422` al asignar la cadena | Dos candidatos del mismo proveedor | Paso 4, «Modelo de respaldo» |
