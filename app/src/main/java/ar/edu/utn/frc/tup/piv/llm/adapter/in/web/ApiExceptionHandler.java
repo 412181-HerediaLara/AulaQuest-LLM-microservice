@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.Gol
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -393,6 +394,27 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  // Transición de versión que la máquina de estados no autoriza (#3984): 409 con
+  // el mismo código que el resto de los rechazos de activación.
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidMaterialVersionTransitionException.class)
+  ProblemDetail invalidVersionTransition(
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidMaterialVersionTransitionException exception,
+      HttpServletRequest request) {
+    boolean activation =
+        exception.to() == ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState.ACTIVE;
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(
+        PROP_ERROR, activation ? "document_cannot_be_activated" : "invalid_version_transition");
+    p.setProperty("from_state", stateTag(exception.from()));
+    p.setProperty("to_state", stateTag(exception.to()));
+    return p;
+  }
+
+  private static String stateTag(ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState state) {
+    return state == null ? null : state.name().toLowerCase(java.util.Locale.ROOT);
+  }
+
   @ExceptionHandler(EvaluatorSkillsController.UnknownSkillKeyException.class)
   ProblemDetail unknownSkillKey(
       EvaluatorSkillsController.UnknownSkillKeyException exception, HttpServletRequest request) {
@@ -426,6 +448,42 @@ public final class ApiExceptionHandler {
     return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
   }
 
+  /** La cohorte no tiene casos de prueba activos para el benchmark: 400.
+   * @param exception ausencia de casos
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 con el código {@code no_benchmark_cases} */
+  @ExceptionHandler(RagBenchmarkService.NoBenchmarkCasesException.class)
+  ProblemDetail noBenchmarkCases(
+      RagBenchmarkService.NoBenchmarkCasesException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "no_benchmark_cases");
+    return p;
+  }
+
+  /** La cohorte no tiene documentos activos para el benchmark: 400.
+   * @param exception ausencia de documentos
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 con el código {@code no_active_documents} */
+  @ExceptionHandler(RagBenchmarkService.NoActiveDocumentsException.class)
+  ProblemDetail noActiveDocuments(
+      RagBenchmarkService.NoActiveDocumentsException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "no_active_documents");
+    return p;
+  }
+
+  /** La vectorización del benchmark falló: 503, la corrida no se falsea.
+   * @param exception falla de embeddings
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 con el código {@code embedding_unavailable} */
+  @ExceptionHandler(RagBenchmarkService.BenchmarkEmbeddingException.class)
+  ProblemDetail benchmarkEmbedding(
+      RagBenchmarkService.BenchmarkEmbeddingException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "embedding_unavailable");
+    return p;
+  }
+
   /** Falla de almacenamiento limitada a model assignments: 503 sin causa JDBC.
    * @param exception falla de persistencia administrativa.
    * @param request petición HTTP en curso.
@@ -447,12 +505,14 @@ public final class ApiExceptionHandler {
         cause != null && cause.contains("golden_set_cases_reference_scores_check")
             ? "No se pudo copiar la versión porque uno de sus casos tiene puntajes de referencia"
                 + " incompatibles. Editá o recreá el caso y volvé a publicar."
-            : cause != null
-                    && cause.contains("model_deployments_adapter_id_model_id_model_version_key")
-                ? "Ese modelo ya existe. Se reutilizará al asignarlo a una tarjeta; volvé a"
-                    + " intentar."
-                : "Los datos no cumplen el formato requerido; revisá los puntajes y campos"
-                    + " obligatorios.";
+            : cause != null && cause.contains("idx_rag_bm_cases_cohort_query")
+                ? "Ya existe un caso de benchmark con esa consulta para la cohorte."
+                : cause != null
+                        && cause.contains("model_deployments_adapter_id_model_id_model_version_key")
+                    ? "Ese modelo ya existe. Se reutilizará al asignarlo a una tarjeta; volvé a"
+                        + " intentar."
+                    : "Los datos no cumplen el formato requerido; revisá los puntajes y campos"
+                        + " obligatorios.";
     return problem(HttpStatus.UNPROCESSABLE_ENTITY, detail, request);
   }
 

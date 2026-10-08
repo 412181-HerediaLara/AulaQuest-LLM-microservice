@@ -40,6 +40,9 @@ public class RagIngestionJobRepository {
   /** Causa registrada cuando el material se dio de baja mientras el trabajo esperaba. */
   static final String MATERIAL_REMOVED = "MATERIAL_REMOVED";
 
+  /** Causa registrada cuando se retira todo el material del curso (#3985). */
+  static final String COURSE_RETIRED = "COURSE_RETIRED";
+
   /** Cuerpo estructurado del descarte para la columna `payload` de
    * `event_dead_letter` (CA2). JSONB y no texto: los consumidores del topic
    * pueden consultarlo por campo sin parsear una cadena. */
@@ -279,6 +282,20 @@ public class RagIngestionJobRepository {
         MATERIAL_REMOVED,
         courseCohortId,
         contentId);
+  }
+
+  /** Descarta todos los trabajos abiertos de la cohorte (#3985), también los
+   * FAILED: si no, un reintento volvería a indexar material de un curso
+   * retirado.
+   * @param courseCohortId cohorte cuyo material se retira
+   * @return cantidad de trabajos descartados */
+  public int cancelOpenForCourse(UUID courseCohortId) {
+    return jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+            + " updated_at = now() where course_cohort_id = ?"
+            + " and state in ('QUEUED', 'RUNNING', 'FAILED')",
+        COURSE_RETIRED,
+        courseCohortId);
   }
 
   /** Lista los trabajos de ingesta asociados a una cohorte de curso (HU #4008).

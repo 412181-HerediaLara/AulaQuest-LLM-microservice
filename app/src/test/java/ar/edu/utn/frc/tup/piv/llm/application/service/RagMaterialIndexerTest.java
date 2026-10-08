@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /** Detección de re-ingesta idéntica e ingesta pasiva (Tarea #4605, CA2). Vive en
@@ -172,5 +175,58 @@ class RagMaterialIndexerTest {
     } catch (Exception exception) {
       throw new IllegalStateException(exception);
     }
+  }
+
+  private static final DuplicateKeyException ONE_ACTIVE_COLLISION =
+      new DuplicateKeyException(
+          "duplicate key value violates unique constraint \"rag_documents_one_active_version_idx\"");
+
+  /** Julieta, PR #103: la v1 ganó la carrera mientras se vectorizaba la v2. */
+  @Test
+  void aCollisionWithAnOlderActiveVersionStoresThisOnePassiveWithoutReembedding() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty(), Optional.of(1));
+    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION).thenReturn(null);
+
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")));
+
+    assertThat(result.active()).isFalse();
+    assertThat(result.version()).isEqualTo(2);
+    verify(documents, times(2)).saveMaterial(any(), any(), any());
+    verify(embeddings, times(1)).embedBatch(anyList(), any());
+  }
+
+  /** La v2 ganó la carrera: la v1 no se guarda y se devuelve la activa. */
+  @Test
+  void aCollisionWithANewerActiveVersionReturnsItWithoutStoringThisOne() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    RagDocument winner = existing(job, 1);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty(), Optional.of(2));
+    when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
+        .thenReturn(List.of(), List.of(winner));
+    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION);
+
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")));
+
+    assertThat(result).isSameAs(winner);
+    verify(documents, times(1)).saveMaterial(any(), any(), any());
+  }
+
+  /** Otra clave duplicada no es una carrera de versiones: sigue al worker. */
+  @Test
+  void anotherDuplicateKeyIsNotTreatedAsAVersionRace() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId())).thenReturn(Optional.empty());
+    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(documents.saveMaterial(any(), any(), any()))
+        .thenThrow(new DuplicateKeyException("duplicate key value violates \"rag_chunks_pkey\""));
+
+    assertThatThrownBy(() -> indexer.ingestText(job, List.of(new ExtractedPage(1, "material"))))
+        .isInstanceOf(DuplicateKeyException.class);
+    verify(documents, times(1)).saveMaterial(any(), any(), any());
   }
 }

@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
@@ -23,10 +25,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -67,19 +71,47 @@ public class RagMaterialIndexer {
   private final Duration embeddingTimeout;
   /** Envuelve el switch de Shadow Indexing en una transacción. */
   private final TransactionTemplate transactionTemplate;
+  /** Auditoría de transiciones de versión (#3986), o {@code null} sin ella. */
+  private final RagVersionAuditPort audit;
+
+  /** Post-proceso que escribe el indexador en la transacción del documento.
+   * @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad
+   * @param audit auditoría de transiciones de versión (#3986), o {@code null} */
+  public record Writers(
+      PageClassificationService pageClassification,
+      RagQualityService quality,
+      RagVersionAuditPort audit) { }
 
   /** Almacenes y post-proceso que escribe el indexador.
    * @param vectorStore almacén vectorial
    * @param documents repositorio de documentos RAG
    * @param ingestionJobs cola de ingesta, para confirmar que el job sigue vigente
-   * @param pageClassification clasifica y persiste las páginas
-   * @param quality evalúa y persiste la calidad */
+   * @param writers clasificación, calidad y auditoría */
   public record Stores(
       VectorStorePort vectorStore,
       RagDocumentRepository documents,
       RagIngestionJobRepository ingestionJobs,
-      PageClassificationService pageClassification,
-      RagQualityService quality) {
+      Writers writers) {
+
+    /** Sin auditoría de versiones (pruebas que no la ejercitan).
+     * @param vectorStoreParam almacén vectorial
+     * @param documentsParam repositorio de documentos RAG
+     * @param ingestionJobsParam cola de ingesta
+     * @param pageClassificationParam clasifica y persiste las páginas
+     * @param qualityParam evalúa y persiste la calidad */
+    public Stores(
+        VectorStorePort vectorStoreParam,
+        RagDocumentRepository documentsParam,
+        RagIngestionJobRepository ingestionJobsParam,
+        PageClassificationService pageClassificationParam,
+        RagQualityService qualityParam) {
+      this(
+          vectorStoreParam,
+          documentsParam,
+          ingestionJobsParam,
+          new Writers(pageClassificationParam, qualityParam, null));
+    }
   }
 
   /** @param stores almacenes y post-proceso donde se indexa
@@ -98,8 +130,9 @@ public class RagMaterialIndexer {
     this.vectorStore = stores.vectorStore();
     this.documents = stores.documents();
     this.ingestionJobs = stores.ingestionJobs();
-    this.pageClassification = stores.pageClassification();
-    this.quality = stores.quality();
+    this.pageClassification = stores.writers().pageClassification();
+    this.quality = stores.writers().quality();
+    this.audit = stores.writers().audit();
     this.embeddings = embeddingsParam;
     this.chunker = chunkerParam;
     this.visualIndexer = visualIndexerParam;
@@ -189,7 +222,8 @@ public class RagMaterialIndexer {
             new RagDocument.Lifecycle(!replacing));
 
     // Escrituras y switch en una sola transacción: o queda todo, o nada.
-    return transactionTemplate.<RagDocument>execute(
+    Function<RagDocument, RagDocument> write =
+        toWrite -> transactionTemplate.<RagDocument>execute(
         status -> {
           // Última comprobación antes de escribir: si el material se dio de baja
           // mientras se generaban los embeddings, el trabajo ya no está RUNNING y
@@ -197,7 +231,7 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
-          documents.saveMaterial(document, job.source(), contentHash);
+          documents.saveMaterial(toWrite, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
               IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks);
@@ -208,8 +242,75 @@ public class RagMaterialIndexer {
             quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
           }
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
-          return document;
+          auditIndexed(toWrite, contentId, version);
+          return toWrite;
         });
+    return writeOrYield(write, document);
+  }
+
+  /** Escribe la versión; si otra del mismo material entró activa mientras se
+   * vectorizaba (índice de V75), rehace la escritura con los mismos embeddings.
+   * @param write escritura transaccional de la versión
+   * @param document versión a escribir
+   * @return la versión escrita, pasiva si perdió la carrera, o la activa más nueva */
+  private RagDocument writeOrYield(
+      Function<RagDocument, RagDocument> write, RagDocument document) {
+    UUID courseCohortId = document.courseCohortId();
+    String contentId = document.contentId();
+    int version = document.version();
+    try {
+      return write.apply(document);
+    } catch (DuplicateKeyException collision) {
+      if (!RagDocumentRepository.isOneActiveVersionCollision(collision)) {
+        throw collision;
+      }
+      // La transacción fallida quedó abortada: se rehace en una nueva, igual que
+      // haría el reintento del job pero sin volver a vectorizar.
+      LOG.info(
+          "Versión concurrente del mismo material; se reevalúa sin reintentar el job"
+              + " [cohorte={}, contentId={}, version={}]",
+          courseCohortId,
+          contentId,
+          version);
+      if (documents.activeVersion(courseCohortId, contentId)
+          .filter(active -> active >= version)
+          .isPresent()) {
+        return documents.findActiveByContent(courseCohortId, contentId).get(0);
+      }
+      return write.apply(
+          new RagDocument(
+              document.identity(), document.metadata(), new RagDocument.Lifecycle(false)));
+    }
+  }
+
+  /** Registra que la versión quedó lista y, si es la primera del material,
+   * que entró activa (#3986). Corre en la transacción de la indexación.
+   * @param document versión recién indexada
+   * @param contentId material en Tema 02
+   * @param version número de versión */
+  private void auditIndexed(RagDocument document, String contentId, int version) {
+    if (audit == null) {
+      return;
+    }
+    var ref =
+        new RagVersionAuditPort.VersionRef(
+            document.courseCohortId(), document.id(), contentId, version);
+    audit.record(
+        new RagVersionAuditPort.Transition(
+            ref,
+            null,
+            MaterialVersionState.READY,
+            RagVersionAuditPort.Actor.system(),
+            "Versión indexada"));
+    if (document.active()) {
+      audit.record(
+          new RagVersionAuditPort.Transition(
+              ref,
+              MaterialVersionState.READY,
+              MaterialVersionState.ACTIVE,
+              RagVersionAuditPort.Actor.system(),
+              "Primera versión del material: entra activa"));
+    }
   }
 
   // Diagramas y tablas del PDF recién extraído (HU #3989); sin bytes, no hay.
