@@ -1,0 +1,70 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.CreateBenchmarkCaseRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.ExecuteBenchmarkRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkCaseResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkRunResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/** `/admin/rag/benchmark` — suite de benchmarking offline del RAG
+ * (LLM-EP09-H08, Taiga #3999). Requiere rol ADMIN, igual que el resto de la
+ * administración de RAG (RF-IA-24). Expone disparar una corrida, consultarla y
+ * cargar casos de prueba.
+ */
+@RestController
+@RequestMapping("${app.api.private-path}/admin/rag/benchmark")
+public class RagBenchmarkController {
+  /** Runner de evaluación del benchmark. */
+  private final RagBenchmarkService service;
+  /** Resolución de identidad y exigencia de rol ADMIN. */
+  private final GoldenSetAuthorization authorization;
+
+  /** @param serviceParam runner de evaluación del benchmark
+   * @param authorizationParam resolución de identidad del llamador */
+  public RagBenchmarkController(
+      RagBenchmarkService serviceParam, GoldenSetAuthorization authorizationParam) {
+    this.service = serviceParam;
+    this.authorization = authorizationParam;
+  }
+
+  /** Dispara una corrida de evaluación sobre la cohorte indicada.
+   * @param body cohorte y política opcional de la corrida
+   * @return la corrida evaluada con sus KPIs */
+  @PostMapping("/runs")
+  public RagBenchmarkRunResponse execute(@Valid @RequestBody ExecuteBenchmarkRequest body) {
+    authorization.requireAdmin();
+    return RagBenchmarkRunResponse.from(
+        service.execute(body.courseCohortId(), body.toPolicy()));
+  }
+
+  /** Consulta una corrida por id.
+   * @param runId corrida a consultar
+   * @return la corrida con su detalle */
+  @GetMapping("/runs/{runId}")
+  public RagBenchmarkRunResponse get(@PathVariable UUID runId) {
+    authorization.requireAdmin();
+    return RagBenchmarkRunResponse.from(service.find(runId));
+  }
+
+  /** Carga un caso de prueba del benchmark.
+   * @param body caso a cargar
+   * @return el caso persistido */
+  @PostMapping("/cases")
+  @ResponseStatus(HttpStatus.CREATED)
+  public RagBenchmarkCaseResponse createCase(
+      @Valid @RequestBody CreateBenchmarkCaseRequest body) {
+    authorization.requireAdmin();
+    return RagBenchmarkCaseResponse.from(service.createCase(body.toCase()));
+  }
+}

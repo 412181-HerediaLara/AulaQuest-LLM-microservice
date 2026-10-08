@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
  * `demoLLMSpringAi/.../rag/repository/RagDocumentRepository.java`. */
 @Repository
 public class RagDocumentRepository {
+  /** Índice de V75: como mucho una versión activa por material y cohorte. */
+  private static final String ONE_ACTIVE_VERSION_INDEX = "rag_documents_one_active_version_idx";
+
   /** Columnas comunes de metadata (sin los bytes del PDF) usadas por los SELECT
    * de esta clase. */
   private static final String COLUMNS =
@@ -118,6 +122,14 @@ public class RagDocumentRepository {
     jdbc.update("update llm.rag_documents set active = false where id = ?", id);
   }
 
+  /** @param id documento a consultar
+   * @return si la versión fue retirada explícitamente (#3986) */
+  public boolean isRetired(UUID id) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select retired_at is not null from llm.rag_documents where id = ?", Boolean.class, id));
+  }
+
   /** Retiro explícito del material (#4008): además de desactivarlo, lo marca
    * como retirado para que {@link #activate} no pueda resucitarlo — a diferencia
    * de {@link #deactivate}, que sí es reversible (Shadow Indexing).
@@ -186,6 +198,31 @@ public class RagDocumentRepository {
         (rs, rowNum) -> mapRow(rs),
         courseCohortId,
         contentId);
+  }
+
+  /** Versiones de un material que todavía pueden activarse o están activas
+   * (#3983): todas las no retiradas, en cualquier estado.
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @return las versiones no retiradas del material */
+  public List<RagDocument> findNotRetiredByContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and content_id = ?"
+            + " and retired_at is null",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId);
+  }
+
+  /** @param courseCohortId cohorte cuyo material se retira (#3985)
+   * @return todas las versiones no retiradas de la cohorte, de cualquier material */
+  public List<RagDocument> findNotRetiredByCourse(UUID courseCohortId) {
+    return jdbc.query(
+        SELECT + COLUMNS + " from llm.rag_documents where course_cohort_id = ? and retired_at is null",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
   }
 
   /** Versión no retirada ya indexada con ese hash (Tarea #4605, CA2); las
@@ -304,5 +341,17 @@ public class RagDocumentRepository {
             rs.getInt("version"),
             rs.getString("content_id")),
         new RagDocument.Lifecycle(rs.getBoolean("active")));
+  }
+
+  /** @param collision clave duplicada al escribir una versión
+   * @return {@code true} si es el índice de una sola versión activa (V75) */
+  public static boolean isOneActiveVersionCollision(DuplicateKeyException collision) {
+    for (Throwable cause = collision; cause != null; cause = cause.getCause()) {
+      String message = cause.getMessage();
+      if (message != null && message.contains(ONE_ACTIVE_VERSION_INDEX)) {
+        return true;
+      }
+    }
+    return false;
   }
 }
