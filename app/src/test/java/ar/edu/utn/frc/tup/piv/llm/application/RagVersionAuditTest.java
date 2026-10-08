@@ -163,4 +163,33 @@ class RagVersionAuditTest {
         .hasCause(collision);
     verify(audit, never()).record(any());
   }
+
+  /** Julieta, PR #103: retirar todo un material purga la caché de la cohorte una vez. */
+  @Test
+  void retiringSeveralVersionsAuditsEachAndPurgesTheCohortOnce() {
+    RagQueryGuardrail guardrail = mock(RagQueryGuardrail.class);
+    var bulk = new RagVersionActivationService(documents, guardrail, audit);
+    RagDocument v1 = version(UUID.randomUUID(), 1, false);
+    RagDocument v2 = version(UUID.randomUUID(), 2, true);
+    when(documents.findById(v1.id())).thenReturn(Optional.of(v1));
+    when(documents.findById(v2.id())).thenReturn(Optional.of(v2));
+
+    assertThat(bulk.retireAll(List.of(v1, v2), COHORT, TEACHER, "Baja")).isEqualTo(2);
+
+    assertThat(recorded(2)).extracting(RagVersionAuditPort.Transition::to)
+        .containsOnly(MaterialVersionState.RETIRED);
+    verify(documents).retire(v1.id());
+    verify(documents).retire(v2.id());
+    verify(guardrail, times(1)).invalidateCohort(COHORT);
+  }
+
+  @Test
+  void retiringNoVersionsDoesNotPurgeTheCache() {
+    RagQueryGuardrail guardrail = mock(RagQueryGuardrail.class);
+    var bulk = new RagVersionActivationService(documents, guardrail, audit);
+
+    assertThat(bulk.retireAll(List.of(), COHORT, TEACHER, "Baja")).isZero();
+
+    verify(guardrail, never()).invalidateCohort(any());
+  }
 }

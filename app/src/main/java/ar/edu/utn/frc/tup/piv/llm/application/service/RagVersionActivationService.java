@@ -128,6 +128,33 @@ public class RagVersionActivationService {
   @Transactional
   public RagDocument retire(
       UUID documentId, UUID courseCohortId, RagVersionAuditPort.Actor actor, String reason) {
+    RagDocument retired = retireOne(documentId, courseCohortId, actor, reason);
+    // Mismo refuerzo que en activate: la garantía la da el docKey del chat.
+    guardrail.invalidateCohort(courseCohortId);
+    return retired;
+  }
+
+  /** Retira varias versiones de la cohorte y purga su caché una sola vez.
+   * @param versions versiones a retirar
+   * @param courseCohortId cohorte propietaria
+   * @param actor quién origina el retiro
+   * @param reason motivo auditado
+   * @return cuántas versiones se retiraron */
+  @Transactional
+  public int retireAll(
+      List<RagDocument> versions, UUID courseCohortId, RagVersionAuditPort.Actor actor,
+      String reason) {
+    for (RagDocument version : versions) {
+      retireOne(version.id(), courseCohortId, actor, reason);
+    }
+    if (!versions.isEmpty()) {
+      guardrail.invalidateCohort(courseCohortId);
+    }
+    return versions.size();
+  }
+
+  private RagDocument retireOne(
+      UUID documentId, UUID courseCohortId, RagVersionAuditPort.Actor actor, String reason) {
     RagDocument document =
         documents
             .findById(documentId)
@@ -144,8 +171,6 @@ public class RagVersionActivationService {
       record(document, MaterialVersionState.ofIndexed(document.active(), false),
           MaterialVersionState.RETIRED, actor, reason);
     }
-    // Mismo refuerzo que en activate: la garantía la da el docKey del chat.
-    guardrail.invalidateCohort(courseCohortId);
     return document.retire();
   }
 

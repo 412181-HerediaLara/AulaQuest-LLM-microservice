@@ -138,11 +138,11 @@ class CourseMaterialListenerTest {
     InOrder order = inOrder(ingestionJobs, versions);
     order.verify(ingestionJobs).cancelOpenFor(cohort, "c1");
     order.verify(versions)
-        .retire(
-            docId,
-            cohort,
-            new RagVersionAuditPort.Actor(null, "req-1", TRACEPARENT),
-            CourseMaterialListener.REMOVED_REASON);
+        .retireAll(
+            argThat(retired -> retired.size() == 1 && retired.get(0).id().equals(docId)),
+            eq(cohort),
+            eq(new RagVersionAuditPort.Actor(null, "req-1", TRACEPARENT)),
+            eq(CourseMaterialListener.REMOVED_REASON));
   }
 
   @Test

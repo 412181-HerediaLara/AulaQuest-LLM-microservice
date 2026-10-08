@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseRetirement;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,11 +48,10 @@ public class RagMaterialRetirementService {
   public int retireMaterial(
       UUID courseCohortId, String contentId, RagVersionAuditPort.Actor actor, String reason) {
     int cancelled = jobs.cancelOpenFor(courseCohortId, contentId);
-    int retired = 0;
-    for (RagDocument version : documents.findNotRetiredByContent(courseCohortId, contentId)) {
-      versions.retire(version.id(), courseCohortId, actor, reason);
-      retired++;
-    }
+    int retired =
+        versions.retireAll(
+            documents.findNotRetiredByContent(courseCohortId, contentId), courseCohortId, actor,
+            reason);
     LOG.info(
         "Material retirado [contentId={}, versiones={}, jobsDescartados={}]",
         contentId,
@@ -75,11 +73,9 @@ public class RagMaterialRetirementService {
       throw new IllegalArgumentException("courseCohortId es obligatorio");
     }
     int cancelled = jobs.cancelOpenForCourse(courseCohortId);
-    int retired = 0;
-    for (RagDocument version : documents.findNotRetiredByCourse(courseCohortId)) {
-      versions.retire(version.id(), courseCohortId, actor, reason);
-      retired++;
-    }
+    int retired =
+        versions.retireAll(
+            documents.findNotRetiredByCourse(courseCohortId), courseCohortId, actor, reason);
     LOG.info(
         "Material del curso retirado [cohorte={}, versiones={}, jobsDescartados={}]",
         courseCohortId,

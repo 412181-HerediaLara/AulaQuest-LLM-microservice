@@ -141,14 +141,15 @@ class RagVersioningRegressionIT extends AbstractIntegrationIT {
       }
       start.countDown();
       for (Future<Object> result : results) {
-        result.get(30, TimeUnit.SECONDS);
+        // Si chocan con el índice de V75, la perdedora se reevalúa en el indexador (PR #103):
+        // ninguna de las dos ingestas falla.
+        assertThat(result.get(30, TimeUnit.SECONDS)).isInstanceOf(RagDocument.class);
       }
     } finally {
       pool.shutdownNow();
     }
 
-    // La que llega segunda a la primera versión choca con el índice de V75 (y su job se reintenta)
-    // o entra pasiva: en ningún caso quedan dos activas.
+    // La que llega segunda queda pasiva o cede ante la activa: en ningún caso quedan dos activas.
     assertThat(activeVersions("cnt-3988-race")).isEqualTo(1);
   }
 

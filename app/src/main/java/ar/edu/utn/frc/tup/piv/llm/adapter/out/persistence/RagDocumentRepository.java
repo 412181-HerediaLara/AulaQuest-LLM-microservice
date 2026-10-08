@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
  * `demoLLMSpringAi/.../rag/repository/RagDocumentRepository.java`. */
 @Repository
 public class RagDocumentRepository {
+  /** Índice de V75: como mucho una versión activa por material y cohorte. */
+  private static final String ONE_ACTIVE_VERSION_INDEX = "rag_documents_one_active_version_idx";
+
   /** Columnas comunes de metadata (sin los bytes del PDF) usadas por los SELECT
    * de esta clase. */
   private static final String COLUMNS =
@@ -337,5 +341,17 @@ public class RagDocumentRepository {
             rs.getInt("version"),
             rs.getString("content_id")),
         new RagDocument.Lifecycle(rs.getBoolean("active")));
+  }
+
+  /** @param collision clave duplicada al escribir una versión
+   * @return {@code true} si es el índice de una sola versión activa (V75) */
+  public static boolean isOneActiveVersionCollision(DuplicateKeyException collision) {
+    for (Throwable cause = collision; cause != null; cause = cause.getCause()) {
+      String message = cause.getMessage();
+      if (message != null && message.contains(ONE_ACTIVE_VERSION_INDEX)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

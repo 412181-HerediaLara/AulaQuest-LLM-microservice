@@ -25,10 +25,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -220,7 +222,8 @@ public class RagMaterialIndexer {
             new RagDocument.Lifecycle(!replacing));
 
     // Escrituras y switch en una sola transacción: o queda todo, o nada.
-    return transactionTemplate.<RagDocument>execute(
+    Function<RagDocument, RagDocument> write =
+        toWrite -> transactionTemplate.<RagDocument>execute(
         status -> {
           // Última comprobación antes de escribir: si el material se dio de baja
           // mientras se generaban los embeddings, el trabajo ya no está RUNNING y
@@ -228,7 +231,7 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
-          documents.saveMaterial(document, job.source(), contentHash);
+          documents.saveMaterial(toWrite, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
               IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks);
@@ -239,9 +242,45 @@ public class RagMaterialIndexer {
             quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
           }
           vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
-          auditIndexed(document, contentId, version);
-          return document;
+          auditIndexed(toWrite, contentId, version);
+          return toWrite;
         });
+    return writeOrYield(write, document);
+  }
+
+  /** Escribe la versión; si otra del mismo material entró activa mientras se
+   * vectorizaba (índice de V75), rehace la escritura con los mismos embeddings.
+   * @param write escritura transaccional de la versión
+   * @param document versión a escribir
+   * @return la versión escrita, pasiva si perdió la carrera, o la activa más nueva */
+  private RagDocument writeOrYield(
+      Function<RagDocument, RagDocument> write, RagDocument document) {
+    UUID courseCohortId = document.courseCohortId();
+    String contentId = document.contentId();
+    int version = document.version();
+    try {
+      return write.apply(document);
+    } catch (DuplicateKeyException collision) {
+      if (!RagDocumentRepository.isOneActiveVersionCollision(collision)) {
+        throw collision;
+      }
+      // La transacción fallida quedó abortada: se rehace en una nueva, igual que
+      // haría el reintento del job pero sin volver a vectorizar.
+      LOG.info(
+          "Versión concurrente del mismo material; se reevalúa sin reintentar el job"
+              + " [cohorte={}, contentId={}, version={}]",
+          courseCohortId,
+          contentId,
+          version);
+      if (documents.activeVersion(courseCohortId, contentId)
+          .filter(active -> active >= version)
+          .isPresent()) {
+        return documents.findActiveByContent(courseCohortId, contentId).get(0);
+      }
+      return write.apply(
+          new RagDocument(
+              document.identity(), document.metadata(), new RagDocument.Lifecycle(false)));
+    }
   }
 
   /** Registra que la versión quedó lista y, si es la primera del material,

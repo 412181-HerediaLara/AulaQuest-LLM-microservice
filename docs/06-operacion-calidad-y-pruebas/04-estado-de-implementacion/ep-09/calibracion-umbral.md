@@ -47,3 +47,4 @@ Proponer **`min_score = 0.82`** (hoy el default de V56 es `-1`, que nunca se abs
 - Regla: entre los umbrales con recall@3 ≥ 85 %, el que más abstenciones correctas logra; ante empate, el de mayor recall@3 y después el más bajo.
 - Con ese valor: recall@3 100,0 %, 10 de 10 abstenciones correctas, 0 respuestas sin respaldo y 0 abstenciones de más.
 - **El default no se cambia en este PR:** requiere el OK del dueño de la HU y, por ser un corpus sintético, conviene repetir la calibración con el corpus de la cátedra antes de fijarlo.
+- **Mientras no se apruebe**, el KPI "cita o abstención" del [reporte](reporte-benchmark.md) queda en ✗ (75 %, 30/40): con `-1` las 10 consultas fuera de tema se responden sin respaldo. Aprobación del umbral: pendiente.

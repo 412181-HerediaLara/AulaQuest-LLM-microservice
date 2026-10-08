@@ -48,15 +48,16 @@ class RagMaterialRetirementServiceTest {
     UUID a = UUID.randomUUID();
     UUID b = UUID.randomUUID();
     when(jobs.cancelOpenForCourse(COHORT)).thenReturn(3);
-    when(documents.findNotRetiredByCourse(COHORT)).thenReturn(List.of(version(a), version(b)));
+    List<RagDocument> both = List.of(version(a), version(b));
+    when(documents.findNotRetiredByCourse(COHORT)).thenReturn(both);
+    when(versions.retireAll(both, COHORT, ACTOR, "Curso archivado")).thenReturn(2);
 
     CourseRetirement result = service.retireCourse(COHORT, ACTOR, "Curso archivado");
 
     assertThat(result).isEqualTo(new CourseRetirement(3, 2));
     InOrder order = inOrder(jobs, versions);
     order.verify(jobs).cancelOpenForCourse(COHORT);
-    order.verify(versions).retire(a, COHORT, ACTOR, "Curso archivado");
-    order.verify(versions).retire(b, COHORT, ACTOR, "Curso archivado");
+    order.verify(versions).retireAll(both, COHORT, ACTOR, "Curso archivado");
   }
 
   @Test
@@ -66,6 +67,7 @@ class RagMaterialRetirementServiceTest {
 
     assertThat(service.retireCourse(COHORT, ACTOR, "Curso archivado").nothingToRetire()).isTrue();
     verify(versions, never()).retire(any(), any(), any(), any());
+    verify(versions).retireAll(List.of(), COHORT, ACTOR, "Curso archivado");
   }
 
   @Test
@@ -79,9 +81,11 @@ class RagMaterialRetirementServiceTest {
   @DisplayName("Retirar un material cuenta las versiones que retiró")
   void retiringAMaterialReturnsHowManyVersionsItRetired() {
     UUID a = UUID.randomUUID();
-    when(documents.findNotRetiredByContent(COHORT, "cnt-1")).thenReturn(List.of(version(a)));
+    List<RagDocument> one = List.of(version(a));
+    when(documents.findNotRetiredByContent(COHORT, "cnt-1")).thenReturn(one);
+    when(versions.retireAll(one, COHORT, ACTOR, "Baja")).thenReturn(1);
 
     assertThat(service.retireMaterial(COHORT, "cnt-1", ACTOR, "Baja")).isEqualTo(1);
-    verify(versions).retire(a, COHORT, ACTOR, "Baja");
+    verify(versions).retireAll(one, COHORT, ACTOR, "Baja");
   }
 }
