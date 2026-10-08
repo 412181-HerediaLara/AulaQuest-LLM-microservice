@@ -13,12 +13,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
-/** Adaptador de infraestructura para publicar eventos de dominio de moderación
- * (LLM-S12-H02 / T4, LLM-EP01-H07). Publica eventos internos vía {@link
- * ApplicationEventPublisher} de Spring (para listeners locales, p. ej.
- * auditoría/métricas), notifica al alumno de forma real a través de {@link
- * ModerationNotificationClient} (CA5 / LLM-S12-H02), y encola el evento en
- * el outbox del topic {@link KafkaTopics#LLM_EVENTS}. */
+/** Adaptador de infraestructura para publicar los eventos de moderación
+ * (EP-08: veredicto diferido y vencimiento). Encola cada evento en el outbox
+ * del topic {@link KafkaTopics#LLM_EVENTS}; no notifica a nadie por HTTP. */
 @Component
 public class ModerationEventPublisher implements ModerationEventPublisherPort {
 

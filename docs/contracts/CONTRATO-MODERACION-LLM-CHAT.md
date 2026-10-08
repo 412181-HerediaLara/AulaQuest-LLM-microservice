@@ -343,9 +343,9 @@ liberó el mensaje).
 
 | Retirado | Motivo |
 |---|---|
-| `MESSAGE_UNBLOCKED` y el `POST /api/notifications/v1/moderation-events` | El docente resuelve en chat. Nosotros no re-publicamos nada. Chat no debe consumirlos. Hasta `INT-06` pueden seguir existiendo en el código, apagados |
+| `MESSAGE_UNBLOCKED` y el `POST /api/notifications/v1/moderation-events` | El docente resuelve en chat. Nosotros no re-publicamos nada. Chat no debe consumirlos. El código se borró en `INT-06` |
 | Tópicos `social-chat-moderation-requests`, `social-chat-moderation-decisions`, `moderation-events` | El pedido es HTTP y todo lo nuestro va por `llm.events` |
-| `DELETE /api/llm/moderation/v1/decisions/{message_id}` | Era parte del circuito humano. Queda **deprecado** y sale del contrato; el código se decide en `INT-06` |
+| `DELETE /api/llm/moderation/v1/decisions/{message_id}` | Era parte del circuito humano. Se retiró del contrato y del código en `INT-06` |
 | Rutas `/appeals`, `/incidents` y `/operations/retention-policy` | Son de chat (D-3). Solo existirían con el plan B de `INT-06` |
 
 ### 5.5 Alineación pendiente en los eventos propios de chat (los define chat; los pide este contrato)
