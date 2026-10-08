@@ -26,6 +26,9 @@ public class EvaluationMetrics {
   /** Nombre del histograma de latencia (inicio de evaluación a SCORE_CALCULATED). */
   public static final String SCORE_LATENCY = "llm.evaluator.score.latency";
 
+  /** Nombre del contador de turnos del alumno señalados, etiquetado por señal. */
+  public static final String TRANSCRIPT_SIGNALS_COUNTER = "llm.evaluator.transcript.signals";
+
   /** Registro Micrometer efectivo; nunca nulo. */
   private final MeterRegistry meters;
   /** Histograma de latencia de evaluación. */
@@ -70,6 +73,16 @@ public class EvaluationMetrics {
    * @param reason código de motivo del diferimiento */
   public void recordDeferred(String reason) {
     meters.counter(DEFERRED_COUNTER, "reason", reason).increment();
+  }
+
+  /** Cuenta turnos del alumno que el guardarraíl de entrada señaló. Es solo
+   * informativa: no marca intentos ni mide manipulación (US #4993).
+   * @param signal tipo de señal ({@code jailbreak} o {@code suspicious})
+   * @param turns cantidad de turnos señalados en la transcripción */
+  public void recordTranscriptSignals(String signal, int turns) {
+    if (turns > 0) {
+      meters.counter(TRANSCRIPT_SIGNALS_COUNTER, "signal", signal).increment(turns);
+    }
   }
 
   /** Actualiza los gauges de cola con los conteos actuales.

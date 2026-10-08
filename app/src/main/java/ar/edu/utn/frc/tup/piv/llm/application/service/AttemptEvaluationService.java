@@ -16,13 +16,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -223,11 +219,36 @@ public class AttemptEvaluationService {
    * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    if (published.findByAttempt(attempt.attemptId()).isPresent()) {
-      LOG.warn("Intento {} ya fue evaluado, suprimiendo evento duplicado", attempt.attemptId());
-      outcomes.recordAlreadyScored(attempt.attemptId());
+    if (alreadyScored(attempt)) {
       return EvaluationOutcome.COMPLETED;
     }
+    // La constancia del saneado va antes de todo lo que puede diferir (rúbrica o
+    // modelo): los reintentos no la repiten, así que no puede depender de ellos.
+    outcomes.recordTranscriptScreen(
+        attempt.attemptId(), EvaluatorTranscriptScreen.screen(attempt.transcript()));
+    return score(attempt, start);
+  }
+
+  /** Reintenta un intento diferido. Es {@link #evaluate} sin volver a dejar la
+   * constancia del saneado ni a contar sus señales: ya se registraron en la
+   * primera evaluación y la transcripción es la misma.
+   * @param attempt intento diferido a reintentar
+   * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
+  public EvaluationOutcome retry(ClosedAttempt attempt) {
+    Instant start = Instant.now();
+    return alreadyScored(attempt) ? EvaluationOutcome.COMPLETED : score(attempt, start);
+  }
+
+  private boolean alreadyScored(ClosedAttempt attempt) {
+    boolean scored = published.findByAttempt(attempt.attemptId()).isPresent();
+    if (scored) {
+      LOG.warn("Intento {} ya fue evaluado, suprimiendo evento duplicado", attempt.attemptId());
+      outcomes.recordAlreadyScored(attempt.attemptId());
+    }
+    return scored;
+  }
+
+  private EvaluationOutcome score(ClosedAttempt attempt, Instant start) {
     try {
       EffectiveRubric effectiveRubric;
       try {
@@ -299,7 +320,11 @@ public class AttemptEvaluationService {
 
   private ModelInvocationResult invokeModel(
       EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt) {
-    var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), attempt.transcript());
+    // Al proveedor va solo la transcripción saneada; la guardada sigue siendo la
+    // original. Se sanea en cada intento, reintentos incluidos; la constancia y
+    // las señales las registra evaluate() una sola vez por intento.
+    var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
+    var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {
       return models.invoke(
@@ -392,7 +417,7 @@ public class AttemptEvaluationService {
       dimRows.add(new DimensionRow(null, dim.key().toLowerCase(Locale.ROOT), dim.label(), dim.weight(), displayOrder++, dimScore));
     }
 
-    String hash = sha256(contentHashOf(attempt));
+    String hash = EvaluatorTranscriptScreen.sha256(contentHashOf(attempt));
     EvaluationRow row = new EvaluationRow(
         null,
         new EvaluatedAttempt(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), hash),
@@ -401,7 +426,7 @@ public class AttemptEvaluationService {
             rubric.rubricKind().name(),
             result.provider(),
             result.model(),
-            sha256(evaluation.systemPrompt()),
+            EvaluatorTranscriptScreen.sha256(evaluation.systemPrompt()),
             POLICY_VERSION),
         score.overall(),
         Instant.now(),
@@ -434,19 +459,6 @@ public class AttemptEvaluationService {
    * @return la transcripción serializada, o vacío si no hay */
   private String contentHashOf(ClosedAttempt attempt) {
     return attempt.transcript() == null ? "" : attempt.transcript().toString();
-  }
-
-  private String sha256(String text) {
-    if (text == null || text.isEmpty()) {
-      return "";
-    }
-    try {
-      MessageDigest md = MessageDigest.getInstance("SHA-256");
-      byte[] hash = md.digest(text.getBytes(StandardCharsets.UTF_8));
-      return HexFormat.of().formatHex(hash);
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException("SHA-256 no disponible", e);
-    }
   }
 
   /** Motivo por el que el intento no se pudo evaluar ahora; se traduce en
