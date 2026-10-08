@@ -13,10 +13,8 @@ services:
       # `dev` seeds (fake embeddings, fake function defaults, RAG lab defaults) are not loaded: the moderator
       # does not use them. Do not combine this overlay with one that needs them; start that one on its own.
       SPRING_PROFILES_ACTIVE: default,demo
-      # CA6: nothing leaves llm-service. The deferred verdict stays in the outbox (relay off) and the
-      # legacy notifications client only logs.
+      # CA6: nothing leaves llm-service. The deferred verdict stays in the outbox (relay off).
       LLM_KAFKA_ENABLED: "false"
-      NOTIFICATIONS_ENABLED: "false"
 
   gateway-mock:
     image: nginx:1.25-alpine

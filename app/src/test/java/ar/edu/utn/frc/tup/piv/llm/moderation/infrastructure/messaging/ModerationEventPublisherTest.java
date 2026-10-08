@@ -22,11 +22,10 @@ import static org.mockito.Mockito.when;
 class ModerationEventPublisherTest {
 
     private final ApplicationEventPublisher appPublisher = mock(ApplicationEventPublisher.class);
-    private final ModerationNotificationClient notificationClient = mock(ModerationNotificationClient.class);
     private final KafkaEventProducer producer = mock(KafkaEventProducer.class);
 
     private final ModerationEventPublisher publisher =
-            new ModerationEventPublisher(appPublisher, notificationClient, producer);
+            new ModerationEventPublisher(appPublisher, producer);
 
     @Test
     void publishDecisionResolvedEnqueuesEventWithSnakeCasePayload() {

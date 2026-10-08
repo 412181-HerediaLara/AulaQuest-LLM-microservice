@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionDomainEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
@@ -227,10 +226,6 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
         pendingAndQueued(key);
         ModerationEventPublisherPort failing = new ModerationEventPublisherPort() {
             @Override
-            public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
-            }
-
-            @Override
             public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
                 throw new IllegalStateException("outbox down");
             }
@@ -355,10 +350,6 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                 broken, healthy);
         ModerationEventPublisherPort failingForOne = new ModerationEventPublisherPort() {
             @Override
-            public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
-            }
-
-            @Override
             public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
             }
 
@@ -438,10 +429,6 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
 
     private ModerationEventPublisherPort recordingPublisher() {
         return new ModerationEventPublisherPort() {
-            @Override
-            public void publishMessageUnblocked(ModerationResolutionDomainEvent event) {
-            }
-
             @Override
             public void publishDecisionResolved(ModerationDecisionResolvedEvent event) {
                 events.add(event);

@@ -329,26 +329,6 @@ class ModerationDecisionControllerTest {
         return appender;
     }
 
-    // DELETE /decisions/{message_id} (CA_negativo_1 of LLM-S11-H01), only route since H01-06.
-
-    @Test
-    void retireAfterExplicitReviewReturnsNoContent() throws Exception {
-        mvc.perform(delete(DECISIONS + "/msg-reviewed")
-                        .header("Authorization", "Bearer " + createJwt("chat-service", "moderation:decide"))
-                        .header("X-User-Id", "doc-1"))
-                .andExpect(status().isNoContent());
-
-        verify(legacyUseCase).retireDecision("msg-reviewed", "doc-1");
-    }
-
-    @Test
-    void retireWithoutScopeIsUnauthorized() throws Exception {
-        mvc.perform(delete(DECISIONS + "/msg-ok")
-                        .header("Authorization", "Bearer " + createJwt("chat-service", "other:scope")))
-                .andExpect(status().isUnauthorized());
-        verify(legacyUseCase, never()).retireDecision(any(), any());
-    }
-
     /** PENDING reports no severity, no category and no classifier: it is a "wait", not a verdict. */
     @Test
     void testPendingDecisionReportsNullSeverityCategoryAndClassifier() throws Exception {

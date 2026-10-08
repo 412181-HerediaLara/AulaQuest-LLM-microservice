@@ -1,35 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.notNullValue;
-import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
-import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
-import ar.edu.utn.frc.tup.piv.llm.moderation.api.ModerationCourseAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.moderation.api.ModerationIncidentQueryController;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationEvidencePurgeJob;
-import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationIncidentQueryService;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationMetricsService;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationPurgeService;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationAppeal;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationIncident;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolution;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionType;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationAppealRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationIncidentRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationResolutionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationDecisionJdbcRepository;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationIncidentEntity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationRetentionPolicyEntity;
@@ -39,7 +21,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.SpringDa
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.SpringDataModerationRetentionPolicyRepository;
 import java.time.OffsetDateTime;
 import java.util.Collection;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -50,8 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
  * Suite de integración para la verificación del ciclo de retención y purga (LLM-S13-H02 / T4).
@@ -62,8 +41,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  */
 class ModerationDataPurgeIT {
 
-  private MockMvc mvc;
-
   private InMemoryIncidentStore incidentStore;
   private InMemoryAppealStore appealStore;
   private InMemoryResolutionStore resolutionStore;
@@ -72,7 +49,6 @@ class ModerationDataPurgeIT {
   private ModerationPurgeService purgeService;
   private ModerationEvidencePurgeJob purgeJob;
   private ModerationMetricsService metricsService;
-  private ModerationIncidentQueryService queryService;
 
   @BeforeEach
   void setUp() {
@@ -124,22 +100,6 @@ class ModerationDataPurgeIT {
     JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
     wireMetricsMock(jdbcTemplate);
     metricsService = new ModerationMetricsService(jdbcTemplate);
-
-    queryService =
-        new ModerationIncidentQueryService(
-            incidentStore.domainRepository(),
-            appealStore.domainRepository(),
-            resolutionStore.domainRepository());
-
-    ModerationCourseAuthorization authorization = new ModerationCourseAuthorization();
-    ModerationIncidentQueryController controller =
-        new ModerationIncidentQueryController(authorization, queryService);
-
-    mvc =
-        MockMvcBuilders.standaloneSetup(controller)
-            .addFilters(new GatewayIdentityFilter())
-            .setControllerAdvice(new ApiExceptionHandler())
-            .build();
   }
 
   @AfterEach
@@ -150,7 +110,7 @@ class ModerationDataPurgeIT {
   @Test
   @DisplayName(
       "T4 & GDPR: Ciclo completo de retención, purga destructiva y preservación de métricas")
-  void fullRetentionAndPurgeLifecycle() throws Exception {
+  void fullRetentionAndPurgeLifecycle() {
     OffsetDateTime now = OffsetDateTime.now();
 
     // 1. Crear incidente VIEJO (>30 días) confirmado
@@ -166,22 +126,8 @@ class ModerationDataPurgeIT {
             oldSensitiveText,
             new ModerationIncident.Lifecycle(oldCreatedAt, null));
     incidentStore.save(oldIncident);
-    appealStore.save(
-        new ModerationAppeal(
-            UUID.randomUUID(),
-            oldIncidentId,
-            "user-100",
-            "Motivo de apelación libre con datos personales...",
-            ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationAppealStatus.CONFIRMED,
-            new ModerationAppeal.Audit(oldCreatedAt, oldCreatedAt)));
-    resolutionStore.save(
-        new ModerationResolution(
-            UUID.randomUUID(),
-            oldIncidentId,
-            "prof-1",
-            ModerationResolutionType.CONFIRMED,
-            "Resolución docente confirmando el bloqueo por spam",
-            oldCreatedAt));
+    appealStore.save(oldIncidentId, "Motivo de apelación libre con datos personales...");
+    resolutionStore.save(oldIncidentId, "Resolución docente confirmando el bloqueo por spam");
     decisionStore.save("msg-old-1", oldIncidentId, oldSensitiveText, oldCreatedAt);
 
     // 2. Crear incidente RECIENTE (<30 días)
@@ -233,33 +179,7 @@ class ModerationDataPurgeIT {
     assertThat(afterRecent.getPurgedAt()).isNull();
     assertThat(decisionStore.getMessageText(recentIncidentId)).isEqualTo(recentSensitiveText);
 
-    // 6. Verificar consulta de API: el incidente viejo devuelve explícitamente content='PURGED'
-    mvc.perform(
-            get("/api/llm/moderation/v1/incidents/" + oldIncidentId)
-                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
-                .header(IdentityHeaders.USER_ID, "prof-1")
-                .header(IdentityHeaders.USER_ROLES, "TEACHER")
-                .header("X-Teacher-Course-Ids", "curso-42"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.incident_id", is(oldIncidentId.toString())))
-        .andExpect(jsonPath("$.content", is("PURGED")))
-        .andExpect(jsonPath("$.purged_at", notNullValue()))
-        .andExpect(jsonPath("$.reason_code", is("SPAM")))
-        .andExpect(jsonPath("$.resolution", is("CONFIRMED")));
-
-    // El incidente reciente devuelve el texto intacto
-    mvc.perform(
-            get("/api/llm/moderation/v1/incidents/" + recentIncidentId)
-                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
-                .header(IdentityHeaders.USER_ID, "prof-1")
-                .header(IdentityHeaders.USER_ROLES, "TEACHER")
-                .header("X-Teacher-Course-Ids", "curso-42"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.incident_id", is(recentIncidentId.toString())))
-        .andExpect(jsonPath("$.content", is(recentSensitiveText)))
-        .andExpect(jsonPath("$.purged_at", nullValue()));
-
-    // 7. Verificar métricas agregadas post-purga: 100% idénticas
+    // 6. Verificar métricas agregadas post-purga: 100% idénticas
     ModerationMetricsService.ModerationMetricsSummary metricsAfter =
         metricsService.getCourseMetrics("curso-42");
     assertThat(metricsAfter.totalIncidents()).isEqualTo(metricsBefore.totalIncidents());
@@ -405,55 +325,14 @@ class ModerationDataPurgeIT {
 
       return repo;
     }
-
-    public ModerationIncidentRepositoryPort domainRepository() {
-      return new ModerationIncidentRepositoryPort() {
-        @Override
-        public Optional<ModerationIncident> findById(UUID id) {
-          return InMemoryIncidentStore.this.findById(id);
-        }
-
-        @Override
-        public ModerationIncident save(ModerationIncident incident) {
-          InMemoryIncidentStore.this.save(incident);
-          return incident;
-        }
-
-        @Override
-        public List<ModerationIncident> findByCourseIdAndStatus(
-            String courseId, String status, int offset, int limit) {
-          return map.values().stream()
-              .filter(e -> e.getCourseId().equals(courseId))
-              .map(
-                  e ->
-                      new ModerationIncident(
-                          e.getId(),
-                          new ModerationIncident.IncidentContext(
-                              e.getMessageId(), e.getUserId(), e.getCourseId()),
-                          e.getStatus(),
-                          e.getReasonCode(),
-                          e.getMessagePreview(),
-                          new ModerationIncident.Lifecycle(e.getCreatedAt(), e.getPurgedAt())))
-              .toList();
-        }
-
-        @Override
-        public long countByCourseIdAndStatus(String courseId, String status) {
-          return map.values().stream().filter(e -> e.getCourseId().equals(courseId)).count();
-        }
-      };
-    }
   }
 
   private static class InMemoryAppealStore {
     private final java.util.Map<UUID, String> reasonsByIncident =
         java.util.Collections.synchronizedMap(new java.util.HashMap<>());
-    private final java.util.Map<UUID, ModerationAppeal> appeals =
-        java.util.Collections.synchronizedMap(new java.util.HashMap<>());
 
-    public void save(ModerationAppeal appeal) {
-      appeals.put(appeal.getIncidentId(), appeal);
-      reasonsByIncident.put(appeal.getIncidentId(), appeal.getAppealReason());
+    public void save(UUID incidentId, String appealReason) {
+      reasonsByIncident.put(incidentId, appealReason);
     }
 
     public String getAppealReason(UUID incidentId) {
@@ -477,54 +356,14 @@ class ModerationDataPurgeIT {
               });
       return repo;
     }
-
-    public ModerationAppealRepositoryPort domainRepository() {
-      return new ModerationAppealRepositoryPort() {
-        @Override
-        public ModerationAppeal save(ModerationAppeal appeal) {
-          InMemoryAppealStore.this.save(appeal);
-          return appeal;
-        }
-
-        @Override
-        public Optional<ModerationAppeal> findById(UUID id) {
-          return appeals.values().stream().filter(a -> a.getId().equals(id)).findFirst();
-        }
-
-        @Override
-        public Optional<ModerationAppeal> findByIncidentId(UUID incidentId) {
-          ModerationAppeal app = appeals.get(incidentId);
-          if (app == null) {
-            return Optional.empty();
-          }
-          String reason = reasonsByIncident.get(incidentId);
-          return Optional.of(
-              new ModerationAppeal(
-                  app.getId(),
-                  app.getIncidentId(),
-                  app.getUserId(),
-                  reason,
-                  app.getStatus(),
-                  new ModerationAppeal.Audit(app.getCreatedAt(), app.getUpdatedAt())));
-        }
-
-        @Override
-        public boolean existsByIncidentId(UUID incidentId) {
-          return appeals.containsKey(incidentId);
-        }
-      };
-    }
   }
 
   private static class InMemoryResolutionStore {
     private final java.util.Map<UUID, String> reasonsByIncident =
         java.util.Collections.synchronizedMap(new java.util.HashMap<>());
-    private final java.util.Map<UUID, ModerationResolution> resolutions =
-        java.util.Collections.synchronizedMap(new java.util.HashMap<>());
 
-    public void save(ModerationResolution resolution) {
-      resolutions.put(resolution.getIncidentId(), resolution);
-      reasonsByIncident.put(resolution.getIncidentId(), resolution.getResolutionReason());
+    public void save(UUID incidentId, String resolutionReason) {
+      reasonsByIncident.put(incidentId, resolutionReason);
     }
 
     public String getResolutionReason(UUID incidentId) {
@@ -548,38 +387,6 @@ class ModerationDataPurgeIT {
                 return count;
               });
       return repo;
-    }
-
-    public ModerationResolutionRepositoryPort domainRepository() {
-      return new ModerationResolutionRepositoryPort() {
-        @Override
-        public ModerationResolution save(ModerationResolution resolution) {
-          InMemoryResolutionStore.this.save(resolution);
-          return resolution;
-        }
-
-        @Override
-        public Optional<ModerationResolution> findByIncidentId(UUID incidentId) {
-          ModerationResolution res = resolutions.get(incidentId);
-          if (res == null) {
-            return Optional.empty();
-          }
-          String reason = reasonsByIncident.get(incidentId);
-          return Optional.of(
-              new ModerationResolution(
-                  res.getId(),
-                  res.getIncidentId(),
-                  res.getResolvedBy(),
-                  res.getResolution(),
-                  reason,
-                  res.getResolvedAt()));
-        }
-
-        @Override
-        public boolean existsByIncidentId(UUID incidentId) {
-          return resolutions.containsKey(incidentId);
-        }
-      };
     }
   }
 

@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.DeterministicModerationPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationIncidentRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationResolutionRepositoryPort;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -23,9 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Servicio orquestador de moderación de chat: - Garantiza idempotencia estricta
  * por message_id y alerta ante discrepancias de contenido. - Ejecuta la
@@ -55,29 +52,23 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
   /** Puerto de persistencia de incidentes, usado para abrir incidentes cuando
    * corresponde. */
   private ModerationIncidentRepositoryPort incidentRepository;
-  /** Puerto de persistencia de resoluciones, usado para validar retiros de
-   * decisión. */
-  private ModerationResolutionRepositoryPort resolutionRepository;
 
   /** Constructor usado por Spring en producción: motor degradado con fallback.
    * @param repositoryParam puerto de persistencia de decisiones
    * @param timeoutMsParam timeout estricto de evaluación, en milisegundos
    * @param degradationService motor de clasificación con degradación ante
-   * @param incidentRepositoryParam puerto de persistencia de incidentes
-   * @param resolutionRepositoryParam puerto de persistencia de resoluciones */
+   * @param incidentRepositoryParam puerto de persistencia de incidentes */
   @Autowired
   public ModerationDecisionService(
       ModerationDecisionRepositoryPort repositoryParam,
       @Value("${llm.moderation.timeout-ms:800}") long timeoutMsParam,
       ModerationDegradationService degradationService,
-      ModerationIncidentRepositoryPort incidentRepositoryParam,
-      ModerationResolutionRepositoryPort resolutionRepositoryParam) {
+      ModerationIncidentRepositoryPort incidentRepositoryParam) {
     this(
         repositoryParam,
         timeoutMsParam,
         (Function<ModerationDecisionCommand, ModerationDecision>) degradationService);
     this.incidentRepository = incidentRepositoryParam;
-    this.resolutionRepository = resolutionRepositoryParam;
   }
 
   /** @param repositoryParam puerto de persistencia de decisiones
@@ -106,8 +97,7 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
         cmd -> deterministicEngine.evaluate(cmd.messageId(), cmd.text(), cmd.courseId()));
   }
 
-  /** Usa la evaluación determinista por defecto, sin soporte de incidentes ni
-   * resoluciones.
+  /** Usa la evaluación determinista por defecto, sin soporte de incidentes.
    * @param repositoryParam puerto de persistencia de decisiones
    * @param timeoutMsParam timeout estricto de evaluación, en milisegundos */
   public ModerationDecisionService(ModerationDecisionRepositoryPort repositoryParam, long timeoutMsParam) {
@@ -139,22 +129,6 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
       ModerationIncidentRepositoryPort incidentRepositoryParam) {
     this(repositoryParam, timeoutMsParam, customEngine);
     this.incidentRepository = incidentRepositoryParam;
-  }
-
-  /** @param repositoryParam puerto de persistencia de decisiones
-   * @param timeoutMsParam timeout estricto de evaluación, en milisegundos
-   * @param customEngine motor de clasificación a usar, o {@code null}
-   * @param incidentRepositoryParam puerto de persistencia de incidentes
-   * @param resolutionRepositoryParam puerto de persistencia de resoluciones */
-  public ModerationDecisionService(
-      ModerationDecisionRepositoryPort repositoryParam,
-      long timeoutMsParam,
-      Function<ModerationDecisionCommand, ModerationDecision> customEngine,
-      ModerationIncidentRepositoryPort incidentRepositoryParam,
-      ModerationResolutionRepositoryPort resolutionRepositoryParam) {
-    this(repositoryParam, timeoutMsParam, customEngine);
-    this.incidentRepository = incidentRepositoryParam;
-    this.resolutionRepository = resolutionRepositoryParam;
   }
 
   /** Evalúa el mensaje con control de idempotencia, timeout estricto con
@@ -234,63 +208,6 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
     repository.save(decision, command.courseId(), command.senderRole(), command.text());
 
     return decision;
-  }
-
-  /** CA_negativo_1 (LLM-S11-H01): retira una decisión previa. Un ALLOW nunca
-   * genera incidente (ver {@link #openIncidentIfNeeded}), así que jamás pasó
-   * revisión docente explícita; retirarlo violaría el contrato. Toda
-   * decisión sin resolución explícita registrada se rechaza como error de
-   * protocolo, se audita y se propaga como 409 Conflict. */
-  @Override
-  public void retireDecision(String messageId, String requestedBy) {
-    if (messageId == null || messageId.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "message_id es obligatorio");
-    }
-
-    ModerationDecision decision =
-        repository
-            .findByMessageId(messageId)
-            .orElseThrow(
-                () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "No existe decisión de moderación para message_id: " + messageId));
-
-    if (decision.getDecision() == ModerationDecisionEnum.ALLOW) {
-      LOG.error(
-          "PROTOCOL_VIOLATION: intento de retirar un mensaje ALLOW ('{}') sin revisión explícita de"
-              + " moderación. Un ALLOW jamás abre incidente, por lo que este flujo no debe existir"
-              + " (requestedBy={})",
-          messageId,
-          requestedBy);
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
-          "PROTOCOL_VIOLATION: un mensaje ALLOW no puede retirarse sin pasar por una revisión"
-              + " explícita de moderación");
-    }
-
-    boolean hasExplicitReview =
-        decision.getIncidentId() != null
-            && resolutionRepository != null
-            && resolutionRepository.existsByIncidentId(decision.getIncidentId());
-
-    if (!hasExplicitReview) {
-      LOG.error(
-          "PROTOCOL_VIOLATION: intento de retirar la decisión '{}' sin una revisión explícita"
-              + " registrada (incidentId={}, requestedBy={})",
-          messageId,
-          decision.getIncidentId(),
-          requestedBy);
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
-          "PROTOCOL_VIOLATION: no existe revisión explícita (resolución docente) para este"
-              + " mensaje");
-    }
-
-    LOG.info(
-        "Retiro de decisión '{}' autorizado tras revisión explícita registrada (requestedBy={})",
-        messageId,
-        requestedBy);
   }
 
   /** BLOCK -> incidente en estado BLOCK (apelable); PENDING/PENDING_REVIEW ->
