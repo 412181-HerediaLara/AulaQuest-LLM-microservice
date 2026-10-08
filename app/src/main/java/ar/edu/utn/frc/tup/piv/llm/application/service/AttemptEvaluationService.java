@@ -218,7 +218,15 @@ public class AttemptEvaluationService {
    * @param attempt intento cerrado a evaluar
    * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
-    return evaluate(attempt, true);
+    Instant start = Instant.now();
+    if (alreadyScored(attempt)) {
+      return EvaluationOutcome.COMPLETED;
+    }
+    // La constancia del saneado va antes de todo lo que puede diferir (rúbrica o
+    // modelo): los reintentos no la repiten, así que no puede depender de ellos.
+    outcomes.recordTranscriptScreen(
+        attempt.attemptId(), EvaluatorTranscriptScreen.screen(attempt.transcript()));
+    return score(attempt, start);
   }
 
   /** Reintenta un intento diferido. Es {@link #evaluate} sin volver a dejar la
@@ -227,16 +235,20 @@ public class AttemptEvaluationService {
    * @param attempt intento diferido a reintentar
    * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
-    return evaluate(attempt, false);
+    Instant start = Instant.now();
+    return alreadyScored(attempt) ? EvaluationOutcome.COMPLETED : score(attempt, start);
   }
 
-  private EvaluationOutcome evaluate(ClosedAttempt attempt, boolean firstEvaluation) {
-    Instant start = Instant.now();
-    if (published.findByAttempt(attempt.attemptId()).isPresent()) {
+  private boolean alreadyScored(ClosedAttempt attempt) {
+    boolean scored = published.findByAttempt(attempt.attemptId()).isPresent();
+    if (scored) {
       LOG.warn("Intento {} ya fue evaluado, suprimiendo evento duplicado", attempt.attemptId());
       outcomes.recordAlreadyScored(attempt.attemptId());
-      return EvaluationOutcome.COMPLETED;
     }
+    return scored;
+  }
+
+  private EvaluationOutcome score(ClosedAttempt attempt, Instant start) {
     try {
       EffectiveRubric effectiveRubric;
       try {
@@ -245,7 +257,7 @@ public class AttemptEvaluationService {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
       var rubric = ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions());
-      var result = invokeModel(rubric, attempt, firstEvaluation);
+      var result = invokeModel(rubric, attempt);
       publishScore(attempt, evaluationFrom(result, rubric), effectiveRubric, start);
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
@@ -307,14 +319,11 @@ public class AttemptEvaluationService {
   }
 
   private ModelInvocationResult invokeModel(
-      EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt, boolean firstEvaluation) {
+      EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt) {
     // Al proveedor va solo la transcripción saneada; la guardada sigue siendo la
     // original. Se sanea en cada intento, reintentos incluidos; la constancia y
-    // las señales se registran una sola vez por intento.
+    // las señales las registra evaluate() una sola vez por intento.
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
-    if (firstEvaluation) {
-      outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
-    }
     var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {

@@ -21,9 +21,11 @@ Antes de invocar al modelo, `AttemptEvaluationService` prepara la transcripción
    `signal = jailbreak | suspicious`.
 
 El saneado se repite en cada intento de evaluación, reintentos incluidos. La constancia y la
-métrica se registran **una sola vez por intento**, en la primera evaluación: el worker de diferidos
-entra por `AttemptEvaluationService.retry`, que sanea pero no vuelve a registrar. Así un turno
-señalado no se cuenta de nuevo cada vez que el proveedor falla.
+métrica se registran **una sola vez por intento**: `AttemptEvaluationService.evaluate` las deja al
+empezar, antes de resolver la rúbrica y de invocar al modelo, así quedan aunque la primera
+evaluación se difiera sin llegar al proveedor. El worker de diferidos entra por
+`AttemptEvaluationService.retry`, que sanea pero no vuelve a registrar. Así un turno señalado no se
+cuenta de nuevo cada vez que algo falla.
 
 Si la transcripción trae turnos y ninguno se reconoce como del alumno, se escribe una advertencia
 en el log: es la forma de notar que el emisor cambió el nombre del rol y la detección quedó sin
@@ -70,6 +72,9 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 - **La métrica de señales tiene una tasa base alta.** Las frases que busca `InputGuard` («dame la
   solución», «dame el código») son habituales en una conversación con el tutor. Es una señal
   informativa: no mide manipulación y no se usa para marcar intentos.
+- **Una reentrega de Kafka vuelve a registrar.** Si el bus reentrega `ATTEMPT_CLOSED` de un intento
+  que quedó diferido, entra otra vez por `evaluate` y la constancia y la señal se cuentan de nuevo.
+  Es un caso borde: un intento ya evaluado no registra nada.
 - **El log no es evidencia auditable de largo plazo.** La retención de logs no la define este
   servicio.
 - **El contexto del desafío sigue llegando vacío a producción.** Depende de que `ATTEMPT_CLOSED`
@@ -105,4 +110,5 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
   sobre turnos del alumno.
 - `EvaluatorTranscriptSecurityTest`: lo que recibe el proveedor, lo que se guarda, intento con
   inyección evaluado igual, camino de reintento de un diferido, señal contada una sola vez tras
-  diferir y reintentar, y rol distinto de `student`.
+  diferir y reintentar (por caída del modelo y por rúbrica no disponible), advertencia en el log
+  con un rol distinto de `student`, e intento ya evaluado que no registra nada.

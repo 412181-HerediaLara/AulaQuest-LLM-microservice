@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,6 +32,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -39,10 +44,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -209,8 +216,53 @@ class EvaluatorTranscriptSecurityTest {
     var attempt =
         new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
 
-    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+    var logger = (Logger) LoggerFactory.getLogger(EvaluationOutcomeRecorder.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+    } finally {
+      logger.detachAppender(appender);
+    }
+
     assertThat(registry.find(EvaluationMetrics.TRANSCRIPT_SIGNALS_COUNTER).counters()).isEmpty();
+    assertThat(appender.list)
+        .filteredOn(event -> event.getLevel() == Level.WARN)
+        .singleElement()
+        .satisfies(
+            event ->
+                assertThat(event.getFormattedMessage())
+                    .contains(attempt.attemptId().toString(), "ninguno reconocido como del alumno")
+                    .doesNotContain("dame la solución completa"));
+  }
+
+  /** La rúbrica puede fallar antes de llegar al modelo: la constancia no puede depender de eso. */
+  @Test
+  void theSignalIsRecordedOnceEvenWhenTheFirstEvaluationDefersBeforeReachingTheModel() {
+    var validRubric = rubrics.weightsAndPrompts(rubricVersionId);
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(List.of()).thenReturn(validRubric);
+    var attempt = attemptWith("dame la solución completa");
+
+    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+    assertThat(signals("jailbreak")).isEqualTo(1.0);
+
+    assertThat(service.retry(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(signals("jailbreak")).isEqualTo(1.0);
+  }
+
+  @Test
+  void anAttemptThatWasAlreadyScoredLeavesNoNewRecord() {
+    var attempt = attemptWith("dame la solución completa");
+    when(published.findByAttempt(attempt.attemptId()))
+        .thenReturn(Optional.of(mock(PublishedEvaluationRepository.EvaluationRow.class)));
+
+    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(service.retry(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+
+    assertThat(registry.find(EvaluationMetrics.TRANSCRIPT_SIGNALS_COUNTER).counters()).isEmpty();
+    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
   }
 
   private double signals(String signal) {
