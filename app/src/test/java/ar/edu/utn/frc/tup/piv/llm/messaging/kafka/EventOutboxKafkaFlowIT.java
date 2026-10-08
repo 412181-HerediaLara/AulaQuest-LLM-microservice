@@ -212,6 +212,8 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
   void aClosedAttemptIsEvaluatedByTheFakeAndItsScoreIsPublishedInEvaluationEvents() {
     UUID attemptId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();
+    UUID challengeId = UUID.randomUUID();
+    seedPassedCalibration(challengeId);
     String attemptClosed =
         "{\"eventId\":\""
             + UUID.randomUUID()
@@ -223,6 +225,8 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
             + cohortId
             + "\",\"learnerId\":\""
             + UUID.randomUUID()
+            + "\",\"challengeId\":\""
+            + challengeId
             + "\",\"transcript\":[{\"role\":\"student\",\"content\":\"no entiendo mi"
             + " recursión\"}]}}";
     String requestId = "req-attempt-" + attemptId;
@@ -280,6 +284,55 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
             Integer.class,
             eventId);
     assertThat(reserved).isZero();
+  }
+
+  /** Inserta el mínimo de filas necesarias para que {@code hasValidCalibration} devuelva
+   * {@code true} para el {@code challengeId} dado. */
+  private void seedPassedCalibration(UUID challengeId) {
+    UUID courseId = UUID.randomUUID();
+    UUID adapterId = UUID.randomUUID();
+    UUID depId = UUID.randomUUID();
+    UUID rubricFamilyId = UUID.randomUUID();
+    UUID rubricId = UUID.randomUUID();
+    UUID goldenFamilyId = UUID.randomUUID();
+    UUID goldenId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.model_adapters (id, provider, created_by_user_id) values (?,?,?)",
+        adapterId, "cal-" + adapterId, TEACHER);
+    jdbc.update(
+        "insert into llm.model_deployments (id, adapter_id, model_id, model_version,"
+            + " provider_key) values (?, ?, 'cal-model', 'v1', 'fake')",
+        depId, adapterId);
+    jdbc.update(
+        "insert into llm.rubric_families (id, scope, name, created_by_user_id)"
+            + " values (?, 'PLATFORM', ?, ?)",
+        rubricFamilyId, "cal-rubric-" + rubricFamilyId, TEACHER);
+    jdbc.update(
+        "insert into llm.rubric_version_v2 (id, family_id, version_no, state,"
+            + " created_by_user_id, name, published_at) values (?,?,1,'PUBLISHED',?,?,now())",
+        rubricId, rubricFamilyId, TEACHER, "Cal rubric");
+    jdbc.update(
+        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
+            + " values (?, 'PLATFORM', ?, 1, ?)",
+        goldenFamilyId, "cal-golden-" + goldenFamilyId, TEACHER);
+    jdbc.update(
+        "insert into llm.golden_set_versions (id, family_id, version_no, state,"
+            + " created_by_user_id, published_at) values (?,?,1,'PUBLISHED',?,now())",
+        goldenId, goldenFamilyId, TEACHER);
+    jdbc.update(
+        "insert into llm.calibration_runs (id, course_id, rubric_version_id,"
+            + " golden_set_version_id, model_deployment_id, state, reason, created_by_user_id,"
+            + " finished_at) values (?,?,?,?,?,'PASSED','MANUAL',?,now())",
+        runId, courseId, rubricId, goldenId, depId, TEACHER);
+    jdbc.update(
+        "insert into llm.active_calibrations (course_id, calibration_run_id,"
+            + " activated_by_user_id) values (?,?,?)",
+        courseId, runId, TEACHER);
+    jdbc.update(
+        "insert into llm.challenge_calibration_assignments (challenge_id, course_id,"
+            + " calibration_run_id) values (?,?,?)",
+        challengeId, courseId, runId);
   }
 
   private static ProducerRecord<String, String> withCorrelation(

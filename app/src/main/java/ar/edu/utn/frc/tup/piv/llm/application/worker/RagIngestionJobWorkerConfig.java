@@ -20,20 +20,30 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RagIngestionJobWorkerConfig {
 
+  /** @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad
+   * @param audit auditoría de transiciones de versión (#3986)
+   * @return post-proceso que el indexador escribe con el documento */
+  @Bean
+  public RagMaterialIndexer.Writers ragMaterialIndexerWriters(
+      ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService pageClassification,
+      ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService quality,
+      ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort audit) {
+    return new RagMaterialIndexer.Writers(pageClassification, quality, audit);
+  }
+
   /** @param vectorStore almacén vectorial
    * @param documents repositorio de documentos RAG
    * @param jobs cola interna de trabajos
-   * @param pageClassification clasifica y persiste las páginas
-   * @param quality evalúa y persiste la calidad
+   * @param writers clasificación, calidad y auditoría
    * @return almacenes y post-proceso que escribe el indexador */
   @Bean
   public RagMaterialIndexer.Stores ragMaterialIndexerStores(
       VectorStorePort vectorStore,
       RagDocumentRepository documents,
       RagIngestionJobRepository jobs,
-      ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService pageClassification,
-      ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService quality) {
-    return new RagMaterialIndexer.Stores(vectorStore, documents, jobs, pageClassification, quality);
+      RagMaterialIndexer.Writers writers) {
+    return new RagMaterialIndexer.Stores(vectorStore, documents, jobs, writers);
   }
 
   /** @param urlExtraction extractor de enlaces

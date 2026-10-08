@@ -42,3 +42,4 @@ Product Owner.
 | 2026-10-04 | [generador-proteccion-inyeccion](2026-10-04-generador-proteccion-inyeccion.md) | H09: se documentan las reglas del texto del docente y del material no confiable en el generador |
 | 2026-10-04 | [snake-case-wire-http](2026-10-04-snake-case-wire-http.md) | Todo el cable HTTP de `llm-service` pasa a `snake_case` con `@JsonProperty` explícito; eventos Kafka quedan pendientes |
 | 2026-10-04 | [g03-evaluador-us-368-369-4423](2026-10-04-g03-evaluador-us-368-369-4423.md) | G03 Evaluador: cierre de US #368, #369 y #4423; estado de la épica #345, errores de diseño detectados y retención de transcripción como decisión abierta |
+| 2026-10-07 | [g03-evaluador-us-367-ca3](2026-10-07-g03-evaluador-us-367-ca3.md) | US #367 CA3: purga del outbox, aviso de filas fuera del poll, compuerta de calibración apagada por defecto y `challengeId` fuera del contrato hasta la conformidad de Tema 05 |

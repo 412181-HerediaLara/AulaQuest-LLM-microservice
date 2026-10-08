@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
@@ -50,22 +53,32 @@ public class PracticeAttemptClosedListener {
   private final DeadLetterPublisher deadLetterPublisher;
   /** Servicio que dispara la evaluación del intento cerrado. */
   private final AttemptEvaluationService evaluation;
+  /** Comprueba si hay calibración activa; si no, encola el intento (T751/T752). */
+  private final EvaluationAvailabilityService availability;
   /** Usado para parsear el envelope del evento recibido. */
   private final ObjectMapper mapper;
+  /** Deja en la cola de reintentos el intento cuya evaluación falla sin esperarlo. */
+  private final AttemptEvaluationGuard guard;
 
   /** @param consumedEventsParam repositorio de deduplicación de eventos
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param evaluationParam servicio que evalúa el intento cerrado
-   * @param mapperParam parser del envelope del evento */
+   * @param availabilityParam compuerta de calibración previa a la evaluación
+   * @param mapperParam parser del envelope del evento
+   * @param guardParam aísla los errores inesperados de la evaluación */
   public PracticeAttemptClosedListener(
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       AttemptEvaluationService evaluationParam,
-      ObjectMapper mapperParam) {
+      EvaluationAvailabilityService availabilityParam,
+      ObjectMapper mapperParam,
+      AttemptEvaluationGuard guardParam) {
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.evaluation = evaluationParam;
+    this.availability = availabilityParam;
     this.mapper = mapperParam;
+    this.guard = guardParam;
   }
 
   /** Valida, dedupe y procesa un evento de {@code llm.events}: otro
@@ -129,16 +142,54 @@ public class PracticeAttemptClosedListener {
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
     try {
-      evaluation.evaluate(attempt);
-      LOG.info(
-          "Evento procesado [eventId={}, eventType={}, attemptId={}]",
-          eventId,
-          eventType,
-          attempt.attemptId());
+      // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
+      // evalúa sin ella. Solo la evaluación se aísla (CA3 #367): el guard deshace
+      // lo que quedó a medias y encola el intento para reintentarlo.
+      if (!gateHandled(attempt, eventId, key, rawValue)) {
+        guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
+      }
     } finally {
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
       MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
     }
+  }
+
+  // true si la compuerta resolvió el aviso y no hay que evaluarlo.
+  private boolean gateHandled(ClosedAttempt attempt, UUID eventId, String key, String rawValue) {
+    try {
+      boolean queued =
+          availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId);
+      if (!queued) {
+        return false;
+      }
+      LOG.info(
+          "Evaluación encolada por falta de calibración [eventId={}, attemptId={}, challengeId={}]",
+          eventId,
+          attempt.attemptId(),
+          attempt.challengeId());
+    } catch (CalibrationNotAssignedException unassigned) {
+      LOG.error(
+          "Desafío sin calibración asignada, el intento no se evalúa [eventId={}, attemptId={},"
+              + " challengeId={}]",
+          eventId,
+          attempt.attemptId(),
+          attempt.challengeId());
+      deadLetterPublisher.send(
+          KafkaTopics.LLM_EVENTS,
+          key,
+          rawValue,
+          "Desafío sin calibración asignada: " + attempt.challengeId());
+    }
+    return true;
+  }
+
+  private void evaluate(ClosedAttempt attempt, UUID eventId, String eventType) {
+    evaluation.evaluate(attempt);
+    LOG.info(
+        "Evento procesado [eventId={}, eventType={}, attemptId={}]",
+        eventId,
+        eventType,
+        attempt.attemptId());
   }
 
   /** Además de eventId y eventVersion, exige timestamp ISO-8601 UTC, producer
@@ -222,7 +273,7 @@ public class PracticeAttemptClosedListener {
     return version.isIntegralNumber() && version.asLong() == EventEnvelope.CURRENT_VERSION;
   }
 
-  /** @param payload nodo `payload` del evento `ATTEMPT_CLOSED`
+  /** @param payload nodo {@code payload} del evento {@code ATTEMPT_CLOSED}
    * @return el intento cerrado, o null */
   private static ClosedAttempt closedAttempt(JsonNode payload) {
     try {
@@ -234,6 +285,7 @@ public class PracticeAttemptClosedListener {
           uuid(payload, "attemptId"),
           uuid(payload, "courseCohortId"),
           uuid(payload, "learnerId"),
+          uuidOrNull(payload, "challengeId"),
           transcript);
     } catch (IllegalArgumentException notUuid) {
       return null;
@@ -242,6 +294,22 @@ public class PracticeAttemptClosedListener {
 
   private static UUID uuid(JsonNode payload, String field) {
     return UUID.fromString(payload.path(field).asText(""));
+  }
+
+  /** @param payload nodo payload del evento
+   * @param field nombre del campo a leer
+   * @return el UUID del campo, o null si el campo falta o no es un UUID válido */
+  private static UUID uuidOrNull(JsonNode payload, String field) {
+    String text = payload.path(field).asText(null);
+    if (text == null || text.isBlank()) {
+      return null;
+    }
+    try {
+      return UUID.fromString(text);
+    } catch (IllegalArgumentException notUuid) {
+      LOG.warn("{} no es un UUID válido en el evento [valor={}]", field, text);
+      return null;
+    }
   }
 
   /** Correlación recibida en los headers del evento.

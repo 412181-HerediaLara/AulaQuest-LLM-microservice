@@ -1,0 +1,61 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagMaterialVersionResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialVersionQueryService;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Versiones de un material para la UI docente (#3987). */
+@RestController
+@RequestMapping("${app.api.private-path}/rag/materials")
+public class RagMaterialVersionController {
+  /** Largo máximo de {@code content_id} (columna VARCHAR(255)). */
+  static final int CONTENT_ID_MAX_LENGTH = 255;
+
+  /** Resuelve la identidad del llamador para el scope M2M propio de RAG. */
+  private final RagGatewayAuthorization authorization;
+  /** Verifica que el llamador sea docente de la cohorte. */
+  private final CourseAuthorization courseAuthorization;
+  /** Lectura de versiones con su última activación. */
+  private final RagMaterialVersionQueryService versions;
+
+  /** @param authorizationParam identidad del llamador
+   * @param courseAuthorizationParam rol docente sobre la cohorte
+   * @param versionsParam lectura de versiones de material */
+  public RagMaterialVersionController(
+      RagGatewayAuthorization authorizationParam,
+      CourseAuthorization courseAuthorizationParam,
+      RagMaterialVersionQueryService versionsParam) {
+    this.authorization = authorizationParam;
+    this.courseAuthorization = courseAuthorizationParam;
+    this.versions = versionsParam;
+  }
+
+  /** @param contentId material en Tema 02
+   * @param courseCohortId cohorte propietaria
+   * @return las versiones del material, de la más nueva a la más vieja */
+  @GetMapping("/{content_id}/versions")
+  public List<RagMaterialVersionResponse> listVersions(
+      @PathVariable("content_id") String contentId,
+      @RequestParam("course_cohort_id") UUID courseCohortId) {
+    CallerIdentity actor = authorization.require();
+    if (contentId.isBlank() || contentId.length() > CONTENT_ID_MAX_LENGTH) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "content_id debe tener entre 1 y 255 caracteres");
+    }
+    courseAuthorization.requireTeacher(courseCohortId, actor);
+    return versions.listVersions(courseCohortId, contentId).stream()
+        .map(RagMaterialVersionResponse::from)
+        .toList();
+  }
+}

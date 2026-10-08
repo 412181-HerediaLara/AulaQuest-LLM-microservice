@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
@@ -175,7 +176,8 @@ public class RagController {
       notFound.initCause(forbidden);
       throw notFound;
     }
-    versionActivation.retire(id, courseCohortId);
+    versionActivation.retire(
+        id, courseCohortId, auditActor(actor), RagVersionActivationService.RETIRED_BY_TEACHER);
     return ResponseEntity.noContent().build();
   }
 
@@ -217,7 +219,8 @@ public class RagController {
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
     requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
-    RagDocument activated = versionActivation.activate(id, doc.courseCohortId());
+    RagDocument activated =
+        versionActivation.activate(id, doc.courseCohortId(), auditActor(actor));
     int pending = pending(List.of(activated.id())).getOrDefault(activated.id(), 0);
     return ResponseEntity.ok(RagDocumentViewResponse.from(activated, pending));
   }
@@ -391,5 +394,12 @@ public class RagController {
 
   private Map<UUID, Integer> pending(List<UUID> documentIds) {
     return reindex.pendingByDocument(documentIds);
+  }
+
+  /** @param actor identidad del docente que pide la transición
+   * @return el actor que queda en la auditoría de versiones (#3986) */
+  private static RagVersionAuditPort.Actor auditActor(CallerIdentity actor) {
+    return new RagVersionAuditPort.Actor(
+        actor.delegatedUserId(), actor.requestId(), actor.traceparent());
   }
 }

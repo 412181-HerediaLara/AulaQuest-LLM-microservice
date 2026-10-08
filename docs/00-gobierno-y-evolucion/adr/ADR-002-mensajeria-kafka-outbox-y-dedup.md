@@ -20,6 +20,6 @@ y publicar en Kafka son dos escrituras que no pueden ser atómicas entre sí.
 ## Consecuencias
 
 - Entrega *at-least-once*; la deduplicación es responsabilidad del consumidor.
-- Las filas del outbox no se purgan todavía (retención pendiente).
+- Las filas **ya publicadas** del outbox se purgan pasados 30 días (`llm.kafka.outbox-retention-days`, una vez al día; US #367 CA3). Las filas **sin publicar** nunca se purgan: un fallo de envío no las saca del poll (el contador de intentos se acota a `MAX_PUBLISH_ATTEMPTS - 1`) y solo un payload JSON inválido las marca como corruptas (`attempts = MAX_PUBLISH_ATTEMPTS`), con un `WARN` horario con su conteo.
 - Sin definir aún (el estándar los deja abiertos): reintentos, particiones, replication factor, consumer groups y política ante versiones desconocidas.
 - El contrato real de `practice-events` sigue en fixture provisorio hasta que el Tema 05 lo congele.

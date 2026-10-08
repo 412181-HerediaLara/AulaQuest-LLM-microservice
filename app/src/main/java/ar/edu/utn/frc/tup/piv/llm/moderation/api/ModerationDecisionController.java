@@ -12,11 +12,8 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Controlador REST para el endpoint de decisión de moderación síncrono
@@ -69,22 +66,5 @@ public class ModerationDecisionController {
     ModerationDecision decision = candidateUseCase.decideCandidate(command);
 
     return ResponseEntity.ok(ModerationApiMapper.toResponse(decision));
-  }
-
-  /** Retira una decisión previamente emitida; 409 si es ALLOW o no tuvo
-   * revisión docente explícita (CA_negativo_1 / LLM-S11-H01). No pensado para
-   * extensión.
-   * @param messageId id del mensaje cuya decisión se retira
-   * @param requestedBy id o rol de quien solicita el retiro
-   * @return 204 No Content si el retiro fue autorizado */
-  @DeleteMapping("${app.api.private-path:/api/llm}/moderation/v1/decisions/{messageId}")
-  public ResponseEntity<Void> retire(
-      @PathVariable String messageId,
-      @RequestHeader(value = "X-User-Id", required = false) String requestedBy) {
-    authorization.requireScope();
-
-    legacyUseCase.retireDecision(messageId, requestedBy);
-
-    return ResponseEntity.noContent().build();
   }
 }

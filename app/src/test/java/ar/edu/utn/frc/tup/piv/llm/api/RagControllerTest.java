@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -197,7 +198,8 @@ class RagControllerTest {
     var order = Mockito.inOrder(authorization, courses, versionActivation);
     order.verify(authorization).require();
     order.verify(courses).requireTeacher(document.courseCohortId(), actor);
-    order.verify(versionActivation).retire(document.id(), document.courseCohortId());
+    order.verify(versionActivation)
+        .retire(eq(document.id()), eq(document.courseCohortId()), any(), any());
   }
 
   @Test
@@ -222,7 +224,7 @@ class RagControllerTest {
     // 404 y no 403: no se filtra la existencia de material de otra cohorte.
     assertThatThrownBy(() -> controller.deleteDocument(document.id()))
         .isInstanceOf(RagDocumentNotFoundException.class);
-    verify(versionActivation, never()).retire(any(), any());
+    verify(versionActivation, never()).retire(any(), any(), any(), any());
   }
 
   @Test
@@ -243,7 +245,7 @@ class RagControllerTest {
         .hasMessageContaining(id.toString());
     verify(courses, never())
         .requireTeacher(any(UUID.class), any(CallerIdentity.class));
-    verify(versionActivation, never()).retire(any(), any());
+    verify(versionActivation, never()).retire(any(), any(), any(), any());
   }
 
   @Test
@@ -267,7 +269,7 @@ class RagControllerTest {
     // pasa por retire(id, cohorte) en vez de deactivate(id).
     assertThatThrownBy(() -> controller.deleteDocument(id))
         .isInstanceOf(RagDocumentNotFoundException.class);
-    verify(versionActivation, never()).retire(any(), any());
+    verify(versionActivation, never()).retire(any(), any(), any(), any());
   }
 
   @Test
@@ -541,7 +543,8 @@ class RagControllerTest {
     RagDocument activatedDoc =
         new RagDocument(doc.identity(), doc.metadata(), new RagDocument.Lifecycle(true));
     when(ingestion.get(id)).thenReturn(Optional.of(doc));
-    when(versionActivation.activate(id, doc.courseCohortId())).thenReturn(activatedDoc);
+    when(versionActivation.activate(eq(id), eq(doc.courseCohortId()), any()))
+        .thenReturn(activatedDoc);
     RagController controller =
         new RagController(
             ingestion,
@@ -555,7 +558,7 @@ class RagControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(RagDocumentViewResponse.from(activatedDoc, 0));
     verify(courses).requireTeacher(doc.courseCohortId(), actor);
-    verify(versionActivation).activate(id, doc.courseCohortId());
+    verify(versionActivation).activate(eq(id), eq(doc.courseCohortId()), any());
   }
 
   @Test
@@ -800,7 +803,7 @@ class RagControllerTest {
         .extracting(e -> ((ResponseStatusException) e).getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
     verify(ingestion, never()).getQualityReport(any());
-    verify(versionActivation, never()).activate(any(), any());
+    verify(versionActivation, never()).activate(any(), any(), any());
     verify(jobs, never()).retryFailed(any());
   }
 

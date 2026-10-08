@@ -45,7 +45,7 @@ channels:
       filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
       demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_* (incluido
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incidentId` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
-      `messageId` para MESSAGE_UNBLOCKED; para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
+      para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
       campo `message_id` de su payload (la key es el valor, no el nombre del campo); `rubricVersionId` para CALIBRATION_*.
       ESTILOS: los payloads de moderación viajan en snake_case (regla de proyecto) y los demás eventos de este tópico
       siguen en camelCase hasta la ronda de proyecto; cada consumidor filtra por eventType y debe leer cada payload
@@ -63,7 +63,6 @@ channels:
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
-      messageUnblocked: { $ref: '#/components/messages/MessageUnblocked' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
       materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
@@ -144,10 +143,6 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: proposed
-  publishMessageUnblocked:
-    action: send
-    channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: implemented
   publishModerationDecisionResolved:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -193,9 +188,6 @@ components:
     JailbreakIncident:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/JailbreakIncidentEvent' }
-    MessageUnblocked:
-      headers: { $ref: '#/components/schemas/MessageHeaders' }
-      payload: { $ref: '#/components/schemas/MessageUnblockedEvent' }
     ModerationDecisionResolved:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ModerationDecisionResolvedEvent' }
@@ -237,7 +229,7 @@ components:
         eventId: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
         eventType:
           type: string
-          description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MESSAGE_UNBLOCKED (§3)."
+          description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MODERATION_DECISION_RESOLVED (§3)."
         eventVersion:
           type: integer
           const: 1
@@ -419,26 +411,6 @@ components:
         - type: object
           properties:
             eventType: { const: JAILBREAK_INCIDENT_DETECTED }
-    MessageUnblockedEvent:
-      description: >
-        RETIRADO del circuito (contrato de moderación, sección 5.4): el docente resuelve en chat y llm-service no
-        re-publica nada. Chat no debe consumirlo. Se borra del código en INT-06.
-      allOf:
-        - $ref: '#/components/schemas/Envelope'
-        - type: object
-          properties:
-            eventType: { const: MESSAGE_UNBLOCKED }
-            payload:
-              type: object
-              required: [messageId, incidentId, courseId, userId, resolvedBy, resolution]
-              properties:
-                messageId: { type: string }
-                incidentId: { type: string, format: uuid }
-                courseId: { type: string }
-                userId: { type: string }
-                resolvedBy: { type: string }
-                resolution: { type: string, const: REVERSED }
-                resolutionReason: { type: string }
     ModerationDecisionResolvedEvent:
       description: >
         EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (contrato de moderación 3.0.0).
@@ -581,7 +553,8 @@ components:
 #   (`message_id`, `decision_id`, `resolved_at`; regla de proyecto), `severity` pasa de BAJA/MEDIA/ALTA a
 #   LOW/MEDIUM/HIGH y se agrega `category` (null con ALLOW). Se agrega `MODERATION_DECISION_EXPIRED`
 #   (`message_id`, `decision_id`, `expired_at`) cuando un PENDING agota los reintentos o vence el TTL.
-#   `MESSAGE_UNBLOCKED` queda retirado del circuito (sin cambio de payload). El sobre de 6 campos no cambia.
+#   `MESSAGE_UNBLOCKED` se retira del contrato y del código (INT-06): lo publicaba el circuito humano, que es
+#   de chat. El sobre de 6 campos no cambia.
 #   Los demás eventos de `llm.events` siguen en camelCase hasta la ronda de proyecto: el tópico mezcla estilos.
 #
 # - **v7.0.0 (2026-10-04):** US #4446 (idempotencia y confiabilidad de la ingesta). La message key de

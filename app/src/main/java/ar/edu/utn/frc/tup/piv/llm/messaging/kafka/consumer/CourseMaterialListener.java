@@ -1,10 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -41,15 +40,15 @@ public class CourseMaterialListener {
   static final String UPDATED = "COURSE_MATERIAL_UPDATED";
   /** Baja lógica de un material: deja de participar de la búsqueda. */
   static final String REMOVED = "COURSE_MATERIAL_REMOVED";
+  /** Motivo auditado del retiro por baja en Cursos (#3983). */
+  static final String REMOVED_REASON = "Material dado de baja en Cursos (COURSE_MATERIAL_REMOVED)";
 
   /** Encola trabajos de ingesta de material. */
   private final RagMaterialIngestionService materialIngestion;
 
-  /** Permite la baja lógica de un material retirado. */
-  private final RagDocumentRepository documents;
-
-  /** Permite descartar los trabajos pendientes de un material retirado. */
-  private final RagIngestionJobRepository ingestionJobs;
+  /** Retira el material dado de baja: jobs pendientes, versiones, auditoría
+   * y caché (#3983). */
+  private final RagMaterialRetirementService retirement;
 
   /** Deduplicación del lado consumidor. */
   private final KafkaConsumedEventsRepository consumedEvents;
@@ -61,21 +60,18 @@ public class CourseMaterialListener {
   private final ObjectMapper mapper;
 
   /** @param materialIngestionParam servicio de encolado de ingesta
-   * @param documentsParam repositorio de documentos RAG
-   * @param ingestionJobsParam repositorio de la cola de ingesta
+   * @param retirementParam retiro del material dado de baja
    * @param consumedEventsParam repositorio de deduplicación
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param mapperParam parser del envelope */
   public CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
-      RagDocumentRepository documentsParam,
-      RagIngestionJobRepository ingestionJobsParam,
+      RagMaterialRetirementService retirementParam,
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam) {
     this.materialIngestion = materialIngestionParam;
-    this.documents = documentsParam;
-    this.ingestionJobs = ingestionJobsParam;
+    this.retirement = retirementParam;
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
@@ -127,7 +123,7 @@ public class CourseMaterialListener {
 
     JsonNode payload = envelope.path("payload");
     if (REMOVED.equals(eventType)) {
-      remove(payload, key, rawValue);
+      remove(payload, correlation, key, rawValue);
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
@@ -176,9 +172,10 @@ public class CourseMaterialListener {
   }
 
   /** @param payload nodo `payload` de la baja
+   * @param correlation headers de correlación del evento
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo, para dead-letter */
-  private void remove(JsonNode payload, String key, String rawValue) {
+  private void remove(JsonNode payload, Correlation correlation, String key, String rawValue) {
     UUID courseCohortId = uuidOrNull(payload, "courseCohortId");
     String contentId = text(payload, "contentId");
     if (courseCohortId == null || isBlank(contentId)) {
@@ -186,13 +183,11 @@ public class CourseMaterialListener {
           KafkaTopics.COURSES_EVENTS, key, rawValue, "COURSE_MATERIAL_REMOVED sin cohorte o contentId");
       return;
     }
-    // Primero se descartan los trabajos abiertos: uno en cola volvería a indexar
-    // el material que el paso siguiente desactiva.
-    int cancelled = ingestionJobs.cancelOpenFor(courseCohortId, contentId);
-    for (RagDocument active : documents.findActiveByContent(courseCohortId, contentId)) {
-      documents.deactivate(active.id());
-    }
-    LOG.info("Material retirado [contentId={}, jobsDescartados={}]", contentId, cancelled);
+    retirement.retireMaterial(
+        courseCohortId,
+        contentId,
+        new RagVersionAuditPort.Actor(null, correlation.requestId(), correlation.traceparent()),
+        REMOVED_REASON);
   }
 
   private static boolean isMaterialEvent(String eventType) {
