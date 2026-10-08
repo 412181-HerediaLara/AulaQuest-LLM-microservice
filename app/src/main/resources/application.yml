@@ -257,7 +257,7 @@ llm:
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
       model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
       timeout-ms: 300
-    # EP-08 / H04-02: phase-1 classifiers of the Round Robin. Keys only from the environment, never in code or logs.
+    # EP-08 / H04-02: moderation classifiers. Keys only from the environment, never in code or logs.
     classifiers:
       omni:
         base-url: ${LLM_MODERATION_OMNI_URL:https://api.openai.com}
@@ -267,13 +267,14 @@ llm:
       llama-guard:
         # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
         # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
-        # Off by default: its measured p50 (~430 ms) is above the 300 ms per-provider budget, so turning it
-        # on is a team decision (timeout). Enabled with a blank api-key it is not registered (warning in the log).
-        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:false}
+        # H05-05: on by default and first in the routing order (omni cannot reach the golden set targets with any
+        # threshold). With a blank api-key it is not registered (warning in the log) and omni decides alone.
+        # Groq free tier: it sustained ~2 calls per minute; above that the 429s open its breaker and omni decides.
+        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:true}
         base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
         model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
-        timeout-ms: 300
+        timeout-ms: 700
     offensive:
       default-threshold: 0.70
     # EP-08 (H03-02): umbrales BAJA/MEDIA/ALTA por proveedor. Los valores provisorios se recalibran
@@ -303,6 +304,16 @@ llm:
           HARASSMENT: MEDIA
           INSULT: MEDIA
           OTHER: MEDIA     # flagged without a recognisable category
+    # EP-08 (H05-05): ruteo entre proveedores. PRIORITY: el safeguard decide y omni solo responde si el
+    # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Timeout propio del safeguard:
+    # 700 ms (latencia medida al grabar el corpus, 2026-10-08: p50 578 ms, p95 1132 ms; responde a tiempo
+    # ~66 %). El total sigue en 800 ms (timeout-ms): si el safeguard agota sus 700 ms, a omni le quedan
+    # ~100 ms y el candidato puede quedar PENDING (cola).
+    routing:
+      mode: ${LLM_MODERATION_ROUTING_MODE:PRIORITY}
+      order: llama-guard, omni-moderation
+      call-timeout-ms:
+        llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:700}
     # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 300 ms + métricas).
     resilience:
       call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:300}

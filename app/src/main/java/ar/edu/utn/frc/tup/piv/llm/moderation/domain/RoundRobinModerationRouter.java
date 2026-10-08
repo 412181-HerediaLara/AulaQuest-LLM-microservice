@@ -5,10 +5,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Round Robin de clasificadores (EP-08, H04-03): arranca en el turno del
- * contador, salta los proveedores con breaker abierto y hace hasta maxAttempts
- * intentos. Sin resultado devuelve vacío y el caso de uso decide PENDING (D4:
- * no inventa un resultado). Dominio puro. */
+/** Router de clasificadores (EP-08, H04-03): en ROUND_ROBIN arranca en el turno
+ * del contador; en PRIORITY, siempre en el primero (H05-05). Salta los que
+ * tienen breaker abierto y hace hasta maxAttempts intentos. Sin resultado
+ * devuelve vacío y el caso de uso decide PENDING (D4). Dominio puro. */
 public class RoundRobinModerationRouter {
 
   /** Intentos reales por candidato, por defecto. */
@@ -22,6 +22,8 @@ public class RoundRobinModerationRouter {
   private final AtomicInteger counter;
   /** Intentos reales máximos por candidato. */
   private final int maxAttempts;
+  /** Turno rotativo o prioridad fija. */
+  private final ModerationRoutingMode routingMode;
 
   /** @param candidatesParam proveedores candidatos
    * @param availabilityParam disponibilidad por proveedor */
@@ -38,6 +40,18 @@ public class RoundRobinModerationRouter {
       List<ModerationClassifierCandidate> candidatesParam,
       ModerationAvailabilityPort availabilityParam,
       int maxAttemptsParam) {
+    this(candidatesParam, availabilityParam, maxAttemptsParam, ModerationRoutingMode.ROUND_ROBIN);
+  }
+
+  /** @param candidatesParam proveedores candidatos, en orden de prioridad
+   * @param availabilityParam disponibilidad por proveedor
+   * @param maxAttemptsParam intentos reales máximos (al menos 1)
+   * @param modeParam turno rotativo o prioridad fija (null: ROUND_ROBIN) */
+  public RoundRobinModerationRouter(
+      List<ModerationClassifierCandidate> candidatesParam,
+      ModerationAvailabilityPort availabilityParam,
+      int maxAttemptsParam,
+      ModerationRoutingMode modeParam) {
     this.candidates = List.copyOf(candidatesParam != null ? candidatesParam : List.of());
     if (availabilityParam == null) {
       throw new IllegalArgumentException("availability no puede ser null");
@@ -45,9 +59,10 @@ public class RoundRobinModerationRouter {
     this.availability = availabilityParam;
     this.counter = new AtomicInteger(0);
     this.maxAttempts = Math.max(1, maxAttemptsParam);
+    this.routingMode = modeParam != null ? modeParam : ModerationRoutingMode.ROUND_ROBIN;
   }
 
-  /** Clasifica rotando entre los proveedores disponibles; si el del turno
+  /** Clasifica con el proveedor del turno (o el primero, en PRIORITY); si
    * falla, prueba el siguiente (failover). No pensado para extensión.
    * @param request candidato a verificar
    * @return el primer resultado, o vacío si no hubo proveedor que respondiera */
@@ -57,7 +72,7 @@ public class RoundRobinModerationRouter {
       return Optional.empty();
     }
 
-    int start = counter.getAndIncrement();
+    int start = routingMode == ModerationRoutingMode.PRIORITY ? 0 : counter.getAndIncrement();
     int attempts = 0;
 
     for (int i = 0; i < n && attempts < maxAttempts; i++) {
@@ -72,6 +87,12 @@ public class RoundRobinModerationRouter {
       }
     }
     return Optional.empty();
+  }
+
+  /** No pensado para extensión.
+   * @return el modo de ruteo vigente */
+  public ModerationRoutingMode mode() {
+    return routingMode;
   }
 
   /** @return cantidad de proveedores candidatos configurados */
