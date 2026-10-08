@@ -4,10 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -224,20 +222,27 @@ class TutorQuotaPolicyExhaustiveBddTest {
       int threadCount = 10;
       java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(threadCount);
       java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(threadCount);
+      java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
 
       // Submit 10 concurrent requests
       for (int i = 0; i < threadCount; i++) {
-        executor.submit(() -> {
+        futures.add(executor.submit(() -> {
           try {
             policy.enforce(learnerId, courseCohortId, challengeId, conversationRepo, messageRepo, metrics);
           } finally {
             latch.countDown();
           }
-        });
+        }));
       }
 
-      latch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+      boolean completed = latch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+      assertThat(completed).isTrue();
+      for (java.util.concurrent.Future<?> f : futures) {
+        assertThatCode(() -> f.get(1, java.util.concurrent.TimeUnit.SECONDS)).doesNotThrowAnyException();
+      }
       executor.shutdown();
+      boolean terminated = executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
+      assertThat(terminated).isTrue();
 
       // Cuota consumida debe ser exactamente 10 sin perder actualizaciones
       for (int i = 0; i < 50; i++) {
@@ -389,7 +394,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
               new Conversation.Identity(convId, courseCohortId, learnerId, challengeId),
               new Conversation.Details("Desafío Seguridad", "ABIERTA", OffsetDateTime.now())));
 
-      QuotaRegistry registry = new QuotaRegistry();
+      QuotaRegistry registry = new QuotaRegistry(Clock.systemUTC(), 60);
       TutorQuotaPolicy policy = new TutorQuotaPolicy(registry, 15, true);
 
       TutorInteractionService service =
@@ -412,13 +417,14 @@ class TutorQuotaPolicyExhaustiveBddTest {
       TutorInteractionService.Response response =
           service.respond(attackRequest, UUID.randomUUID(), callerActor);
 
-      // THEN: La respuesta es de rechazo pedagógico y el contador de mensajes válidos en desafío sigue en 0
+      // THEN: La respuesta es de rechazo pedagógico y la cuota (diaria y por desafío) no se consume
       assertThat(response.state()).isEqualTo("completed");
-      assertThat(response.message()).contains("No puedo procesar");
+      assertThat(response.message()).isEqualTo(InputGuard.SAFE_REDIRECT);
 
       long validMessages =
           messageRepo.countValidStudentMessagesForChallenge(learnerId, courseCohortId, challengeId, conversationRepo);
       assertThat(validMessages).isZero();
+      assertThat(registry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, learnerId.toString())).isEqualTo(60);
     }
 
     /**

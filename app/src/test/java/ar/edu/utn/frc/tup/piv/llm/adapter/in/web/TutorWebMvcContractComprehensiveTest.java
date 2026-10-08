@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,10 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.ConversationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
@@ -155,7 +151,7 @@ class TutorWebMvcContractComprehensiveTest {
     }
 
     @Test
-    @DisplayName("GIVEN payload en camelCase legacy WHEN POST /interactions THEN responde 400 Bad Request")
+    @DisplayName("GIVEN payload en camelCase legacy WHEN POST /interactions THEN responde 422 Unprocessable Entity")
     void givenLegacyCamelCasePayload_whenPostInteractions_thenRejectWithBadRequest() throws Exception {
       UUID learnerId = UUID.randomUUID();
       java.util.Map<String, Object> legacyPayload = java.util.Map.of(
@@ -179,7 +175,7 @@ class TutorWebMvcContractComprehensiveTest {
     }
 
     @Test
-    @DisplayName("GIVEN risk_level inválido WHEN POST /interactions THEN responde 400 Bad Request")
+    @DisplayName("GIVEN risk_level inválido WHEN POST /interactions THEN responde 422 Unprocessable Entity")
     void givenInvalidRiskLevel_whenPostInteractions_thenRejectWithBadRequest() throws Exception {
       UUID learnerId = UUID.randomUUID();
       java.util.Map<String, Object> payload = java.util.Map.of(
@@ -495,7 +491,7 @@ class TutorWebMvcContractComprehensiveTest {
      * es rechazada con 401 Unauthorized.
      */
     @Test
-    @DisplayName("GIVEN llamador no confiable WHEN llamada al tutor THEN responde 403 Forbidden")
+    @DisplayName("GIVEN llamador no confiable WHEN llamada al tutor THEN responde 401 Unauthorized")
     void givenUntrustedCallerService_whenInvokingTutor_thenRespond403Forbidden() throws Exception {
       UUID learnerId = UUID.randomUUID();
       String jsonBody = String.format("""
@@ -525,7 +521,7 @@ class TutorWebMvcContractComprehensiveTest {
      * es rechazada con 401 Unauthorized.
      */
     @Test
-    @DisplayName("GIVEN scope faltante WHEN llamada al tutor THEN responde 403 Forbidden")
+    @DisplayName("GIVEN scope faltante WHEN llamada al tutor THEN responde 401 Unauthorized")
     void givenMissingScope_whenInvokingTutor_thenRespond403Forbidden() throws Exception {
       UUID learnerId = UUID.randomUUID();
       String jsonBody = String.format("""

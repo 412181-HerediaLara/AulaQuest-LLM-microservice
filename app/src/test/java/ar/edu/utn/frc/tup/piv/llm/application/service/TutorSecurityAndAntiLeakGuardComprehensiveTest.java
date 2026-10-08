@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -318,7 +319,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
       assertThat(promptEnviado).isNotBlank(); // Garantiza que no pase por estar vacío
       assertThat(promptEnviado).contains("¿Cuál es el valor target?"); // Tiene la pregunta real
       assertThat(promptEnviado).doesNotContain("return 42");
-      assertThat(promptEnviado).doesNotContain("solucionSecreta");
+      assertThat(promptEnviado).doesNotContain(solucionSecreta);
     }
 
     /**
@@ -326,7 +327,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
      * ni en los registros de auditoría.
      */
     @Test
-    @DisplayName("GIVEN expected_solution provista WHEN persiste interacción THEN no se guarda en mensajes")
+    @DisplayName("GIVEN expected_solution provista WHEN persiste interacción THEN no se guarda en mensajes ni auditoría")
     void givenExpectedSolution_whenPersisting_thenNeverStoredInMessages() {
       UUID learnerId = UUID.randomUUID();
       UUID challengeId = UUID.randomUUID();
@@ -353,6 +354,12 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
       List<Message> guardados = messageRepo.findByConversationId(convId);
       for (Message m : guardados) {
         assertThat(m.contenido()).doesNotContain(solucionSecreta);
+      }
+
+      ArgumentCaptor<String> detailsCaptor = ArgumentCaptor.forClass(String.class);
+      verify(auditRepo, atLeastOnce()).record(any(), any(), any(), any(), detailsCaptor.capture());
+      for (String details : detailsCaptor.getAllValues()) {
+        assertThat(details).doesNotContain(solucionSecreta);
       }
     }
   }
