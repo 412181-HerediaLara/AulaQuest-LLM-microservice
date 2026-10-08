@@ -137,26 +137,55 @@ Depende de: T2, T3 · Traza: CA3; Escenarios B4, D1.
 
 ---
 
-## G03 · T6 — Redactar el informe comparado y el ADR, y proponer historias
+## G03 · T6 — Redactar el informe comparado
 
 **Historia padre:** G03 — Spike: definir la arquitectura de la doble implementación de RAG (SIN IA vs. CON IA vs. capa de decisiones con JEV) *(ref a asignar)*.
 
 **Objetivo (SMART)**
-- **Específica:** cerrar el informe con el dictamen por caso y un ADR aceptado por el equipo, y dejar **propuestas** las historias de implementación sin cargarlas.
-- **Medible:** hay un informe y un ADR en el repo y, si corresponde, borradores de historias nuevas.
-- **Alcanzable:** 2 h, una persona o pareja.
-- **Relevante:** sirve a CA3, CA4 y CA5; Escenarios D1–D3.
-- **Acotada en el tiempo:** 2 h.
+- **Específica:** consolidar el informe comparado de los tres modos con el dictamen por caso (qué implementar y por qué).
+- **Medible:** el informe [`04 — RAG comparado`](../../../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md) existe en el repo con la comparación por ejes y el dictamen por modo.
+- **Alcanzable:** 1 h, una persona o pareja.
+- **Relevante:** sirve a CA1, CA2 y CA5; Escenarios D2–D3.
+- **Acotada en el tiempo:** 1 h.
 
 **Pasos / alcance**
 - Consolidar el informe comparado con el dictamen por modo.
-- Redactar el ADR y registrarlo como decisión del equipo.
-- Proponer las historias derivadas, sin cargarlas en Taiga.
-- **Queda fuera:** cargar las historias nuevas y aprobar dependencias.
+- Dejar **propuestas** las historias derivadas, sin cargarlas en Taiga.
+- **Queda fuera:** redactar el ADR (T7) y cargar las historias nuevas.
 
 **Criterio de terminado (Done)**
-El informe y el ADR están publicados y las historias derivadas quedan propuestas.
+El informe está publicado y las historias derivadas quedan propuestas.
+
+**Estado:** 🟢 Hecha — redactado en el spike `04`; las mediciones pendientes viven en T2–T4.
 
 **Estimación y dependencias**
-Horas: 2 · Paso del orden de construcción: demo y evidencia
-Depende de: T2, T3, T4, T5 · Traza: CA3, CA4, CA5; Escenarios D1–D3.
+Horas: 1 · Paso del orden de construcción: demo y evidencia
+Depende de: T2, T3, T4, T5 · Traza: CA1, CA2, CA5; Escenarios D2–D3.
+
+---
+
+## G03 · T7 — Redactar el ADR-025 (arquitectura de la doble implementación de RAG)
+
+**Historia padre:** G03 — Spike: definir la arquitectura de la doble implementación de RAG (SIN IA vs. CON IA vs. capa de decisiones con JEV) *(ref a asignar)*.
+
+**Objetivo (SMART)**
+- **Específica:** registrar en un ADR formal la arquitectura por modo, el contrato común, la conmutación/fallback y los criterios de revisión que recomienda el spike, para que la decisión quede aceptada por el equipo.
+- **Medible:** existe `docs/00-gobierno-y-evolucion/adr/ADR-025-...md` con el formato de ADR-023/024 (Contexto, Opciones, Comparación, Decisión, Consecuencias, Referencias), enlazado desde el spike y desde la historia.
+- **Alcanzable:** 1 h, una persona o pareja.
+- **Relevante:** sirve a CA3; Escenario D1.
+- **Acotada en el tiempo:** 1 h.
+
+**Pasos / alcance**
+- Redactar el ADR-025 con la decisión por modo y el fallback, tomando como insumo el spike `04`.
+- Registrarlo como decisión del equipo (aprobación de quien gobierne los ADR).
+- Enlazarlo desde el spike y desde la historia del spike.
+- **Queda fuera:** aprobar dependencias nuevas (BM25, JEV, runtime de embeddings) y cargar las historias derivadas.
+
+**Criterio de terminado (Done)**
+El ADR-025 está publicado, aprobado y enlazado; el número no colisiona (el próximo libre en `adr/` es **025**).
+
+**Nota:** la premisa del PO de **doble implementación obligatoria** y la recomendación del spike se congelan en este ADR. Crear el ADR requiere aprobación explícita (no se redacta por iniciativa propia).
+
+**Estimación y dependencias**
+Horas: 1 · Paso del orden de construcción: cierre y decisión
+Depende de: T6 · Traza: CA3; Escenario D1.

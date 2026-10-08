@@ -36,7 +36,7 @@
 
 - [ ] **CA1:** el informe compara, para **cada uno de los tres modos**, sus alternativas internas bajo los **mismos criterios**, y deja una arquitectura recomendada por modo con su alternativa/fallback.
 - [ ] **CA2:** se probó **cada modo** con la **misma muestra** de material y el mismo set de recuperación, y se registraron **recall@K, latencia y costo** por modo.
-- [ ] **CA3:** el informe define el **contrato común y la conmutación/fallback** entre modos (doble implementación, disponibilidad y costo predecible) y cierra con una **decisión escrita (ADR)** aceptada por el equipo.
+- [ ] **CA3:** el informe define el **contrato común y la conmutación/fallback** entre modos (T5) y la decisión queda **escrita en un ADR aceptado por el equipo** (**T7**, p. ej. ADR-025).
 - [ ] **CA4 (negativo):** la prueba **no usó datos sensibles**, no creó tablas/migraciones/dependencias nuevas y **no envió material fuera del entorno** sin aprobación.
 - [ ] **CA5:** si la decisión requiere trabajo, quedan **propuestas las historias** de implementación, **sin cargarlas**.
 
@@ -152,7 +152,7 @@
     - **Independiente:** no bloquea a otras historias; informa a H01/H02.
     - **Negociable:** la lista de motores/proveedores se ajusta con el equipo.
     - **Valiosa:** habilita la doble implementación con disponibilidad, costo y latencia predecibles, en lugar de construir a ciegas.
-    - **Estimable:** 6 tareas de una jornada o menos, unas 16 h.
+    - **Estimable:** 7 tareas de una jornada o menos, unas 16 h.
     - **Pequeña:** cabe en un sprint (timebox).
     - **Testeable:** cada CA y cada escenario se responde con sí o no.
 
@@ -177,7 +177,8 @@
 | **T3** *(ref a asignar)* | Evaluar y documentar el modo CON IA | Investigación / Documentación | 3 | T1 | CA1, CA2 · B1–B4 | ⚪ Borrador |
 | **T4** *(ref a asignar)* | Evaluar la capa de decisiones (JEV vs. on-prem) | Investigación / Documentación | 3 | T1 | CA1, CA2 · C1–C4 | ⚪ Borrador |
 | **T5** *(ref a asignar)* | Definir el contrato común y la conmutación/fallback | Diseño / Análisis | 2 | T2, T3 | CA3 · B4, D1 | ⚪ Borrador |
-| **T6** *(ref a asignar)* | Redactar el informe comparado y el ADR, y proponer historias | Documentación / Gestión | 2 | T2–T5 | CA3, CA4, CA5 · D1–D3 | ⚪ Borrador |
+| **T6** *(ref a asignar)* | Redactar el informe comparado y proponer historias | Documentación | 1 | T2–T5 | CA1, CA2, CA5 · D2–D3 | 🟢 Hecha |
+| **T7** *(ref a asignar)* | Redactar el ADR-025 (arquitectura de la doble implementación de RAG) | Documentación / Gestión | 1 | T6 | CA3 · D1 | ⚪ Borrador |
 | **Total** | | | **16** | | | |
 
 Desglose SMART completo en [`tareas/ep-09/spike-01.md`](../../tareas/ep-09/spike-01.md).

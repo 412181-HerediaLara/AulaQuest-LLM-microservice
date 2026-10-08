@@ -957,6 +957,18 @@ local con mejor latencia/costo; en caso contrario, quedarse con la alternativa l
 | **Más escalable** | FTS nativo (o BM25) | embeddings + pgvector + híbrido + reranker | JEV o router dedicado |
 | **Soberano** | FTS nativo | open-weights local exclusivamente | clasificador on-prem |
 
+### 9.5. Registro de la decisión y trazabilidad
+
+- La decisión de este spike se congela en un **ADR-025 — Arquitectura de la doble implementación
+  de RAG** (`docs/00-gobierno-y-evolucion/adr/`), registrado como **tarea T7** de
+  `LLM-EP09-SPIKE-01`; todavía **no redactado** (requiere aprobación explícita). El próximo ID libre
+  en `adr/` es **025**.
+- El **set de evaluación de recuperación** de §1 y §10 **ya existe como infraestructura** en el repo:
+  la suite de benchmark del RAG (`V77__rag_benchmark_tables.sql`, `RagBenchmarkService`,
+  `RagBenchmarkController`, `RagBenchmarkRepository`), con KPI de **recall@3**, `citation_rate`,
+  `abstention_rate` y aislamiento entre cohortes (LLM-EP09-H08 · Taiga #3999). Este spike debe
+  **reutilizarla** como set de medición, no crear uno nuevo.
+
 ---
 
 ## 10. Plan de medición, riesgos y supuestos
