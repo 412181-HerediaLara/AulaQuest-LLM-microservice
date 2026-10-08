@@ -15,12 +15,22 @@ public final class UntrustedText {
   public static final String HISTORY_TAG = "historial";
   /** Etiqueta que envuelve un turno individual dentro del historial. */
   public static final String TURN_TAG = "turno";
+  /** Etiqueta que envuelve la transcripción que califica el evaluador. */
+  public static final String TRANSCRIPT_TAG = "transcripcion";
 
   /** Coincide con la apertura o cierre de cualquiera de nuestras propias
    * etiquetas. */
   private static final Pattern OWN_TAGS =
       Pattern.compile(
-          "<(\\s*/?\\s*(?:" + STUDENT_TAG + "|" + HISTORY_TAG + "|" + TURN_TAG + ")\\b)",
+          "<(\\s*/?\\s*(?:"
+              + STUDENT_TAG
+              + "|"
+              + HISTORY_TAG
+              + "|"
+              + TURN_TAG
+              + "|"
+              + TRANSCRIPT_TAG
+              + ")\\b)",
           Pattern.CASE_INSENSITIVE);
 
   private UntrustedText() { }
@@ -40,6 +50,14 @@ public final class UntrustedText {
    * @return el texto envuelto en {@link #STUDENT_TAG}, ya neutralizado */
   public static String studentMessage(String text) {
     return "<" + STUDENT_TAG + ">\n" + neutralize(text) + "\n</" + STUDENT_TAG + ">";
+  }
+
+  /** La transcripción de un intento, para el evaluador. Un cierre de etiqueta
+   * escrito por el alumno queda neutralizado y no corta el bloque.
+   * @param text transcripción serializada a envolver
+   * @return el texto envuelto en {@link #TRANSCRIPT_TAG}, ya neutralizado */
+  public static String transcript(String text) {
+    return "<" + TRANSCRIPT_TAG + ">\n" + neutralize(text) + "\n</" + TRANSCRIPT_TAG + ">";
   }
 
   /** Un turno previo. `rol` viene de la base ("alumno"/"tutor"); cualquier otro
