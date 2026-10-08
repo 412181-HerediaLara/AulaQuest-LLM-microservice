@@ -1,44 +1,61 @@
 # EP-02 · AI Gateway, modelos y resiliencia — estado
 
-> Ficha fuente: [`docs/historias/ep-02/h01.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-02/h01.md) (LLM-EP02-H01, ex-H10). H10 se cerró el
-> 2026-09-12 portando `LlmGateway`/`GroqAdapter` de
-> [`codigo-ejemplo/ms-evaluacion-llm`](../codigo-ejemplo/ms-evaluacion-llm.md) (carpeta ya
-> eliminada, ver [`codigo-ejemplo/README.md`](../codigo-ejemplo/README.md)) a
-> `llm-service/domain/ai/` + `infrastructure/ai/`. Tras la [integración del 2026-09-21](../../../registro/2026-09-21-integracion-main-a-dev.md)
-> esas rutas son `app/src/main/java/.../domain/ai/` + `adapter/out/ai/`, y los proveedores reales viven
-> en los módulos `provider-*`.
+Esta carpeta describe el estado implementado del AI Gateway en `develop`. El Gateway es el único
+camino de ejecución de los proveedores: resuelve un deployment administrado, aplica presupuesto,
+timeout, breaker y validación, y devuelve un resultado o error normalizado sin exponer detalles del
+SDK. La operación TUTOR además cuenta con routing A→B→C y failover controlado.
 
 ## Índice
 
-| ID | Título | Estado | Nota en una línea |
-|---|---|---|---|
-| [H10](h10.md) | Puerto del proveedor de modelos (AI Gateway) y fake para pruebas | 🟢 | 6 de 6 tareas — portado de `codigo-ejemplo/ms-evaluacion-llm` |
-| H02 | Proveedor real (Groq) detrás del puerto | 🕓 | **La implementación descrita acá ya no existe.** La [integración del 2026-09-21](../../../registro/2026-09-21-integracion-main-a-dev.md) reemplazó `GroqModelAdapter` por el SPI de proveedores: Groq se configura ahora como credencial OpenAI-compatible (`POST /admin/provider-credentials`, cifrada en base), no por `GROQ_API_KEY`. Quedaron huérfanos el bloque `llm.provider.groq.*` de `application.yml` y el overlay `compose.groq.yaml`: ninguna clase los lee. Sigue valiendo lo **verificado en vivo el 2026-09-19** con `openai/gpt-oss-20b`, porque describe al modelo y no al adaptador: el tutor responde en español y de forma socrática (0,9-2,4 s) y no entrega el código aunque se lo pidan; el evaluador pasa el schema y da 90 a un intento bueno y 25 a uno malo; el camino `SCORE_DEFERRED` funciona. 🟡 **El evaluador devuelve el mismo valor en las cinco dimensiones** (copia un ancla de la rúbrica), lo que no discrimina: hay que calibrarlo contra el golden set antes de confiar en el desglose. **Pendiente:** rehacer la verificación en vivo contra el SPI, y decidir si se borra la configuración huérfana |
-| [H03](h03.md) | Resiliencia síncrona: reintentos, circuit breaker, presupuesto, uso | 🟡 | Construida **con mocks/hardcodeo** (2026-09-19): reintentos + breaker por proveedor reales; presupuesto y registro de uso en memoria — detalle en [`h03.md`](h03.md) |
-| [US #4925](us4925-failover-smoke.md) | Validación y smoke reproducible del failover | 🟢 backend | BDD determinista A/B/C, agotamiento, EVALUATOR y guion backend; la UI local #4955 queda fuera del repo |
-| [model-deployments](model-deployments.md) | Catálogo de despliegues de modelo (sin ficha) | 🔴 | `ModelDeploymentController.listAdapters` devuelve proveedores hardcodeados — **sin tocar**, es otro catálogo (por curso), no el `function_model_config` de H10 |
+| Documento | Rol | Estado frente a `develop` |
+|---|---|---|
+| [runbook-ai-gateway](runbook-ai-gateway.md) | Arquitectura operativa, routing TUTOR, límites, normalización, breaker y auditoría | 🟢 vigente |
+| [us4925-failover-smoke](us4925-failover-smoke.md) | Evidencia reproducible y smoke local del bloque de failover | 🟢 vigente |
+| [model-deployments](model-deployments.md) | Catálogo de providers/deployments y su superficie administrativa | 🟢 vigente |
+| [h03](h03.md) | Foto de la resiliencia base (reintentos, breaker, presupuesto y uso) | 🟡 histórica parcialmente; el routing TUTOR vigente se documenta en el runbook |
+| [H10](h10.md) | Puerto de proveedor, fake y base del Gateway | 🟢 con antecedentes históricos |
+| H02 | Verificación con provider real y calibración de EVALUATOR | 🟡 pendiente: rehacer la verificación contra el SPI OpenAI-compatible; el evaluador aún puede repetir una misma ancla en las cinco dimensiones y requiere calibración con golden set |
 
-**Consecuencia:** H10 ya no bloquea a EP-04. **Actualizado 2026-09-13:** la calibración de curso
-**sí está conectada** al puerto — `CalibrationRunWorker.dispatch()` ya invoca
-`ModelInvocationService` por cada caso del golden set (cerrado por T7, ver
-[`ep-04/s03-h01.md`](../ep-04/s03-h01.md), ahora 🟢). Sigue siempre contra el **fake**: el hueco
-que queda es exclusivamente [`ep-02/h02.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-02/h02.md) (proveedor real).
+## Estado implementado
 
-## Auditoría de código 2026-09-19 (EP-02 completa)
+| Bloque | Estado | Evidencia principal |
+|---|---|---|
+| Resolución por función y cambio administrativo sin restart | 🟢 | `ModelInvocationService`, `ModelAssignmentService` y `ModelAssignmentController` |
+| Cadena TUTOR: principal y hasta dos respaldos, ordenada y persistida | 🟢 | `function_model_config` + `function_model_backups`; `GET/PUT /api/llm/model-assignments/TUTOR/candidates` |
+| Failover, deadline global y recuperación natural del principal | 🟢 | `ModelInvocationService`, `TutorOperation`, `TutorGatewayExecution` y `ProviderBreakers` |
+| EVALUATOR de deployment único, sin failover | 🟢 | D-88 y `ModelInvocationEvaluatorSingleDeploymentTest` |
+| Auditoría durable y métricas de routing TUTOR | 🟢 con semántica fail-open | `RoutingObservability`, `JdbcRoutingAuditAdapter` y `RoutingAuditPersistenceIT` |
+| Presupuesto y bitácora general de uso | 🟡 | `GatewayBudget` y `GatewayUsageLog` siguen en memoria; no confundirlos con la auditoría durable de routing |
 
-Estado contra los criterios de aceptación de [`epicas/ep-02.md`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/epicas/ep-02.md):
+## Alcance de Sprint 2 y trazabilidad
 
-| Criterio | Estado |
-|---|---|
-| Flujo completo (límites → proveedor → validación → resultado/error controlado; admin cambia modelo sin redeploy) | 🟢 `ModelInvocationService` + `ModelAssignmentController` |
-| 100 % de llamadas pasan por la capa | 🟢 `GatewayExecutor` es el único punto de ejecución: lo usan `ModelInvocationService`, `EmbeddingInvocationService` y el chat de prueba admin (`ProviderCredentialController`, sin reintentos). Cubierto por test; no verifiqué que ningún otro camino llame a un proveedor por fuera |
-| Rechazo de respuestas fuera de formato | 🟡 solo `TUTOR` y `EVALUATOR`; `MODERATOR`/`GENERATOR` sin schema |
-| Registro de costo/latencia/errores por llamada | 🟡 mock en memoria (`GatewayUsageLog`, últimas 500); tokens reales del proveedor cuando los informa (Groq) y estimados chars/4 si no; precios en `llm.gateway.pricing` (yml); `llm_usage_records` (V17) sigue solo para `ADMIN_TEST`/`EVALUATION` |
-| Presupuesto y cuotas por función y período | 🟡 mock: `GatewayBudget` con límites diarios hardcodeados en memoria; `QuotaRegistry` (por alumno) sigue aparte y sin conectar al gateway |
-| Observabilidad y alertas | 🟡 endpoints `GET /admin/gateway/usage` y `/calls`, métricas Micrometer `llm.gateway.*`; alertas solo por **log** (`ALERTA ...`), sin canal real |
-| Documentación operativa | 🟢 [`runbook-ai-gateway.md`](runbook-ai-gateway.md) |
+El bloque quedó integrado en `develop` mediante los PRs/commits asociados a #4919, #4920, #4921,
+#4922, #4923, #4924 y #4925. La evidencia versionada permite rastrear cada tramo sin convertir
+esta carpeta en un tablero de Taiga:
 
-**Sigue mockeado/hardcodeado (a reemplazar):** límites de presupuesto (hardcodeados en `GatewayBudget`),
-contadores y bitácora en memoria (se pierden al reiniciar, no escalan a más de una réplica), tokens
-estimados cuando el proveedor no los informa (el adaptador `fake` y los de admin sin uso). Política de
-reintentos/breaker y precios ya son configurables por `llm.gateway.*`.
+| US | Aporte materializado | Referencia verificable |
+|---|---|---|
+| #4919 | Cadena administrativa y administración de candidatos TUTOR | `ModelAssignmentService` y `function_model_backups` |
+| #4920 | Selector y failover de TUTOR | `ModelInvocationFailoverSelectorTest` |
+| #4921 | Normalización de errores de provider | `GatewayFailureSignal` y pruebas de adapters |
+| #4922 | Deadline y límites compartidos del recorrido | `TutorDeadlineCandidatesTest` |
+| #4923 | Recuperación del principal mediante breaker | `ModelInvocationRecoverySelectorTest` |
+| #4924 | Auditoría y métricas de routing | `RoutingAuditPersistenceIT`, `RoutingMetricsTest` |
+| #4925 | BDD y smoke reproducible | [us4925-failover-smoke](us4925-failover-smoke.md) |
+
+La evidencia backend de #4925 está integrada en este repositorio. No equivale al cierre integral
+del bloque: los seguimientos #4955/#4956 permanecen fuera de esta evidencia documental. Para las
+demás US, la tabla afirma únicamente la evidencia integrada en `develop`; su estado de gestión
+externa no se infiere aquí.
+
+## Cómo usar esta documentación
+
+- Para entender el mecanismo y operarlo: leer el [runbook](runbook-ai-gateway.md).
+- Para ejecutar o revisar la evidencia A/B/C y el smoke: usar
+  [us4925-failover-smoke](us4925-failover-smoke.md).
+- Para administrar catálogo, deployments y candidatos: consultar
+  [model-deployments](model-deployments.md).
+- Para las razones de producto que excluyen al evaluador: consultar D-88 a D-91 en
+  [arquitectura](../../../02-arquitectura-y-plataforma/08-limites-seguridad-de-skills-y-evaluador.md).
+
+No se modificaron contratos, código ni migraciones para producir esta documentación.

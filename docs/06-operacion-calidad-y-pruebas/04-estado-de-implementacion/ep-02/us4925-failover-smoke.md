@@ -42,6 +42,27 @@ Para completar la evidencia técnica relacionada sin repetir pruebas ya existent
 
 ## Smoke local del backend
 
+### Soporte de providers para demo local
+
+Activar el perfil `local-demo` registra solamente en ese proceso los aliases `demo-a`,
+`demo-b` y `demo-c`. Cada uno reutiliza el protocolo OpenAI-compatible y acepta
+una credencial administrativa normal con `configuration.baseUrl`, `secrets.apiKey`
+dummy y el modelo del fake HTTP externo. El `baseUrl` puede ser
+`http://127.0.0.1:<puerto>`: el adapter permite HTTP exclusivamente contra
+loopback; los demás destinos deben usar HTTPS.
+
+Los tres aliases son providerKeys distintos, por lo que `ProviderBreakers` crea
+un breaker por cada uno aunque apunten al mismo fake. Para acortar la demostración,
+el perfil define `LLM_LOCAL_DEMO_GATEWAY_BREAKER_MIN_CALLS` (default `2`) y
+`LLM_LOCAL_DEMO_GATEWAY_BREAKER_OPEN_WAIT_S` (default `5`). Fuera de `local-demo`, los defaults
+productivos permanecen `LLM_GATEWAY_BREAKER_MIN_CALLS=5` y
+`LLM_GATEWAY_BREAKER_OPEN_WAIT_S=30`.
+
+El bootstrap posterior no requiere endpoints nuevos: las APIs administrativas ya
+permiten crear las tres credenciales, sus deployments y configurar la cadena TUTOR
+con `PUT /model-assignments/tutor/candidates`. Este soporte no crea el fake HTTP ni
+implementa la UI local #4955.
+
 1. Crear un `.env` local con valores propios para `SPRING_DATASOURCE_PASSWORD` y
    `LLM_CREDENTIALS_MASTER_KEY` (Base64 de 32 bytes). No usar ni registrar credenciales reales.
 2. Levantar `docker compose -f compose.yaml up -d`. El compose usa perfil `dev` y proveedor

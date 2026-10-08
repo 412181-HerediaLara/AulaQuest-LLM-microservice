@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationResolutionDomainEvent;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -34,7 +33,7 @@ class ModerationEventsAsyncApiContractTest {
 
     private final KafkaEventProducer producer = mock(KafkaEventProducer.class);
     private final ModerationEventPublisher publisher =
-            new ModerationEventPublisher(mock(ApplicationEventPublisher.class), mock(ModerationNotificationClient.class), producer);
+            new ModerationEventPublisher(mock(ApplicationEventPublisher.class), producer);
 
     /** Sube desde el directorio de trabajo hasta encontrar docs/contracts: sirve desde la raíz, desde app/ o un IDE. */
     private static Path findContract() {
@@ -72,22 +71,6 @@ class ModerationEventsAsyncApiContractTest {
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(producer).enqueue(eq("llm.events"), any(), eq(eventType), payload.capture());
         return (Map<String, Object>) payload.getValue();
-    }
-
-    /** Must fail if a field the producer emits (e.g. resolutionReason) is missing from the contract. */
-    @Test
-    void messageUnblockedPayloadMatchesTheContract() throws IOException {
-        publisher.publishMessageUnblocked(ModerationResolutionDomainEvent.ofReversed(
-                new ModerationResolutionDomainEvent.MessageContext("msg-1", UUID.randomUUID(), "curso-42", "user-1"),
-                "prof-1", "Motivo de prueba con más de veinte caracteres"));
-
-        Map<String, Object> emitted = emittedPayload("MESSAGE_UNBLOCKED");
-        Map<String, Object> schema = payloadSchema("MessageUnblockedEvent");
-
-        assertThat(declaredKeys(schema)).containsAll(emitted.keySet());
-        @SuppressWarnings("unchecked")
-        List<String> required = (List<String>) schema.get("required");
-        assertThat(emitted.keySet()).containsAll(required);
     }
 
     /** Must fail if the expiry event the producer emits drifts from the AsyncAPI (contract section 5.2). */
