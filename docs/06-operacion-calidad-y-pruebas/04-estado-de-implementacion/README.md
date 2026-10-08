@@ -62,7 +62,7 @@
 | Épica | Carpeta | Estado global | Última auditoría |
 |---|---|---|---|
 | **EP-01** · Plataforma, contratos e integración | [`ep-01/`](ep-01/README.md) | 🟡 desigual — H02, H04 y H09 🟢 (604 tests en verde, JaCoCo activo); H03 y H08 🟡 con huecos; H01 (ADR) 🔴 | 2026-09-19 |
-| **EP-02** · AI Gateway, modelos y resiliencia | [`ep-02/`](ep-02/README.md) | 🟡 flujo principal completo (puerto, fake, Groq, catálogo en base, cambio sin redeploy); H03 (reintentos, breaker, presupuesto, uso) construida con presupuesto y bitácora **mock en memoria**; siguen sin pasar por el gateway los embeddings y el chat de prueba admin; alertas solo por log — ver [`ep-02/`](ep-02/README.md) | 2026-09-19 |
+| **EP-02** · AI Gateway, modelos y resiliencia | [`ep-02/`](ep-02/README.md) | 🟡 Gateway con cadena TUTOR A→B→C, deadline, breaker/recovery, auditoría durable y métricas; presupuesto y bitácora general continúan en memoria. La evidencia BDD/smoke de failover está versionada; la UI local queda fuera del repo — ver [`ep-02/`](ep-02/README.md) | 2026-10-07 |
 | **EP-03** · Golden set y referencia humana | [`ep-03/`](ep-03/README.md) | 🟢 golden set y rúbrica por curso sólidos; 🔴 dos placeholders sin LLM real | 2026-09-12 |
 | **EP-04** · Calibración y gobernanza del modelo | [`ep-04/`](ep-04/README.md) | 🟢 conectada con H10 — un run ya termina `PASSED`/`FAILED` | 2026-09-13 |
 | **EP-05** · Tutor seguro y guardarraíles | [`ep-05/`](ep-05/README.md) | 🟡 interacción síncrona con guardarraíles e histórico multi-turno construidos; sin historia formal ni streaming | 2026-09-13 |

@@ -44,7 +44,7 @@ Para completar la evidencia técnica relacionada sin repetir pruebas ya existent
 
 ### Soporte de providers para demo local
 
-Activar el perfil `demo` registra solamente en ese proceso los aliases `demo-a`,
+Activar el perfil `local-demo` registra solamente en ese proceso los aliases `demo-a`,
 `demo-b` y `demo-c`. Cada uno reutiliza el protocolo OpenAI-compatible y acepta
 una credencial administrativa normal con `configuration.baseUrl`, `secrets.apiKey`
 dummy y el modelo del fake HTTP externo. El `baseUrl` puede ser
@@ -53,8 +53,8 @@ loopback; los demás destinos deben usar HTTPS.
 
 Los tres aliases son providerKeys distintos, por lo que `ProviderBreakers` crea
 un breaker por cada uno aunque apunten al mismo fake. Para acortar la demostración,
-el perfil define `LLM_DEMO_GATEWAY_BREAKER_MIN_CALLS` (default `2`) y
-`LLM_DEMO_GATEWAY_BREAKER_OPEN_WAIT_S` (default `5`). Fuera de `demo`, los defaults
+el perfil define `LLM_LOCAL_DEMO_GATEWAY_BREAKER_MIN_CALLS` (default `2`) y
+`LLM_LOCAL_DEMO_GATEWAY_BREAKER_OPEN_WAIT_S` (default `5`). Fuera de `local-demo`, los defaults
 productivos permanecen `LLM_GATEWAY_BREAKER_MIN_CALLS=5` y
 `LLM_GATEWAY_BREAKER_OPEN_WAIT_S=30`.
 

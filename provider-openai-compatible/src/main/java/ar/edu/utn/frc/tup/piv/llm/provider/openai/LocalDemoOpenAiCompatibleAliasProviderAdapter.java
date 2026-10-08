@@ -11,9 +11,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Alias local que mantiene una clave de proveedor independiente y delega el
- * protocolo OpenAI-compatible al adapter compartido. */
-final class OpenAiCompatibleAliasProviderAdapter implements AiProviderAdapter {
+/** Alias exclusivo del laboratorio local que mantiene una clave de proveedor
+ * independiente y delega el protocolo OpenAI-compatible al adapter compartido. */
+final class LocalDemoOpenAiCompatibleAliasProviderAdapter implements AiProviderAdapter {
   /** Adapter OpenAI-compatible reutilizado para todas las operaciones. */
   private final AiProviderAdapter delegate;
   /** Descriptor que preserva la clave independiente del alias. */
@@ -21,7 +21,7 @@ final class OpenAiCompatibleAliasProviderAdapter implements AiProviderAdapter {
 
   /** @param providerKey clave aislada para el gateway local.
    * @param delegateParam adapter OpenAI-compatible que ejecuta las llamadas */
-  OpenAiCompatibleAliasProviderAdapter(String providerKey, AiProviderAdapter delegateParam) {
+  LocalDemoOpenAiCompatibleAliasProviderAdapter(String providerKey, AiProviderAdapter delegateParam) {
     this.delegate = delegateParam;
     ProviderDescriptor source = delegateParam.descriptor();
     this.aliasDescriptor = new ProviderDescriptor(

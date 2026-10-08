@@ -22,29 +22,34 @@ public final class OpenAiCompatibleAutoConfiguration {
    * @param delegate adapter OpenAI-compatible reutilizado.
    * @return alias registrado bajo {@code demo-a}. */
   @Bean
-  @Profile("demo")
+  @Profile("local-demo")
   ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter demoAProviderAdapter(
       OpenAiCompatibleProviderAdapter delegate) {
-    return new OpenAiCompatibleAliasProviderAdapter("demo-a", delegate);
+    return localDemoAlias("demo-a", delegate);
   }
 
   /** Registra el segundo alias aislado para el laboratorio local de failover.
    * @param delegate adapter OpenAI-compatible reutilizado.
    * @return alias registrado bajo {@code demo-b}. */
   @Bean
-  @Profile("demo")
+  @Profile("local-demo")
   ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter demoBProviderAdapter(
       OpenAiCompatibleProviderAdapter delegate) {
-    return new OpenAiCompatibleAliasProviderAdapter("demo-b", delegate);
+    return localDemoAlias("demo-b", delegate);
   }
 
   /** Registra el tercer alias aislado para el laboratorio local de failover.
    * @param delegate adapter OpenAI-compatible reutilizado.
    * @return alias registrado bajo {@code demo-c}. */
   @Bean
-  @Profile("demo")
+  @Profile("local-demo")
   ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter demoCProviderAdapter(
       OpenAiCompatibleProviderAdapter delegate) {
-    return new OpenAiCompatibleAliasProviderAdapter("demo-c", delegate);
+    return localDemoAlias("demo-c", delegate);
+  }
+
+  private static ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter localDemoAlias(
+      String providerKey, OpenAiCompatibleProviderAdapter delegate) {
+    return new LocalDemoOpenAiCompatibleAliasProviderAdapter(providerKey, delegate);
   }
 }

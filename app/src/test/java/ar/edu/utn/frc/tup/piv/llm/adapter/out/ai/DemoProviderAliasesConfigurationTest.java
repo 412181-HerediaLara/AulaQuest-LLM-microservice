@@ -24,6 +24,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 
@@ -39,7 +40,7 @@ class DemoProviderAliasesConfigurationTest {
 
   @Test
   void demoProfileRegistersThreeIndependentAliases() {
-    providers.withPropertyValues("spring.profiles.active=demo").run(context -> {
+    providers.withPropertyValues("spring.profiles.active=local-demo").run(context -> {
       var registry = registry(context.getBeansOfType(AiProviderAdapter.class));
 
       assertThat(registry.descriptors())
@@ -70,7 +71,7 @@ class DemoProviderAliasesConfigurationTest {
       when(builder.build()).thenReturn(model);
       when(model.chat(anyString())).thenReturn("respuesta demo");
 
-      providers.withPropertyValues("spring.profiles.active=demo").run(context -> {
+      providers.withPropertyValues("spring.profiles.active=local-demo").run(context -> {
         var registry = registry(context.getBeansOfType(AiProviderAdapter.class));
         for (String providerKey : new String[] {DEMO_A, DEMO_B, DEMO_C}) {
           assertThat(registry.required(providerKey).invoke(credential(providerKey), invocation()).text())
@@ -85,17 +86,16 @@ class DemoProviderAliasesConfigurationTest {
   }
 
   @Test
-  void providerKeysKeepBreakersIndependentAndDemoOverridesAreBindable() {
+  void providerKeysKeepBreakersIndependentAndLocalDemoOverridesAreBindable() {
     var defaults = new GatewayProperties().policy();
     assertThat(defaults.breakerMinCalls()).isEqualTo(5);
     assertThat(defaults.breakerFailureRate()).isEqualTo(50.0F);
     assertThat(defaults.breakerOpenWait()).isEqualTo(Duration.ofSeconds(30));
 
     new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
         .withUserConfiguration(GatewayPropertiesConfiguration.class)
-        .withPropertyValues(
-            "llm.gateway.resilience.breaker-min-calls=2",
-            "llm.gateway.resilience.breaker-open-wait-s=5")
+        .withPropertyValues("spring.profiles.active=local-demo")
         .run(context -> {
           GatewayPolicy policy = context.getBean(GatewayProperties.class).policy();
           var breakers = new ProviderBreakers(policy);
@@ -104,6 +104,20 @@ class DemoProviderAliasesConfigurationTest {
           assertThat(policy.breakerOpenWait()).isEqualTo(Duration.ofSeconds(5));
           assertThat(breakers.of(DEMO_A)).isNotSameAs(breakers.of(DEMO_B));
           assertThat(breakers.of(DEMO_B)).isNotSameAs(breakers.of(DEMO_C));
+        });
+
+    new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withUserConfiguration(GatewayPropertiesConfiguration.class)
+        .withPropertyValues(
+            "spring.profiles.active=local-demo",
+            "llm.gateway.resilience.breaker-min-calls=3",
+            "llm.gateway.resilience.breaker-open-wait-s=7")
+        .run(context -> {
+          GatewayPolicy policy = context.getBean(GatewayProperties.class).policy();
+
+          assertThat(policy.breakerMinCalls()).isEqualTo(3);
+          assertThat(policy.breakerOpenWait()).isEqualTo(Duration.ofSeconds(7));
         });
   }
 
