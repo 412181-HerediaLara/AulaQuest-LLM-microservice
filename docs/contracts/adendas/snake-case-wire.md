@@ -2,7 +2,7 @@
 
 > **Estado:** vigente desde 2026-10-04 (migración a `snake_case` de la ronda HTTP, plan
 > `snake-case-wire`). **Alcance:** todo lo que entra y sale del servicio por HTTP.
-> **Fuera de alcance de esta ronda:** eventos Kafka, cola/outbox y el `POST` saliente a
+> **Fuera de alcance de esta ronda:** eventos Kafka (salvo los de moderación, ver §8), cola/outbox y el `POST` saliente a
 > `notifications-service` (ver §8).
 >
 > **Qué es:** la tabla de renombres `nombre anterior → nombre nuevo` que consumen el front y
@@ -376,18 +376,19 @@ estos se renombraron en el origen y se fijan con pruebas de claves exactas:
 - **Nombres de schemas, `operationId` y `$ref`** del OpenAPI: idénticos.
 - **Clientes salientes a terceros** (Groq, OpenAI, Anthropic, Gemini, YouTube) y **prompts al LLM**.
 
-## 8. Eventos Kafka — pendiente (fuera de esta ronda)
+## 8. Eventos Kafka — solo moderación migrada
 
-Decisión del usuario (2026-10-04, Fase 4): **esta ronda es solo HTTP.** Quedan **pendientes** y sin
-renombrar el cable de eventos Kafka, la cola/outbox (`event_outbox`, `EventOutboxRelay`,
-`KafkaEventProducer`, `messaging/**`, `moderation/infrastructure/messaging/**`), los consumidores de
-eventos, `docs/contracts/llm-service.asyncapi.yaml` y el `POST` saliente a `notifications-service`
-(`ModerationNotificationClient`). Los payloads de evento (`messageId`, `decisionId`, `resolvedAt`…) y
-las claves de negocio que los acompañan **siguen en `camelCase`** hasta una ronda futura.
+Esta ronda fue solo HTTP. Los **payloads de los eventos de moderación** (`MODERATION_DECISION_RESOLVED`,
+`MODERATION_DECISION_EXPIRED`) pasaron a `snake_case` en el contrato 3.0.0 de moderación
+(`message_id`, `decision_id`, `resolved_at`, `expired_at`), por regla de proyecto. Siguen en `camelCase`
+el sobre de 6 campos (`eventId`, `eventVersion`…), los headers y el resto de los eventos de `llm.events`, la
+cola/outbox (`event_outbox`, `EventOutboxRelay`, `KafkaEventProducer`) y el `POST` saliente a
+`notifications-service` (`ModerationNotificationClient`), hasta una ronda futura. Detalle en
+`docs/contracts/llm-service.asyncapi.yaml` (8.0.0).
 
 ## 9. Cómo se mantiene
 
 Esta adenda es un documento derivado: la fuente técnica única de campos y tipos sigue siendo el
 OpenAPI ya migrado (`docs/contracts/llm-service.openapi.yaml` 3.0.0 y
-`docs/contracts/llm-service-v1-moderacion.openapi.yaml` 2.0.0) y el código de los DTO de frontera.
+`docs/contracts/llm-service-v1-moderacion.openapi.yaml` 3.0.0) y el código de los DTO de frontera.
 Ante una diferencia, manda el YAML/código y esta tabla se corrige en el mismo cambio.
