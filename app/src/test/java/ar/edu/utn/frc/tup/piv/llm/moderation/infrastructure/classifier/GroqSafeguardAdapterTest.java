@@ -187,6 +187,22 @@ class GroqSafeguardAdapterTest {
     assertThatThrownBy(() -> adapter.classify(THREAT)).isInstanceOf(RestClientException.class);
   }
 
+  /** H05-05: the policy lives in a versioned resource and is sent verbatim as the system message. */
+  @Test
+  void thePolicyComesFromItsResourceWithEveryCategory() {
+    assertThat(GroqSafeguardAdapter.POLICY)
+        .isEqualTo(GroqSafeguardAdapter.loadPolicy(GroqSafeguardAdapter.POLICY_RESOURCE))
+        .contains("threat:", "coercion:", "doxxing:", "self_harm:", "hate:", "sexual:", "harassment:",
+            "insult:", "category \"none\"");
+  }
+
+  @Test
+  void aMissingPolicyFailsAtStartupInsteadOfSendingAnEmptySystemMessage() {
+    assertThatThrownBy(() -> GroqSafeguardAdapter.loadPolicy("prompts/moderation/missing.txt"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("missing.txt");
+  }
+
   @Test
   void reportsItsProviderId() {
     assertThat(adapter.providerId()).isEqualTo(GroqSafeguardAdapter.PROVIDER);

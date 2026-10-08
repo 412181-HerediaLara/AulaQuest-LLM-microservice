@@ -277,22 +277,24 @@ llm:
         timeout-ms: 700
     offensive:
       default-threshold: 0.70
-    # EP-08 (H03-02): umbrales BAJA/MEDIA/ALTA por proveedor. Los valores provisorios se recalibran
-    # con el golden set (MOD-H05). Viven en config para que un ajuste no requiera redespliegue.
+    # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
+    # salen del calibrador de moderación (SeverityThresholdCalibrator) sobre calibration-set.jsonl, nunca del
+    # golden set: ModerationSeverityCalibrationGateTest falla si no coinciden con lo calibrado. omni quedó en
+    # 0.86 (0 falsos positivos en calibración, bloquea 9/24): es el respaldo; el safeguard decide primero.
     severity:
       providers:
         default:
           media: 0.50
           alta: 0.85
         omni-moderation:
-          media: 0.50
-          alta: 0.85
+          media: 0.86
+          alta: 0.92
         llama-guard:
           media: 0.50
           alta: 0.85
       # EP-08 (H03-03, H04-07): the safeguard answers a category, not a score, so its severity comes from
-      # the category of our policy (GroqSafeguardAdapter.POLICY). Provisional until calibration (D-5);
-      # an unlisted category is MEDIA.
+      # the category of our policy (prompts/moderation/safeguard-policy-v2.txt). Calibrated (H05-05): the
+      # calibrator keeps this map; a category it flags is never lowered to BAJA. An unlisted category is MEDIA.
       categories:
         llama-guard:
           THREAT: ALTA     # announced or veiled harm

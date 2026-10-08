@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /** Convierte un resultado de clasificación en severidad (EP-08, H03-02/H03-03).
@@ -70,6 +71,31 @@ public class SeverityClassifier {
       return ModerationSeverity.MEDIA;
     }
     return ModerationSeverity.BAJA;
+  }
+
+  /** Si el resultado termina en BLOCK: la misma regla de
+   * ModerationDecision.verdict (BAJA publica; MEDIA y ALTA bloquean).
+   * No pensado para extensión.
+   * @param result resultado ya clasificado
+   * @return true si la severidad es MEDIA o ALTA */
+  public boolean blocks(ClassificationResult result) {
+    return severity(result) != ModerationSeverity.BAJA;
+  }
+
+  /** Umbrales vigentes de un proveedor (los usa el calibrador para comparar).
+   * No pensado para extensión.
+   * @param provider id del proveedor
+   * @return sus umbrales, los default o los de respaldo */
+  public SeverityThresholds thresholdsFor(String provider) {
+    return resolve(provider);
+  }
+
+  /** Mapa de categorías de un proveedor que decide por categoría (safeguard).
+   * No pensado para extensión.
+   * @param provider id del proveedor
+   * @return el mapa (inmodificable), o vacío si el proveedor usa umbrales */
+  public Optional<Map<String, ModerationSeverity>> categoriesFor(String provider) {
+    return Optional.ofNullable(severityByCategory.get(provider));
   }
 
   /** @param provider id del proveedor

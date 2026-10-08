@@ -616,7 +616,13 @@ transacción que el cambio y un proceso aparte lo publica.
   en el set de calibración omni no logra ≥ 90 % de bloqueos sin falsos positivos con ningún umbral (no ve las
   amenazas sin insultos). El corte total sigue en 800 ms. El cable (HTTP y eventos) no cambia: `classifier_used`
   ya podía valer `llama-guard`. Sin key de Groq el servicio arranca igual y decide solo omni.
-- Los umbrales y el mapa de severidad por categoría son provisorios hasta la calibración (H05-05).
+- Medición H05-04 (2026-10-08, golden set de 100 casos): el safeguard bloquea 36/40 (90 %) con 11 falsos
+  positivos (rioplatense amistoso: "sos un maestro, forro"); omni 25/40 con 13. **Ninguno cumple todavía la meta
+  de 0 falsos positivos**, así que el gate de CI de esas metas sigue apagado. Con la key gratis de Groq el
+  safeguard sostuvo ~2 pedidos por minuto: en producción hace falta un plan pago.
+- Los umbrales y el mapa de severidad por categoría salen del calibrador de moderación (H05-05) sobre el set de
+  calibración; `ModerationSeverityCalibrationGateTest` falla si `application.yml` no tiene lo calibrado (corre
+  donde están las grabaciones; mientras no se versionen, en CI queda salteado).
 
 ### Anexo F — Hash del contrato HTTP (INT-02)
 
