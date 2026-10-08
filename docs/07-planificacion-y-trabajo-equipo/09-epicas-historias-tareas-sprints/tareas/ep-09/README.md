@@ -20,4 +20,5 @@
 | LLM-EP09-H02 *(ex-S14-H02)* | [`h02.md`](h02.md) | 6 | 11 |
 | LLM-EP09-H05 *(Taiga #3964)* | [`h05.md`](h05.md) | 12 | — *(S15/S16, 13 pts)* |
 | LLM-EP09-H09 *(Taiga #4008)* | [`h09.md`](h09.md) | 9 | — *(Sprint 2)* |
-| **Total** | | **33** | — |
+| LLM-EP09-SPIKE-01 *(spike)* | [`spike-01.md`](spike-01.md) | 6 | 16 *(S14, 5 pts)* |
+| **Total** | | **39** | — |
