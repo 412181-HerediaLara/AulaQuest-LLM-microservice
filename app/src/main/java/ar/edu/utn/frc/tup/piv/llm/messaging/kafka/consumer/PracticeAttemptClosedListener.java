@@ -2,9 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
