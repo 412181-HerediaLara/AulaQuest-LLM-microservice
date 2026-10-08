@@ -5,7 +5,7 @@
 - **Sprint:** S1 queue and outage (validated with the MOD-H07 simulated chat) · S2 D-1 signing and tests with the real notifications (`INT-05`)
 - **Depends on:** MOD-H04, MOD-H01·T5
 - **Type:** ⭐ **value story** (the student is the protagonist) · **Priority:** Must
-- ⚠️ **The V45 queue migration needs explicit approval.**
+- ⚠️ **Any new migration needs explicit approval.** The queue is already in `develop` as `V61`.
 - **Rationale ("why"):** `EP-08-DEFINICION-FINAL` (2026-09-24 definition, kept outside the repo) §2.5, §4 H-1 and §7 · MOD-H06
 
 ## Description

@@ -18,8 +18,11 @@ los incidentes y el circuito del docente son de chat.
 
 ```bash
 B=http://localhost:8086/api/llm/moderation/v1
-SVC=(-H 'X-Principal-Type: service' -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' -H 'Content-Type: application/json')
+SVC=(-H 'X-Principal-Type: service' -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' -H 'Content-Type: application/json' -H 'X-Request-Id: 7d1f0c9e-3b52-4a8e-9c61-0a2f4e8b5d13' -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01')
+TRACE=(-H 'X-Request-Id: 7d1f0c9e-3b52-4a8e-9c61-0a2f4e8b5d13' -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01')
 ```
+
+`X-Request-Id` y `traceparent` (W3C Trace Context) son obligatorios en toda llamada de la plataforma: viajan en los logs y en los eventos.
 
 - Sin API key de proveedor (`LLM_MODERATION_OMNI_API_KEY`) **todo candidato queda `PENDING`**: es lo correcto
   (nunca se aprueba lo que no se pudo verificar). Para ver `ALLOW`/`BLOCK` hacen falta keys reales; **no corras
@@ -61,7 +64,7 @@ proveedor. El mismo `idempotency_key` con otro `candidate` responde `422` (`idem
 
 ### Caso 3: sin identidad de servicio — 401
 ```bash
-curl -i -X POST $B/decisions -H 'Content-Type: application/json' \
+curl -i -X POST $B/decisions -H 'Content-Type: application/json' "${TRACE[@]}" \
   -d '{"idempotency_key":"msg-demo-002","sender_id":"alumno-3","candidate":"hola"}'
 ```
 
@@ -81,7 +84,8 @@ Respuesta `ProblemDetail` (RFC 7807) con `error: validation_error`.
 #!/usr/bin/env bash
 set -e
 B="${1:-http://localhost:8086}/api/llm/moderation/v1"
-SVC=(-H 'X-Principal-Type: service' -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' -H 'Content-Type: application/json')
+TRACE=(-H 'X-Request-Id: 7d1f0c9e-3b52-4a8e-9c61-0a2f4e8b5d13' -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01')
+SVC=(-H 'X-Principal-Type: service' -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' -H 'Content-Type: application/json' "${TRACE[@]}")
 BODY='{"idempotency_key":"test-sh-1","course_cohort_id":"c1","sender_id":"alumno-1","candidate":"Hola"}'
 code() { curl -s -o /dev/null -w '%{http_code}' -X POST $B/decisions "$@"; }
 
@@ -92,7 +96,7 @@ echo "=== 3. 422 (misma clave, otro texto) ==="
 echo "=== 4. 400 (candidato vacío) ==="
 [ "$(code "${SVC[@]}" -d '{"idempotency_key":"test-sh-2","sender_id":"alumno-1","candidate":""}')" -eq 400 ]
 echo "=== 5. 401 (sin identidad de servicio) ==="
-[ "$(code -H 'Content-Type: application/json' -d "$BODY")" -eq 401 ]
+[ "$(code -H 'Content-Type: application/json' "${TRACE[@]}" -d "$BODY")" -eq 401 ]
 echo "OK"
 ```
 
