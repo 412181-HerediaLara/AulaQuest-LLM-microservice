@@ -299,7 +299,11 @@ public class AttemptEvaluationService {
 
   private ModelInvocationResult invokeModel(
       EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt) {
-    var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), attempt.transcript());
+    // Al proveedor va solo la transcripción saneada; la guardada sigue siendo la
+    // original. Se hace acá para que también lo apliquen los reintentos.
+    var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
+    outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
+    var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {
       return models.invoke(
