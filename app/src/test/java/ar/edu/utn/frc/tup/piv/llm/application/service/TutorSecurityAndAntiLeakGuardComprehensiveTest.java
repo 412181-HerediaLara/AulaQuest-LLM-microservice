@@ -20,6 +20,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.InMemoryConversationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.InMemoryMessageRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -440,7 +442,9 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
       UUID cohortId = UUID.randomUUID();
 
       when(modelInvocationService.invokeWithActor(any(), any(), any(), any(), any()))
-          .thenThrow(new BudgetExceededException(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR, "Presupuesto diario de tokens agotado"));
+          .thenThrow(new BudgetExceededException(
+            ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR,
+            "Presupuesto diario de tokens agotado"));
 
       TutorInteractionService.Request request =
           new TutorInteractionService.Request(
@@ -461,10 +465,10 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
       UUID learnerId = UUID.randomUUID();
       UUID challengeId = UUID.randomUUID();
       UUID cohortId = UUID.randomUUID();
-      
+
       ConversationRepository brokenRepo = mock(ConversationRepository.class);
       when(brokenRepo.save(any())).thenThrow(new RuntimeException("DB Connection Refused"));
-      
+
       TutorInteractionService brokenService = new TutorInteractionService(
             modelInvocationService,
             new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, new com.fasterxml.jackson.databind.ObjectMapper()),
@@ -479,7 +483,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
               new TutorInteractionService.Request.Content("Duda", null),
               new TutorInteractionService.Request.Safety("low", null));
 
-      org.assertj.core.api.Assertions.assertThatThrownBy(() -> 
+      org.assertj.core.api.Assertions.assertThatThrownBy(() ->
           brokenService.respond(request, UUID.randomUUID(), callerActor))
           .isInstanceOf(RuntimeException.class)
           .hasMessage("DB Connection Refused");

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -292,7 +293,7 @@ class TutorConversationHistoryComprehensiveBddTest {
     /**
      * Valida el criterio CA5 de H03 (anti-enumeración de recursos):
      * Si un alumno intenta acceder al historial de una conversación que pertenece a otro alumno,
-     * el servicio lanza ResourceNotFoundException ("Conversación no encontrada"),
+     * el servicio lanza ConversationOwnershipException ("Conversación no encontrada"),
      * evitando revelar si el identificador existe o pertenece a otro usuario.
      */
     @Test
@@ -324,12 +325,28 @@ class TutorConversationHistoryComprehensiveBddTest {
     @Test
     @DisplayName("GIVEN un conversationId inexistente WHEN se pide historial THEN responde 404 con mensaje idéntico")
     void givenNonExistentConversation_whenRequestingHistory_thenRespondIdenticalNotFound() {
-      UUID alumnoId = UUID.randomUUID();
+      UUID alumnoA = UUID.randomUUID();
+      UUID alumnoB = UUID.randomUUID();
+      UUID convIdAjena = UUID.randomUUID();
       UUID idInexistente = UUID.randomUUID();
 
-      assertThatThrownBy(() -> conversationService.messages(idInexistente, alumnoId))
-          .isInstanceOf(ResourceNotFoundException.class)
-          .hasMessageContaining("no encontrada");
+      conversationRepo.save(
+          new Conversation(
+              new Conversation.Identity(convIdAjena, UUID.randomUUID(), alumnoA, UUID.randomUUID()),
+              new Conversation.Details("Privada Alumno A", "ABIERTA", OffsetDateTime.now())));
+
+      Throwable exAjena = catchThrowable(() -> conversationService.messages(convIdAjena, alumnoB));
+      Throwable exInexistente = catchThrowable(() -> conversationService.messages(idInexistente, alumnoB));
+
+      assertThat(exAjena).isInstanceOf(ConversationOwnershipException.class);
+      assertThat(exInexistente).isInstanceOf(ResourceNotFoundException.class);
+      assertThat(exAjena.getMessage())
+          .as("Los mensajes de error deben ser idénticos para evitar enumeración")
+          .contains("no encontrada", convIdAjena.toString());
+      assertThat(exInexistente.getMessage())
+          .contains("no encontrada", idInexistente.toString());
+      assertThat(exAjena.getMessage().replace(convIdAjena.toString(), "ID"))
+          .isEqualTo(exInexistente.getMessage().replace(idInexistente.toString(), "ID"));
     }
 
     /**

@@ -105,8 +105,12 @@ class TutorPromptAndMetricsComprehensiveTest {
           new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
 
       UUID convId = UUID.randomUUID();
-      Message m1 = new Message(UUID.randomUUID(), convId, Message.ROL_ALUMNO, "Tengo dudas con pilas", OffsetDateTime.now().minusMinutes(2));
-      Message m2 = new Message(UUID.randomUUID(), convId, Message.ROL_TUTOR, "Recordá el principio LIFO", OffsetDateTime.now().minusMinutes(1));
+      Message m1 = new Message(
+            UUID.randomUUID(), convId, Message.ROL_ALUMNO, "Tengo dudas con pilas",
+            OffsetDateTime.now().minusMinutes(2));
+      Message m2 = new Message(
+            UUID.randomUUID(), convId, Message.ROL_TUTOR, "Recordá el principio LIFO",
+            OffsetDateTime.now().minusMinutes(1));
 
       String rendered = template.buildUserPrompt("desafio-pilas", "¿Qué significa LIFO?", List.of(m1, m2));
 
@@ -147,9 +151,12 @@ class TutorPromptAndMetricsComprehensiveTest {
          hugeHistory.add(new Message(UUID.randomUUID(), UUID.randomUUID(), Message.ROL_ALUMNO, "Mensaje " + i, OffsetDateTime.now()));
       }
 
-      String rendered = template.buildUserPrompt("desafio-huge", "Duda final", hugeHistory);
-      
+            String rendered = template.buildUserPrompt("desafio-huge", "Duda final", hugeHistory);
+
       assertThat(rendered).isNotBlank();
+      assertThat(rendered).contains("Mensaje 0");
+      assertThat(rendered).contains("Mensaje 500");
+      assertThat(rendered).contains("Mensaje 999");
       assertThat(rendered).contains("Duda final");
     }
   }

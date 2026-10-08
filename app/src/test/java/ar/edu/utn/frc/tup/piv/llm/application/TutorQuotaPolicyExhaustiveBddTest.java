@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics;
@@ -170,26 +172,43 @@ class TutorQuotaPolicyExhaustiveBddTest {
 
       for (int i = 1; i <= 15; i++) {
         messageRepo.save(
-            new Message(new Message.Core(UUID.randomUUID(), convId1, Message.ROL_ALUMNO, "Intento 1 Msg " + i, OffsetDateTime.now().minusHours(1).plusMinutes(i)), new Message.Audit(attemptId1, null, null), Message.Execution.EMPTY));
+            new Message(
+            new Message.Core(UUID.randomUUID(), convId1, Message.ROL_ALUMNO, "Intento 1 Msg " + i,
+                OffsetDateTime.now().minusHours(1).plusMinutes(i)),
+            new Message.Audit(attemptId1, null, null), Message.Execution.EMPTY));
       }
 
       TutorQuotaPolicy policy = new TutorQuotaPolicy(new QuotaRegistry(), 15, false);
 
-      // WHEN: El alumno intenta consultar desde un intento nuevo (attemptId distinto, nueva conversacion)
+            // WHEN: El alumno intenta consultar desde un intento nuevo (attemptId2 y convId2 distintos a través del servicio)
       UUID convId2 = UUID.randomUUID();
+      UUID attemptId2 = UUID.randomUUID();
 
       conversationRepo.save(
           new Conversation(
               new Conversation.Identity(convId2, courseCohortId, learnerId, challengeId),
               new Conversation.Details("Intento 2", "ABIERTA", OffsetDateTime.now())));
 
-      // THEN: La verificación de cuota detecta que para challengeId el alumno ya tiene 15 mensajes acumulados
-      assertThatThrownBy(() ->
-          policy.enforce(learnerId, courseCohortId, challengeId, conversationRepo, messageRepo, metrics))
+      TutorInteractionService service = new TutorInteractionService(
+          modelInvocationService,
+          new TutorInteractionService.Bookkeeping(idempotencyRepo, auditRepo, mapper),
+          new TutorInteractionService.ConversationStore(conversationRepo, messageRepo),
+          metrics,
+          8000L,
+          policy);
+
+      TutorInteractionService.Request request = new TutorInteractionService.Request(
+          new TutorInteractionService.Request.Identity(attemptId2, challengeId, courseCohortId, learnerId),
+          new TutorInteractionService.Request.Content("Consulta en intento 2", convId2),
+          new TutorInteractionService.Request.Safety("medium", null));
+
+      // THEN: La verificación de cuota detecta acumulación entre intentos y rechaza
+      assertThatThrownBy(() -> service.respond(request, UUID.randomUUID(), callerActor))
           .isInstanceOf(QuotaExceededException.class)
           .satisfies(ex -> {
             QuotaExceededException qe = (QuotaExceededException) ex;
             assertThat(qe.getRetryAfterSeconds()).isZero();
+            assertThat(qe.getMessage()).contains("15 consultas al tutor para este desafío");
           });
     }
 

@@ -53,7 +53,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  * Cubre acuerdos de contrato clave (A0, A1, A3, A4, A5):
  * <ul>
  *   <li>Adopción estricta de snake_case en bodies y query params (A0).</li>
- *   <li>Rechazo de formato legacy camelCase con error de validación 400.</li>
+ *   <li>Rechazo de formato legacy camelCase con error de validación 422.</li>
  *   <li>Respuestas RFC 7807 (404 anti-enumeración, 429 con y sin Retry-After).</li>
  *   <li>Seguridad y resolución de identidad M2M por GatewayIdentityFilter.</li>
  * </ul>
@@ -144,7 +144,7 @@ class TutorWebMvcContractComprehensiveTest {
           .andExpect(jsonPath("$.state").value("completed"))
           .andExpect(jsonPath("$.conversacion_id").value(convId.toString()));
 
-      org.mockito.ArgumentCaptor<TutorInteractionService.Request> requestCaptor = 
+      org.mockito.ArgumentCaptor<TutorInteractionService.Request> requestCaptor =
           org.mockito.ArgumentCaptor.forClass(TutorInteractionService.Request.class);
       verify(tutorInteractionService).respond(requestCaptor.capture(), eq(idempotencyKey), any());
 
@@ -432,8 +432,14 @@ class TutorWebMvcContractComprehensiveTest {
       UUID convId = UUID.randomUUID();
       UUID attemptId = UUID.randomUUID();
 
-      Message m1 = new Message(new Message.Core(UUID.randomUUID(), convId, Message.ROL_ALUMNO, "¿Cómo uso arrays?", OffsetDateTime.now().minusMinutes(2)), new Message.Audit(attemptId, null, null), Message.Execution.EMPTY);
-      Message m2 = new Message(new Message.Core(UUID.randomUUID(), convId, Message.ROL_TUTOR, "Los arrays tienen tamaño fijo.", OffsetDateTime.now().minusMinutes(1)), new Message.Audit(attemptId, null, null), Message.Execution.EMPTY);
+      Message m1 = new Message(
+            new Message.Core(UUID.randomUUID(), convId, Message.ROL_ALUMNO,
+                "¿Cómo uso arrays?", OffsetDateTime.now().minusMinutes(2)),
+            new Message.Audit(attemptId, null, null), Message.Execution.EMPTY);
+      Message m2 = new Message(
+            new Message.Core(UUID.randomUUID(), convId, Message.ROL_TUTOR,
+                "Los arrays tienen tamaño fijo.", OffsetDateTime.now().minusMinutes(1)),
+            new Message.Audit(attemptId, null, null), Message.Execution.EMPTY);
 
       when(conversationService.messages(eq(convId), eq(learnerId)))
           .thenReturn(List.of(m1, m2));
@@ -486,7 +492,7 @@ class TutorWebMvcContractComprehensiveTest {
 
     /**
      * Valida que una petición con un servicio llamador no autorizado (distinto a practical-challenge-service)
-     * es rechazada con 403 Forbidden.
+     * es rechazada con 401 Unauthorized.
      */
     @Test
     @DisplayName("GIVEN llamador no confiable WHEN llamada al tutor THEN responde 403 Forbidden")
@@ -516,7 +522,7 @@ class TutorWebMvcContractComprehensiveTest {
 
     /**
      * Valida que una petición con scope insuficiente (por ejemplo llm.read en vez de llm.tutor.interact)
-     * es rechazada con 403 Forbidden.
+     * es rechazada con 401 Unauthorized.
      */
     @Test
     @DisplayName("GIVEN scope faltante WHEN llamada al tutor THEN responde 403 Forbidden")
