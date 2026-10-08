@@ -16,6 +16,7 @@
 | [Ingesta visual (diagramas, tablas, OCR)](ingesta-visual.md) | `RagVisualIndexer`, `Tess4jOcrAdapter`, `PdfBoxTableExtractionAdapter`, `PageClassifier` | 🟢 | Tesseract en la imagen; topes de páginas y de OCR (HU #3989) |
 | [Reporte de calidad](calidad.md) | `RagQualityService`, `IngestionQualityEvaluator`, `rag_quality_reports` | 🟢 | `enforce=false` por defecto; OCR truncado → `passed=false` (HU #3989) |
 | [Chat con citas](chat.md) | `RagController` (`/chat`), `RagChatService`, `RagQueryGuardrail` | 🟡 | Sin proveedor real de LLM; `state=blocked` heredado sin usar |
+| [Calidad del RAG: reporte de la última corrida](reporte-benchmark.md) · [calibración del umbral](calibracion-umbral.md) | `RagBenchmarkService`, `RagBenchmarkReport`, `RagQualityCalibrationIT` (HU #3999) | 🟡 | Corpus sintético a validar con la cátedra; el umbral propuesto (0.82) espera aprobación, el default sigue en `-1` |
 | [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
 
 ## Qué se portó de `demoLLMSpringAi` y qué no
@@ -134,3 +135,20 @@ propia en `docs/07-…/historias/ep-09/`; su estado se sigue en el tablero de la
 
 Cumple el umbral obligatorio del 90% (`AGENTS.md` §6) y las reglas de dominio de RAG
 (`domain.rag`, con 90% mínimo por paquete).
+
+## Calidad del RAG (HU #3999)
+
+- **Reporte de la última corrida:** [`reporte-benchmark.md`](reporte-benchmark.md), con fecha,
+  commit, los KPIs de la épica (recall@3 ≥ 85 %, 100 % cita o abstención, 0 cruces entre cohortes)
+  y las consultas fallidas con su motivo (#4006).
+- **Calibración del umbral de abstención:** [`calibracion-umbral.md`](calibracion-umbral.md) (#4005).
+- Los dos se regeneran con embeddings reales (modelo ONNX `multilingual-e5-base`, no versionado):
+
+  ```bash
+  LLM_ONNX_LOCAL_MODEL_PATH=~/models/multilingual-e5-base/model_quantized.onnx \
+  LLM_ONNX_LOCAL_TOKENIZER_PATH=~/models/multilingual-e5-base/tokenizer.json \
+  ./mvnw -pl app -am verify -Dtest=NoUnit -Dsurefire.failIfNoSpecifiedTests=false \
+    -Dit.test=RagQualityCalibrationIT -Djacoco.skip=true
+  ```
+
+  Sin esas variables, `RagQualityCalibrationIT` queda salteado en `./mvnw verify`.

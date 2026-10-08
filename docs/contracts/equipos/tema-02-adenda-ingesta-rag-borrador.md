@@ -145,6 +145,29 @@ broker compartido. **A** queda como alternativa si Tema 02 no va a tener product
 | Material retirado por el docente | **`COURSE_MATERIAL_RETIRED`** `{materialId, version?, retiredBy, retiredAt}` (a confirmar), o `DELETE /api/llm/rag/material-ingestions/...` en la alternativa A | Retiro lógico: deja de participar de la búsqueda y conserva fila y chunks para auditoría (hoy `RagDocumentRepository.deactivate()`, sin `DELETE`). |
 | Cohorte archivada | `COURSE_ARCHIVED` (ya **propuesto** en el AsyncAPI, con payload pendiente; ver el punto 2 del contrato consolidado) | Cancela las ingestas pendientes de esa cohorte. Si el material cuelga del **template** (B-7), archivar una cohorte **no** retira el material del template: solo lo hace el retiro explícito. A confirmar (T02-8). |
 
+### 6.1 Propuesta de payload para `COURSE_ARCHIVED` (#3985)
+
+El AsyncAPI ya nombra `COURSE_ARCHIVED` en `courses.events`, pero sin payload ("lo define el
+productor"). Tema 07 ya tiene el caso de uso que lo atendería
+(`RagMaterialRetirementService.retireCourse`): descarta los trabajos de ingesta abiertos de la
+cohorte (`QUEUED`, `RUNNING` y `FAILED`), retira cada versión no retirada y deja la transición en la
+auditoría append-only (`llm.rag_version_transitions`). **El consumidor no se implementa hasta que
+Tema 02 acuerde el payload.** Propuesta, todo **(a confirmar con Tema 02)**:
+
+| Campo | Tipo | Obligatorio | Para qué lo usa Tema 07 |
+|---|---|---:|---|
+| `courseCohortId` | UUID | Sí | Cohorte cuyo material se retira. También es la key del mensaje. |
+| `courseId` | UUID | No | Trazabilidad del curso académico. |
+| `archivedAt` | date-time ISO-8601 | Sí | Instante del archivo; queda en los logs del retiro. |
+| `archivedBy` | UUID | No | Usuario que archivó; si viene, es el actor de la auditoría. |
+| `finalState` | `ARCHIVED` \| `CLOSED` | Sí | Distingue archivo de cierre; Tema 07 retira el material en ambos. |
+
+Envelope estándar (`eventId`, `eventType`, `eventVersion: 1`, `timestamp`, `producer`) con
+`traceparent` y `X-Request-Id` en headers; Tema 07 deduplica por `eventId` igual que los eventos
+de material. Depende de **B-7**: si el material termina colgando del template y no de la cohorte,
+archivar una cohorte no debería retirarlo, y este caso de uso pasaría a ser solo el descarte de
+trabajos pendientes.
+
 ## 7. Límites y validaciones
 
 | Regla | Valor | Hoy en el código |

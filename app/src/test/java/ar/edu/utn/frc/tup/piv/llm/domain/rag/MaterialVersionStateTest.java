@@ -34,6 +34,7 @@ class MaterialVersionStateTest {
           List.of(FAILED, RETIRED),
           List.of(READY, ACTIVE),
           List.of(READY, RETIRED),
+          List.of(ACTIVE, READY),
           List.of(ACTIVE, RETIRED));
 
   static Stream<Arguments> validTransitions() {
@@ -75,10 +76,10 @@ class MaterialVersionStateTest {
   }
 
   @Test
-  @DisplayName("La matriz cubre las 36 combinaciones: 9 válidas y 27 inválidas")
+  @DisplayName("La matriz cubre las 36 combinaciones: 10 válidas y 26 inválidas")
   void theMatrixCoversEveryPair() {
-    assertThat(validTransitions()).hasSize(9);
-    assertThat(invalidTransitions()).hasSize(27);
+    assertThat(validTransitions()).hasSize(10);
+    assertThat(invalidTransitions()).hasSize(26);
   }
 
   @ParameterizedTest
@@ -87,6 +88,12 @@ class MaterialVersionStateTest {
     assertThat(from.canTransitionTo(null)).isFalse();
     assertThatThrownBy(() -> from.transitionTo(null))
         .isInstanceOf(InvalidMaterialVersionTransitionException.class);
+  }
+
+  @Test
+  @DisplayName("#3986: una versión activa reemplazada vuelve a READY y puede reactivarse")
+  void aReplacedActiveVersionGoesBackToReady() {
+    assertThat(ACTIVE.transitionTo(READY).transitionTo(ACTIVE)).isEqualTo(ACTIVE);
   }
 
   @Test
@@ -125,5 +132,40 @@ class MaterialVersionStateTest {
   void allowedTargetsCannotBeModified() {
     assertThatThrownBy(() -> READY.allowedTargets().add(QUEUED))
         .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  @Test
+  @DisplayName("#3980: una versión indexada es READY, ACTIVE o RETIRED según su fila")
+  void indexedVersionsDeriveFromTheirDocumentRow() {
+    assertThat(MaterialVersionState.ofIndexed(false, false)).isEqualTo(READY);
+    assertThat(MaterialVersionState.ofIndexed(true, false)).isEqualTo(ACTIVE);
+    assertThat(MaterialVersionState.ofIndexed(false, true)).isEqualTo(RETIRED);
+    assertThat(MaterialVersionState.ofIndexed(true, true)).isEqualTo(RETIRED);
+  }
+
+  @Test
+  @DisplayName("#3980: una versión sin documento toma el estado de su trabajo de ingesta")
+  void pendingVersionsDeriveFromTheirJob() {
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.QUEUED)).isEqualTo(QUEUED);
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.RUNNING)).isEqualTo(RUNNING);
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.FAILED)).isEqualTo(FAILED);
+    assertThat(MaterialVersionState.ofPendingJob(RagJobState.DEAD_LETTER)).isEqualTo(FAILED);
+  }
+
+  @Test
+  void aSucceededJobOrANullStateIsNotAPendingVersion() {
+    assertThatThrownBy(() -> MaterialVersionState.ofPendingJob(RagJobState.SUCCEEDED))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> MaterialVersionState.ofPendingJob(null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void anActiveVersionReportsItself() {
+    var active = new MaterialVersion(java.util.UUID.randomUUID(), 2, ACTIVE, "abc", null, null);
+    var ready = new MaterialVersion(java.util.UUID.randomUUID(), 3, READY, "def", null, null);
+
+    assertThat(active.active()).isTrue();
+    assertThat(ready.active()).isFalse();
   }
 }
