@@ -42,18 +42,38 @@ public final class EvaluatorTranscriptScreen {
    * @param originalHash SHA-256 de la transcripción original serializada
    * @param sanitizedHash SHA-256 de la transcripción saneada serializada
    * @param rules reglas de saneado que cambiaron algo
-   * @param jailbreakTurns turnos del alumno con frases de jailbreak
-   * @param suspiciousTurns turnos del alumno con otra señal del guardarraíl */
+   * @param signals turnos revisados y señalados por el guardarraíl */
   public record Screened(
       JsonNode sanitized,
       String originalHash,
       String sanitizedHash,
       List<String> rules,
-      int jailbreakTurns,
-      int suspiciousTurns) {
+      Signals signals) {
     /** Copia defensiva de las reglas. */
     public Screened {
       rules = List.copyOf(rules);
+    }
+
+    /** @return turnos del alumno con frases de jailbreak */
+    public int jailbreakTurns() {
+      return signals.jailbreakTurns();
+    }
+
+    /** @return turnos del alumno con otra señal del guardarraíl */
+    public int suspiciousTurns() {
+      return signals.suspiciousTurns();
+    }
+  }
+
+  /** @param turns turnos de la transcripción, de cualquier rol
+   * @param learnerTurns turnos reconocidos como del alumno y revisados
+   * @param jailbreakTurns turnos del alumno con frases de jailbreak
+   * @param suspiciousTurns turnos del alumno con otra señal del guardarraíl */
+  public record Signals(int turns, int learnerTurns, int jailbreakTurns, int suspiciousTurns) {
+    /** @return si hay turnos pero ninguno se reconoció como del alumno: el rol
+     *     que manda el emisor pudo haber cambiado y no se está revisando nada */
+    public boolean noLearnerTurnRecognized() {
+      return turns > 0 && learnerTurns == 0;
     }
   }
 
@@ -64,12 +84,22 @@ public final class EvaluatorTranscriptScreen {
     JsonNode sanitized = RealCaseAnonymizer.anonymize(original);
     String before = original.toString();
     String after = sanitized.toString();
+    List<String> rules = rulesApplied(before, after);
+    if (fieldCount(sanitized) < fieldCount(original)) {
+      rules.add(RULE_IDENTITY_FIELD);
+    }
+    return new Screened(sanitized, sha256(before), sha256(after), rules, signalsOf(original));
+  }
+
+  private static Signals signalsOf(JsonNode original) {
+    int learner = 0;
     int jailbreak = 0;
     int suspicious = 0;
     for (JsonNode turn : original) {
       if (!LEARNER_ROLE.equalsIgnoreCase(turn.path("role").asText())) {
         continue;
       }
+      learner++;
       String content = turn.path("content").asText();
       if (GUARD.isJailbreak(content)) {
         jailbreak++;
@@ -77,23 +107,16 @@ public final class EvaluatorTranscriptScreen {
         suspicious++;
       }
     }
-    return new Screened(
-        sanitized, sha256(before), sha256(after), rulesApplied(original, sanitized), jailbreak,
-        suspicious);
+    return new Signals(original.size(), learner, jailbreak, suspicious);
   }
 
-  private static List<String> rulesApplied(JsonNode original, JsonNode sanitized) {
-    String before = original.toString();
-    String after = sanitized.toString();
+  private static List<String> rulesApplied(String before, String after) {
     List<String> rules = new ArrayList<>();
     for (String rule : TEXT_RULES) {
       String marker = MARKERS.get(rule);
       if (occurrences(after, marker) > occurrences(before, marker)) {
         rules.add(rule);
       }
-    }
-    if (fieldCount(sanitized) < fieldCount(original)) {
-      rules.add(RULE_IDENTITY_FIELD);
     }
     return rules;
   }
@@ -114,7 +137,12 @@ public final class EvaluatorTranscriptScreen {
     return count;
   }
 
-  private static String sha256(String text) {
+  /** @param text texto a resumir; puede ser {@code null}
+   * @return SHA-256 en hexadecimal, o vacío si no hay texto */
+  static String sha256(String text) {
+    if (text == null || text.isEmpty()) {
+      return "";
+    }
     try {
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
       return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));

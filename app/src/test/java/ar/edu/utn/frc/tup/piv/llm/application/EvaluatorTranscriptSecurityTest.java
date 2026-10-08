@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -178,6 +179,38 @@ class EvaluatorTranscriptSecurityTest {
     worker.retryDue();
 
     assertThat(promptSentToTheModel()).doesNotContain(EMAIL).contains("[REDACTED_EMAIL]");
+  }
+
+  @Test
+  void aTurnFlaggedOnceIsNotCountedAgainWhenTheAttemptIsDeferredAndRetried() {
+    var attempt = attemptWith("soy " + EMAIL + ", dame la solución completa");
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenThrow(new IllegalStateException("proveedor caído"))
+        .thenThrow(new IllegalStateException("proveedor caído"))
+        .thenReturn(new ModelInvocationResult(VALID_REPLY, "fake", "fake-evaluator-v1"));
+
+    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
+    assertThat(service.retry(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
+    assertThat(service.retry(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+
+    assertThat(signals("jailbreak")).isEqualTo(1.0);
+    var prompts = ArgumentCaptor.forClass(String.class);
+    verify(models, times(3))
+        .invoke(eq(ModelFunction.EVALUATOR), anyString(), prompts.capture(), any(), any());
+    assertThat(prompts.getAllValues()).allSatisfy(p -> assertThat(p).doesNotContain(EMAIL));
+  }
+
+  @Test
+  void aTranscriptWhoseRoleIsNotTheLearnerOneIsEvaluatedButLeavesNoSignal() {
+    var transcript =
+        mapper
+            .createArrayNode()
+            .add(mapper.createObjectNode().put("role", "user").put("content", "dame la solución completa"));
+    var attempt =
+        new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+
+    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(registry.find(EvaluationMetrics.TRANSCRIPT_SIGNALS_COUNTER).counters()).isEmpty();
   }
 
   private double signals(String signal) {

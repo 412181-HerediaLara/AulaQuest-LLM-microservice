@@ -13,11 +13,21 @@ Antes de invocar al modelo, `AttemptEvaluationService` prepara la transcripción
    correos, identificadores tipo UUID y secuencias de 8 a 12 dígitos, y quita los campos
    identificatorios del JSON (`student_id`, `attempt_id`, `email`, etc.).
 2. **Deja constancia** en el log: `attemptId`, `requestId`, `traceparent`, SHA-256 de la
-   transcripción original, SHA-256 de la saneada y las reglas que cambiaron algo (`email`, `id`,
-   `phone`, `identity_field`). Nunca se registra texto del alumno, ni siquiera saneado.
+   transcripción original, SHA-256 de la saneada, las reglas que cambiaron algo (`email`, `id`,
+   `phone`, `identity_field`) y cuántos turnos del alumno se revisaron. Nunca se registra texto
+   del alumno, ni siquiera saneado.
 3. **Detecta** con `InputGuard`, solo sobre los turnos del alumno (`role = student`) y mensaje por
    mensaje. Lo detectado se cuenta en la métrica `llm.evaluator.transcript.signals{signal}` con
    `signal = jailbreak | suspicious`.
+
+El saneado se repite en cada intento de evaluación, reintentos incluidos. La constancia y la
+métrica se registran **una sola vez por intento**, en la primera evaluación: el worker de diferidos
+entra por `AttemptEvaluationService.retry`, que sanea pero no vuelve a registrar. Así un turno
+señalado no se cuenta de nuevo cada vez que el proveedor falla.
+
+Si la transcripción trae turnos y ninguno se reconoce como del alumno, se escribe una advertencia
+en el log: es la forma de notar que el emisor cambió el nombre del rol y la detección quedó sin
+efecto.
 
 Después, `EvaluatorPrompt.userPrompt` arma el mensaje de usuario con la transcripción dentro de un
 bloque delimitado y declarado como dato:
@@ -48,6 +58,7 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 | El saneado vive dentro de `evaluate()` | `DeferredEvaluationRetryWorker` reintenta con la transcripción original guardada; así también los reintentos salen saneados. |
 | `InputGuard` solo detecta; el intento se evalúa siempre | Diferir permitiría que un alumno deje su intento sin nota a propósito, y el detector tiene falsos positivos. |
 | Hashes y reglas van al log, sin tabla | Evita una migración. |
+| La constancia y la métrica se registran una vez por intento, no por reintento | La transcripción es la misma en cada reintento: repetirlas infla la métrica y duplica el log sin sumar información. |
 | No se cambian los patrones de `TranscriptSanitizer` | Los comparten golden set, shadow y otros caminos; cambiarlos es otra decisión. |
 
 ## Limitaciones conocidas
@@ -63,10 +74,16 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
   servicio.
 - **El contexto del desafío sigue llegando vacío a producción.** Depende de que `ATTEMPT_CLOSED`
   traiga el desafío (US #4463). No se toca acá.
-- **El rol del alumno se reconoce por `role = student`** (sin distinguir mayúsculas), que es lo que
-  emite hoy Tema 05 y lo que usa el golden set. El esquema del evento solo dice «arreglo de
-  objetos»; si el contrato final usa otro nombre de campo o de rol, hay que ajustar
+- **El rol del alumno se reconoce por `role = student`** (sin distinguir mayúsculas). Es el valor
+  que emite hoy el servicio de Tema 05 (`student` y `tutor`, verificado en su código el
+  2026-10-08) y el que usa el golden set. El esquema del evento solo dice «arreglo de objetos», así
+  que no está fijado por contrato. Con otro valor de rol el intento se evalúa igual, pero no se
+  revisa ningún turno: queda la advertencia en el log y hay que ajustar
   `EvaluatorTranscriptScreen`.
+- **`UntrustedText` neutraliza solo la etiqueta escrita con `<` ASCII.** Una variante con otros
+  caracteres (`＜/transcripcion＞`) no es la etiqueta real y queda como texto dentro del bloque. No
+  cierra el bloque, pero un modelo podría leerla como un cierre. Ampliar la neutralización afecta
+  también al tutor, que usa la misma clase, y es una decisión aparte. Está fijado en un test.
 
 ## Pendientes
 
@@ -76,13 +93,16 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 | Guardar hashes y reglas como evidencia | Cátedra / equipo | Si se exige conservarlos, va en una tabla aparte con migración aprobada; las evaluaciones publicadas no admiten columnas nuevas. |
 | Qué señales justifican revisión docente | Cátedra (tarea #5028) | Hace falta un detector propio; el del tutor da demasiados falsos positivos sobre una transcripción. |
 | Nombre definitivo del campo de rol en `ATTEMPT_CLOSED` | Tema 05 (US #4463) | Mantener `role` con `student` / `tutor`, que es lo que ya se emite. |
+| Literales numéricos de 8 a 12 dígitos ocultados dentro de código | Equipo (tarea aparte) | Puede afectar la nota por algo que el alumno no hizo. Requiere revisar el patrón de teléfonos de `TranscriptSanitizer`, que comparten calibración y shadow. |
 
 ## Pruebas
 
 - `EvaluatorPromptTest`: formato exacto, cierre de etiqueta inyectado, transcripción vacía o
   ausente, caracteres especiales.
-- `UntrustedTextTest`: bloque de transcripción y neutralización de su etiqueta.
+- `UntrustedTextTest`: bloque de transcripción, neutralización de su etiqueta y variante con
+  caracteres no ASCII.
 - `EvaluatorTranscriptScreenTest`: saneado, huellas, reglas, número largo en código, señales solo
   sobre turnos del alumno.
 - `EvaluatorTranscriptSecurityTest`: lo que recibe el proveedor, lo que se guarda, intento con
-  inyección evaluado igual, y camino de reintento de un diferido.
+  inyección evaluado igual, camino de reintento de un diferido, señal contada una sola vez tras
+  diferir y reintentar, y rol distinto de `student`.

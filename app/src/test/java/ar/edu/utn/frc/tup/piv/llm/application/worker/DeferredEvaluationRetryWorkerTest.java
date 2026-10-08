@@ -74,12 +74,12 @@ class DeferredEvaluationRetryWorkerTest {
 
   @Test
   void aRetryThatEvaluatesTheAttemptLeavesTheRowAndTheIncidentToTheRecorder() {
-    when(evaluation.evaluate(any())).thenReturn(EvaluationOutcome.COMPLETED);
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
 
     worker.retryDue();
 
     var attempt = ArgumentCaptor.forClass(ClosedAttempt.class);
-    verify(evaluation).evaluate(attempt.capture());
+    verify(evaluation).retry(attempt.capture());
     assertThat(attempt.getValue().attemptId()).isEqualTo(entry.attempt().attemptId());
     assertThat(attempt.getValue().transcript()).isEqualTo(entry.attempt().transcript());
     verify(deferred, never()).recordRetryFailure(any(), any(), any());
@@ -88,18 +88,18 @@ class DeferredEvaluationRetryWorkerTest {
 
   @Test
   void aRetryRunsWithoutChallengeIdBecauseTheQueueDoesNotStoreIt() {
-    when(evaluation.evaluate(any())).thenReturn(EvaluationOutcome.COMPLETED);
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
 
     worker.retryDue();
 
     var attempt = ArgumentCaptor.forClass(ClosedAttempt.class);
-    verify(evaluation).evaluate(attempt.capture());
+    verify(evaluation).retry(attempt.capture());
     assertThat(attempt.getValue().challengeId()).isNull();
   }
 
   @Test
   void aRetryThatIsDeferredAgainKeepsTheReasonAndBacksOff() {
-    when(evaluation.evaluate(any())).thenReturn(EvaluationOutcome.DEFERRED);
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.DEFERRED);
     Instant before = Instant.now();
 
     worker.retryDue();
@@ -113,7 +113,7 @@ class DeferredEvaluationRetryWorkerTest {
 
   @Test
   void exhaustingTheRetriesAnnouncesTheLongPendingAttemptAndClosesTheIncident() {
-    when(evaluation.evaluate(any())).thenReturn(EvaluationOutcome.DEFERRED);
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.DEFERRED);
     when(deferred.recordRetryFailure(eq(entry.attempt().attemptId()), isNull(), any()))
         .thenReturn(true);
 
@@ -124,7 +124,7 @@ class DeferredEvaluationRetryWorkerTest {
 
   @Test
   void anUnexpectedFailureCountsAsAFailedRetryInsteadOfLeavingTheRowRunning() {
-    when(evaluation.evaluate(any())).thenThrow(new IllegalStateException("db down"));
+    when(evaluation.retry(any())).thenThrow(new IllegalStateException("db down"));
 
     worker.retryDue();
 
@@ -137,7 +137,7 @@ class DeferredEvaluationRetryWorkerTest {
   void eachRetryRunsWithItsOwnRequestIdAndTraceparent() {
     var requestId = new AtomicReference<String>();
     var traceparent = new AtomicReference<String>();
-    when(evaluation.evaluate(any()))
+    when(evaluation.retry(any()))
         .thenAnswer(
             invocation -> {
               requestId.set(MDC.get(TraceContext.REQUEST_ID_MDC_KEY));
@@ -159,7 +159,7 @@ class DeferredEvaluationRetryWorkerTest {
 
     worker.retryDue();
 
-    verify(evaluation, never()).evaluate(any());
+    verify(evaluation, never()).retry(any());
   }
 
   @Test

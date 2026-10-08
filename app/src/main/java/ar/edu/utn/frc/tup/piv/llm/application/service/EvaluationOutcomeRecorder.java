@@ -79,24 +79,33 @@ public class EvaluationOutcomeRecorder {
     deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, true));
   }
 
-  /** Deja constancia del saneado de la transcripción que va al proveedor: las
-   * dos huellas, las reglas aplicadas y las señales, sin texto del alumno. El
-   * log lleva el requestId y el traceparent del MDC. No es evidencia de largo
-   * plazo: la retención del log no la define este servicio (US #4993).
+  /** Deja constancia del saneado de la transcripción que va al proveedor
+   * (huellas, reglas y señales, sin texto del alumno), una vez por intento y
+   * no en cada reintento. No es evidencia de largo plazo: la retención del
+   * log no la define este servicio (US #4993).
    * @param attemptId intento que se va a evaluar
    * @param screened resultado de sanear la transcripción */
   public void recordTranscriptScreen(UUID attemptId, EvaluatorTranscriptScreen.Screened screened) {
     LOG.info(
         "Transcripción de {} saneada [requestId={}, traceparent={}, original={}, saneada={},"
-            + " reglas={}, jailbreak={}, sospechosos={}]",
+            + " reglas={}, turnosAlumno={}, jailbreak={}, sospechosos={}]",
         attemptId,
         MDC.get(TraceContext.REQUEST_ID_MDC_KEY),
         MDC.get(TraceContext.TRACEPARENT_MDC_KEY),
         screened.originalHash(),
         screened.sanitizedHash(),
         screened.rules(),
+        screened.signals().learnerTurns(),
         screened.jailbreakTurns(),
         screened.suspiciousTurns());
+    if (screened.signals().noLearnerTurnRecognized()) {
+      // El rol del alumno pudo haber cambiado en ATTEMPT_CLOSED: sin este aviso la
+      // métrica de señales quedaría en cero sin que nadie lo note.
+      LOG.warn(
+          "Transcripción de {} con {} turnos y ninguno reconocido como del alumno: no se revisó",
+          attemptId,
+          screened.signals().turns());
+    }
     metrics.recordTranscriptSignals("jailbreak", screened.jailbreakTurns());
     metrics.recordTranscriptSignals("suspicious", screened.suspiciousTurns());
   }
