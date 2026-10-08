@@ -172,16 +172,25 @@
 
 | Tarea | Resumen | Tipo | h | Dep. | CA / Esc. | Estado |
 |---|---|---|---:|---|---|---|
-| **T1** *(ref a asignar)* | Acordar criterios, muestra y set de recuperación | Investigación / Análisis | 3 | — | CA1, CA2 · Esc. 0 | ⚪ Borrador |
-| **T2** *(ref a asignar)* | Evaluar y documentar el modo SIN IA | Investigación / Documentación | 3 | T1 | CA1, CA2 · A1–A4 | ⚪ Borrador |
-| **T3** *(ref a asignar)* | Evaluar y documentar el modo CON IA | Investigación / Documentación | 3 | T1 | CA1, CA2 · B1–B4 | ⚪ Borrador |
-| **T4** *(ref a asignar)* | Evaluar la capa de decisiones (JEV vs. on-prem) | Investigación / Documentación | 3 | T1 | CA1, CA2 · C1–C4 | ⚪ Borrador |
-| **T5** *(ref a asignar)* | Definir el contrato común y la conmutación/fallback | Diseño / Análisis | 2 | T2, T3 | CA3 · B4, D1 | ⚪ Borrador |
+| **T1** *(ref a asignar)* | Acordar criterios, muestra y set de recuperación | Investigación / Análisis | 3 | — | CA1, CA2 · Esc. 0 | 🟢 Hecha |
+| **T2** *(ref a asignar)* | Evaluar y documentar el modo SIN IA | Investigación / Documentación | 3 | T1 | CA1, CA2 · A1–A4 | 🟢 Hecha |
+| **T3** *(ref a asignar)* | Evaluar y documentar el modo CON IA | Investigación / Documentación | 3 | T1 | CA1, CA2 · B1–B4 | 🟢 Hecha |
+| **T4** *(ref a asignar)* | Evaluar la capa de decisiones (JEV vs. on-prem) | Investigación / Documentación | 3 | T1 | CA1, CA2 · C1–C4 | 🟢 Hecha |
+| **T5** *(ref a asignar)* | Definir el contrato común y la conmutación/fallback | Diseño / Análisis | 2 | T2, T3 | CA3 · B4, D1 | 🟢 Hecha |
 | **T6** *(ref a asignar)* | Redactar el informe comparado y proponer historias | Documentación | 1 | T2–T5 | CA1, CA2, CA5 · D2–D3 | 🟢 Hecha |
-| **T7** *(ref a asignar)* | Redactar el ADR-025 (arquitectura de la doble implementación de RAG) | Documentación / Gestión | 1 | T6 | CA3 · D1 | ⚪ Borrador |
+| **T7** *(ref a asignar)* | Redactar el ADR-025 (arquitectura de la doble implementación de RAG) | Documentación / Gestión | 1 | T6 | CA3 · D1 | 🟢 Redactado *(Propuesto)* |
 | **Total** | | | **16** | | | |
 
 Desglose SMART completo en [`tareas/ep-09/spike-01.md`](../../tareas/ep-09/spike-01.md).
+
+> T1–T6 quedan documentadas en el spike `04` (T1 con la muestra del PRD y el set de `LLM-EP09-H08`
+> designado; la promoción al corpus real de cátedra es **#4000**) y T7 con el ADR. Las **historias
+> derivadas** quedan **propuestas** en el spike §11 — HU-A `LLM-EP09-H10` (indexado con y sin IA) y
+> HU-B `LLM-EP09-H11` (consulta con contrato único y conmutación), sin cargar en Taiga. Las cifras
+> cuantitativas marcadas `(a medir)` (recall@K, latencia, costo) se completan al correr el set con
+> material real de la cátedra. La decisión se congela en el
+> [`ADR-025`](../../../../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)
+> (redactado; **pendiente de aceptación formal**).
 
 ---
 

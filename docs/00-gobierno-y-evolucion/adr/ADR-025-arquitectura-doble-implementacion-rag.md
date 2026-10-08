@@ -1,0 +1,207 @@
+# ADR-025 — Arquitectura de la doble implementación de RAG (SIN IA vs. CON IA vs. capa de decisiones)
+
+- **Estado:** Propuesto (2026-10-08) — redactado por pedido explícito del responsable de
+  `LLM-EP09-SPIKE-01`. Congela la recomendación del spike
+  [`04 — RAG comparado`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md);
+  queda pendiente la **aceptación formal** por quien gobierna los ADR y el equipo (ver `Pendientes`).
+- **Fecha:** 2026-10-08
+- **Origen:** tarea **T7** de `LLM-EP09-SPIKE-01` (spike de la doble implementación de RAG), rama
+  `feature/ep09-documentacion-contrato-y-spike`. Insumo: el informe comparado del spike `04`.
+- **Relación con otros ADR:** se relaciona con el
+  [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api)
+  ("Embeddings locales, no por API"): la preferencia de soberanía sigue vigente, pero **este ADR no
+  confirma el proveedor local**; si la medición de RAM/CPU lo desaconseja, adoptar embeddings cloud
+  exige revisar/superseder el ADR-006. Se apoya en
+  [ADR-004](../02-decisiones-y-pendientes.md) (pgvector en el Postgres existente),
+  [ADR-005](../02-decisiones-y-pendientes.md) (Java exclusivo),
+  [ADR-016](../02-decisiones-y-pendientes.md) (langchain4j en los adapters) y
+  [ADR-023](ADR-023-proveedor-de-embeddings-rag.md): **precisa su alcance** — ADR-023 aprobó
+  implementar el adaptador local y sus dependencias, pero **no la adopción productiva** del
+  proveedor ONNX; el proveedor (local vs. cloud) queda `(a medir)`. No crea tablas, migraciones ni
+  dependencias nuevas.
+- **Numeración:** ID local de la carpeta `adr/`; `025` era el próximo libre al redactar (001–024 ya
+  usados entre esta carpeta y el registro narrado de
+  [`02-decisiones-y-pendientes.md`](../02-decisiones-y-pendientes.md)).
+
+## Contexto
+
+El Product Owner fijó como **premisa no negociable** que la plataforma implemente **dos modos de
+RAG** —uno **SIN IA** (léxico/determinístico) y uno **CON IA** (embeddings + generación)— y evalúe
+una **capa de decisiones tipadas** (JEV de TypeSafe) por encima de ambos. El spike `04` definió
+**cómo** se implementa cada modo y **cómo conviven**, no si se hacen. Este ADR congela esa decisión
+para que el primer recorrido RAG completo de S14 no se construya a ciegas.
+
+Restricciones que enmarcan la decisión (verificadas en el repositorio):
+
+| Hecho | Evidencia |
+|---|---|
+| `pgvector` ya está habilitado y `rag_chunks.embedding` es `vector(768)` con índice HNSW coseno | `V28__tutor_conversations_and_rag.sql` |
+| Existe una implementación de embeddings local en proceso (ONNX, multilingual-e5-base, 768 dims), **apagada por defecto y sin modelo distribuido**; su adopción depende de la medición de RAM/CPU | `provider-onnx-local`, [ADR-023](ADR-023-proveedor-de-embeddings-rag.md) (`Pendientes` #2) |
+| Ya existe infraestructura de medición de recuperación (KPIs de EP-09, aislamiento por cohorte) | `V77__rag_benchmark_tables.sql`, `RagBenchmarkService` (HU #3999) |
+| La plataforma usa Java/Spring exclusivo; toda llamada a un modelo pasa por el AI Gateway (M1) | ADR-005, ADR-001 |
+| No se crean tablas, migraciones ni dependencias nuevas en este spike | Regla del spike y `AGENTS.md` §3 |
+
+El **set de evaluación de recuperación** que el spike exige **ya existe** como suite de benchmark del
+RAG; se **reutiliza** para medir, no se crea uno nuevo. Las mediciones cuantitativas siguen marcadas
+`(a medir)` mientras no se corran con corpus real de cátedra.
+
+## Opciones
+
+### Modo SIN IA — motor léxico
+
+- **A. PostgreSQL FTS nativo** (`tsvector` + GIN + `ts_rank_cd`) + compuerta + síntesis extractiva.
+- **B. BM25 real en Postgres**: `pg_search` (ParadeDB, AGPL-3) o `pg_fts` (PostgreSQL 17+, licencia
+  PostgreSQL). Suma una extensión a la base → requiere aprobación.
+- **C. Lucene embebido** (Apache-2.0): BM25 real, en proceso, pero el índice vive fuera de la base.
+- **D. Motor externo** (Meilisearch MIT/BUSL, Typesense GPL-3, OpenSearch, Elasticsearch): features
+  (typo-tolerance, faceting, híbrido) al costo de operar otro servicio.
+- **E. SQLite FTS5**: edge / un solo proceso; no multi-tenant.
+
+### Modo CON IA
+
+- **Embeddings:** local open-weights (Qwen3-Embedding, BGE-M3, multilingual-e5) vs. cloud (Gemini,
+  OpenAI, Cohere, Voyage). **Sin decidir**: el local preserva soberanía y no tiene costo marginal,
+  pero consume RAM/CPU del pod y ese costo todavía no se midió `(a medir)`.
+- **Runtime:** en proceso (ONNX/llama.cpp) vs. servicio aparte (TEI/Ollama); **en proceso solo si la
+  medición de RAM/CPU lo permite**.
+- **Base vectorial:** `pgvector` vs. motores dedicados (Qdrant, Milvus, Weaviate, …).
+- **Recuperación:** denso puro, sparse, **híbrido + RRF**, multi-vector, query rewriting.
+- **Reranking:** opcional (cross-encoder local o API).
+- **LLM de síntesis:** modelo económico **siempre detrás del AI Gateway**.
+
+### Capa de decisiones
+
+- **JEV (TypeSafe)**: API hosteada de decisiones tipadas (`choice`, `score`, `noul`); $0.042/1M de
+  entrada; 70–500 ms; no es self-hosted.
+- **Alternativas locales/on-prem**: `embedding-kNN`, Llama Prompt Guard 2, Llama Guard 3,
+  structured outputs de un LLM barato, semantic-router.
+
+## Comparación
+
+### Modo SIN IA
+
+| Criterio | A · PG `tsvector` | B · Postgres BM25 | C · Lucene | D · Externo | E · SQLite FTS5 |
+|---|---|---|---|---|---|
+| BM25 real | ❌ | ✅ | ✅ | ✅ (varía) | ✅ |
+| Dependencia nueva | Ninguna | Extensión DB | Librería Maven | Servicio + librería | Librería |
+| Servicio nuevo a operar | No | No | No | **Sí** | No |
+| Una sola base / un solo backup | **Sí** | **Sí** | No | No | Sí |
+| Costo marginal | $0 | $0 | $0 | costo de operar | $0 |
+| Multi-tenant por `scope_id` | Sí | Sí | Manual | Sí | Manual |
+| Latencia | `(a medir)` | `(a medir)` | `(a medir)` | <50 ms (publicado) | `(a medir)` |
+
+### Modo CON IA
+
+| Dimensión | Recomendado | Alternativa |
+|---|---|---|
+| Embeddings | **`(a medir)` — no decidido**: local open-weights (soberanía, $0 marginal, consume RAM/CPU) vs. cloud (sin RAM/CPU extra, manda el material afuera) | — |
+| Base vectorial | `pgvector` HNSW coseno (sin servicio extra, filtro + similitud en una consulta) | Qdrant/Milvus/Weaviate a mayor escala `(a medir)` |
+| Recuperación | Denso + híbrido RRF | Denso puro si el léxico no aporta |
+| Reranking | Opcional (cross-encoder sobre top-K) | — |
+| LLM de síntesis | Modelo económico vía AI Gateway | — |
+
+### Capa de decisiones
+
+| Criterio | JEV (hosteada) | Alternativa on-prem |
+|---|---|---|
+| Latencia | 70–500 ms (mediana ~171 ms) | `embedding-kNN` 4 ms · Prompt Guard 2 9.7 ms |
+| Costo | $0.042/1M in ($0.021/1.000 judgments) | $0 marginal (costo de cómputo) |
+| Soberanía | Baja (la consulta sale del entorno) | Alta (no manda datos afuera) |
+| Calibración | Sí (Brier 0.043) | Requiere montar y mantener el modelo |
+
+> Cifras de proveedores: foto con fecha del spike `04` §4–§5 (Octubre 2026); se reverifican en la
+> página oficial antes de fijarlas. Las `(a medir)` se completan con el plan del spike §10.
+
+## Decisión
+
+Se adopta la **doble implementación** con el siguiente dictamen por caso:
+
+1. **RAG SIN IA — PostgreSQL FTS nativo (`tsvector` + GIN) + compuerta de abstención + síntesis
+   extractiva por plantilla.** Sin dependencias ni servicios nuevos, mismo backup y transacción,
+   costo $0, offline y aislamiento por `scope_id` en una sola base.
+   *Alternativa/fallback:* **BM25 real** (`pg_search`/`pg_fts`) o **Lucene embebido** si la calidad
+   léxica medida no alcanza, previa aprobación de la dependencia.
+
+2. **RAG CON IA — `pgvector` HNSW coseno + híbrido RRF + reranker opcional + LLM de síntesis por el
+   AI Gateway.** Máxima calidad semántica sin sumar base de datos.
+   **El proveedor de embeddings queda `(a medir)`, no decidido:** se evalúan local open-weights
+   (ONNX en proceso, ya implementado como `provider-onnx-local`) **vs.** cloud (Gemini/OpenAI/
+   Cohere/Voyage). El local preserva soberanía y no tiene costo marginal, pero **consume RAM/CPU del
+   pod y ese costo no está medido**; se descarta como opción por defecto si el spike de medición
+   (tamaño de imagen, RAM residente, latencia por consulta y por lote en el pod objetivo) muestra un
+   costo inaceptable. **Mientras no se mida, no se confirma ONNX.**
+   *Alternativa/fallback:* cambiar el proveedor de embeddings por configuración (misma base y mismo
+   contrato) una vez medida la calidad, la latencia y el costo de cada uno.
+
+3. **Capa de decisiones (JEV) — optativa y detrás de un puerto (`DecisionPort`), con JEV como uno de
+   los proveedores posibles.** Se adopta **solo si su costo/latencia medidos se justifican** frente a
+   un clasificador local (`embedding-kNN`, Llama Prompt Guard 2) o a structured outputs. Bajo el modo
+   CON IA filtra consultas sin sustento antes de gastar tokens; bajo el modo SIN IA elige la mejor
+   plantilla/extracto. **No es requisito** para que el RAG funcione.
+
+4. **Contrato común y conmutación/fallback.** Ambos modos exponen el **mismo contrato de salida**
+   (respuesta + citas + estado) detrás de puertos. La selección de modo es por **configuración
+   externa** (no hardcodeada) y existe **fallback automático CON IA → SIN IA** ante cuota agotada,
+   red caída o breaker abierto, devolviendo la respuesta con el mismo contrato (no un 500 crudo),
+   trazable por `traceparent`/`X-Request-Id`. **Paridad de pruebas** en CI para ambos modos.
+
+5. **Medición con la misma vara.** Cada modo se evalúa con los mismos criterios (funcional con cita
+   verificable, costo, estabilidad, escalabilidad, integración, soberanía, latencia, determinismo)
+   y sobre el **set de recuperación ya existente** (`RagBenchmarkService`, KPIs de EP-09). MTEB **no
+   decide**; solo acorta la lista.
+
+## Consecuencias
+
+**Positivas**
+
+- La decisión queda escrita y versionada: el primer recorrido RAG de S14 no se construye a ciegas.
+- El modo SIN IA garantiza **disponibilidad y costo predecible** (sin red, determinístico, $0
+  marginal); el modo CON IA da calidad semántica cuando está disponible.
+- `pgvector` evita una base extra; el aislamiento por `scope_id` y la transaccionalidad salen gratis
+  al compartir la base.
+- La capa de decisiones queda **desacoplada** (puerto + fallback), evitando acoplarse a JEV.
+
+**Negativas / costos**
+
+- **Dos modos a mantener** y probar (paridad en CI), con más superficie de operación.
+- Adoptar BM25 real, JEV o un runtime de embeddings con dependencias nuevas exige **aprobación
+  explícita** (`AGENTS.md` §3), fuera del alcance de este ADR.
+- Las cifras de latencia, costo y calidad siguen `(a medir)` hasta correr el set de recuperación con
+  corpus real de cátedra.
+- **El embedding local (ONNX) consume RAM/CPU del pod**: la ingesta de un PDF grande compite con el
+  tutor en el mismo proceso. Se descarta como opción por defecto si la medición no lo justifica; el
+  cloud lo evita pero traslada la soberanía. **No hay proveedor de embeddings confirmado todavía.**
+- El modo CON IA depende de red/cuota salvo que se usen embeddings locales; JEV, al ser API hosteada,
+  traslada la misma consideración de soberanía que un embedding cloud.
+
+**Neutras**
+
+- `pgvector` ya estaba habilitado y `vector(768)` se conserva (ADR-023); no hay migración.
+- El informe del spike `04` y la historia del spike quedan enlazados a este ADR.
+
+## Pendientes
+
+1. **Aceptación formal** de este ADR por quien gobierna los ADR y el equipo; al aceptarse, pasar el
+   estado a `Aceptado` con fecha y responsable.
+2. **Corrida del set de recuperación** con material real de la cátedra para completar las celdas
+   `(a medir)` (recall@K, latencia P50/P95, costo) y confirmar/ajustar el dictamen.
+3. **Decidir el proveedor de embeddings (local ONNX vs. cloud)** con el spike de medición de ADR-023
+   (`Pendientes` #2): tamaño de imagen, RAM residente y latencia por consulta/lote en el pod objetivo.
+   Hasta entonces, **ONNX no está confirmado** como default.
+4. Si la calidad léxica medida no alcanza, **propuesta de aprobación** de la extensión BM25 (o
+   Lucene) como historia nueva.
+5. Si se adopta JEV, **aprobación de la dependencia/proveedor** y del cambio de contrato de
+   consumidor; si no, quedarse con un clasificador local detrás de `DecisionPort`.
+6. **Historias de implementación derivadas propuestas** (no cargadas en Taiga): **HU-A
+   `LLM-EP09-H10`** (indexado con y sin IA, `LexicalIndexPort` y selector de motor) y **HU-B
+   `LLM-EP09-H11`** (consulta con contrato único, selector de modalidad y fallback trazable). Se
+   detallan en el spike `04` §11; extienden H01/H02 y activan aprobaciones de `AGENTS.md` §3
+   (migración del índice léxico, cambio de contrato OpenAPI, dependencias BM25/Lucene).
+
+## Referencias
+
+- Informe comparado: [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md).
+- Spike multifuente: [`02 — Spike RAG multifuente`](../../03-capacidades-de-ia/rag-e-ingesta/02-spike-rag-multifuente.md) y [`01 — Almacenamiento e ingesta`](../../03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md).
+- Historia y tareas: [`spike-01-rag-comparado.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-09/spike-01-rag-comparado.md) · [`spike-01.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/tareas/ep-09/spike-01.md).
+- ADR relacionados: [ADR-023](ADR-023-proveedor-de-embeddings-rag.md), [ADR-024](ADR-024-aprobacion-dependencias-ocr-y-migraciones-rag.md), [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api), [ADR-004](../02-decisiones-y-pendientes.md).
+- Implementación existente: `V28__tutor_conversations_and_rag.sql`, `provider-onnx-local`, `RagBenchmarkService` (`V77__rag_benchmark_tables.sql`).

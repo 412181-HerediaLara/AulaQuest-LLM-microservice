@@ -1,8 +1,12 @@
 # ADR-023 — Proveedor real de embeddings para el RAG (EP-09): ONNX local vs. Gemini por M1
 
-- **Estado:** Aceptado (2026-10-01) — el responsable de LLM-EP09-H03 eligió la opción A y aprobó
-  las dependencias nuevas en `pom.xml`. Implementado en la misma HU (ver §Implementación). Sigue sin
-  autorizar migraciones ni el `UPDATE` masivo de reindexado, que se piden aparte (AGENTS.md §3).
+- **Estado:** Aceptado (2026-10-01) para **desarrollo** — el responsable de LLM-EP09-H03 eligió la
+  opción A y aprobó las dependencias nuevas en `pom.xml`; el adaptador quedó implementado. **La
+  adopción productiva del proveedor local no está confirmada:** sigue apagado por defecto y pendiente
+  el spike de medición de RAM/CPU, imagen y latencia (`Pendientes` #2). El
+  [ADR-025](ADR-025-arquitectura-doble-implementacion-rag.md) (2026-10-08) **precisa este alcance**:
+  el proveedor de embeddings (local vs. cloud) queda `(a medir)`, no decidido. Sigue sin autorizar
+  migraciones ni el `UPDATE` masivo de reindexado, que se piden aparte (AGENTS.md §3).
 - **Fecha:** 2026-10-01
 - **Origen:** tarea Taiga #3943 de la HU #3942 (LLM-EP09-H03, "Buscar en el material con embeddings
   reales a través del AI Gateway").

@@ -46,7 +46,8 @@
 8. [Comparativa integral](#8-comparativa-integral)
 9. [Dictamen: qué implementar en cada caso y por qué](#9-dictamen-qué-implementar-en-cada-caso-y-por-qué)
 10. [Plan de medición, riesgos y supuestos](#10-plan-de-medición-riesgos-y-supuestos)
-11. [Referencias](#11-referencias)
+11. [Historias derivadas propuestas (CA5)](#11-historias-derivadas-propuestas-ca5)
+12. [Referencias](#12-referencias)
 
 ---
 
@@ -88,7 +89,30 @@ cierra con una recomendación por caso.
 > al **evaluador del uso pedagógico de la IA** (conversaciones alumno-tutor + cinco puntuaciones
 > humanas, RF-IA-12/13), no un benchmark de recuperación documental. Este spike **no usa ni modifica
 > el Golden Set**: cuando dice "evaluación" se refiere a un set de recuperación específico del RAG,
-> que hoy `(a medir)` y todavía no existe como artefacto.
+> que ya existe como infraestructura de benchmark (ver §1.1 y §9.5) y se **reutiliza**; su promoción
+> al corpus real de cátedra es la tarea **#4000** (dueño: `LLM-EP09-H08`).
+
+### 1.1. Muestra y set de recuperación (acuerdo de T1)
+
+Este spike **no crea ni modifica** corpus, tablas, migraciones ni tests (regla del propio spike y de
+`AGENTS.md` §3). Para poder medir, **acuerda** los tres elementos de T1 y los deja documentados:
+
+- **Criterios:** los ocho de §1 (funcional con cita verificable, costo, estabilidad, escalabilidad,
+  integración, soberanía, latencia, determinismo).
+- **Muestra de material autorizado:**
+  [`app/src/main/resources/fuentes/PRD-Plataforma-Gamificada-TP.pdf`](../../../app/src/main/resources/fuentes/PRD-Plataforma-Gamificada-TP.pdf)
+  — documento de la cátedra versionado en el repo, ya usado como `sample.pdf` por el laboratorio
+  (`compose.yaml` → `minio-init`) y por `RagIngestionServiceTest.uploadSampleLoadsTheSampleDocument`.
+  Se acepta como **muestra real y autorizada** del spike. **Salvedad explícita:** es el PRD de la
+  plataforma, **no** material de una cohorte de estudiantes; su carácter de material didáctico y la
+  validación por cohorte quedan en `#4000`.
+- **Set de recuperación etiquetado:** se **reutiliza** la suite de benchmark del RAG de
+  `LLM-EP09-H08` ([`V77__rag_benchmark_tables.sql`](../../../app/src/main/resources/db/migration/V77__rag_benchmark_tables.sql),
+  `RagBenchmarkService`, `rag-benchmark-corpus.json`) como instrumento de medición. Hoy su corpus es
+  **sintético** (`DRAFT_PENDING_CATEDRA`, cohorte `demo-programacion`) y **no está alineado a la
+  muestra** (el PRD); su promoción a corpus real de cátedra es `#4000`, no el spike.
+- **Mediciones:** `recall@K`, latencia P50/P95 y costo siguen `(a medir)` hasta que exista el corpus
+  real de `#4000`.
 
 ---
 
@@ -842,10 +866,14 @@ flowchart TD
 
 Reglas de convivencia:
 
-1. **Mismo contrato** de salida en ambos modos (el consumidor no cambia).
+1. **Mismo contrato** de salida en ambos modos (el consumidor no cambia): respuesta + citas + estado +
+   **modalidad efectivamente usada**.
 2. **Fallback automático** de CON IA a SIN IA ante cuota/red/breaker.
 3. **Configuración externa** (tabla administrable) para elegir el modo por defecto y por función.
 4. **Paridad de pruebas** en CI para ambos modos.
+5. **Fallback trazable:** el cambio de modalidad y su motivo quedan registrados con
+   `traceparent`/`X-Request-Id` (ver §6) y nunca se devuelve un `500` crudo. Su implementación es la
+   **HU-B `LLM-EP09-H11` · T3** (§11).
 
 ---
 
@@ -959,10 +987,10 @@ local con mejor latencia/costo; en caso contrario, quedarse con la alternativa l
 
 ### 9.5. Registro de la decisión y trazabilidad
 
-- La decisión de este spike se congela en un **ADR-025 — Arquitectura de la doble implementación
-  de RAG** (`docs/00-gobierno-y-evolucion/adr/`), registrado como **tarea T7** de
-  `LLM-EP09-SPIKE-01`; todavía **no redactado** (requiere aprobación explícita). El próximo ID libre
-  en `adr/` es **025**.
+- La decisión de este spike se congela en el
+  [ADR-025 — Arquitectura de la doble implementación de RAG](../../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md),
+  registrado como **tarea T7** de `LLM-EP09-SPIKE-01`. Está **redactado y enlazado**; queda
+  **pendiente su aceptación formal** por quien gobierna los ADR (ver `Pendientes` del ADR).
 - El **set de evaluación de recuperación** de §1 y §10 **ya existe como infraestructura** en el repo:
   la suite de benchmark del RAG (`V77__rag_benchmark_tables.sql`, `RagBenchmarkService`,
   `RagBenchmarkController`, `RagBenchmarkRepository`), con KPI de **recall@3**, `citation_rate`,
@@ -996,7 +1024,58 @@ local con mejor latencia/costo; en caso contrario, quedarse con la alternativa l
 
 ---
 
-## 11. Referencias
+## 11. Historias derivadas propuestas (CA5)
+
+> **Propuestas, no cargadas en Taiga** (Escenario D2). **Extienden H01 y H02**, no las reemplazan:
+> agregan el camino SIN IA, los puertos de indexado/consulta y la conmutación. Cualquier
+> implementación nace como historia nueva y requiere las aprobaciones de `AGENTS.md` §3 que se
+> indican en cada caso.
+
+### HU-A · LLM-EP09-H10 — Indexado del material como capacidad del sistema, con y sin IA
+
+- **Como** sistema · **Quiero** ingresar e indexar el material generando los artefactos de
+  recuperación CON IA (vectores) y/o SIN IA (índice léxico) · **Para** que cualquier consumidor
+  consultable los use sin acoplarse al motor.
+- **Relación:** extiende **H01** (hoy indexa solo vectores con `pgvector`).
+- **Motores configurables:** vectores (modelo por config, [ADR-023](../../00-gobierno-y-evolucion/adr/ADR-023-proveedor-de-embeddings-rag.md))
+  y motor léxico seleccionable (FTS nativo por defecto → BM25 → Lucene/externo) detrás de
+  `LexicalIndexPort`.
+- **Criterios de aceptación:** indexa y expone artefactos + estado; funciona con IA habilitada o no;
+  el fallo de embeddings **no aborta** la ingesta (clasifica y queda recuperable); aislamiento por
+  `scope_id` + idempotencia por `content_hash`; el contrato es agnóstico del consumidor; cambiar de
+  motor no altera el contrato.
+- **Tareas:** T1 índice léxico `tsvector` + GIN (**migración → aprobación explícita**); T2 puerto de
+  indexado con selector de motor por config; T3 enrutado por config de la modalidad; T4 fallo de
+  embeddings sin abortar; T5 idempotencia + `scope_id` (tests); T6 observabilidad (artefactos,
+  modalidad, motor, latencia).
+- **Ya cubierto por el código actual:** T4 y buena parte de T5 (un chunk sin vector no aborta la
+  indexación; `content_hash` + `scope_id` ya existen). Lo genuinamente nuevo es el **índice léxico**
+  y el **selector de motor**.
+
+### HU-B · LLM-EP09-H11 — Consulta del material como capacidad del sistema, con y sin IA y conmutación
+
+- **Como** sistema · **Quiero** exponer la consulta en modo CON IA o SIN IA bajo contrato único, con
+  conmutación/fallback · **Para** responder con citas o abstención sin depender de que la modalidad
+  esté disponible.
+- **Relación:** extiende **H02** (hoy responde con citas/abstención por el camino vectorial).
+- **Motor configurable:** retrieval detrás de un puerto con motor seleccionable.
+- **Criterios de aceptación:** mismo contrato en ambos modos (respuesta + citas + estado +
+  **modalidad usada**); modalidad elegible por config; fallback automático CON IA→SIN IA ante
+  cuota/red/breaker (no `500`); abstención controlada sin respaldo; aislamiento por `scope_id` en
+  ambos modos; cambiar de motor no altera el contrato.
+- **Tareas:** T1 puerto/contrato unificado; T2 selector de modalidad por config; T3 fallback
+  automático + trazabilidad `traceparent`/`X-Request-Id`; T4 paridad de tests en CI (mismo set de
+  recuperación, ambos modos y ambos motores); T5 métricas de modalidad y degradaciones.
+- **Bloqueantes de §3:** agregar "modalidad usada" al contrato es un **cambio de contrato OpenAPI**
+  ("Consultar primero"); habilitar BM25/Lucene suma **dependencias nuevas**.
+
+> Las dos historias son **capacidades del sistema** ("Como sistema"): no acreditan la **V** de INVEST
+> como funcionalidad de usuario, igual que este spike; su valor se evalúa por lo que habilitan a
+> H01/H02 y a los consumidores. No se cargan en Taiga (Escenario D2).
+
+---
+
+## 12. Referencias
 
 **Embeddings y modelos**
 1. OpenAI — *Embeddings*: https://developers.openai.com/api/docs/guides/embeddings

@@ -3,7 +3,10 @@
 > **Historia padre:** [`../../historias/ep-09/spike-01-rag-comparado.md`](../../historias/ep-09/spike-01-rag-comparado.md) · 16 h.
 > Formato del [template de Tarea de Taiga](../../../10-plantillas/tarea-taiga.md); método **SMART** ([`../README.md`](../README.md)). La ficha cuelga en Taiga de su Historia de Usuario bajo EP-09.
 >
-> **Estado:** ⚪ Borrador (backlog, sin asignar). Cada tarea lleva su etiqueta de tipo de trabajo.
+> **Estado:** 🟢 Documentación completa (T1–T7; T1 con la muestra del PRD y el set de H08 designado
+> —el corpus real de cátedra es #4000—; T7 con ADR-025 *Propuesto*, pendiente de aceptación formal).
+> Las celdas `(a medir)` esperan el corpus real de la cátedra. Cada tarea lleva su etiqueta de tipo de
+> trabajo.
 
 ---
 
@@ -26,6 +29,13 @@
 
 **Criterio de terminado (Done)**
 Los criterios, la muestra y el set de recuperación quedan en la documentación.
+
+**Estado:** 🟢 Hecha (documentación) — el acuerdo de T1 está en el spike `04` §1.1: los criterios
+(§1), la **muestra real autorizada** adoptada (`PRD-Plataforma-Gamificada-TP.pdf`, con la salvedad de
+que es el PRD de la plataforma y no material de una cohorte) y el **set de recuperación designado**
+(suite de benchmark de `LLM-EP09-H08`, `V77` + `rag-benchmark-corpus.json`). El spike **no** construye
+el corpus real: su promoción a corpus de cátedra es la tarea **#4000**. Las mediciones de T2–T4
+siguen `(a medir)`.
 
 **Estimación y dependencias**
 Horas: 3 · Paso del orden de construcción: contrato y amenaza
@@ -53,6 +63,9 @@ Depende de: — · Traza: CA1, CA2; Escenario 0.
 **Criterio de terminado (Done)**
 La tabla comparativa y la recomendación del modo SIN IA están en la documentación.
 
+**Estado:** 🟢 Hecha — documentado en el spike `04` §3 y §9.1 (FTS nativo recomendado; BM25/Lucene
+como alternativa). recall@K, latencia y costo quedan `(a medir)` hasta correr el set con corpus real.
+
 **Estimación y dependencias**
 Horas: 3 · Paso del orden de construcción: dominio y caso de uso
 Depende de: T1 · Traza: CA1, CA2; Escenarios A1–A4.
@@ -78,6 +91,9 @@ Depende de: T1 · Traza: CA1, CA2; Escenarios A1–A4.
 
 **Criterio de terminado (Done)**
 La tabla comparativa y la recomendación del modo CON IA están en la documentación.
+
+**Estado:** 🟢 Hecha — documentado en el spike `04` §4, §7 y §9.2 (embeddings + pgvector HNSW +
+híbrido RRF + reranker opcional + LLM por el AI Gateway). Las mediciones quedan `(a medir)`.
 
 **Estimación y dependencias**
 Horas: 3 · Paso del orden de construcción: adaptadores
@@ -105,6 +121,9 @@ Depende de: T1 · Traza: CA1, CA2; Escenarios B1–B4.
 **Criterio de terminado (Done)**
 La tabla comparativa y el criterio de adopción de la capa de decisiones están en la documentación.
 
+**Estado:** 🟢 Hecha — documentado en el spike `04` §5 y §9.3 (adoptar JEV solo si la ventaja medida
+lo justifica; alternativa on-prem detrás de `DecisionPort`). F1, latencia y costo quedan `(a medir)`.
+
 **Estimación y dependencias**
 Horas: 3 · Paso del orden de construcción: adaptadores
 Depende de: T1 · Traza: CA1, CA2; Escenarios C1–C4.
@@ -131,6 +150,11 @@ Depende de: T1 · Traza: CA1, CA2; Escenarios C1–C4.
 **Criterio de terminado (Done)**
 El contrato común y las reglas de convivencia/fallback están en la documentación.
 
+**Estado:** 🟢 Hecha — documentado en el spike `04` §7 (mismo contrato de salida con la **modalidad
+usada**, selección de modo por configuración externa, y fallback CON IA → SIN IA ante
+cuota/red/breaker **trazable por `traceparent`/`X-Request-Id`**, con paridad de pruebas en CI). Su
+implementación queda propuesta como HU-B `LLM-EP09-H11` · T3.
+
 **Estimación y dependencias**
 Horas: 2 · Paso del orden de construcción: seguridad y resiliencia
 Depende de: T2, T3 · Traza: CA3; Escenarios B4, D1.
@@ -156,7 +180,9 @@ Depende de: T2, T3 · Traza: CA3; Escenarios B4, D1.
 **Criterio de terminado (Done)**
 El informe está publicado y las historias derivadas quedan propuestas.
 
-**Estado:** 🟢 Hecha — redactado en el spike `04`; las mediciones pendientes viven en T2–T4.
+**Estado:** 🟢 Hecha — informe consolidado en el spike `04`, con las **historias derivadas
+propuestas** en §11 (HU-A `LLM-EP09-H10` y HU-B `LLM-EP09-H11`, sin cargar en Taiga). Las mediciones
+pendientes viven en T2–T4.
 
 **Estimación y dependencias**
 Horas: 1 · Paso del orden de construcción: demo y evidencia
@@ -183,6 +209,11 @@ Depende de: T2, T3, T4, T5 · Traza: CA1, CA2, CA5; Escenarios D2–D3.
 
 **Criterio de terminado (Done)**
 El ADR-025 está publicado, aprobado y enlazado; el número no colisiona (el próximo libre en `adr/` es **025**).
+
+**Estado:** 🟢 Hecha (redacción) — creado
+[`ADR-025 — Arquitectura de la doble implementación de RAG`](../../../../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)
+y enlazado desde el spike `04` §9.5. Queda pendiente la **aceptación formal** por quien gobierna
+los ADR (por eso el ADR figura como *Propuesto*).
 
 **Nota:** la premisa del PO de **doble implementación obligatoria** y la recomendación del spike se congelan en este ADR. Crear el ADR requiere aprobación explícita (no se redacta por iniciativa propia).
 
