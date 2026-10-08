@@ -56,6 +56,7 @@ class AttemptEvaluationServiceTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
+          UUID.randomUUID(),
           mapper
               .createArrayNode()
               .add(
@@ -723,5 +724,19 @@ class AttemptEvaluationServiceTest {
     verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
     assertThat(((ScoreCalculated) payload.getValue()).dimensions())
         .containsOnlyKeys("autonomy", "clarity", "progression", "compliance", "efficiency");
+  }
+
+  @Test
+  void anUnexpectedFailureQueuesTheAttemptForRetryAfterTheConfiguredDelayWithoutAnyEvent() {
+    var before = java.time.Instant.now();
+
+    service.deferAfterUnexpectedFailure(attempt);
+
+    var retryFrom = ArgumentCaptor.forClass(java.time.Instant.class);
+    verify(deferredQueue)
+        .enqueue(any(), eq(EvaluationOutcomeRecorder.UNEXPECTED_ERROR), retryFrom.capture());
+    assertThat(retryFrom.getValue())
+        .isBetween(before.plus(Duration.ofMinutes(30)), java.time.Instant.now().plus(Duration.ofMinutes(30)));
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
   }
 }

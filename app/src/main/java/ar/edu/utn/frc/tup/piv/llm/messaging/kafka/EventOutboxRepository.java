@@ -14,6 +14,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class EventOutboxRepository {
 
+  /** Máximo de reintentos por fila; las superadas se omiten del poll. */
+  public static final int MAX_PUBLISH_ATTEMPTS = 10;
+
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
   /** Usado para serializar el payload del evento a JSON. */
@@ -54,12 +57,13 @@ public class EventOutboxRepository {
   }
 
   /** @param limit cantidad máxima de filas a devolver
-   * @return los eventos aún no publicados, en orden de creación */
+   * @return filas con menos de {@link #MAX_PUBLISH_ATTEMPTS} intentos */
   public List<OutboxRow> findUnpublished(int limit) {
     return jdbc.query(
         "select event_id, topic, message_key, event_type, producer, occurred_at, payload, "
             + "request_id, traceparent, attempts "
-            + "from llm.event_outbox where published_at is null order by created_at asc limit ?",
+            + "from llm.event_outbox where published_at is null and attempts < ? "
+            + "order by created_at asc limit ?",
         (rs, rowNum) ->
             new OutboxRow(
                 new EventIdentity(
@@ -75,7 +79,7 @@ public class EventOutboxRepository {
                     new OutboxRow.Correlation(
                         rs.getString("request_id"), rs.getString("traceparent")),
                     rs.getInt("attempts"))),
-        limit);
+        MAX_PUBLISH_ATTEMPTS, limit);
   }
 
   /** @param eventId evento a marcar como publicado */
@@ -83,9 +87,48 @@ public class EventOutboxRepository {
     jdbc.update("update llm.event_outbox set published_at = now() where event_id = ?", eventId);
   }
 
-  /** @param eventId evento cuyo intento de publicación falló */
+  /** @param eventId evento cuyo envío a Kafka falló; el contador queda acotado
+   * a {@link #MAX_PUBLISH_ATTEMPTS} - 1 para que la fila nunca salga del poll
+   * por una caída de infraestructura. */
   public void recordAttemptFailure(UUID eventId) {
-    jdbc.update("update llm.event_outbox set attempts = attempts + 1 where event_id = ?", eventId);
+    jdbc.update(
+        "update llm.event_outbox set attempts = least(attempts + 1, ?) where event_id = ?",
+        MAX_PUBLISH_ATTEMPTS - 1,
+        eventId);
+  }
+
+  /** Descarta la fila del poll marcándola con el tope de intentos. Usar solo
+   * cuando el payload es JSON inválido.
+   * @param eventId evento con payload corrupto */
+  public void markCorrupt(UUID eventId) {
+    jdbc.update(
+        "update llm.event_outbox set attempts = ? where event_id = ?",
+        MAX_PUBLISH_ATTEMPTS,
+        eventId);
+  }
+
+  /** Elimina filas publicadas más antiguas que el período de retención.
+   * @param retentionDays días que se conservan las filas publicadas
+   * @return cantidad de filas eliminadas */
+  public int purgePublished(int retentionDays) {
+    return jdbc.update(
+        "delete from llm.event_outbox"
+            + " where published_at is not null"
+            + " and published_at < now() - (? * interval '1 day')",
+        retentionDays);
+  }
+
+  /** Cuenta las filas sin publicar que ya no entran al poll: payload corrupto o
+   * con {@link #MAX_PUBLISH_ATTEMPTS} fallos acumulados antes de que el contador
+   * tuviera tope. Nunca se purgan solas, por eso se reportan.
+   * @return cantidad de filas sin publicar con el tope de intentos alcanzado */
+  public int countStuck() {
+    Integer stuck =
+        jdbc.queryForObject(
+            "select count(*) from llm.event_outbox where published_at is null and attempts >= ?",
+            Integer.class,
+            MAX_PUBLISH_ATTEMPTS);
+    return stuck == null ? 0 : stuck;
   }
 
   private String toJson(Object payload) {

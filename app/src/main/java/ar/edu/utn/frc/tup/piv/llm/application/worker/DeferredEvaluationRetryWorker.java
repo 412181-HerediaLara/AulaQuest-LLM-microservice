@@ -129,6 +129,10 @@ public class DeferredEvaluationRetryWorker {
                 attempt.attemptId(),
                 attempt.courseCohortId(),
                 attempt.learnerId(),
+                // La compuerta corre antes de la primera evaluación y falla cerrada. Acá
+                // no se repite: deferred_evaluations no guarda challengeId. Revalidar
+                // la calibración al reintentar es la tarea #761 (pide una migración).
+                null,
                 attempt.transcript()));
     if (outcome == EvaluationOutcome.DEFERRED) {
       // evaluate ya registró el motivo: se conserva.

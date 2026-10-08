@@ -1,29 +1,40 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class PracticeAttemptClosedListenerTest {
   private static final String TRACEPARENT =
@@ -36,12 +47,29 @@ class PracticeAttemptClosedListenerTest {
   private final UUID attemptId = UUID.randomUUID();
   private final UUID cohortId = UUID.randomUUID();
   private final UUID learnerId = UUID.randomUUID();
+  private final UUID challengeId = UUID.randomUUID();
 
   private final KafkaConsumedEventsRepository consumed = mock(KafkaConsumedEventsRepository.class);
   private final DeadLetterPublisher deadLetter = mock(DeadLetterPublisher.class);
   private final AttemptEvaluationService evaluation = mock(AttemptEvaluationService.class);
-  private final PracticeAttemptClosedListener listener =
-      new PracticeAttemptClosedListener(consumed, deadLetter, evaluation, new ObjectMapper());
+  private final EvaluationAvailabilityService availability =
+      mock(EvaluationAvailabilityService.class);
+  private final PracticeAttemptClosedListener listener;
+
+  PracticeAttemptClosedListenerTest() throws SQLException {
+    DataSource dataSource = mock(DataSource.class);
+    Connection connection = mock(Connection.class);
+    when(dataSource.getConnection()).thenReturn(connection);
+    when(connection.setSavepoint()).thenReturn(mock(Savepoint.class));
+    listener =
+        new PracticeAttemptClosedListener(
+            consumed,
+            deadLetter,
+            evaluation,
+            availability,
+            new ObjectMapper(),
+            new AttemptEvaluationGuard(evaluation, new JdbcTemplate(dataSource)));
+  }
 
   @Test
   void aClosedAttemptIsEvaluatedOnceWithTheFieldsOfTheContract() {
@@ -59,6 +87,7 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().attemptId()).isEqualTo(attemptId);
     assertThat(attempt.getValue().courseCohortId()).isEqualTo(cohortId);
     assertThat(attempt.getValue().learnerId()).isEqualTo(learnerId);
+    assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
     verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
   }
@@ -289,8 +318,87 @@ class PracticeAttemptClosedListenerTest {
         + cohortId
         + "\",\"learnerId\":\""
         + learnerId
+        + "\",\"challengeId\":\""
+        + challengeId
         + "\",\"transcript\":[{\"role\":\"student\"}]}";
   }
+  @Test
+  void whenChallengeIdIsAbsentFromPayloadGateIsCalledWithNullAndAttemptIsEvaluatedDirectly() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    // availability returns false by default (Mockito) → evaluate directly
+    String payloadWithoutChallengeId =
+        "{\"attemptId\":\""
+            + attemptId
+            + "\",\"courseCohortId\":\""
+            + cohortId
+            + "\",\"learnerId\":\""
+            + learnerId
+            + "\",\"transcript\":[{\"role\":\"student\"}]}";
+
+    receive(attemptClosed("ATTEMPT_CLOSED", payloadWithoutChallengeId));
+
+    verify(availability).queueWhenUnavailable(eq(attemptId), isNull(), eq(eventId));
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void whenTheChallengeHasNoCalibrationTheAttemptIsQueuedAndNotEvaluated() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenReturn(true);
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation, never()).evaluate(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void aChallengeWithoutAssignedCalibrationGoesToDeadLetterAndIsNeverEvaluated() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenThrow(new CalibrationNotAssignedException(challengeId));
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation, never()).evaluate(any());
+    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
+    var reason = ArgumentCaptor.forClass(String.class);
+    verify(deadLetter)
+        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
+    assertThat(reason.getValue())
+        .contains("sin calibración asignada")
+        .contains(challengeId.toString());
+  }
+
+  @Test
+  void ifTheGateFailsTheErrorPropagatesAndTheAttemptIsNeverEvaluatedWithoutIt() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenThrow(new IllegalStateException("DB error"));
+
+    assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("DB error");
+
+    verify(evaluation, never()).evaluate(any());
+    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void whenTheChallengeHasACalibrationTheAttemptIsEvaluatedDirectly() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenReturn(false);
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
   @Test
   void aMessageReceivedTwiceWithTheSameEventIdIsEvaluatedOnlyOnce() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
@@ -301,6 +409,34 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(evaluation, times(1)).evaluate(any());
+  }
+
+  @Test
+  void anUnexpectedExceptionFromEvaluationQueuesTheAttemptForRetryAndDoesNotRethrow() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    doThrow(new RuntimeException("DB error")).when(evaluation).evaluate(any());
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation).evaluate(any());
+    var queued = ArgumentCaptor.forClass(ClosedAttempt.class);
+    verify(evaluation).deferAfterUnexpectedFailure(queued.capture());
+    assertThat(queued.getValue().attemptId()).isEqualTo(attemptId);
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void ifTheAttemptCannotBeQueuedTheExceptionPropagatesSoTheBusRedelivers() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    doThrow(new RuntimeException("DB error")).when(evaluation).evaluate(any());
+    doThrow(new IllegalStateException("queue down"))
+        .when(evaluation)
+        .deferAfterUnexpectedFailure(any());
+
+    assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("queue down");
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
   }
 
 }

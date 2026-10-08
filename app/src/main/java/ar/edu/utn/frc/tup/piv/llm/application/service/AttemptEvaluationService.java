@@ -90,14 +90,15 @@ public class AttemptEvaluationService {
     DEFERRED
   }
 
-  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja tal cual
-   * llegó, sin truncar.
+  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
    * @param attemptId id del intento cerrado a evaluar
    * @param courseCohortId curso/cohorte al que pertenece el intento
    * @param learnerId id del alumno que hizo el intento
+   * @param challengeId id del desafío del intento
    * @param transcript transcripción completa del intento, tal cual llegó */
   public record ClosedAttempt(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, JsonNode transcript) { }
+      UUID attemptId, UUID courseCohortId, UUID learnerId, UUID challengeId,
+      JsonNode transcript) { }
 
   /** @param provider proveedor que evaluó el intento
    * @param model modelo concreto usado para evaluar */
@@ -245,6 +246,13 @@ public class AttemptEvaluationService {
       outcomes.recordDeferred(attempt, deferral.reason, Instant.now().plus(retryAfter));
       return EvaluationOutcome.DEFERRED;
     }
+  }
+
+  /** Deja el intento en la cola de reintentos tras un error inesperado al
+   * evaluarlo. No publica `SCORE_DEFERRED`: el contrato no prevé ese motivo.
+   * @param attempt intento que no se pudo evaluar */
+  public void deferAfterUnexpectedFailure(ClosedAttempt attempt) {
+    outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter));
   }
 
   private EffectiveRubric resolveEffectiveRubric(UUID versionId) {

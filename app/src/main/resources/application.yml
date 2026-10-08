@@ -327,6 +327,19 @@ llm:
     # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
     enabled: ${LLM_KAFKA_ENABLED:false}
     outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # US #367·CA3: días que se conservan las filas ya publicadas de llm.event_outbox antes de purgarlas,
+    # y cada cuánto corre la purga (por defecto, una vez al día).
+    outbox-retention-days: ${LLM_KAFKA_OUTBOX_RETENTION_DAYS:30}
+    outbox-purge-delay-ms: ${LLM_KAFKA_OUTBOX_PURGE_DELAY_MS:86400000}
+    # Cada cuánto se avisa (WARN) de las filas sin publicar que salieron del poll (por defecto, 1 hora).
+    outbox-stuck-report-delay-ms: ${LLM_KAFKA_OUTBOX_STUCK_REPORT_DELAY_MS:3600000}
+  evaluations:
+    # US #367·CA3: compuerta de calibración. Con `true`, un intento de un desafío sin calibración
+    # PASSED se encola en pending_evaluations en vez de evaluarse. NO ACTIVAR todavía: el
+    # PendingEvaluationWorker solo reclama y marca RUNNING lo encolado, no lo evalúa (la cola guarda
+    # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
+    # tarea aparte (misma raíz que #761).
+    calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
 resilience4j:
   circuitbreaker:
     instances:
