@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailureP
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
@@ -170,8 +171,12 @@ final class TutorGatewayExecution {
       TutorOperation operation) {
     int attempt = operation == null ? 1 : operation.attempts();
     var original = observe(failure, attempt);
+    // Timeout tipado del proveedor con el reloj global en cero:
+    // es el mismo timeout, no un fallo para probar otro candidato.
+    boolean timedOut = failure instanceof Timeout
+        || original.facts().failure().category() == ProviderFailureCategory.TIMEOUT;
     boolean deadlineExhausted = original.facts().signal() == Signal.DEADLINE_EXHAUSTED
-        || operation != null && operation.remaining().isZero() && failure instanceof Timeout;
+        || operation != null && operation.remaining().isZero() && timedOut;
     var observation = deadlineExhausted
         ? new FailureObservation(GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED),
             new Decision(Action.STOP, NextConstraint.ELIGIBLE,

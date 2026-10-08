@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -103,6 +104,21 @@ class TutorDeadlineCandidatesTest {
     }), operation, observations::add)).isInstanceOf(ModelTimeoutException.class);
     assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.DEADLINE_EXHAUSTED);
     assertThat(observations.getFirst().decision().availability()).isEqualTo(Availability.FAILURE);
+    assertThat(usage.recent(1).getFirst().outcome()).isEqualTo(GatewayUsageLog.Outcome.TIMEOUT);
+  }
+
+  @Test
+  void providerTimeoutAfterDeadlineIsReportedAsTimeout() {
+    var operation = operation();
+    var executor = executor(NO_BREAKER);
+    assertThat(operation.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", ignored -> {
+      advance(2500);
+      throw new ProviderException("PROVIDER_TIMEOUT", "safe", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }), operation, observations::add)).isInstanceOf(ModelTimeoutException.class);
+    assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.DEADLINE_EXHAUSTED);
+    assertThat(observations.getFirst().decision().action()).isEqualTo(Action.STOP);
     assertThat(usage.recent(1).getFirst().outcome()).isEqualTo(GatewayUsageLog.Outcome.TIMEOUT);
   }
 

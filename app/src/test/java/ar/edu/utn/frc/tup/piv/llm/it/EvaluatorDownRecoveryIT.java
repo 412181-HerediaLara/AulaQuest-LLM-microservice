@@ -361,7 +361,7 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
   private ClosedAttempt attempt() {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", TRANSCRIPT_TEXT);
-    return new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+    return new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
   }
 
   private void evaluatorDown() {

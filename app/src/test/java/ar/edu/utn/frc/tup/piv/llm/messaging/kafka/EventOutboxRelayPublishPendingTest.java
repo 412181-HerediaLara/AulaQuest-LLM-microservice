@@ -73,7 +73,7 @@ class EventOutboxRelayPublishPendingTest {
                         "{\"attemptId\":\"a-2\"}",
                         new EventOutboxRepository.OutboxRow.Correlation(null, null),
                         0))));
-    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper());
+    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30);
 
     relay.publishPending();
 
@@ -100,7 +100,7 @@ class EventOutboxRelayPublishPendingTest {
     var outbox = mock(EventOutboxRepository.class);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     when(outbox.findUnpublished(anyInt())).thenReturn(List.of());
-    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper());
+    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30);
 
     relay.publishPending();
 
@@ -128,11 +128,100 @@ class EventOutboxRelayPublishPendingTest {
                         "{\"attemptId\":\"a-1\"}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", "tp-1"),
                         0))));
-    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper());
+    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30);
 
     relay.publishPending();
 
     verify(outbox).recordAttemptFailure(idOne);
+    verify(outbox, never()).markCorrupt(any(UUID.class));
     verify(outbox, never()).markPublished(any(UUID.class));
+  }
+
+  @Test
+  void aCorruptPayloadRowDoesNotStopTheLoopAndRecordsTheAttemptFailure() {
+    var outbox = mock(EventOutboxRepository.class);
+    KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    when(kafka.send(any(Message.class)))
+        .thenReturn(CompletableFuture.<SendResult<String, String>>completedFuture(null));
+    UUID corruptId = UUID.randomUUID();
+    UUID goodId = UUID.randomUUID();
+    when(outbox.findUnpublished(anyInt()))
+        .thenReturn(
+            List.of(
+                new EventOutboxRepository.OutboxRow(
+                    new EventOutboxRepository.EventIdentity(
+                        corruptId, KafkaTopics.LLM_EVENTS, "k1"),
+                    new EventOutboxRepository.EventMetadata(
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                    new EventOutboxRepository.Delivery(
+                        "not valid json {{{",
+                        new EventOutboxRepository.OutboxRow.Correlation("req-1", TRACEPARENT),
+                        0)),
+                new EventOutboxRepository.OutboxRow(
+                    new EventOutboxRepository.EventIdentity(
+                        goodId, KafkaTopics.LLM_EVENTS, "k2"),
+                    new EventOutboxRepository.EventMetadata(
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                    new EventOutboxRepository.Delivery(
+                        "{\"score\":77}",
+                        new EventOutboxRepository.OutboxRow.Correlation("req-2", TRACEPARENT),
+                        0))));
+    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30);
+
+    relay.publishPending();
+
+    verify(outbox).markCorrupt(corruptId);
+    verify(outbox, never()).recordAttemptFailure(corruptId);
+    verify(outbox, never()).markPublished(corruptId);
+    verify(outbox).markPublished(goodId);
+  }
+
+  @Test
+  void aSendThatThrowsIllegalStateIsATransientFailureNotACorruptRow() {
+    var outbox = mock(EventOutboxRepository.class);
+    KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    when(kafka.send(any(Message.class))).thenThrow(new IllegalStateException("producer closed"));
+    UUID validId = UUID.randomUUID();
+    when(outbox.findUnpublished(anyInt()))
+        .thenReturn(
+            List.of(
+                new EventOutboxRepository.OutboxRow(
+                    new EventOutboxRepository.EventIdentity(
+                        validId, KafkaTopics.LLM_EVENTS, "k1"),
+                    new EventOutboxRepository.EventMetadata(
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                    new EventOutboxRepository.Delivery(
+                        "{\"score\":77}",
+                        new EventOutboxRepository.OutboxRow.Correlation("req-1", TRACEPARENT),
+                        0))));
+    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30);
+
+    relay.publishPending();
+
+    verify(outbox).recordAttemptFailure(validId);
+    verify(outbox, never()).markCorrupt(validId);
+  }
+
+  @Test
+  void purgePublishedDelegatesToTheRepositoryWithTheConfiguredRetentionDays() {
+    var outbox = mock(EventOutboxRepository.class);
+    when(outbox.purgePublished(7)).thenReturn(3);
+    var relay = new EventOutboxRelay(outbox, mock(KafkaTemplate.class), new ObjectMapper(), 7);
+
+    relay.purgePublished();
+
+    verify(outbox).purgePublished(7);
+  }
+
+  @Test
+  void reportStuckRowsReadsTheCountWhetherOrNotThereAreStuckRows() {
+    var outbox = mock(EventOutboxRepository.class);
+    when(outbox.countStuck()).thenReturn(2, 0);
+    var relay = new EventOutboxRelay(outbox, mock(KafkaTemplate.class), new ObjectMapper(), 30);
+
+    relay.reportStuckRows();
+    relay.reportStuckRows();
+
+    verify(outbox, times(2)).countStuck();
   }
 }

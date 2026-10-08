@@ -39,3 +39,23 @@ lugar del código (ver [`../ep-06/evaluacion-y-apelacion.md`](../ep-06/evaluacio
 (modelo/proveedor) está caído, la entrega se acepta igual y el puntaje llega después" — un fallo
 de disponibilidad del modelo, no de calibración. Esta pieza solo cubre el caso "el desafío todavía
 no tiene calibración asignada", que es un caso distinto (y más fácil) del que pide la épica.
+
+## Actualización 2026-10-07 — US #367 (CA3)
+
+- **El listener ya usa la compuerta.** `PracticeAttemptClosedListener` llama a
+  `EvaluationAvailabilityService.queueWhenUnavailable` con el `challengeId` del `ATTEMPT_CLOSED`, que es
+  **opcional**: sin él, o con la compuerta apagada, el intento se evalúa como siempre.
+- **Apagada por defecto:** `llm.evaluations.calibration-gate-enabled=false`. **No activarla** hasta que
+  `PendingEvaluationWorker` evalúe lo encolado: hoy solo reclama y marca `RUNNING` (la cola guarda ids, no la
+  transcripción), así que con la compuerta encendida esos intentos quedarían sin puntaje. Resolverlo pide una
+  tarea aparte con migración (misma raíz que #761).
+- **Falla cerrada:** un desafío sin calibración asignada (`enqueue` devuelve `false`) lanza
+  `CalibrationNotAssignedException`; el listener lo manda a `event_dead_letter` con el motivo
+  `Desafío sin calibración asignada: <challengeId>` y registra un `ERROR`. Nunca se evalúa. El dead-letter es de
+  solo escritura: la recuperación es manual, así que conviene una alerta sobre esa tabla.
+- **La compuerta corre fuera de `AttemptEvaluationGuard`:** si falla por un error de BD, la excepción sube y el bus
+  reentrega, en vez de evaluar sin calibración. Corre en la transacción del listener (sin `REQUIRES_NEW`).
+- **Reintentos:** `DeferredEvaluationRetryWorker` evalúa con `challengeId = null` porque `deferred_evaluations` no
+  lo guarda; no revalida la calibración al reintentar. Eso es la tarea #761 (bloqueada, pide una migración).
+- **Contrato:** `challengeId` **no está** en `llm-service.asyncapi.yaml`: es un evento de Tema 05 y falta su
+  conformidad (#5041 / #4464). El código lo lee de forma tolerante.

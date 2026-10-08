@@ -315,10 +315,6 @@ llm:
       max-distinct-urls-short-text: 3
       short-text-max-chars: 200
       max-token-repetition: 5
-    # EP-08 (E-7): appeal, teacher resolution and retention belong to chat. Off = those endpoints are
-    # not registered. true = plan B, decided in INT-06. The evidence purge is not behind this switch.
-    human-loop:
-      enabled: ${MODERATION_HUMAN_LOOP_ENABLED:false}
     retention:
       enabled: ${MODERATION_RETENTION_ENABLED:true}
       days: ${MODERATION_RETENTION_DAYS:30}
@@ -331,6 +327,19 @@ llm:
     # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
     enabled: ${LLM_KAFKA_ENABLED:false}
     outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # US #367·CA3: días que se conservan las filas ya publicadas de llm.event_outbox antes de purgarlas,
+    # y cada cuánto corre la purga (por defecto, una vez al día).
+    outbox-retention-days: ${LLM_KAFKA_OUTBOX_RETENTION_DAYS:30}
+    outbox-purge-delay-ms: ${LLM_KAFKA_OUTBOX_PURGE_DELAY_MS:86400000}
+    # Cada cuánto se avisa (WARN) de las filas sin publicar que salieron del poll (por defecto, 1 hora).
+    outbox-stuck-report-delay-ms: ${LLM_KAFKA_OUTBOX_STUCK_REPORT_DELAY_MS:3600000}
+  evaluations:
+    # US #367·CA3: compuerta de calibración. Con `true`, un intento de un desafío sin calibración
+    # PASSED se encola en pending_evaluations en vez de evaluarse. NO ACTIVAR todavía: el
+    # PendingEvaluationWorker solo reclama y marca RUNNING lo encolado, no lo evalúa (la cola guarda
+    # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
+    # tarea aparte (misma raíz que #761).
+    calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
 resilience4j:
   circuitbreaker:
     instances:
@@ -370,11 +379,6 @@ app:
   gateway-url: ${GATEWAY_URL:http://api-gateway:8080}
   jwks-url: ${JWKS_URL:http://users-service:8082/.well-known/jwks.json}
   jwks-refresh-ms: ${JWKS_REFRESH_MS:300000}
-  notifications:
-    # false = mock (solo log) hasta que notifications-service acuerde el contrato; true = POST real vía Gateway.
-    enabled: ${NOTIFICATIONS_ENABLED:true}
-    # Ruta del Gateway hacia notifications-service para eventos de moderación (LLM-S12-H02 / CA5).
-    moderation-events-path: ${NOTIFICATIONS_MODERATION_EVENTS_PATH:/api/notifications/v1/moderation-events}
   security:
     # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}

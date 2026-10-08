@@ -69,7 +69,7 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     }
 
     private void triggerEvaluation(UUID attemptId) {
-        ClosedAttempt attempt = new ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), (new ObjectMapper()).createArrayNode());
+        ClosedAttempt attempt = new ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), (new ObjectMapper()).createArrayNode());
         attemptEvaluationService.evaluate(attempt);
     }
     private UUID createCustomRubric(String kind) {

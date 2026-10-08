@@ -11,12 +11,4 @@ public interface ModerationDecisionUseCase {
    * @param command datos del mensaje a evaluar
    * @return la decisión de moderación (nueva o previamente registrada) */
   ModerationDecision decide(ModerationDecisionCommand command);
-
-  /** Retira (invalida) una decisión de moderación previamente emitida.
-   * CA_negativo_1 (LLM-S11-H01): un mensaje con decisión ALLOW jamás puede
-   * retirarse sin haber pasado por una revisión explícita de moderación
-   * (incidente + resolución docente). Ese flujo no debe existir: el intento se.
-   * @param messageId id del mensaje cuya decisión se retira
-   * @param requestedBy id o rol de quien solicita el retiro */
-  void retireDecision(String messageId, String requestedBy);
 }

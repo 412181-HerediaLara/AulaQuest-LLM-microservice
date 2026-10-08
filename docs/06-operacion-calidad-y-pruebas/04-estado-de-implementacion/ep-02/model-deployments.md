@@ -1,34 +1,55 @@
-# Catálogo de despliegues de modelo — sin ficha de historia
+# Catálogo de deployments y candidatos de modelo
 
-- **Estado:** 🔴 Hueco (parte hardcodeada), 🟢 parte real y correcta
-- **Épica tentativa:** EP-02 (tabla de
-  [`verificacion-v2-golden-set-calibracion.md` · §1](../../../01-vision-alcance-y-entrega/03-entregas/verificacion-v2-golden-set-calibracion.md))
-- **Código:** `ModelDeploymentController.java`
-- **Evidencia:** [`CORRECCIONES-SUGERIDAS.md` ítem 3](../codigo-ejemplo/fuentes/CORRECCIONES-SUGERIDAS.md)
+> Estado: 🟢 vigente para el catálogo y la administración implementados en `develop`.
 
-## Qué hay en el código
+## Catálogo de providers y deployments
 
-- `GET /api/llm/admin/model-adapters` (`listAdapters`) devuelve una lista **hardcodeada en el
-  código** (`"openai"`, `"anthropic"`, literal en Java) con `id = UUID.randomUUID()` — un id
-  **distinto en cada pedido**, que no sirve como identificador real de nada. Contradice
-  RF-IA-11 ("modelo por función, editable por ADMIN, vía registro — no en el código"). La tabla
-  real `model_adapters` (migración `V2`) existe pero este endpoint no la lee.
-- `GET /api/llm/courses/{courseId}/model-deployments` (`listForCourse`) **sí lee la tabla real**
-  (`repository.listEnabledDeployments()`) y hoy devuelve una lista vacía porque no hay filas
-  sembradas — eso es correcto, no un bug: todavía no hay proveedor real habilitado
-  ([08 · B-6/C-2](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)).
-- Ambos endpoints inyectan el `*Repository` directo en el controller, sin capa `application/`
-  intermedia (patrón general de 7 de los 12 controllers, ver
-  [`CORRECCIONES-SUGERIDAS.md` ítem 1](../codigo-ejemplo/fuentes/CORRECCIONES-SUGERIDAS.md)).
-- No está en ningún contrato OpenAPI publicado (`llm-service-v2-golden-set.openapi.yaml` no lo
-  documenta) — ver [`ep-01/h08.md`](../ep-01/h08.md) ítem 11.
-- El contrato v2 sí documenta `POST /api/llm/admin/model-adapters` (alta de adapter), pero **no
-  existe ningún endpoint que lo implemente** — ver
-  [`CORRECCIONES-SUGERIDAS.md` ítem 12](../codigo-ejemplo/fuentes/CORRECCIONES-SUGERIDAS.md).
+`GET /api/llm/admin/model-adapters` no devuelve una lista hardcodeada. `ModelDeploymentController`
+consulta `ProviderRegistry.descriptors()` y adjunta los deployments habilitados de cada provider.
+Por eso el resultado refleja los adapters instalados y sus capacidades sin generar identificadores
+efímeros. `GET /api/llm/courses/{courseId}/model-deployments` lista los deployments habilitados
+para el curso después de la autorización docente.
 
-## Qué falta para cerrar el hueco
+El deployment persistido contiene la relación entre provider, modelo y credencial. La configuración
+de una función no duplica esos datos: `function_model_config` conserva el principal mediante
+`model_deployment_id`.
 
-1. `listAdapters` debe leer `model_adapters` en vez de hardcodear proveedores, con un `id`
-   estable entre llamadas.
-2. Documentar `GET .../model-deployments` en el contrato v2.
-3. Implementar el `POST /api/llm/admin/model-adapters` que el contrato v2 ya promete.
+## Asignación y cadena de TUTOR
+
+La asignación simple se consulta o reemplaza con:
+
+- `GET /api/llm/model-assignments/{function}`
+- `PUT /api/llm/model-assignments/{function}`
+
+Para TUTOR, la cadena completa se administra con:
+
+- `GET /api/llm/model-assignments/TUTOR/candidates`
+- `PUT /api/llm/model-assignments/TUTOR/candidates`
+
+La actualización es transaccional y tiene un principal más cero, uno o dos respaldos. Los respaldos
+usan prioridades contiguas `1` y `2`; el principal siempre tiene prioridad `0`. La persistencia es
+`llm.function_model_config` para el principal y `llm.function_model_backups` para los respaldos.
+El cambio rige en la siguiente operación, sin restart, porque el selector carga la cadena al inicio
+de cada invocación.
+
+Al guardar, `ModelAssignmentService` exige deployments únicos, habilitados, con credencial activa
+y provider instalado. También exige providers distintos entre principal y respaldos: con breakers
+por provider, dos deployments del mismo provider no aportarían independencia de disponibilidad.
+Inmediatamente antes de invocar, `CandidateEligibilityService` vuelve a comprobar el estado vivo
+del deployment, la credencial y el provider; un candidato que dejó de ser elegible se omite.
+
+Solo TUTOR expone y usa esta cadena. EVALUATOR conserva una asignación única conforme a D-88;
+no se habilita un endpoint equivalente ni se reutilizan respaldos de TUTOR.
+
+## Límites y seguridad administrativa
+
+Las rutas de asignación requieren la identidad de servicio administrativa y el scope configurado
+`llm.model-assignment.manage`; los `PUT` requieren `Idempotency-Key`. Los endpoints no exponen
+material de credenciales. La operación y los límites de routing se detallan en el
+[runbook](runbook-ai-gateway.md).
+
+## Antecedente corregido
+
+La descripción histórica de `listAdapters` como una lista Java fija con UUID nuevo por request ya
+no representa el código actual. Se corrigió en este documento porque es una superficie vigente; no
+se reescriben las fotos históricas que el repositorio conserva como tales.
