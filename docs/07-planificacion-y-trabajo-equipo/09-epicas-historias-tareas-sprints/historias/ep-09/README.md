@@ -30,6 +30,7 @@
 | [LLM-EP09-H01](h01.md) | Ingesta e indexado de un PDF como fuente de consulta *(ex-S14-H01)* | HU de valor (rol: docente) | `LLM-EP02-H01` (AI Gateway, patrón de puerto reutilizado) |
 | [LLM-EP09-H02](h02.md) | Consulta al tutor con citas de fuente/página y abstención *(ex-S14-H02)* | HU de valor (rol: alumno) | H01 |
 | [LLM-EP09-H09](h09.md) | Monitorear la ingesta y operar el material desde la interfaz docente *(#4008)* | HU de valor (rol: docente) | H01, H06/H07 |
+| [LLM-EP09-SPIKE-01](spike-01-rag-comparado.md) | Spike: definir la arquitectura de la doble implementación de RAG (SIN IA vs. CON IA vs. JEV) | Spike (enabler) | — (se relaciona con H01/H02/H09) |
 
 > No forman parte del criterio de demo de ningún sprint todavía asignado — se documentan como
 > adelanto, igual que se hizo con H10 en su momento.
