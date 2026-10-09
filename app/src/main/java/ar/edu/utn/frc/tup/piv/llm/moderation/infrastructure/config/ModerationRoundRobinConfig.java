@@ -10,33 +10,37 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.Moderatio
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Function;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 /** Arma el router (H04-03) con los clasificadores disponibles, cada uno
  * envuelto en su breaker (H04-04), en el orden y modo de
  * llm.moderation.routing (H05-05). El id de proveedor es el que reporta el
  * adapter, para que coincida con las claves de severidad y de breaker. Con el
- * perfil moderacion-fake usa los clasificadores grabados en lugar de los reales. */
+ * perfil moderacion-fake, los dos routers (vivo y cola) usan los clasificadores
+ * grabados en lugar de los reales. */
 @Configuration
 public class ModerationRoundRobinConfig {
 
-  /** No pensado para extensión.
+  /** Router de las decisiones en vivo (chat espera la respuesta). No pensado
+   * para extensión.
    * @param classifiers clasificadores registrados
    * @param resilience breakers y timeouts por proveedor
    * @param routing modo, orden y timeouts por proveedor
    * @param replay clasificadores grabados (solo con el perfil moderacion-fake)
    * @return router en el modo configurado */
   @Bean
+  @Primary
   public RoundRobinModerationRouter moderationRouter(
       List<ModerationClassifierPort> classifiers,
       ModerationProviderResilience resilience,
       ModerationRoutingProperties routing,
       ObjectProvider<ReplayClassifiers> replay) {
-    ReplayClassifiers recorded = replay.getIfAvailable();
-    return moderationRouter(recorded == null ? classifiers : recorded.all(), resilience, routing);
+    return moderationRouter(classifiersOf(classifiers, replay), resilience, routing);
   }
 
   /** Router en el modo configurado, con los clasificadores recibidos.
@@ -49,12 +53,67 @@ public class ModerationRoundRobinConfig {
       List<ModerationClassifierPort> classifiers,
       ModerationProviderResilience resilience,
       ModerationRoutingProperties routing) {
+    return router(classifiers, resilience, routing, routing.getCallTimeoutMs()::get);
+  }
+
+  /** Router de la cola: nadie espera, así que da más tiempo por proveedor. Con
+   * el perfil moderacion-fake también usa los clasificadores grabados, para que
+   * los reintentos no gasten cuota de los proveedores reales.
+   * @param classifiers clasificadores registrados
+   * @param resilience breakers y timeouts por proveedor
+   * @param routing modo y orden de los proveedores
+   * @param workerTimeoutMs timeout por proveedor para la cola, en ms
+   * @param replay clasificadores grabados (solo con el perfil moderacion-fake)
+   * @return router para los reintentos de la cola */
+  @Bean
+  public RoundRobinModerationRouter moderationWorkerRouter(
+      List<ModerationClassifierPort> classifiers,
+      ModerationProviderResilience resilience,
+      ModerationRoutingProperties routing,
+      @Value("${llm.moderation.queue.call-timeout-ms:5000}") long workerTimeoutMs,
+      ObjectProvider<ReplayClassifiers> replay) {
+    return moderationWorkerRouter(
+        classifiersOf(classifiers, replay), resilience, routing, workerTimeoutMs);
+  }
+
+  /** Router de la cola con los clasificadores recibidos. No pensado para extensión.
+   * @param classifiers clasificadores a usar
+   * @param resilience breakers y timeouts por proveedor
+   * @param routing modo y orden de los proveedores
+   * @param workerTimeoutMs timeout por proveedor para la cola, en ms
+   * @return router para los reintentos de la cola */
+  public RoundRobinModerationRouter moderationWorkerRouter(
+      List<ModerationClassifierPort> classifiers,
+      ModerationProviderResilience resilience,
+      ModerationRoutingProperties routing,
+      long workerTimeoutMs) {
+    return router(classifiers, resilience, routing, provider -> workerTimeoutMs);
+  }
+
+  /** @param registered clasificadores reales registrados
+   * @param replay clasificadores grabados; solo existen con el perfil moderacion-fake
+   * @return los grabados si el perfil está activo, si no los reales */
+  private static List<ModerationClassifierPort> classifiersOf(
+      List<ModerationClassifierPort> registered, ObjectProvider<ReplayClassifiers> replay) {
+    ReplayClassifiers recorded = replay.getIfAvailable();
+    return recorded == null ? registered : recorded.all();
+  }
+
+  /** @param classifiers clasificadores registrados
+   * @param resilience breakers y timeouts por proveedor
+   * @param routing modo y orden de los proveedores
+   * @param timeouts timeout propio por id de proveedor (null: el general)
+   * @return router con los candidatos en orden de prioridad */
+  private static RoundRobinModerationRouter router(
+      List<ModerationClassifierPort> classifiers,
+      ModerationProviderResilience resilience,
+      ModerationRoutingProperties routing,
+      Function<String, Long> timeouts) {
     List<String> order = routing.getOrder();
-    Map<String, Long> timeouts = routing.getCallTimeoutMs();
     List<ModerationClassifierCandidate> candidates =
         classifiers.stream()
             .sorted(Comparator.comparingInt(c -> rank(order, c.providerId())))
-            .map(c -> candidate(c, resilience, timeouts.get(c.providerId())))
+            .map(c -> candidate(c, resilience, timeouts.apply(c.providerId())))
             .toList();
     return new RoundRobinModerationRouter(
         candidates,
@@ -73,7 +132,7 @@ public class ModerationRoundRobinConfig {
     ModerationRoutingProperties roundRobin = new ModerationRoutingProperties();
     roundRobin.setMode(ModerationRoutingMode.ROUND_ROBIN);
     roundRobin.setOrder(List.of());
-    return moderationRouter(classifiers, resilience, roundRobin);
+    return router(classifiers, resilience, roundRobin, provider -> null);
   }
 
   /** @param order ids en orden de prioridad

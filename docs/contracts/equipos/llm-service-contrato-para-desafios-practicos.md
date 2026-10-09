@@ -446,6 +446,14 @@ habilita el equipo del API Gateway). Devuelve la transcripción evaluada, el pun
 dimensión con su justificación. No devuelve la confianza, el prompt ni la rúbrica con anclas. Un intento
 inexistente y uno de otro alumno dan el mismo `404`.
 
+**Lectura de las notas por el docente (US #4998):** `GET /api/llm/courses/{courseId}/evaluations` (listado
+paginado de los intentos del curso, publicados y diferidos, filtrable por `state`, `min_score` y `max_score`) y
+`GET /api/llm/courses/{courseId}/attempts/{attemptId}/evaluation` (detalle con confianza, versiones, traza,
+historial de diferimiento y transcripción paginada). Solo para docentes del curso: un no-docente recibe `403`
+exista o no el intento, y un intento inexistente o de otro curso da el mismo `404`. No devuelven el prompt ni la
+rúbrica con anclas. El detalle del alumno de arriba no cambia. El API Gateway tiene que habilitar el acceso
+docente a estas dos rutas.
+
 **`SCORE_DEFERRED`** cuando no se pudo evaluar: `attemptId`, `courseCohortId`,
 `learnerId`, `reason` (`MODEL_UNAVAILABLE` \| `INVALID_MODEL_RESPONSE` \| `RUBRIC_UNAVAILABLE`) y
 `retryFrom` (instante ISO-8601 sugerido para reintentar).

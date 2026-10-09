@@ -130,6 +130,68 @@ class ModerationRoundRobinConfigTest {
     return factory.getBeanProvider(ReplayClassifiers.class);
   }
 
+  /** The queue worker has more time per provider than the live path: nobody (chat) waits for it. */
+  @Test
+  void theWorkerRouterWaitsLongerThanTheLiveOne() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(100, 5, 50, 30000, new SimpleMeterRegistry());
+    ModerationRoutingProperties routing = new ModerationRoutingProperties();
+    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig();
+    List<ModerationClassifierPort> classifiers = List.of(new Slow());
+    var request = new ClassificationRequest("x", List.of(), "curso", "student");
+
+    assertThat(config.moderationRouter(classifiers, resilience, routing).classify(request)).isEmpty();
+    assertThat(config.moderationWorkerRouter(classifiers, resilience, routing, 3000L).classify(request))
+        .get().extracting(ClassificationResult::provider).isEqualTo("slow");
+  }
+
+  /** Sin el perfil, el router de la cola usa los clasificadores registrados, como siempre. */
+  @Test
+  void withoutReplayClassifiersTheWorkerRouterUsesTheRegisteredOnes() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
+
+    var router =
+        new ModerationRoundRobinConfig()
+            .moderationWorkerRouter(
+                List.of(new Named("llama-guard")),
+                resilience,
+                new ModerationRoutingProperties(),
+                3000L,
+                providerOf(null));
+
+    var request = new ClassificationRequest("hola", List.of(), "curso", "student");
+    assertThat(router.classify(request)).get().extracting(ClassificationResult::score).isEqualTo(0.0);
+    assertThat(router.candidateCount()).isEqualTo(1);
+  }
+
+  /** Con el perfil, el router de la cola también contesta con lo grabado y nunca llama a los reales. */
+  @Test
+  void withReplayClassifiersTheWorkerRouterAnswersWhatWasRecordedAndSkipsTheRegisteredOnes() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
+    ReplayClassifiers replay =
+        new ReplayClassifiers(
+            ReplayAnswers.load("llama-guard"), ReplayAnswers.load("omni-moderation"));
+
+    var router =
+        new ModerationRoundRobinConfig()
+            .moderationWorkerRouter(
+                List.of(new Named("llama-guard")),
+                resilience,
+                new ModerationRoutingProperties(),
+                3000L,
+                providerOf(replay));
+
+    var known = new ClassificationRequest("boludazo, te extrañamos en la clase", List.of(), "curso", "student");
+    var answer = router.classify(known);
+    assertThat(answer).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
+    assertThat(answer).get().extracting(ClassificationResult::score).isEqualTo(1.0);
+    assertThat(router.candidateCount()).isEqualTo(2);
+    var unknown = new ClassificationRequest("texto que nunca se grabó", List.of(), "curso", "student");
+    assertThat(router.classify(unknown)).isEmpty();
+  }
+
   @Test
   void routingPropertiesDefaultToPriorityAndSafeguardFirst() {
     ModerationRoutingProperties routing = new ModerationRoutingProperties();
@@ -155,6 +217,24 @@ class ModerationRoundRobinConfigTest {
     @Override
     public ClassificationResult classify(ClassificationRequest request) {
       return ClassificationResult.allow(providerId);
+    }
+  }
+
+  /** Responde bien, pero tarda más que el timeout general de los tests. */
+  record Slow() implements ModerationClassifierPort {
+    @Override
+    public String providerId() {
+      return "slow";
+    }
+
+    @Override
+    public ClassificationResult classify(ClassificationRequest request) {
+      try {
+        Thread.sleep(400);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      return ClassificationResult.allow("slow");
     }
   }
 

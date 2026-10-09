@@ -8,11 +8,15 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepos
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 /** Efectos de salida de una evaluación: publica `SCORE_CALCULATED` o
@@ -28,6 +32,8 @@ public class EvaluationOutcomeRecorder {
   public static final String SCORE_DEFERRED_RETRY_EXHAUSTED = "SCORE_DEFERRED_RETRY_EXHAUSTED";
   /** Evento publicado cuando se resuelve un incidente de evaluador caído. */
   public static final String EVALUATOR_RECOVERED = "EVALUATOR_RECOVERED";
+  /** Logger de la constancia de saneado de transcripciones. */
+  private static final Logger LOG = LoggerFactory.getLogger(EvaluationOutcomeRecorder.class);
 
   /** Outbox transaccional de eventos. */
   private final KafkaEventProducer events;
@@ -71,6 +77,42 @@ public class EvaluationOutcomeRecorder {
    * @param attemptId intento ya evaluado */
   public void recordAlreadyScored(UUID attemptId) {
     deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, true));
+  }
+
+  /** Deja constancia del saneado de la transcripción que va al proveedor
+   * (huellas, reglas y señales, sin texto del alumno), una vez por intento y
+   * no en cada reintento. No es evidencia de largo plazo: la retención del
+   * log no la define este servicio (US #4993).
+   * @param attemptId intento que se va a evaluar
+   * @param screened resultado de sanear la transcripción */
+  public void recordTranscriptScreen(UUID attemptId, EvaluatorTranscriptScreen.Screened screened) {
+    LOG.info(
+        "Transcripción de {} saneada [requestId={}, traceparent={}, original={}, saneada={},"
+            + " reglas={}, turnosAlumno={}, jailbreak={}, sospechosos={}]",
+        attemptId,
+        MDC.get(TraceContext.REQUEST_ID_MDC_KEY),
+        MDC.get(TraceContext.TRACEPARENT_MDC_KEY),
+        screened.originalHash(),
+        screened.sanitizedHash(),
+        screened.rules(),
+        screened.signals().learnerTurns(),
+        screened.jailbreakTurns(),
+        screened.suspiciousTurns());
+    if (screened.signals().noLearnerTurnRecognized()) {
+      // El rol del alumno pudo haber cambiado en ATTEMPT_CLOSED: sin este aviso la
+      // métrica de señales quedaría en cero sin que nadie lo note.
+      LOG.warn(
+          "Transcripción de {} con {} turnos y ninguno reconocido como del alumno: no se revisó",
+          attemptId,
+          screened.signals().turns());
+    }
+    metrics.recordTranscriptSignals("jailbreak", screened.jailbreakTurns());
+    metrics.recordTranscriptSignals("suspicious", screened.suspiciousTurns());
+  }
+
+  /** Cuenta una respuesta del evaluador rechazada por la guarda de salida. */
+  public void recordJustificationLeak() {
+    metrics.recordJustificationLeak();
   }
 
   /** Anuncia que un intento agotó sus reintentos y, si era el último abierto
