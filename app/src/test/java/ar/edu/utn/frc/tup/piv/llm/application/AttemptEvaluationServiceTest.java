@@ -81,7 +81,7 @@ class AttemptEvaluationServiceTest {
           models,
           published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true),
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true, 40),
           outcomes);
 
   @Test
@@ -228,7 +228,7 @@ class AttemptEvaluationServiceTest {
             new ModelInvocationService(configs, deployments, new FakeModelAdapter()),
             published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true),
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true, 40),
           outcomes);
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
 
@@ -692,7 +692,7 @@ class AttemptEvaluationServiceTest {
         models,
         published,
         mapper,
-        new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), false),
+        new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), false, 40),
         outcomes);
   }
 
