@@ -1,8 +1,9 @@
 # Evaluador · Seguridad de la transcripción
 
-> Estado al 2026-10-08. Cubre las tareas #5004, #5005 y #5006 (US #4993) y #5026 (US #5002).
-> Quedan fuera y siguen pendientes: #5007 (dead-letter), #5008 (suite de regresión), #5027,
-> #5028 y #5029.
+> Estado al 2026-10-09. Cubre las tareas #5004, #5005 y #5006 (US #4993) y #5026 y #5027 (US #5002).
+> Quedan fuera y siguen pendientes: #5007 (dead-letter), #5008 (suite de regresión), #5028 y #5029.
+> El límite de reintentos (#5027) está en la sección
+> [Límite de reintentos por intento](#límite-de-reintentos-por-intento).
 > La guarda sobre la respuesta del modelo (#5006) está en la sección
 > [Guarda sobre la respuesta](#guarda-sobre-la-respuesta-del-modelo).
 
@@ -79,6 +80,31 @@ del alumno. El CA5 se cumple con un detector específico. Decisión acordada con
 **El largo ya estaba controlado.** `ExplainedScoreSchema` rechaza una justificación de más de 280
 caracteres. Eso acota lo que puede salir a 280 caracteres por dimensión.
 
+## Límite de reintentos por intento
+
+Un intento que no se pudo evaluar queda en `llm.deferred_evaluations` y se reintenta con espera
+creciente. El «límite de intentos por evaluación» de la US #5002 son esos reintentos del evaluador:
+
+- **Cuánto:** `llm.evaluation.deferred-retry.max-retries` (variable
+  `LLM_EVALUATION_DEFERRED_RETRY_MAX_RETRIES`), **5 por defecto**. Un valor cero o negativo impide
+  arrancar el servicio, con un mensaje que nombra la propiedad.
+- **Qué pasa al superarlo:** la fila pasa a `RETRY_EXHAUSTED`, se borra la transcripción guardada y
+  se publica el evento `SCORE_DEFERRED_RETRY_EXHAUSTED`.
+- **La señal para el docente** es ese estado: el intento aparece en el listado docente de
+  evaluaciones como `RETRY_EXHAUSTED`, con su cantidad de reintentos y su último motivo. El gauge
+  `llm.evaluator.queue{state="RETRY_EXHAUSTED"}` ya cuenta cuántos hay; no se agregó otro contador.
+
+Límites aceptados:
+
+- **Cambiar la propiedad no alcanza a las filas ya encoladas.** Cada fila conserva el límite con
+  que entró.
+- **El límite no es un tope duro frente a un reenvío.** Si llega otra vez el `ATTEMPT_CLOSED` de
+  un intento ya agotado, con un identificador de evento nuevo, la fila se rearma con el contador en
+  cero y el límite vigente. Es intencional: es la forma de reprocesar un intento a mano. Un
+  duplicado de un intento todavía abierto no reinicia nada. Los dos casos están fijados en tests.
+- **No se limita cuántas veces un alumno intenta un mismo desafío.** Hoy no se puede medir:
+  `ATTEMPT_CLOSED` no trae el desafío (depende de la US #4463).
+
 ## Decisiones tomadas
 
 Acordadas con el responsable de la épica del evaluador el 2026-10-08.
@@ -150,6 +176,9 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 | Literales numéricos de 8 a 12 dígitos ocultados dentro de código | Equipo (tarea aparte) | Puede afectar la nota por algo que el alumno no hizo. Requiere revisar el patrón de teléfonos de `TranscriptSanitizer`, que comparten calibración y shadow. |
 
 ## Pruebas
+
+- `DeferredEvaluationRetryLimitTest` y `DeferredRetryLimitIT`: límite configurado al encolar,
+  valor inválido rechazado, reenvío de un intento agotado y duplicado de un intento abierto.
 
 - `JustificationLeakGuardTest`: borde del umbral (39 y 40), normalización, textos cortos o
   ausentes, paráfrasis y cambio de puntuación no detectados, umbral configurable y umbral inválido.
