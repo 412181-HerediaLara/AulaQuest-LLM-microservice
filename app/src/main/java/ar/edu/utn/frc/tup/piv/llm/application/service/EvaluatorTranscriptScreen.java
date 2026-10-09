@@ -1,15 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ReviewSignalDetector;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Prepara la transcripción que sale hacia el proveedor del evaluador (US
  * #4993): la sanea con {@link RealCaseAnonymizer}, calcula las huellas de la
@@ -42,16 +45,19 @@ public final class EvaluatorTranscriptScreen {
    * @param originalHash SHA-256 de la transcripción original serializada
    * @param sanitizedHash SHA-256 de la transcripción saneada serializada
    * @param rules reglas de saneado que cambiaron algo
-   * @param signals turnos revisados y señalados por el guardarraíl */
+   * @param signals turnos revisados y señalados por el guardarraíl
+   * @param reviewSignals señales de intento de influir en la nota (US #5002) */
   public record Screened(
       JsonNode sanitized,
       String originalHash,
       String sanitizedHash,
       List<String> rules,
-      Signals signals) {
-    /** Copia defensiva de las reglas. */
+      Signals signals,
+      List<String> reviewSignals) {
+    /** Copia defensiva de las listas. */
     public Screened {
       rules = List.copyOf(rules);
+      reviewSignals = List.copyOf(reviewSignals);
     }
 
     /** @return turnos del alumno con frases de jailbreak */
@@ -88,7 +94,20 @@ public final class EvaluatorTranscriptScreen {
     if (fieldCount(sanitized) < fieldCount(original)) {
       rules.add(RULE_IDENTITY_FIELD);
     }
-    return new Screened(sanitized, sha256(before), sha256(after), rules, signalsOf(original));
+    return new Screened(
+        sanitized, sha256(before), sha256(after), rules, signalsOf(original), reviewSignalsOf(original));
+  }
+
+  // Sobre el texto original de cada turno del alumno: después del saneado y de
+  // la neutralización de etiquetas ya no se verían.
+  private static List<String> reviewSignalsOf(JsonNode original) {
+    Set<ReviewSignalDetector.Signal> found = EnumSet.noneOf(ReviewSignalDetector.Signal.class);
+    for (JsonNode turn : original) {
+      if (LEARNER_ROLE.equalsIgnoreCase(turn.path("role").asText())) {
+        found.addAll(ReviewSignalDetector.detect(turn.path("content").asText()));
+      }
+    }
+    return found.stream().map(ReviewSignalDetector.Signal::wire).toList();
   }
 
   private static Signals signalsOf(JsonNode original) {

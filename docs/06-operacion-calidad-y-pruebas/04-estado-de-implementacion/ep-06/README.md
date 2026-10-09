@@ -10,7 +10,7 @@
 | Ítem | Estado | Nota en una línea |
 |---|---|---|
 | [evaluacion-y-apelacion](evaluacion-y-apelacion.md) | 🔴 No iniciado | Cero código propio; lo que parecía EP-06 resultó ser EP-04 (compuerta de calibración), ya migrado a [`ep-04/pending-evaluations-gate.md`](../ep-04/pending-evaluations-gate.md) |
-| [seguridad-de-la-transcripcion](seguridad-de-la-transcripcion.md) | 🟡 Parcial | La transcripción sale saneada y delimitada hacia el proveedor y las justificaciones se revisan antes de publicarse (tareas #5004, #5005, #5006, #5026); falta la dead-letter |
+| [seguridad-de-la-transcripcion](seguridad-de-la-transcripcion.md) | 🟡 Parcial | La transcripción sale saneada y delimitada hacia el proveedor y las justificaciones se revisan antes de publicarse (tareas #5004, #5005, #5006, #5026), el límite de reintentos es configurable (#5027) y se detectan señales de manipulación (parte de #5028); faltan la marca para el docente y la dead-letter |
 
 ## Resumen
 

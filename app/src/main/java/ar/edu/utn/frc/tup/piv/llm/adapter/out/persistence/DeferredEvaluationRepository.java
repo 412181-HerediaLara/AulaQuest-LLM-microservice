@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -41,17 +42,30 @@ public class DeferredEvaluationRepository {
   private final JdbcTemplate jdbc;
   /** Serializa y lee la transcripción guardada como JSONB. */
   private final ObjectMapper mapper;
+  /** Reintentos que recibe cada fila al encolarse o al rearmarse. */
+  private final int maxRetries;
 
   /** @param jdbcParam plantilla JDBC del datasource
-   * @param mapperParam mapper Jackson para la transcripción */
-  public DeferredEvaluationRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+   * @param mapperParam mapper Jackson para la transcripción
+   * @param maxRetriesParam límite de reintentos por intento (US #5002)
+   * @throws IllegalArgumentException si el límite no es positivo */
+  public DeferredEvaluationRepository(
+      JdbcTemplate jdbcParam,
+      ObjectMapper mapperParam,
+      @Value("${llm.evaluation.deferred-retry.max-retries:5}") int maxRetriesParam) {
+    if (maxRetriesParam <= 0) {
+      throw new IllegalArgumentException(
+          "El límite de reintentos de evaluación debe ser mayor que cero"
+              + " (llm.evaluation.deferred-retry.max-retries=" + maxRetriesParam + ")");
+    }
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.maxRetries = maxRetriesParam;
   }
 
   /** Registra un intento diferido, o lo vuelve a diferir si ya estaba.
-   * Si la fila estaba cerrada, rearma el presupuesto de reintentos; si estaba
-   * abierta, conserva el contador para que un duplicado no lo reinicie.
+   * Si la fila estaba cerrada, rearma el presupuesto de reintentos con el
+   * límite vigente; si estaba abierta, conserva su contador y su límite.
    * @param attempt intento con su transcripción
    * @param reason motivo ciego del diferimiento
    * @param nextRetryAt momento desde el cual se puede reintentar */
@@ -60,15 +74,20 @@ public class DeferredEvaluationRepository {
         """
         insert into llm.deferred_evaluations (
           attempt_id, course_cohort_id, learner_id, transcript, state, last_reason,
-          next_retry_at, incident_id
-        ) values (?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?)
+          next_retry_at, incident_id, max_retries
+        ) values (?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?, ?)
         on conflict (attempt_id) do update set
-          state = 'DEFERRED',
           transcript = excluded.transcript,
           retry_count = case
             when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED') then 0
             else deferred_evaluations.retry_count
           end,
+          max_retries = case
+            when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED')
+              then excluded.max_retries
+            else deferred_evaluations.max_retries
+          end,
+          state = 'DEFERRED',
           last_reason = excluded.last_reason,
           next_retry_at = excluded.next_retry_at,
           incident_id = coalesce(excluded.incident_id, deferred_evaluations.incident_id),
@@ -80,7 +99,8 @@ public class DeferredEvaluationRepository {
         toJson(attempt.transcript()),
         reason,
         Timestamp.from(nextRetryAt),
-        attempt.incidentId());
+        attempt.incidentId(),
+        maxRetries);
   }
 
   /** Toma hasta {@code limit} filas vencidas y las pasa a {@code RUNNING}.
