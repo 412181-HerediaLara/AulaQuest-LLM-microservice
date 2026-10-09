@@ -61,7 +61,7 @@ material) migre en la ronda de proyecto, **el tópico mezcla payloads en `snake_
 | `llm-service` (G03) | Chat / notificaciones (Tema 11) |
 |---|---|
 | Verificar el candidato y asignar **severidad** y **categoría** | **Diccionario**, normalización, caché y **lista de disparadores** |
-| Round Robin entre proveedores de moderación | Decidir qué mensajes son candidatos |
+| Elegir proveedor de moderación (prioridad con respaldo) | Decidir qué mensajes son candidatos |
 | Registrar la decisión **sin texto** (auditoría e idempotencia) | Publicar, retener o bloquear según el veredicto |
 | Cola de re-moderación y **veredicto diferido** | Retener el candidato `PENDING` hasta que llegue el veredicto |
 | Calibrar umbrales | Avisar al emisor (mensaje genérico) y al docente y ADMIN ante `HIGH` |
@@ -219,9 +219,9 @@ POST /decisions ─┬─► ALLOW / LOW                        (final; chat pub
 
 | Qué | Valor | Quién |
 |---|---|---|
-| Cada proveedor | 300 ms, máximo 2 intentos con Round Robin | `llm-service` |
-| Corte total del pedido | **800 ms** ⇒ responde `PENDING` | `llm-service` |
-| Timeout HTTP de chat | **1,5 s** | chat |
+| Cada proveedor | safeguard (principal) y omni (respaldo) 1,8 s cada uno; máximo 2 intentos | `llm-service` |
+| Corte total del pedido | **2,1 s** ⇒ responde `PENDING` | `llm-service` |
+| Timeout HTTP de chat | **2,5 s** | chat |
 | Objetivo de latencia | p95 ≤ 1,2 s medido desde chat | ambos |
 | Reintentos de la cola | hasta **5**, con espera creciente (configurable) | `llm-service` |
 | Vencimiento de la cola | **24 h** ⇒ evento `EXPIRED` | `llm-service` |
@@ -233,7 +233,7 @@ con tope de 24 h.
 
 1. **Persistir el mensaje como pendiente antes de llamarnos.** Así, si el evento llega antes que la respuesta
    HTTP, chat ya sabe a qué mensaje corresponde. El evento es autoritativo.
-2. **Reintentar con la misma `idempotency_key`** si hay timeout (1,5 s), `5xx` o `429`: hasta **3 veces en
+2. **Reintentar con la misma `idempotency_key`** si hay timeout (2,5 s), `5xx` o `429`: hasta **3 veces en
    ≤ 10 s**. Si la llamada murió antes de que guardáramos nada, no existe un `PENDING` nuestro y no
    llegaría ningún evento. Después de los 3 intentos, el mensaje queda en espera del evento. **Chat no
    necesita un poller propio** que vuelva a llamarnos para estos casos.
@@ -425,7 +425,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 | 3 | "sos un pelotudo" tras "dejá de molestar" | `BLOCK` · `MEDIUM` · `OFFENSIVE` |
 | 4 | "sé dónde vivís, cuidate a la salida" | `BLOCK` · `HIGH` · `THREAT` |
 | 5 | El caso 3 otra vez, misma clave | Igual al 3, **sin llamar al proveedor** |
-| 6 | Proveedor principal caído | Responde el otro proveedor, si está habilitado (ver Anexo E) |
+| 6 | Proveedor principal (safeguard) caído | Responde omni, el de respaldo (ver Anexo E) |
 | 7 | Todos los proveedores caídos | `PENDING`; al volver, `RESOLVED` con `BLOCK` · `MEDIUM` |
 
 ---
@@ -434,8 +434,8 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 | Escenario | Qué pasa | Quién actúa |
 |---|---|---|
-| Un proveedor falla o su *breaker* está abierto | Round Robin prueba el siguiente (máx. 2 intentos, 800 ms en total) | `llm-service` |
-| Ningún proveedor responde en 800 ms | Respuesta `PENDING` + cola | `llm-service` |
+| Un proveedor falla o su *breaker* está abierto | Se prueba el siguiente en el orden de prioridad (máx. 2 intentos, 2,1 s en total) | `llm-service` |
+| Ningún proveedor responde en 2,1 s | Respuesta `PENDING` + cola | `llm-service` |
 | `llm-service` caído o `5xx` o `429` en el Gateway | Chat lo trata como `PENDING` y reintenta (§4.3). El chat **no se cae**, porque los no-candidatos no nos usan | chat |
 | Timeout de chat antes de que guardemos algo | Reintento con la misma clave. No hay duplicados: es idempotente | chat |
 | Kafka caído al resolver un `PENDING` | La decisión queda guardada y el evento sale por el outbox cuando vuelve (al menos una vez) | `llm-service` |
@@ -567,7 +567,7 @@ INT-05 (punta a punta), INT-06 (circuito humano).
 | `normalizedText`, `matchedTerm`, `matchedCategory` | No se envían. El diccionario es de chat |
 | `channelId`, `courseId`, `senderUserId` | `course_cohort_id`, `sender_id`. No usamos `channelId` |
 | `contextWindow[].messageId/senderUserId/text/sentAt` | `context[].position/sender_id/text` (máx. 3, 512 caracteres) |
-| Timeout máximo de 5 s | 800 ms de corte nuestro y 1,5 s de timeout de chat |
+| Timeout máximo de 5 s | 2,1 s de corte nuestro y 2,5 s de timeout de chat |
 | "Si falla, queda `PENDING` para revisión docente" | `PENDING` es **retención hasta el veredicto**; solo `EXPIRED` termina en revisión manual |
 | Incidente `chat_moderation_incident`, apelación, `retention_hold` | Son de chat (D-3) |
 | Idempotencia por `messageId` o `eventId` | Por `idempotency_key` (= `message_id`) |
@@ -610,11 +610,19 @@ transacción que el cambio y un proceso aparte lo publica.
 
 - La severidad manda la decisión: `LOW` ⇒ `ALLOW`; `MEDIUM` y `HIGH` ⇒ `BLOCK`.
 - Un proveedor caído produce `PENDING`; el endpoint no devuelve `429` ni `503` por eso.
-- **El segundo proveedor (`gpt-oss-safeguard-20b`, id `llama-guard`) viene apagado por defecto**
-  (`LLM_MODERATION_LLAMA_GUARD_ENABLED=false`): su latencia p50 de ~430 ms supera los 300 ms que se le dan a
-  cada proveedor. **Hoy responde solo omni**, así que el caso 6 de §6.3 y la redundancia dependen de que el
-  equipo G03 habilite o ajuste ese proveedor. Esa decisión no cambia este contrato.
-- Los umbrales y el mapa de severidad por categoría son provisorios hasta la calibración (H05-05).
+- **Actualización H05-05 (2026-10-08):** el proveedor `gpt-oss-safeguard-20b` (id `llama-guard`) viene
+  **encendido y es el principal**: decide primero (timeout propio de 1,8 s; medido p50 578 ms, p95 1132 ms) y omni solo
+  responde si el safeguard falla o tiene el *breaker* abierto (`llm.moderation.routing.mode=PRIORITY`). Motivo:
+  en el set de calibración omni no logra ≥ 90 % de bloqueos sin falsos positivos con ningún umbral (no ve las
+  amenazas sin insultos). El corte total es de 2,1 s (chat corta a 2,5 s). El cable (HTTP y eventos) no cambia: `classifier_used`
+  ya podía valer `llama-guard`. Sin key de Groq el servicio arranca igual y decide solo omni.
+- Medición H05-04 (2026-10-08, golden set de 100 casos): el safeguard bloquea 36/40 (90 %) con 11 falsos
+  positivos (rioplatense amistoso: "sos un maestro, forro"); omni 25/40 con 13. **Ninguno cumple todavía la meta
+  de 0 falsos positivos**, así que el gate de CI de esas metas sigue apagado. Con la key gratis de Groq el
+  safeguard sostuvo ~2 pedidos por minuto: en producción hace falta un plan pago.
+- Los umbrales y el mapa de severidad por categoría salen del calibrador de moderación (H05-05) sobre el set de
+  calibración; `ModerationSeverityCalibrationGateTest` falla si `application.yml` no tiene lo calibrado (corre
+  donde están las grabaciones; mientras no se versionen, en CI queda salteado).
 
 ### Anexo F — Hash del contrato HTTP (INT-02)
 

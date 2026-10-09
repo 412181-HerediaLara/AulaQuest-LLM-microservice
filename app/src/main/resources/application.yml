@@ -260,47 +260,50 @@ llm:
   moderation:
     trusted-service: chat-service
     required-scope: moderation:decide
-    timeout-ms: 800
+    timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
     contextual:
       base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
       model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
       timeout-ms: 300
-    # EP-08 / H04-02: phase-1 classifiers of the Round Robin. Keys only from the environment, never in code or logs.
+    # EP-08 / H04-02: moderation classifiers. Keys only from the environment, never in code or logs.
     classifiers:
       omni:
         base-url: ${LLM_MODERATION_OMNI_URL:https://api.openai.com}
         api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
-        timeout-ms: 300
+        timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:5000}  # techo HTTP: en vivo corta antes (routing/resilience), la cola usa hasta acá
       llama-guard:
         # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
         # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
-        # Off by default: its measured p50 (~430 ms) is above the 300 ms per-provider budget, so turning it
-        # on is a team decision (timeout). Enabled with a blank api-key it is not registered (warning in the log).
-        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:false}
+        # H05-05: on by default and first in the routing order (omni cannot reach the golden set targets with any
+        # threshold). With a blank api-key it is not registered (warning in the log) and omni decides alone.
+        # Groq free tier: it sustained ~2 calls per minute; above that the 429s open its breaker and omni decides.
+        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:true}
         base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
         model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
-        timeout-ms: 300
+        timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
     offensive:
       default-threshold: 0.70
-    # EP-08 (H03-02): umbrales BAJA/MEDIA/ALTA por proveedor. Los valores provisorios se recalibran
-    # con el golden set (MOD-H05). Viven en config para que un ajuste no requiera redespliegue.
+    # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
+    # salen del calibrador de moderación (SeverityThresholdCalibrator) sobre calibration-set.jsonl, nunca del
+    # golden set: ModerationSeverityCalibrationGateTest falla si no coinciden con lo calibrado. omni quedó en
+    # 0.86 (0 falsos positivos en calibración, bloquea 9/24): es el respaldo; el safeguard decide primero.
     severity:
       providers:
         default:
           media: 0.50
           alta: 0.85
         omni-moderation:
-          media: 0.50
-          alta: 0.85
+          media: 0.86
+          alta: 0.92
         llama-guard:
           media: 0.50
           alta: 0.85
       # EP-08 (H03-03, H04-07): the safeguard answers a category, not a score, so its severity comes from
-      # the category of our policy (GroqSafeguardAdapter.POLICY). Provisional until calibration (D-5);
-      # an unlisted category is MEDIA.
+      # the category of our policy (prompts/moderation/safeguard-policy-v2.txt). Calibrated (H05-05): the
+      # calibrator keeps this map; a category it flags is never lowered to BAJA. An unlisted category is MEDIA.
       categories:
         llama-guard:
           THREAT: ALTA     # announced or veiled harm
@@ -312,9 +315,21 @@ llm:
           HARASSMENT: MEDIA
           INSULT: MEDIA
           OTHER: MEDIA     # flagged without a recognisable category
-    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 300 ms + métricas).
+    # EP-08 (H05-05): ruteo entre proveedores. PRIORITY: el safeguard decide y omni solo responde si el
+    # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Tiempos (chat corta a 2,5 s):
+    # corte total 2100 ms y 1800 ms por proveedor. Medido desde un laptop: el safeguard tarda p50 578 ms,
+    # p95 1132 ms, y omni entre 0,3 y 2,9 s; con 300/700/800 ms casi todo quedaba PENDING.
+    routing:
+      mode: ${LLM_MODERATION_ROUTING_MODE:PRIORITY}
+      order: llama-guard, omni-moderation
+      call-timeout-ms:
+        llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+    # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
+    queue:
+      call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
+    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
-      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:300}
+      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}
       minimum-calls: ${LLM_MODERATION_RESILIENCE_MINIMUM_CALLS:5}
       failure-rate-threshold: ${LLM_MODERATION_RESILIENCE_FAILURE_RATE_THRESHOLD:50.0}
       open-wait-ms: ${LLM_MODERATION_RESILIENCE_OPEN_WAIT_MS:30000}

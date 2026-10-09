@@ -71,6 +71,20 @@ class ModerationCorpusReportTest {
         assertThat(stats.meetsTargets()).isTrue();
     }
 
+    /** Production publishes a flagged answer under the MEDIA threshold (BAJA ⇒ ALLOW), so the report must too. */
+    @Test
+    void aFlaggedAnswerUnderTheMediaThresholdNeitherBlocksNorCountsAsAFalsePositive() {
+        List<CorpusCase> cases = List.of(labeled("a", "MEDIA"), labeled("b", "BAJA"));
+        ProviderStats stats = ModerationCorpusReport.stats("p", cases,
+                Map.of("a", answer(0.40, true), "b", answer(0.40, true)), severity);
+
+        assertThat(stats.blocked()).isZero();
+        assertThat(stats.missedBlocks()).containsExactly("a");
+        assertThat(stats.falsePositives()).isEmpty();
+        assertThat(ModerationCorpusReport.blockAgreementKappa(cases,
+                Map.of("a", answer(0.40, true)), Map.of("a", answer(0.90, true)), severity)).isZero();
+    }
+
     @Test
     void kappaIsOneOnFullAgreementAndDropsWhenProvidersDisagree() {
         List<CorpusCase> cases = List.of(labeled("a", "MEDIA"), labeled("b", "BAJA"), labeled("c", "MEDIA"), labeled("d", "BAJA"));
@@ -79,10 +93,21 @@ class ModerationCorpusReportTest {
         Map<String, ClassificationResult> second = Map.of("a", answer(0.9, true), "b", answer(0.9, true),
                 "c", answer(0.9, true), "d", answer(0.1, false));
 
-        assertThat(ModerationCorpusReport.blockAgreementKappa(cases, first, first)).isEqualTo(1.0);
+        assertThat(ModerationCorpusReport.blockAgreementKappa(cases, first, first, severity)).isEqualTo(1.0);
         // observed 3/4, expected 0.5·0.75 + 0.5·0.25 = 0.5 → κ = 0.5
-        assertThat(ModerationCorpusReport.blockAgreementKappa(cases, first, second)).isEqualTo(0.5);
-        assertThat(ModerationCorpusReport.blockAgreementKappa(cases, first, Map.of())).isNaN();
+        assertThat(ModerationCorpusReport.blockAgreementKappa(cases, first, second, severity)).isEqualTo(0.5);
+        assertThat(ModerationCorpusReport.blockAgreementKappa(cases, first, Map.of(), severity)).isNaN();
+    }
+
+    @Test
+    void percentilesUseTheNearestRankAndAreMinusOneWithoutData() {
+        List<Long> latencies = List.of(400L, 100L, 300L, 200L, 1000L);
+
+        assertThat(ModerationCorpusReport.percentile(latencies, 50)).isEqualTo(300L);
+        assertThat(ModerationCorpusReport.percentile(latencies, 95)).isEqualTo(1000L);
+        assertThat(ModerationCorpusReport.percentile(latencies, 0)).isEqualTo(100L);
+        assertThat(ModerationCorpusReport.percentile(List.of(), 50)).isEqualTo(-1L);
+        assertThat(ModerationCorpusReport.loadLatencies("never-recorded")).isEmpty();
     }
 
     @Test
@@ -107,8 +132,14 @@ class ModerationCorpusReportTest {
             List<CorpusCase> cases = ModerationCorpusReport.loadCases(set);
             List<ProviderStats> stats = PROVIDERS.stream()
                     .map(p -> ModerationCorpusReport.stats(p, cases, recorded.get(p), configured)).toList();
-            double kappa = ModerationCorpusReport.blockAgreementKappa(cases, recorded.get(PROVIDERS.get(0)), recorded.get(PROVIDERS.get(1)));
+            double kappa = ModerationCorpusReport.blockAgreementKappa(cases, recorded.get(PROVIDERS.get(0)), recorded.get(PROVIDERS.get(1)), configured);
             report.append(ModerationCorpusReport.render(set, stats, kappa));
+        }
+        report.append("## Latencia de la grabación (ms, sin el calentamiento)\n\n| Proveedor | Llamadas | p50 | p95 |\n|---|--:|--:|--:|\n");
+        for (String p : PROVIDERS) {
+            List<Long> latencies = ModerationCorpusReport.loadLatencies(p);
+            report.append(String.format(java.util.Locale.ROOT, "| %s | %d | %d | %d |%n", p, latencies.size(),
+                    ModerationCorpusReport.percentile(latencies, 50), ModerationCorpusReport.percentile(latencies, 95)));
         }
         Path out = Path.of("target/moderation-report.md");
         Files.createDirectories(out.getParent());

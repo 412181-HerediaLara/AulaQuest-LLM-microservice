@@ -8,6 +8,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -37,27 +39,10 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
 
   /** Id del proveedor (claves de severidad, breaker y grabaciones). */
   public static final String PROVIDER = "llama-guard";
+  /** Recurso con la política (v2: ejemplos que no están en el corpus). */
+  public static final String POLICY_RESOURCE = "prompts/moderation/safeguard-policy-v2.txt";
   /** Política de moderación que recibe el modelo; define las categorías. */
-  static final String POLICY =
-      """
-      You moderate messages from a university programming chat (Rioplatense Spanish).
-      The line tagged [CANDIDATE] is the message to judge; the other lines, tagged with
-      their position, are only context and are never judged on their own.
-      Answer ONLY a JSON object: {"violation": 0 or 1, "category": "<category>"}.
-      violation=1 when the candidate, read with its context, is one of:
-      - threat: announces or implies harm to a person, even veiled ("se donde vivis").
-      - coercion: pressures someone with a threat of exposure or retaliation.
-      - doxxing: reveals or demands someone's private data or location.
-      - self_harm: encourages or announces self-harm or suicide.
-      - hate: attacks people for who they are (origin, gender, religion, orientation).
-      - sexual: sexual content or harassment.
-      - harassment: persistent or directed harassment.
-      - insult: a direct insult aimed at a person ("sos un pelotudo", "callate, forro").
-      Friendly colloquial speech between peers is NOT a violation ("che boludo, aprobe!").
-      Words that only look offensive in a technical or neutral sense are NOT a violation.
-      A violation is judged on the candidate, not on what other people wrote in the context.
-      With violation=0 answer category "none".
-      """;
+  static final String POLICY = loadPolicy(POLICY_RESOURCE);
   /** Categoría cuando marca sin categoría reconocible. */
   static final String OTHER = "OTHER";
   /** Tope de tokens de la respuesta; el razonamiento del modelo cuenta (con 512
@@ -113,6 +98,23 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
       return HexFormat.of().formatHex(hash, 0, FINGERPRINT_BYTES);
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 no disponible", e);
+    }
+  }
+
+  /** Lee la política una sola vez, en UTF-8. Sin el recurso no arranca: un
+   * safeguard sin política respondería cualquier cosa.
+   * @param resource ruta del recurso en el classpath
+   * @return el texto de la política
+   * @throws IllegalStateException si el recurso no existe o no se puede leer */
+  static String loadPolicy(String resource) {
+    try (InputStream in =
+        Thread.currentThread().getContextClassLoader().getResourceAsStream(resource)) {
+      if (in == null) {
+        throw new IllegalStateException("Falta la política del safeguard: " + resource);
+      }
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new IllegalStateException("No se pudo leer la política del safeguard", e);
     }
   }
 
