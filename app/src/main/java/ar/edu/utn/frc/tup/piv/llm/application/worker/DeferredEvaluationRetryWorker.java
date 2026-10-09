@@ -124,7 +124,7 @@ public class DeferredEvaluationRetryWorker {
   private void retryInTransaction(DeferredEvaluationEntry entry) {
     DeferredAttempt attempt = entry.attempt();
     EvaluationOutcome outcome =
-        evaluation.evaluate(
+        evaluation.retry(
             new ClosedAttempt(
                 attempt.attemptId(),
                 attempt.courseCohortId(),
