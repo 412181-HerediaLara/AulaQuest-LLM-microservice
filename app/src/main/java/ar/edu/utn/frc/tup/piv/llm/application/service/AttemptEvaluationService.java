@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRep
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.JustificationLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
@@ -76,6 +77,8 @@ public class AttemptEvaluationService {
   private final EvaluationOutcomeRecorder outcomes;
   /** Si se evalúa con rúbricas modulares (apagado hasta el OK de Tema 05). */
   private final boolean modularRubricsEnabled;
+  /** Rechaza respuestas cuya justificación filtra la rúbrica o el prompt. */
+  private final EvaluatorOutputGuard outputGuard;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -184,9 +187,30 @@ public class AttemptEvaluationService {
    * @param timeout timeout de invocación al modelo evaluador
    * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED`
    * @param modularRubricsEnabled si se evalúa con rúbricas modulares; apagado,
-   *     una rúbrica modular se difiere y el evento conserva las 5 claves */
+   *     una rúbrica modular se difiere y el evento conserva las 5 claves
+   * @param minLeakChars caracteres seguidos de la rúbrica que cuentan como fuga */
   public record EvaluationConfig(
-      UUID rubricVersionId, Duration timeout, Duration retryAfter, boolean modularRubricsEnabled) { }
+      UUID rubricVersionId,
+      Duration timeout,
+      Duration retryAfter,
+      boolean modularRubricsEnabled,
+      int minLeakChars) {
+
+    /** Configuración con el umbral de fuga por defecto.
+     * @param versionId versión de rúbrica configurada a usar
+     * @param modelTimeout timeout de invocación al modelo evaluador
+     * @param retryDelay tiempo sugerido de reintento en `SCORE_DEFERRED`
+     * @param modularRubrics si se evalúa con rúbricas modulares */
+    public EvaluationConfig(
+        UUID versionId, Duration modelTimeout, Duration retryDelay, boolean modularRubrics) {
+      this(
+          versionId,
+          modelTimeout,
+          retryDelay,
+          modularRubrics,
+          JustificationLeakGuard.DEFAULT_MIN_LEAK_CHARS);
+    }
+  }
 
   /** @param rubricsParam repositorio de rúbricas
    * @param modelsParam invocación al modelo evaluador
@@ -210,6 +234,7 @@ public class AttemptEvaluationService {
     this.retryAfter = config.retryAfter();
     this.outcomes = outcomesParam;
     this.modularRubricsEnabled = config.modularRubricsEnabled();
+    this.outputGuard = new EvaluatorOutputGuard(config.minLeakChars(), outcomesParam);
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED` o, si algo impide
@@ -258,7 +283,7 @@ public class AttemptEvaluationService {
       }
       var rubric = ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions());
       var result = invokeModel(rubric, attempt);
-      publishScore(attempt, evaluationFrom(result, rubric), effectiveRubric, start);
+      publishScore(attempt, evaluationFrom(result, rubric, effectiveRubric), effectiveRubric, start);
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
       LOG.warn("Intento {} diferido [reason={}]", attempt.attemptId(), deferral.reason);
@@ -337,9 +362,12 @@ public class AttemptEvaluationService {
   }
 
   private ModelEvaluation evaluationFrom(
-      ModelInvocationResult result, EvaluatorPrompt.Rendered rubric) {
+      ModelInvocationResult result, EvaluatorPrompt.Rendered rubric, EffectiveRubric effective) {
     try {
       var explained = ExplainedEvaluatorPrompt.parse(mapper.readTree(result.text()), rubric.keys());
+      // Las justificaciones salen en el evento y las ve el alumno: si copian la
+      // rúbrica o el prompt, la respuesta no se acepta y el intento se difiere.
+      outputGuard.requireNoLeak(explained.justifications(), effective.dimensions());
       return new ModelEvaluation(
           result,
           explained,
@@ -348,7 +376,7 @@ public class AttemptEvaluationService {
     } catch (Exception invalid) {
       throw new Deferral(
           INVALID_MODEL_RESPONSE,
-          "la respuesta del evaluador no trae puntaje, justificación y confianza esperados: "
+          "la respuesta del evaluador no es aceptable: "
               + invalid.getMessage(),
           invalid);
     }

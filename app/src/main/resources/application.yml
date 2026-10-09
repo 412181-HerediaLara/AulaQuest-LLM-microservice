@@ -157,6 +157,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
+    # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
+    # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
+    output-guard:
+      min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
   agent:
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
