@@ -17,7 +17,6 @@ class JustificationLeakGuardTest {
   @Test
   void theSampleUsedForTheThresholdIsExactlyFortyCharactersLong() {
     assertThat(FORTY).hasSize(40);
-    assertThat(JustificationLeakGuard.DEFAULT_MIN_LEAK_CHARS).isEqualTo(40);
   }
 
   @Test
@@ -36,6 +35,17 @@ class JustificationLeakGuardTest {
     List<String> sensitive = List.of("Razona por sí mismo antes de pedir ayuda");
 
     assertThat(guard.leaks("RAZONA  por\nsi   mismo antes\tde pedir AYUDA", sensitive)).isTrue();
+  }
+
+  /** Límite aceptado: la guarda detecta copia textual seguida, no el mismo contenido reformulado. */
+  @Test
+  void aParaphraseOrAChangeOfPunctuationIsNotDetected() {
+    List<String> sensitive = List.of("El alumno razona por sí mismo antes de pedir ayuda y explica qué intentó");
+
+    assertThat(guard.leaks("Piensa solo primero, y recién después consulta contando lo que probó", sensitive))
+        .isFalse();
+    assertThat(guard.leaks("El alumno razona, por sí mismo, antes de pedir ayuda; y explica, qué intentó", sensitive))
+        .isFalse();
   }
 
   @Test

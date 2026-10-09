@@ -10,8 +10,6 @@ import java.util.regex.Pattern;
  * criterio o un ancla de la rúbrica. Compara sin distinguir mayúsculas,
  * tildes ni espacios repetidos. Es determinística y no depende de Spring. */
 public final class JustificationLeakGuard {
-  /** Caracteres seguidos por defecto a partir de los cuales hay fuga. */
-  public static final int DEFAULT_MIN_LEAK_CHARS = 40;
   /** Marcas diacríticas que quedan sueltas tras descomponer el texto. */
   private static final Pattern DIACRITICS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
   /** Corridas de espacios, tabulaciones y saltos de línea. */

@@ -172,8 +172,7 @@ class EvaluatorOutputGuardTest {
   void theOpeningIsReallyTheStartOfBothSystemPrompts() {
     var five = rubrics.weightsAndPrompts(rubricVersionId);
 
-    assertThat(EvaluatorPrompt.OPENING.length())
-        .isGreaterThanOrEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.JustificationLeakGuard.DEFAULT_MIN_LEAK_CHARS);
+    assertThat(EvaluatorPrompt.OPENING.length()).isGreaterThanOrEqualTo(40);
     assertThat(EvaluatorPrompt.render(five).systemPrompt()).startsWith(EvaluatorPrompt.OPENING);
     assertThat(EvaluatorPrompt.render(five.subList(0, 2)).systemPrompt()).startsWith(EvaluatorPrompt.OPENING);
   }
@@ -257,13 +256,10 @@ class EvaluatorOutputGuardTest {
   }
 
   @Test
-  void theConfigurationBeanCarriesTheThresholdAndTheShortConstructorUsesTheDefault() {
+  void theConfigurationBeanCarriesTheThreshold() {
     var fromBean =
         new AttemptEvaluationServiceConfig().attemptEvaluationConfig(rubricVersionId, 8000, 30, false, 55);
-    var byDefault =
-        new EvaluationConfig(rubricVersionId, Duration.ofSeconds(8), Duration.ofMinutes(30), false);
 
     assertThat(fromBean.minLeakChars()).isEqualTo(55);
-    assertThat(byDefault.minLeakChars()).isEqualTo(40);
   }
 }

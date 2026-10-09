@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRep
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.JustificationLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
@@ -194,23 +193,7 @@ public class AttemptEvaluationService {
       Duration timeout,
       Duration retryAfter,
       boolean modularRubricsEnabled,
-      int minLeakChars) {
-
-    /** Configuración con el umbral de fuga por defecto.
-     * @param versionId versión de rúbrica configurada a usar
-     * @param modelTimeout timeout de invocación al modelo evaluador
-     * @param retryDelay tiempo sugerido de reintento en `SCORE_DEFERRED`
-     * @param modularRubrics si se evalúa con rúbricas modulares */
-    public EvaluationConfig(
-        UUID versionId, Duration modelTimeout, Duration retryDelay, boolean modularRubrics) {
-      this(
-          versionId,
-          modelTimeout,
-          retryDelay,
-          modularRubrics,
-          JustificationLeakGuard.DEFAULT_MIN_LEAK_CHARS);
-    }
-  }
+      int minLeakChars) { }
 
   /** @param rubricsParam repositorio de rúbricas
    * @param modelsParam invocación al modelo evaluador

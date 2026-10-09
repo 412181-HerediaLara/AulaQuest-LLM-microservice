@@ -109,12 +109,20 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
   Es un caso borde: un intento ya evaluado no registra nada.
 - **Un criterio o ancla de menos de 40 caracteres no dispara la guarda de salida.** Un texto más
   corto que el umbral nunca puede coincidir en 40 caracteres seguidos. Es un límite aceptado.
+- **Una paráfrasis o un cambio de puntuación evaden la guarda de salida.** Solo detecta copia
+  textual seguida. Si el modelo reformula un criterio, intercala una coma o cambia una palabra cada
+  pocos caracteres, el tramo común queda por debajo del umbral y la respuesta pasa. Es un límite
+  aceptado: la guarda cubre la copia literal del prompt o de la rúbrica, no su contenido dicho con
+  otras palabras. Está fijado en un test.
 - **La guarda de salida puede dar falsos positivos.** Un modelo puede citar un criterio casi
   textual sin intención de filtrarlo; el intento se difiere en lugar de publicarse. Si
   `llm.evaluator.justification.leaks` sube por ese motivo, se ajusta el umbral.
 - **Un modelo que copia siempre deja el intento sin nota.** El intento se difiere en cada pasada
   hasta agotar los reintentos (5 por defecto) y queda en `RETRY_EXHAUSTED`. Es el comportamiento de
-  cualquier respuesta inválida.
+  cualquier respuesta inválida. El docente lo ve: el listado docente de evaluaciones incluye los
+  intentos en `RETRY_EXHAUSTED` con su último motivo, que en este caso es
+  `INVALID_MODEL_RESPONSE`. Ese motivo no distingue una fuga de otra respuesta inválida; para eso
+  está el contador `llm.evaluator.justification.leaks`.
 - **El log no es evidencia auditable de largo plazo.** La retención de logs no la define este
   servicio.
 - **El contexto del desafío sigue llegando vacío a producción.** Depende de que `ATTEMPT_CLOSED`
@@ -144,7 +152,7 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 ## Pruebas
 
 - `JustificationLeakGuardTest`: borde del umbral (39 y 40), normalización, textos cortos o
-  ausentes, umbral configurable y umbral inválido.
+  ausentes, paráfrasis y cambio de puntuación no detectados, umbral configurable y umbral inválido.
 - `EvaluatorOutputGuardTest`: copia de criterio, de ancla y de la apertura del prompt; cita de
   código del alumno y frase del formato aceptadas; reintento que publica una sola vez; contador;
   log sin el texto copiado.
