@@ -119,7 +119,7 @@ class ModerationRoundRobinConfigTest {
     assertThat(router.classify(known)).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
     assertThat(router.candidateCount()).isEqualTo(2);
     var unknown = new ClassificationRequest("texto que nunca se grabó", List.of(), "curso", "student");
-    assertThat(router.classify(unknown)).isEmpty();
+    assertThat(router.classify(unknown)).contains(ClassificationResult.allow("llama-guard"));
   }
 
   private static ObjectProvider<ReplayClassifiers> providerOf(ReplayClassifiers replay) {
@@ -189,7 +189,7 @@ class ModerationRoundRobinConfigTest {
     assertThat(answer).get().extracting(ClassificationResult::score).isEqualTo(1.0);
     assertThat(router.candidateCount()).isEqualTo(2);
     var unknown = new ClassificationRequest("texto que nunca se grabó", List.of(), "curso", "student");
-    assertThat(router.classify(unknown)).isEmpty();
+    assertThat(router.classify(unknown)).contains(ClassificationResult.allow("llama-guard"));
   }
 
   @Test

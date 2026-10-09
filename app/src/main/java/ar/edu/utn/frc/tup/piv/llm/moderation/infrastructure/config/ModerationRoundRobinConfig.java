@@ -26,12 +26,11 @@ import org.springframework.context.annotation.Primary;
 @Configuration
 public class ModerationRoundRobinConfig {
 
-  /** Router de las decisiones en vivo (chat espera la respuesta). No pensado
-   * para extensión.
+  /** Router en vivo (chat espera la respuesta). No pensado para extensión.
    * @param classifiers clasificadores registrados
    * @param resilience breakers y timeouts por proveedor
    * @param routing modo, orden y timeouts por proveedor
-   * @param replay clasificadores grabados (solo con el perfil moderacion-fake)
+   * @param replay clasificadores grabados (perfil moderacion-fake)
    * @return router en el modo configurado */
   @Bean
   @Primary
@@ -56,15 +55,12 @@ public class ModerationRoundRobinConfig {
     return router(classifiers, resilience, routing, routing.getCallTimeoutMs()::get);
   }
 
-  /** Router de la cola: nadie espera, así que da más tiempo por proveedor. Con
-   * el perfil moderacion-fake también usa los clasificadores grabados, para que
-   * los reintentos no gasten cuota de los proveedores reales.
-   * @param classifiers clasificadores registrados
+  /** @param classifiers clasificadores registrados
    * @param resilience breakers y timeouts por proveedor
    * @param routing modo y orden de los proveedores
    * @param workerTimeoutMs timeout por proveedor para la cola, en ms
-   * @param replay clasificadores grabados (solo con el perfil moderacion-fake)
-   * @return router para los reintentos de la cola */
+   * @param replay clasificadores grabados (perfil moderacion-fake)
+   * @return router de la cola (más tiempo por proveedor; grabados con perfil) */
   @Bean
   public RoundRobinModerationRouter moderationWorkerRouter(
       List<ModerationClassifierPort> classifiers,
@@ -91,7 +87,7 @@ public class ModerationRoundRobinConfig {
   }
 
   /** @param registered clasificadores reales registrados
-   * @param replay clasificadores grabados; solo existen con el perfil moderacion-fake
+   * @param replay clasificadores grabados (perfil moderacion-fake)
    * @return los grabados si el perfil está activo, si no los reales */
   private static List<ModerationClassifierPort> classifiersOf(
       List<ModerationClassifierPort> registered, ObjectProvider<ReplayClassifiers> replay) {

@@ -11,7 +11,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReplayClassifiersTest {
 
@@ -48,13 +47,12 @@ class ReplayClassifiersTest {
     }
 
     @Test
-    void anUnrecordedTextFailsTheProviderWithoutRevealingTheText() throws IOException {
+    void anUnrecordedTextIsCleanForEachProviderAndNeverFails() throws IOException {
         ReplayClassifiers replay = replay();
 
-        assertThatThrownBy(() -> replay.all().get(0).classify(request("un texto secreto")))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("llama-guard")
-                .hasMessageContaining(ContentHash.sha256("un texto secreto").substring(0, 8))
-                .hasMessageNotContaining("secreto");
+        assertThat(replay.all().get(0).classify(request("un texto que nunca se grabó")))
+                .isEqualTo(ClassificationResult.allow("llama-guard"));
+        assertThat(replay.all().get(1).classify(request("un texto que nunca se grabó")))
+                .isEqualTo(ClassificationResult.allow("omni-moderation"));
     }
 }

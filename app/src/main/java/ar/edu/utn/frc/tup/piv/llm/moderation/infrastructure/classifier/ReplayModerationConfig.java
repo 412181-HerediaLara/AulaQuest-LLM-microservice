@@ -40,7 +40,7 @@ public class ReplayModerationConfig {
     return () ->
         LOG.warn(
             "PERFIL {} ACTIVO: el moderador contesta con respuestas GRABADAS, no con IA real."
-                + " Solo conoce los mensajes del corpus; cualquier otro texto queda PENDING."
+                + " Solo conoce los mensajes del corpus; cualquier otro texto sale ALLOW (BAJA)."
                 + " classifier_used muestra ids reales. No usar con usuarios reales.",
             PROFILE);
   }

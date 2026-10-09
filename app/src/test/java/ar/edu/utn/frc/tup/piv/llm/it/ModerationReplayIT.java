@@ -19,8 +19,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * EP-08 — the {@code moderacion-fake} profile against a real Postgres: chat's request is answered with the recorded
- * answers of the corpus (no provider is called), and everything around the router is production: idempotency,
- * the PENDING queue and validation. The messages are corpus cases {@code c-003} (BAJA), {@code c-015} (ALTA).
+ * answers of the corpus (no provider is called), and everything around the router is production: idempotency
+ * and validation. The messages are corpus cases {@code c-003} (BAJA) and {@code c-015} (ALTA); any other text is
+ * answered clean (ALLOW, BAJA) and never PENDING.
  */
 @ActiveProfiles("moderacion-fake")
 // Its own profile means its own context, with its own connection pool. Closing it at the end keeps the shared
@@ -80,18 +81,24 @@ class ModerationReplayIT extends AbstractIntegrationIT {
         assertThat(low.get("classifier_used").asText()).isEqualTo("llama-guard");
     }
 
-    // Scenario provider failure — a text that was never recorded is not invented: PENDING and queued.
+    // A text that was never recorded is not a failure: it is answered clean, so it is ALLOW / LOW, never PENDING,
+    // and nothing is queued.
     @Test
-    void aTextThatWasNeverRecordedStaysPendingAndQueued() throws Exception {
+    void aTextThatWasNeverRecordedIsAllowedAsLowAndNothingIsQueued() throws Exception {
         String key = "it-replay-unknown-" + UUID.randomUUID();
-        long queued = jdbc.queryForObject("SELECT count(*) FROM llm.moderation_remoderation_queue WHERE status = 'PENDING'",
-                Long.class);
+        long queued = pendingJobs();
 
         JsonNode verdict = decide(key, "este mensaje no está en el corpus " + key);
 
-        assertThat(verdict.get("decision").asText()).isEqualTo("PENDING");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM llm.moderation_remoderation_queue WHERE status = 'PENDING'",
-                Long.class)).isEqualTo(queued + 1);
+        assertThat(verdict.get("decision").asText()).isEqualTo("ALLOW");
+        assertThat(verdict.get("severity").asText()).isEqualTo("LOW");
+        assertThat(verdict.get("classifier_used").asText()).isEqualTo("llama-guard");
+        assertThat(pendingJobs()).isEqualTo(queued);
+    }
+
+    private long pendingJobs() {
+        return jdbc.queryForObject("SELECT count(*) FROM llm.moderation_remoderation_queue WHERE status = 'PENDING'",
+                Long.class);
     }
 
     // Scenario 422 — the same key with another text is the production idempotency check.

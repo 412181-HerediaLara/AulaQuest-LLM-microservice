@@ -128,8 +128,8 @@ real microservice connection without spending quota (how to turn it on: lab guid
   `candidate` (the same one the service stores in `content_hash`). No text, no case id and no latency, so the files
   leak nothing the corpus does not already say and are safe to version, unlike `recorded/`.
 - **Limits.** It only knows the 160 corpus messages (the `candidate` of `calibration-set.jsonl` and `golden-set.jsonl`);
-  any other text makes the provider fail and the decision stays `PENDING`. Answers are instant, and with `PRIORITY` the
-  safeguard always decides.
+  any other text is answered clean (`ALLOW`, severity `LOW`), so it is never `PENDING` and never queued, even if it
+  is an insult. Answers are instant, and with `PRIORITY` the safeguard always decides.
 - **Regenerate** after recalibrating or recording the corpus again, from the machine that has `recorded/`:
 
   ```
