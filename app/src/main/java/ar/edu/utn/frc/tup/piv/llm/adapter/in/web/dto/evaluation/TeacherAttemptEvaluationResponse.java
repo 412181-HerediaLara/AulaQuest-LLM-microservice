@@ -31,7 +31,8 @@ public record TeacherAttemptEvaluationResponse(
     @JsonProperty("last_reason") String lastReason,
     @JsonProperty("incident_id") UUID incidentId,
     Transcript transcript,
-    List<AttemptEvaluationResponse.DimensionResponse> dimensions) {
+    List<AttemptEvaluationResponse.DimensionResponse> dimensions,
+    List<CorrectionResponse> corrections) {
 
   /** @param detail detalle docente del intento
    * @return el DTO de frontera equivalente */
@@ -71,7 +72,10 @@ public record TeacherAttemptEvaluationResponse(
                         dimension.weight(),
                         dimension.score(),
                         dimension.justification()))
-            .toList());
+            .toList(),
+        outcome.corrections().isEmpty()
+            ? null
+            : outcome.corrections().stream().map(CorrectionResponse::from).toList());
   }
 
   /** @param items elementos de la página, tal como se guardaron

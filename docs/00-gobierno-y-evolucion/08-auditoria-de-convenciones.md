@@ -68,7 +68,7 @@ flowchart LR
 | **Slide 8** | 745 | `POST /calibracion` | `POST /api/llm/calibracion` | Carga de Golden Set (REST Asíncrono 202). |
 | **Slide 8** | 796 | `GET /calibracion/{job_id}` | `GET /api/llm/calibracion/{job_id}` | Polling no bloqueante de calibración. |
 | **Slide 9** | 855 | `GET /desglose/{id}` | `GET /api/llm/desglose/{id}` | Consulta de rúbrica 5D por alumno. |
-| **Slide 9** | 907 | `POST /ai/apelar` | `POST /api/llm/apelar` | Prefijo `/ai/` reemplazado por `/api/llm/`. |
+| **Slide 9** | 907 | `POST /ai/apelar` | `POST /api/llm/attempts/{attemptId}/appeal` | Prefijo `/ai/` reemplazado por `/api/llm/`; la ruta real es la del OpenAPI 3.2.0 (US #4424), no `/api/llm/apelar`. |
 
 ---
 
@@ -142,7 +142,7 @@ flowchart LR
   - Corregir Paso 5 a `GET /api/llm/calibracion/{job_id}`.
 - [ ] **Slide 9 (Front End Modo 3 - REST Síncrono):**
   - Corregir Paso 2 a `GET /api/llm/desglose/{id}`.
-  - Corregir Paso 5 a `POST /api/llm/apelar`.
+  - Corregir Paso 5 a `POST /api/llm/attempts/{attemptId}/appeal`.
   - Estandarizar menciones de trazabilidad a `traceparent` / `X-Request-Id`.
 - [ ] **Slide 12 & 15 (Configuración e Integración):**
   - Reafirmar `spring.application.name=llm-service`.

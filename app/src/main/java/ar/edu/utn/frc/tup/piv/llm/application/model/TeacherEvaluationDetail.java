@@ -42,9 +42,30 @@ public record TeacherEvaluationDetail(
   /** @param score puntaje 0-100, {@code null} si no hay nota
    * @param confidence confianza 0-1, {@code null} si no hay nota
    * @param requestId id de pedido de la evaluación
-   * @param traceparent contexto W3C de la evaluación */
+   * @param traceparent contexto W3C de la evaluación
+   * @param corrections correcciones docentes, de la más antigua a la más reciente */
   public record Outcome(
-      Integer score, BigDecimal confidence, String requestId, String traceparent) { }
+      Integer score,
+      BigDecimal confidence,
+      String requestId,
+      String traceparent,
+      List<EvaluationCorrection> corrections) {
+
+    /** Copia las correcciones para que la vista sea inmutable. */
+    public Outcome {
+      corrections = List.copyOf(corrections);
+    }
+
+    /** Resultado sin correcciones.
+     * @param scoreParam puntaje 0-100, {@code null} si no hay nota
+     * @param confidenceParam confianza 0-1, {@code null} si no hay nota
+     * @param requestParam id de pedido de la evaluación
+     * @param traceParam contexto W3C de la evaluación */
+    public Outcome(
+        Integer scoreParam, BigDecimal confidenceParam, String requestParam, String traceParam) {
+      this(scoreParam, confidenceParam, requestParam, traceParam, List.of());
+    }
+  }
 
   /** @param rubricVersionId versión de rúbrica aplicada
    * @param rubricKind tipo de rúbrica

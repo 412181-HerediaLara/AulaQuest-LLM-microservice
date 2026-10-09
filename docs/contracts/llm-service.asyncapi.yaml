@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 8.0.0
+  version: 8.1.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -56,6 +56,7 @@ channels:
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
+      scoreCorrected: { $ref: '#/components/messages/ScoreCorrected' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
       scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
       evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
@@ -105,6 +106,13 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishScoreCorrected:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      PROPUESTO a Tema 05, sin conformidad todavía: el código existe pero está apagado por
+      `llm.evaluation.score-corrected-event.enabled` (false por defecto).
   publishScoreDeferred:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -170,6 +178,9 @@ components:
     ScoreResult:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreCalculatedEvent' }
+    ScoreCorrected:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreCorrectedEvent' }
     DeferredScore:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
@@ -320,6 +331,37 @@ components:
                   properties:
                     provider: { type: string, description: "`fake` en modo test." }
                     model: { type: string, description: "`fake-evaluator-v1` en modo test." }
+    ScoreCorrectedEvent:
+      description: >
+        PROPUESTO (US #4424), sin conformidad de Tema 05 todavía: apagado por defecto. Se publica cuando el docente
+        corrige la nota de un intento (solo resultado CORRECTED; mantener la nota no publica nada). Informa la nota
+        vigente: no reemplaza ni borra el SCORE_CALCULATED anterior, que sigue siendo la evaluación original.
+        Quien lo consuma debe tomar como vigente el último evento por `attemptId` entre SCORE_CALCULATED y
+        SCORE_CORRECTED. No lleva el motivo del docente ni la transcripción. Apagado, la corrección se guarda igual
+        pero no deja fila en el outbox: al habilitarlo no se republican las correcciones anteriores y hay que
+        reenviarlas aparte.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: SCORE_CORRECTED }
+            payload:
+              type: object
+              required: [attemptId, courseCohortId, learnerId, correctionId, rubricVersionId, previousScore, score, dimensions, origin]
+              properties:
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                correctionId: { type: string, format: uuid }
+                rubricVersionId: { type: string, format: uuid, description: "Versión de rúbrica de la evaluación original." }
+                previousScore: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente antes de esta corrección." }
+                score: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente después de esta corrección." }
+                dimensions:
+                  type: object
+                  minProperties: 1
+                  description: "Mapa clave-valor con el puntaje entero 0-100 de cada dimensión de la rúbrica, ya corregido."
+                  additionalProperties: { type: integer, minimum: 0, maximum: 100 }
+                origin: { type: string, enum: [APPEAL, AUDIT_SAMPLE, LOW_CONFIDENCE] }
     ScoreDeferredEvent:
       description: >
         PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05. Se publica cuando el
@@ -547,6 +589,11 @@ components:
                     - RETRIES_EXHAUSTED
 
 # Historial de versiones
+#
+# - **v8.1.0 (2026-10-09):** US #4424 — se agrega `SCORE_CORRECTED` en `llm.events` (Key `attemptId`), la nota
+#   vigente tras una corrección del docente. Aditivo y PROPUESTO: no cambia `SCORE_CALCULATED` ni ningún payload
+#   existente, y el código lo publica solo con `llm.evaluation.score-corrected-event.enabled` (apagado) hasta la
+#   conformidad de Tema 05. Los consumidores que filtran por `eventType` no se ven afectados.
 #
 # - **v8.0.0 (2026-10-06):** contrato de moderación 3.0.0 (EP-08, H01-07 y H01-10). Breaking change en
 #   `MODERATION_DECISION_RESOLVED`, que todavía no tiene consumidor real: el payload pasa a snake_case

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
 import ar.edu.utn.frc.tup.piv.llm.application.model.LearnerEvaluation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,13 +21,19 @@ public class LearnerEvaluationQueryService {
   private final PublishedEvaluationRepository published;
   /** Lee la transcripción guardada como JSON. */
   private final ObjectMapper mapper;
+  /** Correcciones docentes, que definen la nota vigente. */
+  private final EvaluationCorrectionPort corrections;
 
   /** @param publishedParam evaluaciones publicadas
-   * @param mapperParam mapper Jackson para la transcripción */
+   * @param mapperParam mapper Jackson para la transcripción
+   * @param correctionsParam correcciones docentes */
   public LearnerEvaluationQueryService(
-      PublishedEvaluationRepository publishedParam, ObjectMapper mapperParam) {
+      PublishedEvaluationRepository publishedParam,
+      ObjectMapper mapperParam,
+      EvaluationCorrectionPort correctionsParam) {
     this.published = publishedParam;
     this.mapper = mapperParam;
+    this.corrections = correctionsParam;
   }
 
   /** @param attemptId intento consultado
@@ -46,7 +53,11 @@ public class LearnerEvaluationQueryService {
     return new LearnerEvaluation(
         row.attemptId(),
         row.courseCohortId(),
-        new LearnerEvaluation.Summary(row.score(), row.rubricVersionId(), row.createdAt()),
+        new LearnerEvaluation.Summary(
+            row.score(),
+            row.rubricVersionId(),
+            row.createdAt(),
+            corrections.findCurrentScore(row.id()).orElse(null)),
         explanation.map(EvaluationExplanation::transcriptJson).map(this::readJson).orElse(null),
         row.dimensions().stream()
             .map(dim -> new LearnerEvaluation.Dimension(
