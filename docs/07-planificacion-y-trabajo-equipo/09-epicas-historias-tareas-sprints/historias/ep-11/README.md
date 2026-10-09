@@ -19,7 +19,8 @@
 | [LLM-EP11-H07](h07.md) | Entregar la evaluación aprobada al servicio dueño sin duplicarla | HU de valor | ref 4620 | Could | 5 | 22 | [`ep-11/h07.md`](../../tareas/ep-11/h07.md) | ⚪ Borrador |
 | [LLM-EP11-H08](h08.md) | Ver cuánto cuesta y cuánto sirve la generación | HU de valor | ref 4621 | Should | 3 | 16 | [`ep-11/h08.md`](../../tareas/ep-11/h08.md) | ⚪ Borrador |
 | [LLM-EP11-H09](h09.md) | Proteger la generación guiada contra instrucciones inyectadas | HU de valor | ref 5354 | Should | 3 | 24 | [`ep-11/h09.md`](../../tareas/ep-11/h09.md) | 🟡 En curso |
-| **Total EP-11** | | | | | **42** | **247** | **55 tareas** | |
+| [LLM-EP11-H10](h10.md) | Llevar la demo del generador a Angular con componentes reutilizables | HU técnica / Frontend | ref 7085 | Should | 5 | 24 | [`ep-11/h10.md`](../../tareas/ep-11/h10.md) | 🟡 En curso |
+| **Total EP-11** | | | | | **47** | **271** | **61 tareas** | |
 
 > **Total horas estimadas EP-11:** 247 h: 223 h de H01 a H08 en backlog, sin sprint asignado, y 24 h de H09 en el sprint G03 - Sprint 2. Desglose en tareas SMART en [`tareas/ep-11/`](../../tareas/ep-11/README.md).
 
