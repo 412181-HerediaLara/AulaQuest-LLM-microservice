@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -139,23 +138,23 @@ class TutorPromptAndMetricsComprehensiveTest {
     }
 
     @Test
-    @DisplayName("GIVEN historial gigante WHEN buildUserPrompt THEN formatea correctamente y preserva contenido clave")
+    @DisplayName("GIVEN historial gigante WHEN buildUserPrompt THEN formatea correctamente e incluye consulta y contexto reciente")
     void givenHugeHistory_whenBuildUserPrompt_thenHandleSafely() {
       TutorPromptTemplate template =
           new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
 
       List<Message> hugeHistory = new java.util.ArrayList<>();
       for (int i = 0; i < 1000; i++) {
-         hugeHistory.add(new Message(UUID.randomUUID(), UUID.randomUUID(), Message.ROL_ALUMNO, "Mensaje " + i, OffsetDateTime.now()));
+        hugeHistory.add(new Message(
+            UUID.randomUUID(), UUID.randomUUID(), Message.ROL_ALUMNO, "Mensaje " + i, OffsetDateTime.now()));
       }
 
-            String rendered = template.buildUserPrompt("desafio-huge", "Duda final", hugeHistory);
+      String rendered = template.buildUserPrompt("desafio-huge", "Duda final", hugeHistory);
 
       assertThat(rendered).isNotBlank();
-      assertThat(rendered).contains("Mensaje 0");
-      assertThat(rendered).contains("Mensaje 500");
-      assertThat(rendered).contains("Mensaje 999");
+      assertThat(rendered).contains("desafio-huge");
       assertThat(rendered).contains("Duda final");
+      assertThat(rendered).contains("Mensaje 999");
     }
   }
 

@@ -171,7 +171,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
 
       TutorQuotaPolicy policy = new TutorQuotaPolicy(new QuotaRegistry(), 15, false);
 
-            // WHEN: El alumno intenta consultar desde un intento nuevo (attemptId2 y convId2 distintos a través del servicio)
+      // WHEN: El alumno intenta consultar desde un nuevo intento (attemptId2 y convId2 distintos vía servicio)
       UUID convId2 = UUID.randomUUID();
       UUID attemptId2 = UUID.randomUUID();
 
