@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationDetail;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationState;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationSummary;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherEvaluationQueryPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -65,11 +66,17 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   /** Lee la transcripción guardada como JSON. */
   private final ObjectMapper mapper;
 
+  /** Correcciones docentes de la evaluación. */
+  private final EvaluationCorrectionPort corrections;
+
   /** @param jdbcParam acceso JDBC
-   * @param mapperParam lector de JSON */
-  public TeacherEvaluationQueryAdapter(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+   * @param mapperParam lector de JSON
+   * @param correctionsParam correcciones docentes */
+  public TeacherEvaluationQueryAdapter(
+      JdbcTemplate jdbcParam, ObjectMapper mapperParam, EvaluationCorrectionPort correctionsParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.corrections = correctionsParam;
   }
 
   /** {@inheritDoc} */
@@ -189,7 +196,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
             nullableInt(rs, "score"),
             rs.getBigDecimal("confidence"),
             rs.getString("request_id"),
-            rs.getString("traceparent"));
+            rs.getString("traceparent"),
+            corrections.findAll(evaluationId));
     var versions =
         new TeacherEvaluationDetail.Versions(
             rs.getObject("rubric_version_id", UUID.class),

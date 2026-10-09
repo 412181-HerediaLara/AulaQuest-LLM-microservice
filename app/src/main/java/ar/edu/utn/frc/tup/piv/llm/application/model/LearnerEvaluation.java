@@ -26,8 +26,18 @@ public record LearnerEvaluation(
 
   /** @param score puntaje total 0-100
    * @param rubricVersionId versión de rúbrica aplicada
-   * @param evaluatedAt momento de la evaluación */
-  public record Summary(int score, UUID rubricVersionId, Instant evaluatedAt) { }
+   * @param evaluatedAt momento de la evaluación
+   * @param currentScore nota vigente si el docente la corrigió, o {@code null} */
+  public record Summary(int score, UUID rubricVersionId, Instant evaluatedAt, Integer currentScore) {
+
+    /** Resumen de una nota sin corregir.
+     * @param scoreParam puntaje total 0-100
+     * @param rubricParam versión de rúbrica aplicada
+     * @param evaluatedParam momento de la evaluación */
+    public Summary(int scoreParam, UUID rubricParam, Instant evaluatedParam) {
+      this(scoreParam, rubricParam, evaluatedParam, null);
+    }
+  }
 
   /** @param key clave de la dimensión
    * @param label nombre visible de la dimensión

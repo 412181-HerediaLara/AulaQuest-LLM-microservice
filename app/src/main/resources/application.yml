@@ -143,6 +143,16 @@ llm:
     read:
       trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
       required-scope: ${LLM_EVALUATION_READ_REQUIRED_SCOPE:llm.evaluation.read}
+    # US #4424: el alumno apela su nota por practice-service; el scope lo habilita el API Gateway.
+    appeal:
+      trusted-service: ${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:practice-service}
+      required-scope: ${LLM_EVALUATION_APPEAL_REQUIRED_SCOPE:llm.evaluation.appeal}
+    # Plazo global para apelar, contado desde la publicación. A futuro lo configura el docente por curso.
+    appeal-window-days: ${LLM_EVALUATION_APPEAL_WINDOW_DAYS:14}
+    # US #4424: SCORE_CORRECTED apagado hasta que Tema 05 confirme cómo lo consume. Apagado, la
+    # corrección se guarda igual pero no deja fila en el outbox (ver la republicación en el registro).
+    score-corrected-event:
+      enabled: ${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:false}
     # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
     deferred-retry:
       delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}
