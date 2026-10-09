@@ -207,6 +207,33 @@ class ModerationProviderResilienceTest {
     assertThat(wrapped.classify(req)).isNotNull();
   }
 
+  /** H05-05: a provider with its own timeout (the safeguard, 500 ms) is not cut by the general 300 ms one. */
+  @Test
+  void aProviderTimeoutOverridesTheGeneralOneAndNullKeepsTheGeneral() {
+    ModerationProviderResilience r = resilience(50, 5, 50, 30000);
+
+    assertThat(r.execute("llama-guard", java.time.Duration.ofMillis(2000), () -> {
+      sleep(150);
+      return 1;
+    })).isEqualTo(1);
+    assertThat(r.execute("omni", null, () -> {
+      sleep(500);
+      return 2;
+    })).isNull();
+  }
+
+  @Test
+  void theWrappedClassifierUsesItsOwnTimeout() {
+    ModerationProviderResilience r = resilience(50, 5, 50, 30000);
+    BreakerWrappedClassifier wrapped = new BreakerWrappedClassifier("llama-guard", request -> {
+      sleep(150);
+      return ClassificationResult.allow("llama-guard");
+    }, r, java.time.Duration.ofMillis(2000));
+
+    assertThat(wrapped.classify(org.mockito.Mockito.mock(ClassificationRequest.class)).provider())
+        .isEqualTo("llama-guard");
+  }
+
   /** Must fail if shutdown does not close the executor: the call would still run and return 42. */
   @Test
   void afterShutdownNoCallRunsAndTheProviderDegrades() {

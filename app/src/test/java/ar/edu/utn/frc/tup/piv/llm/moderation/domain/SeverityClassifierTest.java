@@ -29,6 +29,15 @@ class SeverityClassifierTest {
   }
 
   @Test
+  void blocksFollowsTheVerdictRuleBajaPublishesMediaAndAltaBlock() {
+    assertThat(classifier.blocks(new ClassificationResult(0.9, false, "CLEAN", "omni"))).isFalse();
+    assertThat(classifier.blocks(result(0.49))).isFalse();
+    assertThat(classifier.blocks(result(0.50))).isTrue();
+    assertThat(classifier.blocks(result(0.85))).isTrue();
+    assertThat(classifier.blocks(null)).isFalse();
+  }
+
+  @Test
   void belowMediaIsLow() {
     assertThat(classifier.severity(result(0.49))).isEqualTo(ModerationSeverity.BAJA);
   }
