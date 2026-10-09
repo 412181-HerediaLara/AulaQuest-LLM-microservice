@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.0.0
+  version: 3.1.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.1.0 (aditivo)
+
+    US #4998: lectura docente de evaluaciones. `GET /courses/{courseId}/evaluations` (listado paginado, filtrable por `state`, `min_score` y `max_score`) y `GET /courses/{courseId}/attempts/{attemptId}/evaluation` (detalle con transcripción paginada). Solo para docentes del curso: quien no lo es recibe 403, y un intento inexistente o de otro curso recibe siempre el mismo 404. Los filtros de puntaje excluyen los intentos sin nota. Los campos sin valor se omiten del JSON. Nunca se devuelve el prompt efectivo ni la rúbrica con anclas.
 
     ## Cambios de la 3.0.0 (rompe compatibilidad)
 
@@ -1280,6 +1284,39 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '422': {description: 'min_score fuera de [-1, 1], top_k < 1 o min_chunks fuera de [1, top_k]', content: {application/problem+json: {schema: {type: object}}}}
+  /courses/{courseId}/evaluations:
+    get:
+      operationId: listCourseEvaluations
+      summary: Lista las evaluaciones de los intentos del curso (docente)
+      description: Intentos publicados y diferidos del curso, del más reciente al más antiguo. Los filtros de puntaje excluyen los intentos sin nota. Sin transcripción.
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+        - {name: state, in: query, required: false, schema: {type: string, enum: [PUBLISHED, DEFERRED, RUNNING, RETRY_EXHAUSTED]}}
+        - {name: min_score, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 100}}
+        - {name: max_score, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 100}}
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200': {description: Página de evaluaciones, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherEvaluationPageResponse'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/attempts/{attemptId}/evaluation:
+    get:
+      operationId: getTeacherAttemptEvaluation
+      summary: Detalle de la evaluación de un intento del curso (docente)
+      description: Incluye confianza, versiones, traza, historial de diferimiento y la transcripción paginada con `page` y `size`. Nunca el prompt efectivo ni la rúbrica con anclas.
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+        - {name: attemptId, in: path, required: true, schema: {type: string, format: uuid}}
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200': {description: Detalle del intento, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherAttemptEvaluationResponse'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
   /admin/rag/benchmark/runs:
     post:
       summary: Run the offline RAG benchmark over a course cohort
@@ -2079,3 +2116,69 @@ components:
         visibility: {type: string, enum: [PUBLIC, PRIVATE]}
         source_rubric_version_id: {type: string, format: uuid, description: Rúbrica MODULAR_CUSTOM publicada de un curso (de curso o de desafío).}
         source_golden_set_version_id: {type: string, format: uuid, description: Golden Set publicado del mismo curso que la rúbrica.}
+
+    TeacherEvaluationSummaryResponse:
+      type: object
+      description: Los campos sin valor (puntaje y confianza de un intento sin nota; reintentos y motivo de uno publicado) se omiten del JSON.
+      required: [attempt_id, learner_id, state, evaluated_at]
+      properties:
+        attempt_id: {type: string, format: uuid}
+        learner_id: {type: string, format: uuid}
+        state: {type: string, enum: [PUBLISHED, DEFERRED, RUNNING, RETRY_EXHAUSTED]}
+        evaluated_at: {type: string, format: date-time}
+        score: {type: integer, minimum: 0, maximum: 100}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        retry_count: {type: integer}
+        last_reason: {type: string}
+    TeacherEvaluationPageResponse:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/TeacherEvaluationSummaryResponse'}}
+        total: {type: integer}
+        page: {type: integer}
+        size: {type: integer}
+    TeacherAttemptEvaluationResponse:
+      type: object
+      description: Los campos sin valor se omiten del JSON. Un intento sin nota (DEFERRED, RUNNING, RETRY_EXHAUSTED) no trae puntaje, confianza, versiones ni dimensiones; uno publicado no trae el historial de diferimiento. Nunca incluye el prompt efectivo ni la rúbrica con anclas.
+      required: [attempt_id, course_cohort_id, learner_id, state, evaluated_at, transcript, dimensions]
+      properties:
+        attempt_id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        learner_id: {type: string, format: uuid}
+        state: {type: string, enum: [PUBLISHED, DEFERRED, RUNNING, RETRY_EXHAUSTED]}
+        evaluated_at: {type: string, format: date-time}
+        evaluated_content_hash: {type: string}
+        score: {type: integer, minimum: 0, maximum: 100}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        request_id: {type: string}
+        traceparent: {type: string}
+        rubric_version_id: {type: string, format: uuid}
+        rubric_kind: {type: string, enum: [DEFAULT_INSTITUTIONAL, MODULAR_CUSTOM]}
+        provider: {type: string}
+        model_version_id: {type: string}
+        prompt_version: {type: string, description: Identificador de la versión del prompt, no su texto.}
+        policy_version: {type: string}
+        retry_count: {type: integer}
+        last_reason: {type: string}
+        incident_id: {type: string, format: uuid}
+        transcript:
+          type: object
+          description: Página de la transcripción evaluada; items vacío y total 0 si no se guardó (por ejemplo RETRY_EXHAUSTED).
+          required: [items, total, page, size]
+          properties:
+            items: {type: array, items: {description: Elemento de la transcripción tal como se guardó.}}
+            total: {type: integer}
+            page: {type: integer}
+            size: {type: integer}
+        dimensions:
+          type: array
+          items:
+            type: object
+            required: [key, label, weight, score]
+            properties:
+              key: {type: string}
+              label: {type: string}
+              weight: {type: number}
+              score: {type: integer, minimum: 0, maximum: 100}
+              justification: {type: [string, 'null'], maxLength: 280}
