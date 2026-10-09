@@ -1,0 +1,77 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherAttemptEvaluationResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherEvaluationPageResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherEvaluationQuery;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TeacherEvaluationQueryService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TeacherEvaluationQueryService.Filter;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** El docente consulta las evaluaciones de su curso (US #4998). */
+@RestController
+@RequestMapping("${app.api.private-path}/courses/{courseId}")
+public class TeacherEvaluationController {
+  /** Consulta de evaluaciones del curso. */
+  private final TeacherEvaluationQueryService evaluations;
+
+  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  private final GoldenSetAuthorization identity;
+
+  /** Verifica que el llamador sea docente del curso. */
+  private final CourseAuthorization courses;
+
+  /** @param evaluationsParam consulta de evaluaciones del curso
+   * @param identityParam resolución de identidad del llamador
+   * @param coursesParam autorización de rol docente sobre el curso */
+  public TeacherEvaluationController(
+      TeacherEvaluationQueryService evaluationsParam,
+      GoldenSetAuthorization identityParam,
+      CourseAuthorization coursesParam) {
+    this.evaluations = evaluationsParam;
+    this.identity = identityParam;
+    this.courses = coursesParam;
+  }
+
+  /** Lista los intentos del curso, del más reciente al más antiguo.
+   * @param courseId curso a consultar
+   * @param query filtros (estado y rango de puntaje) y página
+   * @return la página de evaluaciones */
+  @GetMapping("/evaluations")
+  public TeacherEvaluationPageResponse list(
+      @PathVariable UUID courseId, @ModelAttribute TeacherEvaluationQuery query) {
+    authorize(courseId);
+    var filter = new Filter(query.state(), query.minScore(), query.maxScore());
+    return TeacherEvaluationPageResponse.from(
+        evaluations.list(courseId, filter, query.pageOrDefault(), query.sizeOrDefault()));
+  }
+
+  /** Detalle de un intento del curso, con la transcripción paginada.
+   * @param courseId curso a consultar
+   * @param attemptId intento consultado
+   * @param page página de la transcripción, desde 0
+   * @param size tamaño de página de la transcripción, de 1 a 100
+   * @return el detalle del intento */
+  @GetMapping("/attempts/{attemptId}/evaluation")
+  public TeacherAttemptEvaluationResponse detail(
+      @PathVariable UUID courseId,
+      @PathVariable UUID attemptId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    authorize(courseId);
+    return TeacherAttemptEvaluationResponse.from(
+        evaluations.detail(courseId, attemptId, page, size));
+  }
+
+  private void authorize(UUID courseId) {
+    var actor = identity.require();
+    courses.requireTeacher(courseId, actor);
+  }
+}
