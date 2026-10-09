@@ -80,7 +80,7 @@ class EvaluatorTranscriptSecurityTest {
           models,
           published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofSeconds(1), Duration.ofMinutes(30), true),
+          new EvaluationConfig(rubricVersionId, Duration.ofSeconds(1), Duration.ofMinutes(30), true, 40),
           outcomes);
 
   @BeforeEach

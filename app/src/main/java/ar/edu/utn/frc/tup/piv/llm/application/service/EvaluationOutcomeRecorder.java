@@ -110,6 +110,11 @@ public class EvaluationOutcomeRecorder {
     metrics.recordTranscriptSignals("suspicious", screened.suspiciousTurns());
   }
 
+  /** Cuenta una respuesta del evaluador rechazada por la guarda de salida. */
+  public void recordJustificationLeak() {
+    metrics.recordJustificationLeak();
+  }
+
   /** Anuncia que un intento agotó sus reintentos y, si era el último abierto
    * de su incidente, lo cierra sin anunciar una recuperación que no ocurrió.
    * @param entry fila diferida que acaba de agotarse */
