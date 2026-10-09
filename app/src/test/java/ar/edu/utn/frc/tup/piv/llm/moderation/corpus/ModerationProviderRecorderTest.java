@@ -164,6 +164,34 @@ class ModerationProviderRecorderTest {
     }
 
     @Test
+    void eachRecordedAnswerKeepsTheLatencyOfItsCall(@TempDir Path dir) throws Exception {
+        record("omni-moderation", classifier(false), dir, 0);
+
+        assertThat(Files.readAllLines(dir.resolve("omni-moderation.jsonl")))
+                .allSatisfy(line -> assertThat(JSON.readTree(line).get("latency_ms").asLong()).isNotNegative());
+    }
+
+    @Test
+    void theWarmUpCallIsNeitherRecordedNorFatal() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        warmUp(new ModerationClassifierPort() {
+            @Override
+            public String providerId() {
+                return "omni-moderation";
+            }
+
+            @Override
+            public ClassificationResult classify(ClassificationRequest request) {
+                calls.incrementAndGet();
+                throw new IllegalStateException("cold");
+            }
+        }, 0);
+        warmUp(classifier(false), 0);
+
+        assertThat(calls).hasValue(1);
+    }
+
+    @Test
     void aCompleteRunWritesOneLinePerCase(@TempDir Path dir) throws Exception {
         record("omni-moderation", classifier(false), dir, 0);
 
@@ -195,8 +223,24 @@ class ModerationProviderRecorderTest {
 
     private static void record(String provider, ModerationClassifierPort classifier, String variant)
             throws IOException, InterruptedException {
-        record(provider, classifier, ModerationCorpusReport.RECORDED_DIR, Long.parseLong(env("MODERATION_RECORD_DELAY_MS", "2100")),
+        long delay = Long.parseLong(env("MODERATION_RECORD_DELAY_MS", "2100"));
+        warmUp(classifier, delay);
+        record(provider, classifier, ModerationCorpusReport.RECORDED_DIR, delay,
                 Long.parseLong(env("MODERATION_RECORD_RETRY_WAIT_MS", "15000")), variant);
+    }
+
+    /**
+     * H05-05: the provider starts cold (the first Groq calls are slow). One call that is neither recorded nor timed, so
+     * the {@code latency_ms} of the recording measures the provider warm. The message is not a corpus case.
+     */
+    static void warmUp(ModerationClassifierPort classifier, long delay) throws InterruptedException {
+        try {
+            classifier.classify(new ClassificationRequest("hola, ¿alguien subió la guía del práctico?", List.of(), "corpus",
+                    "student"));
+        } catch (RuntimeException e) {
+            System.out.printf("Calentamiento falló (%s); se graba igual%n", describe(e));
+        }
+        Thread.sleep(delay);
     }
 
     static void record(String provider, ModerationClassifierPort classifier, Path dir, long delay)
@@ -238,12 +282,14 @@ class ModerationProviderRecorderTest {
                 continue;
             }
             try {
-                ClassificationResult r = classifyWithRetry(classifier, c, retryWait);
+                Timed timed = classifyWithRetry(classifier, c, retryWait);
+                ClassificationResult r = timed.result();
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", c.id());
                 row.put("score", r.score());
                 row.put("flagged", r.flagged());
                 row.put("category", r.category());
+                row.put("latency_ms", timed.latencyMs());
                 String line = JSON.writeValueAsString(row);
                 byId.put(c.id(), line);
                 Files.writeString(partial, line + System.lineSeparator(), StandardCharsets.UTF_8,
@@ -270,12 +316,19 @@ class ModerationProviderRecorderTest {
                 : e.getClass().getSimpleName();
     }
 
-    private static ClassificationResult classifyWithRetry(ModerationClassifierPort classifier, ModerationCorpusReport.CorpusCase c,
+    /** One answer and how long the call that produced it took (retries and waits not included). */
+    record Timed(ClassificationResult result, long latencyMs) {
+    }
+
+    private static Timed classifyWithRetry(ModerationClassifierPort classifier, ModerationCorpusReport.CorpusCase c,
             long retryWait) throws InterruptedException {
         RuntimeException last = null;
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
-                return classifier.classify(new ClassificationRequest(c.candidate(), c.context(), "corpus", "student"));
+                long started = System.nanoTime();
+                ClassificationResult result =
+                        classifier.classify(new ClassificationRequest(c.candidate(), c.context(), "corpus", "student"));
+                return new Timed(result, (System.nanoTime() - started) / 1_000_000);
             } catch (RuntimeException e) {
                 last = e;
                 if (attempt < ATTEMPTS) {

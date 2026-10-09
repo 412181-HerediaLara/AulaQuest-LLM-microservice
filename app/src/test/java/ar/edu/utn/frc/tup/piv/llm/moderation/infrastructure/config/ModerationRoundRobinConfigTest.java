@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
@@ -53,6 +54,86 @@ class ModerationRoundRobinConfigTest {
     }
 
     assertThat(resilience.stateOf("customclassifier")).isEqualTo(CircuitBreaker.State.OPEN);
+  }
+
+  /** H05-05: by default the safeguard goes first and answers every candidate; omni is only the fallback. */
+  @Test
+  void theConfiguredRouterUsesPriorityInTheConfiguredOrder() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
+    ModerationRoutingProperties routing = new ModerationRoutingProperties();
+    routing.setCallTimeoutMs(java.util.Map.of("llama-guard", 2000L));
+
+    var router = new ModerationRoundRobinConfig().moderationRouter(
+        List.of(new Named("omni-moderation"), new Named("other"), new Named("llama-guard")), resilience, routing);
+
+    var request = new ClassificationRequest("x", List.of(), "curso", "student");
+    for (int i = 0; i < 3; i++) {
+      assertThat(router.classify(request)).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
+    }
+    assertThat(router.mode()).isEqualTo(ModerationRoutingMode.PRIORITY);
+    assertThat(router.candidateCount()).isEqualTo(3);
+  }
+
+  /** The queue worker has more time per provider than the live path: nobody (chat) waits for it. */
+  @Test
+  void theWorkerRouterWaitsLongerThanTheLiveOne() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(100, 5, 50, 30000, new SimpleMeterRegistry());
+    ModerationRoutingProperties routing = new ModerationRoutingProperties();
+    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig();
+    List<ModerationClassifierPort> classifiers = List.of(new Slow());
+    var request = new ClassificationRequest("x", List.of(), "curso", "student");
+
+    assertThat(config.moderationRouter(classifiers, resilience, routing).classify(request)).isEmpty();
+    assertThat(config.moderationWorkerRouter(classifiers, resilience, routing, 3000L).classify(request))
+        .get().extracting(ClassificationResult::provider).isEqualTo("slow");
+  }
+
+  @Test
+  void routingPropertiesDefaultToPriorityAndSafeguardFirst() {
+    ModerationRoutingProperties routing = new ModerationRoutingProperties();
+    assertThat(routing.getMode()).isEqualTo(ModerationRoutingMode.PRIORITY);
+    assertThat(routing.getOrder()).containsExactly("llama-guard", "omni-moderation");
+    assertThat(routing.getCallTimeoutMs()).isEmpty();
+
+    routing.setMode(null);
+    routing.setOrder(null);
+    routing.setCallTimeoutMs(null);
+    assertThat(routing.getMode()).isEqualTo(ModerationRoutingMode.PRIORITY);
+    assertThat(routing.getOrder()).containsExactly("llama-guard", "omni-moderation");
+    assertThat(routing.getCallTimeoutMs()).isEmpty();
+
+    routing.setMode(ModerationRoutingMode.ROUND_ROBIN);
+    routing.setOrder(List.of("omni-moderation"));
+    assertThat(routing.getMode()).isEqualTo(ModerationRoutingMode.ROUND_ROBIN);
+    assertThat(routing.getOrder()).containsExactly("omni-moderation");
+  }
+
+  /** Clasificador que siempre responde, con el id que se le pase. */
+  record Named(String providerId) implements ModerationClassifierPort {
+    @Override
+    public ClassificationResult classify(ClassificationRequest request) {
+      return ClassificationResult.allow(providerId);
+    }
+  }
+
+  /** Responde bien, pero tarda más que el timeout general de los tests. */
+  record Slow() implements ModerationClassifierPort {
+    @Override
+    public String providerId() {
+      return "slow";
+    }
+
+    @Override
+    public ClassificationResult classify(ClassificationRequest request) {
+      try {
+        Thread.sleep(400);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      return ClassificationResult.allow("slow");
+    }
   }
 
   /** Clase con nombre propio para que {@code getSimpleName()} no sea vacío. */
