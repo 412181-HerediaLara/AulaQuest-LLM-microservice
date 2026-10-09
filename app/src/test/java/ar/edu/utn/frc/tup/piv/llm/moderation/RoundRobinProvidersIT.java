@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoundRobinConfig;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoutingProperties;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -101,6 +102,27 @@ class RoundRobinProvidersIT {
 
   private int groqCalls() {
     return groq.countRequestsMatching(postRequestedFor(urlEqualTo(GROQ_PATH)).build()).getCount();
+  }
+
+  /** H05-05: the production default (PRIORITY, safeguard first) wired with the real adapters and breakers. */
+  @Test
+  void priorityRoutingAsksTheSafeguardAndUsesOmniOnlyWhenTheSafeguardFails() {
+    RoundRobinModerationRouter priority = new ModerationRoundRobinConfig().moderationRouter(List.of(
+        new OpenAiModerationAdapter("http://127.0.0.1:" + omni.port(), OMNI_KEY, "omni-moderation-latest", 300),
+        new GroqSafeguardAdapter("http://127.0.0.1:" + groq.port(), GROQ_KEY, "openai/gpt-oss-safeguard-20b", 500)),
+        resilience, new ModerationRoutingProperties());
+
+    for (int i = 0; i < 4; i++) {
+      assertThat(priority.classify(CANDIDATE)).map(ClassificationResult::provider)
+          .contains(GroqSafeguardAdapter.PROVIDER);
+    }
+    assertThat(groqCalls()).isEqualTo(4);
+    assertThat(omniCalls()).isZero();
+
+    groq.stubFor(post(urlEqualTo(GROQ_PATH)).willReturn(aResponse().withStatus(503)));
+    assertThat(priority.classify(CANDIDATE)).map(ClassificationResult::provider)
+        .contains(OpenAiModerationAdapter.PROVIDER);
+    assertThat(omniCalls()).isEqualTo(1);
   }
 
   @Test

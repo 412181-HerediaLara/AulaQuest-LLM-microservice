@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRows;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -20,8 +21,9 @@ import org.junit.jupiter.api.Test;
 
 class LearnerEvaluationQueryServiceTest {
   private final PublishedEvaluationRepository published = mock(PublishedEvaluationRepository.class);
+  private final EvaluationCorrectionPort corrections = mock(EvaluationCorrectionPort.class);
   private final LearnerEvaluationQueryService service =
-      new LearnerEvaluationQueryService(published, new ObjectMapper());
+      new LearnerEvaluationQueryService(published, new ObjectMapper(), corrections);
 
   private final UUID evaluationId = UUID.randomUUID();
   private final UUID attemptId = UUID.randomUUID();
@@ -52,6 +54,18 @@ class LearnerEvaluationQueryServiceTest {
     assertThat(view.dimensions()).extracting("key").containsExactly("diseño", "tests");
     assertThat(view.dimensions().get(0).justification()).isEqualTo("capas claras");
     assertThat(view.dimensions().get(1).weight()).isEqualByComparingTo("40");
+  }
+
+  @Test
+  void theCurrentScoreIsTheLastCorrectedOneAndIsAbsentWithoutCorrections() {
+    storedEvaluation();
+    assertThat(service.findForLearner(attemptId, learnerId).orElseThrow().summary().currentScore()).isNull();
+
+    when(corrections.findCurrentScore(evaluationId)).thenReturn(Optional.of(88));
+    var view = service.findForLearner(attemptId, learnerId).orElseThrow();
+
+    assertThat(view.summary().score()).isEqualTo(74);
+    assertThat(view.summary().currentScore()).isEqualTo(88);
   }
 
   @Test

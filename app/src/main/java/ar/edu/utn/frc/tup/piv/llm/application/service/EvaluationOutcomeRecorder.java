@@ -88,7 +88,7 @@ public class EvaluationOutcomeRecorder {
   public void recordTranscriptScreen(UUID attemptId, EvaluatorTranscriptScreen.Screened screened) {
     LOG.info(
         "Transcripción de {} saneada [requestId={}, traceparent={}, original={}, saneada={},"
-            + " reglas={}, turnosAlumno={}, jailbreak={}, sospechosos={}]",
+            + " reglas={}, turnosAlumno={}, jailbreak={}, sospechosos={}, revision={}]",
         attemptId,
         MDC.get(TraceContext.REQUEST_ID_MDC_KEY),
         MDC.get(TraceContext.TRACEPARENT_MDC_KEY),
@@ -97,7 +97,9 @@ public class EvaluationOutcomeRecorder {
         screened.rules(),
         screened.signals().learnerTurns(),
         screened.jailbreakTurns(),
-        screened.suspiciousTurns());
+        screened.suspiciousTurns(),
+        screened.reviewSignals());
+    screened.reviewSignals().forEach(metrics::recordReviewFlag);
     if (screened.signals().noLearnerTurnRecognized()) {
       // El rol del alumno pudo haber cambiado en ATTEMPT_CLOSED: sin este aviso la
       // métrica de señales quedaría en cero sin que nadie lo note.
@@ -108,6 +110,11 @@ public class EvaluationOutcomeRecorder {
     }
     metrics.recordTranscriptSignals("jailbreak", screened.jailbreakTurns());
     metrics.recordTranscriptSignals("suspicious", screened.suspiciousTurns());
+  }
+
+  /** Cuenta una respuesta del evaluador rechazada por la guarda de salida. */
+  public void recordJustificationLeak() {
+    metrics.recordJustificationLeak();
   }
 
   /** Anuncia que un intento agotó sus reintentos y, si era el último abierto

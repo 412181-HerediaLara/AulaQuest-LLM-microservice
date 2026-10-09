@@ -1,0 +1,53 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AppealRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AppealAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAppealService;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+class EvaluationAppealControllerTest {
+  private final EvaluationAppealService appeals = mock(EvaluationAppealService.class);
+  private final AppealAuthorization authorization = mock(AppealAuthorization.class);
+  private final EvaluationAppealController controller =
+      new EvaluationAppealController(appeals, authorization);
+  private final UUID attemptId = UUID.randomUUID();
+
+  @Test
+  void theDelegatedLearnerAppealsAndGetsAnOpenAppeal() {
+    UUID learner = UUID.randomUUID();
+    when(authorization.require()).thenReturn(new CallerIdentity("practice-service", learner, "r", "t"));
+    var appeal = new EvaluationAppeal(
+        UUID.randomUUID(), UUID.randomUUID(),
+        new EvaluationAppeal.Owner(attemptId, UUID.randomUUID(), learner), "no coincide", Instant.now());
+    when(appeals.submit(attemptId, learner, "no coincide")).thenReturn(appeal);
+
+    var response = controller.appeal(attemptId, new AppealRequest("no coincide"));
+
+    assertThat(response.appealId()).isEqualTo(appeal.id());
+    assertThat(response.attemptId()).isEqualTo(attemptId);
+    assertThat(response.status()).isEqualTo("OPEN");
+    assertThat(response.learnerId()).isNull();
+  }
+
+  @Test
+  void withoutADelegatedLearnerItIsUnauthorizedAndTheServiceIsNotCalled() {
+    when(authorization.require()).thenReturn(new CallerIdentity("practice-service", null, "r", "t"));
+
+    assertThatThrownBy(() -> controller.appeal(attemptId, new AppealRequest("x")))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+    verifyNoInteractions(appeals);
+  }
+}

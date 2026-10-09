@@ -91,6 +91,54 @@ Navegá a `http://localhost:4200/courses/<UUID>` con el UUID correspondiente:
 > `llm-service`. Cambiarla debe hacerse como un escenario explícito de gateway, nunca enviando
 > headers desde el navegador.
 
+## Moderador con respuestas grabadas (perfil `moderacion-fake`)
+
+Sirve para que chat-service pruebe la conexión real entre microservicios (chat → API Gateway →
+`llm-service` desplegado) contra `POST /api/llm/moderation/v1/decisions` **sin gastar cuota de Groq ni
+de OpenAI** (el safeguard gratis sostiene ~2 pedidos por minuto). Con el perfil, el moderador contesta
+con las **respuestas reales ya grabadas** de los 160 casos del corpus. Todo lo demás es el de
+producción: ruteo `PRIORITY`, umbrales de severidad, idempotencia, outbox, auth y headers del Gateway. Ningún adaptador HTTP, compose ni config del servidor cambia.
+
+**Prender** (en el servidor): en el `.env` junto al compose, `SPRING_PROFILES_ACTIVE=default,moderacion-fake`
+(si ya hay otro perfil, agregar `,moderacion-fake`) y recrear solo `llm-service`:
+
+```bash
+docker compose -f compose.server.yaml up -d
+# mesh: el nombre de proyecto importa
+docker compose -p llm-service -f compose.mesh.yaml up -d --build
+```
+
+**Apagar:** sacar `moderacion-fake` del `.env` y repetir el comando. El perfil se lee **al arrancar**
+(no por mensaje), así que recrear el contenedor corta `llm-service` unos segundos para todo lo que
+atiende (moderador, tutor, evaluador): avisar a quien esté probando. Chat manda siempre lo mismo; el
+interruptor no viaja en el request.
+
+La imagen del servidor (`compose.server.yaml`) tiene que incluir este código: quién la publica y con
+qué etiqueta se acuerda aparte. Para confirmar que quedó prendido, `docker compose logs llm-service`
+muestra el aviso `PERFIL moderacion-fake ACTIVO` en cada arranque.
+
+| Qué manda chat | Qué contesta el moderador |
+| :--- | :--- |
+| Un `candidate` idéntico al de un caso de `calibration-set.jsonl` o `golden-set.jsonl` (`app/src/test/resources/moderation/`) | El veredicto real del safeguard, calibrado como en producción (`classifier_used: llama-guard`) |
+| Cualquier otro texto | `ALLOW` con severidad `LOW` y `classifier_used: llama-guard`, al instante: nunca `PENDING`, no se encola |
+| La misma `idempotency_key` con otro texto | `422`, como siempre: usar una clave distinta por mensaje |
+
+Límites:
+
+- `classifier_used` muestra ids reales (`llama-guard`, `omni-moderation`) aunque la respuesta sea grabada.
+- La respuesta es instantánea y con `PRIORITY` siempre decide el safeguard: no se ejercitan el timeout de
+  700 ms ni el respaldo a omni.
+- **Un mensaje fuera del corpus sale permitido aunque sea un insulto o una amenaza.** El veredicto solo es
+  confiable para los 160 casos; no es una medida de calidad del moderador.
+- No se puede probar el camino `PENDING` ni `EXPIRED` con este perfil: el fake nunca falla. Ese camino existe
+  en el modo real, cuando los proveedores fallan, y el relay de Kafka sigue apagado (`llm.kafka.enabled=false`),
+  así que los eventos diferidos no llegan a chat. Lo síncrono sí se prueba de punta a punta.
+- Si se recalibra o se cambia el corpus hay que regenerar los archivos (ver el
+  [README del corpus](../../app/src/test/resources/moderation/README.md)).
+- **Nunca con usuarios reales.**
+- Volver a la IA real en ese servidor exige las `LLM_MODERATION_*` (y las keys) en el compose, que hoy
+  `compose.server.yaml` y `compose.mesh.yaml` no pasan al contenedor: es un cambio de despliegue a acordar.
+
 ## Demo del tutor
 
 Página única para presentar el tutor socrático (`POST /api/llm/tutor/interactions`, el contrato con

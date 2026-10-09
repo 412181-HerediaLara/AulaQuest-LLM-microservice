@@ -41,7 +41,7 @@
 | **EP-06** · Evaluación y puntuación de entregas | [`ep-06/`](ep-06/README.md) | LLM-EP06-H01 a H06 | Tareas desglosadas |
 | **EP-07** · Operación, cuotas y observabilidad | [`ep-07/`](ep-07/README.md) | LLM-S09-H01 a H03, LLM-S10-H01 a H03 | Tareas desglosadas |
 | **EP-08** · Moderación integrada (F2) | [`ep-08/`](ep-08/README.md) | LLM-S11-H01/H02, LLM-S12-H01/H02, LLM-S13-H01/H02 | 31 tareas · 160 h (planificadas) |
-| **EP-09** · RAG y consulta de material | [`ep-09/`](ep-09/README.md) | LLM-EP09-H01 a H02 | Tareas desglosadas |
+| **EP-09** · RAG y consulta de material | [`ep-09/`](ep-09/README.md) | LLM-EP09-H01 a H02, SPIKE-01 | Tareas desglosadas |
 | **EP-10** · Personalización y agente (F3) | [`ep-10/`](ep-10/README.md) | LLM-S17-H01/H02, LLM-S18-H01/H02 | 23 tareas · 116 h (planificadas S5) |
 | **EP-11** · Generador de evaluaciones (F3) | [`ep-11/`](ep-11/README.md) | LLM-EP11-H01 a H09 | 55 tareas · 247 h (H09 en el sprint G03 - Sprint 2, el resto en backlog) |
 

@@ -16,6 +16,7 @@ public class AttemptEvaluationServiceConfig {
    * @param timeoutMs timeout de invocación al modelo, en milisegundos
    * @param retryAfterMinutes minutos sugeridos de reintento
    * @param modularRubricsEnabled si se evalúa con rúbricas modulares
+   * @param minLeakChars caracteres seguidos de la rúbrica que cuentan como fuga
    * @return la configuración de evaluación agrupada */
   @Bean
   public EvaluationConfig attemptEvaluationConfig(
@@ -23,12 +24,14 @@ public class AttemptEvaluationServiceConfig {
           UUID rubricVersionIdParam,
       @Value("${llm.evaluation.timeout-ms:8000}") long timeoutMs,
       @Value("${llm.evaluation.retry-after-minutes:30}") long retryAfterMinutes,
-      @Value("${llm.evaluation.modular-rubrics.enabled:false}") boolean modularRubricsEnabled) {
+      @Value("${llm.evaluation.modular-rubrics.enabled:false}") boolean modularRubricsEnabled,
+      @Value("${llm.evaluation.output-guard.min-leak-chars:40}") int minLeakChars) {
     return new EvaluationConfig(
         rubricVersionIdParam,
         Duration.ofMillis(timeoutMs),
         Duration.ofMinutes(retryAfterMinutes),
-        modularRubricsEnabled);
+        modularRubricsEnabled,
+        minLeakChars);
   }
 
   /** @param batchSize intentos diferidos que toma cada pasada del worker

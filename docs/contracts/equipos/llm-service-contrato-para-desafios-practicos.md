@@ -1,4 +1,7 @@
-# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v4
+# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v5
+
+> **Novedad de la v5 (2026-10-09, US #4424).** Apelación del alumno, corrección del docente y el evento propuesto
+> `SCORE_CORRECTED`: ver el párrafo «Apelación del alumno y corrección del docente» en la sección de la nota.
 
 > **Para quién:** el equipo de Tema 05 (`practice-service`). **Es el único archivo que necesitan:** se
 > entiende solo y trae, como anexos, los contratos ejecutables (Anexo A: OpenAPI del tutor; Anexo B:
@@ -446,6 +449,29 @@ habilita el equipo del API Gateway). Devuelve la transcripción evaluada, el pun
 dimensión con su justificación. No devuelve la confianza, el prompt ni la rúbrica con anclas. Un intento
 inexistente y uno de otro alumno dan el mismo `404`.
 
+**Lectura de las notas por el docente (US #4998):** `GET /api/llm/courses/{courseId}/evaluations` (listado
+paginado de los intentos del curso, publicados y diferidos, filtrable por `state`, `min_score` y `max_score`) y
+`GET /api/llm/courses/{courseId}/attempts/{attemptId}/evaluation` (detalle con confianza, versiones, traza,
+historial de diferimiento y transcripción paginada). Solo para docentes del curso: un no-docente recibe `403`
+exista o no el intento, y un intento inexistente o de otro curso da el mismo `404`. No devuelven el prompt ni la
+rúbrica con anclas. El detalle del alumno de arriba no cambia. El API Gateway tiene que habilitar el acceso
+docente a estas dos rutas.
+
+**Apelación del alumno y corrección del docente (US #4424, OpenAPI 3.2.0):**
+`POST /api/llm/attempts/{attemptId}/appeal` con `{"reason": "..."}`, llamado por practice-service en nombre
+del alumno (`X-Delegated-User`) con el scope `llm.evaluation.appeal` (propuesto; lo habilita el API Gateway
+junto con `llm.evaluation.read`). Una apelación por evaluación y dentro de los 14 días de su publicación:
+`409` si ya fue apelada, `422` si venció el plazo; un intento inexistente o ajeno da el mismo `404`. El docente
+corrige o confirma la nota (`POST /api/llm/courses/{courseId}/attempts/{attemptId}/evaluation/corrections`) con
+motivo obligatorio. La evaluación original no cambia: `GET /api/llm/attempts/{attemptId}/evaluation` sigue
+devolviendo `score` (la original) y suma un campo opcional `current_score` solo si el docente corrigió la nota.
+**`SCORE_CORRECTED` (PROPUESTO, AsyncAPI 8.1.0, apagado hasta su conformidad):** `attemptId`, `courseCohortId`,
+`learnerId`, `correctionId`, `rubricVersionId`, `previousScore`, `score`, `dimensions` y `origin`; sin motivo. Es
+un evento distinto: no reemplaza ni borra `SCORE_CALCULATED`. **Necesitamos que nos confirmen** si lo consumen,
+cómo se lo pasan al motor de desafíos y que la nota vigente es el último evento por `attemptId`. Hoy filtran
+solo `SCORE_CALCULATED` y `SCORE_DEFERRED` y lo descartarían. También: si quieren cerrar el CA de «tiempos entre
+mensajes», la transcripción de `ATTEMPT_CLOSED` tendría que traer marcas de tiempo.
+
 **`SCORE_DEFERRED`** cuando no se pudo evaluar: `attemptId`, `courseCohortId`,
 `learnerId`, `reason` (`MODEL_UNAVAILABLE` \| `INVALID_MODEL_RESPONSE` \| `RUBRIC_UNAVAILABLE`) y
 `retryFrom` (instante ISO-8601 sugerido para reintentar).
@@ -460,7 +486,7 @@ inexistente y uno de otro alumno dan el mismo `404`.
 | Falta o es inválido `eventId`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `eventId`: corríjanlo y reenvíenlo con el mismo `eventId` |
 | Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
-| Reevaluar un intento diferido | No hace falta: desde la US #369 lo reintentamos solos con backoff exponencial y llega otro score o, al agotar los reintentos, `SCORE_DEFERRED_RETRY_EXHAUSTED`. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado; si el intento ya tiene nota, no se publica un segundo score |
+| Reevaluar un intento diferido | No hace falta: desde la US #369 lo reintentamos solos con backoff exponencial y llega otro score o, al agotar los reintentos, `SCORE_DEFERRED_RETRY_EXHAUSTED`. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado; si el intento ya tiene nota, no se publica un segundo `SCORE_CALCULATED` (una corrección del docente es otro evento, `SCORE_CORRECTED`) |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además
 como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`eventVersion` va

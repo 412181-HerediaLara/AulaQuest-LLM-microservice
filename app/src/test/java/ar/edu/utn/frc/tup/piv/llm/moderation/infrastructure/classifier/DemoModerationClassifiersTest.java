@@ -29,8 +29,10 @@ class DemoModerationClassifiersTest {
             .withUserConfiguration(OpenAiModerationAdapter.class, GroqSafeguardAdapter.class,
                     DemoModerationClassifiers.class);
 
+    /** The calibrated omni thresholds of application.yml (H05-05); the demo scores must land on the same severity. */
     private final SeverityClassifier severity = new SeverityClassifier(
-            Map.of("default", new SeverityThresholds(0.50, 0.85)),
+            Map.of("default", new SeverityThresholds(0.50, 0.85),
+                    OpenAiModerationAdapter.PROVIDER, new SeverityThresholds(0.86, 0.92)),
             Map.of(GroqSafeguardAdapter.PROVIDER, Map.of("THREAT", ModerationSeverity.ALTA, "INSULT", ModerationSeverity.MEDIA)));
 
     private final DemoModerationClassifiers.DemoProviderState state = new DemoModerationClassifiers.DemoProviderState();
