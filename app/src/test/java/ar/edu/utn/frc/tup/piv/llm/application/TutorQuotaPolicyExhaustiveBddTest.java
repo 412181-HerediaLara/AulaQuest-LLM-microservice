@@ -19,23 +19,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorQuotaPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -490,49 +483,6 @@ class TutorQuotaPolicyExhaustiveBddTest {
     @Override
     public Instant instant() {
       return instant;
-    }
-  }
-
-  static class InMemoryConversationRepository implements ConversationRepository {
-    private final Map<UUID, Conversation> storage = new ConcurrentHashMap<>();
-
-    @Override
-    public Conversation save(Conversation conversation) {
-      storage.put(conversation.id(), conversation);
-      return conversation;
-    }
-
-    @Override
-    public Optional<Conversation> findById(UUID id) {
-      return Optional.ofNullable(storage.get(id));
-    }
-
-    @Override
-    public List<Conversation> find(UUID learnerId, UUID courseCohortId, UUID challengeId) {
-      return storage.values().stream()
-          .filter(c -> learnerId == null || c.learnerId().equals(learnerId))
-          .filter(c -> courseCohortId == null || c.courseCohortId().equals(courseCohortId))
-          .filter(c -> challengeId == null || (c.challengeId() != null && c.challengeId().equals(challengeId)))
-          .sorted(Comparator.comparing(Conversation::createdAt).reversed())
-          .toList();
-    }
-  }
-
-  static class InMemoryMessageRepository implements MessageRepository {
-    private final List<Message> storage = new ArrayList<>();
-
-    @Override
-    public synchronized Message save(Message message) {
-      storage.add(message);
-      return message;
-    }
-
-    @Override
-    public synchronized List<Message> findByConversationId(UUID conversationId) {
-      return storage.stream()
-          .filter(m -> m.conversationId().equals(conversationId))
-          .sorted(Comparator.comparing(Message::timestamp))
-          .toList();
     }
   }
 }

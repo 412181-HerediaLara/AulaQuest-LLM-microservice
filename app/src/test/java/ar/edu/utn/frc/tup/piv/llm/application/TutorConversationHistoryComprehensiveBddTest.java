@@ -19,27 +19,19 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorQuotaPolicy;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 /**
  * Suite exhaustiva de pruebas BDD para el ciclo completo de conversaciones e historial
@@ -478,65 +470,6 @@ class TutorConversationHistoryComprehensiveBddTest {
       assertThat(creada).isPresent();
       assertThat(creada.get().learnerId()).isEqualTo(learnerId);
       assertThat(creada.get().challengeId()).isEqualTo(challengeId);
-    }
-  }
-
-  // =========================================================================
-  // REPOSITORIOS EN MEMORIA PARA AISLAMIENTO DE PRUEBAS
-  // =========================================================================
-
-  static class InMemoryConversationRepository implements ConversationRepository {
-    private final Map<UUID, Conversation> storage = new ConcurrentHashMap<>();
-
-    @Override
-    public Conversation save(Conversation conversation) {
-      storage.put(conversation.id(), conversation);
-      return conversation;
-    }
-
-    @Override
-    public Optional<Conversation> findById(UUID id) {
-      return Optional.ofNullable(storage.get(id));
-    }
-
-    @Override
-    public List<Conversation> find(UUID learnerId, UUID courseCohortId, UUID challengeId) {
-      return storage.values().stream()
-          .filter(c -> learnerId == null || c.learnerId().equals(learnerId))
-          .filter(c -> courseCohortId == null || c.courseCohortId().equals(courseCohortId))
-          .filter(c -> challengeId == null || (c.challengeId() != null && c.challengeId().equals(challengeId)))
-          .sorted(Comparator.comparing(Conversation::createdAt).reversed())
-          .toList();
-    }
-
-    public List<Conversation> findAll() {
-      return new ArrayList<>(storage.values());
-    }
-  }
-
-  static class InMemoryMessageRepository implements MessageRepository {
-    private final List<Message> storage = new ArrayList<>();
-
-    @Override
-    public synchronized Message save(Message message) {
-      storage.add(message);
-      return message;
-    }
-
-    @Override
-    public synchronized List<Message> findByConversationId(UUID conversationId) {
-      return storage.stream()
-          .filter(m -> m.conversationId().equals(conversationId))
-          .sorted(Comparator.comparing(Message::timestamp))
-          .toList();
-    }
-
-    @Override
-    public synchronized List<Message> findByAttemptId(UUID attemptId) {
-      return storage.stream()
-          .filter(m -> m.attemptId() != null && m.attemptId().equals(attemptId))
-          .sorted(Comparator.comparing(Message::timestamp))
-          .toList();
     }
   }
 }

@@ -152,7 +152,7 @@ class TutorWebMvcContractComprehensiveTest {
 
     @Test
     @DisplayName("GIVEN payload en camelCase legacy WHEN POST /interactions THEN responde 422 Unprocessable Entity")
-    void givenLegacyCamelCasePayload_whenPostInteractions_thenRejectWithBadRequest() throws Exception {
+    void givenLegacyCamelCasePayload_whenPostInteractions_thenRejectWithUnprocessableEntity() throws Exception {
       UUID learnerId = UUID.randomUUID();
       java.util.Map<String, Object> legacyPayload = java.util.Map.of(
           "attemptId", UUID.randomUUID().toString(),
@@ -176,7 +176,7 @@ class TutorWebMvcContractComprehensiveTest {
 
     @Test
     @DisplayName("GIVEN risk_level inválido WHEN POST /interactions THEN responde 422 Unprocessable Entity")
-    void givenInvalidRiskLevel_whenPostInteractions_thenRejectWithBadRequest() throws Exception {
+    void givenInvalidRiskLevel_whenPostInteractions_thenRejectWithUnprocessableEntity() throws Exception {
       UUID learnerId = UUID.randomUUID();
       java.util.Map<String, Object> payload = java.util.Map.of(
           "attempt_id", UUID.randomUUID().toString(),
@@ -492,7 +492,7 @@ class TutorWebMvcContractComprehensiveTest {
      */
     @Test
     @DisplayName("GIVEN llamador no confiable WHEN llamada al tutor THEN responde 401 Unauthorized")
-    void givenUntrustedCallerService_whenInvokingTutor_thenRespond403Forbidden() throws Exception {
+    void givenUntrustedCallerService_whenInvokingTutor_thenRespond401Unauthorized() throws Exception {
       UUID learnerId = UUID.randomUUID();
       String jsonBody = String.format("""
           {
@@ -522,7 +522,7 @@ class TutorWebMvcContractComprehensiveTest {
      */
     @Test
     @DisplayName("GIVEN scope faltante WHEN llamada al tutor THEN responde 401 Unauthorized")
-    void givenMissingScope_whenInvokingTutor_thenRespond403Forbidden() throws Exception {
+    void givenMissingScope_whenInvokingTutor_thenRespond401Unauthorized() throws Exception {
       UUID learnerId = UUID.randomUUID();
       String jsonBody = String.format("""
           {

@@ -139,7 +139,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     }
 
     @Test
-    @DisplayName("GIVEN historial gigante WHEN buildUserPrompt THEN formatea sin excepción (truncado o íntegro)")
+    @DisplayName("GIVEN historial gigante WHEN buildUserPrompt THEN formatea correctamente y preserva contenido clave")
     void givenHugeHistory_whenBuildUserPrompt_thenHandleSafely() {
       TutorPromptTemplate template =
           new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
