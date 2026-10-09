@@ -116,6 +116,31 @@ Measured on 2026-10-08 (H05-04, safeguard policy v2), calibrated thresholds (H05
 - The calibrator never lowers a safeguard category to BAJA: the set has no real sexual-harassment case, only benign
   ones flagged as `SEXUAL`, and lowering it would stop blocking real ones.
 
+## Replay files (versioned): the `moderacion-fake` profile
+
+`app/src/main/resources/moderation/replay/{llama-guard,omni-moderation}.jsonl` are the one derivative of the
+recordings that **is** versioned. With the Spring profile `moderacion-fake`, `llm-service` answers
+`POST /api/llm/moderation/v1/decisions` with them instead of calling Groq or OpenAI, so chat-service can test the
+real microservice connection without spending quota (how to turn it on: lab guide
+`docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md`).
+
+- **Format.** One line per corpus case: `{hash, score, flagged, category}`, where `hash` is the SHA-256 of the
+  `candidate` (the same one the service stores in `content_hash`). No text, no case id and no latency, so the files
+  leak nothing the corpus does not already say and are safe to version, unlike `recorded/`.
+- **Limits.** It only knows the 160 corpus messages (the `candidate` of `calibration-set.jsonl` and `golden-set.jsonl`);
+  any other text makes the provider fail and the decision stays `PENDING`. Answers are instant, and with `PRIORITY` the
+  safeguard always decides.
+- **Regenerate** after recalibrating or recording the corpus again, from the machine that has `recorded/`:
+
+  ```
+  MODERATION_REPLAY_GENERATE=true ./mvnw -pl app -am test -Dtest=ModerationReplayGeneratorTest -Djacoco.skip=true
+  ```
+
+  `ModerationReplayDataTest` always checks that the files answer every corpus case and hold no text; where `recorded/`
+  exists it also fails if they are stale. Generating them is not recording: it never calls a provider and does not turn
+  on the golden-set gate.
+- The messages that get a real verdict are exactly those `candidate` fields: point chat to these two files.
+
 ## Examples of the safeguard policy
 
 The policy of `GroqSafeguardAdapter` lives in `app/src/main/resources/prompts/moderation/safeguard-policy-v2.txt`.
