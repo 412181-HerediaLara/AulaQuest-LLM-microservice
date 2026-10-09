@@ -251,7 +251,7 @@ llm:
   moderation:
     trusted-service: chat-service
     required-scope: moderation:decide
-    timeout-ms: 800
+    timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
     contextual:
       base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
@@ -263,7 +263,7 @@ llm:
         base-url: ${LLM_MODERATION_OMNI_URL:https://api.openai.com}
         api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
-        timeout-ms: 300
+        timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:1800}
       llama-guard:
         # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
         # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
@@ -274,7 +274,7 @@ llm:
         base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
         model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
-        timeout-ms: 700
+        timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
     offensive:
       default-threshold: 0.70
     # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
@@ -307,18 +307,17 @@ llm:
           INSULT: MEDIA
           OTHER: MEDIA     # flagged without a recognisable category
     # EP-08 (H05-05): ruteo entre proveedores. PRIORITY: el safeguard decide y omni solo responde si el
-    # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Timeout propio del safeguard:
-    # 700 ms (latencia medida al grabar el corpus, 2026-10-08: p50 578 ms, p95 1132 ms; responde a tiempo
-    # ~66 %). El total sigue en 800 ms (timeout-ms): si el safeguard agota sus 700 ms, a omni le quedan
-    # ~100 ms y el candidato puede quedar PENDING (cola).
+    # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Tiempos (chat corta a 2,5 s):
+    # corte total 2100 ms y 1800 ms por proveedor. Medido desde un laptop: el safeguard tarda p50 578 ms,
+    # p95 1132 ms, y omni entre 0,3 y 2,9 s; con 300/700/800 ms casi todo quedaba PENDING.
     routing:
       mode: ${LLM_MODERATION_ROUTING_MODE:PRIORITY}
       order: llama-guard, omni-moderation
       call-timeout-ms:
-        llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:700}
-    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 300 ms + métricas).
+        llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
-      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:300}
+      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}
       minimum-calls: ${LLM_MODERATION_RESILIENCE_MINIMUM_CALLS:5}
       failure-rate-threshold: ${LLM_MODERATION_RESILIENCE_FAILURE_RATE_THRESHOLD:50.0}
       open-wait-ms: ${LLM_MODERATION_RESILIENCE_OPEN_WAIT_MS:30000}
