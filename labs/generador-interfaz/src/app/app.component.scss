@@ -1,39 +1,4 @@
-.app-layout {
+:host {
+  display: block;
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-
-  .main-content {
-    flex: 1;
-    max-width: 1240px;
-    width: 100%;
-    margin: 0 auto;
-    padding: 1.5rem 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-  }
-
-  .generation-grid {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 1.25rem;
-    align-items: start;
-
-    @media (max-width: 960px) {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .footer {
-    padding: 1rem;
-    text-align: center;
-    border-top: 1px solid var(--tpi-border, #334155);
-    color: var(--tpi-muted, #94a3b8);
-    font-size: 0.85rem;
-
-    p {
-      margin: 0;
-    }
-  }
 }
