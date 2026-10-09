@@ -29,6 +29,7 @@
 4. [RAG CON IA](#4-rag-con-ia)
    - 4.1. Los seis ejes de decisión
    - 4.2. Embeddings: cloud y open-weights
+     - 4.2.1. Cómo se elige el modelo (protocolo de selección)
    - 4.3. Runtimes locales
    - 4.4. Base vectorial
    - 4.5. Estrategias de recuperación
@@ -432,6 +433,32 @@ admite varias alternativas.
 3. **Matryoshka / dims configurables** permiten bajar el costo de almacenamiento sin re-entrenar.
 4. **Privacidad:** los modelos cloud envían el material del docente a un tercero; los open-weights,
    no. Es el trade-off central de soberanía.
+
+#### 4.2.1. Cómo se elige el modelo (protocolo de selección con evidencia propia)
+
+La tabla de §4.2 **acorta candidatos**; no los decide. La decisión se toma con un **barrido
+controlado sobre el corpus propio** (el set de recuperación de §1.1), no con el leaderboard:
+
+1. **Congelar las variables de confusión.** Chunking, top-K y LLM de síntesis fijos; se cambia
+   **solo** el modelo de embeddings. Sin esto, la comparación no aísla el codificador.
+2. **Igualar la dimensión.** Comparar a la **misma dimensión truncada** (MRL) para no premiar a un
+   modelo solo por guardar vectores más grandes.
+3. **Medir relevancia de chunk** (§10), no nDCG de MTEB: cada fragmento recuperado es relevante o
+   no respecto de la consulta; si ninguno lo es, la recuperación falló.
+4. **Elegir la dimensión más chica que el set tolere** (MRL): el almacenamiento y la latencia de
+   búsqueda crecen con la dimensión.
+5. **Almacenar los embeddings separados del índice vectorial**, para poder **re-embeddear sin
+   reconstruir el índice** al cambiar de modelo.
+
+**Hallazgo de referencia (a replicar con nuestro corpus, no a copiar):** en un barrido sobre
+informes 10-K de Nvidia entre `all-MiniLM-L6-v2` y `text-embedding-3-small`/`-large` truncados a 384
+dims, *small* mejoró ~7 puntos la proporción de fragmentos relevantes y *small ≈ large* a 384 dims,
+por lo que ganó el modelo más barato (Bhavsar, 2026-09-14, **artículo de proveedor**). Los modelos
+compactos recientes (Qwen3-Embedding chico, familia Jina chica) son los próximos candidatos a probar.
+
+> **Regla de evidencia:** la cifra del hallazgo es de un artículo de proveedor **con fecha**; se cita
+> como referencia y **no** como medición propia. La selección de nuestro modelo sigue `(a medir)`
+> hasta correr el set de §10 sobre corpus real de cátedra (`#4000`).
 
 ### 4.3. Runtimes locales
 
@@ -845,6 +872,10 @@ public class DecisionClient {
 | **Guardrails** | Anti-inyección de entrada + verificación de salida | Seguridad (RF-IA-04, RSK-09) |
 | **Multi-tenant** | `scope_id` como clave de partición obligatoria | Aislamiento por curso/cohorte |
 | **Trazabilidad** | `traceparent` + `X-Request-Id` | Requisito de plataforma |
+| **Selección de embeddings** | Barrido propio con chunking y LLM fijos, a dimensión igualada (§4.2.1) | MTEB solo acorta la lista; la evaluación propia es la que decide |
+| **Filtrado por metadatos** | Filtrar por `scope_id` **y** por metadatos de tiempo/versión del documento | El vector captura el tema, pero **no** calificadores temporales ni de versión |
+| **Granularidad múltiple** | Indexar y recuperar en párrafo / sección / documento (parent-document) | Consultas cortas contra documentos largos fallan por desajuste de longitud |
+| **Almacenamiento de vectores** | Embeddings separados del índice + cuantización (int8/binaria) como palanca de costo | Permite re-embeddear sin reconstruir el índice y baja storage/latencia |
 
 ---
 
@@ -957,6 +988,20 @@ la búsqueda). Los motores vectoriales dedicados (Qdrant/Milvus/Weaviate) se des
 **Criterio de revisión:** si el set de evaluación de recuperación no alcanza el KPI de recuperación, subir de modelo, sumar
 reranker, o pasar de denso puro a híbrido. Si la privacidad obliga, quedarse en local.
 
+**Evidencia de la brecha IR ≠ RAG.** La relevancia que aprende un recuperador sobre datos de
+recuperación tradicional (IR) puede ser **inconsistente** en el escenario RAG: en RAG los documentos
+alimentan al generador, y la relevancia que importa es la que permite **generar la respuesta
+correcta**. El marco Open-RAG (ICML) muestra que **ajustar el recuperador de extremo a extremo**
+sobre la tarea RAG mejora ~4,0 % respecto del recuperador original y ~2,1 % sobre recuperadores SOTA,
+y que un recuperador chico ajustado (0,2 B) puede superar a LLMs de 8 B orientados a RAG. Esto
+**refuerza** el dictamen: (a) MTEB/IR **no** predicen la calidad RAG (§1); (b) invertir en la
+**recuperación** (reranking, híbrido) rinde más que agrandar el LLM.
+
+**Límite / por qué no se adopta ahora.** El *fine-tuning* end-to-end exige infraestructura de
+entrenamiento (el paper usa 4×A100 y <1 día por tarea) y un stack de investigación (Python), fuera de
+las restricciones del proyecto (ADR-005 Java exclusivo; sin GPU). Queda como **opción documentada** a
+revisar solo si el set de recuperación no alcanza el KPI **y** se habilitara esa infraestructura.
+
 ### 9.3. Capa de decisiones (JEV) — explicación
 
 **Qué implementar:** una **capa de decisión optativa** detrás de un puerto, con JEV como uno de los
@@ -1001,18 +1046,94 @@ local con mejor latencia/costo; en caso contrario, quedarse con la alternativa l
 
 ## 10. Plan de medición, riesgos y supuestos
 
-### Plan de medición (todo lo marcado `(a medir)`)
+### 10.1. Métricas del set de recuperación
+
+El set de recuperación es la suite de benchmark de `LLM-EP09-H08` (§1.1): casos etiquetados
+(consulta + documento/página esperada, o abstención explícita). Sus métricas se agrupan en tres
+capas según quién las produce y cuándo.
+
+**Capa 1 — ya medidas por el benchmark (se reutilizan, no se reimplementan):**
+
+| Métrica | Definición | Insumo | Artefacto |
+|---|---|---|---|
+| recall@K | aciertos en el top-K / casos con respuesta esperada (hoy K = 3) | rank del esperado | `rag_benchmark_runs.recall_at_3` |
+| citation_rate | casos no abstenidos / casos evaluados | abstención por caso | `rag_benchmark_runs.citation_rate` |
+| abstention_rate | casos abstenidos / casos evaluados | abstención por caso | `rag_benchmark_runs.abstention_rate` |
+| cita-o-abstención | (abstiene ∪ acierta) / evaluados | abstención y acierto | reporte (#4006) |
+| cruces de cohorte | fragmentos de otra cohorte recuperados | `course_cohort_id` del fragmento | `rag_benchmark_runs.cross_cohort_violations` |
+| KPI de corrida | recall ≥ 85 % **y** cruces = 0 | las anteriores | `rag_benchmark_runs.kpi_achieved` |
+
+> **K del recall.** El **KPI de la épica es fijo: `recall@3 ≥ 85 %`**. Para *análisis* (comparar
+> modelos de embedding y rerankers de §4.2.1) el set admite una **vista parametrizable de K**
+> (recall@1/@3/@5 y MRR) calculada a partir de `rag_benchmark_case_results.rank_found`, **sin
+> migración y sin alterar el KPI**. Persistir cada K en la corrida sí exigiría migración
+> (aprobación §3) y coordinar con `LLM-EP09-H08`.
+
+**Capa 2 — calidad de recuperación (las aporta este spike como método; hoy no se calculan):**
+
+| Métrica | Definición | Insumo | Cómo se mide |
+|---|---|---|---|
+| relevancia de fragmento | binaria por fragmento: ¿es relevante para la consulta? agregado = relevantes / recuperados | par (consulta, fragmento) | evaluador LLM, sobre muestra |
+| relevancia de contexto | binaria por consulta: ¿el contexto recuperado alcanza para responder? | (consulta, contexto completo) | evaluador LLM, sobre muestra |
+| context precision / precision@K | proporción de fragmentos relevantes en el top-K (ponderada por posición, o por umbral K) | fragmentos relevantes + posición | evaluador LLM, sobre muestra |
+| fidelidad al contexto | la respuesta se apoya en el contexto entregado | respuesta + evidencia | evaluador LLM (+ `CitationCheck`) |
+| cobertura | la respuesta cubre la consulta | respuesta + consulta | evaluador LLM, sobre muestra |
+
+> Las métricas de la Capa 2 se calculan con un **evaluador LLM (juicio)**, no por consulta de
+> producción: es un **costo de análisis** y se corre sobre una **muestra** del set (Bhavsar,
+> 2026-09-14, artículo de proveedor). El spike **no** agrega columnas ni tablas: su implementación
+> nace como historia nueva (§11) y, si persiste resultados, exige **migración** (aprobación §3).
+
+**Capa 3 — medición operativa por modo:**
 
 | Medición | Método | Artefacto |
 |---|---|---|
-| Recall@K / precisión de recuperación | Set de evaluación de recuperación, por modo | Reporte por corrida |
-| Latencia P50/P95 (retrieval, embedding, generación) | Instrumentación en el servicio | Métricas/paneles |
-| RAM/CPU de embeddings locales | Prueba en el pod objetivo | Reporte de recursos |
-| Tamaño de índice HNSW/GIN | `pg_relations_size` | Reporte de storage |
-| Costo por consulta | Tokens × precio vigente | Tabla de costos |
-| F1 de routing (JEV vs alternativa local) | Set de consultas etiquetado a mano | Reporte de calibración |
+| Latencia P50/P95 (retrieval, embedding, generación) | instrumentación en el servicio | métricas/paneles |
+| RAM/CPU de embeddings locales | prueba en el pod objetivo | reporte de recursos |
+| Tamaño de índice HNSW/GIN | `pg_relations_size` | reporte de storage |
+| Costo por consulta | tokens × precio vigente | tabla de costos |
+| Selección de embeddings | barrido de §4.2.1 a dimensión igualada | reporte de selección |
+| F1 de routing (JEV vs. alternativa local) | set de consultas etiquetado a mano | reporte de calibración |
 
-### Riesgos y supuestos
+### 10.2. Qué métrica mide cada modo
+
+| Métrica | SIN IA (léxico + plantilla) | CON IA (denso + LLM) |
+|---|---|---|
+| recall@K | ✓ (obligatoria) | ✓ (obligatoria) |
+| cita-o-abstención y cruces | ✓ | ✓ |
+| relevancia de fragmento / contexto / precision@K | ✓ | ✓ |
+| fidelidad al contexto | no aplica por construcción (síntesis extractiva no inventa) | ✓ (crítica) |
+| cobertura | limitada (extractiva) | ✓ |
+
+### 10.3. Diagnóstico por modo de fallo
+
+El dato útil no es "falló", sino **por qué**. Cada recuperación fallida se clasifica en uno de cinco
+modos, porque cada uno se arregla distinto —y la mayoría **no** se arregla cambiando el codificador—
+(Bhavsar, 2026-09-14, **artículo de proveedor**):
+
+| Modo de fallo | Síntoma | Palanca de corrección |
+|---|---|---|
+| Vocabulario de dominio | términos poco frecuentes no encontrados | ajuste o búsqueda híbrida (léxico + denso) |
+| Referencia temporal | recupera el período equivocado | filtrado por metadatos |
+| Negación / calificador | ignora restricciones ("sin dependencias") | reranking (cross-encoder) |
+| Desajuste de longitud | consultas cortas vs. documentos largos | granularidad múltiple o expansión de consulta |
+| Consulta ambigua | recupera el tema equivocado | expansión de consulta o búsqueda híbrida |
+
+**Método de triage:** tomar las últimas N recuperaciones fallidas, clasificar cada una en un modo y
+contar la distribución. La mayoría relativa indica **dónde invertir** (ej.: si 6 de 10 son temporales,
+el filtrado por metadatos rinde más que el *fine-tuning*).
+
+### 10.4. Alcance de las métricas: qué documenta el spike y qué exige implementación
+
+- **El spike documenta** las definiciones y el método (Capas 1–3). **No implementa** ninguna.
+- **Reutiliza** el benchmark existente (Capa 1) **sin modificarlo**, y no crea tablas, columnas,
+  migraciones ni dependencias.
+- **Queda como historia derivada** (no cargada en Taiga): el **evaluador LLM-as-judge** de la Capa 2
+  (`LLM-EP09-H12`, §11) y, si se persisten sus resultados, la **migración** correspondiente
+  (aprobación §3 de `AGENTS.md`).
+- Las celdas cuantitativas siguen `(a medir)` hasta correr el set sobre corpus real de cátedra (`#4000`).
+
+### 10.5. Riesgos y supuestos
 
 | Riesgo / supuesto | Impacto | Mitigación |
 |---|---|---|
@@ -1021,6 +1142,7 @@ local con mejor latencia/costo; en caso contrario, quedarse con la alternativa l
 | JEV cambia precio/disponibilidad | Costo o caída del modo | Puerto `DecisionPort` con alternativas |
 | MTEB no representa el corpus | Decisión equivocada | Set de evaluación de recuperación propio manda |
 | Supuestos de volumen del proyecto | Costo mal estimado | Re-medir en piloto |
+| Juicio LLM sesgado / no reproducible (Capa 2) | Métrica no confiable | Fijar prompt, muestrear, registrar versión del juicio |
 
 ---
 
@@ -1069,9 +1191,28 @@ local con mejor latencia/costo; en caso contrario, quedarse con la alternativa l
 - **Bloqueantes de §3:** agregar "modalidad usada" al contrato es un **cambio de contrato OpenAPI**
   ("Consultar primero"); habilitar BM25/Lucene suma **dependencias nuevas**.
 
-> Las dos historias son **capacidades del sistema** ("Como sistema"): no acreditan la **V** de INVEST
-> como funcionalidad de usuario, igual que este spike; su valor se evalúa por lo que habilitan a
-> H01/H02 y a los consumidores. No se cargan en Taiga (Escenario D2).
+### HU-C · LLM-EP09-H12 — Evaluación de la calidad de recuperación con evaluador LLM (Capa 2)
+
+- **Como** equipo de calidad del RAG · **Quiero** medir relevancia de fragmento, relevancia de
+  contexto, context precision, fidelidad y cobertura sobre una **muestra** del set · **Para** decidir
+  con evidencia las palancas de mejora (metadatos, reranking, granularidad) sin tocar el runner del
+  benchmark.
+- **Relación:** extiende la Capa 1 de `LLM-EP09-H08` (benchmark #3999) y consume el set de §10.1.
+- **Métricas cubiertas:** las cinco de la Capa 2 (§10.1) sobre muestra; la **vista parametrizable de
+  K** (recall@1/@3/@5 y MRR) se calcula de `rank_found` **sin migración** y sin alterar el KPI.
+- **Criterios de aceptación:** corre sobre una **muestra** del set (no por consulta de producción);
+  registra el juicio con su **versión/prompt**; **no altera** los KPIs existentes; admite ambos modos
+  (SIN IA / CON IA); reutiliza `CitationCheck` para la parte verificable de fidelidad.
+- **Tareas:** T1 contrato del evaluador (juicio por consulta/fragmento); T2 corrida sobre muestra +
+  reporte por modo; T3 vista parametrizable de K y MRR desde `rank_found`; T4 persistencia **solo si
+  se aprueba** (→ migración, aprobación §3); T5 pruebas con juicio simulado (`fake`), sin red en CI;
+  T6 volcado en el reporte de #4006.
+- **Bloqueantes de §3:** persistir resultados = **migración** (aprobación explícita); usar un modelo
+  juez = llamada a proveedor → **por el AI Gateway (M1)**.
+
+> HU-A y HU-B son **capacidades del sistema** ("Como sistema"): no acreditan la **V** de INVEST como
+> funcionalidad de usuario, igual que este spike. **HU-C** es una **capacidad de calidad/medición**
+> ("Como equipo de calidad"). Ninguna se carga en Taiga (Escenario D2).
 
 ---
 
@@ -1111,6 +1252,10 @@ local con mejor latencia/costo; en caso contrario, quedarse con la alternativa l
 **Otros**
 26. pgvector: https://github.com/pgvector/pgvector
 27. Documentos internos del proyecto: [`01 — Almacenamiento e ingesta`](01-almacenamiento-e-ingesta.md), [`02 — Spike RAG multifuente`](02-spike-rag-multifuente.md), [`03 — Operación y contrato de ingesta`](03-operacion-y-contrato-de-ingesta.md) y [`03-capacidades-de-ia/01 — Modelos, costos y contexto`](../01-modelos-costos-y-contexto.md).
+
+**Selección, evaluación y calidad de recuperación**
+28. Bhavsar, P. (Splunk) — *Cómo elegir un modelo de incrustación para RAG: por qué tus evaluaciones personalizadas superan a la clasificación pública*, 2026-09-14. (Artículo de proveedor: se cita como referencia, no como medición propia.)
+29. Open-RAG — *Retrieval-Augmented Generation with In-Context Relevance* (ICML), Universidad de Ciencia y Tecnología de Hong Kong: fine-tuning del recuperador de extremo a extremo para la relevancia en contexto del RAG.
 
 > Todas las cifras de precios y benchmarks son **fotos con fecha**; se verifican en la página oficial
 > del proveedor antes de fijarlas. Las celdas `(a medir)` se completan con el plan de la §10.
