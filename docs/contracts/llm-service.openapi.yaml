@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.1.0
+  version: 3.2.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.2.0 (aditivo)
+
+    US #4424: revisar y apelar una nota. `POST /attempts/{attemptId}/appeal` (el alumno apela su nota; lo llama practice-service con el scope propuesto `llm.evaluation.appeal`, que habilita el equipo del API Gateway), `GET /courses/{courseId}/appeals` (el docente lista las apelaciones del curso, filtrables por `status`) y `POST /courses/{courseId}/attempts/{attemptId}/evaluation/corrections` (el docente corrige o confirma la nota, con motivo obligatorio). Una apelación por evaluación, dentro del plazo `llm.evaluation.appeal-window-days` (14 días desde la publicación). El estado de la apelación (`OPEN`, `RESOLVED`, `REJECTED`) se deriva de su corrección: nada se actualiza. La corrección agrega un registro y la evaluación original no cambia. Nota vigente = nota nueva de la última corrección `CORRECTED`; si no hay, la original.
+
+    Campos opcionales nuevos en respuestas existentes: `current_score` en `LearnerEvaluation` (solo si el docente corrigió la nota; `score` sigue siendo la original) y `corrections` en `TeacherAttemptEvaluationResponse` (solo si hay correcciones). Una corrección sin motivo o de quien no es docente del curso se rechaza y no cambia nada; un intento inexistente o de otro curso responde siempre el mismo 404.
 
     ## Cambios de la 3.1.0 (aditivo)
 
@@ -612,6 +618,25 @@ paths:
         '200': { description: Nota del intento, content: { application/json: { schema: { $ref: '#/components/schemas/LearnerEvaluation' } } } }
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /attempts/{attemptId}/appeal:
+    post:
+      summary: El alumno apela la nota de su intento (US #4424)
+      description: >
+        Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope `llm.evaluation.appeal`
+        (propuesto: lo habilita el equipo del API Gateway). Una apelación por evaluación y solo dentro del plazo
+        desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404.
+      operationId: appealAttemptEvaluation
+      parameters:
+        - { name: attemptId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AppealRequest' } } } }
+      responses:
+        '201': { description: Apelación abierta, content: { application/json: { schema: { $ref: '#/components/schemas/AppealResponse' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: La nota ya fue apelada, content: { application/problem+json: { schema: { type: object } } } }
+        '422': { description: Venció el plazo para apelar, content: { application/problem+json: { schema: { type: object } } } }
   /tutor/conversations:
     get:
       summary: List tutor conversations for a learner
@@ -1317,6 +1342,41 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/appeals:
+    get:
+      operationId: listCourseAppeals
+      summary: Lista las apelaciones de los intentos del curso (docente)
+      description: De la más reciente a la más antigua. Sin `status` devuelve todas; `OPEN` son las que todavía no tienen corrección.
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+        - {name: status, in: query, required: false, schema: {type: string, enum: [OPEN, RESOLVED, REJECTED]}}
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200': {description: Página de apelaciones, content: {application/json: {schema: {$ref: '#/components/schemas/AppealPageResponse'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/attempts/{attemptId}/evaluation/corrections:
+    post:
+      operationId: correctAttemptEvaluation
+      summary: Corrige o confirma la nota de un intento del curso (docente)
+      description: >
+        Agrega un registro de corrección con la nota anterior, la nueva y el motivo; la evaluación original no cambia.
+        `APPEAL` exige una apelación del intento todavía sin resolver; `AUDIT_SAMPLE` y `LOW_CONFIDENCE` no. `CORRECTED`
+        exige `score` y las mismas `dimensions` de la evaluación; `UPHELD` mantiene la nota y no lleva ninguno de los dos.
+        La nota anterior es la nueva de la corrección previa, o la original si es la primera.
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+        - {name: attemptId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CorrectionRequest'}}}}
+      responses:
+        '201': {description: Corrección registrada, content: {application/json: {schema: {$ref: '#/components/schemas/CorrectionResponse'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {description: El intento no tiene una apelación para resolver o ya fue resuelta, content: {application/problem+json: {schema: {type: object}}}}
   /admin/rag/benchmark/runs:
     post:
       summary: Run the offline RAG benchmark over a course cohort
@@ -1797,7 +1857,8 @@ components:
       properties:
         attempt_id: { type: string, format: uuid }
         course_cohort_id: { type: string, format: uuid }
-        score: { type: integer, minimum: 0, maximum: 100 }
+        score: { type: integer, minimum: 0, maximum: 100, description: "Nota original de la evaluación; no cambia con las correcciones." }
+        current_score: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente. Solo está si el docente corrigió la nota (última corrección CORRECTED); sin él, la nota vigente es score." }
         rubric_version_id: { type: string, format: uuid }
         evaluated_at: { type: string, format: date-time }
         transcript: { description: "Transcripción evaluada; null en evaluaciones previas a la US #4423." }
@@ -2117,6 +2178,58 @@ components:
         source_rubric_version_id: {type: string, format: uuid, description: Rúbrica MODULAR_CUSTOM publicada de un curso (de curso o de desafío).}
         source_golden_set_version_id: {type: string, format: uuid, description: Golden Set publicado del mismo curso que la rúbrica.}
 
+    AppealRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 2000, description: Motivo del alumno; obligatorio.}
+    AppealResponse:
+      type: object
+      description: Apelación. El alumno recibe la que acaba de abrir (sin learner_id ni original_score); el docente la ve en el listado con ambos.
+      required: [appeal_id, attempt_id, status, reason, created_at]
+      properties:
+        appeal_id: {type: string, format: uuid}
+        attempt_id: {type: string, format: uuid}
+        learner_id: {type: string, format: uuid}
+        status: {type: string, enum: [OPEN, RESOLVED, REJECTED], description: Derivado de su corrección. OPEN sin corrección; RESOLVED si la nota se corrigió; REJECTED si se mantuvo.}
+        reason: {type: string}
+        original_score: {type: integer, minimum: 0, maximum: 100}
+        created_at: {type: string, format: date-time}
+    AppealPageResponse:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AppealResponse'}}
+        total: {type: integer}
+        page: {type: integer}
+        size: {type: integer}
+    CorrectionRequest:
+      type: object
+      required: [origin, outcome, reason]
+      properties:
+        origin: {type: string, enum: [APPEAL, AUDIT_SAMPLE, LOW_CONFIDENCE]}
+        outcome: {type: string, enum: [CORRECTED, UPHELD]}
+        score: {type: integer, minimum: 0, maximum: 100, description: Nota nueva. Obligatoria con CORRECTED; prohibida con UPHELD.}
+        dimensions:
+          type: object
+          description: Puntaje nuevo por clave de dimensión, con exactamente las claves de la evaluación. Obligatorio con CORRECTED; prohibido con UPHELD.
+          additionalProperties: {type: integer, minimum: 0, maximum: 100}
+        reason: {type: string, minLength: 1, maxLength: 2000, description: Motivo del docente; obligatorio.}
+    CorrectionResponse:
+      type: object
+      required: [correction_id, teacher_id, origin, outcome, previous_score, new_score, previous_dimensions, new_dimensions, reason, created_at]
+      properties:
+        correction_id: {type: string, format: uuid}
+        appeal_id: {type: string, format: uuid, description: Solo si el origen es APPEAL.}
+        teacher_id: {type: string, format: uuid}
+        origin: {type: string, enum: [APPEAL, AUDIT_SAMPLE, LOW_CONFIDENCE]}
+        outcome: {type: string, enum: [CORRECTED, UPHELD]}
+        previous_score: {type: integer, minimum: 0, maximum: 100}
+        new_score: {type: integer, minimum: 0, maximum: 100}
+        previous_dimensions: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}
+        new_dimensions: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}
+        reason: {type: string}
+        created_at: {type: string, format: date-time}
     TeacherEvaluationSummaryResponse:
       type: object
       description: Los campos sin valor (puntaje y confianza de un intento sin nota; reintentos y motivo de uno publicado) se omiten del JSON.
@@ -2171,6 +2284,10 @@ components:
             total: {type: integer}
             page: {type: integer}
             size: {type: integer}
+        corrections:
+          type: array
+          description: Correcciones del docente, de la más antigua a la más reciente. Se omite si no hay ninguna; la nota original (score) no cambia.
+          items: {$ref: '#/components/schemas/CorrectionResponse'}
         dimensions:
           type: array
           items:
