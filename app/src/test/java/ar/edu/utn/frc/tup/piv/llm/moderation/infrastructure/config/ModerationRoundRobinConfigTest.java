@@ -6,12 +6,16 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ReplayAnswers;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ReplayClassifiers;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.BreakerWrappedClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -75,6 +79,57 @@ class ModerationRoundRobinConfigTest {
     assertThat(router.candidateCount()).isEqualTo(3);
   }
 
+  /** Sin el perfil moderacion-fake no hay {@link ReplayClassifiers}: el router usa los reales, como siempre. */
+  @Test
+  void withoutReplayClassifiersTheRouterUsesTheRegisteredOnes() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
+
+    var router =
+        new ModerationRoundRobinConfig()
+            .moderationRouter(
+                List.of(new Named("llama-guard")),
+                resilience,
+                new ModerationRoutingProperties(),
+                providerOf(null));
+
+    var request = new ClassificationRequest("hola", List.of(), "curso", "student");
+    assertThat(router.classify(request)).get().extracting(ClassificationResult::score).isEqualTo(0.0);
+    assertThat(router.candidateCount()).isEqualTo(1);
+  }
+
+  /** Con el perfil, el router ignora a los reales y contesta con lo grabado, en el orden configurado. */
+  @Test
+  void withReplayClassifiersTheRouterIgnoresTheRegisteredOnesAndAnswersWhatWasRecorded() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
+    ReplayClassifiers replay =
+        new ReplayClassifiers(
+            ReplayAnswers.load("llama-guard"), ReplayAnswers.load("omni-moderation"));
+
+    var router =
+        new ModerationRoundRobinConfig()
+            .moderationRouter(
+                List.of(new CustomClassifier()),
+                resilience,
+                new ModerationRoutingProperties(),
+                providerOf(replay));
+
+    var known = new ClassificationRequest("boludazo, te extrañamos en la clase", List.of(), "curso", "student");
+    assertThat(router.classify(known)).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
+    assertThat(router.candidateCount()).isEqualTo(2);
+    var unknown = new ClassificationRequest("texto que nunca se grabó", List.of(), "curso", "student");
+    assertThat(router.classify(unknown)).contains(ClassificationResult.allow("llama-guard"));
+  }
+
+  private static ObjectProvider<ReplayClassifiers> providerOf(ReplayClassifiers replay) {
+    StaticListableBeanFactory factory = new StaticListableBeanFactory();
+    if (replay != null) {
+      factory.addBean("replayClassifiers", replay);
+    }
+    return factory.getBeanProvider(ReplayClassifiers.class);
+  }
+
   /** The queue worker has more time per provider than the live path: nobody (chat) waits for it. */
   @Test
   void theWorkerRouterWaitsLongerThanTheLiveOne() {
@@ -88,6 +143,53 @@ class ModerationRoundRobinConfigTest {
     assertThat(config.moderationRouter(classifiers, resilience, routing).classify(request)).isEmpty();
     assertThat(config.moderationWorkerRouter(classifiers, resilience, routing, 3000L).classify(request))
         .get().extracting(ClassificationResult::provider).isEqualTo("slow");
+  }
+
+  /** Sin el perfil, el router de la cola usa los clasificadores registrados, como siempre. */
+  @Test
+  void withoutReplayClassifiersTheWorkerRouterUsesTheRegisteredOnes() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
+
+    var router =
+        new ModerationRoundRobinConfig()
+            .moderationWorkerRouter(
+                List.of(new Named("llama-guard")),
+                resilience,
+                new ModerationRoutingProperties(),
+                3000L,
+                providerOf(null));
+
+    var request = new ClassificationRequest("hola", List.of(), "curso", "student");
+    assertThat(router.classify(request)).get().extracting(ClassificationResult::score).isEqualTo(0.0);
+    assertThat(router.candidateCount()).isEqualTo(1);
+  }
+
+  /** Con el perfil, el router de la cola también contesta con lo grabado y nunca llama a los reales. */
+  @Test
+  void withReplayClassifiersTheWorkerRouterAnswersWhatWasRecordedAndSkipsTheRegisteredOnes() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
+    ReplayClassifiers replay =
+        new ReplayClassifiers(
+            ReplayAnswers.load("llama-guard"), ReplayAnswers.load("omni-moderation"));
+
+    var router =
+        new ModerationRoundRobinConfig()
+            .moderationWorkerRouter(
+                List.of(new Named("llama-guard")),
+                resilience,
+                new ModerationRoutingProperties(),
+                3000L,
+                providerOf(replay));
+
+    var known = new ClassificationRequest("boludazo, te extrañamos en la clase", List.of(), "curso", "student");
+    var answer = router.classify(known);
+    assertThat(answer).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
+    assertThat(answer).get().extracting(ClassificationResult::score).isEqualTo(1.0);
+    assertThat(router.candidateCount()).isEqualTo(2);
+    var unknown = new ClassificationRequest("texto que nunca se grabó", List.of(), "curso", "student");
+    assertThat(router.classify(unknown)).contains(ClassificationResult.allow("llama-guard"));
   }
 
   @Test
