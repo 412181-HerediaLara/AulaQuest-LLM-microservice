@@ -29,6 +29,9 @@
   rutas de lectura, apelaciones y correcciones.
 - **Tiempos entre mensajes:** la transcripción de `ATTEMPT_CLOSED` no garantiza marcas de tiempo; el CA2 de la
   US #4424 queda parcial hasta que Tema 05 las declare.
+- **Estado de la apelación para el alumno:** hoy no puede verlo desde `llm-service` (solo `current_score` tras
+  una corrección). No lo piden los CA de la US #4424; sería un cambio aditivo del OpenAPI, a consultar.
+- **Total de la nota corregida:** lo fija el docente y no se valida contra los pesos de la rúbrica (ADR-025).
 - **Muestreo de auditoría y marca de "requiere revisión"** (US #5029): fuera de esta entrega.
 - **Plazo por curso:** hoy el plazo para apelar es global (`llm.evaluation.appeal-window-days`); que lo
   configure el docente por curso necesita una migración y un endpoint docente.

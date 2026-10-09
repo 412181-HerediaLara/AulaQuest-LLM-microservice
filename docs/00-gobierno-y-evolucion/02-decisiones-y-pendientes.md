@@ -654,6 +654,15 @@ Lo que eso implica:
 - **Nota corregida.** Se informa con un evento nuevo, sin borrar ni reemplazar `SCORE_CALCULATED`. No se
   recalcula el pasado: monedas y experiencia las decide el servicio dueño del cálculo. El evento es una
   **propuesta** hasta que Tema 05 la confirme; el código va apagado hasta entonces.
+- **El total del docente manda.** En una corrección el docente envía `score` y `dimensions`; el servicio valida
+  rangos y que las claves sean exactamente las de la evaluación, pero **no** recalcula el total con los pesos
+  de la rúbrica. Es una decisión humana sobre la nota (CA3 pide guardar anterior y nueva, no coherencia con los
+  pesos) y exigir la ponderación impediría una corrección global sin tocar cada dimensión. Consecuencia: quien
+  consuma la nota corregida no debe recalcular el total a partir de las dimensiones.
+- **El alumno no consulta el estado de su apelación en `llm-service`.** Los CA de la US le piden apelar y ver
+  su desglose; solo ve `current_score` si hubo una corrección. Una apelación abierta o rechazada (`UPHELD`) no
+  se le muestra. Un `GET` o un campo `appeal` en la respuesta de la evaluación sería un cambio aditivo del
+  OpenAPI: se consulta antes y queda fuera de esta US.
 - **Cambios de contrato, todos aditivos:** ruta nueva, scope nuevo y evento nuevo; no se modifica ninguna
   respuesta ni evento existente. Afecta a Tema 05 (llama al endpoint de apelar y consume el evento) y al
   catálogo skillhub (contrato HTTP de practice-service, contrato Kafka y guía de Tema 05).
