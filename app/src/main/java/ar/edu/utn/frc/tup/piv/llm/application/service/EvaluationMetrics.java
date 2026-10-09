@@ -32,6 +32,9 @@ public class EvaluationMetrics {
   /** Nombre del contador de respuestas rechazadas por filtrar la rúbrica. */
   public static final String JUSTIFICATION_LEAKS_COUNTER = "llm.evaluator.justification.leaks";
 
+  /** Nombre del contador de intentos con señal de revisión, etiquetado por señal. */
+  public static final String REVIEW_FLAGGED_COUNTER = "llm.evaluator.review.flagged";
+
   /** Registro Micrometer efectivo; nunca nulo. */
   private final MeterRegistry meters;
   /** Histograma de latencia de evaluación. */
@@ -92,6 +95,13 @@ public class EvaluationMetrics {
    * reproducía contenido interno de la rúbrica (US #4993). */
   public void recordJustificationLeak() {
     meters.counter(JUSTIFICATION_LEAKS_COUNTER).increment();
+  }
+
+  /** Cuenta un intento en que se detectó un intento de influir en la nota
+   * (US #5002). La tasa se calcula contra {@link #ATTEMPTS_COUNTER}.
+   * @param signal nombre de la señal detectada */
+  public void recordReviewFlag(String signal) {
+    meters.counter(REVIEW_FLAGGED_COUNTER, "signal", signal).increment();
   }
 
   /** Actualiza los gauges de cola con los conteos actuales.
