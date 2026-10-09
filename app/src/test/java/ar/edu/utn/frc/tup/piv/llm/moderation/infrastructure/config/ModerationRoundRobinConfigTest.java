@@ -75,6 +75,21 @@ class ModerationRoundRobinConfigTest {
     assertThat(router.candidateCount()).isEqualTo(3);
   }
 
+  /** The queue worker has more time per provider than the live path: nobody (chat) waits for it. */
+  @Test
+  void theWorkerRouterWaitsLongerThanTheLiveOne() {
+    ModerationProviderResilience resilience =
+        new ModerationProviderResilience(100, 5, 50, 30000, new SimpleMeterRegistry());
+    ModerationRoutingProperties routing = new ModerationRoutingProperties();
+    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig();
+    List<ModerationClassifierPort> classifiers = List.of(new Slow());
+    var request = new ClassificationRequest("x", List.of(), "curso", "student");
+
+    assertThat(config.moderationRouter(classifiers, resilience, routing).classify(request)).isEmpty();
+    assertThat(config.moderationWorkerRouter(classifiers, resilience, routing, 3000L).classify(request))
+        .get().extracting(ClassificationResult::provider).isEqualTo("slow");
+  }
+
   @Test
   void routingPropertiesDefaultToPriorityAndSafeguardFirst() {
     ModerationRoutingProperties routing = new ModerationRoutingProperties();
@@ -100,6 +115,24 @@ class ModerationRoundRobinConfigTest {
     @Override
     public ClassificationResult classify(ClassificationRequest request) {
       return ClassificationResult.allow(providerId);
+    }
+  }
+
+  /** Responde bien, pero tarda más que el timeout general de los tests. */
+  record Slow() implements ModerationClassifierPort {
+    @Override
+    public String providerId() {
+      return "slow";
+    }
+
+    @Override
+    public ClassificationResult classify(ClassificationRequest request) {
+      try {
+        Thread.sleep(400);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      return ClassificationResult.allow("slow");
     }
   }
 

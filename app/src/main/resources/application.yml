@@ -263,7 +263,7 @@ llm:
         base-url: ${LLM_MODERATION_OMNI_URL:https://api.openai.com}
         api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
-        timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:1800}
+        timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:5000}  # techo HTTP: en vivo corta antes (routing/resilience), la cola usa hasta acá
       llama-guard:
         # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
         # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
@@ -274,7 +274,7 @@ llm:
         base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
         model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
-        timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+        timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
     offensive:
       default-threshold: 0.70
     # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
@@ -315,6 +315,9 @@ llm:
       order: llama-guard, omni-moderation
       call-timeout-ms:
         llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+    # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
+    queue:
+      call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
     # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
       call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}

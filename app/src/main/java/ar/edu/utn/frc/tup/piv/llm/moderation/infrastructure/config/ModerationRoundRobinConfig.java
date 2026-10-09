@@ -9,9 +9,11 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.Moderatio
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Function;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 /** Arma el router (H04-03) con los clasificadores disponibles, cada uno
  * envuelto en su breaker (H04-04), en el orden y modo de
@@ -20,22 +22,51 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class ModerationRoundRobinConfig {
 
-  /** No pensado para extensión.
+  /** Router de las decisiones en vivo (chat espera la respuesta). No pensado
+   * para extensión.
    * @param classifiers clasificadores registrados
    * @param resilience breakers y timeouts por proveedor
    * @param routing modo, orden y timeouts por proveedor
    * @return router en el modo configurado */
   @Bean
+  @Primary
   public RoundRobinModerationRouter moderationRouter(
       List<ModerationClassifierPort> classifiers,
       ModerationProviderResilience resilience,
       ModerationRoutingProperties routing) {
+    return router(classifiers, resilience, routing, routing.getCallTimeoutMs()::get);
+  }
+
+  /** Router de la cola: nadie espera, así que da más tiempo por proveedor.
+   * @param classifiers clasificadores registrados
+   * @param resilience breakers y timeouts por proveedor
+   * @param routing modo y orden de los proveedores
+   * @param workerTimeoutMs timeout por proveedor para la cola, en ms
+   * @return router para los reintentos de la cola */
+  @Bean
+  public RoundRobinModerationRouter moderationWorkerRouter(
+      List<ModerationClassifierPort> classifiers,
+      ModerationProviderResilience resilience,
+      ModerationRoutingProperties routing,
+      @Value("${llm.moderation.queue.call-timeout-ms:5000}") long workerTimeoutMs) {
+    return router(classifiers, resilience, routing, provider -> workerTimeoutMs);
+  }
+
+  /** @param classifiers clasificadores registrados
+   * @param resilience breakers y timeouts por proveedor
+   * @param routing modo y orden de los proveedores
+   * @param timeouts timeout propio por id de proveedor (null: el general)
+   * @return router con los candidatos en orden de prioridad */
+  private static RoundRobinModerationRouter router(
+      List<ModerationClassifierPort> classifiers,
+      ModerationProviderResilience resilience,
+      ModerationRoutingProperties routing,
+      Function<String, Long> timeouts) {
     List<String> order = routing.getOrder();
-    Map<String, Long> timeouts = routing.getCallTimeoutMs();
     List<ModerationClassifierCandidate> candidates =
         classifiers.stream()
             .sorted(Comparator.comparingInt(c -> rank(order, c.providerId())))
-            .map(c -> candidate(c, resilience, timeouts.get(c.providerId())))
+            .map(c -> candidate(c, resilience, timeouts.apply(c.providerId())))
             .toList();
     return new RoundRobinModerationRouter(
         candidates,
@@ -54,7 +85,7 @@ public class ModerationRoundRobinConfig {
     ModerationRoutingProperties roundRobin = new ModerationRoutingProperties();
     roundRobin.setMode(ModerationRoutingMode.ROUND_ROBIN);
     roundRobin.setOrder(List.of());
-    return moderationRouter(classifiers, resilience, roundRobin);
+    return router(classifiers, resilience, roundRobin, provider -> null);
   }
 
   /** @param order ids en orden de prioridad
