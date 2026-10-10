@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.RetrySchedule;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository.EvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
@@ -36,9 +37,10 @@ class EvaluationOutcomeRecorderTest {
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
   private final DeferredEvaluationRepository deferred = mock(DeferredEvaluationRepository.class);
   private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
+  private final EvaluationReviewFlagPort reviewFlags = mock(EvaluationReviewFlagPort.class);
   private final EvaluationOutcomeRecorder recorder =
       new EvaluationOutcomeRecorder(
-          events, deferred, incidents, new EvaluationMetrics(null));
+          events, deferred, incidents, new EvaluationMetrics(null), reviewFlags);
 
   private final ClosedAttempt attempt =
       new ClosedAttempt(
