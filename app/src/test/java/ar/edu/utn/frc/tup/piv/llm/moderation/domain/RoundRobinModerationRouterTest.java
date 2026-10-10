@@ -20,6 +20,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class RoundRobinModerationRouterTest {
 
+  /** Política de prueba: safeguard decide por categoría; el resto, por umbrales por defecto. */
+  private static final SeverityClassifier POLICY =
+      new SeverityClassifier(
+          Map.of(), Map.of("llama-guard", Map.of("THREAT", ModerationSeverity.ALTA)));
+
   private static final ClassificationRequest REQ =
       new ClassificationRequest("sos un pelotudo", List.of(), "curso-42", "student");
 
@@ -29,7 +34,7 @@ class RoundRobinModerationRouterTest {
     CountingClassifier llama = new CountingClassifier("llama_guard");
     RoundRobinModerationRouter router = new RoundRobinModerationRouter(
         List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-        allAvailable());
+        allAvailable(), POLICY);
 
     for (int i = 0; i < 8; i++) {
       router.classify(REQ);
@@ -45,9 +50,9 @@ class RoundRobinModerationRouterTest {
     CountingClassifier llama = new CountingClassifier("llama_guard");
     RoundRobinModerationRouter router = new RoundRobinModerationRouter(
         List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-        allAvailable());
+        allAvailable(), POLICY);
 
-    Optional<ClassificationResult> result = router.classify(REQ);
+    Optional<ProviderVerdict> result = router.classify(REQ);
 
     assertThat(result).isPresent();
     assertThat(omni.calls.get()).isEqualTo(1);
@@ -61,7 +66,7 @@ class RoundRobinModerationRouterTest {
     CountingClassifier llama = new CountingClassifier("llama_guard");
     RoundRobinModerationRouter router = new RoundRobinModerationRouter(
         List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-        availableSet(Set.of("llama_guard")));
+        availableSet(Set.of("llama_guard")), POLICY);
 
     // Aunque el turno (0) sea omni, está caído: se saltea sin llamarlo.
     for (int i = 0; i < 4; i++) {
@@ -78,9 +83,9 @@ class RoundRobinModerationRouterTest {
     CountingClassifier llama = new CountingClassifier("llama_guard");
     RoundRobinModerationRouter router = new RoundRobinModerationRouter(
         List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-        availableSet(Set.of()));
+        availableSet(Set.of()), POLICY);
 
-    Optional<ClassificationResult> result = router.classify(REQ);
+    Optional<ProviderVerdict> result = router.classify(REQ);
 
     assertThat(result).isEmpty();
     assertThat(omni.calls.get()).isZero();
@@ -97,9 +102,9 @@ class RoundRobinModerationRouterTest {
             candidate("omni", omni),
             candidate("llama_guard", llama),
             candidate("perspective", perspective)),
-        allAvailable());
+        allAvailable(), POLICY);
 
-    Optional<ClassificationResult> result = router.classify(REQ);
+    Optional<ProviderVerdict> result = router.classify(REQ);
 
     assertThat(result).isEmpty();
     assertThat(omni.calls.get() + llama.calls.get() + perspective.calls.get())
@@ -108,7 +113,7 @@ class RoundRobinModerationRouterTest {
 
   @Test
   void returnsEmptyWhenNoCandidatesConfigured() {
-    RoundRobinModerationRouter router = new RoundRobinModerationRouter(List.of(), allAvailable());
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(List.of(), allAvailable(), POLICY);
     assertThat(router.classify(REQ)).isEmpty();
   }
 
@@ -120,7 +125,7 @@ class RoundRobinModerationRouterTest {
     CountingClassifier llama = new CountingClassifier("llama_guard");
     RoundRobinModerationRouter router = new RoundRobinModerationRouter(
         List.of(candidate("omni", omni), candidate("llama_guard", llama)),
-        allAvailable());
+        allAvailable(), POLICY);
 
     ExecutorService pool = Executors.newFixedThreadPool(threads);
     CountDownLatch ready = new CountDownLatch(threads);
@@ -160,7 +165,7 @@ class RoundRobinModerationRouterTest {
         List.of(candidate("llama-guard", safeguard), candidate("omni", omni)), allAvailable());
 
     for (int i = 0; i < 8; i++) {
-      assertThat(router.classify(REQ)).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
+      assertThat(router.classify(REQ)).get().extracting(ProviderVerdict::provider).isEqualTo("llama-guard");
     }
 
     assertThat(safeguard.calls.get()).isEqualTo(8);
@@ -174,29 +179,43 @@ class RoundRobinModerationRouterTest {
     CountingClassifier omni = new CountingClassifier("omni");
     assertThat(priority(List.of(candidate("llama-guard", failing), candidate("omni", omni)), allAvailable())
         .classify(REQ)).get()
-        .extracting(ClassificationResult::provider).isEqualTo("omni");
+        .extracting(ProviderVerdict::provider).isEqualTo("omni");
 
     CountingClassifier skipped = new CountingClassifier("llama-guard");
     assertThat(priority(List.of(candidate("llama-guard", skipped), candidate("omni", omni)),
         availableSet(Set.of("omni"))).classify(REQ)).get()
-        .extracting(ClassificationResult::provider).isEqualTo("omni");
+        .extracting(ProviderVerdict::provider).isEqualTo("omni");
     assertThat(skipped.calls.get()).isZero();
+  }
+
+  @Test
+  void returnsTheVerdictWithTheSeverityOfThePolicy() {
+    ModerationClassifierPortStub threat = request -> ClassificationResult.block("THREAT", 1.0, "llama-guard");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("llama-guard", threat)), allAvailable(), POLICY);
+
+    assertThat(router.classify(REQ))
+        .contains(new ProviderVerdict(ModerationSeverity.ALTA, "THREAT", 1.0, "llama-guard"));
   }
 
   @Test
   void priorityIsEmptyWhenBothFailAndANullModeKeepsTheTurns() {
     assertThat(priority(List.of(candidate("llama-guard", new FailingClassifier("llama-guard")),
         candidate("omni", new FailingClassifier("omni"))), allAvailable()).classify(REQ)).isEmpty();
-    assertThat(new RoundRobinModerationRouter(List.of(), allAvailable(), 2, null).mode())
+    assertThat(new RoundRobinModerationRouter(List.of(), allAvailable(), POLICY, 2, null).mode())
         .isEqualTo(ModerationRoutingMode.ROUND_ROBIN);
-    assertThat(new RoundRobinModerationRouter(List.of(), allAvailable()).mode())
+    assertThat(new RoundRobinModerationRouter(List.of(), allAvailable(), POLICY).mode())
         .isEqualTo(ModerationRoutingMode.ROUND_ROBIN);
   }
 
   private static RoundRobinModerationRouter priority(
       List<ModerationClassifierCandidate> candidates, ModerationAvailabilityPort availability) {
     return new RoundRobinModerationRouter(
-        candidates, availability, RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS, ModerationRoutingMode.PRIORITY);
+        candidates,
+        availability,
+        POLICY,
+        RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS,
+        ModerationRoutingMode.PRIORITY);
   }
 
   @Test
@@ -204,7 +223,11 @@ class RoundRobinModerationRouterTest {
     assertThat(org.junit.jupiter.api.Assertions.assertThrows(
         IllegalArgumentException.class,
         () -> new RoundRobinModerationRouter(
-            List.of(candidate("omni", new CountingClassifier("omni"))), null)))
+            List.of(candidate("omni", new CountingClassifier("omni"))), null, POLICY)))
+        .isNotNull();
+    assertThat(org.junit.jupiter.api.Assertions.assertThrows(
+        IllegalArgumentException.class,
+        () -> new RoundRobinModerationRouter(List.of(), allAvailable(), null)))
         .isNotNull();
     assertThat(org.junit.jupiter.api.Assertions.assertThrows(
         IllegalArgumentException.class,

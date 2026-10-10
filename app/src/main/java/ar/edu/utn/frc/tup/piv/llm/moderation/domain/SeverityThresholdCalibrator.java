@@ -148,7 +148,7 @@ public final class SeverityThresholdCalibrator {
     int hits = 0;
     for (SeverityCalibrationCase c : cases) {
       ClassificationResult answer = answerFor(provider, answers, c);
-      if (c.mustBlock() && answer != null && classifier.severity(answer) == c.expected()) {
+      if (c.mustBlock() && answer != null && classifier.assess(answer).severity() == c.expected()) {
         hits++;
       }
     }
@@ -172,7 +172,7 @@ public final class SeverityThresholdCalibrator {
     int falsePositives = 0;
     for (SeverityCalibrationCase c : cases) {
       ClassificationResult answer = answerFor(provider, answers, c);
-      boolean blocks = answer != null && classifier.blocks(answer);
+      boolean blocks = answer != null && classifier.assess(answer).blocks();
       if (c.mustBlock()) {
         blocking++;
         blocked += blocks ? 1 : 0;
