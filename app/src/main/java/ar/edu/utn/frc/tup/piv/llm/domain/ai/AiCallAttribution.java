@@ -14,6 +14,27 @@ public record AiCallAttribution(
   public static final AiCallAttribution NONE =
       new AiCallAttribution(null, null, null);
 
+  /** @param domainParam dominio de la llamada
+   * @param courseText curso-cohorte como texto, quiza sin formato UUID
+   * @param userText usuario como texto, quiza sin formato UUID
+   * @return atribucion en la que un id que no es UUID queda vacio */
+  public static AiCallAttribution lenient(
+      AiCallDomain domainParam, String courseText, String userText) {
+    return new AiCallAttribution(
+        domainParam, parseUuid(courseText), parseUuid(userText));
+  }
+
+  private static UUID parseUuid(String text) {
+    if (text == null || text.isBlank()) {
+      return null;
+    }
+    try {
+      return UUID.fromString(text.trim());
+    } catch (IllegalArgumentException exception) {
+      return null;
+    }
+  }
+
   /** Normaliza el dominio ausente. */
   public AiCallAttribution {
     if (domain == null) {

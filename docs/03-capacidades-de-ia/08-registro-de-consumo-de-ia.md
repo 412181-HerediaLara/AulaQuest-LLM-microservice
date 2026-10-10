@@ -45,8 +45,32 @@ confirmar por el responsable de datos y **todavía no hay un proceso que borre f
 
 `GatewayExecutor.Spec` tiene un cuarto componente opcional, `AiCallAttribution(domain, courseCohortId,
 userId)`. El constructor de tres argumentos sigue funcionando y equivale a `AiCallAttribution.NONE`,
-así que quien todavía no lo informa no se rompe. **Hoy ninguna función lo informa**: la atribución de
-cada una es la etapa 2 del plan.
+así que quien todavía no lo informa no se rompe.
+
+Quien invoca abre un alcance alrededor de su llamada y el servicio de modelos lo lee al armar el `Spec`:
+
+```java
+var result = AiCallScope.with(
+    new AiCallAttribution(AiCallDomain.TUTOR, courseCohortId, learnerId),
+    () -> modelInvocationService.invokeWithActor(...));
+```
+
+El alcance vale solo en el hilo que lo abre y se cierra siempre. `AiCallAttribution.lenient` acepta ids
+como texto y deja vacío el que no sea UUID.
+
+| Función | Dominio | Dónde se informa | Estado |
+|---|---|---|---|
+| Tutor y su clasificador de intención | `tutor` | `TutorInteractionService`, todo el turno | Atribuye curso y alumno |
+| Agente | `agent` | `AgentMentionService`, la llamada al modelo | Atribuye curso; el alumno solo si su id es UUID |
+| Evaluador de intentos | `evaluator` | `AttemptEvaluationService.invokeModel` | Atribuye curso y alumno |
+| Generador | `generator` | `QuestionDraftProducer` y `DraftReviewService` (regeneración) | Atribuye curso y docente |
+| RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
+| Moderación del chat | `moderation` | — | No pasa por el Gateway hoy: no hay llamada que atribuir |
+| Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
+| Calibración y evaluación en sombra | — | — | Sin curso: quedan `unattributed` |
+
+La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
+la función y el dominio son cosas distintas.
 
 ## Costo exacto
 
