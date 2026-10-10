@@ -64,9 +64,12 @@ Ya implementado en la rama `feature/evaluador-resultado-sin-nota` (ver la secci�
   Kafka configurados en el repo (solo `max-request-size` HTTP, `application.yml:34`).
 - **`challengeId`:** opcional en el listener; el mapeo cohorte → curso no existe, por eso la compuerta no puede
   validar la calibración de un curso (bloquea #752 y #761).
-- **Dead-letter:** `event_dead_letter` guarda `raw_value` (el cuerpo crudo, con el chat) y un trigger bloquea
-  `UPDATE` y `DELETE` (`V38__event_outbox_drop_event_version_and_dead_letter.sql`). No se puede purgar ni borrar
-  por intento. No existe `PAYLOAD_ERASED`.
+- **Dead-letter:** desde el PR #121 los rechazos de `ATTEMPT_CLOSED` guardan solo metadatos
+  (`DeadLetterPublisher.sendRedacted`: ids, tamaño y SHA-256), no el cuerpo. Las filas anteriores pueden conservar
+  `raw_value` y un trigger bloquea `UPDATE` y `DELETE`
+  (`V38__event_outbox_drop_event_version_and_dead_letter.sql`): no se pueden purgar por intento. No existe
+  `PAYLOAD_ERASED`. Publicar un sobre (metadatos y motivo, sin cuerpo) en `llm.events.DLT` está acordado con
+  Tema 11 y **sin implementar**; falta que restrinjan el acceso al tópico.
 
 ## 5. Lo que publica `llm-service`
 
