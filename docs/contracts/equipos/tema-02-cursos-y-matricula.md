@@ -178,6 +178,41 @@ ambos como Problem Details.
 paginación y semántica de `updatedSince`). No implementar un consumidor asumiendo que ya está
 acordado.
 
+### 3.4 RQ-CS-04 — Modo de IA de la cohorte (`ai_enabled`)
+
+**Contexto:** el tutor (EP-05) y el corrector de preguntas abiertas (EP-12) eligen entre el camino
+con IA y el camino sin IA según la cohorte. Courses ya guarda `ai_enabled` por cohorte (historia de
+Courses ref 7189); Tema 07 lo consume, no pide un campo nuevo (historia LLM-EP02-H04, Taiga 7692).
+
+**Consulta propuesta:** una de las dos, a elección de Tema 02, por el Gateway y con token de servicio:
+
+- `GET /api/courses/{courseCohortId}` (la cohorte), o
+- `GET /api/courses/calibration-catalog/{courseCohortId}` (RQ-CS-03), si ya devuelve el indicador.
+
+| Campo de respuesta | Tipo | Obligatorio | Motivo |
+|---|---|---|---|
+| `courseCohortId` | UUID | Sí | Corrobora la cohorte consultada. |
+| `aiEnabled` | boolean | Sí | `true` → `AI_ENABLED`; `false` → `NO_AI`. |
+| `calibrationStatus` | string | No | Solo informativo; ver pregunta 3. |
+
+**Cómo lo usa Tema 07:** caché en memoria de vencimiento corto; ante 4xx, 5xx o timeout usa el
+último valor cacheado y, si no hay, `UNKNOWN`, que quien decide el camino trata como sin IA (ante
+la duda no se gasta). El valor no sale en ninguna respuesta hacia afuera.
+
+**Preguntas para Tema 02 (🔴 sin respuesta hasta que figure por escrito debajo):**
+
+1. ¿Qué ruta devuelve `ai_enabled` de una cohorte, con qué nombre de campo y qué errores
+   (`404` cohorte inexistente, `403` sin autorización)?
+2. ¿Una cohorte con `ai_enabled = false` puede activarse sin `calibration_status`? Tema 07
+   necesita que **una cohorte sin IA nunca quede bloqueada** para habilitarse (ni por calibración,
+   ni por evaluaciones pendientes, ni por falta de modelo o proveedor).
+3. ¿Qué devuelve `calibration_status` en una cohorte sin IA (`null`, `NOT_REQUIRED`, otro)?
+4. Para el tutor y el corrector, ¿alcanza con `ai_enabled` o se exige además
+   `calibration_status = APPROVED`? Propuesta de Tema 07: alcanza con `ai_enabled`; la calibración
+   es del evaluador del uso de IA.
+
+**Respuesta de Tema 02:** *(pendiente; registrar acá fecha, quién respondió y el texto.)*
+
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 
 Canal `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el broker
@@ -215,6 +250,7 @@ de desarrollo de ningún equipo. Seguimiento en
 | 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 A confirmar |
 | 5 | Message key definitiva de los tópicos entre ambos equipos. | 🔴 A confirmar |
 | 6 | Tópicos: `courses.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
+| 7 | RQ-CS-04: ruta y forma de `ai_enabled`, activación de cohortes sin IA sin calibración, valor de `calibration_status` en ese caso (§3.4). | 🔴 A confirmar |
 
 Ninguno de estos puntos bloquea empezar a construir contra los endpoints ya **Definidos** de la
 sección 2 (los que hoy consulta Tema 02 sobre Tema 07); sí bloquean que Tema 07 implemente su lado
@@ -228,6 +264,6 @@ de las secciones 3 y 4.
 
 ## 8. Cómo seguir
 
-1. Tema 02 confirma o corrige los 6 puntos de la sección 6, uno por uno.
+1. Tema 02 confirma o corrige los 7 puntos de la sección 6, uno por uno.
 2. Una vez acordado un punto, se actualiza el mismo día el schema ejecutable afectado y este documento deja de listarlo como 🔴.
 3. La creación de `llm.events`, el formato canónico de `timestamp` y la política de evolución se coordinan con Notificaciones.
