@@ -1,0 +1,11 @@
+{
+  "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+  "total_usd": "10.0000",
+  "allocated_usd": "6.4000",
+  "available_usd": "3.6000",
+  "consumed_usd": "1.4500",
+  "version": 3,
+  "enforcement": "INFORMATIVE",
+  "updated_by": "3f1c0a52-7a4e-4f7e-9b6d-5d0c2a1b9e11",
+  "updated_at": "2026-10-10T13:50:00Z"
+}

@@ -1,0 +1,9 @@
+{
+  "type": "urn:tpi:llm:problem:budget-exceeded",
+  "title": "La asignación supera el dinero disponible del curso",
+  "status": 409,
+  "detail": "La suma de lo asignado superaría el total del curso.",
+  "instance": "/api/llm/courses/c0a80101-0000-4000-8000-000000000001/ai-budget/students/bulk",
+  "error": "budget_exceeded",
+  "available_usd": "3.6000"
+}

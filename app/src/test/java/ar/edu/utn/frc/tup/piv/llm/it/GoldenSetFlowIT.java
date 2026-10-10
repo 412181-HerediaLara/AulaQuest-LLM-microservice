@@ -93,7 +93,7 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     mvc.perform(
             get(base)
                 .header("X-Principal-Type", "service")
-                .header("X-Service-Id", "admin-service")
+                .header("X-Service-Id", "backoffice-service")
                 .header("X-Service-Scopes", "otro.scope")
                 .header("X-Delegated-User", TEACHER.toString()))
         .andExpect(status().isUnauthorized());
@@ -104,7 +104,7 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     mvc.perform(
             post(base)
                 .header("X-Principal-Type", "service")
-                .header("X-Service-Id", "admin-service")
+                .header("X-Service-Id", "backoffice-service")
                 .header("X-Service-Scopes", "llm.golden-set.manage")
                 .header("X-Delegated-User", "no-uuid")
                 .contentType("application/json")
@@ -113,7 +113,7 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     mvc.perform(
             post(base)
                 .header("X-Principal-Type", "service")
-                .header("X-Service-Id", "admin-service")
+                .header("X-Service-Id", "backoffice-service")
                 .header("X-Service-Scopes", "llm.golden-set.manage")
                 .contentType("application/json")
                 .content("{}"))

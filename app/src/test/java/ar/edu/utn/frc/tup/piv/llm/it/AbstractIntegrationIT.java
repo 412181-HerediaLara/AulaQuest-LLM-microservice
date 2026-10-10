@@ -140,7 +140,7 @@ public abstract class AbstractIntegrationIT {
   }
 
   /**
-   * Identidad de docente de un curso, tal como la propaga el API Gateway (admin-service delegando).
+   * Identidad de docente de un curso, tal como la propaga el API Gateway (backoffice-service delegando).
    */
   protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
       asTeacher(
@@ -152,7 +152,7 @@ public abstract class AbstractIntegrationIT {
     CURSOS_DEL_DOCENTE.add(courseId);
     return request
         .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "admin-service")
+        .header("X-Service-Id", "backoffice-service")
         .header(
             "X-Service-Scopes",
             "llm.golden-set.manage llm.rubric-template.manage llm.tutor.interact llm.rag.query"
@@ -169,7 +169,7 @@ public abstract class AbstractIntegrationIT {
       asAdmin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
     return request
         .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "admin-service")
+        .header("X-Service-Id", "backoffice-service")
         .header("X-Service-Scopes", "llm.institutional-calibration.manage llm.model-assignment.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())

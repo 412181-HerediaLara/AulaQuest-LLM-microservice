@@ -116,8 +116,66 @@ class ModelAssignmentControllerCoverageTest {
         .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("password"))));
   }
 
+  @Test
+  void aDelegatingServiceWithoutAdminRoleCanReadAndAssign() {
+    var assignments = mock(ModelAssignmentService.class);
+    UUID deploymentId = UUID.randomUUID();
+    when(assignments.load(ModelFunction.EVALUATOR)).thenReturn(chain(deploymentId));
+    authenticateService("backoffice-service", Set.of("llm.model-assignment.manage"),
+        UUID.randomUUID().toString());
+    var controller = delegatingController(assignments);
+
+    assertThat(controller.get("EVALUATOR").modelDeploymentId()).isEqualTo(deploymentId);
+    controller.put("EVALUATOR", new ModelAssignmentController.Assignment(deploymentId), UUID.randomUUID());
+    verify(assignments).replaceSingle(org.mockito.ArgumentMatchers.eq(ModelFunction.EVALUATOR),
+        org.mockito.ArgumentMatchers.eq(deploymentId), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void aServiceOutsideTheDelegatingListIsForbiddenWithoutAdminRole() {
+    authenticateService("courses-service", Set.of("llm.model-assignment.manage"),
+        UUID.randomUUID().toString());
+    var controller = delegatingController(mock(ModelAssignmentService.class));
+
+    assertThatThrownBy(() -> controller.get("EVALUATOR"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+  }
+
+  @Test
+  void aDelegatingServiceNeedsAValidDelegatedUserAndTheScope() {
+    var controller = delegatingController(mock(ModelAssignmentService.class));
+
+    authenticateService("backoffice-service", Set.of("llm.model-assignment.manage"), null);
+    assertThatThrownBy(() -> controller.get("EVALUATOR"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+
+    authenticateService("backoffice-service", Set.of("llm.model-assignment.manage"), "no-es-uuid");
+    assertThatThrownBy(() -> controller.get("EVALUATOR"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+
+    authenticateService("backoffice-service", Set.of("otro.scope"), UUID.randomUUID().toString());
+    assertThatThrownBy(() -> controller.get("EVALUATOR"))
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode().value()).isEqualTo(401));
+  }
+
+  private static ModelAssignmentController delegatingController(ModelAssignmentService assignments) {
+    return new ModelAssignmentController(assignments, "backoffice-service",
+        "llm.model-assignment.manage", "backoffice-service");
+  }
+
+  private static void authenticateService(String service, Set<String> scopes, String delegated) {
+    var auth = new UsernamePasswordAuthenticationToken(service, "n/a",
+        scopes.stream().map(SimpleGrantedAuthority::new).toList());
+    auth.setDetails(new GatewayCallerDetails(delegated, "request", "trace", Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+  }
+
   private static ModelAssignmentController controller(ModelAssignmentService assignments) {
-    return new ModelAssignmentController(assignments, "admin-service", "llm.model-assignment.manage");
+    return new ModelAssignmentController(assignments, "admin-service", "llm.model-assignment.manage", "");
   }
 
   private static ModelCandidateChainPort.RuntimeChain chain(UUID deploymentId) {
