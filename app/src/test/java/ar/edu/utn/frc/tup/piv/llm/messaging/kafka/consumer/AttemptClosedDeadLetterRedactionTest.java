@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Los cuatro casos en que el evaluador manda un aviso a dead-letter: en ninguno queda texto del
@@ -126,6 +127,35 @@ class AttemptClosedDeadLetterRedactionTest {
 
     assertNothingOfTheLearnerIsKeptOrLogged(stored, "eventId no es un UUID válido");
     assertThat(String.valueOf(stored[2])).contains(attemptId.toString(), cohortId.toString());
+  }
+
+  @Test
+  void everyRejectionIsLoggedWithTheRequestIdOfTheEvent() {
+    receive("{\"transcript\": " + SECRET);
+    receive(envelope("no-es-uuid", payload(attemptId.toString())));
+    receive(envelope(eventId.toString(), payload("no-es-uuid")));
+
+    assertThat(appenders.get(0).list)
+        .hasSize(3)
+        .allSatisfy(
+            event ->
+                assertThat(event.getMDCPropertyMap())
+                    .containsEntry("requestId", "req-1")
+                    .containsEntry("traceparent", TRACEPARENT));
+    assertThat(MDC.get("requestId")).isNull();
+    assertThat(MDC.get("traceparent")).isNull();
+  }
+
+  @Test
+  void aMalformedCorrelationHeaderNeverReachesTheLog() {
+    listener.onMessage(
+        envelope(eventId.toString(), payload(attemptId.toString())),
+        attemptId.toString(),
+        Map.of("traceparent", SECRET, "X-Request-Id", " "));
+
+    assertThat(appenders.get(0).list)
+        .singleElement()
+        .satisfies(event -> assertThat(event.getMDCPropertyMap()).isEmpty());
   }
 
   @Test

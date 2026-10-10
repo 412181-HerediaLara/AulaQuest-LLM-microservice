@@ -95,6 +95,28 @@ public class PracticeAttemptClosedListener {
       // Map y no dos @Header Object: a un parámetro Object Spring Kafka le inyecta el
       // ConsumerRecord entero. Los valores llegan como String o byte[] según el mapper.
       @Headers Map<String, Object> headers) {
+    Correlation correlation =
+        new Correlation(
+            text(headers.get(IdentityHeaders.TRACEPARENT)),
+            text(headers.get(IdentityHeaders.REQUEST_ID)));
+    // Correlación en el MDC desde el inicio: los rechazos se loguean con su
+    // X-Request-Id y los SCORE_* que encole KafkaEventProducer la heredan.
+    // Un header mal formado no entra al log.
+    if (TraceContext.isValidRequestId(correlation.requestId())) {
+      MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
+    }
+    if (TraceContext.isValidTraceparent(correlation.traceparent())) {
+      MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
+    }
+    try {
+      process(rawValue, key, correlation);
+    } finally {
+      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
+      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+    }
+  }
+
+  private void process(String rawValue, String key, Correlation correlation) {
     JsonNode envelope;
     try {
       envelope = mapper.readTree(rawValue);
@@ -111,10 +133,6 @@ public class PracticeAttemptClosedListener {
     }
 
     UUID eventId = eventId(envelope);
-    Correlation correlation =
-        new Correlation(
-            text(headers.get(IdentityHeaders.TRACEPARENT)),
-            text(headers.get(IdentityHeaders.REQUEST_ID)));
     String rejection = rejection(envelope, eventId, correlation);
     if (rejection != null) {
       deadLetterPublisher.sendRedacted(KafkaTopics.LLM_EVENTS, key, rawValue, rejection);
@@ -137,20 +155,11 @@ public class PracticeAttemptClosedListener {
           "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
       return;
     }
-    // Correlación del evento en el MDC mientras se evalúa: los SCORE_*
-    // que encole KafkaEventProducer heredan su X-Request-Id y trace-id.
-    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
-    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
-    try {
-      // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
-      // evalúa sin ella. Solo la evaluación se aísla (CA3 #367): el guard deshace
-      // lo que quedó a medias y encola el intento para reintentarlo.
-      if (!gateHandled(attempt, eventId, key, rawValue)) {
-        guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
-      }
-    } finally {
-      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
-      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+    // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
+    // evalúa sin ella. Solo la evaluación se aísla (CA3 #367): el guard deshace
+    // lo que quedó a medias y encola el intento para reintentarlo.
+    if (!gateHandled(attempt, eventId, key, rawValue)) {
+      guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
     }
   }
 

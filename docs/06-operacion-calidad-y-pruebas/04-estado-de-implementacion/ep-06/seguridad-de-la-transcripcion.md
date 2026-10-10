@@ -144,7 +144,7 @@ Cuando un `ATTEMPT_CLOSED` no se puede procesar, queda registrado en `llm.event_
 Ese aviso trae la conversación completa del alumno, así que **el evaluador ya no guarda su
 contenido** (tarea #5007):
 
-- `raw_value` queda vacío.
+- `raw_value` queda nulo.
 - En `payload` van solo metadatos: `eventId`, `eventType`, `attemptId`, `courseCohortId`,
   `sizeBytes` y `sha256` del aviso. Nunca el alumno ni la transcripción.
 - Un identificador solo se copia si tiene forma de UUID, y el tipo de evento solo si son
@@ -153,6 +153,9 @@ contenido** (tarea #5007):
   huella.
 - El motivo es siempre un texto propio. El del JSON mal formado era el mensaje de la librería de
   lectura, que puede citar un tramo del aviso; ahora es el texto fijo «JSON malformado».
+
+Cada rechazo se loguea con el `X-Request-Id` y el `traceparent` del aviso, siempre que vengan bien
+formados; un header mal formado no se copia al log.
 
 Vale para los cuatro casos en que el evaluador rechaza un aviso: JSON mal formado, aviso que no
 cumple el contrato, aviso sin datos de intento válidos, y desafío sin calibración asignada.
