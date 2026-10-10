@@ -6,9 +6,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
+import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -55,4 +57,9 @@ public interface AiConsumptionQueryPort {
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return el costo exacto acumulado de todo el curso */
   BigDecimal consumedInCourse(UUID courseCohortId, boolean includeNonAi);
+
+  /** @param query rol, curso opcional y pagina
+   * @return una pagina de consumo por usuario y curso, de mayor a menor
+   *     consumo, con el total de filas de la consulta */
+  UserConsumptionPage users(UserQuery query);
 }

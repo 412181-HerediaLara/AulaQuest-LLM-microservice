@@ -229,6 +229,30 @@ Reglas:
 El manejador de errores de consumo ahora también cubre estos endpoints. Una falla de Courses (503) ya no se
 confunde con un 401.
 
+## Consumo por profesor y por alumno (etapa 4, HU E)
+
+`GET /api/llm/admin/consumption/users?role=PROFESSOR|STUDENT`, solo ADMIN, publicado en el OpenAPI 3.6.0.
+Decisión y riesgos de privacidad:
+[`registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md`](../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md).
+
+- **Qué devuelve:** una fila por usuario y curso (`user_id`, `course_cohort_id`, asignado, consumido, restante,
+  llamadas y tokens), la bolsa de cada curso de la página (`course_pools`) y la posición (`page`). Paginado:
+  `size` por defecto 20 y hasta 100. Filtros: `role` (obligatorio), `course_cohort_id` e `include_non_ai`.
+- **Qué no devuelve:** nombres (los resuelve el front con Identidad), contenido, historial ni el dominio de cada
+  llamada. Es una excepción acotada a la regla de que el panel agregado no muestra alumnos.
+- **Rol:** no se guarda. Se deduce por curso: con dinero asignado es alumno; con llamadas del generador, profesor;
+  con llamadas del tutor, agente, evaluador, desafío personalizado o corrector de abiertas, alumno. Quien solo
+  tiene llamadas de RAG, moderación, plataforma o sin atribuir no aparece en ninguna pestaña, y un profesor que
+  solo usa el tutor aparece como alumno. La alternativa exacta (una columna `user_role`) exigiría otra migración.
+- **Profesores:** asignado y restante en `0.0000`: no se les asigna dinero.
+- **Auditoría:** cada consulta registra en `llm.audit_events` la acción `consumption.users.queried` con quién,
+  cuándo y los filtros (`role`, `course_cohort_id`, `include_non_ai`, `page`, `size`); nunca el resultado. Se
+  escribe antes de leer los datos y falla cerrada: si no se puede auditar, no se devuelve nada. Las consultas
+  rechazadas (401, 403, 422) no dejan auditoría.
+- **Fuera de alcance:** el cruce con los topes de cuota (historias ref 371 y 6765) queda para cuando esas
+  historias existan.
+- **Índice:** reutiliza `ai_call_log_course_user_idx` (V84); no agrega migración.
+
 ## Limitaciones conocidas
 
 - La fila se escribe en un hilo propio (`AiCallLogWriter`) con una cola acotada: si la base se degrada

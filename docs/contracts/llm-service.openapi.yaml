@@ -1,10 +1,19 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.5.0
+  version: 3.6.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.6.0 (aditivo)
+
+    Fase 1 de consumo y costo de IA, HU E: consumo y dinero por profesor y por alumno. `GET /admin/consumption/users`,
+    solo ADMIN, paginado (`size` hasta 100), filtrable por `role` (obligatorio), `course_cohort_id` e `include_non_ai`.
+    Devuelve solo UUID y cifras (asignado, consumido, restante, llamadas y tokens) y la bolsa de cada curso de la
+    página; nunca nombres (los resuelve el front con Identidad), contenido ni el dominio de cada llamada. El rol no se
+    guarda: se deduce del uso por curso. Es una excepción acotada a la regla de que el panel agregado no muestra
+    alumnos, y cada consulta queda auditada (quién, cuándo y con qué filtros, nunca el resultado).
 
     ## Cambios de la 3.5.0 (aditivo)
 
@@ -1664,6 +1673,30 @@ paths:
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/users:
+    get:
+      tags: [AI consumption]
+      summary: Consumption and money per professor or per student (ADMIN only)
+      description: |-
+        Una fila por usuario y curso, de mayor a menor consumo. El rol se deduce por curso: con dinero asignado es
+        alumno; con llamadas del generador, profesor; con llamadas del tutor, agente, evaluador, desafío personalizado o
+        corrector de abiertas, alumno. Un usuario con solo llamadas de RAG, moderación, plataforma o sin atribuir no
+        aparece en ninguna pestaña. Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
+        (quién, cuándo y con qué filtros, nunca el resultado) y, si no se puede auditar, no se devuelven datos. Nunca
+        devuelve nombres, contenido ni el dominio de cada llamada.
+      operationId: listAiConsumptionUsers
+      parameters:
+        - {name: role, in: query, required: true, schema: {type: string, enum: [PROFESSOR, STUDENT]}}
+        - {name: course_cohort_id, in: query, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: Una página de usuarios con la bolsa de cada curso, content: {application/json: {schema: {$ref: '#/components/schemas/UserConsumptionList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -2770,3 +2803,38 @@ components:
         consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
         remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
         enforcement: {type: string, const: INFORMATIVE}
+    UserConsumptionItem:
+      type: object
+      required: [user_id, course_cohort_id, allocated_usd, consumed_usd, remaining_usd, calls, tokens]
+      properties:
+        user_id: {type: string, format: uuid, description: 'Solo el identificador: el nombre lo resuelve el front con Identidad'}
+        course_cohort_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Total asignado al alumno; 0.0000 para un profesor'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Asignado menos consumido (puede ser negativo); 0.0000 para un profesor'}
+        calls: {type: integer, minimum: 0}
+        tokens: {type: integer, minimum: 0, description: 'Tokens de entrada y salida'}
+    CoursePoolItem:
+      allOf:
+        - {$ref: '#/components/schemas/CoursePoolAmounts'}
+        - type: object
+          required: [course_cohort_id]
+          properties: {course_cohort_id: {type: string, format: uuid}}
+    PageInfo:
+      type: object
+      required: [number, size, total_items, total_pages]
+      properties:
+        number: {type: integer, minimum: 0, description: 'Número de página, desde cero'}
+        size: {type: integer, minimum: 1}
+        total_items: {type: integer, minimum: 0}
+        total_pages: {type: integer, minimum: 0}
+    UserConsumptionList:
+      type: object
+      required: [role, include_non_ai, estimated, items, course_pools, page]
+      properties:
+        role: {type: string, enum: [PROFESSOR, STUDENT]}
+        include_non_ai: {type: boolean}
+        estimated: {type: boolean, const: true}
+        items: {type: array, items: {$ref: '#/components/schemas/UserConsumptionItem'}}
+        course_pools: {type: array, description: 'Bolsa de cada curso que aparece en la página', items: {$ref: '#/components/schemas/CoursePoolItem'}}
+        page: {$ref: '#/components/schemas/PageInfo'}

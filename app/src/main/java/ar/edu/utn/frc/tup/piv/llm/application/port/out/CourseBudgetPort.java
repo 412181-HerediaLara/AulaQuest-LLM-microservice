@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,4 +37,8 @@ public interface CourseBudgetPort {
   /** @param source origen: PROFESSOR_ASSIGNMENT o ADMIN_POOL
    * @param allocations asignaciones a agregar, una por alumno */
   void appendAllocations(String source, List<NewAllocation> allocations);
+
+  /** @param courseCohortIds cursos de los que se quiere la bolsa
+   * @return total fijado y suma asignada de cada curso; cero si no tiene */
+  Map<UUID, CoursePool> poolsOf(Collection<UUID> courseCohortIds);
 }

@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +105,33 @@ public class CourseBudgetRepository implements CourseBudgetPort {
           allocation.idempotencyKey(),
           allocation.createdBy());
     }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, CoursePool> poolsOf(Collection<UUID> courseCohortIds) {
+    Map<UUID, CoursePool> pools = new HashMap<>();
+    jdbc.query(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  "select c.id as course_cohort_id, coalesce((select b.total_usd"
+                      + " from llm.course_ai_budget b where b.course_cohort_id = c.id"
+                      + " order by b.version desc limit 1), 0) as total_usd,"
+                      + " coalesce((select sum(t.allocated_usd) from (select distinct on"
+                      + " (s.student_id) s.allocated_usd from llm.student_ai_allocation s"
+                      + " where s.course_cohort_id = c.id order by s.student_id,"
+                      + " s.created_at desc) t), 0) as allocated_usd from unnest(?) as c(id)");
+          statement.setArray(1, connection.createArrayOf("uuid", courseCohortIds.toArray()));
+          return statement;
+        },
+        (RowCallbackHandler)
+            rs -> {
+              pools.put(
+                  rs.getObject("course_cohort_id", UUID.class),
+                  new CoursePool(rs.getBigDecimal("total_usd"), rs.getBigDecimal("allocated_usd")));
+            });
+    return pools;
   }
 
   private static CourseBudgetEntry budget(ResultSet rs) throws SQLException {
