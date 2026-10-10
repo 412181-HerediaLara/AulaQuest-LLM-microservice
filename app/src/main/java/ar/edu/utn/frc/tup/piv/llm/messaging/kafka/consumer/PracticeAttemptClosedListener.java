@@ -99,8 +99,8 @@ public class PracticeAttemptClosedListener {
     try {
       envelope = mapper.readTree(rawValue);
     } catch (Exception malformed) {
-      deadLetterPublisher.send(
-          KafkaTopics.LLM_EVENTS, key, rawValue, "JSON malformado: " + malformed.getMessage());
+      // Motivo fijo: el mensaje de Jackson puede citar un tramo del aviso.
+      deadLetterPublisher.sendRedacted(KafkaTopics.LLM_EVENTS, key, rawValue, "JSON malformado");
       return;
     }
 
@@ -117,7 +117,7 @@ public class PracticeAttemptClosedListener {
             text(headers.get(IdentityHeaders.REQUEST_ID)));
     String rejection = rejection(envelope, eventId, correlation);
     if (rejection != null) {
-      deadLetterPublisher.send(KafkaTopics.LLM_EVENTS, key, rawValue, rejection);
+      deadLetterPublisher.sendRedacted(KafkaTopics.LLM_EVENTS, key, rawValue, rejection);
       return;
     }
 
@@ -130,7 +130,7 @@ public class PracticeAttemptClosedListener {
 
     ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
     if (attempt == null) {
-      deadLetterPublisher.send(
+      deadLetterPublisher.sendRedacted(
           KafkaTopics.LLM_EVENTS,
           key,
           rawValue,
@@ -174,7 +174,7 @@ public class PracticeAttemptClosedListener {
           eventId,
           attempt.attemptId(),
           attempt.challengeId());
-      deadLetterPublisher.send(
+      deadLetterPublisher.sendRedacted(
           KafkaTopics.LLM_EVENTS,
           key,
           rawValue,

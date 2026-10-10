@@ -41,4 +41,21 @@ public class DeadLetterPublisher {
         rawValue,
         reason);
   }
+
+  /** Como {@link #send}, sin guardar el contenido del aviso (US #4993): en
+   * {@code payload} van solo sus metadatos ({@link RedactedEvent}).
+   * @param sourceTopic tópico del que vino el aviso
+   * @param key clave del mensaje Kafka, si viene informada
+   * @param rawValue cuerpo crudo del aviso; no se persiste
+   * @param reason motivo propio, nunca el mensaje de una excepción de lectura */
+  public void sendRedacted(String sourceTopic, String key, String rawValue, String reason) {
+    LOG.warn("Evento enviado a dead-letter [topic={}, reason={}]", sourceTopic, reason);
+    jdbc.update(
+        "insert into llm.event_dead_letter (source_topic, message_key, payload, reason) values"
+            + " (?, ?, ?::jsonb, ?)",
+        sourceTopic,
+        key,
+        RedactedEvent.metadata(rawValue),
+        reason);
+  }
 }
