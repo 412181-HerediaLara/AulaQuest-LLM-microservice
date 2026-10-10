@@ -101,8 +101,38 @@ es propio del evaluador y no usa `InputGuard`:
   calcula y se publica igual.
 - **Qué se registra hoy:** el contador `llm.evaluator.review.flagged{signal}`, una vez por intento
   y por señal, y los nombres de las señales en la constancia del saneado. Nunca texto del alumno.
-- **Qué falta:** guardar la marca y mostrarla al docente en su listado. Necesita una tabla nueva y
-  queda para la parte siguiente de la tarea #5028 y para la #5029.
+- **La marca se guarda y el docente la ve** en su listado (tareas #5028 y #5029): ver la sección
+  siguiente.
+
+### Marca de revisión para el docente
+
+Un intento con al menos una señal queda marcado en `llm.evaluation_review_flags` (migración V81):
+una fila por intento, con el curso y los nombres de las señales. Nunca texto del alumno.
+
+- **La tabla es append-only.** No admite `UPDATE`, `DELETE` ni `TRUNCATE`, igual que las
+  evaluaciones publicadas. La primera marca de un intento es la que queda.
+- **Se guarda en cada pasada, reintentos incluidos.** El guardado es idempotente
+  (`ON CONFLICT DO NOTHING`), así que un intento diferido y reintentado sigue con una sola fila.
+  Guardarla solo en la primera pasada tenía un hueco: si esa pasada se deshace por un error
+  inesperado (`AttemptEvaluationGuard` vuelve al punto de guardado), la marca se perdía y el
+  reintento no la reponía. El contador y la constancia en el log siguen saliendo una sola vez.
+- **Va en la misma transacción que la evaluación**: si la pasada se deshace, la marca también, y
+  la repone el reintento.
+- **El docente la ve en `GET /courses/{courseId}/evaluations`**, en cada fila:
+  `needs_review` (siempre, `true` o `false`) y `review_signals` (lista de nombres, solo si hay).
+  Vale tanto para intentos con nota como para los que todavía no la tienen.
+- **Solo el listado.** El detalle del intento no cambia y no hay filtro por marca.
+- **Aislamiento entre cursos.** La marca se lee junto con la fila del intento y exige la misma
+  cohorte, así que un docente no ve marcas de otro curso.
+
+Límites aceptados:
+
+- **Un intento ya evaluado no se marca después.** Si se agregan señales nuevas al detector, los
+  intentos anteriores no se vuelven a revisar.
+- **Si todas las pasadas de un intento se deshacen por un error inesperado, no queda marca.** En
+  ese caso el intento tampoco tiene nota.
+- **Los nombres de las señales son texto libre en el contrato**, no una lista cerrada: quien los
+  consume tiene que tolerar un nombre nuevo.
 
 Límites aceptados:
 
@@ -244,12 +274,20 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 |---|---|---|
 | Volver a medir la calibración con el formato nuevo | Quien mantiene la calibración | No bloquea esta entrega. Las corridas históricas quedan medidas con el formato anterior. |
 | Guardar hashes y reglas como evidencia | Cátedra / equipo | Si se exige conservarlos, va en una tabla aparte con migración aprobada; las evaluaciones publicadas no admiten columnas nuevas. |
-| Qué señales justifican revisión docente | Cátedra (tarea #5028) | Hace falta un detector propio; el del tutor da demasiados falsos positivos sobre una transcripción. |
+| Qué señales justifican revisión docente | Cátedra (tarea #5028) | El detector propio ya está y la marca es informativa. La lista definitiva de señales se revisa con los números del contador. |
+| Filtro del listado docente por marca de revisión | Equipo (seguimiento) | No se incluyó. Si el docente lo pide, es un parámetro nuevo del listado y un cambio de contrato. |
 | Ajustar el texto del CA5 de la US #4993, que nombra `OutputAntiLeakGuard` | Product Owner | Mientras tanto la evidencia es la descripción del pull request de la tarea #5006. |
 | Nombre definitivo del campo de rol en `ATTEMPT_CLOSED` | Tema 05 (US #4463) | Mantener `role` con `student` / `tutor`, que es lo que ya se emite. |
 | Literales numéricos de 8 a 12 dígitos ocultados dentro de código | Equipo (tarea aparte) | Puede afectar la nota por algo que el alumno no hizo. Requiere revisar el patrón de teléfonos de `TranscriptSanitizer`, que comparten calibración y shadow. |
 
 ## Pruebas
+
+- `EvaluationReviewFlagIT`, contra la base real: marcar dos veces el mismo intento deja una sola
+  fila; `UPDATE`, `DELETE` y `TRUNCATE` bloqueados; el docente ve la marca en intentos con y sin
+  nota; y no ve marcas de otro curso.
+- `EvaluatorTranscriptSecurityTest`: la marca se guarda en la primera pasada y en el reintento,
+  solo con nombres de señal; un intento sin señales o ya evaluado no se marca.
+- `TeacherEvaluationJsonTest`: `needs_review` va siempre y `review_signals` solo cuando hay.
 
 - `RedactedEventTest`: qué se conserva, que no sobreviven la transcripción ni el alumno, campos
   mal formados descartados, aviso que no es JSON y huella estable.

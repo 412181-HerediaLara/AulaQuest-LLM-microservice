@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
@@ -67,7 +68,8 @@ class EvaluatorOutputGuardTest {
           events,
           mock(DeferredEvaluationRepository.class),
           mock(EvaluatorIncidentRepository.class),
-          new EvaluationMetrics(registry));
+          new EvaluationMetrics(registry),
+          mock(EvaluationReviewFlagPort.class));
   private final AttemptEvaluationService service = serviceWith(evaluationConfig(40));
   private final ClosedAttempt attempt =
       new ClosedAttempt(

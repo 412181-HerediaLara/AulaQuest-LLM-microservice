@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.2.0
+  version: 3.3.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.3.0 (aditivo)
+
+    US #5002: marca de revisión en el listado docente. Cada fila de `GET /courses/{courseId}/evaluations` trae `needs_review` (siempre) y `review_signals` (solo si hay): indican que la transcripción del intento tiene señales de intento de influir en la nota. Es informativo: no cambia la nota ni el estado del intento, y el detalle del intento no cambia.
 
     ## Cambios de la 3.2.0 (aditivo)
 
@@ -2260,8 +2264,8 @@ components:
         created_at: {type: string, format: date-time}
     TeacherEvaluationSummaryResponse:
       type: object
-      description: Los campos sin valor (puntaje y confianza de un intento sin nota; reintentos y motivo de uno publicado) se omiten del JSON.
-      required: [attempt_id, learner_id, state, evaluated_at]
+      description: Los campos sin valor (puntaje y confianza de un intento sin nota; reintentos y motivo de uno publicado; señales de un intento sin marca) se omiten del JSON.
+      required: [attempt_id, learner_id, state, evaluated_at, needs_review]
       properties:
         attempt_id: {type: string, format: uuid}
         learner_id: {type: string, format: uuid}
@@ -2271,6 +2275,8 @@ components:
         confidence: {type: number, minimum: 0, maximum: 1}
         retry_count: {type: integer}
         last_reason: {type: string}
+        needs_review: {type: boolean, description: 'true si la transcripción del intento tiene señales de intento de influir en la nota. Es informativo: no cambia la nota ni el estado.'}
+        review_signals: {type: array, items: {type: string}, description: 'Señales detectadas; se omite si no hay. Hoy: score_instruction, role_spoofing, block_escape. La lista puede crecer: un valor desconocido se trata como una señal más.'}
     TeacherEvaluationPageResponse:
       type: object
       required: [items, total, page, size]
