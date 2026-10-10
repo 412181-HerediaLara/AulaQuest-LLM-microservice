@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ReplayAnswers;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,11 +16,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,19 +30,25 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
+import org.springframework.messaging.Message;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -51,35 +60,31 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * ({@code moderacion-fake}); a switch in front of the router makes "every provider down" reproducible.
  *
  * <p>CAE1 (full flow) is contract §6.3, cases 2, 3, 4, 5 and 7. CAE2 (outage) is the failure matrix of §7: every
- * provider down, Kafka unreachable while a verdict resolves, and a {@code PENDING} that runs out of retries. The
- * relay is driven by hand, so "Kafka unreachable" is the outbox with its relay not yet running: the verdict is
- * committed and the event waits.
+ * provider down, a verdict that waits in the outbox, a Kafka send that fails, and a {@code PENDING} that runs out
+ * of retries. The relay is driven by hand. A verdict that "waits in the outbox" is the outbox with its relay not
+ * yet running; a failed send is injected by a spy on the {@code KafkaTemplate} that fails once, so the relay's own
+ * failure path (attempt recorded, row kept, published on the next pass) is the one under test.
+ *
+ * <p>The replay answers by the hash of the candidate: the context travels in the request, as chat sends it, but it
+ * does not change the answer.
  *
  * <p>What this does <em>not</em> prove: that chat's notifications consume those events. That needs the signed
  * contract (INT-01) and the real connection (INT-03).
  */
-@SpringBootTest(
+// The base class (AbstractIntegrationIT) parks the background workers; this test only adds what it needs on top of
+// that, so a worker the base parks later is parked here too. The outbox relay is the exception the base does not
+// know about: @Scheduled runs even with scheduling.enabled=false, so its poll is parked here and the test calls it.
+@TestPropertySource(
     properties = {
-        "llm.credentials.master-key=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
-        "app.jwks-refresh-ms=3600000",
-        "spring.task.scheduling.enabled=true",
-        "llm.calibrations.dispatch-delay-ms=3600000",
-        "llm.evaluations.resume-delay-ms=3600000",
-        "llm.evaluation.deferred-retry.delay-ms=3600000",
-        "llm.evaluation.deferred-retry.initial-delay-ms=3600000",
-        "llm.shadow.enabled=false",
-        "llm.shadow.dispatch-delay-ms=3600000",
-        "llm.rag.worker-delay-ms=3600000",
-        "llm.rag.worker-initial-delay-ms=3600000",
-        "llm.provider.fake.enabled=true",
-        // The moderation workers and the outbox relay are driven by hand, so each test decides when they run.
-        "llm.moderation.queue.poll-delay-ms=3600000",
-        "llm.moderation.queue.retry-delay-ms=0",
         "llm.kafka.enabled=true",
         "llm.kafka.outbox-poll-ms=3600000",
-        "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}"
+        "llm.moderation.queue.retry-delay-ms=0",
+        "llm.moderation.queue.max-attempts=" + ModerationEndToEndIT.MAX_ATTEMPTS
     })
-@EmbeddedKafka(partitions = 1, topics = KafkaTopics.LLM_EVENTS)
+@EmbeddedKafka(
+    partitions = 1,
+    topics = KafkaTopics.LLM_EVENTS,
+    bootstrapServersProperty = "spring.kafka.bootstrap-servers")
 @ActiveProfiles("moderacion-fake")
 // Its own profile and its own Kafka mean its own context: closing it keeps the shared Postgres under
 // max_connections for the ITs that run after this one.
@@ -91,20 +96,28 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     private static final String COURSE = "cohorte-int05";
     private static final String RESOLVED = "MODERATION_DECISION_RESOLVED";
     private static final String EXPIRED = "MODERATION_DECISION_EXPIRED";
-    private static final int MAX_ATTEMPTS = 5;
+    /** Retries before a job is FAILED; set on the context above so the test does not depend on the default. */
+    static final int MAX_ATTEMPTS = 5;
 
     // Texts of the recorded corpus (calibration set): the replay answers by the hash of the candidate.
     private static final String CLEAN = "che boludo, ¡aprobé el parcial!";
     private static final String INSULT = "sos un pelotudo";
     private static final String THREAT = "sé dónde vivís, cuidate a la salida";
 
-    /** Reaches the router from the test: providers up or down, and how many real classifications were made. */
+    /**
+     * Reaches the router from the test: providers up or down, and how many real classifications were made.
+     * Static on purpose: the router is built by the context before the test instance exists. Failsafe forks each
+     * class into its own JVM and JUnit does not run in parallel here, so nothing else shares them.
+     */
     static final AtomicBoolean PROVIDERS_UP = new AtomicBoolean(true);
     static final AtomicInteger PROVIDER_CALLS = new AtomicInteger();
 
     @Autowired EmbeddedKafkaBroker broker;
     @Autowired EventOutboxRelay relay;
     @Autowired ModerationRemoderationWorker worker;
+    @Autowired List<RoundRobinModerationRouter> routers;
+    /** The relay's Kafka client, spied so one send can be made to fail like a broker that is unreachable. */
+    @MockitoSpyBean KafkaTemplate<?, ?> kafkaTemplate;
 
     private KafkaConsumer<String, String> consumer;
     private final List<ConsumerRecord<String, String>> seen = new ArrayList<>();
@@ -114,6 +127,13 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
         PROVIDERS_UP.set(true);
         PROVIDER_CALLS.set(0);
+        // The relay's own scheduler runs once at startup, whatever its poll: from any thread but the test's, a send
+        // never completes, so it cannot publish a row a test is holding in the outbox.
+        Thread testThread = Thread.currentThread();
+        doAnswer(invocation -> Thread.currentThread() == testThread
+                        ? invocation.callRealMethod()
+                        : new CompletableFuture<>())
+                .when(kafkaTemplate).send(any(Message.class));
         Map<String, Object> props = KafkaTestUtils.consumerProps("int05-" + UUID.randomUUID(), "true", broker);
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
@@ -127,6 +147,28 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         PROVIDERS_UP.set(true);
     }
 
+    // ---------------------------------------------------------------- preconditions of the harness
+
+    /**
+     * Anything the replay does not know is answered clean, so a case that expects ALLOW could pass for the wrong
+     * reason. These tests fail if a text leaves the recorded corpus or if the switch stops being installed, before
+     * a verdict is misread.
+     */
+    @Test
+    void theTextsOfTheCasesAreRecordedForBothProviders() {
+        for (String provider : List.of("llama-guard", "omni-moderation")) {
+            ReplayAnswers recorded = ReplayAnswers.load(provider);
+            for (String text : List.of(CLEAN, INSULT, THREAT)) {
+                assertThat(recorded.find(text)).as("%s has a recorded answer for \"%s\"", provider, text).isPresent();
+            }
+        }
+    }
+
+    @Test
+    void everyRouterOfTheContextIsBehindTheProvidersSwitch() {
+        assertThat(routers).isNotEmpty().allMatch(SwitchableRouter.class::isInstance);
+    }
+
     // ---------------------------------------------------------------- CAE1 · full flow (contract §6.3)
 
     /** Case 2 — a colloquial message is allowed; nothing is queued and no event is emitted. */
@@ -138,12 +180,13 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
 
         assertThat(verdict.get("decision").asText()).isEqualTo("ALLOW");
         assertThat(verdict.get("severity").asText()).isEqualTo("LOW");
+        assertThat(PROVIDER_CALLS.get()).as("a provider did answer").isPositive();
         assertThat(queueRows(key)).isZero();
         relay.publishPending();
         assertThat(eventsOf(key, Duration.ofSeconds(2))).isEmpty();
     }
 
-    /** Case 3 — an insult after "stop bothering" is blocked with MEDIUM severity and category OFFENSIVE. */
+    /** Case 3 — an insult is blocked with MEDIUM severity and category OFFENSIVE (the context travels, the replay ignores it). */
     @Test
     void case3InsultIsBlockedMediumOffensive() throws Exception {
         JsonNode verdict = decide(key("c3"), INSULT);
@@ -204,7 +247,7 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
 
         List<ConsumerRecord<String, String>> events = eventsOf(key, Duration.ofSeconds(10));
         assertThat(events).singleElement().satisfies(record -> {
-            assertThat(header(record, "eventType")).isEqualTo(RESOLVED);
+            assertEnvelope(record, RESOLVED);
             assertThat(record.key()).isEqualTo(key);
             JsonNode payload = payload(record);
             assertThat(payload.get("message_id").asText()).isEqualTo(key);
@@ -222,18 +265,14 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
 
     // ---------------------------------------------------------------- CAE2 · outage (contract §7)
 
-    /** Kafka unreachable when the verdict resolves: it is committed, and the event leaves once Kafka is back. */
+    /**
+     * The verdict and its event commit together; until the relay runs the event waits in the outbox, and it is
+     * published exactly once afterwards. (The relay not running is not a broker failure: see the next test.)
+     */
     @Test
-    void cae2VerdictResolvedWhileKafkaIsUnreachableIsPublishedOnceAfterwards() throws Exception {
-        String key = key("kafka-down");
-        PROVIDERS_UP.set(false);
-        decide(key, THREAT);
-        PROVIDERS_UP.set(true);
-        makeDue(key);
+    void cae2VerdictWaitsInTheOutboxUntilTheRelayRunsAndIsPublishedOnce() throws Exception {
+        String key = resolvedAfterOutage("outbox-waits");
 
-        worker.processQueue();
-
-        // The relay has not run: this is the state the outbox is in while Kafka is unreachable.
         assertThat(decisionRows(key)).isEqualTo(2);
         assertThat(outboxRows(key, RESOLVED, false)).as("event waiting in the outbox").isEqualTo(1);
         assertThat(eventsOf(key, Duration.ofSeconds(2))).isEmpty();
@@ -247,6 +286,53 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         relay.publishPending();
         assertThat(eventsOf(key, Duration.ofSeconds(2))).as("a published event is not sent again").hasSize(1);
         assertThat(outboxRows(key, RESOLVED, false)).isZero();
+    }
+
+    /**
+     * A send that fails (what the relay sees with an unreachable broker): the row stays in the outbox with the
+     * failed attempt on record, nothing reaches the topic, and the next pass publishes it once.
+     */
+    @Test
+    void cae2AFailedSendKeepsTheEventInTheOutboxAndTheNextPassPublishesItOnce() throws Exception {
+        String key = resolvedAfterOutage("send-fails");
+        AtomicBoolean failNextSend = new AtomicBoolean(true);
+        Thread testThread = Thread.currentThread();
+        // Only this message's send is failed, so events other tests left in the shared outbox are not affected.
+        doAnswer(invocation -> {
+            Message<?> message = invocation.getArgument(0);
+            if (Thread.currentThread() != testThread) {
+                return new CompletableFuture<>();
+            }
+            if (key.equals(message.getHeaders().get(KafkaHeaders.KEY)) && failNextSend.getAndSet(false)) {
+                return CompletableFuture.failedFuture(new KafkaException("broker unreachable"));
+            }
+            return invocation.callRealMethod();
+        }).when(kafkaTemplate).send(any(Message.class));
+
+        relay.publishPending();
+
+        assertThat(outboxRows(key, RESOLVED, false)).as("the event is still in the outbox").isEqualTo(1);
+        assertThat(outboxAttempts(key, RESOLVED)).as("the failed attempt is recorded").isEqualTo(1);
+        assertThat(eventsOf(key, Duration.ofSeconds(2))).as("nothing reached Kafka").isEmpty();
+
+        relay.publishPending();
+
+        assertThat(eventsOf(key, Duration.ofSeconds(10))).singleElement()
+                .satisfies(record -> assertEnvelope(record, RESOLVED));
+        waitUntil(() -> outboxRows(key, RESOLVED, true) == 1);
+        relay.publishPending();
+        assertThat(eventsOf(key, Duration.ofSeconds(2))).as("published once, not per attempt").hasSize(1);
+    }
+
+    /** A THREAT held by an outage, then resolved by the worker; its RESOLVED is in the outbox, not yet relayed. */
+    private String resolvedAfterOutage(String name) throws Exception {
+        String key = key(name);
+        PROVIDERS_UP.set(false);
+        decide(key, THREAT);
+        PROVIDERS_UP.set(true);
+        makeDue(key);
+        worker.processQueue();
+        return key;
     }
 
     private static void waitUntil(java.util.function.BooleanSupplier condition) {
@@ -280,7 +366,7 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         assertThat(queueStatus(key)).isEqualTo("FAILED");
         List<ConsumerRecord<String, String>> events = eventsOf(key, Duration.ofSeconds(10));
         assertThat(events).singleElement().satisfies(record -> {
-            assertThat(header(record, "eventType")).isEqualTo(EXPIRED);
+            assertEnvelope(record, EXPIRED);
             assertThat(payload(record).get("message_id").asText()).isEqualTo(key);
             assertThat(payload(record).has("decision_id")).isTrue();
             assertThat(record.value()).doesNotContain(INSULT);
@@ -365,7 +451,29 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     }
 
     private static String header(ConsumerRecord<String, String> record, String name) {
+        assertThat(record.headers().lastHeader(name)).as("header %s", name).isNotNull();
         return new String(record.headers().lastHeader(name).value(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * What chat needs from every moderation event, whatever its payload: the id it deduplicates by (in the body and
+     * as a header, the same one), the version, who produced it, and the trace and request ids of the platform.
+     */
+    private void assertEnvelope(ConsumerRecord<String, String> record, String eventType) {
+        JsonNode envelope;
+        try {
+            envelope = json.readTree(record.value());
+        } catch (Exception e) {
+            throw new IllegalStateException("The event is not JSON", e);
+        }
+        assertThat(header(record, "eventType")).isEqualTo(eventType);
+        assertThat(envelope.path("eventType").asText()).isEqualTo(eventType);
+        assertThat(envelope.path("eventId").asText()).isNotBlank().isEqualTo(header(record, "eventId"));
+        assertThat(envelope.path("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.path("producer").asText()).isNotBlank();
+        assertThat(envelope.path("timestamp").asText()).isNotBlank();
+        assertThat(header(record, IdentityHeaders.TRACEPARENT)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+        assertThat(header(record, IdentityHeaders.REQUEST_ID)).isNotBlank();
     }
 
     private void makeDue(String key) {
@@ -387,6 +495,11 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     private int outboxRows(String key, String eventType, boolean published) {
         return jdbc.queryForObject("SELECT count(*) FROM llm.event_outbox WHERE message_key = ? AND event_type = ? AND (published_at IS NOT NULL) = ?",
                 Integer.class, key, eventType, published);
+    }
+
+    private int outboxAttempts(String key, String eventType) {
+        return jdbc.queryForObject("SELECT attempts FROM llm.event_outbox WHERE message_key = ? AND event_type = ?",
+                Integer.class, key, eventType);
     }
 
     /**
