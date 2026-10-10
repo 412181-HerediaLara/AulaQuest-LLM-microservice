@@ -1,0 +1,88 @@
+<div class="dashboard-root">
+  <app-generator-health-bar
+    [serviceConnected]="serviceConnected()"
+    [modelAssigned]="modelAssigned()"
+    [currentTheme]="currentTheme()"
+    (toggleTheme)="toggleTheme()"
+    (checkHealth)="checkHealth()"
+  />
+
+  <main class="dashboard-main">
+    <app-problem-detail-callout
+      [problem]="activeProblem()"
+      (dismiss)="activeProblem.set(null)"
+    />
+
+    <app-generator-setup-card
+      [isAssigning]="isAssigning()"
+      [assigned]="modelAssigned()"
+      [logs]="setupLogs()"
+      (assignRequested)="handleAssign()"
+    />
+
+    <div class="generation-grid">
+      <div class="main-column">
+        <app-generation-request-form
+          [defaultCohortId]="currentCohortId()"
+          [loading]="isSubmitting()"
+          (submitValid)="handleValidSubmit($event)"
+          (submitInvalid)="handleInvalidSubmit($event)"
+        />
+      </div>
+
+      <div class="side-column">
+        <app-generation-request-history
+          [requests]="requestHistory()"
+          [selectedRequestId]="currentStatus()?.id ?? null"
+          [loading]="isHistoryLoading()"
+          (refresh)="loadHistory()"
+          (selectRequest)="handleSelectRequest($event)"
+        />
+      </div>
+    </div>
+
+    <app-generation-status-card
+      [status]="currentStatus()"
+      [polling]="isPolling()"
+      [pollElapsedSeconds]="pollElapsedSeconds()"
+      (retryPolling)="currentStatus()?.id ? startPolling(currentCohortId(), currentStatus()!.id) : null"
+      (stopPolling)="stopPolling()"
+    />
+
+    @if (currentDraft(); as draft) {
+      <section class="draft-section">
+        <div class="section-heading">
+          <h2>4 · Revisar y aprobar el borrador</h2>
+          <p class="description">
+            El borrador presenta cada pregunta anclada a su fragmento fuente del material de estudio.
+            Podés editar enunciados y respuestas, cambiar estados de revisión, descartar preguntas no deseadas o solicitar regeneraciones contra el modelo.
+            Una vez aprobado el conjunto completo, la versión se vuelve inmutable.
+          </p>
+        </div>
+
+        <app-draft-version-bar
+          [version]="draft.version"
+          [draftStatus]="draft.status"
+          [counts]="draft.counts"
+          [approvedBy]="draft.approved_by"
+          [approvedAt]="draft.approved_at"
+          [busy]="isDraftBusy()"
+          (loadVersion)="loadDraft(currentCohortId(), draft.generation_request_id || currentStatus()!.id, $event)"
+          (approveAllPending)="handleApproveAllPending()"
+          (approveSet)="handleApproveSet($event)"
+          (newVersion)="handleNewVersion()"
+        />
+
+        <app-draft-question-list
+          [questions]="draft.questions"
+          [disabled]="draft.status === 'APPROVED'"
+          [actionInProgressId]="questionMutatingId()"
+          [resultsMap]="questionResults()"
+          (saveEdition)="handleSaveQuestion($event)"
+          (changeReviewStatus)="handleReviewStatus($event)"
+          (regenerate)="handleRegenerateQuestion($event)"
+        />
+      </section>
+    }
+  </main>
+</div>

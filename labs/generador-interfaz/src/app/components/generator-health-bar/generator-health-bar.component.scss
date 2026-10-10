@@ -1,0 +1,45 @@
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  background-color: var(--tpi-surface-1, #1e293b);
+  border-bottom: 1px solid var(--tpi-border, #334155);
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+
+    h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--tpi-text, #f8fafc);
+    }
+
+    .badge-subtitle {
+      font-size: 0.75rem;
+      color: var(--tpi-muted, #94a3b8);
+      font-weight: 500;
+    }
+  }
+
+  .status-group {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+
+    .clickable-badge {
+      cursor: pointer;
+    }
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+  }
+}

@@ -24,7 +24,8 @@
 | [LLM-EP11-H07](../../historias/ep-11/h07.md) *(Entregar la evaluación aprobada al servicio dueño sin duplicarla)* | [`h07.md`](h07.md) | 5 | 22 | 4653–4657 | ⚪ Borrador |
 | [LLM-EP11-H08](../../historias/ep-11/h08.md) *(Ver cuánto cuesta y cuánto sirve la generación)* | [`h08.md`](h08.md) | 4 | 16 | 4658–4661 | ⚪ Borrador |
 | [LLM-EP11-H09](../../historias/ep-11/h09.md) *(Proteger la generación guiada contra instrucciones inyectadas)* | [`h09.md`](h09.md) | 7 | 24 | 5355–5361 | 🟡 En curso |
-| **Total EP-11** | | **55** | **247** | | |
+| [LLM-EP11-H10](../../historias/ep-11/h10.md) *(Llevar la demo del generador a Angular con componentes reutilizables)* | [`h10.md`](h10.md) | 6 | 24 | 7094–7099 | 🟢 Terminada |
+| **Total EP-11** | | **61** | **271** | | |
 
 ---
 

@@ -1,0 +1,59 @@
+<div class="list-container">
+  <div class="filter-bar">
+    <span class="filter-label">Filtrar por revisión:</span>
+    <div class="tabs">
+      <generic-button
+        [variant]="activeFilter() === 'ALL' ? 'cyan' : 'neutral'"
+        [size]="'sm'"
+        (click)="activeFilter.set('ALL')"
+      >
+        Todas ({{ questions().length }})
+      </generic-button>
+
+      <generic-button
+        [variant]="activeFilter() === 'PENDING' ? 'cyan' : 'neutral'"
+        [size]="'sm'"
+        (click)="activeFilter.set('PENDING')"
+      >
+        Pendientes
+      </generic-button>
+
+      <generic-button
+        [variant]="activeFilter() === 'APPROVED' ? 'cyan' : 'neutral'"
+        [size]="'sm'"
+        (click)="activeFilter.set('APPROVED')"
+      >
+        Aprobadas
+      </generic-button>
+
+      <generic-button
+        [variant]="activeFilter() === 'DISCARDED' ? 'cyan' : 'neutral'"
+        [size]="'sm'"
+        (click)="activeFilter.set('DISCARDED')"
+      >
+        Descartadas
+      </generic-button>
+    </div>
+  </div>
+
+  @if (filteredQuestions().length === 0) {
+    <generic-empty-state
+      [title]="'Sin preguntas'"
+      [description]="'No hay preguntas que coincidan con el filtro seleccionado.'"
+    />
+  } @else {
+    <div class="cards-stack">
+      @for (q of filteredQuestions(); track q.id) {
+        <app-draft-question-card
+          [question]="q"
+          [disabled]="disabled()"
+          [actionInProgress]="actionInProgressId() === q.id"
+          [lastResult]="getResultFor(q.id)"
+          (saveEdition)="saveEdition.emit($event)"
+          (changeReviewStatus)="changeReviewStatus.emit($event)"
+          (regenerate)="regenerate.emit($event)"
+        />
+      }
+    </div>
+  }
+</div>

@@ -1,0 +1,75 @@
+<generic-card [tone]="'neutral'" [padding]="'md'">
+  <div class="status-card-body">
+    <div class="card-header">
+      <h2>3 · Estado del pedido</h2>
+      <p class="description">
+        Se sondea <code>GET …/generation-requests/&#123;id&#125;</code> hasta alcanzar <code>READY</code> o <code>FAILED</code>.
+        Al llegar a <code>READY</code> se desbloquea el borrador de preguntas para revisión docente.
+      </p>
+    </div>
+
+    @if (!status()) {
+      <div class="empty-state">
+        <span class="muted">Sin pedido activo todavía. Completá y enviá el formulario para iniciar.</span>
+      </div>
+    } @else {
+      @let s = status()!;
+      <div class="status-details">
+        <div class="kpi-grid">
+          <generic-card [tone]="'neutral'" [padding]="'sm'">
+            <div class="id-stat">
+              <span class="stat-label">Identificador del pedido</span>
+              <code class="id-code">{{ s.id }}</code>
+            </div>
+          </generic-card>
+
+          <generic-card [tone]="stateTone()" [padding]="'sm'">
+            <div class="badge-stat">
+              <span class="stat-label">Estado actual</span>
+              <generic-badge [tone]="stateTone()" [text]="s.status" />
+            </div>
+          </generic-card>
+
+          <generic-card [tone]="'neutral'" [padding]="'sm'">
+            <generic-stat [label]="'Preguntas solicitadas'" [value]="s.total_questions" [tone]="'cyan'" />
+          </generic-card>
+
+          <generic-card [tone]="'neutral'" [padding]="'sm'">
+            <generic-stat [label]="'Intentos de procesamiento'" [value]="s.attempts" [tone]="'neutral'" />
+          </generic-card>
+        </div>
+
+        @if (polling()) {
+          <div class="polling-indicator">
+            <generic-spinner [label]="'Sondeando estado del trabajo (' + pollElapsedSeconds() + ' s)…'" [size]="'sm'" />
+            <generic-button [variant]="'neutral'" [size]="'sm'" (click)="stopPolling.emit()">
+              Detener sondeo
+            </generic-button>
+          </div>
+        }
+
+        @if (s.status === 'FAILED') {
+          <div class="failure-box">
+            <div class="failure-header">
+              <span class="failure-title">La generación falló</span>
+              @if (s.failure_code) {
+                <generic-badge [tone]="'red'" [text]="s.failure_code" />
+              }
+            </div>
+            @if (s.failure_detail) {
+              <p class="failure-detail">{{ s.failure_detail }}</p>
+            }
+          </div>
+        }
+
+        @if (!polling() && (s.status === 'PENDING' || s.status === 'GENERATING')) {
+          <div class="resume-row">
+            <generic-button [variant]="'cyan'" [size]="'sm'" (click)="retryPolling.emit()">
+              Reanudar sondeo
+            </generic-button>
+          </div>
+        }
+      </div>
+    }
+  </div>
+</generic-card>
