@@ -1463,7 +1463,7 @@ paths:
       parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Resumen, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionSummary'}}}}
-        '401': {$ref: '#/components/responses/ConsumptionProblem'}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -1479,7 +1479,7 @@ paths:
       parameters: [{$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Saldo por proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalanceList'}}}}
-        '401': {$ref: '#/components/responses/ConsumptionProblem'}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -1497,7 +1497,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
       responses:
         '200': {description: Saldo del proveedor tras la carga, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalance'}}}}
-        '401': {$ref: '#/components/responses/ConsumptionProblem'}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '404': {$ref: '#/components/responses/ConsumptionProblem'}
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -1511,7 +1511,7 @@ paths:
       parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Dominios ordenados por costo descendente, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionList'}}}}
-        '401': {$ref: '#/components/responses/ConsumptionProblem'}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -1524,7 +1524,7 @@ paths:
       parameters: [{$ref: '#/components/parameters/ConsumptionDomain'}, {$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Detalle del dominio, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionDetail'}}}}
-        '401': {$ref: '#/components/responses/ConsumptionProblem'}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '404': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -1539,14 +1539,14 @@ paths:
         El rango no puede superar 12 meses.
       operationId: getAiConsumptionTimeseries
       parameters:
-        - {name: granularity, in: query, schema: {type: string, enum: [day, week, month], default: day}}
+        - {name: granularity, in: query, required: true, description: 'Obligatoria: sin ella responde 422.', schema: {type: string, enum: [day, week, month]}}
         - {name: domain, in: query, schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
         - {$ref: '#/components/parameters/ConsumptionFrom'}
         - {$ref: '#/components/parameters/ConsumptionTo'}
         - {$ref: '#/components/parameters/IncludeNonAi'}
       responses:
         '200': {description: Serie temporal, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionTimeseries'}}}}
-        '401': {$ref: '#/components/responses/ConsumptionProblem'}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -1622,6 +1622,7 @@ components:
     ApiPage: {description: Página de recursos cuyo detalle se mantiene en el controller, content: {application/json: {schema: {$ref: '#/components/schemas/ApiPage'}}}}
     ApiObject: {description: Recurso administrativo; sus campos concretos se describen en la operación y en el consumidor de referencia, content: {application/json: {schema: {$ref: '#/components/schemas/ApiObject'}}}}
     ConsumptionProblem: {description: 'RFC 7807 con `type` `urn:tpi:llm:problem:<slug>` y la extensión `error`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+    ConsumptionUnauthorized: {description: 'Sin identidad validada. Lo emite el filtro de seguridad compartido: `type` `https://tpi.utn.frc/errors/no-autenticado` y sin la extensión `error`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionUnauthorized'}}}}
   schemas:
     RagChatRequest:
       type: object
@@ -2465,6 +2466,15 @@ components:
         error: {type: string, enum: [unauthorized, forbidden, not_found, invalid_parameter, invalid_amount, idempotency_conflict, dependency_unavailable]}
         parameter: {type: string, description: 'Solo en invalid_parameter: nombre del parámetro o header'}
         retry_after: {type: integer, description: 'Solo en dependency_unavailable: segundos sugeridos'}
+    ConsumptionUnauthorized:
+      type: object
+      required: [type, title, status, detail, instance]
+      properties:
+        type: {type: string, example: 'https://tpi.utn.frc/errors/no-autenticado'}
+        title: {type: string, example: No autenticado}
+        status: {type: integer, const: 401}
+        detail: {type: string}
+        instance: {type: string}
     MonthSummary:
       type: object
       required: [month, cost_usd, calls, tokens_in, tokens_out, ceiling_usd, ceiling_used_pct, projected_close_usd, is_partial]
