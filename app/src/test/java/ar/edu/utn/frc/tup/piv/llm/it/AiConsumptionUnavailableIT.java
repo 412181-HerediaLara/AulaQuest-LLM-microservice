@@ -16,11 +16,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Etapa 3 (3.8): con el registro de llamadas caido, los endpoints responden 503. */
 @DisplayName("Consumo de IA: dependencia no disponible")
+// The mock bean gives this class its own context: closing it keeps the shared Postgres under
+// max_connections for the ITs that run after this one.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AiConsumptionUnavailableIT extends AbstractIntegrationIT {
 
   private static final String BASE = "/api/llm/admin/consumption";
