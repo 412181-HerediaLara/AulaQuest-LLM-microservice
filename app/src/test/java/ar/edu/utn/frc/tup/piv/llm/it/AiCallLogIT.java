@@ -1,0 +1,182 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetRestorer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+
+/** HU N (Fase 1 de consumo de IA) con Postgres real (V81): registro persistente sin texto, costo exacto,
+ * precios por modelo y reconstrucción de contadores tras un reinicio. */
+@DisplayName("HU N — Registro persistente de llamadas de IA")
+class AiCallLogIT extends AbstractIntegrationIT {
+
+  private static final UUID COURSE = UUID.fromString("c0a80101-0000-4000-8000-000000000001");
+  private static final UUID USER = UUID.fromString("7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10");
+
+  @Autowired AiCallLogPort callLog;
+  @Autowired AiModelPricePort prices;
+  @Autowired GatewayUsageLog usageLog;
+
+  @BeforeEach
+  void clean() {
+    jdbc.update("delete from llm.ai_call_log");
+    jdbc.update("delete from llm.ai_model_price");
+  }
+
+  private static AiCallEntry entry(
+      ModelFunction function, AiCallAttribution attribution, String outcome, BigDecimal cost) {
+    return new AiCallEntry(
+        Instant.now(),
+        new AiCallEntry.Call(function, "acme", "m1"),
+        attribution,
+        attribution.courseCohortId() == null ? null : Boolean.TRUE,
+        new AiCallEntry.Measure(675, 85, cost, 120L, outcome, 1),
+        new AiCallEntry.Trace("req-1", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"));
+  }
+
+  @Test
+  @DisplayName("Escenario 1: una llamada del tutor queda con dominio, curso, alumno y costo exacto")
+  void tutorCallIsStoredWithAttributionAndExactCost() {
+    callLog.save(
+        entry(
+            ModelFunction.TUTOR,
+            new AiCallAttribution(AiCallDomain.TUTOR, COURSE, USER),
+            "OK",
+            new BigDecimal("0.00045600")));
+
+    Map<String, Object> row = jdbc.queryForMap("select * from llm.ai_call_log");
+    assertThat(row.get("domain")).isEqualTo("tutor");
+    assertThat(row.get("course_cohort_id")).isEqualTo(COURSE);
+    assertThat(row.get("user_id")).isEqualTo(USER);
+    assertThat(row.get("course_ai_enabled")).isEqualTo(true);
+    assertThat((BigDecimal) row.get("cost_usd")).isEqualByComparingTo("0.000456");
+    assertThat(row.get("function_key")).isEqualTo("TUTOR");
+    assertThat(row.get("request_id")).isEqualTo("req-1");
+  }
+
+  @Test
+  @DisplayName("Escenario 3: sin dominio ni curso ni usuario se registra igual como unattributed")
+  void callWithoutAttributionIsStoredAsUnattributed() {
+    callLog.save(entry(ModelFunction.MODERATOR, AiCallAttribution.NONE, "OK", BigDecimal.ZERO));
+
+    Map<String, Object> row = jdbc.queryForMap("select * from llm.ai_call_log");
+    assertThat(row.get("domain")).isEqualTo("unattributed");
+    assertThat(row.get("course_cohort_id")).isNull();
+    assertThat(row.get("user_id")).isNull();
+    assertThat(row.get("course_ai_enabled")).isNull();
+  }
+
+  @Test
+  @DisplayName("CA8: la base rechaza un dominio fuera de la lista cerrada sin dejar registro a medias")
+  void databaseRejectsDomainOutsideTheClosedList() {
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+                        + " input_tokens, output_tokens, cost_usd, latency_ms, outcome, attempts)"
+                        + " values (now(), 'TUTOR', 'acme', 'm1', 'crypto_mining', 1, 1, 0, 1, 'OK', 1)"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log", Integer.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("CA6: la tabla de registro no tiene ninguna columna que pueda guardar el texto de un pedido")
+  void tableHasNoColumnForPromptOrResponseText() {
+    List<String> columns =
+        jdbc.queryForList(
+            "select column_name from information_schema.columns"
+                + " where table_schema = 'llm' and table_name = 'ai_call_log'",
+            String.class);
+
+    assertThat(columns).isNotEmpty();
+    assertThat(columns)
+        .noneMatch(
+            name ->
+                name.contains("prompt")
+                    || name.contains("response")
+                    || name.contains("content")
+                    || name.contains("text")
+                    || name.contains("message"));
+  }
+
+  @Test
+  @DisplayName("CA4: el precio por modelo se lee de la tabla y rige desde su fecha de vigencia")
+  void modelPriceComesFromTableAndRespectsEffectiveDate() {
+    Instant now = Instant.now();
+    jdbc.update(
+        "insert into llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output,"
+            + " effective_from) values ('acme', 'm1', 0.001, 0.003, ?)",
+        java.sql.Timestamp.from(now.minus(1, ChronoUnit.DAYS)));
+    jdbc.update(
+        "insert into llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output,"
+            + " effective_from) values ('acme', 'm1', 0.010, 0.030, ?)",
+        java.sql.Timestamp.from(now.plus(1, ChronoUnit.DAYS)));
+
+    var current = prices.findEffective("acme", "m1", now);
+
+    assertThat(current).isPresent();
+    assertThat(current.get().usdPer1kInput()).isEqualByComparingTo("0.001");
+    assertThat(current.get().usdPer1kOutput()).isEqualByComparingTo("0.003");
+    assertThat(prices.findEffective("acme", "otro", now)).isEmpty();
+    assertThat(prices.findEffective("acme", "m1", now.minus(2, ChronoUnit.DAYS))).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Escenario 2: tras un reinicio los contadores del día se reconstruyen desde la base")
+  void restartRebuildsDailyCountersFromPersistedCalls() {
+    var attribution = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, USER);
+    for (int i = 0; i < 3; i++) {
+      usageLog.record(
+          new GatewayUsageLog.CallOutcome(
+              new GatewayUsageLog.CallIdentity(ModelFunction.TUTOR, "openai-compatible", "m1"),
+              new GatewayUsageLog.CallMetrics(50L, GatewayUsageLog.Outcome.OK, 1000, 0, 1)),
+          attribution);
+    }
+    usageLog.record(
+        new GatewayUsageLog.CallOutcome(
+            new GatewayUsageLog.CallIdentity(ModelFunction.TUTOR, "openai-compatible", "m1"),
+            new GatewayUsageLog.CallMetrics(50L, GatewayUsageLog.Outcome.PROVIDER_ERROR, 1000, 0, 1)),
+        attribution);
+
+    var restarted = new GatewayBudget();
+    new GatewayBudgetRestorer(restarted, callLog).run(null);
+
+    var tutor = restarted.snapshot(ModelFunction.TUTOR);
+    assertThat(tutor.calls()).isEqualTo(3);
+    assertThat(tutor.costUsd()).isEqualTo(0.0018);
+    assertThat(restarted.snapshot(ModelFunction.EVALUATOR).calls()).isZero();
+  }
+
+  @Test
+  @DisplayName("El GatewayUsageLog del contexto persiste cada llamada con su traza")
+  void springWiredUsageLogPersistsEachCall() {
+    usageLog.record(
+        new GatewayUsageLog.CallOutcome(
+            new GatewayUsageLog.CallIdentity(ModelFunction.EVALUATOR, "fake", "m1"),
+            new GatewayUsageLog.CallMetrics(10L, GatewayUsageLog.Outcome.OK, 5, 5, 1)));
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where function_key = 'EVALUATOR'",
+            Integer.class))
+        .isEqualTo(1);
+  }
+}

@@ -1,8 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -11,15 +16,18 @@ import java.util.Deque;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Registro de costo/latencia/errores de cada llamada al gateway (EP-02, KPI de
- * observabilidad). MOCK: buffer en memoria de las últimas 500 llamadas, tokens
- * estimados (chars/4) y precios por 1k tokens hardcodeados. Nunca guarda el
- * contenido de prompts ni respuestas. Publica métricas Micrometer
- * `llm.gateway.calls` / `llm.gateway.latency` / `llm.gateway.cost.usd` por
- * función. */
+/** Registro de costo/latencia/errores de cada llamada al gateway (EP-02).
+ * Persiste cada llamada en {@code ai_call_log} con costo exacto y la deja en un
+ * buffer en memoria de las últimas 500 para el endpoint de uso reciente.
+ * Tokens estimados (chars/4) si el proveedor no los informa. Nunca guarda
+ * prompts ni respuestas. Publica métricas Micrometer `llm.gateway.*`. */
 @Component
 public class GatewayUsageLog {
   /** Cantidad máxima de llamadas recientes retenidas en el buffer. */
@@ -27,17 +35,22 @@ public class GatewayUsageLog {
   /** Caracteres estimados por token, usado cuando el proveedor no informa el uso
    * real. */
   private static final int ESTIMATED_CHARS_PER_TOKEN = 4;
-  /** Unidad de tokens sobre la que se expresan los precios por proveedor (por
-   * 1000 tokens). */
-  private static final double PRICING_UNIT_TOKENS = 1000.0;
+  /** Logger de fallos al persistir; nunca incluye contenido de pedidos ni respuestas. */
+  private static final Logger LOG = LoggerFactory.getLogger(GatewayUsageLog.class);
+  /** Largo de la columna {@code request_id} de {@code ai_call_log}. */
+  private static final int MAX_STORED_REQUEST_ID = 128;
   /** Clave del tag Micrometer para la función de IA. */
   private static final String TAG_FUNCTION = "function";
   /** Buffer circular en memoria de las últimas {@link #CAPACITY} llamadas. */
   private final Deque<CallRecord> records = new ArrayDeque<>();
   /** Registro Micrometer opcional; {@code null} si no hay uno configurado. */
   private final MeterRegistry meters;
-  /** Precio en USD por cada 1000 tokens, por proveedor. */
-  private final Map<String, Double> usdPer1kTokens;
+  /** Calculadora del costo exacto de cada llamada. */
+  private final AiCallCostCalculator calculator;
+  /** Registro persistente de llamadas, o {@code null} sin base. */
+  private final AiCallLogPort logPort;
+  /** Si los cursos usan IA, mientras Courses no informe el dato. */
+  private final boolean courseAiEnabledDefault;
 
   /** Resultado final de una llamada al gateway, para métricas y auditoría. */
   public enum Outcome {
@@ -177,19 +190,32 @@ public class GatewayUsageLog {
     }
   }
 
-  /** Crea el registro sin publicar métricas Micrometer y con los precios por
-   * defecto. */
+  /** Crea el registro sin publicar métricas Micrometer, sin persistencia y con los
+   * precios por defecto. */
   public GatewayUsageLog() {
     this(null, new GatewayProperties());
   }
 
   /** @param metersParam registro Micrometer, o {@code null} si no hay uno
    * @param properties configuración con los precios por proveedor */
+  public GatewayUsageLog(MeterRegistry metersParam, GatewayProperties properties) {
+    this(metersParam, new AiCallCostCalculator(properties, null), null, true);
+  }
+
+  /** @param metersParam registro Micrometer, o {@code null} si no hay uno
+   * @param calculatorParam calculadora del costo exacto
+   * @param logPortParam registro persistente, o {@code null} si no hay base
+   * @param courseAiEnabledParam si los cursos usan IA (global, por ahora) */
   @Autowired
   public GatewayUsageLog(
-      @Autowired(required = false) MeterRegistry metersParam, GatewayProperties properties) {
+      @Autowired(required = false) MeterRegistry metersParam,
+      AiCallCostCalculator calculatorParam,
+      @Autowired(required = false) AiCallLogPort logPortParam,
+      @Value("${llm.consumption.course-ai-enabled:true}") boolean courseAiEnabledParam) {
     this.meters = metersParam;
-    this.usdPer1kTokens = properties.getPricing().getUsdPer1kTokens();
+    this.calculator = calculatorParam;
+    this.logPort = logPortParam;
+    this.courseAiEnabledDefault = courseAiEnabledParam;
   }
 
   /** @param text texto a estimar (prompt o respuesta)
@@ -204,12 +230,18 @@ public class GatewayUsageLog {
   /** @param provider proveedor invocado
    * @param inputTokens tokens de entrada consumidos
    * @param outputTokens tokens de salida consumidos
-   * @return costo en USD, según el precio por 1000 tokens configurado */
+   * @return costo en USD según el precio configurado por proveedor */
   public double costOf(String provider, int inputTokens, int outputTokens) {
-    double price =
-        usdPer1kTokens.getOrDefault(
-            provider == null ? "" : provider.toLowerCase(java.util.Locale.ROOT), 0.0);
-    return (inputTokens + outputTokens) / PRICING_UNIT_TOKENS * price;
+    return costOf(provider, null, inputTokens, outputTokens);
+  }
+
+  /** @param provider proveedor invocado
+   * @param model modelo invocado, o {@code null} si no se conoce
+   * @param inputTokens tokens de entrada consumidos
+   * @param outputTokens tokens de salida consumidos
+   * @return costo en USD, con el precio del modelo si está configurado */
+  public double costOf(String provider, String model, int inputTokens, int outputTokens) {
+    return calculator.cost(provider, model, inputTokens, outputTokens).doubleValue();
   }
 
   /** Identidad de una llamada para registrar su uso.
@@ -232,16 +264,25 @@ public class GatewayUsageLog {
    * @param metrics métricas observadas */
   public record CallOutcome(CallIdentity identity, CallMetrics metrics) { }
 
-  /** Registra una llamada y publica métricas si Micrometer está configurado.
+  /** Registra una llamada sin atribución a dominio, curso ni usuario.
    * @param call resultado de la llamada */
   public void record(CallOutcome call) {
-    double cost =
+    record(call, AiCallAttribution.NONE);
+  }
+
+  /** Registra una llamada, la persiste y publica métricas si hay Micrometer.
+   * @param call resultado de la llamada
+   * @param attribution dominio, curso y usuario de la llamada */
+  public void record(CallOutcome call, AiCallAttribution attribution) {
+    BigDecimal exactCost =
         call.metrics().outcome() == Outcome.OK
-            ? costOf(
+            ? calculator.cost(
                 call.identity().provider(),
+                call.identity().model(),
                 call.metrics().inputTokens(),
                 call.metrics().outputTokens())
-            : 0.0;
+            : BigDecimal.ZERO;
+    double cost = exactCost.doubleValue();
     var rec =
         new CallRecord(
             new CallRecordIdentity(
@@ -262,10 +303,11 @@ public class GatewayUsageLog {
       }
       records.addLast(rec);
     }
+    persist(call, attribution, exactCost);
     if (meters != null) {
       String fn = call.identity().function().name().toLowerCase(java.util.Locale.ROOT);
-      String prov = call.identity().provider() != null ? call.identity().provider() : "unknown";
-      String mdl = call.identity().model() != null ? call.identity().model() : "unknown";
+      String prov = providerOrUnknown(call);
+      String mdl = modelOrUnknown(call);
       meters
           .counter("llm.gateway.calls", TAG_FUNCTION, fn, "outcome", call.metrics().outcome().name())
           .increment();
@@ -294,6 +336,52 @@ public class GatewayUsageLog {
             .increment(outTok);
       }
     }
+  }
+
+  private void persist(CallOutcome call, AiCallAttribution attribution, BigDecimal exactCost) {
+    if (logPort == null) {
+      return;
+    }
+    try {
+      logPort.save(
+          new AiCallEntry(
+              Instant.now(),
+              new AiCallEntry.Call(
+                  call.identity().function(), providerOrUnknown(call), modelOrUnknown(call)),
+              attribution,
+              attribution.courseCohortId() == null ? null : courseAiEnabledDefault,
+              new AiCallEntry.Measure(
+                  call.metrics().inputTokens(),
+                  call.metrics().outputTokens(),
+                  exactCost,
+                  call.metrics().latencyMs(),
+                  call.metrics().outcome().name(),
+                  call.metrics().attempts()),
+              currentTrace()));
+    } catch (RuntimeException exception) {
+      // Es observabilidad: un fallo al persistir no rompe la llamada de IA.
+      LOG.warn(
+          "No se pudo persistir la llamada de IA function={} outcome={}",
+          call.identity().function(),
+          call.metrics().outcome(),
+          exception);
+    }
+  }
+
+  private static String providerOrUnknown(CallOutcome call) {
+    return call.identity().provider() != null ? call.identity().provider() : "unknown";
+  }
+
+  private static String modelOrUnknown(CallOutcome call) {
+    return call.identity().model() != null ? call.identity().model() : "unknown";
+  }
+
+  private static AiCallEntry.Trace currentTrace() {
+    String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+    if (requestId != null && requestId.length() > MAX_STORED_REQUEST_ID) {
+      requestId = requestId.substring(0, MAX_STORED_REQUEST_ID);
+    }
+    return new AiCallEntry.Trace(requestId, MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
   }
 
   /** @param limit cantidad máxima de registros recientes a devolver

@@ -1,0 +1,78 @@
+# 08 — Registro persistente de consumo de IA (Fase 1, HU N)
+
+> Cada llamada que pasa por el AI Gateway deja una fila en `llm.ai_call_log` con su costo exacto.
+> Es la base de las consultas de consumo y del reparto de dinero de la Fase 1 (informativa: no corta
+> ningún uso). Contrato de las pantallas, propuesto:
+> [`tema-12-consumo-ia-pantallas.md`](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
+
+## Qué se guarda
+
+Migración `V81__ai_call_log_and_model_price.sql`. Solo metadatos de la llamada; **nunca** el texto del
+pedido, de la respuesta, soluciones ni credenciales.
+
+| Columna | Obligatoria | Nota |
+|---|---|---|
+| `occurred_at` | Sí | Fin de la llamada, UTC |
+| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING` |
+| `provider`, `model` | Sí | `unknown` si no se conocen |
+| `domain` | Sí | Lista cerrada; por defecto `unattributed` |
+| `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |
+| `course_ai_enabled` | No | Solo con curso; hoy sale de `llm.consumption.course-ai-enabled` (por defecto `true`) |
+| `input_tokens`, `output_tokens` | Sí | Los del proveedor; estimados (caracteres / 4) si no los informa |
+| `cost_usd` | Sí | `NUMERIC(16,8)`, `0` en llamadas que no terminaron `OK` |
+| `latency_ms`, `outcome`, `attempts` | Sí | `outcome` es el de `GatewayUsageLog.Outcome` |
+| `request_id`, `traceparent` | No | Del MDC; `request_id` se corta a 128 caracteres |
+
+El usuario es dato personal. La retención propuesta es de 13 meses de detalle; está pendiente de
+confirmar por el responsable de datos y **todavía no hay un proceso que borre filas vencidas**.
+
+## Dominios
+
+`tutor`, `agent`, `personalized_challenge`, `evaluator`, `rag`, `moderation`, `generator`,
+`open_answer_grader`, `platform` y `unattributed`. Un valor fuera de la lista falla con
+`IllegalArgumentException` en `AiCallDomain.parse` y la base lo rechaza con un `CHECK`.
+
+## Cómo informa una función su dominio, curso y usuario
+
+`GatewayExecutor.Spec` tiene un cuarto componente opcional, `AiCallAttribution(domain, courseCohortId,
+userId)`. El constructor de tres argumentos sigue funcionando y equivale a `AiCallAttribution.NONE`,
+así que quien todavía no lo informa no se rompe. **Hoy ninguna función lo informa**: la atribución de
+cada una es la etapa 2 del plan.
+
+## Costo exacto
+
+`AiCallCostCalculator` calcula con `BigDecimal` y 8 decimales:
+
+1. Si existe un precio vigente en `llm.ai_model_price` para `(provider, model)`:
+   `entrada/1000 × usd_per_1k_input + salida/1000 × usd_per_1k_output`. Se cachea 60 segundos.
+2. Si no, el precio por proveedor de `llm.gateway.pricing.usd-per-1k-tokens` aplicado al total de
+   tokens (comportamiento previo).
+3. Si tampoco hay, el costo es `0`.
+
+Si la base no responde al leer precios, usa el último precio conocido o el de la configuración.
+
+Cargar o cambiar un precio no requiere desplegar; es una fila nueva con su vigencia:
+
+```sql
+INSERT INTO llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output, effective_from)
+VALUES ('openai-compatible', 'gpt-oss-120b', 0.000150, 0.000600, now());
+```
+
+Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vacía: nada cambia.
+
+## Contadores del presupuesto diario
+
+`GatewayBudget` sigue siendo el que corta por tope diario. Al arrancar, `GatewayBudgetRestorer`
+reconstruye sus contadores del día UTC con las llamadas `OK` de `ai_call_log`, para que un reinicio no
+los ponga en cero. Si la base no responde, el servicio arranca igual con los contadores en cero.
+
+## Limitaciones conocidas
+
+- El insert es síncrono (una escritura por llamada) y un fallo solo deja un warning: se pierde esa
+  fila, no la llamada de IA.
+- Un caso de TUTOR (`TIMEOUT` por vencimiento de la operación, que sí descuenta del presupuesto) no
+  se reconstruye al reiniciar porque se registra con costo `0`.
+- `GatewayBudget` acumula en `double` y el endpoint de uso reciente devuelve `cost_usd` como número
+  JSON: pasarlos a decimal exacto cambia contrato y necesita aprobación explícita.
+- No hay endpoint de consulta sobre esta tabla: llegan en la etapa 3, con cambio de OpenAPI aprobado.
+- Los precios de la tabla no tienen API de administración: se cargan por SQL.

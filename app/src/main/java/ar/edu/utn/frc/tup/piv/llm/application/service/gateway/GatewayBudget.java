@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiDailyUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Clock;
@@ -127,6 +128,19 @@ public class GatewayBudget {
       LOG.warn(
           "ALERTA presupuesto al 80% function={} calls={} costUsd={}",
           function, calls.get(function)[0], cost.get(function)[0]);
+    }
+  }
+
+  /** Reemplaza los contadores del período vigente por lo ya persistido.
+   * Las funciones que no aparecen quedan en cero.
+   * @param usage consumo acumulado del día por función */
+  public synchronized void restore(java.util.Collection<AiDailyUsage> usage) {
+    rollover();
+    calls.values().forEach(a -> a[0] = 0);
+    cost.values().forEach(a -> a[0] = 0);
+    for (AiDailyUsage item : usage) {
+      calls.get(item.function())[0] = (int) Math.min(item.calls(), Integer.MAX_VALUE);
+      cost.get(item.function())[0] = item.costUsd().doubleValue();
     }
   }
 
