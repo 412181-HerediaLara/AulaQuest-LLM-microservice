@@ -1,0 +1,207 @@
+.question-card {
+  margin-bottom: 1rem;
+  transition: opacity 0.2s ease;
+
+  &.locked {
+    opacity: 0.85;
+  }
+
+  .q-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+
+    .q-title-group {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+
+      h3 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 600;
+        color: var(--tpi-text, #f8fafc);
+      }
+    }
+
+    .q-flags {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+  }
+
+  .failed-alert {
+    padding: 0.65rem 0.85rem;
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid var(--tpi-red, #ef4444);
+    border-radius: 6px;
+    margin-bottom: 0.75rem;
+    font-size: 0.85rem;
+    color: var(--tpi-text, #f8fafc);
+
+    .failed-hint {
+      margin: 0.25rem 0 0;
+      color: var(--tpi-muted, #94a3b8);
+      font-size: 0.8rem;
+    }
+  }
+
+  .field-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.75rem;
+
+    label {
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--tpi-muted, #94a3b8);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    &.inline-field {
+      flex-direction: row;
+      align-items: center;
+      gap: 0.75rem;
+
+      label {
+        margin: 0;
+        text-transform: none;
+      }
+    }
+  }
+
+  .tpi-textarea,
+  .tpi-input-number,
+  .tpi-select {
+    background-color: var(--tpi-surface-2, #0f172a);
+    border: 1px solid var(--tpi-border, #334155);
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    color: var(--tpi-text, #f8fafc);
+    font-family: inherit;
+    font-size: 0.9rem;
+    outline: none;
+
+    &:focus {
+      border-color: var(--tpi-cyan, #06b6d4);
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  }
+
+  .tpi-textarea {
+    resize: vertical;
+    width: 100%;
+  }
+
+  .tpi-input-number {
+    width: 80px;
+    text-align: center;
+  }
+
+  .tpi-select {
+    cursor: pointer;
+  }
+
+  .source-box {
+    margin: 0.75rem 0;
+    padding: 0.65rem 0.85rem;
+    background: rgba(255, 255, 255, 0.02);
+    border-left: 3px solid var(--tpi-cyan, #06b6d4);
+    border-radius: 0 6px 6px 0;
+
+    &.suspect {
+      border-left-color: var(--tpi-gold, #eab308);
+      background: rgba(234, 179, 8, 0.05);
+    }
+
+    .source-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.35rem;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+
+      .source-ref {
+        font-size: 0.8rem;
+        color: var(--tpi-muted, #94a3b8);
+
+        strong {
+          color: var(--tpi-text, #f8fafc);
+        }
+
+        code {
+          background: rgba(0, 0, 0, 0.25);
+          padding: 0.1rem 0.3rem;
+          border-radius: 4px;
+        }
+      }
+    }
+
+    .source-text {
+      margin: 0;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      color: var(--tpi-text, #cbd5e1);
+      font-style: italic;
+    }
+  }
+
+  .actions-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    margin-top: 1rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--tpi-border, #334155);
+  }
+
+  .result-banner {
+    margin-top: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    font-size: 0.85rem;
+
+    &.ok {
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid var(--tpi-green, #22c55e);
+      color: var(--tpi-green, #22c55e);
+    }
+
+    &.fail {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid var(--tpi-red, #ef4444);
+      color: var(--tpi-red, #ef4444);
+    }
+
+    &.info {
+      background: rgba(6, 182, 212, 0.1);
+      border: 1px solid var(--tpi-cyan, #06b6d4);
+      color: var(--tpi-cyan, #06b6d4);
+    }
+
+    .pd-details {
+      margin-top: 0.35rem;
+      cursor: pointer;
+
+      pre {
+        margin: 0.35rem 0 0;
+        background: rgba(0, 0, 0, 0.3);
+        padding: 0.5rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+@if (problem()) {
+  <div class="problem-container">
+    <generic-callout [tone]="tone()" [title]="displayTitle()">
+      <div class="content">
+        @if (displayDetail()) {
+          <p class="detail">{{ displayDetail() }}</p>
+        }
+
+        @if (violations().length > 0) {
+          <div class="violations-section">
+            <span class="subheading">Violaciones detectadas:</span>
+            <ul>
+              @for (v of violations(); track $index) {
+                <li>{{ v }}</li>
+              }
+            </ul>
+          </div>
+        }
+
+        @if (pendingQuestionIds().length > 0) {
+          <div class="pending-section">
+            <span class="subheading">Preguntas pendientes requeridas:</span>
+            <div class="pending-badges">
+              @for (id of pendingQuestionIds(); track id) {
+                <code>{{ id }}</code>
+              }
+            </div>
+          </div>
+        }
+
+        @if (retryAfter(); as retry) {
+          <p class="retry-notice">Reintentar en: <strong>{{ retry }}</strong></p>
+        }
+
+        @if (allowRawInspection() && rawJson(); as json) {
+          <details class="raw-details">
+            <summary>Ver Problem Details crudo (RFC 7807)</summary>
+            <pre class="json-code"><code>{{ json }}</code></pre>
+          </details>
+        }
+      </div>
+
+      <div class="callout-actions">
+        <generic-button [variant]="'neutral'" [size]="'sm'" (click)="dismiss.emit()">
+          Cerrar
+        </generic-button>
+      </div>
+    </generic-callout>
+  </div>
+}

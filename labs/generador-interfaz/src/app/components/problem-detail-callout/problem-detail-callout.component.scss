@@ -1,0 +1,86 @@
+.problem-container {
+  margin: 1rem 0;
+
+  .content {
+    margin-top: 0.5rem;
+
+    .detail {
+      margin: 0 0 0.5rem;
+      font-size: 0.95rem;
+      line-height: 1.4;
+    }
+
+    .subheading {
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      opacity: 0.85;
+      display: block;
+      margin-bottom: 0.25rem;
+    }
+
+    .violations-section {
+      margin: 0.5rem 0;
+
+      ul {
+        margin: 0;
+        padding-left: 1.25rem;
+        font-size: 0.9rem;
+      }
+    }
+
+    .pending-section {
+      margin: 0.5rem 0;
+
+      .pending-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+
+        code {
+          background: rgba(0, 0, 0, 0.25);
+          padding: 0.15rem 0.4rem;
+          border-radius: 4px;
+          font-size: 0.8rem;
+        }
+      }
+    }
+
+    .retry-notice {
+      margin: 0.5rem 0;
+      font-size: 0.9rem;
+    }
+
+    .raw-details {
+      margin-top: 0.75rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+
+      summary {
+        opacity: 0.8;
+        &:hover {
+          opacity: 1;
+        }
+      }
+
+      .json-code {
+        margin-top: 0.5rem;
+        padding: 0.75rem;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.4);
+        max-height: 220px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-size: 0.8rem;
+      }
+    }
+  }
+
+  .callout-actions {
+    margin-top: 0.75rem;
+    display: flex;
+    justify-content: flex-end;
+  }
+}

@@ -1,0 +1,94 @@
+<generic-card [tone]="'neutral'" [padding]="'md'">
+  <div class="version-bar-container">
+    <div class="top-row">
+      <div class="version-selector">
+        <label for="version-number-input">Versión</label>
+        <div class="input-with-btn">
+          <input
+            id="version-number-input"
+            type="number"
+            min="1"
+            class="tpi-version-input"
+            [value]="version()"
+            (input)="selectedVersionInput.set(+$any($event.target).value)"
+          />
+          <generic-button
+            [variant]="'neutral'"
+            [size]="'sm'"
+            [disabled]="busy()"
+            (click)="onLoadClick()"
+          >
+            Cargar versión
+          </generic-button>
+        </div>
+      </div>
+
+      <div class="status-indicator">
+        <span class="indicator-label">Estado de la versión:</span>
+        <generic-badge [tone]="statusTone()" [text]="statusLabel()" />
+        @if (approvedBy(); as user) {
+          <span class="approved-info">Aprobado por: <strong>{{ user }}</strong></span>
+        }
+        @if (approvedAt(); as date) {
+          <span class="approved-info">el <strong>{{ date | date:'short' }}</strong></span>
+        }
+      </div>
+
+      <div class="action-buttons">
+        <generic-button
+          [variant]="'neutral'"
+          [size]="'sm'"
+          [disabled]="busy() || isApproved() || counts().pending === 0"
+          (click)="approveAllPending.emit()"
+        >
+          Aprobar todas las pendientes
+        </generic-button>
+
+        <label class="ack-checkbox-label">
+          <input
+            type="checkbox"
+            [checked]="acknowledgeRetired()"
+            (change)="acknowledgeRetired.set($any($event.target).checked)"
+          />
+          acknowledge_retired_sources
+        </label>
+
+        <generic-button
+          [variant]="'green'"
+          [size]="'sm'"
+          [disabled]="busy() || isApproved()"
+          (click)="onApproveSetClick()"
+        >
+          Aprobar el conjunto
+        </generic-button>
+
+        @if (isApproved()) {
+          <generic-button
+            [variant]="'cyan'"
+            [size]="'sm'"
+            [disabled]="busy()"
+            (click)="newVersion.emit()"
+          >
+            Abrir versión nueva
+          </generic-button>
+        }
+      </div>
+    </div>
+
+    <!-- KPIs de conteo de preguntas -->
+    <div class="kpis-row">
+      <generic-card [tone]="'gold'" [padding]="'sm'">
+        <generic-stat [label]="'Pendientes de revisión'" [value]="counts().pending" [tone]="'gold'" />
+      </generic-card>
+      <generic-card [tone]="'green'" [padding]="'sm'">
+        <generic-stat [label]="'Preguntas aprobadas'" [value]="counts().approved" [tone]="'green'" />
+      </generic-card>
+      <generic-card [tone]="'red'" [padding]="'sm'">
+        <generic-stat [label]="'Preguntas descartadas'" [value]="counts().discarded" [tone]="'red'" />
+      </generic-card>
+      <generic-card [tone]="'cyan'" [padding]="'sm'">
+        <generic-stat [label]="'Total en borrador'" [value]="totalCount()" [tone]="'cyan'" />
+      </generic-card>
+    </div>
+  </div>
+</generic-card>

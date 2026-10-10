@@ -1,0 +1,45 @@
+<generic-card [tone]="'neutral'" [padding]="'md'">
+  <div class="setup-card">
+    <div class="header">
+      <h2>1 · Preparar la demo</h2>
+      <p class="description">
+        Asigna el modelo <code>fake-generator</code> a la función <code>generator</code>
+        usando el perfil de administración <code>admin-service · llm.golden-set.manage</code>.
+        Registra la credencial fake, el despliegue y la asignación con <code>PUT /api/llm/model-assignments/generator</code>.
+      </p>
+    </div>
+
+    <div class="action-row">
+      <generic-button
+        [variant]="'cyan'"
+        [disabled]="isAssigning()"
+        (click)="assignRequested.emit()"
+      >
+        {{ buttonText() }}
+      </generic-button>
+
+      @if (isAssigning()) {
+        <generic-spinner [label]="'Aprovisionando despliegue…'" [size]="'sm'" />
+      }
+
+      @if (assigned()) {
+        <generic-badge [tone]="'green'" [text]="'Modelo asignado y verificado'" />
+      }
+    </div>
+
+    @if (logs().length > 0) {
+      <div class="log-container">
+        <h3>Historial de preparación:</h3>
+        <ul class="log-list">
+          @for (log of logs(); track log.id) {
+            <li class="log-item">
+              <span class="dot" [class]="log.kind"></span>
+              <span class="timestamp">{{ log.timestamp }}</span>
+              <span class="message">{{ log.message }}</span>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+  </div>
+</generic-card>

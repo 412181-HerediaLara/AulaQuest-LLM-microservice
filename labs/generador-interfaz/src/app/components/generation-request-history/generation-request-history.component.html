@@ -1,0 +1,48 @@
+<generic-card [tone]="'neutral'" [padding]="'md'">
+  <div class="history-container">
+    <div class="history-header">
+      <div class="title-group">
+        <h3>Pedidos del docente</h3>
+        <span class="count-badge">({{ requests().length }})</span>
+      </div>
+      <generic-button
+        [variant]="'neutral'"
+        [size]="'sm'"
+        [disabled]="loading()"
+        (click)="refresh.emit()"
+      >
+        ↻ Actualizar
+      </generic-button>
+    </div>
+
+    @if (loading()) {
+      <div class="loading-wrap">
+        <generic-spinner [label]="'Cargando historial de pedidos…'" [size]="'sm'" />
+      </div>
+    } @else if (requests().length === 0) {
+      <generic-empty-state
+        [title]="'Sin pedidos'"
+        [description]="'Aún no hay pedidos registrados para esta cohorte.'"
+      />
+    } @else {
+      <ul class="requests-list">
+        @for (req of requests(); track req.id) {
+          <li class="request-item" [class.selected]="selectedRequestId() === req.id">
+            <div class="item-info">
+              <generic-badge [tone]="toneForState(req.status)" [text]="req.status" />
+              <code class="req-id">{{ req.id }}</code>
+              <span class="q-count">{{ req.total_questions }} preguntas</span>
+            </div>
+            <generic-button
+              [variant]="selectedRequestId() === req.id ? 'cyan' : 'neutral'"
+              [size]="'sm'"
+              (click)="selectRequest.emit(req)"
+            >
+              {{ selectedRequestId() === req.id ? 'Seleccionado' : 'Usar' }}
+            </generic-button>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+</generic-card>
