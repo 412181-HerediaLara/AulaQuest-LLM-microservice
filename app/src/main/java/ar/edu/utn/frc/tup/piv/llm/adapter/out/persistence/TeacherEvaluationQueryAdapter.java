@@ -30,13 +30,19 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
           + " null::varchar as last_reason from llm.published_evaluations p"
           + " where p.course_cohort_id = ?";
 
+  /** Qué es un intento sin nota en un curso: diferido, no completado y sin
+   * evaluación publicada. Lo comparte el conteo del bloqueo de cierre de curso
+   * (US #4996) para que los dos números no puedan desalinearse. */
+  static final String UNSCORED_DEFERRED =
+      " from llm.deferred_evaluations d where d.course_cohort_id = ?"
+          + " and d.state <> 'COMPLETED' and not exists (select 1 from llm.published_evaluations x"
+          + " where x.attempt_id = d.attempt_id)";
+
   /** Intentos diferidos del curso que todavía no tienen nota publicada. */
   private static final String DEFERRED_ROWS =
       "select d.attempt_id, d.learner_id, d.state, d.created_at as evaluated_at,"
           + " null::int as score, null::numeric as confidence, d.retry_count, d.last_reason"
-          + " from llm.deferred_evaluations d where d.course_cohort_id = ?"
-          + " and d.state <> 'COMPLETED' and not exists (select 1 from llm.published_evaluations x"
-          + " where x.attempt_id = d.attempt_id)";
+          + UNSCORED_DEFERRED;
 
   /** Cabecera de una evaluación publicada del curso. */
   private static final String PUBLISHED_DETAIL =

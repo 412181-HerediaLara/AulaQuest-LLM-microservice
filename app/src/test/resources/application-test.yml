@@ -17,6 +17,11 @@ llm:
   rag:
     reindex:
       enabled: false
+  # El conteo de pendientes (US #4996) no trae servicio confiable por defecto: en producción queda
+  # cerrado hasta acordarlo con el servicio de cursos. Los ITs usan este nombre.
+  evaluation:
+    pending:
+      trusted-service: courses-service
   courses:
     base-url: http://localhost:4300
     service-token: integration-test-token
