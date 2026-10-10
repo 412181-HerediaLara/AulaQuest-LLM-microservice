@@ -182,6 +182,53 @@ La tabla es append-only: la fila más reciente de un proveedor es la vigente y e
 El servicio devuelve `X-Request-Id` en la respuesta. No devuelve `traceparent`: lo recibe, lo deja en los
 logs y en la auditoría, pero no lo repite (lo decide `RequestCorrelationFilter`, compartido).
 
+## Bolsa del curso y reparto del profesor (etapa 4, HU J)
+
+El ADMIN fija cuánto dinero de IA tiene un curso y el docente lo reparte entre sus alumnos. Es informativo: un
+alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`). Publicado en el OpenAPI 3.5.0.
+
+| Endpoint | Quién | Qué hace |
+|---|---|---|
+| `PUT /admin/courses/{course_cohort_id}/ai-budget` | ADMIN | Fija el total; cada total distinto agrega una versión |
+| `GET /courses/{course_cohort_id}/ai-budget` | Docente activo del curso | Total, asignado, disponible y consumido |
+| `GET .../ai-budget/students` | Docente activo del curso | Alumnos con dinero asignado |
+| `PUT .../ai-budget/students/{student_id}` | Docente activo, `Idempotency-Key` | Asigna un monto total a un alumno |
+| `POST .../ai-budget/students/bulk` | Docente activo, `Idempotency-Key` | El mismo monto a varios, todo o nada |
+| `GET /me/ai-budget?course_cohort_id=` | El propio alumno | Lo suyo y solo lo suyo |
+
+Migración `V84__course_ai_budget_and_student_allocation.sql`: `llm.course_ai_budget` (total versionado) y
+`llm.student_ai_allocation` (monto total por alumno), ambas append-only, y el índice
+`ai_call_log_course_user_idx` para sumar lo consumido por alumno y curso. Sin claves foráneas: los cursos y los
+alumnos viven en otros servicios.
+
+Reglas:
+
+- **Monto absoluto:** `allocated_usd` es el total asignado al alumno, no un incremento; reasignar reemplaza. El
+  tope usa el aumento neto: bajar a un alumno libera dinero para otro.
+- **Tope:** la suma asignada nunca supera el total (409 `budget_exceeded` con `available_usd`). Un curso sin
+  bolsa tiene total 0.0000, así que rechaza cualquier asignación.
+- **Mínimo:** nada se asigna por debajo de lo que el alumno ya consumió en ese curso, incluido el consumo de un
+  curso sin IA (422 `invalid_amount` con `minimum_usd`).
+- **Total del curso:** el ADMIN no puede bajarlo por debajo de lo ya asignado (422 con `minimum_usd`). Repetir el
+  total vigente no crea una versión nueva. El motivo es obligatorio.
+- **Concurrencia:** un lock por curso (`pg_advisory_xact_lock`) dentro de la transacción serializa las
+  escrituras, así que dos asignaciones simultáneas no pueden superar el total. Las filas se fechan con
+  `clock_timestamp()` al insertar, bajo el lock: `now()` es el inicio de la transacción y podría ordenar mal.
+- **Idempotencia:** misma clave y mismo cuerpo devuelve la respuesta original sin duplicar; misma clave con otro
+  cuerpo, 409. Un pedido rechazado libera su clave.
+- **Membresía:** el docente y cada destinatario se validan contra Courses (`CourseMembershipPort`). Un
+  destinatario que no es alumno activo hace fallar todo el pedido con 403; con Courses caído responde 503. El
+  masivo admite hasta 500 alumnos y los valida de a uno.
+- **Auditoría:** cada total y cada reparto quedan en `llm.audit_events` con autor y motivo.
+- **Origen del crédito:** cada asignación guarda su origen (`ADMIN_POOL`, `PROFESSOR_ASSIGNMENT`). Los orígenes
+  `MARKET_PRIZE` y `MARKET_AUCTION` están previstos para un contrato futuro con Market y no existen: sumarlos
+  exigirá otra migración.
+- **Scopes:** los endpoints del docente y del ADMIN usan `llm.golden-set.manage`; `/me` usa el scope del tutor
+  (`llm.tutor.interact`, servicio `practice-service`). Falta un scope propio de consumo.
+
+El manejador de errores de consumo ahora también cubre estos endpoints. Una falla de Courses (503) ya no se
+confunde con un 401.
+
 ## Limitaciones conocidas
 
 - La fila se escribe en un hilo propio (`AiCallLogWriter`) con una cola acotada: si la base se degrada
@@ -195,6 +242,6 @@ logs y en la auditoría, pero no lo repite (lo decide `RequestCorrelationFilter`
   sobre esta tabla (ver "Consultas de consumo").
 - Todo saldo de proveedor es el declarado: no hay consulta en vivo (`live_status` siempre
   `DECLARED_ONLY`).
-- No existe una pantalla para cargar fondos ni la bolsa por curso: llegan en las etapas siguientes.
+- No existe una pantalla para cargar fondos ni para repartir el dinero: llegan en la etapa 5.
 - Los precios de la tabla no tienen API de administración: se cargan por SQL.
 - No hay un proceso que borre las filas vencidas por la retención.

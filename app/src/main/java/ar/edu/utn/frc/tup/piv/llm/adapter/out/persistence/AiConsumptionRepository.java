@@ -10,12 +10,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -140,6 +144,31 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
             + (includeNonAi ? "" : " where (course_ai_enabled is null or course_ai_enabled)")
             + " group by provider order by provider",
         (rs, row) -> new ProviderUsage(rs.getString("provider"), rs.getBigDecimal("cost_usd")));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, BigDecimal> consumedByUser(UUID courseCohortId, boolean includeNonAi) {
+    Map<UUID, BigDecimal> consumed = new HashMap<>();
+    jdbc.query(
+        "select user_id, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
+            + " where course_cohort_id = ? and user_id is not null"
+            + (includeNonAi ? "" : ONLY_AI) + " group by user_id",
+        rs -> {
+          consumed.put(rs.getObject("user_id", UUID.class), rs.getBigDecimal("cost_usd"));
+        },
+        courseCohortId);
+    return consumed;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public BigDecimal consumedInCourse(UUID courseCohortId, boolean includeNonAi) {
+    return jdbc.queryForObject(
+        "select coalesce(sum(cost_usd), 0) from llm.ai_call_log where course_cohort_id = ?"
+            + (includeNonAi ? "" : ONLY_AI),
+        BigDecimal.class,
+        courseCohortId);
   }
 
   private static String scope(ConsumptionFilter filter) {
