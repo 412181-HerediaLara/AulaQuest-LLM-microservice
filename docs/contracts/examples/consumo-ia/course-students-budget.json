@@ -1,0 +1,27 @@
+{
+  "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+  "include_non_ai": false,
+  "items": [
+    {
+      "student_id": "7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10",
+      "allocated_usd": "2.0000",
+      "consumed_usd": "0.4500",
+      "remaining_usd": "1.5500",
+      "minimum_usd": "0.4500"
+    },
+    {
+      "student_id": "a41f7c33-92d0-4a6b-8c1e-3b5d7f9e2a64",
+      "allocated_usd": "1.4000",
+      "consumed_usd": "0.9000",
+      "remaining_usd": "0.5000",
+      "minimum_usd": "0.9000"
+    },
+    {
+      "student_id": "e2b86d15-6c47-4f08-b9a3-1d4c8e7f5a20",
+      "allocated_usd": "3.0000",
+      "consumed_usd": "0.1000",
+      "remaining_usd": "2.9000",
+      "minimum_usd": "0.1000"
+    }
+  ]
+}

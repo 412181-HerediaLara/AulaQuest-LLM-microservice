@@ -36,6 +36,22 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @Import(AbstractGenerationIT.Config.class)
 abstract class AbstractGenerationIT extends AbstractIntegrationIT {
 
+  /**
+   * Docente de un curso ante el generador. El generador tiene su propio servicio confiable
+   * ({@code llm.generator.trusted-service}, por defecto {@code admin-service}), distinto del de la
+   * API administrativa ({@code backoffice-service}): oculta {@code asTeacher} de la base.
+   */
+  protected static MockHttpServletRequestBuilder asTeacher(
+      MockHttpServletRequestBuilder request, UUID courseId) {
+    return AbstractIntegrationIT.asTeacher(request, courseId)
+        .with(
+            servletRequest -> {
+              servletRequest.removeHeader("X-Service-Id");
+              servletRequest.addHeader("X-Service-Id", "admin-service");
+              return servletRequest;
+            });
+  }
+
   protected static final UUID COHORT = SampleCourseMaterial.COHORT;
   protected static final String BASE = "/api/llm/v1/courses/" + COHORT + "/generation-requests";
 

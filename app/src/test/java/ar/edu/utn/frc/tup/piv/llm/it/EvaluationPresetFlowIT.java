@@ -214,7 +214,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     // Sin el scope del gateway no hay identidad.
     mvc.perform(get(BASE)
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "admin-service")
+            .header("X-Service-Id", "backoffice-service")
             .header("X-Service-Scopes", "otro.scope")
             .header("X-Delegated-User", TEACHER.toString()))
         .andExpect(status().isUnauthorized());
@@ -238,7 +238,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     CURSOS_DEL_DOCENTE.add(courseId);
     return request
         .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "admin-service")
+        .header("X-Service-Id", "backoffice-service")
         .header("X-Service-Scopes", "llm.golden-set.manage")
         .header("X-Delegated-User", user.toString())
         .header("X-Actor-Id", user.toString())

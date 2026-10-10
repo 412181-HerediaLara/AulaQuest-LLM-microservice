@@ -1,0 +1,8 @@
+{
+  "type": "urn:tpi:llm:problem:idempotency-conflict",
+  "title": "Clave de idempotencia reutilizada con otro contenido",
+  "status": 409,
+  "detail": "La Idempotency-Key ya se usó con un payload distinto.",
+  "instance": "/api/llm/admin/consumption/providers/openrouter/funds",
+  "error": "idempotency_conflict"
+}
