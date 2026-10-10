@@ -118,6 +118,22 @@ public class EventOutboxRepository {
         retentionDays);
   }
 
+  /** Dice si ya se encoló un evento de ese tipo para esa clave. Mira también
+   * las filas ya publicadas, hasta que las purga la retención.
+   * @param eventType tipo del evento buscado
+   * @param messageKey clave de partición del mensaje
+   * @return {@code true} si hay al menos una fila */
+  public boolean exists(String eventType, String messageKey) {
+    Boolean found =
+        jdbc.queryForObject(
+            "select exists (select 1 from llm.event_outbox"
+                + " where event_type = ? and message_key = ?)",
+            Boolean.class,
+            eventType,
+            messageKey);
+    return Boolean.TRUE.equals(found);
+  }
+
   /** Cuenta las filas sin publicar que ya no entran al poll: payload corrupto o
    * con {@link #MAX_PUBLISH_ATTEMPTS} fallos acumulados antes de que el contador
    * tuviera tope. Nunca se purgan solas, por eso se reportan.

@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepos
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreNotEvaluated;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -19,9 +20,10 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
-/** Efectos de salida de una evaluación: publica `SCORE_CALCULATED` o
- * `SCORE_DEFERRED` y mantiene la cola diferida y los incidentes de evaluador
- * caído (US #369). Debe llamarse dentro de la transacción de quien evalúa. */
+/** Efectos de salida de una evaluación: publica `SCORE_CALCULATED`,
+ * `SCORE_DEFERRED` o `SCORE_NOT_EVALUATED` y mantiene la cola diferida y los
+ * incidentes de evaluador caído (US #369). Debe llamarse dentro de la
+ * transacción de quien evalúa. */
 @Service
 public class EvaluationOutcomeRecorder {
   /** Motivo del diferimiento por un error inesperado al evaluar. */
@@ -71,6 +73,29 @@ public class EvaluationOutcomeRecorder {
         score);
     deferred.markCompleted(score.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, true));
     metrics.recordScored(start);
+  }
+
+  /** Cierra un intento sin nota por falta de evidencia: publica
+   * `SCORE_NOT_EVALUATED` y cierra su fila diferida, si la había. No anuncia
+   * recuperación: el evaluador no llegó a responder.
+   * @param attempt intento sin evidencia evaluable
+   * @param reason motivo, {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
+  public void recordNotEvaluated(ClosedAttempt attempt, String reason) {
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        attempt.attemptId().toString(),
+        AttemptEvaluationService.SCORE_NOT_EVALUATED,
+        new ScoreNotEvaluated(
+            attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), reason));
+    deferred.markCompleted(attempt.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, false));
+    metrics.recordNotEvaluated(reason);
+  }
+
+  /** @param attemptId intento a consultar
+   * @return si ese intento ya cerró sin nota y no hay que repetirlo */
+  public boolean notEvaluatedAlreadyPublished(UUID attemptId) {
+    return events.alreadyEnqueued(
+        AttemptEvaluationService.SCORE_NOT_EVALUATED, attemptId.toString());
   }
 
   /** Cierra la fila diferida de un intento que ya tenía su evaluación.
