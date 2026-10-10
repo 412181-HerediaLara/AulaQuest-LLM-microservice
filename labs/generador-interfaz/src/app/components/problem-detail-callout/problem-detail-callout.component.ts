@@ -62,7 +62,7 @@ export class ProblemDetailCalloutComponent {
   readonly retryAfter = computed(() => {
     const p = this.problem();
     if (!p || typeof p === 'string') return null;
-    const seconds = p.retry_after ?? p.retryAfter;
+    const seconds = p.retry_after;
     return seconds != null ? `${seconds} s` : null;
   });
 

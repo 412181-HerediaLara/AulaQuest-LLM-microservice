@@ -255,8 +255,7 @@ export class GeneratorService {
     if (problem.pending_question_ids?.length) {
       extras.push(`pendientes: ${problem.pending_question_ids.join(', ')}`);
     }
-    const retrySeconds = problem.retry_after ?? problem.retryAfter;
-    if (retrySeconds != null) extras.push(`retry_after: ${retrySeconds}s`);
+    if (problem.retry_after != null) extras.push(`retry_after: ${problem.retry_after}s`);
     return extras.length > 0 ? `${base} (${extras.join('; ')})` : base;
   }
 
@@ -265,8 +264,6 @@ export class GeneratorService {
     if (error.error && typeof error.error === 'object') {
       pd = error.error as ProblemDetail;
       if (!pd.status) pd.status = error.status;
-      if (pd.retry_after != null && pd.retryAfter == null) pd.retryAfter = pd.retry_after;
-      if (pd.retryAfter != null && pd.retry_after == null) pd.retry_after = pd.retryAfter;
     } else {
       pd = {
         status: error.status,

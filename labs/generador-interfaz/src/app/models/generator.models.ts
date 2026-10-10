@@ -78,7 +78,6 @@ export interface DraftCounts {
 
 export interface DraftView {
   generation_request_id: string;
-  request_id?: string;
   version: number;
   status: DraftStatus;
   created_at?: string;
@@ -121,7 +120,6 @@ export interface ProblemDetail {
   affected_question_ids?: string[];
   limit?: number;
   retry_after?: number;
-  retryAfter?: number;
   error?: string;
   function?: string;
   request_id?: string;

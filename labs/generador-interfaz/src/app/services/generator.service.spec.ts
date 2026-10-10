@@ -71,7 +71,6 @@ describe('GeneratorService', () => {
       error: err => {
         expect(err.status).toBe(429);
         expect(err.retry_after).toBe(30);
-        expect(err.retryAfter).toBe(30);
       },
     });
 
