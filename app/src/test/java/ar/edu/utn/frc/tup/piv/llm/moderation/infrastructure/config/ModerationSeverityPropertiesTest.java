@@ -23,9 +23,9 @@ class ModerationSeverityPropertiesTest {
     props.setProviders(providers);
 
     var classifier = props.classifier();
-    assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "omni")))
+    assertThat(classifier.assess(new ClassificationResult(0.9, true, "OFFENSIVE", "omni")).severity())
         .isEqualTo(ModerationSeverity.ALTA);
-    assertThat(classifier.severity(new ClassificationResult(0.6, true, "OFFENSIVE", "omni")))
+    assertThat(classifier.assess(new ClassificationResult(0.6, true, "OFFENSIVE", "omni")).severity())
         .isEqualTo(ModerationSeverity.MEDIA);
   }
 
@@ -54,12 +54,12 @@ class ModerationSeverityPropertiesTest {
     props.setProviders(providers);
 
     var classifier = props.classifier();
-    assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "omni-moderation")))
+    assertThat(classifier.assess(new ClassificationResult(0.9, true, "OFFENSIVE", "omni-moderation")).severity())
         .isEqualTo(ModerationSeverity.ALTA);
-    assertThat(classifier.severity(new ClassificationResult(0.9, true, "OFFENSIVE", "llama-guard")))
+    assertThat(classifier.assess(new ClassificationResult(0.9, true, "OFFENSIVE", "llama-guard")).severity())
         .isEqualTo(ModerationSeverity.ALTA);
     // Sin umbrales para un provider desconocido cae al default.
-    assertThat(classifier.severity(new ClassificationResult(0.9, true, "X", "desconocido")))
+    assertThat(classifier.assess(new ClassificationResult(0.9, true, "X", "desconocido")).severity())
         .isEqualTo(ModerationSeverity.ALTA);
   }
 }
