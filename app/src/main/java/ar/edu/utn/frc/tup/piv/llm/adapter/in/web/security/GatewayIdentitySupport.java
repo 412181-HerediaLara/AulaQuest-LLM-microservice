@@ -40,6 +40,22 @@ public final class GatewayIdentitySupport {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
   }
 
+  /** Consulta de servicio a servicio: exige servicio y scope, y el usuario
+   * delegado es opcional (queda {@code null} si no viene).
+   * @param trustedService identidad de servicio confiable esperada.
+   * @param requiredScope scope requerido para la operación.
+   * @return el llamador, con el usuario delegado si lo informó.
+   * @throws ResponseStatusException 401 sin permiso; 403 delegado inválido */
+  public static CallerIdentity requireServiceOnly(String trustedService, String requiredScope) {
+    Authentication auth = requireTrusted(trustedService, requiredScope);
+    GatewayCallerDetails details = detailsOf(auth);
+    String delegated = details.delegatedUser();
+    if (delegated == null || delegated.isBlank()) {
+      return new CallerIdentity(auth.getName(), null, details.requestId(), details.traceparent());
+    }
+    return callerIdentity(auth);
+  }
+
   /** Tutor: sin delegado (o en workbench) el alumno es {@code learnerId}.
    * @param trustedService servicio confiable esperado.
    * @param requiredScope scope requerido.
