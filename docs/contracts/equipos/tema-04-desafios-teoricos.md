@@ -182,8 +182,8 @@ Headers: `Idempotency-Key: <uuid>`, `Content-Type: application/json`.
 {
   "kind": "THEORY",
   "total_questions": 10,
-  "type_percent": { "MULTIPLE_CHOICE": 50, "TRUE_FALSE": 20, "SINGLE_WORD": 10, "ESSAY": 20 },
-  "difficulty_percent": { "EASY": 30, "MEDIUM": 50, "HARD": 20 },
+  "type_percent": { "multiple_choice": 50, "true_false": 20, "single_word": 10, "essay": 20 },
+  "difficulty_percent": { "easy": 30, "medium": 50, "hard": 20 },
   "documents": [
     { "document_id": "…", "page_from": 1, "page_to": 12 },
     { "document_id": "…" }
@@ -197,8 +197,8 @@ Headers: `Idempotency-Key: <uuid>`, `Content-Type: application/json`.
 |---|---|---|
 | `kind` | sí | Tema 04 siempre manda `THEORY` |
 | `total_questions` | sí | 1 a 30 |
-| `type_percent` | sí | enteros por tipo, suman 100 |
-| `difficulty_percent` | sí | enteros por dificultad, suman 100 |
+| `type_percent` | sí | enteros por tipo, suman 100. Las claves van en snake_case; también se aceptan en mayúscula. La misma clave en las dos formas da 400 |
+| `difficulty_percent` | sí | enteros por dificultad, suman 100. Mismas reglas de claves que `type_percent` |
 | `documents` | sí | 1 a 5, sin repetir; `page_from` y `page_to` son opcionales y tienen que existir en el documento |
 | `focus_topic` | no | hasta 200 caracteres |
 | `instructions` | no | hasta 1000 caracteres |
