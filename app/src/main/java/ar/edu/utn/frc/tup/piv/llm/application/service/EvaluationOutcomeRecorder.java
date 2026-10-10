@@ -48,23 +48,28 @@ public class EvaluationOutcomeRecorder {
   private final EvaluationMetrics metrics;
   /** Marcas de revisión de los intentos. */
   private final EvaluationReviewFlagPort reviewFlags;
+  /** Compuerta de calibración, que el reintento vuelve a consultar. */
+  private final EvaluationAvailabilityService availability;
 
   /** @param eventsParam outbox transaccional de eventos
    * @param deferredParam cola de intentos diferidos
    * @param incidentsParam incidentes de evaluador caído
    * @param metricsParam métricas Micrometer del evaluador
-   * @param reviewFlagsParam marcas de revisión de los intentos */
+   * @param reviewFlagsParam marcas de revisión de los intentos
+   * @param availabilityParam compuerta de calibración de los reintentos */
   public EvaluationOutcomeRecorder(
       KafkaEventProducer eventsParam,
       DeferredEvaluationRepository deferredParam,
       EvaluatorIncidentRepository incidentsParam,
       EvaluationMetrics metricsParam,
-      EvaluationReviewFlagPort reviewFlagsParam) {
+      EvaluationReviewFlagPort reviewFlagsParam,
+      EvaluationAvailabilityService availabilityParam) {
     this.events = eventsParam;
     this.deferred = deferredParam;
     this.incidents = incidentsParam;
     this.metrics = metricsParam;
     this.reviewFlags = reviewFlagsParam;
+    this.availability = availabilityParam;
   }
 
   /** Publica el puntaje, cierra la fila diferida del intento (si la había) y
@@ -102,6 +107,22 @@ public class EvaluationOutcomeRecorder {
   public boolean notEvaluatedAlreadyPublished(UUID attemptId) {
     return events.alreadyEnqueued(
         AttemptEvaluationService.SCORE_NOT_EVALUATED, attemptId.toString());
+  }
+
+  /** Revalida la calibración de un intento diferido antes de reintentarlo.
+   * Si dejó de ser válida, lo encola en calibración pendiente y cierra su
+   * fila diferida sin publicar otro `SCORE_DEFERRED`.
+   * @param attempt intento diferido a reintentar
+   * @return {@code true} si quedó esperando calibración
+   * @throws CalibrationNotAssignedException si no tiene calibración asignada */
+  public boolean deferToCalibration(ClosedAttempt attempt) {
+    // Un reintento no trae eventId: la clave de idempotencia es el intento.
+    UUID key = attempt.attemptId();
+    if (!availability.queueWhenUnavailable(key, attempt.challengeId(), key)) {
+      return false;
+    }
+    deferred.markCompleted(key).ifPresent(id -> closeIncidentIfDrained(id, false));
+    return true;
   }
 
   /** Cierra la fila diferida de un intento que ya tenía su evaluación.
@@ -224,6 +245,7 @@ public class EvaluationOutcomeRecorder {
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
+            attempt.challengeId(),
             attempt.transcript(),
             incidentId),
         reason,
@@ -243,6 +265,7 @@ public class EvaluationOutcomeRecorder {
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
+            attempt.challengeId(),
             attempt.transcript(),
             null),
         UNEXPECTED_ERROR,

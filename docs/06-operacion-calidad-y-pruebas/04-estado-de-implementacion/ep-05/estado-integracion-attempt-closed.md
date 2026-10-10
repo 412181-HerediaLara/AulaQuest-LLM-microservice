@@ -63,7 +63,8 @@ Ya implementado en la rama `feature/evaluador-resultado-sin-nota` (ver la secci�
 - **Límites del piloto:** no se valida cantidad de turnos, largo por turno ni tamaño del evento. No hay límites de
   Kafka configurados en el repo (solo `max-request-size` HTTP, `application.yml:34`).
 - **`challengeId`:** opcional en el listener; el mapeo cohorte → curso no existe, por eso la compuerta no puede
-  validar la calibración de un curso (bloquea #752 y #761).
+  validar la calibración de un curso (bloquea #752; #761 ya revalida al reintentar cuando el aviso trae
+  `challengeId`).
 - **Dead-letter:** desde el PR #121 los rechazos de `ATTEMPT_CLOSED` guardan solo metadatos
   (`DeadLetterPublisher.sendRedacted`: ids, tamaño y SHA-256), no el cuerpo. Las filas anteriores pueden conservar
   `raw_value` y un trigger bloquea `UPDATE` y `DELETE`

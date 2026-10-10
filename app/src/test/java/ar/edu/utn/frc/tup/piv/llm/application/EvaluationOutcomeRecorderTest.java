@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -16,6 +17,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository.EvaluatorIncident;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
@@ -38,9 +41,11 @@ class EvaluationOutcomeRecorderTest {
   private final DeferredEvaluationRepository deferred = mock(DeferredEvaluationRepository.class);
   private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
   private final EvaluationReviewFlagPort reviewFlags = mock(EvaluationReviewFlagPort.class);
+  private final EvaluationAvailabilityService availability =
+      mock(EvaluationAvailabilityService.class);
   private final EvaluationOutcomeRecorder recorder =
       new EvaluationOutcomeRecorder(
-          events, deferred, incidents, new EvaluationMetrics(null), reviewFlags);
+          events, deferred, incidents, new EvaluationMetrics(null), reviewFlags, availability);
 
   private final ClosedAttempt attempt =
       new ClosedAttempt(
@@ -209,9 +214,60 @@ class EvaluationOutcomeRecorderTest {
     assertThat(queued.getValue().courseCohortId()).isEqualTo(attempt.courseCohortId());
     assertThat(queued.getValue().learnerId()).isEqualTo(attempt.learnerId());
     assertThat(queued.getValue().transcript()).isEqualTo(attempt.transcript());
+    assertThat(queued.getValue().challengeId()).isEqualTo(attempt.challengeId());
     assertThat(queued.getValue().incidentId()).isNull();
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
     verify(incidents, never()).openIncidentIfNone(any(), any());
+  }
+
+  @Test
+  void aDeferredAttemptIsQueuedWithItsChallengeSoTheRetryCanRevalidateTheCalibration() {
+    recorder.recordDeferred(attempt, "INVALID_MODEL_RESPONSE", retryFrom);
+
+    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    verify(deferred).enqueue(queued.capture(), eq("INVALID_MODEL_RESPONSE"), eq(retryFrom));
+    assertThat(queued.getValue().challengeId()).isEqualTo(attempt.challengeId());
+  }
+
+  @Test
+  void anAttemptWhoseCalibrationIsNoLongerValidWaitsForItWithoutAnotherScoreDeferred() {
+    var incidentId = UUID.randomUUID();
+    when(availability.queueWhenUnavailable(
+            attempt.attemptId(), attempt.challengeId(), attempt.attemptId()))
+        .thenReturn(true);
+    when(deferred.markCompleted(attempt.attemptId())).thenReturn(Optional.of(incidentId));
+    when(deferred.countOpenByIncident(incidentId)).thenReturn(0);
+    when(incidents.resolveIncident(incidentId)).thenReturn(true);
+
+    assertThat(recorder.deferToCalibration(attempt)).isTrue();
+
+    verify(deferred).markCompleted(attempt.attemptId());
+    // El evaluador no respondió: se cierra el incidente, pero no se anuncia una recuperación.
+    verify(incidents).resolveIncident(incidentId);
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void anAttemptWithAValidCalibrationIsLeftToTheEvaluation() {
+    when(availability.queueWhenUnavailable(
+            attempt.attemptId(), attempt.challengeId(), attempt.attemptId()))
+        .thenReturn(false);
+
+    assertThat(recorder.deferToCalibration(attempt)).isFalse();
+
+    verify(deferred, never()).markCompleted(any());
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void aChallengeWithoutAssignedCalibrationFailsTheCheckAndKeepsTheDeferredRow() {
+    when(availability.queueWhenUnavailable(any(), any(), any()))
+        .thenThrow(new CalibrationNotAssignedException(attempt.challengeId()));
+
+    assertThatThrownBy(() -> recorder.deferToCalibration(attempt))
+        .isInstanceOf(CalibrationNotAssignedException.class);
+
+    verify(deferred, never()).markCompleted(any());
   }
 
   private static ScoreCalculated scoreOf(ClosedAttempt closed) {
@@ -226,6 +282,7 @@ class EvaluationOutcomeRecorderTest {
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
+            attempt.challengeId(),
             null,
             incidentId),
         5,

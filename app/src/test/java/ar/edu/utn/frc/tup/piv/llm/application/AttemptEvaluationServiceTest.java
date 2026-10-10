@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
@@ -75,7 +76,8 @@ class AttemptEvaluationServiceTest {
   private final EvaluationOutcomeRecorder outcomes =
       new EvaluationOutcomeRecorder(
           events, deferredQueue, incidents,
-          new EvaluationMetrics(null), mock(EvaluationReviewFlagPort.class));
+          new EvaluationMetrics(null), mock(EvaluationReviewFlagPort.class),
+          mock(EvaluationAvailabilityService.class));
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           rubrics,

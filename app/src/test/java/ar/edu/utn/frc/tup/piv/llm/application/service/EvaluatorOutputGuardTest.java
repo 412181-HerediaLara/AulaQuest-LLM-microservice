@@ -69,7 +69,8 @@ class EvaluatorOutputGuardTest {
           mock(DeferredEvaluationRepository.class),
           mock(EvaluatorIncidentRepository.class),
           new EvaluationMetrics(registry),
-          mock(EvaluationReviewFlagPort.class));
+          mock(EvaluationReviewFlagPort.class),
+          mock(EvaluationAvailabilityService.class));
   private final AttemptEvaluationService service = serviceWith(evaluationConfig(40));
   private final ClosedAttempt attempt =
       new ClosedAttempt(
