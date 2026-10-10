@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
-/** HU N (Fase 1 de consumo de IA) con Postgres real (V81): registro persistente sin texto, costo exacto,
+/** HU N (Fase 1 de consumo de IA) con Postgres real (V82): registro persistente sin texto, costo exacto,
  * precios por modelo y reconstrucción de contadores tras un reinicio. */
 @DisplayName("HU N — Registro persistente de llamadas de IA")
 class AiCallLogIT extends AbstractIntegrationIT {

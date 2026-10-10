@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -48,8 +47,8 @@ public class GatewayUsageLog {
   private final MeterRegistry meters;
   /** Calculadora del costo exacto de cada llamada. */
   private final AiCallCostCalculator calculator;
-  /** Registro persistente de llamadas, o {@code null} sin base. */
-  private final AiCallLogPort logPort;
+  /** Escritor del registro persistente, o {@code null} sin base. */
+  private final AiCallLogWriter writer;
   /** Dato "el curso usa IA", o {@code null} si no hay fuente. */
   private final CourseAiEnabledPort courseAi;
 
@@ -205,17 +204,17 @@ public class GatewayUsageLog {
 
   /** @param metersParam registro Micrometer, o {@code null} si no hay uno
    * @param calculatorParam calculadora del costo exacto
-   * @param logPortParam registro persistente, o {@code null} si no hay base
+   * @param writerParam escritor del registro, o {@code null} si no hay base
    * @param courseAiParam dato "el curso usa IA", o {@code null} */
   @Autowired
   public GatewayUsageLog(
       @Autowired(required = false) MeterRegistry metersParam,
       AiCallCostCalculator calculatorParam,
-      @Autowired(required = false) AiCallLogPort logPortParam,
+      @Autowired(required = false) AiCallLogWriter writerParam,
       @Autowired(required = false) CourseAiEnabledPort courseAiParam) {
     this.meters = metersParam;
     this.calculator = calculatorParam;
-    this.logPort = logPortParam;
+    this.writer = writerParam;
     this.courseAi = courseAiParam;
   }
 
@@ -361,11 +360,11 @@ public class GatewayUsageLog {
   }
 
   private void persist(CallOutcome call, AiCallAttribution attribution, BigDecimal exactCost) {
-    if (logPort == null) {
+    if (writer == null) {
       return;
     }
     try {
-      logPort.save(
+      writer.write(
           new AiCallEntry(
               Instant.now(),
               new AiCallEntry.Call(

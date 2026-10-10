@@ -46,7 +46,11 @@ class GatewayUsageLogExactCostTest {
     var prices = new HashMap<String, Double>();
     prices.put("acme", 0.0001);
     props.getPricing().setUsdPer1kTokens(prices);
-    return new GatewayUsageLog(null, new AiCallCostCalculator(props, null), port, courseAi::apply);
+    return new GatewayUsageLog(
+        null,
+        new AiCallCostCalculator(props, null),
+        AiCallLogWriter.synchronous(port),
+        courseAi::apply);
   }
 
   private static CallOutcome call(Outcome outcome, boolean charged) {

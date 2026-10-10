@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -11,7 +12,7 @@ public record GatewayBudgetSnapshotResponse(
     ModelFunction function,
     LocalDate period,
     int calls,
-    @JsonProperty("cost_usd") BigDecimal costUsd,
+    @JsonProperty("cost_usd") @JsonSerialize(using = PlainDecimalSerializer.class) BigDecimal costUsd,
     GatewayBudgetLimitResponse limit) {
 
   /**

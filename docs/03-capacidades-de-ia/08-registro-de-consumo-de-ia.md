@@ -7,7 +7,7 @@
 
 ## Qué se guarda
 
-Migración `V81__ai_call_log_and_model_price.sql`. Solo metadatos de la llamada; **nunca** el texto del
+Migración `V82__ai_call_log_and_model_price.sql`. Solo metadatos de la llamada; **nunca** el texto del
 pedido, de la respuesta, soluciones ni credenciales.
 
 | Columna | Obligatoria | Nota |
@@ -84,8 +84,10 @@ Cuando Courses publique el dato por cohorte (historia ref 7692) alcanza con camb
 
 ## Limitaciones conocidas
 
-- El insert es síncrono (una escritura por llamada) y un fallo solo deja un warning: se pierde esa
-  fila, no la llamada de IA.
+- La fila se escribe en un hilo propio (`AiCallLogWriter`) con una cola acotada: si la base se degrada
+  la llamada de IA no espera. Con la cola llena (`llm.consumption.queue-capacity`, 1000 por defecto)
+  se descarta la fila y queda un warning, y las filas en cola se pierden si el proceso muere. Para
+  escribir en el mismo hilo (pruebas) se usa `llm.consumption.async-persist=false`.
 - Los contadores del presupuesto se reconstruyen con las filas `OK` y con las que tienen costo
   mayor a cero. Un `TIMEOUT` de TUTOR que descontó del presupuesto pero con precio `0` (proveedor sin
   precio configurado) no se reconstruye.

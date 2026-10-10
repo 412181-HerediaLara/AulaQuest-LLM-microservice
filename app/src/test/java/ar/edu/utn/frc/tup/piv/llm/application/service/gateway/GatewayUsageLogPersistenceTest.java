@@ -57,7 +57,10 @@ class GatewayUsageLogPersistenceTest {
     prices.put("acme", 0.0006);
     props.getPricing().setUsdPer1kTokens(prices);
     return new GatewayUsageLog(
-        null, new AiCallCostCalculator(props, null), port, courseId -> courseAiEnabled);
+        null,
+        new AiCallCostCalculator(props, null),
+        AiCallLogWriter.synchronous(port),
+        courseId -> courseAiEnabled);
   }
 
   private static CallOutcome call(Outcome outcome) {

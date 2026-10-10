@@ -1,4 +1,4 @@
--- V81__ai_call_log_and_model_price.sql
+-- V82__ai_call_log_and_model_price.sql
 -- Registro persistente de cada llamada de IA del Gateway (HU N, Fase 1 de consumo y costo de IA) y
 -- precios por modelo configurables. Sin columnas de prompt, respuesta ni credenciales: solo
 -- metadatos de la llamada. Dominio, curso y usuario son opcionales (llamadas anteriores o de

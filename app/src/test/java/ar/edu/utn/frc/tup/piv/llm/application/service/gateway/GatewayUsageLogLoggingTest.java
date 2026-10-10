@@ -27,7 +27,7 @@ class GatewayUsageLogLoggingTest {
   private static final String SECRET_PROMPT = "PROMPT-SECRETO-no-debe-aparecer";
 
   private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
-  private final Logger logger = (Logger) LoggerFactory.getLogger(GatewayUsageLog.class);
+  private final Logger logger = (Logger) LoggerFactory.getLogger(AiCallLogWriter.class);
 
   @BeforeEach
   void attach() {
@@ -55,7 +55,11 @@ class GatewayUsageLogLoggingTest {
           }
         };
     var usage =
-        new GatewayUsageLog(null, new AiCallCostCalculator(new GatewayProperties(), null), port, null);
+        new GatewayUsageLog(
+            null,
+            new AiCallCostCalculator(new GatewayProperties(), null),
+            AiCallLogWriter.synchronous(port),
+            null);
 
     usage.record(
         new CallOutcome(
