@@ -30,7 +30,6 @@ describe('GenerationRequestHistoryListComponent', () => {
     fixture.componentRef.setInput('requests', [
       {
         id: 'req-1',
-        course_cohort_id: 'coh-1',
         status: 'READY',
         total_questions: 5,
         attempts: 1,

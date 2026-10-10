@@ -62,7 +62,7 @@
           </div>
         }
 
-        @if (!polling() && (s.status === 'SUBMITTED' || s.status === 'IN_PROGRESS')) {
+        @if (!polling() && (s.status === 'PENDING' || s.status === 'GENERATING')) {
           <div class="resume-row">
             <generic-button [variant]="'cyan'" [size]="'sm'" (click)="retryPolling.emit()">
               Reanudar sondeo

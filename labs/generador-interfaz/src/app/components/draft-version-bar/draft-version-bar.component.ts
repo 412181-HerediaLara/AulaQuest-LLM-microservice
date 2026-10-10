@@ -60,6 +60,11 @@ export class DraftVersionBarComponent {
     this.isApproved() ? 'CONJUNTO APROBADO' : 'EN REVISIÓN',
   );
 
+  readonly totalCount = computed(() => {
+    const c = this.counts();
+    return (c?.pending ?? 0) + (c?.approved ?? 0) + (c?.discarded ?? 0);
+  });
+
   onLoadClick(): void {
     const v = Number(this.selectedVersionInput());
     if (v >= 1) {

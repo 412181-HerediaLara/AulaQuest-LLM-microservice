@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { interval, of, switchMap, timer } from 'rxjs';
+import { Subscription, finalize, forkJoin, interval, of, switchMap, timer } from 'rxjs';
 import { ToastService } from '@2026-p4-fe/ui';
 import {
   DraftCounts,
@@ -84,7 +84,7 @@ export class GeneratorDashboardComponent implements OnInit {
   readonly questionMutatingId = signal<string | null>(null);
   readonly questionResults = signal<Record<string, QuestionActionResult>>({});
 
-  private pollSubscription: any = null;
+  private pollSubscription: Subscription | null = null;
 
   ngOnInit(): void {
     this.checkHealth();
@@ -180,7 +180,7 @@ export class GeneratorDashboardComponent implements OnInit {
 
   handleSelectRequest(req: GenerationRequestSummary): void {
     this.currentStatus.set(req);
-    if (req.status === 'SUBMITTED' || req.status === 'IN_PROGRESS') {
+    if (req.status === 'PENDING' || req.status === 'GENERATING') {
       this.startPolling(this.currentCohortId(), req.id);
     } else if (req.status === 'READY') {
       this.stopPolling();
@@ -263,16 +263,17 @@ export class GeneratorDashboardComponent implements OnInit {
   handleSaveQuestion(event: { questionId: string; payload: QuestionEditionPayload }): void {
     const s = this.currentStatus();
     if (!s) return;
+    const cohortId = this.currentCohortId();
     this.questionMutatingId.set(event.questionId);
 
-    this.service.saveQuestionEdition(s.course_cohort_id, s.id, event.questionId, event.payload).subscribe({
+    this.service.saveQuestionEdition(cohortId, s.id, event.questionId, event.payload).subscribe({
       next: () => {
         this.questionMutatingId.set(null);
         this.questionResults.update(map => ({
           ...map,
           [event.questionId]: { kind: 'ok', message: 'Pregunta guardada.' },
         }));
-        this.loadDraft(s.course_cohort_id, s.id, this.currentDraft()?.version);
+        this.loadDraft(cohortId, s.id, this.currentDraft()?.version);
       },
       error: (err: ProblemDetail) => {
         this.questionMutatingId.set(null);
@@ -287,16 +288,17 @@ export class GeneratorDashboardComponent implements OnInit {
   handleReviewStatus(event: { questionId: string; status: QuestionReviewStatus }): void {
     const s = this.currentStatus();
     if (!s) return;
+    const cohortId = this.currentCohortId();
     this.questionMutatingId.set(event.questionId);
 
-    this.service.updateReviewStatus(s.course_cohort_id, s.id, event.questionId, event.status).subscribe({
+    this.service.updateReviewStatus(cohortId, s.id, event.questionId, event.status).subscribe({
       next: () => {
         this.questionMutatingId.set(null);
         this.questionResults.update(map => ({
           ...map,
           [event.questionId]: { kind: 'ok', message: event.status },
         }));
-        this.loadDraft(s.course_cohort_id, s.id, this.currentDraft()?.version);
+        this.loadDraft(cohortId, s.id, this.currentDraft()?.version);
       },
       error: (err: ProblemDetail) => {
         this.questionMutatingId.set(null);
@@ -311,16 +313,17 @@ export class GeneratorDashboardComponent implements OnInit {
   handleRegenerateQuestion(questionId: string): void {
     const s = this.currentStatus();
     if (!s) return;
+    const cohortId = this.currentCohortId();
     this.questionMutatingId.set(questionId);
 
-    this.service.regenerateQuestion(s.course_cohort_id, s.id, questionId).subscribe({
+    this.service.regenerateQuestion(cohortId, s.id, questionId).subscribe({
       next: () => {
         this.questionMutatingId.set(null);
         this.questionResults.update(map => ({
           ...map,
           [questionId]: { kind: 'ok', message: 'Pregunta regenerada exitosamente.' },
         }));
-        this.loadDraft(s.course_cohort_id, s.id, this.currentDraft()?.version);
+        this.loadDraft(cohortId, s.id, this.currentDraft()?.version);
       },
       error: (err: ProblemDetail) => {
         this.questionMutatingId.set(null);
@@ -341,36 +344,39 @@ export class GeneratorDashboardComponent implements OnInit {
     if (!pending.length) return;
 
     this.isDraftBusy.set(true);
-    let completed = 0;
+    const cohortId = this.currentCohortId();
+    const requestId = s.id;
+    const calls = pending.map(q =>
+      this.service.updateReviewStatus(cohortId, requestId, q.id, 'APPROVED')
+    );
 
-    pending.forEach(q => {
-      this.service.updateReviewStatus(s.course_cohort_id, s.id, q.id, 'APPROVED').subscribe({
+    forkJoin(calls)
+      .pipe(
+        finalize(() => this.isDraftBusy.set(false))
+      )
+      .subscribe({
         next: () => {
-          completed++;
-          if (completed === pending.length) {
-            this.isDraftBusy.set(false);
-            this.toast.show({ message: `${completed} preguntas aprobadas.`, tone: 'green' });
-            this.loadDraft(s.course_cohort_id, s.id, draft.version);
-          }
+          this.toast.show({ message: `${pending.length} preguntas aprobadas.`, tone: 'green' });
+          this.loadDraft(cohortId, requestId, draft.version);
         },
         error: (err: ProblemDetail) => {
           this.activeProblem.set(err);
-          this.isDraftBusy.set(false);
+          this.loadDraft(cohortId, requestId, draft.version);
         },
       });
-    });
   }
 
   handleApproveSet(event: { acknowledgeRetiredSources: boolean }): void {
     const s = this.currentStatus();
     if (!s) return;
+    const cohortId = this.currentCohortId();
     this.isDraftBusy.set(true);
 
-    this.service.approveSet(s.course_cohort_id, s.id, event.acknowledgeRetiredSources).subscribe({
+    this.service.approveSet(cohortId, s.id, event.acknowledgeRetiredSources).subscribe({
       next: () => {
         this.isDraftBusy.set(false);
         this.toast.show({ message: '¡Conjunto de preguntas aprobado formalmente!', tone: 'green' });
-        this.loadDraft(s.course_cohort_id, s.id, this.currentDraft()?.version);
+        this.loadDraft(cohortId, s.id, this.currentDraft()?.version);
       },
       error: (err: ProblemDetail) => {
         this.isDraftBusy.set(false);
@@ -382,13 +388,14 @@ export class GeneratorDashboardComponent implements OnInit {
   handleNewVersion(): void {
     const s = this.currentStatus();
     if (!s) return;
+    const cohortId = this.currentCohortId();
     this.isDraftBusy.set(true);
 
-    this.service.createNewVersion(s.course_cohort_id, s.id).subscribe({
+    this.service.createNewVersion(cohortId, s.id).subscribe({
       next: ({ nextVersion }) => {
         this.isDraftBusy.set(false);
         this.toast.show({ message: `Nueva versión v${nextVersion} abierta.`, tone: 'cyan' });
-        this.loadDraft(s.course_cohort_id, s.id, nextVersion);
+        this.loadDraft(cohortId, s.id, nextVersion);
       },
       error: (err: ProblemDetail) => {
         this.isDraftBusy.set(false);

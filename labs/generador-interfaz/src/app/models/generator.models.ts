@@ -9,7 +9,7 @@ export type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 
 export type QuestionReviewStatus = 'PENDING' | 'APPROVED' | 'DISCARDED';
 
-export type GenerationJobState = 'SUBMITTED' | 'IN_PROGRESS' | 'READY' | 'FAILED';
+export type GenerationJobState = 'PENDING' | 'GENERATING' | 'READY' | 'FAILED';
 
 export type DraftStatus = 'IN_REVIEW' | 'APPROVED';
 
@@ -31,11 +31,12 @@ export interface GenerationRequestPayload {
 
 export interface GenerationRequestSummary {
   id: string;
-  course_cohort_id: string;
   status: GenerationJobState;
   total_questions: number;
   attempts: number;
   created_at: string;
+  started_at?: string;
+  finished_at?: string;
   failure_code?: string;
   failure_detail?: string;
 }
@@ -73,13 +74,14 @@ export interface DraftCounts {
   pending: number;
   approved: number;
   discarded: number;
-  total: number;
 }
 
 export interface DraftView {
-  request_id: string;
+  generation_request_id: string;
+  request_id?: string;
   version: number;
   status: DraftStatus;
+  created_at?: string;
   approved_by: string | null;
   approved_at: string | null;
   counts: DraftCounts;
@@ -118,6 +120,7 @@ export interface ProblemDetail {
   pending_question_ids?: string[];
   affected_question_ids?: string[];
   limit?: number;
+  retry_after?: number;
   retryAfter?: number;
   error?: string;
   function?: string;

@@ -67,7 +67,7 @@
           [approvedBy]="draft.approved_by"
           [approvedAt]="draft.approved_at"
           [busy]="isDraftBusy()"
-          (loadVersion)="loadDraft(currentCohortId(), draft.request_id, $event)"
+          (loadVersion)="loadDraft(currentCohortId(), draft.generation_request_id || draft.request_id || currentStatus()!.id, $event)"
           (approveAllPending)="handleApproveAllPending()"
           (approveSet)="handleApproveSet($event)"
           (newVersion)="handleNewVersion()"

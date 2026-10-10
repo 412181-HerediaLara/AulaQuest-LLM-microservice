@@ -26,7 +26,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 ### 2.1. `ProblemDetailCalloutComponent`
 * **Selector:** `app-problem-detail-callout`
 * **Ruta de importación:** `labs/generador-interfaz/src/app/components/problem-detail-callout/problem-detail-callout.component.ts`
-* **Propósito:** Banner accesible para desplegar errores estándar RFC 7807 (`application/problem+json`). Lista violaciones de validación, tiempos de espera (`retryAfter`) y preguntas pendientes sin filtrar datos sensibles.
+* **Propósito:** Banner accesible para desplegar errores estándar RFC 7807 (`application/problem+json`). Lista violaciones de validación, tiempos de espera (`retry_after`) y preguntas pendientes sin filtrar datos sensibles.
 
 #### Inputs y Outputs
 | Propiedad | Tipo | Requerido | Descripción |
@@ -156,7 +156,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 ### 2.6. `GenerationStatusCardComponent`
 * **Selector:** `app-generation-status-card`
 * **Ruta de importación:** `labs/generador-interfaz/src/app/components/generation-status-card/generation-status-card.component.ts`
-* **Propósito:** Tarjeta de monitoreo del ciclo de vida del trabajo de generación (`SUBMITTED` $\to$ `IN_PROGRESS` $\to$ `READY` / `FAILED`). Muestra intentos, detalles de falla y estado del sondeo en vivo.
+* **Propósito:** Tarjeta de monitoreo del ciclo de vida del trabajo de generación (`PENDING` $\to$ `GENERATING` $\to$ `READY` / `FAILED`). Muestra intentos, detalles de falla y estado del sondeo en vivo.
 
 #### Inputs y Outputs
 | Propiedad | Tipo | Requerido | Descripción |
@@ -346,7 +346,7 @@ bootstrapApplication(AppComponent, {
 |---|:---:|---|
 | **CA1:** Reproducción fiel de flujos | ✅ **CUMPLIDO** | Se migraron las 4 secciones y 8 flujos de `index.html`: Setup de modelo, solicitud, polling con intentos, revisión y edición de preguntas, fragmentos RAG, regeneración con límite de 3 y versionado. |
 | **CA2:** Componentes standalone con I/O documentados | ✅ **CUMPLIDO** | 10 componentes standalone creados, documentados en esta ficha y en [`inventario-y-diseno-componentes-generador.md`](inventario-y-diseno-componentes-generador.md) con tipado estricto. |
-| **CA3:** Manejo controlado de errores 400, 429 y 5xx | ✅ **CUMPLIDO** | Integrado en `GeneratorService` y `ProblemDetailCalloutComponent`. El botón de "Pedido inválido" verifica el 400 con violaciones; el 429 muestra tiempo de reintento (`retryAfter`) sin duplicar envíos. |
+| **CA3:** Manejo controlado de errores 400, 429 y 5xx | ✅ **CUMPLIDO** | Integrado en `GeneratorService` y `ProblemDetailCalloutComponent`. El botón de "Pedido inválido" verifica el 400 con violaciones; el 429 muestra tiempo de reintento (`retry_after`) sin duplicar envíos. |
 | **CA4 (negativo):** No almacenar claves, prompts ni solución esperada | ✅ **CUMPLIDO** | Ningún componente guarda credenciales ni tokens en LocalStorage. La identidad se delega en el Gateway. Los prompts internos del sistema no se envían al cliente. |
 | **CA5:** Ficha de uso para UX y otros equipos | ✅ **CUMPLIDO** | Esta ficha detalla catálogo, tablas de I/O, snippets de plantillas y guía de importación. |
 

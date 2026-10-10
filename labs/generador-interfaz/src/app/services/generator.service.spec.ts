@@ -40,13 +40,13 @@ describe('GeneratorService', () => {
 
     service.createGenerationRequest(cohort, payload).subscribe(res => {
       expect(res.id).toBe('req-123');
-      expect(res.status).toBe('SUBMITTED');
+      expect(res.status).toBe('PENDING');
     });
 
     const req = httpMock.expectOne(`/demo/generador/api/llm/v1/courses/${cohort}/generation-requests`);
     expect(req.request.method).toBe('POST');
     expect(req.request.headers.has('Idempotency-Key')).toBe(true);
-    req.flush({ id: 'req-123', status: 'SUBMITTED', total_questions: 5, attempts: 0 });
+    req.flush({ id: 'req-123', status: 'PENDING', total_questions: 5, attempts: 0 });
   });
 
   it('maneja errores RFC 7807 mapeando ProblemDetail', () => {
@@ -62,6 +62,23 @@ describe('GeneratorService', () => {
     req.flush(
       { status: 400, title: 'Bad Request', violations: ['total_questions requerido'] },
       { status: 400, statusText: 'Bad Request' },
+    );
+  });
+
+  it('maneja errores 429 con retry_after', () => {
+    service.createGenerationRequest('cohort-1', {} as any).subscribe({
+      next: () => expect.fail('Debería haber fallado'),
+      error: err => {
+        expect(err.status).toBe(429);
+        expect(err.retry_after).toBe(30);
+        expect(err.retryAfter).toBe(30);
+      },
+    });
+
+    const req = httpMock.expectOne('/demo/generador/api/llm/v1/courses/cohort-1/generation-requests');
+    req.flush(
+      { status: 429, title: 'Quota Exceeded', retry_after: 30, error: 'quota_exceeded' },
+      { status: 429, statusText: 'Too Many Requests' },
     );
   });
 });

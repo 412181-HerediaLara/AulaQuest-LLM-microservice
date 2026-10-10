@@ -4,7 +4,7 @@ import { GenerationJobState, GenerationRequestStatusView } from '../../models/ge
 
 /**
  * Componente standalone para monitorear el estado del pedido de generación.
- * Muestra el ciclo de vida del trabajo (SUBMITTED -> IN_PROGRESS -> READY / FAILED),
+ * Muestra el ciclo de vida del trabajo (PENDING -> GENERATING -> READY / FAILED),
  * intentos consumidos y detalles de error en caso de fallo.
  */
 @Component({
@@ -38,9 +38,9 @@ export class GenerationStatusCardComponent {
 
   toneForState(state: GenerationJobState | undefined): ArcadeTone {
     switch (state) {
-      case 'SUBMITTED':
+      case 'PENDING':
         return 'cyan';
-      case 'IN_PROGRESS':
+      case 'GENERATING':
         return 'gold';
       case 'READY':
         return 'green';

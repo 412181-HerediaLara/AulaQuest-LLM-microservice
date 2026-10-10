@@ -173,7 +173,7 @@
           rows="3"
           [value]="documentsText()"
           (input)="documentsText.set($any($event.target).value)"
-          placeholder="p. ej. doc-intro-prog-01, 1, 5"
+          placeholder="p. ej. a1000000-0000-0000-0000-000000000001, 1, 5"
         ></textarea>
         <span class="hint">
           Documentos interpretados: <strong>{{ parsedDocuments().length }}</strong>

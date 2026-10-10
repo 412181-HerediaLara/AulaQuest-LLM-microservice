@@ -32,9 +32,9 @@ export class GenerationRequestHistoryListComponent {
 
   toneForState(state: GenerationJobState): ArcadeTone {
     switch (state) {
-      case 'SUBMITTED':
+      case 'PENDING':
         return 'cyan';
-      case 'IN_PROGRESS':
+      case 'GENERATING':
         return 'gold';
       case 'READY':
         return 'green';

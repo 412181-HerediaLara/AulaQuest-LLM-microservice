@@ -31,4 +31,15 @@ describe('ProblemDetailCalloutComponent', () => {
     expect(component.displayTitle()).toBe('HTTP 400 — Bad Request');
     expect(component.displayDetail()).toBe('La suma de porcentajes debe ser 100.');
   });
+
+  it('formatea tiempo de espera ante retry_after en 429', () => {
+    fixture.componentRef.setInput('problem', {
+      status: 429,
+      title: 'Too Many Requests',
+      retry_after: 45,
+    });
+    fixture.detectChanges();
+
+    expect(component.retryAfter()).toBe('45 s');
+  });
 });

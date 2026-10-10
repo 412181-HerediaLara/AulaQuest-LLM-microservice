@@ -44,8 +44,8 @@ export class GenerationRequestFormComponent {
   readonly diffMedium = signal<number>(100);
   readonly diffHard = signal<number>(0);
 
-  // Documentos e instrucciones
-  readonly documentsText = signal<string>('doc-intro-prog-01');
+  // Documentos e instrucciones (usa UUID válido del material.json de demo)
+  readonly documentsText = signal<string>('a1000000-0000-0000-0000-000000000001');
   readonly instructions = signal<string>('');
 
   // Cálculos reactivos de validación

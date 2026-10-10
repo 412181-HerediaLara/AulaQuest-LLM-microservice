@@ -21,8 +21,8 @@ describe('GenerationStatusCardComponent', () => {
   });
 
   it('asigna tonos correctos según el estado del pedido', () => {
-    expect(component.toneForState('SUBMITTED')).toBe('cyan');
-    expect(component.toneForState('IN_PROGRESS')).toBe('gold');
+    expect(component.toneForState('PENDING')).toBe('cyan');
+    expect(component.toneForState('GENERATING')).toBe('gold');
     expect(component.toneForState('READY')).toBe('green');
     expect(component.toneForState('FAILED')).toBe('red');
   });

@@ -40,7 +40,7 @@ La demo monolítica actual cubre 4 secciones principales y 8 flujos funcionales:
   │    └─ Panel lateral: Lista de pedidos anteriores con botón "usar".
   │
   ├─► SECCIÓN 3: Estado del pedido (Polling)
-  │    └─ Tarjeta de estado: ID, estado (SUBMITTED/IN_PROGRESS/READY/FAILED),
+  │    └─ Tarjeta de estado: ID, estado (PENDING/GENERATING/READY/FAILED),
   │       intentos, códigos de falla y detalle de error. Polling cada 2 s.
   │
   └─► SECCIÓN 4: Revisar y aprobar el borrador
@@ -61,8 +61,8 @@ La demo monolítica actual cubre 4 secciones principales y 8 flujos funcionales:
 ### 2.2. Máquina de estados del flujo de generación
 
 1. **Estado del Pedido (`GenerationRequestState`):**
-   - `SUBMITTED`: Pedido recibido por el API Gateway, aceptado con HTTP 202 y encolado.
-   - `IN_PROGRESS`: El job runner asíncrono tomó el pedido con `SKIP LOCKED` y está consultando el RAG / modelo generador.
+   - `PENDING`: Pedido recibido por el API Gateway, aceptado con HTTP 202 y encolado para procesamiento.
+   - `GENERATING`: El job runner asíncrono tomó el pedido con `SKIP LOCKED` y está consultando el RAG / modelo generador.
    - `READY`: Generación finalizada exitosamente; se creó el borrador v1 en la base de datos.
    - `FAILED`: Generación fallida (trae `failure_code` y `failure_detail`). Se detiene el sondeo.
 
@@ -221,7 +221,7 @@ src/app/
   - `selectRequest = output<GenerationRequestSummary>()`: Emite el pedido seleccionado.
 
 ### 4.6. `GenerationStatusCardComponent` (Seguimiento del pedido)
-- **Responsabilidad:** Muestra el progreso de un pedido específico: ID, estado con badge de color (`SUBMITTED`: cyan, `IN_PROGRESS`: gold, `READY`: green, `FAILED`: red), número de intentos y detalle de fallas.
+- **Responsabilidad:** Muestra el progreso de un pedido específico: ID, estado con badge de color (`PENDING`: cyan, `GENERATING`: gold, `READY`: green, `FAILED`: red), número de intentos y detalle de fallas.
 - **Librería UI:** `GenericCard`, `GenericBadge`, `GenericSpinner`, `GenericStat`.
 - **Inputs:**
   - `status = input<GenerationRequestStatusView | null>(null)`: Estado actual del pedido.
@@ -266,7 +266,7 @@ src/app/
 export type QuestionType = 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SINGLE_WORD' | 'ESSAY';
 export type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 export type QuestionReviewStatus = 'PENDING' | 'APPROVED' | 'DISCARDED';
-export type GenerationJobState = 'SUBMITTED' | 'IN_PROGRESS' | 'READY' | 'FAILED';
+export type GenerationJobState = 'PENDING' | 'GENERATING' | 'READY' | 'FAILED';
 export type DraftStatus = 'IN_REVIEW' | 'APPROVED';
 
 export interface DocumentReference {

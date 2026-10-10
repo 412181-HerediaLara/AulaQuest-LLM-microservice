@@ -21,6 +21,7 @@ describe('GenerationRequestFormComponent', () => {
     expect(component.typeSum()).toBe(100);
     expect(component.diffSum()).toBe(100);
     expect(component.isFormValid()).toBe(true);
+    expect(component.documentsText()).toBe('a1000000-0000-0000-0000-000000000001');
   });
 
   it('invalida el formulario si los tipos de pregunta no suman 100', () => {

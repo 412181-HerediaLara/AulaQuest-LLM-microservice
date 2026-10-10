@@ -87,7 +87,7 @@
         <generic-stat [label]="'Preguntas descartadas'" [value]="counts().discarded" [tone]="'red'" />
       </generic-card>
       <generic-card [tone]="'cyan'" [padding]="'sm'">
-        <generic-stat [label]="'Total en borrador'" [value]="counts().total" [tone]="'cyan'" />
+        <generic-stat [label]="'Total en borrador'" [value]="totalCount()" [tone]="'cyan'" />
       </generic-card>
     </div>
   </div>

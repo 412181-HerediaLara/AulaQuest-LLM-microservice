@@ -9,6 +9,12 @@ Reemplaza la demo monolítica de `lab/generador-demo/index.html` con componentes
 - **`@2026-p4-fe/ui`** — librería oficial de componentes del TPI 2026 (GitHub Packages).
 - Consume `llm-service` a través del API Gateway (`/api/llm/**` y `/demo/**`). En desarrollo, `proxy.conf.json` redirige las llamadas al Gateway local de la demo (`http://localhost:8080`).
 
+## Convivencia con la demo anterior
+El archivo `lab/generador-demo/index.html` se mantiene temporalmente activo en el repositorio durante la etapa de revisión para permitir la comparación funcional directa con UX y evaluadores. Se retirará formalmente una vez que esta versión Angular esté consolidada en `develop`.
+
+## Trazabilidad distribuida (W3C Trace Context)
+El interceptor `tracingInterceptor` inyecta automáticamente cabeceras `X-Request-Id` (UUID) y `traceparent` (`00-{traceId}-{spanId}-01`). Si la aplicación se ejecuta dentro de un microfrontend shell que expone `document.traceparent`, el interceptor lo adopta para correlacionar los traces con la aplicación contenedora.
+
 ## Requisitos y autenticación
 
 `@2026-p4-fe/ui` es un paquete privado publicado en **GitHub Packages**. Configurá el token una vez (requiere pertenecer a la organización `2026-P4-FE` con permiso `read:packages`):
