@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -80,6 +81,24 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
                 totals(rs),
                 rs.getLong("errors"),
                 rs.getDouble("avg_latency")),
+        Timestamp.from(filter.fromInstant()),
+        Timestamp.from(filter.toExclusiveInstant()),
+        domain.wire());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public LatencyPercentiles latency(
+      ConsumptionFilter filter, AiCallDomain domain) {
+    return jdbc.queryForObject(
+        "select coalesce(percentile_cont(0.5) within group"
+            + " (order by latency_ms), 0) as p50,"
+            + " coalesce(percentile_cont(0.95) within group"
+            + " (order by latency_ms), 0) as p95"
+            + scope(filter) + " and domain = ?",
+        (rs, row) ->
+            new LatencyPercentiles(
+                Math.round(rs.getDouble("p50")), Math.round(rs.getDouble("p95"))),
         Timestamp.from(filter.fromInstant()),
         Timestamp.from(filter.toExclusiveInstant()),
         domain.wire());

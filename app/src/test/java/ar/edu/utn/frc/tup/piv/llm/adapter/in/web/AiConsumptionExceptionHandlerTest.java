@@ -1,0 +1,68 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.server.ResponseStatusException;
+
+class AiConsumptionExceptionHandlerTest {
+
+  private final AiConsumptionExceptionHandler handler = new AiConsumptionExceptionHandler();
+  private final MockHttpServletRequest request =
+      new MockHttpServletRequest("GET", "/api/llm/admin/consumption/domains");
+
+  @Test
+  void anInvalidParameterIs422NamingTheParameter() {
+    var problem =
+        handler.invalidParameter(
+            new InvalidConsumptionParameterException("include_non_ai", "include_non_ai debe ser true o false"),
+            request);
+
+    assertThat(problem.getStatus()).isEqualTo(422);
+    assertThat(problem.getType().toString()).isEqualTo("urn:tpi:llm:problem:invalid-parameter");
+    assertThat(problem.getProperties()).containsEntry("error", "invalid_parameter");
+    assertThat(problem.getProperties()).containsEntry("parameter", "include_non_ai");
+    assertThat(problem.getInstance().toString()).isEqualTo("/api/llm/admin/consumption/domains");
+  }
+
+  @Test
+  void anUnknownDomainIs404() {
+    var problem = handler.unknownDomain(new UnknownConsumptionDomainException("x", null), request);
+
+    assertThat(problem.getStatus()).isEqualTo(404);
+    assertThat(problem.getType().toString()).isEqualTo("urn:tpi:llm:problem:not-found");
+    assertThat(problem.getProperties()).containsEntry("error", "not_found");
+  }
+
+  @Test
+  void aMissingRoleIs403AndAMissingIdentityIs401() {
+    var forbidden = handler.status(new ResponseStatusException(HttpStatus.FORBIDDEN, "Requiere rol ADMIN"), request);
+    var unauthorized =
+        handler.status(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el permiso"), request);
+
+    assertThat(forbidden.getStatus()).isEqualTo(403);
+    assertThat(forbidden.getType().toString()).isEqualTo("urn:tpi:llm:problem:forbidden");
+    assertThat(forbidden.getProperties()).containsEntry("error", "forbidden");
+    assertThat(unauthorized.getStatus()).isEqualTo(401);
+    assertThat(unauthorized.getProperties()).containsEntry("error", "unauthorized");
+  }
+
+  @Test
+  void aDatabaseFailureIs503WithoutInternalDetailsAndWithARetryHint() {
+    var problem =
+        handler.dependencyUnavailable(
+            new DataAccessResourceFailureException("connection refused to jdbc:postgresql://secret-host"),
+            request);
+
+    assertThat(problem.getStatus()).isEqualTo(503);
+    assertThat(problem.getType().toString()).isEqualTo("urn:tpi:llm:problem:dependency-unavailable");
+    assertThat(problem.getProperties()).containsEntry("error", "dependency_unavailable");
+    assertThat(problem.getProperties()).containsEntry("retry_after", 30);
+    assertThat(problem.getDetail()).doesNotContain("secret-host").doesNotContain("jdbc");
+  }
+}

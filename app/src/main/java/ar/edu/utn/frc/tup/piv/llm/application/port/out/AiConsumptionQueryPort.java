@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
@@ -23,4 +24,9 @@ public interface AiConsumptionQueryPort {
    * @param domain dominio consultado
    * @return un item por modelo del dominio, del que mas cuesta al que menos */
   List<ModelConsumption> byModel(ConsumptionFilter filter, AiCallDomain domain);
+
+  /** @param filter rango y cursos sin IA
+   * @param domain dominio consultado
+   * @return mediana y percentil 95 de la latencia; cero sin llamadas */
+  LatencyPercentiles latency(ConsumptionFilter filter, AiCallDomain domain);
 }
