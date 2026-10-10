@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepos
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
@@ -57,7 +58,11 @@ class AttemptEvaluationWithoutEvidenceTest {
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final EvaluationOutcomeRecorder outcomes =
       new EvaluationOutcomeRecorder(
-          events, deferredQueue, incidents, new EvaluationMetrics(registry));
+          events,
+          deferredQueue,
+          incidents,
+          new EvaluationMetrics(registry),
+          mock(EvaluationReviewFlagPort.class));
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           rubrics,
