@@ -261,7 +261,7 @@ const DIM_LABELS = { autonomy: "Autonomía", clarity: "Claridad", progression: "
 /* Identidades que inyecta el gateway de la demo según el prefijo (lab/evaluador-demo/default.conf.template). */
 const PROFILES = {
   "": { label: "Servicio de desafíos prácticos (Tema 05)", headers: "X-Service-Id: servicio confiable · X-Service-Scopes: llm.tutor.interact · sin X-Delegated-User", prefix: "/demo" },
-  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage · X-Delegated-User: docente 1111…", prefix: "/demo/admin" },
+  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage llm.model-assignment.manage · X-User-Roles: ADMIN (solo en rutas de administración) · X-Delegated-User: docente 1111…", prefix: "/demo/admin" },
   kafka: { label: "Tema 05 simulado (puente Kafka)", headers: "producer: tema-05-practice-service · headers del mensaje: traceparent, X-Request-Id", prefix: "/demo/kafka" }
 };
 
@@ -473,7 +473,7 @@ async function restoreAssignment(mark) {
     const cands = await call("/api/llm/admin/evaluator-models", { profile: "admin" });
     calls.push(cands);
     if (cands.status !== 200) return { calls, done: false, restored: false };
-    const orphan = ((cands.json && cands.json.items) || []).find(d => d.candidateSlot === mark.slot && d.modelId === INVALID_MODEL);
+    const orphan = ((cands.json && cands.json.items) || []).find(d => d.candidate_slot === mark.slot && d.model_id === INVALID_MODEL);
     depId = orphan && orphan.id;
     if (!depId) { pendingRestore.clear(mark.runId); return { calls, done: true, restored: false }; }
   }
@@ -481,8 +481,8 @@ async function restoreAssignment(mark) {
   calls.push(cur);
   if (cur.status !== 200) return { calls, done: false, restored: false };
   let restored = false;
-  if (cur.json && cur.json.modelDeploymentId === depId) {
-    const put = await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { modelDeploymentId: mark.original }, profile: "admin" });
+  if (cur.json && cur.json.model_deployment_id === depId) {
+    const put = await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { model_deployment_id: mark.original }, profile: "admin" });
     calls.push(put);
     if (put.status !== 200) return { calls, done: false, restored: false };
     restored = true;
@@ -625,20 +625,20 @@ const SCENARIOS = [
       const calls = [];
       const push = r => (calls.push(r), r);
       const orig = push(await call("/api/llm/model-assignments/evaluator", { profile: "admin" }));
-      const original = orig.json && orig.json.modelDeploymentId;
+      const original = orig.json && orig.json.model_deployment_id;
       if (!original) return { calls, checks: [check("leer la asignación actual del evaluador (HTTP " + orig.status + ")", false)] };
       const creds = push(await call("/api/llm/admin/provider-credentials", { profile: "admin" }));
-      const fake = ((creds.json && creds.json.items) || []).find(c => c.providerKey === "fake" && c.state === "ACTIVE");
+      const fake = ((creds.json && creds.json.items) || []).find(c => c.provider_key === "fake" && c.state === "ACTIVE");
       if (!fake) return { calls, checks: [check("hay una credencial fake activa", false)] };
       const cands = push(await call("/api/llm/admin/evaluator-models", { profile: "admin" }));
-      const used = ((cands.json && cands.json.items) || []).map(d => d.candidateSlot);
+      const used = ((cands.json && cands.json.items) || []).map(d => d.candidate_slot);
       const slot = [1, 2, 3].find(s => !used.includes(s));
       if (!slot) return { calls, checks: [check("hay un slot de candidato libre (1–3)", false)] };
       // La marca se anota ANTES de crear el deployment (con el slot) y se completa con su id apenas existe:
       // si la pestaña muere en el medio, la recuperación encuentra al candidato por el slot.
       const mark = { v: RESTORE_VERSION, runId: uuid(), tab: TAB_ID, at: Date.now(), original, slot, depId: null };
       pendingRestore.set(mark);
-      const dep = push(await call("/api/llm/admin/provider-credentials/" + fake.id + "/deployments", { method: "POST", body: { modelId: INVALID_MODEL, slot }, profile: "admin" }));
+      const dep = push(await call("/api/llm/admin/provider-credentials/" + fake.id + "/deployments", { method: "POST", body: { model_id: INVALID_MODEL, slot }, profile: "admin" }));
       const depId = dep.json && dep.json.id;
       if (!depId) {
         if (dep.status) pendingRestore.clear(mark.runId);   // respondió y no lo creó: no hay nada que deshacer
@@ -649,7 +649,7 @@ const SCENARIOS = [
       const ev = attemptClosed();
       let w = { hit: null, last: { r: null, list: [] } }, pub;
       try {
-        push(await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { modelDeploymentId: depId }, profile: "admin" }));
+        push(await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { model_deployment_id: depId }, profile: "admin" }));
         pub = push(await publish(ev));
         if (pub.status === 200) w = await waitFor(ev.attemptId, l => deferredOf(l)[0] || scoresOf(l)[0]);
       } finally {
@@ -664,7 +664,7 @@ const SCENARIOS = [
         check("motivo INVALID_MODEL_RESPONSE (llegó " + (p.reason || "—") + ")", p.reason === "INVALID_MODEL_RESPONSE"),
         check("trae retryFrom", !!p.retryFrom),
         check("mismo X-Request-Id que el cierre", d && d.headers["X-Request-Id"] === ev.headers["X-Request-Id"]),
-        check("asignación original restaurada", after.json && after.json.modelDeploymentId === original)], detail: d };
+        check("asignación original restaurada", after.json && after.json.model_deployment_id === original)], detail: d };
     } },
   { id: "chat-vacio", group: "Sin evidencia", title: "Chat vacío → SCORE_NOT_EVALUATED",
     desc: "El alumno entregó sin usar el tutor y la transcripción llega vacía. No hay nada que evaluar: el evaluador no llama al modelo y publica SCORE_NOT_EVALUATED con motivo NO_CHAT, sin nota.",
