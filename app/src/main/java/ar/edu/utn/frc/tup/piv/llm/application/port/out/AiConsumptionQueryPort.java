@@ -1,0 +1,26 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import java.util.List;
+
+/** Lecturas agregadas del registro de llamadas de IA.
+ * Todas aplican el filtro comun y resuelven la agregacion en la base. */
+public interface AiConsumptionQueryPort {
+
+  /** @param filter rango y cursos sin IA
+   * @return llamadas, tokens y costo exacto del rango */
+  ConsumptionTotals totals(ConsumptionFilter filter);
+
+  /** @param filter rango y cursos sin IA
+   * @return un item por dominio, del que mas cuesta al que menos */
+  List<DomainConsumption> byDomain(ConsumptionFilter filter);
+
+  /** @param filter rango y cursos sin IA
+   * @param domain dominio consultado
+   * @return un item por modelo del dominio, del que mas cuesta al que menos */
+  List<ModelConsumption> byModel(ConsumptionFilter filter, AiCallDomain domain);
+}
