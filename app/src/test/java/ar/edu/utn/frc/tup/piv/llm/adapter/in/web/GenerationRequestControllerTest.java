@@ -106,7 +106,7 @@ class GenerationRequestControllerTest {
         .andExpect(jsonPath("$.attempts").value(0))
         .andExpect(jsonPath("$.instructions").doesNotExist())
         .andExpect(jsonPath("$.failure_code").doesNotExist());
-    verify(courses).requireTeacher(eq(course), any());
+    verify(courses).requireGenerationTeacher(eq(course), any());
   }
 
   @Test
@@ -211,7 +211,7 @@ class GenerationRequestControllerTest {
   void whoIsNotATeacherOfTheCourseGets403AndNothingIsCreated() throws Exception {
     doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "no"))
         .when(courses)
-        .requireTeacher(eq(course), any());
+        .requireGenerationTeacher(eq(course), any());
 
     mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(BODY))
         .andExpect(status().isForbidden())

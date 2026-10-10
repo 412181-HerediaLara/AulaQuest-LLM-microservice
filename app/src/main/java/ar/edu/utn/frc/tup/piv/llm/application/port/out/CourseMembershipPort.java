@@ -25,5 +25,13 @@ public interface CourseMembershipPort {
           && role != null
           && ("TEACHER".equalsIgnoreCase(role) || "DOCENTE".equalsIgnoreCase(role));
     }
+
+    /** @return true si es docente activo del generador (PROFESSOR sí, solo lectura no) */
+    public boolean isActiveGenerationTeacher() {
+      return isActiveTeacher()
+          || (status != null
+              && ("ACTIVE".equalsIgnoreCase(status) || "ACTIVO".equalsIgnoreCase(status))
+              && "PROFESSOR".equalsIgnoreCase(role));
+    }
   }
 }

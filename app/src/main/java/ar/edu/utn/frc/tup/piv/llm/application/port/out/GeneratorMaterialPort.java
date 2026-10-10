@@ -15,6 +15,14 @@ import java.util.UUID;
 public interface GeneratorMaterialPort {
 
   /**
+   * Documentos activos de la cohorte, que el docente puede elegir.
+   *
+   * @param courseCohortId curso-cohorte
+   * @return documentos activos, ordenados por nombre; vacío si no hay ninguno
+   */
+  List<MaterialDocument> activeDocuments(UUID courseCohortId);
+
+  /**
    * Documentos pedidos de la cohorte que siguen activos; los demás se omiten.
    *
    * @param courseCohortId curso-cohorte del pedido

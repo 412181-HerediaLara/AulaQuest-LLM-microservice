@@ -114,7 +114,7 @@ public class GenerationRequestController {
 
   private CallerIdentity authorize(UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
-    courses.requireTeacher(courseCohortId, actor);
+    courses.requireGenerationTeacher(courseCohortId, actor);
     return actor;
   }
 

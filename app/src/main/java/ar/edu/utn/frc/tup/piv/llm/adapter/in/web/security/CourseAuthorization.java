@@ -36,4 +36,23 @@ public class CourseAuthorization {
           HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
     }
   }
+
+  /**
+   * Exige que el actor opere el generador: docente activo, no de solo lectura.
+   *
+   * @param courseId curso sobre el que se exige el rol.
+   * @param actor identidad del llamador.
+   * @throws ResponseStatusException 403 si el actor no puede operar el generador.
+   */
+  public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
+    if (courseId == null
+        || actor == null
+        || actor.delegatedUserId() == null
+        || !memberships
+            .membership(courseId, actor.delegatedUserId(), actor)
+            .isActiveGenerationTeacher()) {
+      throw new ResponseStatusException(
+          HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
+    }
+  }
 }
