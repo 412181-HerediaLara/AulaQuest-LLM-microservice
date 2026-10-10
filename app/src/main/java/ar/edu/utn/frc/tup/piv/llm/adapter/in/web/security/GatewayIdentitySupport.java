@@ -93,14 +93,12 @@ public final class GatewayIdentitySupport {
     return requireServiceAndScope(trustedService, requiredScope);
   }
 
-  /** Como {@link #requireAdminAndScope(String, String)}, y además acepta
-   * como ADMIN a un servicio de la lista con scope y delegado UUID válido.
+  /** Igual que la variante sin lista, aceptando servicios delegantes.
    * @param trustedService servicio confiable esperado.
    * @param requiredScope scope requerido.
    * @param delegatingServices servicios que delegan el rol ADMIN.
    * @return la identidad delegada resuelta.
-   * @throws ResponseStatusException 403 sin ADMIN ni delegación válida;
-   *     401 si falta el scope */
+   * @throws ResponseStatusException 403 sin ADMIN o delegación; 401 sin scope */
   public static CallerIdentity requireAdminAndScope(
       String trustedService, String requiredScope, Set<String> delegatingServices) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
