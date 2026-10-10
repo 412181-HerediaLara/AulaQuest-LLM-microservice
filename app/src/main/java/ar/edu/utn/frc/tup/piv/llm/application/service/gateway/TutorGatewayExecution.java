@@ -134,7 +134,11 @@ final class TutorGatewayExecution {
         provider, spec.function(), System.nanoTime(), new AtomicBoolean());
     if (Thread.currentThread().isInterrupted()) {
       var cancelled = new IllegalStateException(spec.failureMessage() + " (interrumpida)", new InterruptedException());
-      executor.recordOutcome(ctx, spec.model(), 0, Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, 0);
+      executor.recordOutcome(
+          spec,
+          ctx,
+          spec.model(),
+          new GatewayUsageLog.CallMetrics(0, Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, 0));
       observer.accept(observe(cancelled, 0));
       throw cancelled;
     }
@@ -184,9 +188,16 @@ final class TutorGatewayExecution {
         : original;
     if (!ctx.finished().get()) {
       finish(ctx, observation.decision().availability(), failure);
-      executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
-          deadlineExhausted || failure instanceof Timeout ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
-          spec.inputTokens(), 0, attempt);
+      executor.recordOutcome(
+          spec,
+          ctx,
+          spec.model(),
+          new GatewayUsageLog.CallMetrics(
+              executor.elapsed(ctx.started()),
+              deadlineExhausted || failure instanceof Timeout ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
+              spec.inputTokens(),
+              0,
+              attempt));
     }
     observer.accept(observation);
     if (deadlineExhausted) {

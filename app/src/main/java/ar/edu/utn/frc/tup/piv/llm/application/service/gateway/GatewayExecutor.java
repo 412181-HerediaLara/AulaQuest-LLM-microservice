@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.CallMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -140,8 +142,20 @@ public class GatewayExecutor {
    * @param <T> tipo del resultado
    * @param target destino lógico
    * @param execution parámetros de ejecución
-   * @param failure política de errores */
-  public record Spec<T>(Target target, Execution<T> execution, FailurePolicy failure) {
+   * @param failure política de errores
+   * @param usageContext metadata opcional de atribución */
+  public record Spec<T>(
+      Target target, Execution<T> execution, FailurePolicy failure, InvocationUsageContext usageContext) {
+    /**
+     * Constructor compatible para invocaciones sin metadata de uso.
+     *
+     * @param targetParam destino lógico
+     * @param executionParam parámetros de ejecución
+     * @param failureParam política de errores
+     */
+    public Spec(Target targetParam, Execution<T> executionParam, FailurePolicy failureParam) {
+      this(targetParam, executionParam, failureParam, InvocationUsageContext.empty());
+    }
     /** @return función solicitada */
     public ModelFunction function() {
       return target.function();
@@ -193,6 +207,11 @@ public class GatewayExecutor {
     /** @return si admite reintento */
     public boolean retry() {
       return failure.retry();
+    }
+
+    /** @return metadata opcional que se propaga hasta el registro de uso */
+    public InvocationUsageContext usageContext() {
+      return usageContext == null ? InvocationUsageContext.empty() : usageContext;
     }
   }
 
@@ -263,7 +282,8 @@ public class GatewayExecutor {
     int out = tokens != null ? tokens[1] : 0;
     if (operation != null && operation.remaining().isZero()) {
       onCallFinished(ctx);
-      recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.TIMEOUT, in, out, attempt);
+      recordOutcome(
+          spec, ctx, spec.model(), new CallMetrics(elapsed(ctx.started()), Outcome.TIMEOUT, in, out, attempt));
       budget.record(ctx.function(), usageLog.costOf(ctx.provider(), in, out));
       throw new Timeout(new java.util.concurrent.TimeoutException());
     }
@@ -272,11 +292,16 @@ public class GatewayExecutor {
     } catch (RuntimeException invalid) {
       // El proveedor respondió: no es una falla de disponibilidad, no se reintenta.
       onCallFinished(ctx);
-      recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.INVALID_RESPONSE, in, out, attempt);
+      recordOutcome(
+          spec,
+          ctx,
+          spec.model(),
+          new CallMetrics(elapsed(ctx.started()), Outcome.INVALID_RESPONSE, in, out, attempt));
       throw invalid;
     }
     onCallFinished(ctx);
-    recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.OK, in, out, attempt);
+    recordOutcome(
+        spec, ctx, spec.model(), new CallMetrics(elapsed(ctx.started()), Outcome.OK, in, out, attempt));
     budget.record(ctx.function(), usageLog.costOf(ctx.provider(), in, out));
     return result;
   }
@@ -297,7 +322,11 @@ public class GatewayExecutor {
     try {
       budget.check(ctx.function());
     } catch (RuntimeException exception) {
-      recordOutcome(ctx, spec.model(), 0, Outcome.BUDGET_EXCEEDED, spec.inputTokens(), 0, 0);
+      recordOutcome(
+          spec,
+          ctx,
+          spec.model(),
+          new CallMetrics(0, Outcome.BUDGET_EXCEEDED, spec.inputTokens(), 0, 0));
       throw exception;
     }
   }
@@ -307,27 +336,43 @@ public class GatewayExecutor {
    * @param ctx datos de la ejecución en curso */
   final void checkBreaker(Spec<?> spec, CallContext ctx) {
     if (ctx.breaker() != null && !ctx.breaker().tryAcquirePermission()) {
-      recordOutcome(ctx, spec.model(), 0, Outcome.BREAKER_OPEN, spec.inputTokens(), 0, 0);
+      recordOutcome(
+          spec,
+          ctx,
+          spec.model(),
+          new CallMetrics(0, Outcome.BREAKER_OPEN, spec.inputTokens(), 0, 0));
       throw new ProviderUnavailableException(
           "El proveedor '" + ctx.provider() + "' no está disponible (circuit breaker abierto)");
     }
   }
 
-  final void recordOutcome(
-      CallContext ctx, String model, long latencyMs, Outcome outcome, int in, int out, int attempt) {
+  final void recordOutcome(Spec<?> spec, CallContext ctx, String model, CallMetrics metrics) {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(
             new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model),
-            new GatewayUsageLog.CallMetrics(latencyMs, outcome, in, out, attempt)));
+            metrics,
+            spec.usageContext()));
   }
 
   /** Registra el vencimiento de TUTOR antes de adquirir permiso o iniciar inferencia.
    * @param provider proveedor del candidato resuelto
-   * @param model modelo del candidato resuelto */
-  public void recordTutorDeadlineBeforeCandidate(String provider, String model) {
+   * @param model modelo del candidato resuelto
+   * @param usageContext metadata opcional de atribución */
+  public void recordTutorDeadlineBeforeCandidate(
+      String provider, String model, InvocationUsageContext usageContext) {
     usageLog.record(new GatewayUsageLog.CallOutcome(
         new GatewayUsageLog.CallIdentity(ModelFunction.TUTOR, provider, model),
-        new GatewayUsageLog.CallMetrics(0, Outcome.TIMEOUT, 0, 0, 0)));
+        new GatewayUsageLog.CallMetrics(0, Outcome.TIMEOUT, 0, 0, 0), usageContext));
+  }
+
+  /**
+   * Constructor compatible para registros internos sin metadata de uso.
+   *
+   * @param provider proveedor del candidato resuelto
+   * @param model modelo del candidato resuelto
+   */
+  public void recordTutorDeadlineBeforeCandidate(String provider, String model) {
+    recordTutorDeadlineBeforeCandidate(provider, model, InvocationUsageContext.empty());
   }
 
   private <T> T callOnce(Spec<T> spec) {

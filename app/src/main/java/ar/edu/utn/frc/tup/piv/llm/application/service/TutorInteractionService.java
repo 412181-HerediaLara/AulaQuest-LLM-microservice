@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContextScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
@@ -446,7 +448,9 @@ public class TutorInteractionService {
     String system = promptTemplate.buildSystemPrompt();
     long start = System.currentTimeMillis();
     try {
-      var result = models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor);
+      var result = InvocationUsageContextScope.call(
+          new InvocationUsageContext(request.courseCohortId(), request.learnerId(), null, actor),
+          () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor));
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),

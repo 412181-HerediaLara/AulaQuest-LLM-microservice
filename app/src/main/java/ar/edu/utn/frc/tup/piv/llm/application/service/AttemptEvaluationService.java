@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationVersions;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.Trace;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContextScope;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -341,8 +343,10 @@ public class AttemptEvaluationService {
     var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {
-      return models.invoke(
-          ModelFunction.EVALUATOR, rubric.systemPrompt(), userPrompt, timeout, expectedKeys);
+      return InvocationUsageContextScope.call(
+          new InvocationUsageContext(attempt.courseCohortId(), attempt.learnerId(), null, null),
+          () -> models.invoke(
+              ModelFunction.EVALUATOR, rubric.systemPrompt(), userPrompt, timeout, expectedKeys));
     } catch (InvalidModelResponseException invalid) {
       throw new Deferral(INVALID_MODEL_RESPONSE, invalid.getMessage(), invalid);
     } catch (RuntimeException unavailable) {

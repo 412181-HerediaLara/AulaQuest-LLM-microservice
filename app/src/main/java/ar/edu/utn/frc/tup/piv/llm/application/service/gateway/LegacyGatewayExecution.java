@@ -54,8 +54,7 @@ final class LegacyGatewayExecution {
         RuntimeException cause = failure.getCause();
         cause.addSuppressed(failure);
         releasePermission(ctx);
-        executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
-            Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt);
+        recordProviderError(spec, ctx, attempt);
         throw cause;
       } catch (Transient failure) {
         timedOut = false;
@@ -73,12 +72,29 @@ final class LegacyGatewayExecution {
     if (ctx.breaker() != null) {
       ctx.breaker().onError(executor.elapsed(ctx.started()), TimeUnit.MILLISECONDS, last);
     }
-    executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
-        timedOut ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt);
+    executor.recordOutcome(
+        spec,
+        ctx,
+        spec.model(),
+        new GatewayUsageLog.CallMetrics(
+            executor.elapsed(ctx.started()),
+            timedOut ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
+            spec.inputTokens(),
+            0,
+            attempt));
     if (timedOut) {
       return spec.timeoutFactory().apply(spec.timeoutMessage());
     }
     return new IllegalStateException(spec.failureMessage(), last);
+  }
+
+  private void recordProviderError(Spec<?> spec, CallContext ctx, int attempt) {
+    executor.recordOutcome(
+        spec,
+        ctx,
+        spec.model(),
+        new GatewayUsageLog.CallMetrics(
+            executor.elapsed(ctx.started()), Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt));
   }
 
   private void releasePermission(CallContext ctx) {

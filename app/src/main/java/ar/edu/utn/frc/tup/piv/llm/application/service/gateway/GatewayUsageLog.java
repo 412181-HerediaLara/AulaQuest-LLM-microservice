@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -229,8 +230,20 @@ public class GatewayUsageLog {
 
   /** Resultado de una llamada para registrar su uso.
    * @param identity identidad de la llamada
-   * @param metrics métricas observadas */
-  public record CallOutcome(CallIdentity identity, CallMetrics metrics) { }
+   * @param metrics métricas observadas
+   * @param usageContext metadata opcional de atribución */
+  public record CallOutcome(
+      CallIdentity identity, CallMetrics metrics, InvocationUsageContext usageContext) {
+    /**
+     * Constructor compatible para invocaciones sin metadata de uso.
+     *
+     * @param identityParam identidad de la llamada
+     * @param metricsParam métricas observadas
+     */
+    public CallOutcome(CallIdentity identityParam, CallMetrics metricsParam) {
+      this(identityParam, metricsParam, InvocationUsageContext.empty());
+    }
+  }
 
   /** Registra una llamada y publica métricas si Micrometer está configurado.
    * @param call resultado de la llamada */

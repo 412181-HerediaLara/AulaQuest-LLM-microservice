@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
+import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContextScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -291,7 +293,8 @@ public class RagChatService {
 
     EmbeddingResult queryEmbedding;
     try {
-      queryEmbedding = embeddings.embed(request.pregunta(), embeddingTimeout);
+      queryEmbedding = InvocationUsageContextScope.call(
+          usageContext(request, actor), () -> embeddings.embed(request.pregunta(), embeddingTimeout));
     } catch (EmbeddingTimeoutException | InvalidEmbeddingException exception) {
       return new Response(
           new Answer(
@@ -342,7 +345,7 @@ public class RagChatService {
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
     String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
-    var modelResult = invokeTutor(systemPrompt, userPrompt, actor);
+    var modelResult = invokeTutor(systemPrompt, userPrompt, request, actor);
     String respuestaTexto;
     String estado;
     if (modelResult.isPresent()) {
@@ -394,13 +397,16 @@ public class RagChatService {
 
   /** @param systemPrompt instrucciones de sistema para la consulta RAG
    * @param userPrompt consulta RAG con sus fuentes recuperadas
+   * @param request datos de la consulta RAG
    * @param actor identidad y correlación de la consulta
    * @return resultado del modelo, o vacío ante un fallo controlado */
   private Optional<ModelInvocationResult> invokeTutor(
-      String systemPrompt, String userPrompt, CallerIdentity actor) {
+      String systemPrompt, String userPrompt, Request request, CallerIdentity actor) {
     try {
-      return Optional.of(models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt,
-          modelTimeout, actor));
+      return Optional.of(
+          InvocationUsageContextScope.call(
+              usageContext(request, actor),
+              () -> models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor)));
     } catch (ModelTimeoutException
         | InvalidModelResponseException
         | ProviderUnavailableException
@@ -412,6 +418,10 @@ public class RagChatService {
           exception.getClass().getSimpleName());
       return Optional.empty();
     }
+  }
+
+  private static InvocationUsageContext usageContext(Request request, CallerIdentity actor) {
+    return new InvocationUsageContext(request.courseCohortId(), request.learnerId(), null, actor);
   }
 
   private Response sinFuente(Request request, CallerIdentity actor) {
