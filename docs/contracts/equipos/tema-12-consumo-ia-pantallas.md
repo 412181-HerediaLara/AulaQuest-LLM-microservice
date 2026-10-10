@@ -1,0 +1,417 @@
+# Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice (Tema 12): pantallas de consumo y costo de IA
+
+> **Estado: PROPUESTO.** Ningún endpoint de este documento está en el
+> [OpenAPI vigente](../llm-service.openapi.yaml): agregarlos es un cambio de contrato que Tema 07
+> aplica solo con aprobación explícita de su equipo. Hasta entonces sirven los ejemplos de
+> [`../examples/consumo-ia/`](../examples/consumo-ia/README.md) para armar y probar sin backend
+> (mismo criterio que la §2.4 de [`tema-12-backoffice-admin.md`](tema-12-backoffice-admin.md)).
+> Cuando un endpoint se publique en el OpenAPI, el schema ejecutable prevalece sobre este texto.
+> Los puntos 🔴/🟡 los confirma Tema 12 (sección 8).
+
+## 0. Quién es dueño de qué
+
+| Pieza | Dueño | Nota |
+|---|---|---|
+| Medición persistente, consultas `/api/llm/admin/consumption/**`, bolsa y reparto de dinero, OpenAPI | **Tema 07** | Credenciales y adaptadores de proveedores son nuestros |
+| **Código de las pantallas** (páginas, servicio HTTP, modelos, specs) | **Tema 07** | Vertical Slice: cada equipo es dueño de su slice completo. La ruta `/admin` es navegación, no propiedad del código (precedente Tema 01 usuarios y Tema 11 triggers) |
+| Montar las rutas en `admin.routes.ts`, tarjeta en el dashboard, spec de rutas, proxy de desarrollo | **Tema 12** | Una línea por ruta; lista cerrada en la sección 2 |
+| Recibir el evento de techo mensual (slice `14-alerts`) | **Tema 12** | Opcional; solo si se aprueba el evento (sección 6) |
+| Pantalla del **profesor** para repartir dinero | **Tema 07** | NO va en `/admin` (exige `editGlobalConfig`): vive en nuestro módulo `features/ai-tutor`. Ver sección 7 |
+| Padrón y membresía de alumnos y docentes | Tema 02 | Ya existe; nuestro backend valida con `CourseMembershipPort` |
+| Nombres de profesores y alumnos | Tema 01 | Guardamos solo el UUID; el front resuelve el nombre |
+| Premios o subastas que acreditan dinero a un alumno | Market (Tema 09) | **Futuro, no ahora.** Solo queda previsto el origen del crédito (`source`) |
+
+**Qué NO hace Backoffice:** no programa ni testea las pantallas de consumo, no envuelve nuestros
+endpoints, no agrega capabilities al servicio de permisos compartido. **Qué NO hacemos nosotros:**
+editar sus slices ni `app.routes.ts`.
+
+## 1. Reglas generales
+
+| Elemento | Regla |
+|---|---|
+| Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. **Opción recomendada: el front llama directo al Gateway, sin pasar por `backoffice-service`.** |
+| Autenticación | Sesión del usuario por el Gateway. El Gateway inyecta `X-User-Id` y `X-User-Roles`; el navegador **nunca** los aporta ni se confían. Endpoints `/admin/**`: rol **ADMIN**. Endpoints `/courses/{id}/ai-budget/**`: docente activo del curso (validado contra Courses). `/me/**`: el propio alumno. 401 sin sesión, 403 sin el rol. |
+| Trazabilidad | `traceparent` y `X-Request-Id` obligatorios en cada request; se devuelven en la respuesta. |
+| Idempotencia | `Idempotency-Key` (UUID) obligatorio en los `PUT`/`POST` marcados abajo: misma clave + mismo payload → mismo resultado, sin duplicar; misma clave + payload distinto → `409`. |
+| Errores | RFC 7807 (`application/problem+json`): `type` con la forma `urn:tpi:llm:problem:<slug>`, más `title`, `status`, `detail`, `instance` y la extensión `error` (slug en snake_case). `400` cuerpo inválido, `401`, `403`, `404`, `409`, `422`, `503`. |
+| Nombres de cable | `snake_case` en cuerpos, query y extensiones; enums en MAYÚSCULAS; path params como en el resto del contrato. |
+| **Dinero** | **Siempre cadena decimal exacta, nunca número JSON:** `"0.10"`, `"16.7500"`. Moneda implícita USD (campos `*_usd`). Hasta 4 decimales; en el servidor `NUMERIC(12,4)` / `BigDecimal`. El cliente **no** hace aritmética con `number`: para mostrar usa la cadena; para graficar convierte solo en el momento de dibujar. |
+| Filtros comunes | Toda lectura de consumo acepta `include_non_ai` (booleano, **por defecto `false`**), `from` y `to` (fecha ISO-8601 UTC, ambos inclusivos). Un valor inválido → `422`. |
+| Cursos sin IA | Quedan fuera de totales, proveedores, dominios, evolución, usuarios y reparto salvo `include_non_ai=true`. El consumo sin curso (calibración, plataforma) no se filtra y se ve como `"PLATFORM"`. |
+| Estimado | Los costos se calculan con los tokens de la respuesta del proveedor y la tabla de precios; pueden diferir de la factura. Toda respuesta de consumo trae `"estimated": true`. |
+| Privacidad | Ningún endpoint devuelve prompts, respuestas, soluciones ni historial. La vista por usuario es solo ADMIN, auditada y separada del panel agregado. |
+
+## 2. Qué hace Tema 12 (lista cerrada)
+
+Cinco cambios, todos en el repo `2026-P4-FE/2026-PIV-TPI-FE`; ninguno toca `tpi-backoffice`.
+
+| # | Dónde | Cambio | Esfuerzo |
+|---|---|---|---|
+| 1 | `src/app/features/admin/admin.routes.ts` | Agregar 5 rutas **dentro de los `children` del shell** (para que muestre las notificaciones ErrorApi), cada una con `canMatch: [permissionGuard('editGlobalConfig')]` y `loadComponent` hacia nuestras páginas | ~30 min |
+| 2 | `src/app/features/admin/slices/07-admin-dashboard-shell/admin-dashboard-home.component.ts` | Una `NavigationCard` "Consumo de IA" → `/admin/ai-consumption`, capability `editGlobalConfig` | ~15 min |
+| 3 | `src/app/features/admin/admin.routes.spec.ts` | Agregar los 5 paths a `REAL_ROUTE_PATHS` | ~15 min |
+| 4 | `proxy.conf.backoffice-gateway.cjs` (solo desarrollo) | Enrutar `/api/llm` al Gateway **antes** del fallback `/api` (ver brief) | ~10 min |
+| 5 | Opcional, solo si se aprueba el evento | Consumir el aviso de techo en `14-alerts` | a definir |
+
+**Opción II (no recomendada):** envolver nuestros endpoints en `tpi-backoffice` (un controller, un
+cliente, DTO, tests y auditoría por endpoint). Es lo que la regla de Vertical Slice evita; solo si
+Tema 12 lo exige por una razón que hoy no vemos.
+
+**Dependencia de plataforma (no de Tema 12):** el Gateway solo enruta servicios de su *allowlist*
+(`GATEWAY_ALLOWLIST`, con prefijo `/api/{servicio sin -service}`; el valor por defecto del repo es
+`users-service` y se sobreescribe por entorno). `llm-service` debe figurar para que `/api/llm/**`
+responda con el rol ADMIN en `X-User-Roles`. 🔴 Lo verificamos nosotros (tarea G4) antes de entregar.
+
+## 3. Rutas del front y pantallas
+
+Subnavegación bajo `/admin/ai-consumption/`:
+
+| Ruta (hijo del shell) | Página | Endpoint |
+|---|---|---|
+| `ai-consumption` | `AiConsumptionSummaryPageComponent` — USD del mes, % del techo, proyección, saldo total | `summary` |
+| `ai-consumption/providers` | `AiConsumptionProvidersPageComponent` — aportado, consumido y restante por proveedor; carga de fondos | `providers` |
+| `ai-consumption/domains` | `AiConsumptionDomainsPageComponent` — ranking y detalle por dominio | `domains` |
+| `ai-consumption/timeseries` | `AiConsumptionTimeseriesPageComponent` — día / semana / mes, total y por dominio, con proyección | `timeseries` |
+| `ai-consumption/users` | `AiConsumptionUsersPageComponent` — profesores y alumnos: asignado, consumido, restante; el ADMIN fija el total del curso | `users`, `ai-budget` |
+
+Componentes del UI Kit `@2026-p4-fe/ui` por pantalla: Resumen → `generic-stat` (con `of` y `bar`),
+`generic-callout`; Proveedores → `generic-card`/`generic-stat`, `generic-badge`; Dominios →
+`generic-table`, `generic-chart type="donut"`; Evolución → `generic-segmented`, `generic-select`,
+`generic-chart type="line"`; Usuarios → `generic-tabs`, `generic-table`, `generic-input`,
+`generic-pagination`; estados → `generic-spinner`, `generic-skeleton`, `generic-empty-state`,
+`generic-callout`. Referencia de diseño: `features/courses/pages/cohort-roster-page`.
+
+## 4. Endpoints propuestos
+
+Todos con `traceparent` y `X-Request-Id`. `from`, `to`, `include_non_ai` aplican a las lecturas
+de consumo. Ejemplos completos en [`../examples/consumo-ia/`](../examples/consumo-ia/README.md).
+
+### 4.1 Resumen — `GET /api/llm/admin/consumption/summary` (ADMIN)
+
+```json
+{
+  "period": { "from": "2026-10-01", "to": "2026-10-10" },
+  "include_non_ai": false,
+  "month": {
+    "month": "2026-10", "cost_usd": "5.0000", "calls": 412,
+    "tokens_in": 183200, "tokens_out": 61400,
+    "ceiling_usd": "20.0000", "ceiling_used_pct": "25.00",
+    "projected_close_usd": "15.5000", "is_partial": true
+  },
+  "balance": { "funded_usd": "60.0000", "consumed_usd": "18.2500", "remaining_usd": "41.7500" },
+  "estimated": true
+}
+```
+
+### 4.2 Proveedores
+
+- `GET /api/llm/admin/consumption/providers` (ADMIN) → lista; **omite proveedores sin uso**.
+  `live_status`: `LIVE` (crédito consultado en vivo) o `DECLARED_ONLY` (proveedor sin consulta o
+  caído: se devuelve el saldo declarado, **nunca un 5xx por eso**).
+- `PUT /api/llm/admin/consumption/providers/{provider_key}/funds` (ADMIN, `Idempotency-Key`):
+  cuerpo `{ "amount_usd": "20.0000", "reason": "Recarga octubre" }` → `200` con el ítem actualizado.
+  `amount_usd` es el **total aportado vigente**; cada llamada agrega una fila append-only con autor y
+  motivo. 🟡 Semántica "total vigente vs. incremento" a confirmar (sección 8).
+
+Ítem:
+
+```json
+{
+  "provider_key": "openrouter", "display_name": "OpenRouter",
+  "funded_usd": "20.0000", "consumed_usd": "3.2500", "remaining_usd": "16.7500",
+  "live_status": "LIVE",
+  "live_credit": { "remaining_usd": "16.4000", "checked_at": "2026-10-10T14:03:11Z" },
+  "last_funds_update": { "by": "3f1c0a52-7a4e-4f7e-9b6d-5d0c2a1b9e11", "at": "2026-10-01T09:00:00Z" }
+}
+```
+
+### 4.3 Dominios
+
+- `GET /api/llm/admin/consumption/domains` (ADMIN) → ordenado por `cost_usd` descendente.
+- `GET /api/llm/admin/consumption/domains/{domain}` (ADMIN) → detalle con modelos, latencia y errores.
+
+Dominios (lista cerrada, 🟡 a confirmar con PO): `tutor`, `agent`, `personalized_challenge`,
+`evaluator`, `rag`, `moderation`, `generator`, `open_answer_grader`, `platform`. Un dominio fuera de
+la lista → `404`. Llamadas anteriores al registro persistente se agrupan como `unattributed`.
+
+Ítem de la lista:
+
+```json
+{ "domain": "tutor", "calls": 301, "tokens_in": 120400, "tokens_out": 40100,
+  "cost_usd": "3.1000", "avg_cost_per_call_usd": "0.0103", "errors": 4, "error_rate_pct": "1.33" }
+```
+
+### 4.4 Evolución — `GET /api/llm/admin/consumption/timeseries` (ADMIN)
+
+Parámetros: `granularity=day|week|month` (obligatorio), `domain` (opcional). Períodos en **UTC**,
+semana ISO (lunes a domingo). Los períodos sin consumo vienen con cero, sin huecos. Rango máximo
+12 meses (`422` si se excede). Mes o semana en curso: `is_partial: true`.
+
+```json
+{
+  "granularity": "week", "timezone": "UTC", "domain": null, "estimated": true,
+  "points": [
+    { "period_start": "2026-09-28", "period_end": "2026-10-04", "cost_usd": "1.8000",
+      "calls": 150, "tokens_in": 70000, "tokens_out": 24000, "is_partial": false }
+  ]
+}
+```
+
+### 4.5 Usuarios — `GET /api/llm/admin/consumption/users` (solo ADMIN)
+
+Parámetros: `role=PROFESSOR|STUDENT` (obligatorio), `course_cohort_id` (opcional), `page`, `size`
+(tope de tamaño). Devuelve solo UUID: el nombre lo resuelve el front con Tema 01.
+
+```json
+{
+  "role": "STUDENT", "estimated": true,
+  "items": [
+    { "user_id": "7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "allocated_usd": "2.0000", "consumed_usd": "0.4500", "remaining_usd": "1.5500",
+      "calls": 38, "tokens": 9100 }
+  ],
+  "course_pools": [
+    { "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "total_usd": "10.0000", "allocated_usd": "6.4000", "available_usd": "3.6000" }
+  ],
+  "page": { "number": 0, "size": 20, "total_items": 1, "total_pages": 1 }
+}
+```
+
+Cada consulta queda en la auditoría (quién, cuándo, con qué filtros; no el resultado).
+
+### 4.6 Bolsa del curso y reparto
+
+| Endpoint | Quién | Cuerpo / respuesta |
+|---|---|---|
+| `PUT /api/llm/admin/courses/{course_cohort_id}/ai-budget` | ADMIN | `{ "total_usd": "10.0000", "reason": "..." }` → `CourseAiBudget` (versionado) |
+| `GET /api/llm/courses/{course_cohort_id}/ai-budget` | docente del curso | `CourseAiBudget` |
+| `GET /api/llm/courses/{course_cohort_id}/ai-budget/students` | docente del curso | lista de `StudentAiBudget` (solo UUID) |
+| `PUT /api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}` | docente del curso, `Idempotency-Key` | `{ "allocated_usd": "0.10", "reason": "..." }` |
+| `POST /api/llm/courses/{course_cohort_id}/ai-budget/students/bulk` | docente del curso, `Idempotency-Key` | `{ "student_ids": ["..."], "allocated_usd": "0.10", "reason": "..." }` |
+| `GET /api/llm/me/ai-budget?course_cohort_id=` | el propio alumno | `StudentAiBudget` propio (solo el endpoint; su pantalla llega con la Fase 2) |
+
+`allocated_usd` es el **monto asignado total** a ese alumno (valor absoluto, idempotente); los
+botones "+0,10", "+0,50" y "+1" los calcula el cliente. Reglas: no menor a lo ya consumido por ese
+alumno (`422`, con `minimum_usd`); la suma de lo asignado nunca supera `total_usd` (`409`, con
+`available_usd`); decimales hasta 4; el docente solo ve sus cohortes. La operación masiva es
+atómica: o se aplican todos o ninguno. En la **Fase 1 el reparto es informativo**: un alumno que
+gasta todo se muestra, **no se corta el uso** (`enforcement: "INFORMATIVE"`). El corte es la Fase 2,
+detrás de un interruptor apagado por defecto.
+
+```json
+{
+  "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+  "total_usd": "10.0000", "allocated_usd": "6.4000", "available_usd": "3.6000",
+  "consumed_usd": "1.4500", "version": 3, "enforcement": "INFORMATIVE",
+  "updated_by": "3f1c0a52-7a4e-4f7e-9b6d-5d0c2a1b9e11", "updated_at": "2026-10-10T13:50:00Z"
+}
+```
+
+Cada crédito es una fila append-only con `source` (hoy `ADMIN_POOL` y `PROFESSOR_ASSIGNMENT`),
+autor, motivo y clave de idempotencia. Queda previsto, **sin implementar**, un origen futuro
+(`MARKET_PRIZE`, `MARKET_AUCTION`) con un contrato servicio a servicio propio.
+
+## 5. Errores
+
+| Caso | HTTP | `error` (extensión) | Datos extra |
+|---|---|---|---|
+| Sin sesión | 401 | `unauthorized` | — |
+| Sin rol ADMIN / curso ajeno / destinatario no alumno | 403 | `forbidden` | — |
+| Proveedor, dominio, curso o alumno inexistente | 404 | `not_found` | — |
+| La suma asignada excede la bolsa | 409 | `budget_exceeded` | `available_usd` |
+| `Idempotency-Key` reutilizada con otro payload | 409 | `idempotency_conflict` | — |
+| Monto negativo, con más de 4 decimales o menor a lo consumido | 422 | `invalid_amount` | `minimum_usd` si aplica |
+| Parámetro inválido (`granularity`, `role`, rango, `include_non_ai`) | 422 | `invalid_parameter` | `parameter` |
+| Dependencia caída (Courses, base) | 503 | `dependency_unavailable` | `retry_after` |
+
+Una falla de la consulta en vivo de un proveedor **no** es un error: devuelve `DECLARED_ONLY`.
+
+## 6. Evento de techo mensual (opcional, no vigente)
+
+Aviso informativo al cruzar el 70, 90 y 100 % del techo mensual, **una sola vez por umbral y por
+mes**; no corta nada. Propuesto como `llm.budget_threshold_reached` en `llm.events`, con el envelope
+de plataforma. Cambiar el AsyncAPI requiere aprobación explícita de Tema 07; no se implementa hasta
+entonces. El payload no lleva usuarios ni contenido.
+
+## 7. Pantalla del profesor (fuera de `/admin`)
+
+Ruta `ai-tutor/budget/:courseCohortId` en nuestro módulo `features/ai-tutor`, con una capability de
+PROFESSOR **ya existente**; no se agrega ninguna a `core/services/permissions.service.ts` y no se
+toca `app.routes.ts`. Arriba, tres `generic-stat` (total, asignado, disponible, con `bar`); debajo,
+el padrón de Tema 02 con búsqueda por nombre, legajo o correo (filtro en el cliente: ≤ ~180
+alumnos), columnas asignado / consumido / restante, campo de monto con paso 0,01, botones rápidos y
+selección múltiple para "asignar el mismo monto a todos los visibles". Entrada opcional "Repartir
+dinero de IA" en la navegación del profesor de la cohorte: una línea de **Tema 02**; sin ella se
+llega por URL o desde el tutor.
+
+## 8. Puntos abiertos (a confirmar con Tema 12)
+
+| # | Punto | Estado |
+|---|---|---|
+| 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4). | 🔴 Sin verificar |
+| 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. | 🟡 A confirmar |
+| 3 | Ubicación exacta de nuestros archivos dentro de `features/admin/` y nombre de la tarjeta/ícono. | 🟡 A acordar en G5 |
+| 4 | Semántica de `PUT .../funds`: total vigente (propuesto) o incremento. | 🟡 A confirmar con PO |
+| 5 | Lista cerrada de dominios y la etiqueta `unattributed` para llamadas anteriores al registro. | 🟡 A confirmar con PO |
+| 6 | Evento de techo mensual: si Tema 12 lo quiere y qué haría al recibirlo. | 🟡 Opcional |
+| 7 | Publicación de los endpoints en el OpenAPI (aprobación de Tema 07). | 🔴 Pendiente de aprobación |
+
+## 9. Brief para el agente de código de Backoffice (copiable)
+
+> Pegá esta sección completa como prompt. Es autocontenida.
+
+**Objetivo.** En el repo `2026-P4-FE/2026-PIV-TPI-FE`, montar las pantallas de "Consumo de IA" de
+Tema 07 dentro de la zona de administración, haciendo **solo** los cuatro cambios de abajo. Las
+páginas, el servicio HTTP y los modelos los entrega Tema 07 en
+`src/app/features/admin/pages/ai-consumption/` (carpeta nuestra: no la edites).
+
+**Contexto.**
+- Los endpoints son `/api/llm/admin/consumption/**` y están *propuestos*; trabajá contra los
+  ejemplos de `docs/contracts/examples/consumo-ia/` del repo `2026-P4-BE/tpi-llm`.
+- Dinero siempre como cadena decimal; nunca `number`.
+- Angular: standalone, signals, `OnPush`, inyección con `inject()`, control flow nativo (`@if`,
+  `@for`), `@2026-p4-fe/ui` para todo lo visual.
+
+**Cambio 1 — `src/app/features/admin/admin.routes.ts`.** Dentro de `children` del shell
+(`path: ''` con `BackofficeShellComponent`), antes de los redirects legacy, agregá:
+
+```ts
+// ai-consumption (Tema 07, consumo y costo de IA; ADMIN-only). Pages are Tema 07's slice.
+{
+  path: 'ai-consumption',
+  canMatch: [permissionGuard('editGlobalConfig')],
+  loadComponent: () =>
+    import('./pages/ai-consumption/pages/summary-page/summary-page.component').then(
+      m => m.AiConsumptionSummaryPageComponent,
+    ),
+},
+{
+  path: 'ai-consumption/providers',
+  canMatch: [permissionGuard('editGlobalConfig')],
+  loadComponent: () =>
+    import('./pages/ai-consumption/pages/providers-page/providers-page.component').then(
+      m => m.AiConsumptionProvidersPageComponent,
+    ),
+},
+{
+  path: 'ai-consumption/domains',
+  canMatch: [permissionGuard('editGlobalConfig')],
+  loadComponent: () =>
+    import('./pages/ai-consumption/pages/domains-page/domains-page.component').then(
+      m => m.AiConsumptionDomainsPageComponent,
+    ),
+},
+{
+  path: 'ai-consumption/timeseries',
+  canMatch: [permissionGuard('editGlobalConfig')],
+  loadComponent: () =>
+    import('./pages/ai-consumption/pages/timeseries-page/timeseries-page.component').then(
+      m => m.AiConsumptionTimeseriesPageComponent,
+    ),
+},
+{
+  path: 'ai-consumption/users',
+  canMatch: [permissionGuard('editGlobalConfig')],
+  loadComponent: () =>
+    import('./pages/ai-consumption/pages/users-page/users-page.component').then(
+      m => m.AiConsumptionUsersPageComponent,
+    ),
+},
+```
+
+**Cambio 2 — `src/app/features/admin/slices/07-admin-dashboard-shell/admin-dashboard-home.component.ts`.**
+Agregá un ítem al arreglo `navCards` (no cambies los existentes):
+
+```ts
+{
+  title: 'Consumo de IA',
+  description: 'Dólares por proveedor, dominio y usuario, con evolución y proyección del mes.',
+  route: '/admin/ai-consumption',
+  icon: 'folder', // cualquier GenericIconName vigente; ajustalo si preferís otro
+  tone: 'gold',
+  badgeText: 'Consumo IA',
+  capability: 'editGlobalConfig',
+},
+```
+
+**Cambio 3 — `src/app/features/admin/admin.routes.spec.ts`.** Agregá a `REAL_ROUTE_PATHS`:
+`'ai-consumption'`, `'ai-consumption/providers'`, `'ai-consumption/domains'`,
+`'ai-consumption/timeseries'`, `'ai-consumption/users'`.
+
+**Cambio 4 — `proxy.conf.backoffice-gateway.cjs` (solo desarrollo).** El archivo base
+`proxy.conf.json` **no** tiene clave `/api/llm` y su fallback `"/api"` es la última entrada: si solo
+agregás `'/api/llm'` con el spread, quedará **después** del fallback y nunca matcheará. Reemplazá el
+`module.exports` final por:
+
+```js
+const { '/api': apiFallback, ...rest } = base;
+
+module.exports = {
+  ...rest,
+  '/api/users': toGateway(),
+  '/api/backoffice': toGateway(),
+  '/api/llm': toGateway(),
+  // The /api fallback stays last so it does not shadow the routes above.
+  '/api': apiFallback,
+};
+```
+
+**Restricciones (imperativo).**
+- No edites `app.routes.ts`, `core/services/permissions.service.ts` ni ningún slice existente.
+- No toques `tpi-backoffice`, `tpi-api-gateway` ni `proxy.conf.json`.
+- No agregues dependencias ni capabilities.
+- No reescribas la carpeta `pages/ai-consumption/`: es de Tema 07 y se porta desde `labs/`.
+- Cada cambio va en su propio commit con formato Conventional Commits y asunto en inglés.
+
+**Definición de terminado.**
+- `npm run lint`, `npm test -- --watch=false --browsers=ChromeHeadless` y
+  `npm run build -- --configuration=production` pasan.
+- El spec de rutas incluye los 5 paths y pasa.
+- Con el perfil `proxy.conf.backoffice-gateway.cjs` y sesión ADMIN, `/admin` muestra la tarjeta y
+  `/admin/ai-consumption` carga; con un rol sin `editGlobalConfig`, la tarjeta no aparece y la ruta
+  redirige.
+- Una llamada a `/api/llm/admin/consumption/summary` por el proxy llega al Gateway (no a `/api`
+  genérico).
+
+## 10. Ficha para el Taiga de Backoffice (para pegar; no la creamos en su grupo)
+
+### Historia
+
+**Asunto:** `GXX — Montar las pantallas de consumo y costo de IA de Tema 07 en la zona de administración` (reemplazar `GXX` por el número de grupo de Backoffice)
+
+- **Como:** administrador de la plataforma
+- **Quiero:** una tarjeta "Consumo de IA" en el panel de administración que abra las pantallas de consumo por proveedor, dominio, evolución y usuario
+- **Para:** controlar cuánto cuesta la IA y quién la consume desde un solo lugar
+
+**Notas:** las pantallas, el servicio HTTP y los modelos son de Tema 07; Backoffice solo monta rutas,
+tarjeta, spec y proxy de desarrollo. Los endpoints son propuestos; se prueba con los ejemplos.
+Solo ADMIN (`editGlobalConfig`).
+
+**Criterios de aceptación**
+- [ ] **CA1:** `/admin` muestra la tarjeta "Consumo de IA" solo con `editGlobalConfig`.
+- [ ] **CA2:** las cinco rutas de `ai-consumption` cargan dentro del shell y muestran las notificaciones de error.
+- [ ] **CA3:** el spec de rutas incluye los cinco paths y pasa.
+- [ ] **CA4:** en desarrollo, `/api/llm/**` llega al API Gateway con sesión real.
+- [ ] **CA5 (negativo):** un rol sin `editGlobalConfig` no ve la tarjeta y la ruta redirige.
+- [ ] **CA6 (negativo):** no se modifica ningún slice, capability ni backend existente.
+
+**Prioridad / puntos sugeridos:** Should / 2.
+
+### Tareas (≤ 1 jornada)
+
+| # | Asunto | Tipo | Horas | Trazabilidad |
+|---|---|---|---|---|
+| 1 | Montar las cinco rutas de consumo de IA en `admin.routes.ts` con `permissionGuard('editGlobalConfig')` | frontend | 1 | CA2, CA5 |
+| 2 | Agregar la tarjeta "Consumo de IA" al `AdminDashboardHomeComponent` | frontend | 1 | CA1, CA5 |
+| 3 | Agregar los cinco paths a `REAL_ROUTE_PATHS` en `admin.routes.spec.ts` | testing | 1 | CA3 |
+| 4 | Enrutar `/api/llm` al Gateway antes del fallback en `proxy.conf.backoffice-gateway.cjs` | configuración | 1 | CA4 |
+
+## 11. Criterios de aceptación del paquete
+
+- [ ] El contrato lista dueños, lista cerrada de cambios, endpoints propuestos con DTO snake_case, autenticación y errores.
+- [ ] Hay un ejemplo por endpoint, de éxito y de error (403, 409, 422, 503).
+- [ ] El brief es copiable y no pide tocar `tpi-backoffice` ni slices ajenos.
+- [ ] Ningún endpoint figura como vigente mientras no esté en el OpenAPI.
+- [ ] Dinero siempre como cadena decimal en todos los ejemplos.

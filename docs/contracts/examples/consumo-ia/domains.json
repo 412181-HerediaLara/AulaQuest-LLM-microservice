@@ -1,0 +1,60 @@
+{
+  "period": {
+    "from": "2026-10-01",
+    "to": "2026-10-10"
+  },
+  "include_non_ai": false,
+  "estimated": true,
+  "items": [
+    {
+      "domain": "tutor",
+      "calls": 301,
+      "tokens_in": 120400,
+      "tokens_out": 40100,
+      "cost_usd": "3.1000",
+      "avg_cost_per_call_usd": "0.0103",
+      "errors": 4,
+      "error_rate_pct": "1.33"
+    },
+    {
+      "domain": "evaluator",
+      "calls": 62,
+      "tokens_in": 40000,
+      "tokens_out": 15000,
+      "cost_usd": "1.2000",
+      "avg_cost_per_call_usd": "0.0194",
+      "errors": 1,
+      "error_rate_pct": "1.61"
+    },
+    {
+      "domain": "rag",
+      "calls": 25,
+      "tokens_in": 12000,
+      "tokens_out": 3000,
+      "cost_usd": "0.4000",
+      "avg_cost_per_call_usd": "0.0160",
+      "errors": 0,
+      "error_rate_pct": "0.00"
+    },
+    {
+      "domain": "moderation",
+      "calls": 18,
+      "tokens_in": 8000,
+      "tokens_out": 2300,
+      "cost_usd": "0.2000",
+      "avg_cost_per_call_usd": "0.0111",
+      "errors": 0,
+      "error_rate_pct": "0.00"
+    },
+    {
+      "domain": "generator",
+      "calls": 6,
+      "tokens_in": 2800,
+      "tokens_out": 1000,
+      "cost_usd": "0.1000",
+      "avg_cost_per_call_usd": "0.0167",
+      "errors": 0,
+      "error_rate_pct": "0.00"
+    }
+  ]
+}

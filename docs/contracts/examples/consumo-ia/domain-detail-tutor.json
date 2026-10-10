@@ -1,0 +1,40 @@
+{
+  "domain": "tutor",
+  "period": {
+    "from": "2026-10-01",
+    "to": "2026-10-10"
+  },
+  "include_non_ai": false,
+  "estimated": true,
+  "calls": 301,
+  "tokens_in": 120400,
+  "tokens_out": 40100,
+  "cost_usd": "3.1000",
+  "avg_cost_per_call_usd": "0.0103",
+  "errors": 4,
+  "error_rate_pct": "1.33",
+  "latency_ms": {
+    "p50": 820,
+    "p95": 2400
+  },
+  "models": [
+    {
+      "provider_key": "groq",
+      "model": "llama-3.3-70b-versatile",
+      "calls": 201,
+      "tokens_in": 80000,
+      "tokens_out": 27000,
+      "cost_usd": "1.9000",
+      "errors": 3
+    },
+    {
+      "provider_key": "openrouter",
+      "model": "openai/gpt-4o-mini",
+      "calls": 100,
+      "tokens_in": 40400,
+      "tokens_out": 13100,
+      "cost_usd": "1.2000",
+      "errors": 1
+    }
+  ]
+}
