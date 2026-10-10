@@ -129,4 +129,12 @@ class SeverityClassifierTest {
     assertThat(new ProviderVerdict(ModerationSeverity.MEDIA, "OFFENSIVE", 0.5, "omni").blocks()).isTrue();
     assertThat(new ProviderVerdict(ModerationSeverity.ALTA, "THREAT", 1.0, "omni").blocks()).isTrue();
   }
+
+  @Test
+  void assessRejectsANullAnswerWhileSeverityKeepsTreatingItAsLow() {
+    assertThatThrownBy(() -> classifier.assess(null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("result");
+    assertThat(classifier.severity(null)).isEqualTo(ModerationSeverity.BAJA);
+  }
 }
