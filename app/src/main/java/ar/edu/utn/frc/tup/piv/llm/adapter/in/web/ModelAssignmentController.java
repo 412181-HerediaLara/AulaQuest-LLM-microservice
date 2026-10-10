@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.List;
 import jakarta.validation.Valid;
@@ -28,16 +29,21 @@ public final class ModelAssignmentController {
   private final String trustedService;
   /** Scope de autorización requerido. */
   private final String requiredScope;
+  /** Servicios que pueden delegar el rol ADMIN. */
+  private final Set<String> adminDelegatingServices;
 
   /** @param assignmentsParam servicio de asignaciones
    * @param trustedServiceParam id del servicio confiable
-   * @param requiredScopeParam scope requerido */
+   * @param requiredScopeParam scope requerido
+   * @param adminDelegatingServicesParam servicios que delegan ADMIN (coma) */
   public ModelAssignmentController(ModelAssignmentService assignmentsParam,
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
-      @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam) {
+      @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam,
+      @Value("${llm.gateway.admin-delegating-services:}") String adminDelegatingServicesParam) {
     this.assignments = assignmentsParam;
     this.trustedService = trustedServiceParam;
     this.requiredScope = requiredScopeParam;
+    this.adminDelegatingServices = GatewayIdentitySupport.parseServices(adminDelegatingServicesParam);
   }
 
   /** Obtiene el modelo asignado a una función del gateway.
@@ -100,7 +106,8 @@ public final class ModelAssignmentController {
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
-    return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
+    return GatewayIdentitySupport.requireAdminAndScope(
+        trustedService, requiredScope, adminDelegatingServices);
   }
 
   private static ModelFunction tutorOnly(ModelFunction function) {

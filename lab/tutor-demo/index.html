@@ -321,7 +321,7 @@ const TUTOR = "/api/llm/tutor/interactions";
 /* Identidades que inyecta el gateway de la demo según el prefijo (lab/tutor-demo/default.conf.template). */
 const PROFILES = {
   "": { label: "Servicio de desafíos prácticos (Tema 05)", headers: "X-Service-Id: servicio confiable del tutor · X-Service-Scopes: llm.tutor.interact · sin X-Delegated-User" },
-  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage llm.model-assignment.manage · X-User-Roles: ADMIN · X-Delegated-User: docente 1111…" },
+  admin: { label: "backoffice-service", headers: "X-Service-Id: backoffice-service · X-Service-Scopes: llm.golden-set.manage llm.model-assignment.manage · X-User-Roles: ADMIN · X-Delegated-User: docente 1111…" },
   "servicio-no-confiable": { label: "courses-service", headers: "X-Service-Id: courses-service · X-Service-Scopes: llm.tutor.interact" },
   "scope-incorrecto": { label: "servicio confiable con otro scope", headers: "X-Service-Id: servicio confiable · X-Service-Scopes: otro.scope" },
   "delegado-otro": { label: "servicio confiable delegando a otro alumno", headers: "X-Service-Id: servicio confiable · X-Delegated-User: 2222… (≠ learner_id)" },

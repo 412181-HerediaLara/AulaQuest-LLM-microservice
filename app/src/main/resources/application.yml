@@ -93,7 +93,13 @@ llm:
       poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
       simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
   gateway:
-    trusted-service: admin-service
+    # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
+    # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
+    trusted-service: backoffice-service
+    # Servicios (ids separados por coma) que se aceptan como ADMIN delegado, solo en calibración
+    # institucional y asignación de modelos: exigen scope del grupo y X-Delegated-User UUID válido.
+    # El servicio es responsable de verificar el rol ADMIN del usuario final en su frontera.
+    admin-delegating-services: backoffice-service
     required-scope: llm.golden-set.manage
     template-required-scope: llm.rubric-template.manage
     institutional-required-scope: llm.institutional-calibration.manage

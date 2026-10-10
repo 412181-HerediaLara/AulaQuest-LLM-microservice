@@ -69,7 +69,7 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
     mvc.perform(
             put("/api/llm/admin/rag/support-policy")
                 .header("X-Principal-Type", "service")
-                .header("X-Service-Id", "admin-service")
+                .header("X-Service-Id", "backoffice-service")
                 .header("X-Service-Scopes", "llm.golden-set.manage")
                 .header("X-Delegated-User", TEACHER.toString())
                 .header("X-User-Roles", "ADMIN")
