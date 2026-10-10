@@ -17,7 +17,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Quién puede operar el generador en un curso: PROFESSOR sí, PROFESSOR_READ_ONLY no. */
+/** Quién puede operar el generador en un curso: solo PROFESSOR activo. */
 class CourseAuthorizationGenerationTest {
 
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
@@ -31,11 +31,9 @@ class CourseAuthorizationGenerationTest {
   @ParameterizedTest
   @CsvSource({
     "PROFESSOR,ACTIVE",
-    "professor,ACTIVO",
-    "TEACHER,ACTIVE",
-    "DOCENTE,ACTIVO"
+    "professor,ACTIVO"
   })
-  void anActiveTeacherOrProfessorCanOperateTheGenerator(String role, String status) {
+  void anActiveProfessorCanOperateTheGenerator(String role, String status) {
     membershipIs(role, status);
 
     assertThatCode(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), actor))
@@ -45,6 +43,8 @@ class CourseAuthorizationGenerationTest {
   @ParameterizedTest
   @CsvSource({
     "PROFESSOR_READ_ONLY,ACTIVE",
+    "TEACHER,ACTIVE",
+    "DOCENTE,ACTIVO",
     "GESTOR,ACTIVE",
     "STUDENT,ACTIVE",
     "PROFESSOR,INACTIVE",

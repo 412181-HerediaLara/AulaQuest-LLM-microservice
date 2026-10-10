@@ -43,7 +43,9 @@ abstract class AbstractGenerationIT extends AbstractIntegrationIT {
    */
   protected static MockHttpServletRequestBuilder asTeacher(
       MockHttpServletRequestBuilder request, UUID courseId) {
-    return AbstractIntegrationIT.asTeacher(request, courseId)
+    var withTeacher = AbstractIntegrationIT.asTeacher(request, courseId);
+    CURSOS_CON_PROFESSOR.add(courseId);
+    return withTeacher
         .with(
             servletRequest -> {
               servletRequest.removeHeader("X-Service-Id");

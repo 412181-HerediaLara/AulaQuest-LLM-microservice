@@ -2,7 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -13,9 +16,16 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Synchronous M2M query to Courses through the platform Gateway. */
+/**
+ * Synchronous M2M query to Courses through the platform Gateway. Calls
+ * {@code GET /api/course/course-cohorts/{id}/membership?user_id=}, which needs
+ * a service with role MS and scope {@code course.enrollment.read}.
+ */
 @Component
 public class GatewayCoursesMembershipClient implements CourseMembershipPort {
+  /** Registro de diagnóstico; nunca incluye el token ni el cuerpo. */
+  private static final Logger LOG = LoggerFactory.getLogger(GatewayCoursesMembershipClient.class);
+
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
 
@@ -33,12 +43,12 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     this.serviceToken = serviceTokenParam;
   }
 
-  /** Consulta la matrícula del usuario en la cohorte contra courses-service.
+  /** Consulta la membresía del usuario en la cohorte contra courses-service.
    * @param courseCohortId cohorte a consultar.
    * @param userId usuario a consultar.
-   * @param caller identidad del llamador, usada para propagar trazabilidad.
-   * @return el rol y estado de la matrícula.
-   * @throws ResponseStatusException 403 si los parámetros son inválidos */
+   * @param caller identidad del llamador, para propagar trazabilidad.
+   * @return rol y estado; ACTIVE si hay rol, vacío si el usuario es ajeno.
+   * @throws ResponseStatusException 403 si no pertenece, 503 si Courses falla */
   @Override
   public Membership membership(UUID courseCohortId, UUID userId, CallerIdentity caller) {
     if (courseCohortId == null || userId == null) {
@@ -50,26 +60,40 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
       response =
           client
               .get()
-              .uri("/api/courses/{courseCohortId}/members/{userId}", courseCohortId, userId)
+              .uri(
+                  "/api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}",
+                  courseCohortId,
+                  userId)
               .headers(headers -> propagateCorrelation(headers, caller))
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()
               .body(MembershipResponse.class);
     } catch (RestClientResponseException exception) {
-      if (exception.getStatusCode().is4xxClientError()) {
-        throw new ResponseStatusException(
-            HttpStatus.FORBIDDEN, "El actor no pertenece a la cohorte", exception);
-      }
-      throw new ResponseStatusException(
-          HttpStatus.SERVICE_UNAVAILABLE, "Courses no está disponible", exception);
+      throw mapFailure(exception);
     } catch (RuntimeException exception) {
       throw new ResponseStatusException(
           HttpStatus.SERVICE_UNAVAILABLE, "Courses no está disponible", exception);
     }
-    if (response == null) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Matrícula no encontrada");
+    if (response == null || response.role() == null || response.role().isBlank()) {
+      return new Membership(null, null);
     }
-    return new Membership(response.role(), response.status());
+    return new Membership(response.role(), "ACTIVE");
+  }
+
+  private static ResponseStatusException mapFailure(RestClientResponseException exception) {
+    int status = exception.getStatusCode().value();
+    if (status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value()) {
+      // Courses rechazó al servicio: es de configuración, no del docente.
+      LOG.warn("Courses rechazó al servicio en la consulta de membresía: status={}", status);
+      return new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "Courses no autorizó al servicio", exception);
+    }
+    if (exception.getStatusCode().is4xxClientError()) {
+      return new ResponseStatusException(
+          HttpStatus.FORBIDDEN, "El actor no pertenece a la cohorte", exception);
+    }
+    return new ResponseStatusException(
+        HttpStatus.SERVICE_UNAVAILABLE, "Courses no está disponible", exception);
   }
 
   private void propagateCorrelation(MultiValueMap<String, String> headers, CallerIdentity caller) {
@@ -84,5 +108,8 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     }
   }
 
-  private record MembershipResponse(String role, String status) { }
+  /** Respuesta de Courses; el resto de los campos se ignora.
+   * @param role rol en la cohorte, ausente si el usuario no pertenece */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  private record MembershipResponse(String role) { }
 }

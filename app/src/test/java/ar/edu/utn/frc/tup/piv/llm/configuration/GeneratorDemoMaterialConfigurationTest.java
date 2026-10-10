@@ -26,7 +26,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class GeneratorDemoMaterialConfigurationTest {
 
   private static final String PROPERTY = GeneratorDemoMaterialConfiguration.MATERIAL_PATH_PROPERTY;
-  private static final UUID COHORT = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final UUID COHORT = UUID.fromString("77777777-7777-7777-7777-777777777777");
   private static final UUID FIRST_DOCUMENT = UUID.fromString("a1000000-0000-0000-0000-000000000001");
   private static final UUID SECOND_DOCUMENT = UUID.fromString("a1000000-0000-0000-0000-000000000002");
   private static final UUID THIRD_DOCUMENT = UUID.fromString("a1000000-0000-0000-0000-000000000003");
@@ -146,7 +146,7 @@ class GeneratorDemoMaterialConfigurationTest {
     Files.writeString(
         file,
         "{\n"
-            + "  \"course_cohort_id\": \"22222222-2222-2222-2222-222222222222\",\n"
+            + "  \"course_cohort_id\": \"77777777-7777-7777-7777-777777777777\",\n"
             + "  \"documents\": [{\n"
             + "    \"id\": \"a1000000-0000-0000-0000-000000000001\",\n"
             + "    \"name\": \"Tema 1.pdf\",\n"
