@@ -136,7 +136,7 @@ final class ModerationCorpusReport {
                 missing.add(c.id());
                 continue;
             }
-            boolean blocks = severity.blocks(answer);
+            boolean blocks = severity.assess(answer).blocks();
             if (c.expectedBlock() && blocks) {
                 blocked++;
             } else if (c.expectedBlock()) {
@@ -144,7 +144,7 @@ final class ModerationCorpusReport {
             } else if (blocks) {
                 falsePositives.add(c.id());
             }
-            if (severity.severity(answer).name().equals(c.expectedSeverity())) {
+            if (severity.assess(answer).severity().name().equals(c.expectedSeverity())) {
                 severityHits++;
             }
         }
@@ -166,8 +166,8 @@ final class ModerationCorpusReport {
                 continue;
             }
             n++;
-            boolean aBlocks = severity.blocks(ra);
-            boolean bBlocks = severity.blocks(rb);
+            boolean aBlocks = severity.assess(ra).blocks();
+            boolean bBlocks = severity.assess(rb).blocks();
             agree += aBlocks == bBlocks ? 1 : 0;
             aYes += aBlocks ? 1 : 0;
             bYes += bBlocks ? 1 : 0;

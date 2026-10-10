@@ -42,10 +42,10 @@ class ModerationSeverityCategoriesBindingTest {
   void parsedSafeguardVerdictsGetTheConfiguredSeverity() throws IOException {
     SeverityClassifier classifier = bindApplicationYml().classifier();
 
-    assertThat(classifier.severity(GroqSafeguardAdapter.parse("{\"violation\":1,\"category\":\"threat\"}"))).isEqualTo(ModerationSeverity.ALTA);
-    assertThat(classifier.severity(GroqSafeguardAdapter.parse("{\"violation\":1,\"category\":\"hate\"}"))).isEqualTo(ModerationSeverity.ALTA);
-    assertThat(classifier.severity(GroqSafeguardAdapter.parse("{\"violation\":1,\"category\":\"insult\"}"))).isEqualTo(ModerationSeverity.MEDIA);
-    assertThat(classifier.severity(GroqSafeguardAdapter.parse("{\"violation\":0,\"category\":\"none\"}"))).isEqualTo(ModerationSeverity.BAJA);
+    assertThat(classifier.assess(GroqSafeguardAdapter.parse("{\"violation\":1,\"category\":\"threat\"}")).severity()).isEqualTo(ModerationSeverity.ALTA);
+    assertThat(classifier.assess(GroqSafeguardAdapter.parse("{\"violation\":1,\"category\":\"hate\"}")).severity()).isEqualTo(ModerationSeverity.ALTA);
+    assertThat(classifier.assess(GroqSafeguardAdapter.parse("{\"violation\":1,\"category\":\"insult\"}")).severity()).isEqualTo(ModerationSeverity.MEDIA);
+    assertThat(classifier.assess(GroqSafeguardAdapter.parse("{\"violation\":0,\"category\":\"none\"}")).severity()).isEqualTo(ModerationSeverity.BAJA);
   }
 
   @ParameterizedTest
@@ -55,7 +55,7 @@ class ModerationSeverityCategoriesBindingTest {
   void categoryVariantsOfAHighSeverityCategoryStayHigh(String category) throws IOException {
     SeverityClassifier classifier = bindApplicationYml().classifier();
 
-    assertThat(classifier.severity(GroqSafeguardAdapter.parse(verdict(category))))
+    assertThat(classifier.assess(GroqSafeguardAdapter.parse(verdict(category))).severity())
         .as(category).isEqualTo(ModerationSeverity.ALTA);
   }
 
@@ -63,7 +63,7 @@ class ModerationSeverityCategoriesBindingTest {
   void aCategoryOutsideThePolicyIsStillMedia() throws IOException {
     SeverityClassifier classifier = bindApplicationYml().classifier();
 
-    assertThat(classifier.severity(GroqSafeguardAdapter.parse(verdict("something else"))))
+    assertThat(classifier.assess(GroqSafeguardAdapter.parse(verdict("something else"))).severity())
         .isEqualTo(ModerationSeverity.MEDIA);
   }
 
