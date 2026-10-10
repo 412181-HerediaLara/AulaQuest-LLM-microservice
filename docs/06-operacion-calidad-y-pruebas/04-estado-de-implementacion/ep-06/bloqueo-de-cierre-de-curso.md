@@ -43,7 +43,27 @@ Es el mismo criterio que usa el listado docente de evaluaciones. Las dos consult
 mismo predicado en el código (`TeacherEvaluationQueryAdapter.UNSCORED_DEFERRED`), así que el número
 del bloqueo no puede desalinearse de lo que el docente ve en pantalla. Hay un test que lo compara.
 
+La consulta cuenta **todo lo que no está completado**, en lugar de nombrar los tres estados. Es a
+propósito: si alguna vez se agrega un estado nuevo, ese intento cuenta como pendiente y el curso no
+se cierra. Para algo que existe para bloquear, es preferible equivocarse hacia ese lado.
+
 El bloqueo se levanta solo: cuando la evaluación se publica, el intento deja de contar.
+
+## La respuesta es una foto, no un bloqueo
+
+El conteo dice cuántos pendientes hay **en el momento de la consulta**. No reserva ni bloquea nada.
+Consultar y cerrar son dos pasos de dos servicios distintos, así que entre uno y otro puede
+aparecer un pendiente nuevo: por ejemplo, un intento que se cierra justo después y cuya evaluación
+se difiere.
+
+Qué se le pide a quien cierra el curso:
+
+- Consultar **inmediatamente antes** de cerrar, dentro de la misma operación de cierre.
+- No guardar el resultado ni reutilizar uno anterior.
+
+Eso achica la ventana, pero no la elimina: no hay una transacción que abarque a los dos servicios.
+Es un límite aceptado. Cerrarla del todo exigiría que el cierre del curso impida antes que entren
+intentos nuevos, y eso es del servicio de cursos.
 
 ## Quién puede llamarlo
 
@@ -83,6 +103,8 @@ Acordadas con el responsable de la épica el 2026-10-09.
 
 ## Limitaciones conocidas
 
+- **Entre la consulta y el cierre puede aparecer un pendiente.** Ver la sección «La respuesta es una
+  foto, no un bloqueo».
 - **Durante una caída del evaluador, ningún curso afectado se puede cerrar** hasta que se resuelvan
   los intentos diferidos. Es el comportamiento buscado.
 - **Un intento que agotó sus reintentos bloquea el curso hasta que alguien lo reprocese.** No se
@@ -111,6 +133,8 @@ Acordadas con el responsable de la épica el 2026-10-09.
   inválido, otro servicio, sin scope, sin llamador y acceso local.
 - `PendingEvaluationAuthorizationTest`: servicio configurado, y rechazo de toda llamada cuando no
   hay servicio configurado.
+- `PendingEvaluationCountServiceTest`: devuelve el conteo del puerto y deja el log de la consulta,
+  con y sin usuario delegado.
 - `CoursePendingEvaluationCountIT`, contra la base real: curso con pendientes en los tres estados,
   curso sin pendientes, intento con nota que no bloquea, bloqueo que se levanta al publicarse,
   aislamiento entre cursos, coincidencia con el listado docente, usuario delegado opcional y
