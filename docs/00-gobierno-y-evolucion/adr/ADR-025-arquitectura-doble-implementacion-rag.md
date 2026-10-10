@@ -22,6 +22,14 @@
 - **Numeración:** ID local de la carpeta `adr/`; `025` era el próximo libre al redactar (001–024 ya
   usados entre esta carpeta y el registro narrado de
   [`02-decisiones-y-pendientes.md`](../02-decisiones-y-pendientes.md)).
+- **Alcance de esta revisión (2026-10-09):** incorpora material ampliado del spike `04`
+  (`§1.2`/`§4.9` contexto largo vs. recuperación, `§4.2.1` selección de embeddings, `§4.5`
+  estrategias de recuperación, `§6`/`§6.1`/`§6.2` decisiones estructurales y de chunking, `§9.2`
+  evidencia *IR ≠ RAG*, `§10` plan de medición por capas y `§10.6` casos límite de español, más
+  `§11` HU-C). Todo lo incorporado queda como **método u opción documentada**: el proveedor de
+  embeddings, la dimensión, el filtrado por metadatos, la granularidad, la cuantización, el chunking,
+  la búsqueda agéntica/GraphRAG, el contexto largo y la capa de jueces **siguen pendientes de
+  medición o de aprobación** (`AGENTS.md` §3). Este ADR **no cierra** ninguna de esas decisiones.
 
 ## Contexto
 
@@ -40,10 +48,19 @@ Restricciones que enmarcan la decisión (verificadas en el repositorio):
 | Ya existe infraestructura de medición de recuperación (KPIs de EP-09, aislamiento por cohorte) | `V77__rag_benchmark_tables.sql`, `RagBenchmarkService` (HU #3999) |
 | La plataforma usa Java/Spring exclusivo; toda llamada a un modelo pasa por el AI Gateway (M1) | ADR-005, ADR-001 |
 | No se crean tablas, migraciones ni dependencias nuevas en este spike | Regla del spike y `AGENTS.md` §3 |
+| La dimensión del embedding está fijada hoy en `vector(768)`; elegir otra dimensión en el barrido de selección exigiría migración | `V28__tutor_conversations_and_rag.sql`, spike `04` §4.2.1 |
 
 El **set de evaluación de recuperación** que el spike exige **ya existe** como suite de benchmark del
 RAG; se **reutiliza** para medir, no se crea uno nuevo. Las mediciones cuantitativas siguen marcadas
 `(a medir)` mientras no se corran con corpus real de cátedra.
+
+El spike `04` fue **ampliado** con material que precisa métodos y añade opciones —por qué recuperar
+en vez de embeber todo el corpus (`§1.2`, `§4.9`), cómo se elige el modelo de embeddings (`§4.2.1`),
+qué estrategias de recuperación existen (`§4.5`), qué decisiones estructurales de indexación y
+chunking hay (`§6`), la evidencia de que la relevancia de IR/MTEB no predice la calidad RAG (`§9.2`),
+un plan de medición por capas (`§10`) y los casos límite de español (`§10.6`)—, **sin cerrar** ninguna
+de las decisiones abiertas. Este ADR lo incorpora como **método/opción documentada** y deja explícito
+qué sigue pendiente de medición o de aprobación (`AGENTS.md` §3).
 
 ## Opciones
 
@@ -56,16 +73,39 @@ RAG; se **reutiliza** para medir, no se crea uno nuevo. Las mediciones cuantitat
 - **D. Motor externo** (Meilisearch MIT/BUSL, Typesense GPL-3, OpenSearch, Elasticsearch): features
   (typo-tolerance, faceting, híbrido) al costo de operar otro servicio.
 - **E. SQLite FTS5**: edge / un solo proceso; no multi-tenant.
+- **Normalización de español (transversal):** el léxico y el tokenizador deben manejar **tildes y
+  elisiones**, **vocabulario regional** (`celular`/`móvil`) e **idiomas anidados** (pregunta en un
+  idioma sobre documentos en otro) (`§10.6`); el denso puede no distinguirlos.
 
 ### Modo CON IA
 
 - **Embeddings:** local open-weights (Qwen3-Embedding, BGE-M3, multilingual-e5) vs. cloud (Gemini,
   OpenAI, Cohere, Voyage). **Sin decidir**: el local preserva soberanía y no tiene costo marginal,
   pero consume RAM/CPU del pod y ese costo todavía no se midió `(a medir)`.
+- **Selección del modelo de embeddings (método):** barrido propio sobre corpus de cátedra, con
+  chunking y LLM de síntesis **fijos** y a **dimensión igualada** (MRL), midiendo **relevancia de
+  fragmento** —no nDCG de MTEB— (`§4.2.1`). **Método definido; proveedor y dimensión sin decidir.**
+- **Filtrado por metadatos:** además de `scope_id`, filtrar por **tiempo/versión del documento**; el
+  vector captura el tema, no los calificadores temporales (`§6`).
+- **Granularidad:** indexar/recuperar en párrafo / sección / documento (parent-document) para
+  mitigar el desajuste de longitud consulta↔documento (`§6`). **A evaluar.**
+- **Almacenamiento de vectores:** embeddings **separados del índice** + cuantización (int8/binaria)
+  como palanca de costo; permite re-embeddear sin reconstruir el índice (`§6`). **A medir.**
 - **Runtime:** en proceso (ONNX/llama.cpp) vs. servicio aparte (TEI/Ollama); **en proceso solo si la
   medición de RAM/CPU lo permite**.
 - **Base vectorial:** `pgvector` vs. motores dedicados (Qdrant, Milvus, Weaviate, …).
-- **Recuperación:** denso puro, sparse, **híbrido + RRF**, multi-vector, query rewriting.
+- **Recuperación (default):** denso puro, sparse, **híbrido + RRF**, multi-vector, query rewriting.
+- **Recuperación (variantes documentadas, no adoptadas por defecto):** multi-query/HyDE, MMR,
+  contextual retrieval, **búsqueda agéntica** y **GraphRAG/LazyGraphRAG** (`§4.5`); se adoptan solo si
+  el set de recuperación o el diagnóstico por modo de fallo lo justifican. La búsqueda agéntica suma
+  una llamada al modelo **por ronda** y GraphRAG exige una indexación costosa → fuera del alcance de
+  adopción de este spike.
+- **Contexto largo vs. recuperación:** la recuperación **sigue siendo el default**; embeber todo el
+  corpus es defendible solo para corpus **estables y chicos** (< ~200.000 tokens) y sin requisito de
+  cita por página (`§1.2`, `§4.9`). La caché de prefijos **abarata, no elimina** el costo por consulta.
+- **Chunking (transversal a ambos modos):** baseline **recursive ~512 tokens + 10 % de solape**; solo
+  añadir complejidad (semantic, parent-document, agentic) si `recall@5` no alcanza (~0.70) o el
+  diagnóstico lo justifica (`§6.1`). **Cambiar estrategia/tamaño/solape obliga a re-indexar.**
 - **Reranking:** opcional (cross-encoder local o API).
 - **LLM de síntesis:** modelo económico **siempre detrás del AI Gateway**.
 
@@ -96,9 +136,16 @@ RAG; se **reutiliza** para medir, no se crea uno nuevo. Las mediciones cuantitat
 |---|---|---|
 | Embeddings | **`(a medir)` — no decidido**: local open-weights (soberanía, $0 marginal, consume RAM/CPU) vs. cloud (sin RAM/CPU extra, manda el material afuera) | — |
 | Base vectorial | `pgvector` HNSW coseno (sin servicio extra, filtro + similitud en una consulta) | Qdrant/Milvus/Weaviate a mayor escala `(a medir)` |
-| Recuperación | Denso + híbrido RRF | Denso puro si el léxico no aporta |
+| Recuperación | Denso + híbrido RRF (un paso) | Denso puro si el léxico no aporta; multi-query/MMR/contextual **a evaluar** |
+| Recuperación avanzada | *(no adoptada)* | Búsqueda agéntica y GraphRAG/LazyGraphRAG, solo para preguntas multi-paso/globales (`§4.5`) |
+| Contexto largo | Recuperación (default) | Corpus estable < ~200K tokens sin cita, **a evaluar** (`§4.9`) |
+| Chunking | Recursive ~512 tokens + 10 % solape (baseline) | Semantic/parent-document/agentic si `recall@5` no alcanza (`§6.1`) |
 | Reranking | Opcional (cross-encoder sobre top-K) | — |
 | LLM de síntesis | Modelo económico vía AI Gateway | — |
+| Selección de embeddings | Barrido propio sobre corpus, dimensión igualada (`§4.2.1`) | Elegir por MTEB/IR (no predicen la calidad RAG) |
+| Filtrado por metadatos | `scope_id` **+** tiempo/versión del documento (`§6`) | Solo `scope_id` |
+| Granularidad | Párrafo/sección/documento (parent-document), **a evaluar** | Chunk único fijo |
+| Almacenamiento de vectores | Separado del índice; cuantización como palanca, **a medir** | Embedding embebido en el índice |
 
 ### Capa de decisiones
 
@@ -133,6 +180,13 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
    *Alternativa/fallback:* cambiar el proveedor de embeddings por configuración (misma base y mismo
    contrato) una vez medida la calidad, la latencia y el costo de cada uno.
 
+   **Método de decisión del proveedor (definido; resultado pendiente).** La elección se hará con el
+   **barrido propio** del spike `04` `§4.2.1` —chunking y LLM de síntesis fijos, **dimensión
+   igualada** y medición de **relevancia de fragmento**, no de nDCG de MTEB—; MTEB **solo acorta la
+   lista**. Guardar los embeddings **separados del índice** es la palanca para reelegir el modelo
+   **sin reconstruir el índice**; cambiar la **dimensión** respecto de `vector(768)` exige
+   **migración/aprobación** (`AGENTS.md` §3). **Ni el proveedor ni la dimensión quedan decididos.**
+
 3. **Capa de decisiones (JEV) — optativa y detrás de un puerto (`DecisionPort`), con JEV como uno de
    los proveedores posibles.** Se adopta **solo si su costo/latencia medidos se justifican** frente a
    un clasificador local (`embedding-kNN`, Llama Prompt Guard 2) o a structured outputs. Bajo el modo
@@ -149,6 +203,109 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
    verificable, costo, estabilidad, escalabilidad, integración, soberanía, latencia, determinismo)
    y sobre el **set de recuperación ya existente** (`RagBenchmarkService`, KPIs de EP-09). MTEB **no
    decide**; solo acorta la lista.
+
+   **Evidencia que refuerza el dictamen (IR ≠ RAG).** La relevancia que aprende un recuperador sobre
+   datos de IR puede ser inconsistente en RAG: la que importa es la que permite **generar la respuesta
+   correcta** (`§9.2`, Open-RAG, ICML). De ahí que (a) MTEB/IR **no** predigan la calidad RAG y (b)
+   invertir en **recuperación** (reranking, híbrido) rinda más que agrandar el LLM. El *fine-tuning*
+   end-to-end del recuperador queda como **opción documentada**, hoy fuera de alcance por ADR-005
+   (Java exclusivo) y ausencia de GPU.
+
+   **Plan de medición por capas (`§10.1`–`§10.4`; no implementado en este ADR).** La medición se
+   organiza en tres capas: (1) métricas **ya medidas** por el benchmark (`recall@3` KPI fijo,
+   `citation_rate`, `abstention_rate`, cruces de cohorte; HU #3999), que se **reutilizan**; (2)
+   **calidad de recuperación** con juez LLM (relevancia de fragmento/contexto, precision, fidelidad,
+   cobertura) sobre **muestra**, propuesta como **HU-C `LLM-EP09-H12`**; y (3) **operativa por modo**
+   (latencia P50/P95, RAM/CPU, storage, costo). Ninguna capa se implementa en este ADR.
+
+### Proceso operativo del modo SIN IA
+
+El **cómo** detallado —flujo completo, DDL `rag_chunks_lexical`, puertos `LexicalIndexPort` /
+`LexicalSearchPort` y plan de pruebas— vive en el spike
+[`04` §3.4 y §12](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md)
+y **no se duplica acá**. Esta subsección fija a nivel de decisión las dos fases, los componentes del
+código vigente en cada paso y los puntos que no admiten improvisación (`AGENTS.md` §3).
+
+#### Fase 1 — Ingesta (una vez, o al cambiar el corpus)
+
+| Paso | Qué se hace | Componente vigente / artefacto |
+|---|---|---|
+| 1 | Extraer texto por página | `TikaDocumentExtractionAdapter`, `PdfBoxTableExtractionAdapter`, `TesseractOcrAdapter` |
+| 2 | Chunking estructural determinístico (encabezados + párrafos; 300–500 palabras; bloques atómicos enteros) | `TextChunker` |
+| 3 | Metadatos por chunk (`document_id`, `course_cohort_id`, `page_number`, `section_title`, `content_hash`, idioma, visibilidad) + dedup | `RagMaterialIndexer` / `RagIngestionService` |
+| 4 | Indexar en **FTS nativo**: `tsvector` generado (`setweight` título 'A' + contenido 'B') + índice **GIN** + índice por `scope_id` | *(nuevo)* `LexicalIndexPort` |
+| 5 | Un fallo de embeddings **no aborta** la ingesta (clasifica y queda recuperable) | ya cubierto por el pipeline actual |
+
+La ingesta es **idempotente por `content_hash`** y mantiene el **aislamiento por `course_cohort_id`**
+(partición obligatoria).
+
+#### Fase 2 — Consulta (por pregunta)
+
+| Paso | Qué se hace | Componente vigente / artefacto |
+|---|---|---|
+| 1 | Filtro duro por documentos **activos** de la cohorte | `RagDocumentRepository.findActiveByCourse` |
+| 2 | Guardarraíl de entrada; si falla → `BLOCKED_*` sin retrieval | `RagQueryGuardrail` |
+| 3 | Tokenizar + stemming español (tildes/elisiones, vocabulario regional, idiomas anidados) | *(nuevo)* adaptador léxico |
+| 4 | Buscar por `ts_rank_cd` con `ORDER BY score DESC LIMIT :topK` | *(nuevo)* `LexicalSearchPort` |
+| 5 | **Compuerta de soporte**: `score ≥ minScore` **y** `chunks ≥ minChunks` | `SupportPolicy` |
+| 6 | Sin soporte → **abstención formal** (0 tokens, sin red) | `RagChatService` (`ABSTAINED_INSUFFICIENT_SUPPORT`) |
+| 7 | Con soporte → **síntesis extractiva** por plantilla + citas verbatim `documento · página · sección` | `RagCitationFactory` |
+| 8 | Observabilidad: latencia de retrieval, mejor score, motivo de abstención | `RagMetrics` |
+
+```mermaid
+flowchart TD
+    subgraph ING["FASE 1 · INGESTA (una vez / al cambiar el corpus)"]
+        A1["Extraer texto por página<br/>(Tika / PDFBox / OCR)"] --> A2["Chunking estructural<br/>determinístico (TextChunker)"]
+        A2 --> A3["Metadatos + dedup<br/>content_hash"]
+        A3 --> A4["Indexar FTS nativo:<br/>tsvector + GIN + scope_id"]
+    end
+
+    subgraph QRY["FASE 2 · CONSULTA (por pregunta)"]
+        B1["Pregunta + fuentes autorizadas"] --> B2["Filtro duro por curso_cohort_id<br/>(documentos activos)"]
+        B2 --> B3["Guardarraíl de entrada<br/>(RagQueryGuardrail)"]
+        B3 -- "bloqueada" --> B0["BLOCKED_*<br/>(sin retrieval)"]
+        B3 -- "válida" --> B4["Tokenizar + stemming español"]
+        B4 --> B5["Buscar ts_rank_cd<br/>ORDER BY score LIMIT topK"]
+        B5 --> B6{"Compuerta de soporte:<br/>score ≥ minScore y<br/>chunks ≥ minChunks?"}
+        B6 -- "No" --> B7["Abstención formal<br/>(0 tokens, sin red)"]
+        B6 -- "Sí" --> B8["Síntesis extractiva<br/>plantilla + citas verbatim"]
+        B8 --> B9["Respuesta con cita<br/>(o abstención)"]
+    end
+```
+
+#### Convivencia con el modo CON IA (fallback)
+
+Los dos modos exponen el **mismo contrato de salida** (respuesta + citas + estado + **modalidad
+usada**), detrás de puertos, con **selección de modalidad por configuración externa** y **fallback
+automático CON IA → SIN IA** ante cuota agotada, red caída o breaker abierto. Nunca se devuelve un
+`500` crudo; el cambio de modalidad queda trazable por `traceparent`/`X-Request-Id`.
+
+```mermaid
+flowchart TD
+    Q["Consulta"] --> ORQ["Orquestador RAG<br/>(contrato único)"]
+    ORQ --> SEL{"Modalidad CON IA<br/>disponible?"}
+    SEL -- "Sí (default)" --> IA["Retrieval denso (pgvector)<br/>+ LLM vía AI Gateway"]
+    SEL -- "No / por config" --> NO["Retrieval léxico (FTS)<br/>+ síntesis extractiva"]
+    IA -- "cuota agotada / red caída /<br/>breaker abierto" --> NO
+    IA --> OUT["Respuesta + citas +<br/>modalidad usada (trazable)"]
+    NO --> OUT
+```
+
+#### Parámetros y compuerta
+
+- `minScore`, `topK` y `minChunks` son **configurables administrables** (`RagSupportSettingsPort`),
+  no constantes en código; un cambio aplica **sin redeploy**.
+- La calibración del modo léxico prioriza **precision**: en la síntesis extractiva un fragmento
+  irrelevante sobre el umbral se **cita textualmente** y contamina la respuesta (no hay LLM que lo
+  filtre).
+
+#### Pendiente de aprobación (`AGENTS.md` §3) — fuera de esta decisión
+
+1. **Migración Flyway** del índice léxico (`rag_chunks_lexical`, `tsvector` + GIN).
+2. **Cambio de contrato OpenAPI v1** al exponer la "modalidad usada".
+3. **Dependencia nueva** solo si se adopta BM25 real (`pg_search`/`pg_fts`) o Lucene como fallback.
+
+Ninguno de estos tres se da por hecho en este ADR.
 
 ## Consecuencias
 
@@ -174,6 +331,36 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
 - El modo CON IA depende de red/cuota salvo que se usen embeddings locales; JEV, al ser API hosteada,
   traslada la misma consideración de soberanía que un embedding cloud.
 
+**Opciones documentadas, pendientes de medición o aprobación (no adoptadas por este ADR)**
+
+- **Dimensión del embedding vs. `vector(768)` fijo.** Elegir una dimensión MRL distinta (384/512) en
+  el barrido `§4.2.1` exige **migración**; la separación embeddings↔índice permite re-embeddear sin
+  reconstruir el índice, pero cambiar la dimensión queda sujeto a aprobación (`AGENTS.md` §3).
+- **Filtrado por metadatos de tiempo/versión** además de `scope_id` (`§6`): mejora las consultas con
+  calificadores temporales o de versión; impacta el índice y el contrato de consulta.
+- **Granularidad múltiple (parent-document)** (`§6`): mitiga el desajuste de longitud
+  consulta↔documento; es una decisión de indexación **a evaluar**.
+- **Cuantización de vectores (int8/binaria)** (`§6`): palanca de storage/latencia; **a medir**.
+- **Juez LLM para la calidad de recuperación** (`§10.1` Capa 2): agrega el riesgo de **sesgo o no
+  reproducibilidad** del juicio, mitigado fijando prompt, muestreo y **versión del juicio** (`§10.5`).
+- **Caching semántico y compresión de contexto** (`§6.2`): palancas de costo/latencia; el caché
+  semántico exige **tabla/proceso nuevo** (migración, aprobación §3).
+- **Fine-tuning end-to-end del recuperador** (`§9.2`): opción **documentada**, fuera de alcance por
+  ADR-005 (Java exclusivo) y ausencia de GPU.
+- **Contexto largo y caché de prefijos** (`§1.2`, `§4.9`): la aritmética ilustrativa del spike
+  (no medición propia) pone el RAG híbrido en ~2,5× menos costo por consulta que la base completa en
+  caché; el costo por consulta sigue `(a medir)`.
+- **Estrategias de recuperación avanzadas** (`§4.5`): multi-query/HyDE, MMR y contextual retrieval
+  quedan **documentadas**; se adoptan solo si el set o el diagnóstico por modo de fallo lo justifican.
+- **Búsqueda agéntica y GraphRAG/LazyGraphRAG** (`§4.5`): **documentadas, no adoptadas**; reservadas a
+  preguntas multi-paso o globales, con rondas y costo acotados.
+- **Chunking** (`§6.1`): cambiar estrategia, tamaño o solape **obliga a re-indexar** (reutiliza el
+  worker de reindexado por `embedding_model`, `V58`); baseline **recursive ~512 tokens + 10 % solape**.
+- **Recuperación multimodal por página (ColPali)** (`§4.5`): opción **documentada**, no adoptada; la
+  ingesta visual ya se cubre con el pipeline determinístico del spike multifuente.
+- **Normalización de español** (`§10.6`): tildes/elisiones, vocabulario regional e idiomas anidados;
+  afecta al léxico y al tokenizador, no necesariamente al modelo.
+
 **Neutras**
 
 - `pgvector` ya estaba habilitado y `vector(768)` se conserva (ADR-023); no hay migración.
@@ -193,10 +380,25 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
 5. Si se adopta JEV, **aprobación de la dependencia/proveedor** y del cambio de contrato de
    consumidor; si no, quedarse con un clasificador local detrás de `DecisionPort`.
 6. **Historias de implementación derivadas propuestas** (no cargadas en Taiga): **HU-A
-   `LLM-EP09-H10`** (indexado con y sin IA, `LexicalIndexPort` y selector de motor) y **HU-B
-   `LLM-EP09-H11`** (consulta con contrato único, selector de modalidad y fallback trazable). Se
-   detallan en el spike `04` §11; extienden H01/H02 y activan aprobaciones de `AGENTS.md` §3
-   (migración del índice léxico, cambio de contrato OpenAPI, dependencias BM25/Lucene).
+   `LLM-EP09-H10`** (indexado con y sin IA, `LexicalIndexPort` y selector de motor), **HU-B
+   `LLM-EP09-H11`** (consulta con contrato único, selector de modalidad y fallback trazable) y
+   **HU-C `LLM-EP09-H12`** (evaluación de la calidad de recuperación con juez LLM, Capa 2 de `§10.1`,
+   sin tocar el runner del benchmark). Se detallan en el spike `04` §11; extienden H01/H02/H08 y
+   activan aprobaciones de `AGENTS.md` §3 (migración del índice léxico y de la persistencia del juez,
+   cambio de contrato OpenAPI, dependencias BM25/Lucene, llamadas al modelo juez vía AI Gateway).
+7. **Dimensión y almacenamiento de embeddings.** Decidir dimensión y separación del índice con el
+   barrido `§4.2.1`; si difiere de `vector(768)`, requiere migración (aprobación §3).
+8. **Completar el plan de medición por capas** (`§10.1`–`§10.4`) al correr el set con corpus real de
+   cátedra (`#4000`), incluyendo la **vista parametrizable de K/MRR** (sin migración) y la mitigación
+   del **riesgo del juez LLM** (`§10.5`).
+9. **Opciones estructurales a evaluar** (`§6`–`§6.2`): filtrado por metadatos de tiempo/versión,
+   granularidad múltiple, cuantización y caché semántico. Cada adopción exige su propia aprobación §3;
+   el ADR **no** las da por adoptadas.
+10. **Contexto largo y estrategias de recuperación avanzadas** (`§1.2`, `§4.5`, `§4.9`): evaluar
+    contra el set si el corpus admite contexto completo (< ~200.000 tokens estables y sin cita por
+    página) y si conviene multi-query/HyDE, MMR o contextual retrieval; la búsqueda agéntica y
+    GraphRAG/LazyGraphRAG quedan **fuera** de adopción. El chunking baseline (`§6.1`) es recursive
+    ~512 tokens + 10 % solape, y cambiarlo **obliga a re-indexar**.
 
 ## Referencias
 
@@ -205,3 +407,7 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
 - Historia y tareas: [`spike-01-rag-comparado.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-09/spike-01-rag-comparado.md) · [`spike-01.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/tareas/ep-09/spike-01.md).
 - ADR relacionados: [ADR-023](ADR-023-proveedor-de-embeddings-rag.md), [ADR-024](ADR-024-aprobacion-dependencias-ocr-y-migraciones-rag.md), [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api), [ADR-004](../02-decisiones-y-pendientes.md).
 - Implementación existente: `V28__tutor_conversations_and_rag.sql`, `provider-onnx-local`, `RagBenchmarkService` (`V77__rag_benchmark_tables.sql`).
+- Evidencia de selección de embeddings y modos de fallo: Bhavsar, P. (Splunk), *Cómo elegir un modelo de incrustación para RAG*, 2026-09-14 (spike `04` §4.2.1 y §10.3; artículo de proveedor, se cita como referencia, no como medición propia).
+- Brecha IR ≠ RAG y ajuste del recuperador: Open-RAG, *Retrieval-Augmented Generation with In-Context Relevance* (ICML) (spike `04` §9.2).
+- Contexto largo y su degradación con la longitud: *Lost in the Middle* (2023), *RULER* (2024), *NoLiMa* (2025) y *context rot* (Chroma, 2025) (spike `04` §4.9).
+- Estrategias de chunking por tipo de documento: Baigency, 2026-06-21 (spike `04` §6.1; referencia, no medición propia).

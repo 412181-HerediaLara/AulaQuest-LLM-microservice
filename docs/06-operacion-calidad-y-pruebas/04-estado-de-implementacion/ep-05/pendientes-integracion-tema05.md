@@ -1,5 +1,12 @@
 # Integración con Tema 05 · pendientes (2026-09-28)
 
+> **Actualización 2026-10-10 (US #4463).** Las decisiones D, I, K y L de las tablas de abajo ya tienen
+> respuesta escrita de Tema 05 (la J no figura en las cartas del evaluador): ver [el registro](../../../registro/2026-10-09-g03-evaluador-us-4463.md) y la
+> [propuesta](../../../contracts/equipos/propuesta-attempt-closed-t05-t07.md). Qué hace hoy el listener, con
+> evidencia: [estado de la integración](estado-integracion-attempt-closed.md). El contrato vigente es el
+> AsyncAPI 8.1.0 de `docs/contracts/` (las menciones de abajo a `llm-service-kafka-contract v13` son del
+> 2026-09-28). Lo que sigue en las tablas es el texto original, conservado como historia.
+
 Lo que queda abierto después de dejar el tutor y el evaluador listos para que practice-service (Tema 05) se
 conecte por el API Gateway y el broker compartido. **Todavía no están cargados en Taiga**: se documentan acá para
 no perderlos. Ninguno bloquea que Tema 05 empiece a integrar contra el bot de prueba.
