@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -16,11 +17,11 @@ import java.util.Deque;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Registro de costo/latencia/errores de cada llamada al gateway (EP-02).
@@ -49,8 +50,8 @@ public class GatewayUsageLog {
   private final AiCallCostCalculator calculator;
   /** Registro persistente de llamadas, o {@code null} sin base. */
   private final AiCallLogPort logPort;
-  /** Si los cursos usan IA, mientras Courses no informe el dato. */
-  private final boolean courseAiEnabledDefault;
+  /** Dato "el curso usa IA", o {@code null} si no hay fuente. */
+  private final CourseAiEnabledPort courseAi;
 
   /** Resultado final de una llamada al gateway, para métricas y auditoría. */
   public enum Outcome {
@@ -87,7 +88,7 @@ public class GatewayUsageLog {
       Outcome outcome,
       int inputTokens,
       int outputTokens,
-      double costUsd,
+      BigDecimal costUsd,
       int attempts) { }
 
   /** Llamada terminada, retenida para métricas y auditoría.
@@ -128,7 +129,7 @@ public class GatewayUsageLog {
       return metrics.outputTokens();
     }
     /** @return costo calculado */
-    public double costUsd() {
+    public BigDecimal costUsd() {
       return metrics.costUsd();
     }
     /** @return intentos realizados */
@@ -152,7 +153,7 @@ public class GatewayUsageLog {
       long errors,
       int inputTokens,
       int outputTokens,
-      double costUsd,
+      BigDecimal costUsd,
       double avgLatencyMs) { }
 
   /** Métricas agregadas para una función de IA.
@@ -181,7 +182,7 @@ public class GatewayUsageLog {
       return metrics.outputTokens();
     }
     /** @return costo acumulado */
-    public double costUsd() {
+    public BigDecimal costUsd() {
       return metrics.costUsd();
     }
     /** @return latencia media */
@@ -199,23 +200,23 @@ public class GatewayUsageLog {
   /** @param metersParam registro Micrometer, o {@code null} si no hay uno
    * @param properties configuración con los precios por proveedor */
   public GatewayUsageLog(MeterRegistry metersParam, GatewayProperties properties) {
-    this(metersParam, new AiCallCostCalculator(properties, null), null, true);
+    this(metersParam, new AiCallCostCalculator(properties, null), null, null);
   }
 
   /** @param metersParam registro Micrometer, o {@code null} si no hay uno
    * @param calculatorParam calculadora del costo exacto
    * @param logPortParam registro persistente, o {@code null} si no hay base
-   * @param courseAiEnabledParam si los cursos usan IA (global, por ahora) */
+   * @param courseAiParam dato "el curso usa IA", o {@code null} */
   @Autowired
   public GatewayUsageLog(
       @Autowired(required = false) MeterRegistry metersParam,
       AiCallCostCalculator calculatorParam,
       @Autowired(required = false) AiCallLogPort logPortParam,
-      @Value("${llm.consumption.course-ai-enabled:true}") boolean courseAiEnabledParam) {
+      @Autowired(required = false) CourseAiEnabledPort courseAiParam) {
     this.meters = metersParam;
     this.calculator = calculatorParam;
     this.logPort = logPortParam;
-    this.courseAiEnabledDefault = courseAiEnabledParam;
+    this.courseAi = courseAiParam;
   }
 
   /** @param text texto a estimar (prompt o respuesta)
@@ -231,7 +232,7 @@ public class GatewayUsageLog {
    * @param inputTokens tokens de entrada consumidos
    * @param outputTokens tokens de salida consumidos
    * @return costo en USD según el precio configurado por proveedor */
-  public double costOf(String provider, int inputTokens, int outputTokens) {
+  public BigDecimal costOf(String provider, int inputTokens, int outputTokens) {
     return costOf(provider, null, inputTokens, outputTokens);
   }
 
@@ -240,8 +241,8 @@ public class GatewayUsageLog {
    * @param inputTokens tokens de entrada consumidos
    * @param outputTokens tokens de salida consumidos
    * @return costo en USD, con el precio del modelo si está configurado */
-  public double costOf(String provider, String model, int inputTokens, int outputTokens) {
-    return calculator.cost(provider, model, inputTokens, outputTokens).doubleValue();
+  public BigDecimal costOf(String provider, String model, int inputTokens, int outputTokens) {
+    return calculator.cost(provider, model, inputTokens, outputTokens);
   }
 
   /** Identidad de una llamada para registrar su uso.
@@ -250,14 +251,35 @@ public class GatewayUsageLog {
    * @param model modelo usado */
   public record CallIdentity(ModelFunction function, String provider, String model) { }
 
-  /** Métricas de una llamada para registrar su uso.
-   * @param latencyMs latencia observada
+  // Métricas de una llamada para registrar su uso.
+  /** @param latencyMs latencia observada
    * @param outcome resultado de la llamada
    * @param inputTokens tokens de entrada
    * @param outputTokens tokens de salida
-   * @param attempts intentos realizados */
+   * @param attempts intentos realizados
+   * @param charged si descontó del presupuesto aunque no sea OK */
   public record CallMetrics(
-      long latencyMs, Outcome outcome, int inputTokens, int outputTokens, int attempts) { }
+      long latencyMs,
+      Outcome outcome,
+      int inputTokens,
+      int outputTokens,
+      int attempts,
+      boolean charged) {
+    /** Llamada que solo descuenta del presupuesto si termina OK.
+     * @param latencyMsParam latencia observada
+     * @param outcomeParam resultado de la llamada
+     * @param inputTokensParam tokens de entrada
+     * @param outputTokensParam tokens de salida
+     * @param attemptsParam intentos realizados */
+    public CallMetrics(
+        long latencyMsParam,
+        Outcome outcomeParam,
+        int inputTokensParam,
+        int outputTokensParam,
+        int attemptsParam) {
+      this(latencyMsParam, outcomeParam, inputTokensParam, outputTokensParam, attemptsParam, false);
+    }
+  }
 
   /** Resultado de una llamada para registrar su uso.
    * @param identity identidad de la llamada
@@ -275,14 +297,14 @@ public class GatewayUsageLog {
    * @param attribution dominio, curso y usuario de la llamada */
   public void record(CallOutcome call, AiCallAttribution attribution) {
     BigDecimal exactCost =
-        call.metrics().outcome() == Outcome.OK
+        call.metrics().outcome() == Outcome.OK || call.metrics().charged()
             ? calculator.cost(
                 call.identity().provider(),
                 call.identity().model(),
                 call.metrics().inputTokens(),
                 call.metrics().outputTokens())
             : BigDecimal.ZERO;
-    double cost = exactCost.doubleValue();
+    double meterCost = exactCost.doubleValue();
     var rec =
         new CallRecord(
             new CallRecordIdentity(
@@ -295,7 +317,7 @@ public class GatewayUsageLog {
                 call.metrics().outcome(),
                 call.metrics().inputTokens(),
                 call.metrics().outputTokens(),
-                cost,
+                exactCost,
                 call.metrics().attempts()));
     synchronized (records) {
       if (records.size() == CAPACITY) {
@@ -314,10 +336,10 @@ public class GatewayUsageLog {
       meters
           .timer("llm.gateway.latency", TAG_FUNCTION, fn)
           .record(Duration.ofMillis(call.metrics().latencyMs()));
-      if (cost > 0) {
+      if (meterCost > 0) {
         meters
             .counter("llm.gateway.cost.usd", TAG_FUNCTION, fn, "provider", prov, "model", mdl)
-            .increment(cost);
+            .increment(meterCost);
       }
       int inTok = call.metrics().inputTokens();
       int outTok = call.metrics().outputTokens();
@@ -349,7 +371,7 @@ public class GatewayUsageLog {
               new AiCallEntry.Call(
                   call.identity().function(), providerOrUnknown(call), modelOrUnknown(call)),
               attribution,
-              attribution.courseCohortId() == null ? null : courseAiEnabledDefault,
+              courseAiEnabled(attribution.courseCohortId()),
               new AiCallEntry.Measure(
                   call.metrics().inputTokens(),
                   call.metrics().outputTokens(),
@@ -366,6 +388,15 @@ public class GatewayUsageLog {
           call.metrics().outcome(),
           exception);
     }
+  }
+
+  /** @param courseCohortId curso de la llamada, o {@code null}
+   * @return si el curso usa IA; nulo sin curso, y verdadero si se desconoce */
+  private Boolean courseAiEnabled(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return null;
+    }
+    return courseAi == null || courseAi.findAiEnabled(courseCohortId).orElse(true);
   }
 
   private static String providerOrUnknown(CallOutcome call) {
@@ -411,7 +442,7 @@ public class GatewayUsageLog {
                       rs.stream().filter(r -> r.metrics().outcome() != Outcome.OK).count(),
                       rs.stream().mapToInt(r -> r.metrics().inputTokens()).sum(),
                       rs.stream().mapToInt(r -> r.metrics().outputTokens()).sum(),
-                      rs.stream().mapToDouble(r -> r.metrics().costUsd()).sum(),
+                      rs.stream().map(r -> r.metrics().costUsd()).reduce(BigDecimal.ZERO, BigDecimal::add),
                       rs.stream().mapToLong(r -> r.metrics().latencyMs()).average().orElse(0)));
             })
         .toList();

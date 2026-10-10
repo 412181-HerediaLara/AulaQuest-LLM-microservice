@@ -27,7 +27,8 @@ public class AiCallLogRepository implements AiCallLogPort {
   private static final String USAGE_SINCE_SQL =
       "select function_key, count(*) as calls,"
           + " coalesce(sum(cost_usd), 0) as cost_usd"
-          + " from llm.ai_call_log where occurred_at >= ? and outcome = 'OK'"
+          + " from llm.ai_call_log where occurred_at >= ?"
+          + " and (outcome = 'OK' or cost_usd > 0)"
           + " group by function_key";
 
   /** Acceso JDBC a la base propia del servicio. */

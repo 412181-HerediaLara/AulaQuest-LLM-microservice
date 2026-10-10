@@ -306,7 +306,7 @@ public class GatewayExecutor {
     int out = tokens != null ? tokens[1] : 0;
     if (operation != null && operation.remaining().isZero()) {
       onCallFinished(ctx);
-      recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.TIMEOUT, in, out, attempt);
+      recordChargedTimeout(ctx, spec.model(), elapsed(ctx.started()), in, out, attempt);
       budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
       throw new Timeout(new java.util.concurrent.TimeoutException());
     }
@@ -358,10 +358,26 @@ public class GatewayExecutor {
 
   final void recordOutcome(
       CallContext ctx, String model, long latencyMs, Outcome outcome, int in, int out, int attempt) {
+    record(ctx, model, new GatewayUsageLog.CallMetrics(latencyMs, outcome, in, out, attempt));
+  }
+
+  // Registra el vencimiento de la operación que igual descontó del presupuesto.
+  /** @param ctx datos de la ejecución en curso
+   * @param model modelo usado
+   * @param latencyMs latencia observada
+   * @param in tokens de entrada
+   * @param out tokens de salida
+   * @param attempt número de intento */
+  final void recordChargedTimeout(
+      CallContext ctx, String model, long latencyMs, int in, int out, int attempt) {
+    record(
+        ctx, model, new GatewayUsageLog.CallMetrics(latencyMs, Outcome.TIMEOUT, in, out, attempt, true));
+  }
+
+  private void record(CallContext ctx, String model, GatewayUsageLog.CallMetrics metrics) {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(
-            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model),
-            new GatewayUsageLog.CallMetrics(latencyMs, outcome, in, out, attempt)),
+            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model), metrics),
         ctx.attribution());
   }
 

@@ -163,8 +163,65 @@ class AiCallLogIT extends AbstractIntegrationIT {
 
     var tutor = restarted.snapshot(ModelFunction.TUTOR);
     assertThat(tutor.calls()).isEqualTo(3);
-    assertThat(tutor.costUsd()).isEqualTo(0.0018);
+    assertThat(tutor.costUsd()).isEqualByComparingTo("0.0018");
     assertThat(restarted.snapshot(ModelFunction.EVALUATOR).calls()).isZero();
+  }
+
+  @Test
+  @DisplayName("N5: se reconstruye también el TIMEOUT que descontó del presupuesto, y no el resto")
+  void restartRebuildsChargedTimeoutsButNotUnchargedFailures() {
+    var attribution = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, USER);
+    callLog.save(entry(ModelFunction.TUTOR, attribution, "OK", new BigDecimal("0.00010000")));
+    callLog.save(entry(ModelFunction.TUTOR, attribution, "TIMEOUT", new BigDecimal("0.00020000")));
+    callLog.save(entry(ModelFunction.TUTOR, attribution, "TIMEOUT", BigDecimal.ZERO));
+    callLog.save(entry(ModelFunction.TUTOR, attribution, "PROVIDER_ERROR", BigDecimal.ZERO));
+
+    var restarted = new GatewayBudget();
+    new GatewayBudgetRestorer(restarted, callLog).run(null);
+
+    var tutor = restarted.snapshot(ModelFunction.TUTOR);
+    assertThat(tutor.calls()).isEqualTo(2);
+    assertThat(tutor.costUsd()).isEqualByComparingTo("0.0003");
+  }
+
+  @Test
+  @DisplayName("N1: las consultas por día, por curso y por dominio pueden usar sus índices")
+  void dailyCourseAndDomainQueriesCanUseTheirIndexes() {
+    // Datos variados (30 cursos, 5 dominios, 60 días) para que los índices sean selectivos.
+    jdbc.update(
+        "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+            + " course_cohort_id, input_tokens, output_tokens, cost_usd, latency_ms, outcome, attempts)"
+            + " select now() - (g % 60) * interval '1 day', 'TUTOR', 'acme', 'm1',"
+            + " (array['tutor','agent','evaluator','rag','moderation'])[1 + g % 5],"
+            + " ('c0a80101-0000-4000-8000-' || lpad((g % 30)::text, 12, '0'))::uuid,"
+            + " 1, 1, 0.0001, 1, 'OK', 1 from generate_series(1, 6000) g");
+    jdbc.execute("analyze llm.ai_call_log");
+
+    var plans =
+        jdbc.execute(
+            (java.sql.Connection con) -> {
+              try (var st = con.createStatement()) {
+                st.execute("set enable_seqscan = off");
+                return List.of(
+                    explain(st, "occurred_at >= now() - interval '1 day'"),
+                    explain(st, "course_cohort_id = 'c0a80101-0000-4000-8000-000000000007'"
+                        + " and occurred_at >= now() - interval '1 day'"),
+                    explain(st, "domain = 'tutor' and occurred_at >= now() - interval '1 day'"));
+              }
+            });
+
+    assertThat(plans).allSatisfy(plan -> assertThat(plan).contains("Index Scan").doesNotContain("Seq Scan"));
+    assertThat(plans.get(1)).contains("ai_call_log_course_time_idx");
+  }
+
+  private static String explain(java.sql.Statement st, String where) throws java.sql.SQLException {
+    var plan = new StringBuilder();
+    try (var rs = st.executeQuery("explain select * from llm.ai_call_log where " + where)) {
+      while (rs.next()) {
+        plan.append(rs.getString(1)).append('\n');
+      }
+    }
+    return plan.toString();
   }
 
   @Test

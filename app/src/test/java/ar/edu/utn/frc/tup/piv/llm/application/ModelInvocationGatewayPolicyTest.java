@@ -14,8 +14,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -217,7 +218,7 @@ class ModelInvocationGatewayPolicyTest {
 
   @Test
   void refusesTheCallWhenTheFunctionBudgetIsExhausted() {
-    budget.setLimit(ModelFunction.TUTOR, new GatewayBudget.Limit(1, 100.0));
+    budget.setLimit(ModelFunction.TUTOR, new GatewayBudget.Limit(1, BigDecimal.valueOf(100)));
     var service = service(FAST, req -> new ModelInvocationResult("ok", "fake", "m"));
 
     service.invoke(ModelFunction.TUTOR, "s", "p", Duration.ofSeconds(1));
@@ -327,7 +328,7 @@ class ModelInvocationGatewayPolicyTest {
     props.getPricing().setUsdPer1kTokens(java.util.Map.of("acme", 1.0));
     var log = new GatewayUsageLog(null, props);
 
-    assertThat(log.costOf("acme", 500, 500)).isEqualTo(1.0);
+    assertThat(log.costOf("acme", 500, 500)).isEqualByComparingTo("1.0");
     assertThat(log.costOf("desconocido", 500, 500)).isZero();
   }
 
@@ -340,8 +341,8 @@ class ModelInvocationGatewayPolicyTest {
     // Groq se registra como "openai-compatible": antes el precio estaba bajo "groq" y daba 0.
     assertThat(log.costOf("openai-compatible", 675, 85)).isPositive();
     // Cota: el precio de salida de gpt-oss-120b (USD 0.60/M) para entrada y salida.
-    assertThat(log.costOf("OPENAI-COMPATIBLE", 1000, 0)).isEqualTo(0.0006);
-    assertThat(log.costOf("openai-compatible", 0, 1000)).isEqualTo(0.0006);
+    assertThat(log.costOf("OPENAI-COMPATIBLE", 1000, 0)).isEqualByComparingTo("0.0006");
+    assertThat(log.costOf("openai-compatible", 0, 1000)).isEqualByComparingTo("0.0006");
     assertThat(log.costOf("groq", 1000, 0)).isZero();
   }
 

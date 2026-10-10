@@ -39,13 +39,13 @@ class GatewayBudgetRestoreTest {
   @Test
   void restoreRebuildsCountersAndZeroesTheFunctionsNotPersisted() {
     var budget = new GatewayBudget(CLOCK);
-    budget.record(ModelFunction.GENERATOR, 1.0);
+    budget.record(ModelFunction.GENERATOR, BigDecimal.ONE);
 
     budget.restore(List.of(new AiDailyUsage(ModelFunction.TUTOR, 7, new BigDecimal("1.25000000"))));
 
     var tutor = budget.snapshot(ModelFunction.TUTOR);
     assertThat(tutor.calls()).isEqualTo(7);
-    assertThat(tutor.costUsd()).isEqualTo(1.25);
+    assertThat(tutor.costUsd()).isEqualByComparingTo("1.25");
     assertThat(budget.snapshot(ModelFunction.GENERATOR).calls()).isZero();
   }
 

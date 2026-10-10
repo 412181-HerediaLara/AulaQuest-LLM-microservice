@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 // DTO de frontera HTTP para GatewayBudget.Snapshot; componentes en snake_case.
@@ -10,7 +11,7 @@ public record GatewayBudgetSnapshotResponse(
     ModelFunction function,
     LocalDate period,
     int calls,
-    @JsonProperty("cost_usd") double costUsd,
+    @JsonProperty("cost_usd") BigDecimal costUsd,
     GatewayBudgetLimitResponse limit) {
 
   /**

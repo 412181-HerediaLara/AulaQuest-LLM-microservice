@@ -17,7 +17,7 @@ pedido, de la respuesta, soluciones ni credenciales.
 | `provider`, `model` | Sí | `unknown` si no se conocen |
 | `domain` | Sí | Lista cerrada; por defecto `unattributed` |
 | `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |
-| `course_ai_enabled` | No | Solo con curso; hoy sale de `llm.consumption.course-ai-enabled` (por defecto `true`) |
+| `course_ai_enabled` | No | Solo con curso; lo resuelve `CourseAiEnabledPort` (hoy una propiedad global, ver abajo) |
 | `input_tokens`, `output_tokens` | Sí | Los del proveedor; estimados (caracteres / 4) si no los informa |
 | `cost_usd` | Sí | `NUMERIC(16,8)`, `0` en llamadas que no terminaron `OK` |
 | `latency_ms`, `outcome`, `attempts` | Sí | `outcome` es el de `GatewayUsageLog.Outcome` |
@@ -25,6 +25,15 @@ pedido, de la respuesta, soluciones ni credenciales.
 
 El usuario es dato personal. La retención propuesta es de 13 meses de detalle; está pendiente de
 confirmar por el responsable de datos y **todavía no hay un proceso que borre filas vencidas**.
+
+## Índices
+
+| Índice | Tabla | Columnas | Para qué |
+|---|---|---|---|
+| `ai_call_log_time_idx` | `ai_call_log` | `occurred_at` | Consumo por día, semana y mes |
+| `ai_call_log_course_time_idx` | `ai_call_log` | `course_cohort_id, occurred_at` | Consumo por curso en un rango |
+| `ai_call_log_domain_time_idx` | `ai_call_log` | `domain, occurred_at` | Consumo por dominio en un rango |
+| `uq_ai_model_price_current` | `ai_model_price` | `provider, model, effective_from` | Un solo precio por modelo y vigencia |
 
 ## Dominios
 
@@ -66,13 +75,22 @@ Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vací
 reconstruye sus contadores del día UTC con las llamadas `OK` de `ai_call_log`, para que un reinicio no
 los ponga en cero. Si la base no responde, el servicio arranca igual con los contadores en cero.
 
+## Dato "el curso usa IA"
+
+`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Hoy responde
+`GlobalCourseAiEnabledAdapter`, que devuelve la propiedad global `llm.consumption.course-ai-enabled`
+(por defecto `true`). Si el dato se desconoce, el curso cuenta como con IA para no ocultar consumo.
+Cuando Courses publique el dato por cohorte (historia ref 7692) alcanza con cambiar el adaptador.
+
 ## Limitaciones conocidas
 
 - El insert es síncrono (una escritura por llamada) y un fallo solo deja un warning: se pierde esa
   fila, no la llamada de IA.
-- Un caso de TUTOR (`TIMEOUT` por vencimiento de la operación, que sí descuenta del presupuesto) no
-  se reconstruye al reiniciar porque se registra con costo `0`.
-- `GatewayBudget` acumula en `double` y el endpoint de uso reciente devuelve `cost_usd` como número
-  JSON: pasarlos a decimal exacto cambia contrato y necesita aprobación explícita.
+- Los contadores del presupuesto se reconstruyen con las filas `OK` y con las que tienen costo
+  mayor a cero. Un `TIMEOUT` de TUTOR que descontó del presupuesto pero con precio `0` (proveedor sin
+  precio configurado) no se reconstruye.
+- Los contadores son solo del día UTC, que es lo que corta. Los totales del mes son una consulta
+  sobre esta tabla y llegan en la etapa 3.
 - No hay endpoint de consulta sobre esta tabla: llegan en la etapa 3, con cambio de OpenAPI aprobado.
 - Los precios de la tabla no tienen API de administración: se cargan por SQL.
+- No hay un proceso que borre las filas vencidas por la retención.

@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -50,12 +51,13 @@ class GatewayUsageLogPersistenceTest {
         }
       };
 
-  private GatewayUsageLog log(boolean courseAiEnabled) {
+  private GatewayUsageLog log(Optional<Boolean> courseAiEnabled) {
     var props = new GatewayProperties();
     var prices = new HashMap<String, Double>();
     prices.put("acme", 0.0006);
     props.getPricing().setUsdPer1kTokens(prices);
-    return new GatewayUsageLog(null, new AiCallCostCalculator(props, null), port, courseAiEnabled);
+    return new GatewayUsageLog(
+        null, new AiCallCostCalculator(props, null), port, courseId -> courseAiEnabled);
   }
 
   private static CallOutcome call(Outcome outcome) {
@@ -72,7 +74,7 @@ class GatewayUsageLogPersistenceTest {
   void persistsTutorCallWithDomainCourseUserAndExactCost() {
     var attribution = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, USER);
 
-    log(true).record(call(Outcome.OK), attribution);
+    log(Optional.of(true)).record(call(Outcome.OK), attribution);
 
     assertThat(saved).hasSize(1);
     var entry = saved.getFirst();
@@ -92,7 +94,7 @@ class GatewayUsageLogPersistenceTest {
 
   @Test
   void callWithoutAttributionIsStillRecordedAsUnattributedWithoutCourse() {
-    log(true).record(call(Outcome.OK));
+    log(Optional.of(true)).record(call(Outcome.OK));
 
     var entry = saved.getFirst();
     assertThat(entry.attribution().domain()).isEqualTo(AiCallDomain.UNATTRIBUTED);
@@ -103,14 +105,14 @@ class GatewayUsageLogPersistenceTest {
 
   @Test
   void courseAiEnabledFollowsTheGlobalSettingWhenThereIsACourse() {
-    log(false).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
+    log(Optional.of(false)).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
 
     assertThat(saved.getFirst().courseAiEnabled()).isFalse();
   }
 
   @Test
   void failedCallsAreStoredWithZeroCost() {
-    log(true).record(call(Outcome.PROVIDER_ERROR));
+    log(Optional.of(true)).record(call(Outcome.PROVIDER_ERROR));
 
     assertThat(saved.getFirst().measure().costUsd()).isEqualByComparingTo(BigDecimal.ZERO);
     assertThat(saved.getFirst().measure().outcome()).isEqualTo("PROVIDER_ERROR");
@@ -119,7 +121,7 @@ class GatewayUsageLogPersistenceTest {
   @Test
   void failureToPersistNeverBreaksTheAiCall() {
     failOnSave = true;
-    var usage = log(true);
+    var usage = log(Optional.of(true));
 
     usage.record(call(Outcome.OK));
 
@@ -132,7 +134,7 @@ class GatewayUsageLogPersistenceTest {
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "r".repeat(200));
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
 
-    log(true).record(call(Outcome.OK));
+    log(Optional.of(true)).record(call(Outcome.OK));
 
     assertThat(saved.getFirst().trace().requestId()).hasSize(128);
     assertThat(saved.getFirst().trace().traceparent())
@@ -163,7 +165,7 @@ class GatewayUsageLogPersistenceTest {
 
   @Test
   void executorPropagatesAttributionFromTheSpecToTheStoredCall() {
-    var usage = log(true);
+    var usage = log(Optional.of(true));
     var executor = new GatewayExecutor(GatewayPolicy.disabled(), new GatewayBudget(), usage);
     var attribution = new AiCallAttribution(AiCallDomain.EVALUATOR, COURSE, USER);
     var spec =
@@ -185,7 +187,7 @@ class GatewayUsageLogPersistenceTest {
 
   @Test
   void specWithoutAttributionKeepsWorkingAndIsUnattributed() {
-    var executor = new GatewayExecutor(GatewayPolicy.disabled(), new GatewayBudget(), log(true));
+    var executor = new GatewayExecutor(GatewayPolicy.disabled(), new GatewayBudget(), log(Optional.of(true)));
     var spec =
         new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(ModelFunction.MODERATOR, "acme", "m1"),

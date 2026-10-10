@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiDailyUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -26,25 +27,25 @@ public class GatewayBudget {
   /** Tope diario de llamadas para la función TUTOR. */
   private static final int TUTOR_MAX_CALLS = 5000;
   /** Tope diario de costo (USD) para la función TUTOR. */
-  private static final double TUTOR_MAX_COST_USD = 10.0;
+  private static final BigDecimal TUTOR_MAX_COST_USD = BigDecimal.valueOf(10);
   /** Tope diario de llamadas para la función EVALUATOR. */
   private static final int EVALUATOR_MAX_CALLS = 2000;
   /** Tope diario de costo (USD) para la función EVALUATOR. */
-  private static final double EVALUATOR_MAX_COST_USD = 20.0;
+  private static final BigDecimal EVALUATOR_MAX_COST_USD = BigDecimal.valueOf(20);
   /** Tope diario de llamadas para la función MODERATOR. */
   private static final int MODERATOR_MAX_CALLS = 20000;
   /** Tope diario de costo (USD) para la función MODERATOR. */
-  private static final double MODERATOR_MAX_COST_USD = 5.0;
+  private static final BigDecimal MODERATOR_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función GENERATOR. */
   private static final int GENERATOR_MAX_CALLS = 500;
   /** Tope diario de costo (USD) para la función GENERATOR. */
-  private static final double GENERATOR_MAX_COST_USD = 5.0;
+  private static final BigDecimal GENERATOR_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;
   /** Plantilla clonada por función para su contador de llamadas en cero. */
   private static final int[] EMPTY_CALL_COUNTER = new int[1];
-  /** Plantilla clonada por función para su contador de costo en cero. */
-  private static final double[] EMPTY_COST_COUNTER = new double[1];
+  /** Fracción del tope de costo a partir de la cual se alerta. */
+  private static final BigDecimal COST_ALERT_RATIO = new BigDecimal("0.8");
   /** Reloj usado para determinar el período (día UTC) vigente; inyectable para
    * tests. */
   private final Clock clock;
@@ -55,7 +56,7 @@ public class GatewayBudget {
   private final Map<ModelFunction, int[]> calls = new EnumMap<>(ModelFunction.class);
   /** Costo (USD) consumido en el período vigente, por función (arreglo de 1
    * celda mutable). */
-  private final Map<ModelFunction, double[]> cost = new EnumMap<>(ModelFunction.class);
+  private final Map<ModelFunction, BigDecimal> cost = new EnumMap<>(ModelFunction.class);
   /** Día UTC del período de contadores vigente; se resetea en {@link
    * #rollover()}. */
   private LocalDate period;
@@ -73,17 +74,17 @@ public class GatewayBudget {
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
-    limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, 2.0));
+    limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, BigDecimal.valueOf(2)));
     for (ModelFunction f : ModelFunction.values()) {
       calls.put(f, EMPTY_CALL_COUNTER.clone());
-      cost.put(f, EMPTY_COST_COUNTER.clone());
+      cost.put(f, BigDecimal.ZERO);
     }
   }
 
   /** Límite diario configurado para una función de IA.
    * @param maxCalls cantidad máxima de llamadas permitidas en el período
    * @param maxCostUsd costo máximo (USD) permitido en el período */
-  public record Limit(int maxCalls, double maxCostUsd) { }
+  public record Limit(int maxCalls, BigDecimal maxCostUsd) { }
 
   /** Estado del presupuesto de una función al momento de la consulta.
    * @param function función de IA consultada
@@ -92,7 +93,7 @@ public class GatewayBudget {
    * @param costUsd costo (USD) ya consumido en el período
    * @param limit límite configurado para la función */
   public record Snapshot(
-      ModelFunction function, LocalDate period, int calls, double costUsd, Limit limit) { }
+      ModelFunction function, LocalDate period, int calls, BigDecimal costUsd, Limit limit) { }
 
   /** Sobrescribe el límite diario de una función (uso administrativo/pruebas).
    * @param function función de IA cuyo límite se cambia
@@ -107,7 +108,7 @@ public class GatewayBudget {
   public synchronized void check(ModelFunction function) {
     rollover();
     Limit limit = limits.get(function);
-    if (calls.get(function)[0] >= limit.maxCalls() || cost.get(function)[0] >= limit.maxCostUsd()) {
+    if (calls.get(function)[0] >= limit.maxCalls() || cost.get(function).compareTo(limit.maxCostUsd()) >= 0) {
       LOG.error("ALERTA presupuesto agotado function={} period={}", function, period);
       throw new BudgetExceededException(
           function, "La función " + function.name().toLowerCase(java.util.Locale.ROOT) + " agotó su presupuesto diario");
@@ -118,16 +119,16 @@ public class GatewayBudget {
    * emitiendo la alerta de 80% si corresponde.
    * @param function función de IA que consumió presupuesto
    * @param costUsd costo (USD) de la llamada realizada */
-  public synchronized void record(ModelFunction function, double costUsd) {
+  public synchronized void record(ModelFunction function, BigDecimal costUsd) {
     rollover();
     calls.get(function)[0]++;
-    cost.get(function)[0] += costUsd;
+    cost.merge(function, costUsd, BigDecimal::add);
     Limit limit = limits.get(function);
     if (calls.get(function)[0] == (int) Math.ceil(limit.maxCalls() * ALERT_RATIO)
-        || cost.get(function)[0] >= limit.maxCostUsd() * ALERT_RATIO) {
+        || cost.get(function).compareTo(limit.maxCostUsd().multiply(COST_ALERT_RATIO)) >= 0) {
       LOG.warn(
           "ALERTA presupuesto al 80% function={} calls={} costUsd={}",
-          function, calls.get(function)[0], cost.get(function)[0]);
+          function, calls.get(function)[0], cost.get(function));
     }
   }
 
@@ -137,10 +138,10 @@ public class GatewayBudget {
   public synchronized void restore(java.util.Collection<AiDailyUsage> usage) {
     rollover();
     calls.values().forEach(a -> a[0] = 0);
-    cost.values().forEach(a -> a[0] = 0);
+    cost.replaceAll((f, c) -> BigDecimal.ZERO);
     for (AiDailyUsage item : usage) {
       calls.get(item.function())[0] = (int) Math.min(item.calls(), Integer.MAX_VALUE);
-      cost.get(item.function())[0] = item.costUsd().doubleValue();
+      cost.put(item.function(), item.costUsd());
     }
   }
 
@@ -149,7 +150,7 @@ public class GatewayBudget {
   public synchronized Snapshot snapshot(ModelFunction function) {
     rollover();
     return new Snapshot(
-        function, period, calls.get(function)[0], cost.get(function)[0], limits.get(function));
+        function, period, calls.get(function)[0], cost.get(function), limits.get(function));
   }
 
   private void rollover() {
@@ -157,7 +158,7 @@ public class GatewayBudget {
     if (!today.equals(period)) {
       period = today;
       calls.values().forEach(a -> a[0] = 0);
-      cost.values().forEach(a -> a[0] = 0);
+      cost.replaceAll((f, c) -> BigDecimal.ZERO);
     }
   }
 }

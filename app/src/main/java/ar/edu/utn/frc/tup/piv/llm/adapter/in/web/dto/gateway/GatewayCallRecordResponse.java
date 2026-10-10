@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -16,7 +17,7 @@ public record GatewayCallRecordResponse(
     GatewayUsageLog.Outcome outcome,
     @JsonProperty("input_tokens") int inputTokens,
     @JsonProperty("output_tokens") int outputTokens,
-    @JsonProperty("cost_usd") double costUsd,
+    @JsonProperty("cost_usd") BigDecimal costUsd,
     int attempts) {
 
   /**
