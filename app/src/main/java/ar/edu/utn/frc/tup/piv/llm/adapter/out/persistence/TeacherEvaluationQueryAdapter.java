@@ -23,11 +23,20 @@ import org.springframework.stereotype.Repository;
 /** Lectura docente de evaluaciones publicadas y diferidas de un curso (US #4998). */
 @Repository
 public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort {
+  /** Señales de la marca de revisión de un intento del alias dado, separadas
+   * por comas; nulo si no está marcado. Exige la misma cohorte que la fila. */
+  private static final String REVIEW_SIGNALS =
+      ", (select array_to_string(f.signals, ',') from llm.evaluation_review_flags f"
+          + " where f.attempt_id = %1$s.attempt_id and f.course_cohort_id = %1$s.course_cohort_id)"
+          + " as review_signals";
+
   /** Intentos publicados del curso; el filtro de puntaje se agrega después. */
   private static final String PUBLISHED_ROWS =
       "select p.attempt_id, p.learner_id, 'PUBLISHED' as state, p.created_at as evaluated_at,"
           + " p.score::int as score, p.confidence, null::int as retry_count,"
-          + " null::varchar as last_reason from llm.published_evaluations p"
+          + " null::varchar as last_reason"
+          + REVIEW_SIGNALS.formatted("p")
+          + " from llm.published_evaluations p"
           + " where p.course_cohort_id = ?";
 
   /** Qué es un intento sin nota en un curso: diferido, no completado y sin
@@ -42,6 +51,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   private static final String DEFERRED_ROWS =
       "select d.attempt_id, d.learner_id, d.state, d.created_at as evaluated_at,"
           + " null::int as score, null::numeric as confidence, d.retry_count, d.last_reason"
+          + REVIEW_SIGNALS.formatted("d")
           + UNSCORED_DEFERRED;
 
   /** Cabecera de una evaluación publicada del curso. */
@@ -169,9 +179,15 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
         TeacherEvaluationState.valueOf(rs.getString("state")),
         rs.getObject("evaluated_at", OffsetDateTime.class).toInstant(),
         new TeacherEvaluationSummary.Outcome(
-            nullableInt(rs, "score"), rs.getBigDecimal("confidence")),
+            nullableInt(rs, "score"),
+            rs.getBigDecimal("confidence"),
+            reviewSignals(rs.getString("review_signals"))),
         new TeacherEvaluationSummary.Deferral(
             nullableInt(rs, "retry_count"), rs.getString("last_reason")));
+  }
+
+  private static List<String> reviewSignals(String joined) {
+    return joined == null ? List.of() : List.of(joined.split(","));
   }
 
   private Optional<TeacherEvaluationDetail> publishedDetail(

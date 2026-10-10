@@ -38,14 +38,16 @@ class TeacherEvaluationJsonTest {
             UUID.randomUUID(),
             TeacherEvaluationState.PUBLISHED,
             Instant.parse("2026-10-08T10:00:00Z"),
-            new TeacherEvaluationSummary.Outcome(80, new BigDecimal("0.90")),
+            new TeacherEvaluationSummary.Outcome(80, new BigDecimal("0.90"), List.of()),
             new TeacherEvaluationSummary.Deferral(null, null));
 
     JsonNode json = json(TeacherEvaluationPageResponse.from(new TeacherEvaluationPage(List.of(row), 1, 0, 20)));
 
     JsonNode item = json.get("items").get(0);
     assertThat(item.fieldNames()).toIterable()
-        .containsExactlyInAnyOrder("attempt_id", "learner_id", "state", "evaluated_at", "score", "confidence");
+        .containsExactlyInAnyOrder(
+            "attempt_id", "learner_id", "state", "evaluated_at", "score", "confidence", "needs_review");
+    assertThat(item.get("needs_review").asBoolean()).isFalse();
     assertThat(item.get("evaluated_at").asText()).isEqualTo("2026-10-08T10:00:00Z");
     assertThat(json.get("total").asInt()).isEqualTo(1);
   }
@@ -58,13 +60,35 @@ class TeacherEvaluationJsonTest {
             UUID.randomUUID(),
             TeacherEvaluationState.DEFERRED,
             Instant.now(),
-            new TeacherEvaluationSummary.Outcome(null, null),
+            new TeacherEvaluationSummary.Outcome(null, null, List.of()),
             new TeacherEvaluationSummary.Deferral(3, "PROVIDER_DOWN"));
 
     JsonNode item = json(TeacherEvaluationSummaryResponse.from(row));
 
     assertThat(item.fieldNames()).toIterable()
-        .containsExactlyInAnyOrder("attempt_id", "learner_id", "state", "evaluated_at", "retry_count", "last_reason");
+        .containsExactlyInAnyOrder(
+            "attempt_id", "learner_id", "state", "evaluated_at", "retry_count", "last_reason", "needs_review");
+  }
+
+  /** Tarea #5029: la marca va siempre como booleano y las señales solo cuando hay. */
+  @Test
+  void aFlaggedSummaryCarriesTheMarkAndItsSignals() throws Exception {
+    var row =
+        new TeacherEvaluationSummary(
+            attempt,
+            UUID.randomUUID(),
+            TeacherEvaluationState.PUBLISHED,
+            Instant.now(),
+            new TeacherEvaluationSummary.Outcome(
+                80, new BigDecimal("0.90"), List.of("score_instruction", "block_escape")),
+            new TeacherEvaluationSummary.Deferral(null, null));
+
+    JsonNode item = json(TeacherEvaluationSummaryResponse.from(row));
+
+    assertThat(item.get("needs_review").asBoolean()).isTrue();
+    assertThat(item.get("review_signals"))
+        .extracting(JsonNode::asText)
+        .containsExactly("score_instruction", "block_escape");
   }
 
   @Test

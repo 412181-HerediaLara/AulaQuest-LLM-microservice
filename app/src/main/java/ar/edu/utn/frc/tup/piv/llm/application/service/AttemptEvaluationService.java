@@ -232,19 +232,25 @@ public class AttemptEvaluationService {
     }
     // La constancia del saneado va antes de todo lo que puede diferir (rúbrica o
     // modelo): los reintentos no la repiten, así que no puede depender de ellos.
-    outcomes.recordTranscriptScreen(
-        attempt.attemptId(), EvaluatorTranscriptScreen.screen(attempt.transcript()));
+    var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
+    outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
+    outcomes.recordReviewFlag(attempt, screened);
     return score(attempt, start);
   }
 
   /** Reintenta un intento diferido. Es {@link #evaluate} sin volver a dejar la
    * constancia del saneado ni a contar sus señales: ya se registraron en la
-   * primera evaluación y la transcripción es la misma.
+   * primera evaluación. La marca de revisión sí se vuelve a guardar: si la
+   * primera pasada se deshizo por un error inesperado, se había perdido.
    * @param attempt intento diferido a reintentar
    * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    return alreadyScored(attempt) ? EvaluationOutcome.COMPLETED : score(attempt, start);
+    if (alreadyScored(attempt)) {
+      return EvaluationOutcome.COMPLETED;
+    }
+    outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript()));
+    return score(attempt, start);
   }
 
   private boolean alreadyScored(ClosedAttempt attempt) {
