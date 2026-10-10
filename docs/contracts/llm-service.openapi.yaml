@@ -421,6 +421,24 @@ paths:
       operationId: listPendingEvaluations
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {$ref: '#/components/responses/PendingEvaluationPage'}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/pending-evaluations/count:
+    get:
+      summary: Cantidad de evaluaciones pendientes de un curso, para el bloqueo de cierre (US #4996)
+      description: >
+        Cuenta los intentos del curso que todavía no tienen nota publicada y devuelve la fecha del más
+        antiguo. Lo consulta el servicio de cursos antes de cerrar un curso, de servicio a servicio, con
+        el scope `llm.evaluation.pending.read` (propuesto: lo habilita el equipo del API Gateway).
+        `courseId` es el identificador de curso-cohorte (`course_cohort_id`). Cuentan los intentos
+        diferidos en estado DEFERRED, RUNNING o RETRY_EXHAUSTED; no cuentan los que ya tienen nota.
+        No devuelve datos de alumnos. Este servicio no conoce los cursos: un curso inexistente
+        responde 200 con `pending_count` 0. X-Delegated-User es opcional.
+      operationId: countCoursePendingEvaluations
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+      responses:
+        '200': { description: Conteo de pendientes del curso, content: { application/json: { schema: { $ref: '#/components/schemas/PendingEvaluationCount' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { description: X-Delegated-User presente pero inválido, content: { application/problem+json: { schema: { type: object } } } }
   /courses/{courseId}/model-deployments:
     get:
       summary: List enabled model deployments available to a course
@@ -1789,6 +1807,13 @@ components:
     AssignmentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ChallengeCalibrationAssignment'}}}}
     ModelAdapterPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelAdapter'}}}}
     PendingEvaluationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PendingEvaluation'}}}}
+    PendingEvaluationCount:
+      type: object
+      required: [course_cohort_id, pending_count]
+      properties:
+        course_cohort_id: { type: string, format: uuid }
+        pending_count: { type: integer, minimum: 0 }
+        oldest_pending_at: { type: string, format: date-time, description: Ausente cuando no hay pendientes }
     ApiPage: {type: object, required: [items], properties: {items: {type: array, items: {type: object, additionalProperties: true}}}}
     ApiObject: {type: object, additionalProperties: true}
     ModelCandidateBackup:
