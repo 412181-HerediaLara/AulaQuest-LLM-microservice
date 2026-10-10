@@ -7,13 +7,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionPoint;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -70,6 +74,71 @@ class AiConsumptionServiceTest {
     assertThat(detail.domain().totals().calls()).isZero();
     assertThat(detail.domain().totals().costUsd()).isEqualByComparingTo(BigDecimal.ZERO);
     assertThat(detail.models()).isEmpty();
+  }
+
+  private static PeriodConsumption period(String start, String cost, long calls) {
+    return new PeriodConsumption(
+        LocalDate.parse(start), new ConsumptionTotals(calls, calls * 10, calls * 5, new BigDecimal(cost)));
+  }
+
+  @Test
+  void theSeriesHasEveryPeriodOfTheRangeAndFillsTheEmptyOnesWithZeros() {
+    var query =
+        new TimeseriesQuery(
+            new ConsumptionFilter(LocalDate.of(2026, 8, 20), LocalDate.of(2026, 10, 10), false),
+            Granularity.MONTH,
+            null);
+    when(queries.timeseries(query))
+        .thenReturn(List.of(period("2026-08-01", "1.5", 3), period("2026-10-01", "5", 10)));
+
+    var points = service.timeseries(query, LocalDate.of(2026, 10, 10));
+
+    assertThat(points).extracting(ConsumptionPoint::periodStart)
+        .containsExactly(LocalDate.of(2026, 8, 1), LocalDate.of(2026, 9, 1), LocalDate.of(2026, 10, 1));
+    assertThat(points).extracting(ConsumptionPoint::periodEnd)
+        .containsExactly(LocalDate.of(2026, 8, 31), LocalDate.of(2026, 9, 30), LocalDate.of(2026, 10, 31));
+    assertThat(points.get(1).totals().calls()).isZero();
+    assertThat(points.get(1).totals().costUsd()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(points.get(0).totals().calls()).isEqualTo(3);
+  }
+
+  @Test
+  void onlyThePeriodsThatHaveNotFinishedAreMarkedPartial() {
+    var query =
+        new TimeseriesQuery(
+            new ConsumptionFilter(LocalDate.of(2026, 9, 28), LocalDate.of(2026, 10, 10), false),
+            Granularity.WEEK,
+            null);
+    when(queries.timeseries(query)).thenReturn(List.of());
+
+    var points = service.timeseries(query, LocalDate.of(2026, 10, 10));
+
+    assertThat(points).extracting(ConsumptionPoint::periodStart)
+        .containsExactly(LocalDate.of(2026, 9, 28), LocalDate.of(2026, 10, 5));
+    assertThat(points).extracting(ConsumptionPoint::partial).containsExactly(false, true);
+  }
+
+  @Test
+  void aPeriodEndingTodayIsStillPartialAndOneEndedYesterdayIsNot() {
+    var query =
+        new TimeseriesQuery(
+            new ConsumptionFilter(LocalDate.of(2026, 10, 9), LocalDate.of(2026, 10, 11), false),
+            Granularity.DAY,
+            null);
+    when(queries.timeseries(query)).thenReturn(List.of());
+
+    var points = service.timeseries(query, LocalDate.of(2026, 10, 10));
+
+    assertThat(points).extracting(ConsumptionPoint::partial).containsExactly(false, true, true);
+  }
+
+  @Test
+  void anOptionalDomainIsNullWhenAbsentAndParsedWhenGiven() {
+    assertThat(service.optionalDomain(null)).isNull();
+    assertThat(service.optionalDomain("  ")).isNull();
+    assertThat(service.optionalDomain("Tutor")).isEqualTo(AiCallDomain.TUTOR);
+    assertThatThrownBy(() -> service.optionalDomain("nada"))
+        .isInstanceOf(UnknownConsumptionDomainException.class);
   }
 
   @Test

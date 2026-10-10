@@ -4,12 +4,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -102,6 +106,29 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         Timestamp.from(filter.fromInstant()),
         Timestamp.from(filter.toExclusiveInstant()),
         domain.wire());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<PeriodConsumption> timeseries(TimeseriesQuery query) {
+    var filter = query.filter();
+    var args = new ArrayList<Object>();
+    args.add(query.granularity().wire());
+    args.add(Timestamp.from(filter.fromInstant()));
+    args.add(Timestamp.from(filter.toExclusiveInstant()));
+    String byDomain = "";
+    if (query.domain() != null) {
+      byDomain = " and domain = ?";
+      args.add(query.domain().wire());
+    }
+    return jdbc.query(
+        "select date_trunc(?, occurred_at at time zone 'UTC')::date as period_start, "
+            + MEASURES + scope(filter) + byDomain
+            + " group by period_start order by period_start",
+        (rs, row) ->
+            new PeriodConsumption(
+                rs.getObject("period_start", LocalDate.class), totals(rs)),
+        args.toArray());
   }
 
   private static String scope(ConsumptionFilter filter) {

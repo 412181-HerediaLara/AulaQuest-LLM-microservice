@@ -2,10 +2,15 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainDetailResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainsResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.TimeseriesResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiConsumptionService;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -50,6 +55,27 @@ public class AiConsumptionController {
     authorization.requireAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainsResponse.of(filter, service.domains(filter));
+  }
+
+  /** @param granularity day, week o month; obligatoria
+   * @param domain dominio de la lista cerrada, o nulo para el total
+   * @param from primer dia, ISO-8601; por defecto el inicio del mes
+   * @param to ultimo dia, ISO-8601; por defecto hoy
+   * @param includeNonAi si incluye cursos sin IA; por defecto false
+   * @return la evolucion del consumo, con todos los periodos del rango */
+  @GetMapping("/timeseries")
+  public TimeseriesResponse timeseries(
+      @RequestParam(name = "granularity", required = false) String granularity,
+      @RequestParam(name = "domain", required = false) String domain,
+      @RequestParam(name = "from", required = false) String from,
+      @RequestParam(name = "to", required = false) String to,
+      @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
+    authorization.requireAdmin();
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    var query =
+        new TimeseriesQuery(filter, Granularity.parse(granularity), service.optionalDomain(domain));
+    var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    return TimeseriesResponse.of(query, service.timeseries(query, today));
   }
 
   /** @param domain dominio de la lista cerrada

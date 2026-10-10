@@ -4,8 +4,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import java.util.List;
 
 /** Lecturas agregadas del registro de llamadas de IA.
@@ -29,4 +31,9 @@ public interface AiConsumptionQueryPort {
    * @param domain dominio consultado
    * @return mediana y percentil 95 de la latencia; cero sin llamadas */
   LatencyPercentiles latency(ConsumptionFilter filter, AiCallDomain domain);
+
+  /** @param query rango, agrupacion y dominio opcional
+   * @return solo los periodos que tuvieron llamadas, del mas antiguo al mas
+   *     nuevo; los periodos vacios los completa quien consulta */
+  List<PeriodConsumption> timeseries(TimeseriesQuery query);
 }
