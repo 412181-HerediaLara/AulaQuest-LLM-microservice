@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionProviderException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import org.slf4j.Logger;
@@ -68,6 +71,57 @@ public final class AiConsumptionExceptionHandler {
             exception.getMessage(),
             request);
     problem.setProperty(PROP_ERROR, "not_found");
+    return problem;
+  }
+
+  /** @param exception proveedor sin uso ni despliegue conocido
+   * @param request peticion en curso
+   * @return 404 */
+  @ExceptionHandler(UnknownConsumptionProviderException.class)
+  ProblemDetail unknownProvider(
+      UnknownConsumptionProviderException exception, HttpServletRequest request) {
+    ProblemDetail problem =
+        problem(
+            HttpStatus.NOT_FOUND,
+            "not-found",
+            "No encontrado",
+            exception.getMessage(),
+            request);
+    problem.setProperty(PROP_ERROR, "not_found");
+    return problem;
+  }
+
+  /** @param exception monto negativo, con demasiados decimales o ilegible
+   * @param request peticion en curso
+   * @return 422 */
+  @ExceptionHandler(InvalidConsumptionAmountException.class)
+  ProblemDetail invalidAmount(
+      InvalidConsumptionAmountException exception, HttpServletRequest request) {
+    ProblemDetail problem =
+        problem(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            "invalid-amount",
+            "Monto inválido",
+            exception.getMessage(),
+            request);
+    problem.setProperty(PROP_ERROR, "invalid_amount");
+    return problem;
+  }
+
+  /** @param exception clave de idempotencia con otro contenido o en curso
+   * @param request peticion en curso
+   * @return 409 */
+  @ExceptionHandler(IdempotencyConflictException.class)
+  ProblemDetail idempotencyConflict(
+      IdempotencyConflictException exception, HttpServletRequest request) {
+    ProblemDetail problem =
+        problem(
+            HttpStatus.CONFLICT,
+            "idempotency-conflict",
+            "Clave de idempotencia reutilizada con otro contenido",
+            "La Idempotency-Key ya se usó con un payload distinto o sigue en curso.",
+            request);
+    problem.setProperty(PROP_ERROR, "idempotency_conflict");
     return problem;
   }
 

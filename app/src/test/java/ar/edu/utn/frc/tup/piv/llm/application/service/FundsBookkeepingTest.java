@@ -1,0 +1,127 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.transaction.support.TransactionOperations;
+
+class FundsBookkeepingTest {
+
+  private static final UUID ADMIN = UUID.fromString("3f1c0a52-7a4e-4f7e-9b6d-5d0c2a1b9e11");
+  private static final UUID KEY = UUID.fromString("9d3b0f7e-1c1a-4d55-8f0e-0b3c7f4a1111");
+  private static final CallerIdentity ACTOR =
+      new CallerIdentity("backoffice-service", ADMIN, "req-1", "00-abc-def-01");
+  private static final String OPERATION = "consumption.provider-funds.declare";
+
+  private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
+  private final AuditRepository audit = mock(AuditRepository.class);
+  private final TransactionOperations transactions = mock(TransactionOperations.class);
+  private final ObjectMapper mapper = new ObjectMapper();
+  private final FundsBookkeeping bookkeeping =
+      new FundsBookkeeping(idempotency, audit, mapper, transactions);
+
+  @Test
+  void aFirstTimeKeyReplaysNothing() {
+    when(idempotency.replay(OPERATION, ACTOR, KEY, "h")).thenReturn(Optional.empty());
+
+    assertThat(bookkeeping.replay(ACTOR, KEY, "h")).isEmpty();
+  }
+
+  @Test
+  void aCompletedKeyReplaysTheStoredResponse() {
+    var stored = mapper.createObjectNode().put("provider_key", "groq");
+    when(idempotency.replay(OPERATION, ACTOR, KEY, "h")).thenReturn(Optional.of(stored));
+
+    assertThat(bookkeeping.replay(ACTOR, KEY, "h")).contains(stored);
+  }
+
+  @Test
+  void anotherPayloadOrARequestInProgressIsAConflict() {
+    when(idempotency.replay(eq(OPERATION), any(), any(), anyString()))
+        .thenThrow(new IllegalArgumentException("otro payload"))
+        .thenThrow(new IllegalStateException("en curso"))
+        .thenThrow(new InvalidDataAccessApiUsageException("traducida"));
+
+    assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
+        .isInstanceOf(IdempotencyConflictException.class)
+        .hasMessage("otro payload");
+    assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
+        .isInstanceOf(IdempotencyConflictException.class)
+        .hasMessage("en curso");
+    assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
+        .isInstanceOf(IdempotencyConflictException.class)
+        .hasMessage("traducida");
+  }
+
+  @Test
+  void releaseFreesTheKey() {
+    bookkeeping.release(ACTOR, KEY);
+
+    verify(idempotency).release(OPERATION, ACTOR, KEY);
+  }
+
+  @Test
+  void commitWritesAuditsAndClosesTheKeyInsideOneTransaction() {
+    var inside = new AtomicBoolean();
+    org.mockito.Mockito.doAnswer(
+            call -> {
+              inside.set(true);
+              call.<java.util.function.Consumer<Object>>getArgument(0).accept(null);
+              inside.set(false);
+              return null;
+            })
+        .when(transactions)
+        .executeWithoutResult(any());
+    var entry =
+        new ProviderFundsEntry(
+            UUID.randomUUID(),
+            "groq",
+            new BigDecimal("40.0000"),
+            "recarga",
+            ADMIN,
+            Instant.parse("2026-10-10T14:00:00Z"));
+    var response = bookkeeping.newNode().put("provider_key", "groq");
+    var wrote = new AtomicBoolean();
+
+    bookkeeping.commit(
+        () -> wrote.set(inside.get()), ACTOR, KEY, entry, response);
+
+    assertThat(wrote).isTrue();
+    var details = ArgumentCaptor.forClass(String.class);
+    var order = inOrder(audit, idempotency);
+    order
+        .verify(audit)
+        .record(
+            eq("consumption.provider-funds.declared"),
+            eq("ai-provider-funds"),
+            eq(entry.id()),
+            eq(ACTOR),
+            details.capture());
+    order.verify(idempotency).complete(OPERATION, ACTOR, KEY, entry.id(), response);
+    assertThat(details.getValue())
+        .contains("\"provider_key\":\"groq\"")
+        .contains("\"amount_usd\":\"40.0000\"")
+        .contains("\"reason\":\"recarga\"");
+  }
+}

@@ -36,7 +36,23 @@ public record ConsumptionFilter(
     LocalDate toDate = blank(toText) ? today : date("to", toText);
     LocalDate fromDate =
         blank(fromText) ? toDate.withDayOfMonth(1) : date("from", fromText);
-    return new ConsumptionFilter(fromDate, toDate, flag(includeNonAiText));
+    return new ConsumptionFilter(fromDate, toDate, parseIncludeNonAi(includeNonAiText));
+  }
+
+  /** @param text {@code true} o {@code false}, o nulo
+   * @return el valor; falso si no se informo
+   * @throws InvalidConsumptionParameterException si no es un booleano */
+  public static boolean parseIncludeNonAi(String text) {
+    if (blank(text)) {
+      return false;
+    }
+    return switch (text.trim().toLowerCase(Locale.ROOT)) {
+      case "true" -> true;
+      case "false" -> false;
+      default ->
+          throw new InvalidConsumptionParameterException(
+              "include_non_ai", "include_non_ai debe ser true o false");
+    };
   }
 
   /** @return inicio del primer dia, en UTC */
@@ -62,16 +78,4 @@ public record ConsumptionFilter(
     }
   }
 
-  private static boolean flag(String text) {
-    if (blank(text)) {
-      return false;
-    }
-    return switch (text.trim().toLowerCase(Locale.ROOT)) {
-      case "true" -> true;
-      case "false" -> false;
-      default ->
-          throw new InvalidConsumptionParameterException(
-              "include_non_ai", "include_non_ai debe ser true o false");
-    };
-  }
 }

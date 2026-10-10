@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
@@ -129,6 +130,16 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
             new PeriodConsumption(
                 rs.getObject("period_start", LocalDate.class), totals(rs)),
         args.toArray());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<ProviderUsage> consumedByProvider(boolean includeNonAi) {
+    return jdbc.query(
+        "select provider, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
+            + (includeNonAi ? "" : " where (course_ai_enabled is null or course_ai_enabled)")
+            + " group by provider order by provider",
+        (rs, row) -> new ProviderUsage(rs.getString("provider"), rs.getBigDecimal("cost_usd")));
   }
 
   private static String scope(ConsumptionFilter filter) {

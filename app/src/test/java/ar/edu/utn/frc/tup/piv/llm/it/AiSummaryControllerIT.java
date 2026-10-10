@@ -128,13 +128,13 @@ class AiSummaryControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("La respuesta tiene los mismos campos que el ejemplo del contrato, salvo el saldo")
-  void theShapeMatchesTheContractExampleExceptTheBalance() throws Exception {
+  @DisplayName("La respuesta tiene los mismos campos que el ejemplo del contrato, saldo incluido")
+  void theShapeMatchesTheContractExample() throws Exception {
     var body = body(mvc.perform(admin(get(SUMMARY))).andExpect(status().isOk()));
 
     var example = json.readTree(Files.readString(EXAMPLES.resolve("summary.json")));
-    var expectedTopLevel = keys(example).stream().filter(name -> !"balance".equals(name)).toList();
-    assertThat(keys(body)).isEqualTo(expectedTopLevel);
+    assertThat(keys(body)).isEqualTo(keys(example));
+    assertThat(keys(body.get("balance"))).isEqualTo(keys(example.get("balance")));
     assertThat(keys(body.get("month"))).isEqualTo(keys(example.get("month")));
     assertThat(keys(body.get("period"))).isEqualTo(keys(example.get("period")));
   }
