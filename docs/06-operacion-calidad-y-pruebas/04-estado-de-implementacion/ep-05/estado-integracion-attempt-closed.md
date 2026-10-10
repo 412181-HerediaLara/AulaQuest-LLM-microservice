@@ -69,7 +69,8 @@ Ya implementado en la rama `feature/evaluador-resultado-sin-nota` (ver la secci�
   `raw_value` y un trigger bloquea `UPDATE` y `DELETE`
   (`V38__event_outbox_drop_event_version_and_dead_letter.sql`): no se pueden purgar por intento. No existe
   `PAYLOAD_ERASED`. Publicar un sobre (metadatos y motivo, sin cuerpo) en `llm.events.DLT` está acordado con
-  Tema 11 y **sin implementar**; falta que restrinjan el acceso al tópico.
+  Tema 11 por escrito (2026-10-10) y **sin implementar**. Tema 11 no habilitará ACL en el broker: la mitigación
+  acordada es que el sobre no lleve datos del alumno ni trazas de error en las cabeceras.
 
 ## 5. Lo que publica `llm-service`
 
