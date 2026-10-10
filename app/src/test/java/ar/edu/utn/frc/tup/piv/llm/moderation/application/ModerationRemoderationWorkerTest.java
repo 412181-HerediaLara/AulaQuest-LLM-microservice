@@ -46,7 +46,7 @@ class ModerationRemoderationWorkerTest {
                     new ModerationRemoderationWorker.Storage(queue, decisionRepository,
                             org.springframework.transaction.support.TransactionOperations.withoutTransaction()),
                     eventPublisher,
-                    new ModerationRemoderationWorker.Classifiers(router, severity),
+                    new ModerationRemoderationWorker.Classifiers(router),
                     new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000), meters);
 
     @BeforeEach
@@ -63,7 +63,7 @@ class ModerationRemoderationWorkerTest {
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "omni")));
+                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni"))));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -127,7 +127,7 @@ class ModerationRemoderationWorkerTest {
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "omni")));
+                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni"))));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -147,7 +147,7 @@ class ModerationRemoderationWorkerTest {
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(ClassificationResult.block("harassment/threatening", 0.9, "omni")));
+                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("harassment/threatening", 0.9, "omni"))));
         var stored = org.mockito.ArgumentCaptor.forClass(ModerationDecision.class);
         when(decisionRepository.insertSuperseding(any(), stored.capture(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
@@ -192,7 +192,7 @@ class ModerationRemoderationWorkerTest {
     void allowEventCarriesTheStoredDecisionId() {
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.of(ClassificationResult.allow("omni")));
+        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("omni"))));
         var stored = org.mockito.ArgumentCaptor.forClass(ModerationDecision.class);
         when(decisionRepository.insertSuperseding(any(), stored.capture(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
@@ -211,7 +211,7 @@ class ModerationRemoderationWorkerTest {
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(ClassificationResult.block("harassment", 0.3, "omni")));
+                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("harassment", 0.3, "omni"))));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -242,14 +242,14 @@ class ModerationRemoderationWorkerTest {
         };
         ModerationRemoderationWorker transactional = new ModerationRemoderationWorker(
                 new ModerationRemoderationWorker.Storage(queue, decisionRepository, tx), eventPublisher,
-                new ModerationRemoderationWorker.Classifiers(router, severity),
+                new ModerationRemoderationWorker.Classifiers(router),
                 new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000), new SimpleMeterRegistry());
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
                 .thenAnswer(inv -> {
                     assertThat(inTx).as("the provider call stays outside the transaction").isFalse();
-                    return Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "omni"));
+                    return Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni")));
                 });
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any())).thenAnswer(inv -> {
             if (inTx.get()) {
@@ -311,7 +311,7 @@ class ModerationRemoderationWorkerTest {
         when(decisionRepository.findLatestByKey("msg-1")).thenThrow(new IllegalStateException("db down"));
         when(decisionRepository.findLatestByKey("msg-2")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(ClassificationResult.allow("omni")));
+                .thenReturn(Optional.of(severity.assess(ClassificationResult.allow("omni"))));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -327,7 +327,7 @@ class ModerationRemoderationWorkerTest {
         when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "omni")));
+                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni"))));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenReturn(ModerationDecision.verdict("msg-1", "omni", 5, "h",
                         new ModerationDecision.Outcome(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA, null)));

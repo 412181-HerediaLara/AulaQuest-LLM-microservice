@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationClassifierCandidate;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ReplayClassifiers;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.BreakerWrappedClassifier;
@@ -25,6 +26,14 @@ import org.springframework.context.annotation.Primary;
  * grabados en lugar de los reales. */
 @Configuration
 public class ModerationRoundRobinConfig {
+
+  /** Política con la que el router traduce cada respuesta a severidad. */
+  private final SeverityClassifier severity;
+
+  /** @param severityParam política de severidad vigente */
+  public ModerationRoundRobinConfig(SeverityClassifier severityParam) {
+    this.severity = severityParam;
+  }
 
   /** Router en vivo (chat espera la respuesta). No pensado para extensión.
    * @param classifiers clasificadores registrados
@@ -100,7 +109,7 @@ public class ModerationRoundRobinConfig {
    * @param routing modo y orden de los proveedores
    * @param timeouts timeout propio por id de proveedor (null: el general)
    * @return router con los candidatos en orden de prioridad */
-  private static RoundRobinModerationRouter router(
+  private RoundRobinModerationRouter router(
       List<ModerationClassifierPort> classifiers,
       ModerationProviderResilience resilience,
       ModerationRoutingProperties routing,
@@ -114,6 +123,7 @@ public class ModerationRoundRobinConfig {
     return new RoundRobinModerationRouter(
         candidates,
         resilience,
+        severity,
         RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS,
         routing.getMode());
   }

@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
@@ -25,6 +27,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ModerationRoundRobinConfigTest {
 
+  /** Política de prueba: umbrales por defecto, sin categorías. */
+  private static final SeverityClassifier POLICY = new SeverityClassifier(java.util.Map.of());
+
   @Test
   void adaptersReportTheProviderIdUsedAsSeverityKey() {
     assertThat(new OpenAiModerationAdapter("http://127.0.0.1:1", "", "m", 300).providerId())
@@ -45,7 +50,7 @@ class ModerationRoundRobinConfigTest {
 
   @Test
   void routerWrapsClassifiersSoBreakerOpensAfterFailures() {
-    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig();
+    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig(POLICY);
     ModerationProviderResilience resilience =
         new ModerationProviderResilience(300, 2, 50, 30000, new SimpleMeterRegistry());
 
@@ -68,12 +73,12 @@ class ModerationRoundRobinConfigTest {
     ModerationRoutingProperties routing = new ModerationRoutingProperties();
     routing.setCallTimeoutMs(java.util.Map.of("llama-guard", 2000L));
 
-    var router = new ModerationRoundRobinConfig().moderationRouter(
+    var router = new ModerationRoundRobinConfig(POLICY).moderationRouter(
         List.of(new Named("omni-moderation"), new Named("other"), new Named("llama-guard")), resilience, routing);
 
     var request = new ClassificationRequest("x", List.of(), "curso", "student");
     for (int i = 0; i < 3; i++) {
-      assertThat(router.classify(request)).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
+      assertThat(router.classify(request)).get().extracting(ProviderVerdict::provider).isEqualTo("llama-guard");
     }
     assertThat(router.mode()).isEqualTo(ModerationRoutingMode.PRIORITY);
     assertThat(router.candidateCount()).isEqualTo(3);
@@ -86,7 +91,7 @@ class ModerationRoundRobinConfigTest {
         new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
 
     var router =
-        new ModerationRoundRobinConfig()
+        new ModerationRoundRobinConfig(POLICY)
             .moderationRouter(
                 List.of(new Named("llama-guard")),
                 resilience,
@@ -94,7 +99,7 @@ class ModerationRoundRobinConfigTest {
                 providerOf(null));
 
     var request = new ClassificationRequest("hola", List.of(), "curso", "student");
-    assertThat(router.classify(request)).get().extracting(ClassificationResult::score).isEqualTo(0.0);
+    assertThat(router.classify(request)).get().extracting(ProviderVerdict::rawScore).isEqualTo(0.0);
     assertThat(router.candidateCount()).isEqualTo(1);
   }
 
@@ -108,7 +113,7 @@ class ModerationRoundRobinConfigTest {
             ReplayAnswers.load("llama-guard"), ReplayAnswers.load("omni-moderation"));
 
     var router =
-        new ModerationRoundRobinConfig()
+        new ModerationRoundRobinConfig(POLICY)
             .moderationRouter(
                 List.of(new CustomClassifier()),
                 resilience,
@@ -116,10 +121,10 @@ class ModerationRoundRobinConfigTest {
                 providerOf(replay));
 
     var known = new ClassificationRequest("boludazo, te extrañamos en la clase", List.of(), "curso", "student");
-    assertThat(router.classify(known)).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
+    assertThat(router.classify(known)).get().extracting(ProviderVerdict::provider).isEqualTo("llama-guard");
     assertThat(router.candidateCount()).isEqualTo(2);
     var unknown = new ClassificationRequest("texto que nunca se grabó", List.of(), "curso", "student");
-    assertThat(router.classify(unknown)).contains(ClassificationResult.allow("llama-guard"));
+    assertThat(router.classify(unknown)).contains(POLICY.assess(ClassificationResult.allow("llama-guard")));
   }
 
   private static ObjectProvider<ReplayClassifiers> providerOf(ReplayClassifiers replay) {
@@ -136,13 +141,13 @@ class ModerationRoundRobinConfigTest {
     ModerationProviderResilience resilience =
         new ModerationProviderResilience(100, 5, 50, 30000, new SimpleMeterRegistry());
     ModerationRoutingProperties routing = new ModerationRoutingProperties();
-    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig();
+    ModerationRoundRobinConfig config = new ModerationRoundRobinConfig(POLICY);
     List<ModerationClassifierPort> classifiers = List.of(new Slow());
     var request = new ClassificationRequest("x", List.of(), "curso", "student");
 
     assertThat(config.moderationRouter(classifiers, resilience, routing).classify(request)).isEmpty();
     assertThat(config.moderationWorkerRouter(classifiers, resilience, routing, 3000L).classify(request))
-        .get().extracting(ClassificationResult::provider).isEqualTo("slow");
+        .get().extracting(ProviderVerdict::provider).isEqualTo("slow");
   }
 
   /** Sin el perfil, el router de la cola usa los clasificadores registrados, como siempre. */
@@ -152,7 +157,7 @@ class ModerationRoundRobinConfigTest {
         new ModerationProviderResilience(300, 5, 50, 30000, new SimpleMeterRegistry());
 
     var router =
-        new ModerationRoundRobinConfig()
+        new ModerationRoundRobinConfig(POLICY)
             .moderationWorkerRouter(
                 List.of(new Named("llama-guard")),
                 resilience,
@@ -161,7 +166,7 @@ class ModerationRoundRobinConfigTest {
                 providerOf(null));
 
     var request = new ClassificationRequest("hola", List.of(), "curso", "student");
-    assertThat(router.classify(request)).get().extracting(ClassificationResult::score).isEqualTo(0.0);
+    assertThat(router.classify(request)).get().extracting(ProviderVerdict::rawScore).isEqualTo(0.0);
     assertThat(router.candidateCount()).isEqualTo(1);
   }
 
@@ -175,7 +180,7 @@ class ModerationRoundRobinConfigTest {
             ReplayAnswers.load("llama-guard"), ReplayAnswers.load("omni-moderation"));
 
     var router =
-        new ModerationRoundRobinConfig()
+        new ModerationRoundRobinConfig(POLICY)
             .moderationWorkerRouter(
                 List.of(new Named("llama-guard")),
                 resilience,
@@ -185,11 +190,11 @@ class ModerationRoundRobinConfigTest {
 
     var known = new ClassificationRequest("boludazo, te extrañamos en la clase", List.of(), "curso", "student");
     var answer = router.classify(known);
-    assertThat(answer).get().extracting(ClassificationResult::provider).isEqualTo("llama-guard");
-    assertThat(answer).get().extracting(ClassificationResult::score).isEqualTo(1.0);
+    assertThat(answer).get().extracting(ProviderVerdict::provider).isEqualTo("llama-guard");
+    assertThat(answer).get().extracting(ProviderVerdict::rawScore).isEqualTo(1.0);
     assertThat(router.candidateCount()).isEqualTo(2);
     var unknown = new ClassificationRequest("texto que nunca se grabó", List.of(), "curso", "student");
-    assertThat(router.classify(unknown)).contains(ClassificationResult.allow("llama-guard"));
+    assertThat(router.classify(unknown)).contains(POLICY.assess(ClassificationResult.allow("llama-guard")));
   }
 
   @Test
