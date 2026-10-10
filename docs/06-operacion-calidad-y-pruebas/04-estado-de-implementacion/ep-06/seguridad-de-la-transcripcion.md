@@ -138,6 +138,47 @@ Límites aceptados:
 - **No se limita cuántas veces un alumno intenta un mismo desafío.** Hoy no se puede medir:
   `ATTEMPT_CLOSED` no trae el desafío (depende de la US #4463).
 
+## Avisos rechazados (dead-letter)
+
+Cuando un `ATTEMPT_CLOSED` no se puede procesar, queda registrado en `llm.event_dead_letter`.
+Ese aviso trae la conversación completa del alumno, así que **el evaluador ya no guarda su
+contenido** (tarea #5007):
+
+- `raw_value` queda nulo.
+- En `payload` van solo metadatos: `eventId`, `eventType`, `attemptId`, `courseCohortId`,
+  `sizeBytes` y `sha256` del aviso. Nunca el alumno ni la transcripción.
+- Un identificador solo se copia si tiene forma de UUID, y el tipo de evento solo si son
+  mayúsculas y guiones bajos. Así no puede colarse texto libre por un campo mal formado.
+- Con un aviso que no es JSON no hay identificadores: quedan la clave del mensaje, el tamaño y la
+  huella.
+- El motivo es siempre un texto propio. El del JSON mal formado era el mensaje de la librería de
+  lectura, que puede citar un tramo del aviso; ahora es el texto fijo «JSON malformado».
+
+Cada rechazo se loguea con el `X-Request-Id` y el `traceparent` del aviso, siempre que vengan bien
+formados; un header mal formado no se copia al log.
+
+Vale para los cuatro casos en que el evaluador rechaza un aviso: JSON mal formado, aviso que no
+cumple el contrato, aviso sin datos de intento válidos, y desafío sin calibración asignada.
+
+**Los otros consumidores no cambian.** La tabla la comparten el material de cursos y la ingesta del
+RAG, que siguen usando `DeadLetterPublisher.send` y guardando su aviso como antes. El evaluador usa
+un método aparte, `sendRedacted`.
+
+**Para qué sirve la huella.** El aviso original lo tiene quien lo emitió. Con el `sha256` y el
+tamaño se puede confirmar con Tema 05 de qué aviso se trata y pedir que lo reenvíen.
+
+Límites y desvíos respecto de la historia:
+
+- **No se puede reprocesar un aviso desde nuestra base.** Se aceptó a cambio de no guardar el dato.
+- **La retención no se aplica con una tarea programada**, como pide el criterio de aceptación CA4.
+  La tabla no admite borrado y es compartida. Como las filas nuevas ya no tienen datos de
+  alumnos, no hay nada que retener por privacidad. Es un desvío acordado con el responsable de la
+  épica.
+- **Las filas escritas antes de este cambio no se tocaron.** Pueden tener la transcripción en
+  claro. Limpiarlas exige levantar la protección de la tabla, y se trata aparte.
+- **`eventId` se agregó a los metadatos** sobre la lista acordada, porque es el identificador con
+  que el emisor puede ubicar el aviso cuando no hay intento válido. No es un dato del alumno.
+
 ## Decisiones tomadas
 
 Acordadas con el responsable de la épica del evaluador el 2026-10-08.
@@ -209,6 +250,13 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 | Literales numéricos de 8 a 12 dígitos ocultados dentro de código | Equipo (tarea aparte) | Puede afectar la nota por algo que el alumno no hizo. Requiere revisar el patrón de teléfonos de `TranscriptSanitizer`, que comparten calibración y shadow. |
 
 ## Pruebas
+
+- `RedactedEventTest`: qué se conserva, que no sobreviven la transcripción ni el alumno, campos
+  mal formados descartados, aviso que no es JSON y huella estable.
+- `AttemptClosedDeadLetterRedactionTest`: los cuatro casos de rechazo del evaluador, revisando lo
+  que se guarda y el log.
+- `DeadLetterRedactionIT`, contra la base real: ninguna columna guarda contenido, y el registro
+  sin redactar de los otros consumidores no cambió.
 
 - `ReviewSignalDetectorTest`: cada señal, consultas habituales que no disparan ninguna, varias
   señales en un turno y orden fijo.
