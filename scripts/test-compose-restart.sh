@@ -62,7 +62,7 @@ wait_for_health
 COMMON_HEADERS=(
   -H "Content-Type: application/json"
   -H "X-Principal-Type: service"
-  -H "X-Service-Id: admin-service"
+  -H "X-Service-Id: backoffice-service"
   -H "X-Service-Scopes: llm.golden-set.manage"
   -H "X-Delegated-User: $TEACHER_ID"
   -H "X-Actor-Id: $TEACHER_ID"

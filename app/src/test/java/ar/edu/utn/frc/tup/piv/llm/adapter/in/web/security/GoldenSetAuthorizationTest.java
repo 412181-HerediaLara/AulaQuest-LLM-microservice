@@ -119,6 +119,89 @@ class GoldenSetAuthorizationTest {
     assertThat(identity.serviceId()).isEqualTo("gateway-service");
   }
 
+  private final GoldenSetAuthorization delegating =
+      new GoldenSetAuthorization(
+          "backoffice-service",
+          "llm:admin",
+          "llm:templates",
+          "llm.institutional-calibration.manage",
+          " backoffice-service , ");
+
+  @Test
+  void aDelegatingServiceIsAcceptedAsAdminForTheInstitutionalCalibration() {
+    UUID teacher = UUID.randomUUID();
+    authenticateAs("backoffice-service", "llm.institutional-calibration.manage", teacher.toString());
+
+    var identity = delegating.requireInstitutionalManager();
+
+    assertThat(identity.serviceId()).isEqualTo("backoffice-service");
+    assertThat(identity.delegatedUserId()).isEqualTo(teacher);
+  }
+
+  @Test
+  void aServiceOutsideTheDelegatingListKeepsTheAdminRequirement() {
+    authenticateAs(
+        "other-service", "llm.institutional-calibration.manage", UUID.randomUUID().toString());
+    assertForbidden(delegating::requireInstitutionalManager);
+  }
+
+  @Test
+  void aDelegatingServiceWithoutDelegatedUserIsForbidden() {
+    authenticateAs("backoffice-service", "llm.institutional-calibration.manage", null);
+    assertForbidden(delegating::requireInstitutionalManager);
+  }
+
+  @Test
+  void aDelegatingServiceWithAnInvalidDelegatedUserIsForbidden() {
+    authenticateAs("backoffice-service", "llm.institutional-calibration.manage", "not-a-uuid");
+    assertForbidden(delegating::requireInstitutionalManager);
+  }
+
+  @Test
+  void aDelegatingServiceWithoutTheGroupScopeIsUnauthorized() {
+    authenticateAs("backoffice-service", "llm:admin", UUID.randomUUID().toString());
+    assertUnauthorized(delegating::requireInstitutionalManager);
+  }
+
+  @Test
+  void anAdminRoleStillWorksWhenDelegationIsConfigured() {
+    authenticateAs(
+        "backoffice-service",
+        "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString(),
+        "ADMIN");
+    assertThat(delegating.requireInstitutionalManager().serviceId()).isEqualTo("backoffice-service");
+  }
+
+  @Test
+  void theDelegationDoesNotOpenOtherAdminOnlyEndpoints() {
+    authenticateAs("backoffice-service", "llm:admin", UUID.randomUUID().toString());
+    assertForbidden(delegating::requireAdmin);
+  }
+
+  @Test
+  void withoutDelegatingServicesNobodyIsPromotedToAdmin() {
+    authenticateAs(
+        "gateway-service",
+        "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString());
+    assertForbidden(authorization::requireInstitutionalManager);
+  }
+
+  @Test
+  void delegatingServicesAreParsedAndValidated() {
+    assertThat(GatewayIdentitySupport.parseServices(null)).isEmpty();
+    assertThat(GatewayIdentitySupport.parseServices("  ")).isEmpty();
+    assertThat(GatewayIdentitySupport.parseServices("a-service, b-service"))
+        .containsExactlyInAnyOrder("a-service", "b-service");
+    assertThatThrownBy(() -> GatewayIdentitySupport.parseServices("ok, Bad Service"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Bad Service");
+    assertThatThrownBy(
+            () -> new GoldenSetAuthorization("s", "a", "b", "c", "bad id"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   private static void assertUnauthorized(
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)

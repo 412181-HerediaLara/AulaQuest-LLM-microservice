@@ -64,7 +64,7 @@ class RagBenchmarkBddIT extends AbstractIntegrationIT {
   private static MockHttpServletRequestBuilder asRagAdmin(MockHttpServletRequestBuilder request) {
     return request
         .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "admin-service")
+        .header("X-Service-Id", "backoffice-service")
         .header("X-Service-Scopes", "llm.golden-set.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-User-Roles", "ADMIN")

@@ -68,7 +68,7 @@ class CalibrationFlowE2ETest {
             .perform(
                 post("/api/llm/courses/" + courseId + "/golden-sets")
                     .header("X-Principal-Type", "service")
-                    .header("X-Service-Id", "admin-service")
+                    .header("X-Service-Id", "backoffice-service")
                     .header("X-Service-Scopes", "llm.golden-set.manage")
                     .header("X-Delegated-User", teacherId.toString())
                     .contentType(MediaType.APPLICATION_JSON)

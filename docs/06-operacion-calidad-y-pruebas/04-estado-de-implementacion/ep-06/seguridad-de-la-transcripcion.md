@@ -101,8 +101,38 @@ es propio del evaluador y no usa `InputGuard`:
   calcula y se publica igual.
 - **Qué se registra hoy:** el contador `llm.evaluator.review.flagged{signal}`, una vez por intento
   y por señal, y los nombres de las señales en la constancia del saneado. Nunca texto del alumno.
-- **Qué falta:** guardar la marca y mostrarla al docente en su listado. Necesita una tabla nueva y
-  queda para la parte siguiente de la tarea #5028 y para la #5029.
+- **La marca se guarda y el docente la ve** en su listado (tareas #5028 y #5029): ver la sección
+  siguiente.
+
+### Marca de revisión para el docente
+
+Un intento con al menos una señal queda marcado en `llm.evaluation_review_flags` (migración V81):
+una fila por intento, con el curso y los nombres de las señales. Nunca texto del alumno.
+
+- **La tabla es append-only.** No admite `UPDATE`, `DELETE` ni `TRUNCATE`, igual que las
+  evaluaciones publicadas. La primera marca de un intento es la que queda.
+- **Se guarda en cada pasada, reintentos incluidos.** El guardado es idempotente
+  (`ON CONFLICT DO NOTHING`), así que un intento diferido y reintentado sigue con una sola fila.
+  Guardarla solo en la primera pasada tenía un hueco: si esa pasada se deshace por un error
+  inesperado (`AttemptEvaluationGuard` vuelve al punto de guardado), la marca se perdía y el
+  reintento no la reponía. El contador y la constancia en el log siguen saliendo una sola vez.
+- **Va en la misma transacción que la evaluación**: si la pasada se deshace, la marca también, y
+  la repone el reintento.
+- **El docente la ve en `GET /courses/{courseId}/evaluations`**, en cada fila:
+  `needs_review` (siempre, `true` o `false`) y `review_signals` (lista de nombres, solo si hay).
+  Vale tanto para intentos con nota como para los que todavía no la tienen.
+- **Solo el listado.** El detalle del intento no cambia y no hay filtro por marca.
+- **Aislamiento entre cursos.** La marca se lee junto con la fila del intento y exige la misma
+  cohorte, así que un docente no ve marcas de otro curso.
+
+Límites aceptados:
+
+- **Un intento ya evaluado no se marca después.** Si se agregan señales nuevas al detector, los
+  intentos anteriores no se vuelven a revisar.
+- **Si todas las pasadas de un intento se deshacen por un error inesperado, no queda marca.** En
+  ese caso el intento tampoco tiene nota.
+- **Los nombres de las señales son texto libre en el contrato**, no una lista cerrada: quien los
+  consume tiene que tolerar un nombre nuevo.
 
 Límites aceptados:
 
@@ -137,6 +167,47 @@ Límites aceptados:
   duplicado de un intento todavía abierto no reinicia nada. Los dos casos están fijados en tests.
 - **No se limita cuántas veces un alumno intenta un mismo desafío.** Hoy no se puede medir:
   `ATTEMPT_CLOSED` no trae el desafío (depende de la US #4463).
+
+## Avisos rechazados (dead-letter)
+
+Cuando un `ATTEMPT_CLOSED` no se puede procesar, queda registrado en `llm.event_dead_letter`.
+Ese aviso trae la conversación completa del alumno, así que **el evaluador ya no guarda su
+contenido** (tarea #5007):
+
+- `raw_value` queda nulo.
+- En `payload` van solo metadatos: `eventId`, `eventType`, `attemptId`, `courseCohortId`,
+  `sizeBytes` y `sha256` del aviso. Nunca el alumno ni la transcripción.
+- Un identificador solo se copia si tiene forma de UUID, y el tipo de evento solo si son
+  mayúsculas y guiones bajos. Así no puede colarse texto libre por un campo mal formado.
+- Con un aviso que no es JSON no hay identificadores: quedan la clave del mensaje, el tamaño y la
+  huella.
+- El motivo es siempre un texto propio. El del JSON mal formado era el mensaje de la librería de
+  lectura, que puede citar un tramo del aviso; ahora es el texto fijo «JSON malformado».
+
+Cada rechazo se loguea con el `X-Request-Id` y el `traceparent` del aviso, siempre que vengan bien
+formados; un header mal formado no se copia al log.
+
+Vale para los cuatro casos en que el evaluador rechaza un aviso: JSON mal formado, aviso que no
+cumple el contrato, aviso sin datos de intento válidos, y desafío sin calibración asignada.
+
+**Los otros consumidores no cambian.** La tabla la comparten el material de cursos y la ingesta del
+RAG, que siguen usando `DeadLetterPublisher.send` y guardando su aviso como antes. El evaluador usa
+un método aparte, `sendRedacted`.
+
+**Para qué sirve la huella.** El aviso original lo tiene quien lo emitió. Con el `sha256` y el
+tamaño se puede confirmar con Tema 05 de qué aviso se trata y pedir que lo reenvíen.
+
+Límites y desvíos respecto de la historia:
+
+- **No se puede reprocesar un aviso desde nuestra base.** Se aceptó a cambio de no guardar el dato.
+- **La retención no se aplica con una tarea programada**, como pide el criterio de aceptación CA4.
+  La tabla no admite borrado y es compartida. Como las filas nuevas ya no tienen datos de
+  alumnos, no hay nada que retener por privacidad. Es un desvío acordado con el responsable de la
+  épica.
+- **Las filas escritas antes de este cambio no se tocaron.** Pueden tener la transcripción en
+  claro. Limpiarlas exige levantar la protección de la tabla, y se trata aparte.
+- **`eventId` se agregó a los metadatos** sobre la lista acordada, porque es el identificador con
+  que el emisor puede ubicar el aviso cuando no hay intento válido. No es un dato del alumno.
 
 ## Decisiones tomadas
 
@@ -203,12 +274,27 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 |---|---|---|
 | Volver a medir la calibración con el formato nuevo | Quien mantiene la calibración | No bloquea esta entrega. Las corridas históricas quedan medidas con el formato anterior. |
 | Guardar hashes y reglas como evidencia | Cátedra / equipo | Si se exige conservarlos, va en una tabla aparte con migración aprobada; las evaluaciones publicadas no admiten columnas nuevas. |
-| Qué señales justifican revisión docente | Cátedra (tarea #5028) | Hace falta un detector propio; el del tutor da demasiados falsos positivos sobre una transcripción. |
+| Qué señales justifican revisión docente | Cátedra (tarea #5028) | El detector propio ya está y la marca es informativa. La lista definitiva de señales se revisa con los números del contador. |
+| Filtro del listado docente por marca de revisión | Equipo (seguimiento) | No se incluyó. Si el docente lo pide, es un parámetro nuevo del listado y un cambio de contrato. |
 | Ajustar el texto del CA5 de la US #4993, que nombra `OutputAntiLeakGuard` | Product Owner | Mientras tanto la evidencia es la descripción del pull request de la tarea #5006. |
 | Nombre definitivo del campo de rol en `ATTEMPT_CLOSED` | Tema 05 (US #4463) | Mantener `role` con `student` / `tutor`, que es lo que ya se emite. |
 | Literales numéricos de 8 a 12 dígitos ocultados dentro de código | Equipo (tarea aparte) | Puede afectar la nota por algo que el alumno no hizo. Requiere revisar el patrón de teléfonos de `TranscriptSanitizer`, que comparten calibración y shadow. |
 
 ## Pruebas
+
+- `EvaluationReviewFlagIT`, contra la base real: marcar dos veces el mismo intento deja una sola
+  fila; `UPDATE`, `DELETE` y `TRUNCATE` bloqueados; el docente ve la marca en intentos con y sin
+  nota; y no ve marcas de otro curso.
+- `EvaluatorTranscriptSecurityTest`: la marca se guarda en la primera pasada y en el reintento,
+  solo con nombres de señal; un intento sin señales o ya evaluado no se marca.
+- `TeacherEvaluationJsonTest`: `needs_review` va siempre y `review_signals` solo cuando hay.
+
+- `RedactedEventTest`: qué se conserva, que no sobreviven la transcripción ni el alumno, campos
+  mal formados descartados, aviso que no es JSON y huella estable.
+- `AttemptClosedDeadLetterRedactionTest`: los cuatro casos de rechazo del evaluador, revisando lo
+  que se guarda y el log.
+- `DeadLetterRedactionIT`, contra la base real: ninguna columna guarda contenido, y el registro
+  sin redactar de los otros consumidores no cambió.
 
 - `ReviewSignalDetectorTest`: cada señal, consultas habituales que no disparan ninguna, varias
   señales en un turno y orden fijo.

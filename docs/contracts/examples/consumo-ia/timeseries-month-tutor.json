@@ -1,0 +1,40 @@
+{
+  "granularity": "month",
+  "timezone": "UTC",
+  "domain": "tutor",
+  "period": {
+    "from": "2026-08-01",
+    "to": "2026-10-10"
+  },
+  "include_non_ai": false,
+  "estimated": true,
+  "points": [
+    {
+      "period_start": "2026-08-01",
+      "period_end": "2026-08-31",
+      "cost_usd": "0.0000",
+      "calls": 0,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "is_partial": false
+    },
+    {
+      "period_start": "2026-09-01",
+      "period_end": "2026-09-30",
+      "cost_usd": "4.2000",
+      "calls": 410,
+      "tokens_in": 160000,
+      "tokens_out": 52000,
+      "is_partial": false
+    },
+    {
+      "period_start": "2026-10-01",
+      "period_end": "2026-10-31",
+      "cost_usd": "3.1000",
+      "calls": 301,
+      "tokens_in": 120400,
+      "tokens_out": 40100,
+      "is_partial": true
+    }
+  ]
+}

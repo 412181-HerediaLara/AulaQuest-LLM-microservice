@@ -1,0 +1,9 @@
+{
+  "type": "urn:tpi:llm:problem:dependency-unavailable",
+  "title": "Dependencia no disponible",
+  "status": 503,
+  "detail": "No se pudo validar la membresía del curso. Reintente en unos segundos.",
+  "instance": "/api/llm/courses/c0a80101-0000-4000-8000-000000000001/ai-budget",
+  "error": "dependency_unavailable",
+  "retry_after": 5
+}

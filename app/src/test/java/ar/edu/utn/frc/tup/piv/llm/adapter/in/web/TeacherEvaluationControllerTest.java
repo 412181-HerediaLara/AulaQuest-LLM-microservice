@@ -46,7 +46,7 @@ class TeacherEvaluationControllerTest {
             UUID.randomUUID(),
             TeacherEvaluationState.PUBLISHED,
             Instant.now(),
-            new TeacherEvaluationSummary.Outcome(80, null),
+            new TeacherEvaluationSummary.Outcome(80, null, List.of()),
             new TeacherEvaluationSummary.Deferral(null, null));
     var filter = new Filter("PUBLISHED", 10, 90);
     when(service.list(course, filter, 1, 5))
