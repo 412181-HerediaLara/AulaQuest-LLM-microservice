@@ -54,8 +54,12 @@ public class SeverityClassifier {
    * el router (producción) y quien reproduce respuestas grabadas (calibrador,
    * reporte del corpus). No pensado para extensión.
    * @param result respuesta ya clasificada por el proveedor
-   * @return su veredicto, con la severidad de la política vigente */
+   * @return su veredicto, con la severidad de la política vigente
+   * @throws IllegalArgumentException si result es null */
   public ProviderVerdict assess(ClassificationResult result) {
+    if (result == null) {
+      throw new IllegalArgumentException("result no puede ser null");
+    }
     return new ProviderVerdict(
         severity(result), result.category(), result.score(), result.provider());
   }
