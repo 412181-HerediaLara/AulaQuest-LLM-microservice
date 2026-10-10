@@ -19,6 +19,8 @@
 #  - Cada ATTEMPT_CLOSED lleva los headers obligatorios traceparent (W3C) y X-Request-Id; sin ellos, o con
 #    producer/timestamp fuera de contrato, llm-service lo rechaza a event_dead_letter (casos del bloque 2).
 #  - No prueba SCORE_DEFERRED (el bot no falla solo: hay que forzar el fallo del evaluador).
+#  - Los bloques 4 a 7 prueban los intentos sin evidencia (chat vacio, solo preguntas sin ayuda): el evaluador
+#    publica SCORE_NOT_EVALUATED sin nota y sin llamar al modelo (acuerdo con Tema 05, US #4463).
 #  - Tarda un par de minutos: lee los topics con timeout y espera para comprobar que NO llegan mensajes.
 #  - Sale con codigo distinto de cero si algun caso falla.
 set -u
@@ -148,6 +150,76 @@ echo "$dlt" | grep -q "$EV_OK" && fail "2  el evento valido repetido fue a dead-
 echo "-- 3. reenviar un intento ya evaluado con un eventId nuevo (una sola nota por intento)"
 publicar "$EV_NUEVO" ATTEMPT_CLOSED "$P_OK"
 esperar_scores 2 && fail "3  llego un segundo SCORE_CALCULATED (debe haber una sola nota por intento)" || ok "3  no se publica un segundo score"
+
+echo
+# sin_nota / scores_de <attemptId>: resultados de un intento cualquiera en llm.events
+sin_nota() { leer $TOPIC | grep 'eventType:SCORE_NOT_EVALUATED' | grep '"attemptId":"'$1'"'; }
+scores_de() { leer $TOPIC | grep 'eventType:SCORE_CALCULATED' | grep '"attemptId":"'$1'"'; }
+
+# esperar_sin_nota <attemptId> <cantidad>: reintenta hasta 8 veces y deja el resultado en $encontrados
+esperar_sin_nota() {
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    encontrados=$(sin_nota "$1"); n=$(echo "$encontrados" | grep -c 'SCORE_NOT_EVALUATED')
+    [ "$n" -ge "$2" ] && return 0
+  done
+  return 1
+}
+
+# verificar_sin_nota <bloque> <attemptId> <motivo>: el evento sin nota de un intento ya llego
+verificar_sin_nota() {
+  local linea
+  linea=$(echo "$encontrados" | head -1)
+  [[ "$linea" == *$'	'"$2"$'	'* ]] && ok "$1  Message Key = attemptId" || fail "$1  la key no es el intento: ${linea:0:200}"
+  [[ "$linea" == *'"reason":"'$3'"'* ]] && ok "$1  reason = $3" || fail "$1  reason inesperado: ${linea:0:200}"
+  [[ "$linea" == *'"producer":"tema-07-llm-service"'* ]] && ok "$1  producer = tema-07-llm-service" || fail "$1  producer inesperado"
+  for h in eventId: eventType:SCORE_NOT_EVALUATED "X-Request-Id:$REQUEST_ID" "traceparent:00-$TRACE_ID-"; do
+    [[ "$linea" == *"$h"* ]] && ok "$1  header $h" || fail "$1  falta el header $h"
+  done
+  [[ "$linea" == *'"score"'* || "$linea" == *'"dimensions"'* ]] && fail "$1  lleva nota (no deberia)" || ok "$1  sin nota: no lleva score ni dimensions"
+  local calculados
+  calculados=$(scores_de "$2" | grep -c 'SCORE_CALCULATED')
+  [ "$calculados" -eq 0 ] && ok "$1  no hay SCORE_CALCULATED para el intento" || fail "$1  hay $calculados SCORE_CALCULATED y se esperaba 0"
+}
+
+echo "-- 4. chat vacio: SCORE_NOT_EVALUATED / NO_CHAT, sin nota y sin llamar al modelo"
+ATT_VACIO=$(uid); EV_VACIO=$(uid); EV_VACIO_2=$(uid)
+P_VACIO='{"attemptId":"'$ATT_VACIO'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":[]}'
+publicar "$EV_VACIO" ATTEMPT_CLOSED "$P_VACIO"
+if esperar_sin_nota "$ATT_VACIO" 1; then
+  ok "4  llego un SCORE_NOT_EVALUATED"
+  verificar_sin_nota 4 "$ATT_VACIO" NO_CHAT
+else
+  fail "4  no llego ningun SCORE_NOT_EVALUATED en ~1 min"
+fi
+
+echo "-- 5. reenviar el intento sin chat con un eventId nuevo (un solo cierre sin nota)"
+publicar "$EV_VACIO_2" ATTEMPT_CLOSED "$P_VACIO"
+esperar_sin_nota "$ATT_VACIO" 2 && fail "5  llego un segundo SCORE_NOT_EVALUATED (debe haber uno por intento)" || ok "5  no se publica un segundo SCORE_NOT_EVALUATED"
+
+echo "-- 6. solo preguntas sin ayuda (outcome unavailable): SCORE_NOT_EVALUATED / NO_USABLE_TUTOR_RESPONSE"
+ATT_CAIDA=$(uid); EV_CAIDA=$(uid)
+T_CAIDA='[{"interactionId":"'$(uid)'","position":0,"role":"student","content":"Hola, necesito ayuda","at":"2026-09-20T14:50:00Z","outcome":"unavailable"}]'
+P_CAIDA='{"attemptId":"'$ATT_CAIDA'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":'$T_CAIDA'}'
+publicar "$EV_CAIDA" ATTEMPT_CLOSED "$P_CAIDA"
+if esperar_sin_nota "$ATT_CAIDA" 1; then
+  ok "6  llego un SCORE_NOT_EVALUATED"
+  verificar_sin_nota 6 "$ATT_CAIDA" NO_USABLE_TUTOR_RESPONSE
+else
+  fail "6  no llego ningun SCORE_NOT_EVALUATED en ~1 min"
+fi
+
+echo "-- 7. chat con una pregunta sin ayuda y una respuesta real: se evalua lo utilizable"
+ATT_MIXTO=$(uid); EV_MIXTO=$(uid)
+T_MIXTO='[{"position":0,"role":"student","content":"No entiendo la recursion","outcome":"completed"},{"position":1,"role":"tutor","content":"Que pasa con n en cada llamada?","outcome":"completed"},{"position":2,"role":"student","content":"Y si el caso base falla?","outcome":"unavailable"}]'
+P_MIXTO='{"attemptId":"'$ATT_MIXTO'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":'$T_MIXTO'}'
+publicar "$EV_MIXTO" ATTEMPT_CLOSED "$P_MIXTO"
+for i in 1 2 3 4 5 6 7 8; do
+  calculados=$(scores_de "$ATT_MIXTO" | grep -c 'SCORE_CALCULATED'); [ "$calculados" -ge 1 ] && break
+done
+[ "$calculados" -eq 1 ] && ok "7  llego un SCORE_CALCULATED" || fail "7  hay $calculados SCORE_CALCULATED y se esperaba 1"
+sin=$(sin_nota "$ATT_MIXTO" | grep -c 'SCORE_NOT_EVALUATED')
+[ "$sin" -eq 0 ] && ok "7  no hay SCORE_NOT_EVALUATED" || fail "7  hay $sin SCORE_NOT_EVALUATED y se esperaba 0"
 
 echo
 if [ "$fallos" -eq 0 ]; then echo "Evaluador con el bot: todos los casos OK"; else echo "Evaluador con el bot: $fallos caso(s) fallaron"; exit 1; fi
