@@ -34,6 +34,18 @@ public final class ConsumptionFormat {
         .toPlainString();
   }
 
+  /** @param part monto parcial, por ejemplo el costo del mes
+   * @param whole monto total, por ejemplo el techo mensual
+   * @return el porcentaje con 2 decimales; cero si el total es cero */
+  public static String percent(BigDecimal part, BigDecimal whole) {
+    if (whole.signum() == 0) {
+      return BigDecimal.ZERO.setScale(PERCENT_SCALE).toPlainString();
+    }
+    return part.multiply(HUNDRED)
+        .divide(whole, PERCENT_SCALE, RoundingMode.HALF_UP)
+        .toPlainString();
+  }
+
   /** @param part cantidad parcial, por ejemplo los errores
    * @param whole cantidad total, por ejemplo las llamadas
    * @return el porcentaje con 2 decimales; cero si el total es cero */

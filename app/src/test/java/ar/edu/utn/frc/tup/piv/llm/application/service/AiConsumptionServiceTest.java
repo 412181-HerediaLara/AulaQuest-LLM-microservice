@@ -30,7 +30,7 @@ class AiConsumptionServiceTest {
       new ConsumptionFilter(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 10), false);
 
   private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
-  private final AiConsumptionService service = new AiConsumptionService(queries);
+  private final AiConsumptionService service = new AiConsumptionService(queries, new java.math.BigDecimal("20"));
 
   private static DomainConsumption domain(String name, String cost) {
     return new DomainConsumption(name, new ConsumptionTotals(2, 10, 5, new BigDecimal(cost)), 1, 100);
@@ -130,6 +130,77 @@ class AiConsumptionServiceTest {
     var points = service.timeseries(query, LocalDate.of(2026, 10, 10));
 
     assertThat(points).extracting(ConsumptionPoint::partial).containsExactly(false, true, true);
+  }
+
+  private static ConsumptionFilter range(String from, String to, boolean nonAi) {
+    return new ConsumptionFilter(LocalDate.parse(from), LocalDate.parse(to), nonAi);
+  }
+
+  private void totalsAre(ConsumptionFilter filter, String cost, long calls) {
+    when(queries.totals(filter)).thenReturn(new ConsumptionTotals(calls, calls * 10, calls * 5, new BigDecimal(cost)));
+  }
+
+  @Test
+  void tenthDayWithFiveDollarsProjectsFifteenFiftyAndQuarterOfTheCeiling() {
+    var monthToDate = range("2026-10-01", "2026-10-10", false);
+    totalsAre(monthToDate, "5.00000000", 412);
+
+    var summary = service.monthSummary(range("2026-10-01", "2026-10-10", false), LocalDate.of(2026, 10, 10));
+
+    assertThat(summary.month()).isEqualTo(java.time.YearMonth.of(2026, 10));
+    assertThat(summary.totals().calls()).isEqualTo(412);
+    assertThat(summary.projectedCloseUsd()).isEqualByComparingTo("15.5");
+    assertThat(summary.ceilingUsd()).isEqualByComparingTo("20");
+    assertThat(summary.partial()).isTrue();
+  }
+
+  @Test
+  void aFinishedMonthProjectsExactlyItsOwnCostAndIsNotPartial() {
+    totalsAre(range("2026-09-01", "2026-09-30", false), "9.00000000", 100);
+
+    var summary = service.monthSummary(range("2026-09-01", "2026-09-30", false), LocalDate.of(2026, 10, 10));
+
+    assertThat(summary.month()).isEqualTo(java.time.YearMonth.of(2026, 9));
+    assertThat(summary.projectedCloseUsd()).isEqualByComparingTo("9");
+    assertThat(summary.partial()).isFalse();
+  }
+
+  @Test
+  void aFutureEndDayIsClampedToTodaySoTheProjectionIsNotDiluted() {
+    totalsAre(range("2026-10-01", "2026-10-10", false), "5.00000000", 10);
+
+    var summary = service.monthSummary(range("2026-10-01", "2026-10-31", false), LocalDate.of(2026, 10, 10));
+
+    assertThat(summary.projectedCloseUsd()).isEqualByComparingTo("15.5");
+    verify(queries).totals(range("2026-10-01", "2026-10-10", false));
+  }
+
+  @Test
+  void theMonthIsAlwaysMeasuredFromItsFirstDayWhateverTheStartOfTheFilter() {
+    totalsAre(range("2026-10-01", "2026-10-10", true), "5.00000000", 10);
+
+    service.monthSummary(range("2026-08-15", "2026-10-10", true), LocalDate.of(2026, 10, 10));
+
+    verify(queries).totals(range("2026-10-01", "2026-10-10", true));
+  }
+
+  @Test
+  void anEarlierEndDayInTheCurrentMonthProjectsFromThatDayAndStaysPartial() {
+    totalsAre(range("2026-10-01", "2026-10-05", false), "5.00000000", 10);
+
+    var summary = service.monthSummary(range("2026-10-01", "2026-10-05", false), LocalDate.of(2026, 10, 10));
+
+    assertThat(summary.projectedCloseUsd()).isEqualByComparingTo("31");
+    assertThat(summary.partial()).isTrue();
+  }
+
+  @Test
+  void aMonthWithoutCallsProjectsZero() {
+    totalsAre(range("2026-10-01", "2026-10-10", false), "0", 0);
+
+    var summary = service.monthSummary(range("2026-10-01", "2026-10-10", false), LocalDate.of(2026, 10, 10));
+
+    assertThat(summary.projectedCloseUsd()).isEqualByComparingTo(BigDecimal.ZERO);
   }
 
   @Test

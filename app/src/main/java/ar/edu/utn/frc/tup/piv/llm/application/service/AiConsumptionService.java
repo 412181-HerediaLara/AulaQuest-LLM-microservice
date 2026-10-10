@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionPoint;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainDetail;
+import ar.edu.utn.frc.tup.piv.llm.application.model.MonthSummary;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -12,16 +13,22 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /** Consultas de consumo y costo de IA para el administrador. */
 @Service
 public class AiConsumptionService {
+  /** Decimales de la proyeccion de cierre, los mismos que guarda el registro. */
+  private static final int PROJECTION_SCALE = 8;
+
   /** Totales de un periodo sin llamadas. */
   private static final ConsumptionTotals NO_CALLS =
       new ConsumptionTotals(0, 0, 0, BigDecimal.ZERO);
@@ -29,9 +36,35 @@ public class AiConsumptionService {
   /** Lecturas agregadas del registro de llamadas. */
   private final AiConsumptionQueryPort queries;
 
-  /** @param queriesParam lecturas agregadas del registro de llamadas */
-  public AiConsumptionService(AiConsumptionQueryPort queriesParam) {
+  /** Techo mensual global en USD. */
+  private final BigDecimal monthlyCeilingUsd;
+
+  /** @param queriesParam lecturas agregadas del registro de llamadas
+   * @param ceilingParam techo mensual global en USD */
+  public AiConsumptionService(
+      AiConsumptionQueryPort queriesParam,
+      @Value("${llm.consumption.monthly-ceiling-usd:20}") BigDecimal ceilingParam) {
     this.queries = queriesParam;
+    this.monthlyCeilingUsd = ceilingParam;
+  }
+
+  /** Mide el mes que contiene al dia consultado, o a hoy si ese dia aun no
+   * llego. El inicio del filtro no cuenta: el mes se mide desde su dia 1.
+   * @param filter rango y cursos sin IA; solo importan el fin y los cursos
+   * @param today dia de hoy en UTC
+   * @return consumo del mes, techo y proyeccion lineal de cierre */
+  public MonthSummary monthSummary(ConsumptionFilter filter, LocalDate today) {
+    LocalDate anchor = filter.to().isAfter(today) ? today : filter.to();
+    YearMonth month = YearMonth.from(anchor);
+    ConsumptionTotals totals =
+        queries.totals(new ConsumptionFilter(month.atDay(1), anchor, filter.includeNonAi()));
+    BigDecimal projected =
+        totals
+            .costUsd()
+            .multiply(BigDecimal.valueOf(month.lengthOfMonth()))
+            .divide(BigDecimal.valueOf(anchor.getDayOfMonth()), PROJECTION_SCALE, RoundingMode.HALF_UP);
+    return new MonthSummary(
+        month, totals, monthlyCeilingUsd, projected, !month.atEndOfMonth().isBefore(today));
   }
 
   /** @param filter rango y cursos sin IA

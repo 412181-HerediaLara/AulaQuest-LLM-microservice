@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainDetailResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainsResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.SummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.TimeseriesResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiConsumptionService;
@@ -22,6 +23,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiConsumptionController {
+  /** Parametro con el primer dia del rango. */
+  private static final String PARAM_FROM = "from";
+  /** Parametro con el ultimo dia del rango. */
+  private static final String PARAM_TO = "to";
+  /** Parametro que incluye los cursos sin IA. */
+  private static final String PARAM_INCLUDE_NON_AI = "include_non_ai";
+
   /** Consultas de consumo y costo. */
   private final AiConsumptionService service;
 
@@ -43,15 +51,30 @@ public class AiConsumptionController {
     this.clock = clockParam;
   }
 
+  /** @param from primer dia, ISO-8601; no afecta la medicion del mes
+   * @param to ultimo dia, ISO-8601; por defecto hoy
+   * @param includeNonAi si incluye cursos sin IA; por defecto false
+   * @return el consumo del mes en curso frente al techo mensual */
+  @GetMapping("/summary")
+  public SummaryResponse summary(
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
+    authorization.requireAdmin();
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    return SummaryResponse.of(filter, service.monthSummary(filter, today));
+  }
+
   /** @param from primer dia, ISO-8601; por defecto el inicio del mes
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el consumo por dominio, del que mas cuesta al que menos */
   @GetMapping("/domains")
   public DomainsResponse domains(
-      @RequestParam(name = "from", required = false) String from,
-      @RequestParam(name = "to", required = false) String to,
-      @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
     authorization.requireAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainsResponse.of(filter, service.domains(filter));
@@ -67,9 +90,9 @@ public class AiConsumptionController {
   public TimeseriesResponse timeseries(
       @RequestParam(name = "granularity", required = false) String granularity,
       @RequestParam(name = "domain", required = false) String domain,
-      @RequestParam(name = "from", required = false) String from,
-      @RequestParam(name = "to", required = false) String to,
-      @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
     authorization.requireAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     var query =
@@ -86,9 +109,9 @@ public class AiConsumptionController {
   @GetMapping("/domains/{domain}")
   public DomainDetailResponse domain(
       @PathVariable("domain") String domain,
-      @RequestParam(name = "from", required = false) String from,
-      @RequestParam(name = "to", required = false) String to,
-      @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
     authorization.requireAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainDetailResponse.of(filter, service.domain(filter, domain));

@@ -29,6 +29,14 @@ class ConsumptionFormatTest {
   }
 
   @Test
+  void aMoneyPercentageIsComputedFromExactAmountsAndNeverDividesByZero() {
+    assertThat(ConsumptionFormat.percent(new BigDecimal("5.00000000"), new BigDecimal("20"))).isEqualTo("25.00");
+    assertThat(ConsumptionFormat.percent(new BigDecimal("1"), new BigDecimal("3"))).isEqualTo("33.33");
+    assertThat(ConsumptionFormat.percent(new BigDecimal("25"), new BigDecimal("20"))).isEqualTo("125.00");
+    assertThat(ConsumptionFormat.percent(new BigDecimal("5"), BigDecimal.ZERO)).isEqualTo("0.00");
+  }
+
+  @Test
   void percentagesHaveTwoDecimals() {
     assertThat(ConsumptionFormat.percent(4, 301)).isEqualTo("1.33");
     assertThat(ConsumptionFormat.percent(1, 62)).isEqualTo("1.61");
