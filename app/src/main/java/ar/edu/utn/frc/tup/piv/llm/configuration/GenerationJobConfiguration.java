@@ -18,7 +18,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetryPolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
 import java.util.random.RandomGenerator;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -80,29 +79,6 @@ public class GenerationJobConfiguration {
   RandomGenerator generationSeeds() {
     return new SecureRandom();
   }
-
-  /**
-   * Impide arrancar con el productor real y el control por cohorte apagado.
-   * Cualquier PROFESSOR consumiría modelo sobre cualquier cohorte.
-   *
-   * @param requireMembership valor de {@code llm.generator.require-membership}
-   * @return marca de que el control se verificó al arrancar
-   */
-  @Bean
-  @ConditionalOnProperty(prefix = JOBS_PREFIX, name = PRODUCER_PROPERTY, havingValue = PRODUCER_REAL)
-  RealProducerMembershipGuard realProducerMembershipGuard(
-      @Value("${llm.generator.require-membership:true}") boolean requireMembership) {
-    if (!requireMembership) {
-      throw new IllegalStateException(
-          "llm.generator.jobs.producer=real exige llm.generator.require-membership=true: con el"
-              + " control por cohorte apagado cualquier PROFESSOR consumiría modelo en cualquier"
-              + " cohorte");
-    }
-    return new RealProducerMembershipGuard();
-  }
-
-  /** Marca de que el productor real arrancó con el control por cohorte activo. */
-  record RealProducerMembershipGuard() { }
 
   /** @param configs modelo asignado por función
    * @param deployments despliegues de modelo
