@@ -36,7 +36,7 @@ fi
 mvn -q -DskipTests package
 
 start_ts=$(date +%s)
-# --wait devuelve error porque minio-init es un contenedor de una sola ejecucion que termina (exit 0): se espera
+# El storage de laboratorio es Garage y expone su estado mediante healthcheck; se espera
 # la salud de la app a mano.
 dc up --build -d
 for _ in $(seq 1 60); do
