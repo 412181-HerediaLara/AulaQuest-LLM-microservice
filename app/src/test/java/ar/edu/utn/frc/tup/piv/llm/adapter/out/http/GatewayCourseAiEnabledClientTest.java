@@ -13,8 +13,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -231,6 +239,50 @@ class GatewayCourseAiEnabledClientTest {
         ArgumentCaptor.forClass(ClientHttpRequestFactory.class);
     verify(builder).requestFactory(factory.capture());
     assertThat(factory.getValue()).isInstanceOf(JdkClientHttpRequestFactory.class);
+  }
+
+  @Test
+  void concurrentLookupsOfTheSameCohortShareASingleQuery() throws Exception {
+    Chain chain = chain();
+    AtomicInteger queries = new AtomicInteger();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(
+            inv -> {
+              queries.incrementAndGet();
+              Thread.sleep(150);
+              return cohort(true);
+            });
+    int callers = 8;
+    ExecutorService pool = Executors.newFixedThreadPool(callers);
+    CountDownLatch start = new CountDownLatch(1);
+    List<Future<Optional<Boolean>>> results = new ArrayList<>();
+    for (int i = 0; i < callers; i++) {
+      results.add(
+          pool.submit(
+              () -> {
+                start.await();
+                return chain.client().findAiEnabled(COHORT);
+              }));
+    }
+    start.countDown();
+
+    for (Future<Optional<Boolean>> result : results) {
+      assertThat(result.get(10, TimeUnit.SECONDS)).contains(true);
+    }
+    pool.shutdown();
+    assertThat(queries.get()).isEqualTo(1);
+  }
+
+  @Test
+  void theCacheNeverGrowsPastItsLimit() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+
+    for (int i = 0; i < 1100; i++) {
+      assertThat(chain.client().findAiEnabled(UUID.randomUUID())).contains(true);
+    }
+
+    assertThat(chain.client().cachedCohorts()).isLessThanOrEqualTo(1000);
   }
 
   @Test

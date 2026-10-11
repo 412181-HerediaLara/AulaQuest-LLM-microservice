@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -30,14 +31,20 @@ import org.springframework.web.client.RestClientResponseException;
 /** Lee {@code ai_enabled} de la cohorte en Courses por el Gateway
  * (LLM-EP02-H04), con caché corta en memoria. Ante falla usa el último
  * valor cacheado y, si no hay, no informa dato: nunca asume «con IA».
- * Corre en el camino de cada llamada de IA, por eso tiene timeout corto y
- * una espera tras fallar para no reintentar en cada llamada.
+ * Corre en el camino de cada llamada de IA, por eso tiene timeout corto,
+ * una espera tras fallar y una sola consulta en vuelo por cohorte.
  * Reemplaza a la propiedad global provisional. */
 @Primary
 @Component
 public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   /** Espera antes de volver a consultar tras una falla. */
   private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
+
+  /** Tope de cohortes en la caché; al llegar se desalojan entradas. */
+  private static final int MAX_CACHED_COHORTS = 1000;
+
+  /** Cantidad de candados: cohortes distintas pueden compartir uno. */
+  private static final int LOCK_STRIPES = 64;
 
   /** Registro de fallos al consultar a Courses. */
   private static final Logger LOG =
@@ -58,6 +65,9 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   /** Último valor conocido por cohorte. */
   private final ConcurrentMap<UUID, CachedValue> cache =
       new ConcurrentHashMap<>();
+
+  /** Candados que serializan la consulta de una misma cohorte. */
+  private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway
@@ -80,6 +90,9 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
     this.serviceToken = serviceTokenParam;
     this.ttl = Duration.ofSeconds(ttlSeconds);
     this.clock = clockParam;
+    for (int i = 0; i < LOCK_STRIPES; i++) {
+      locks[i] = new ReentrantLock();
+    }
   }
 
   /** @param timeout límite de conexión y de lectura
@@ -103,12 +116,44 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
     if (courseCohortId == null) {
       return Optional.empty();
     }
-    Instant now = clock.instant();
-    CachedValue cached = cache.get(courseCohortId);
-    if (cached != null && now.isBefore(cached.expiresAt())) {
-      return Optional.ofNullable(cached.aiEnabled());
+    CachedValue current = cache.get(courseCohortId);
+    if (isFresh(current)) {
+      return Optional.ofNullable(current.aiEnabled());
     }
-    Boolean lastKnown = cached == null ? null : cached.aiEnabled();
+    ReentrantLock lock = lockFor(courseCohortId);
+    lock.lock();
+    try {
+      // Otro hilo pudo refrescar el valor mientras este esperaba el candado.
+      current = cache.get(courseCohortId);
+      if (isFresh(current)) {
+        return Optional.ofNullable(current.aiEnabled());
+      }
+      return refresh(courseCohortId, current);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** @return número de cohortes en la caché; visible para las pruebas */
+  int cachedCohorts() {
+    return cache.size();
+  }
+
+  private ReentrantLock lockFor(UUID courseCohortId) {
+    return locks[Math.floorMod(courseCohortId.hashCode(), LOCK_STRIPES)];
+  }
+
+  private boolean isFresh(CachedValue value) {
+    return value != null && clock.instant().isBefore(value.expiresAt());
+  }
+
+  /** Consulta a Courses y deja el resultado en la caché.
+   * @param courseCohortId cohorte consultada
+   * @param stale valor vencido de la cohorte, o {@code null}
+   * @return el dato informado, el último conocido o vacío */
+  private Optional<Boolean> refresh(UUID courseCohortId, CachedValue stale) {
+    Boolean lastKnown = stale == null ? null : stale.aiEnabled();
+    Instant now = clock.instant();
     try {
       CohortResponse response =
           client
@@ -121,8 +166,7 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
       if (response == null || response.aiEnabled() == null) {
         return backOff(courseCohortId, lastKnown, now);
       }
-      cache.put(
-          courseCohortId, new CachedValue(response.aiEnabled(), now.plus(ttl)));
+      store(courseCohortId, new CachedValue(response.aiEnabled(), now.plus(ttl)));
       return Optional.of(response.aiEnabled());
     } catch (RestClientResponseException exception) {
       if (HttpStatus.NOT_FOUND.isSameCodeAs(exception.getStatusCode())) {
@@ -147,8 +191,22 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
    * @return el último valor conocido, o vacío si no hay */
   private Optional<Boolean> backOff(
       UUID courseCohortId, Boolean lastKnown, Instant now) {
-    cache.put(courseCohortId, new CachedValue(lastKnown, now.plus(FAILURE_BACKOFF)));
+    store(courseCohortId, new CachedValue(lastKnown, now.plus(FAILURE_BACKOFF)));
     return Optional.ofNullable(lastKnown);
+  }
+
+  /** Guarda un valor respetando el tope de la caché.
+   * @param courseCohortId cohorte del valor
+   * @param value valor a guardar */
+  private void store(UUID courseCohortId, CachedValue value) {
+    if (cache.size() >= MAX_CACHED_COHORTS && !cache.containsKey(courseCohortId)) {
+      Instant now = clock.instant();
+      cache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));
+      if (cache.size() >= MAX_CACHED_COHORTS) {
+        cache.keySet().stream().findFirst().ifPresent(cache::remove);
+      }
+    }
+    cache.put(courseCohortId, value);
   }
 
   private void propagateCorrelation(MultiValueMap<String, String> headers) {
