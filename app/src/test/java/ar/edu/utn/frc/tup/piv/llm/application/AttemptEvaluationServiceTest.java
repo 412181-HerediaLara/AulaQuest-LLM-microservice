@@ -135,6 +135,24 @@ class AttemptEvaluationServiceTest {
   }
 
   @Test
+  void aRetryWithoutEvidenceClosesWithoutConsultingTheCalibration() {
+    var withoutEvidence =
+        new ClosedAttempt(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            attempt.challengeId(),
+            mapper.createArrayNode());
+    when(availability.queueWhenUnavailable(any(), any(), any())).thenReturn(true);
+
+    var outcome = service.retry(withoutEvidence);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.NOT_EVALUATED);
+    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
+    verify(models, never()).invoke(any(), any(), any(), any(), any());
+  }
+
+  @Test
   void theModelCallIsAttributedToTheEvaluatorDomainTheCourseAndTheLearner() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     var seen = new java.util.ArrayList<AiCallAttribution>();
