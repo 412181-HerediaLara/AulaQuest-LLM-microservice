@@ -1,15 +1,19 @@
 # ADR-026 — Proveedor de embeddings del RAG (EP-09): se habilita Gemini por M1 como despliegue asignable
 
-- **Estado:** Aceptado (2026-10-11) para **desarrollo**. Habilita la **Opción B** de
-  [ADR-023](ADR-023-proveedor-de-embeddings-rag.md) como proveedor real de embeddings del RAG,
-  asignable por `function_model_config` a la función `embedding`. **Para el RAG deja sin efecto la
-  restricción de "embeddings locales, no por API" de ADR-006** y obliga a declarar a Google en el
-  Anexo A de los T&C. No autoriza migraciones ni el `UPDATE` masivo de reindexado: se piden aparte
-  (AGENTS.md §3).
+- **Estado:** Aceptado (2026-10-11) para **desarrollo** como **medida transitoria**. Habilita la
+  **Opción B** de [ADR-023](ADR-023-proveedor-de-embeddings-rag.md) como proveedor real de embeddings
+  del RAG, asignable por `function_model_config` a la función `embedding`. **Mientras rija esta medida,
+  suspende para la ruta de embeddings del RAG la restricción de "embeddings locales, no por API" de
+  ADR-006** (que recupera plena vigencia al revertir) y obliga a declarar a Google en el Anexo A de los
+  T&C mientras Google sea el proveedor asignado. No es una decisión permanente: ver
+  [Vigencia y reversión](#vigencia-y-reversión). No autoriza migraciones ni el `UPDATE` masivo de
+  reindexado: se piden aparte (AGENTS.md §3).
 - **Fecha:** 2026-10-11
 - **Origen:** rama `feature/ep09-asignar-proveedor-rag` (EP-09). Continúa LLM-EP09-H03.
-- **Relación con otros ADR:** **supersede ADR-006** para la ruta de embeddings del RAG y ejecuta el
-  Pendiente #1 de ADR-023 ("si se eligiera B, un ADR que supersede ADR-006"). Se apoya en ADR-016
+- **Relación con otros ADR:** **suspende temporalmente** la restricción de ADR-006 solo para la ruta de
+  embeddings del RAG mientras rija esta medida; ADR-006 no se deroga y recupera plena vigencia al
+  revertir. Ejecuta el Pendiente #1 de ADR-023 ("si se eligiera B, un ADR que supersede ADR-006") en su
+  forma transitoria. Se apoya en ADR-016
   (langchain4j dentro de los adapters) y ADR-003 (módulos `provider-*`). No reemplaza a
   [ADR-025](ADR-025-arquitectura-doble-implementacion-rag.md): ambos caminos (local y cloud) siguen
   existiendo y la elección final sigue siendo configuración.
@@ -74,12 +78,26 @@ adapter de Gemini **no implementaba** la operación de embeddings del SPI (`embe
   la privacidad; este ADR no la deroga, solo habilita B como alternativa asignable.
 - `function_model_config` y `ModelFunction.EMBEDDING` no cambian de forma.
 
+## Vigencia y reversión
+
+Esta decisión es **transitoria**: habilita la Opción B mientras no esté operativa la Opción A.
+
+- **Fin de la medida:** cuando la Opción A (ONNX local, `provider-onnx-local`) esté operativa en el
+  entorno objetivo, o por decisión del dueño de EP-09.
+- **Reversión (sin código):** reasignar `function_model_config.embedding` a `onnx-local` (o al fake) con
+  `PUT /model-assignments/embedding`. El `embed()` de Gemini queda como capacidad inerte.
+- **Al revertir:** ADR-006 vuelve a regir; los chunks vectorizados con Gemini deben reindexarse (UPDATE
+  masivo, hoy pendiente #4); se puede retirar a Google del Anexo A si deja de usarse para embeddings.
+- **Dueño del cierre:** responsable de EP-09.
+
 ## Pendientes
 
 1. Declarar a Google en el Anexo A de los T&C (E12-07) antes de usar material real.
 2. Confirmar condiciones y cuotas del free tier / tier pago vigentes.
 3. Medir latencia y costo en el pod objetivo con el corpus real de cátedra.
 4. Autorizar por entorno el `UPDATE` masivo de reindexado de chunks generados con otro modelo.
+5. Definir la fecha/criterio de reversión de esta medida transitoria y confirmarlo con el responsable
+   de EP-09.
 
 ## Referencias
 
