@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,6 +76,15 @@ public final class InMemoryGeneratorMaterialAdapter implements GeneratorMaterial
     usedByCohort
         .computeIfAbsent(courseCohortId, id -> ConcurrentHashMap.newKeySet())
         .add(fragmentId);
+  }
+
+  @Override
+  public List<MaterialDocument> activeDocuments(UUID courseCohortId) {
+    return documents.values().stream()
+        .filter(stored -> isActiveIn(stored, courseCohortId))
+        .map(StoredDocument::document)
+        .sorted(Comparator.comparing(MaterialDocument::name))
+        .toList();
   }
 
   @Override

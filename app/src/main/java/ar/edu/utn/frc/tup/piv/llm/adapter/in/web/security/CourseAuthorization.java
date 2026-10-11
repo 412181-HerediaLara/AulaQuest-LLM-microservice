@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -10,14 +13,29 @@ import org.springframework.web.server.ResponseStatusException;
 /** Authorizes course-scoped teacher operations against the owner: courses-service. */
 @Component
 public class CourseAuthorization {
+  /** Registro de la configuración con la que arranca el control. */
+  private static final Logger LOG = LoggerFactory.getLogger(CourseAuthorization.class);
+
   /** Consulta la membresía del actor en el curso contra courses-service. */
   private final CourseMembershipPort memberships;
 
+  /** Si el usuario del Gateway también debe ser docente de la cohorte. */
+  private final boolean requireMembership;
+
   /**
    * @param membershipsParam puerto de consulta de membresías de curso.
+   * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
    */
-  public CourseAuthorization(CourseMembershipPort membershipsParam) {
+  public CourseAuthorization(
+      CourseMembershipPort membershipsParam,
+      @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam) {
     this.memberships = membershipsParam;
+    this.requireMembership = requireMembershipParam;
+    if (!requireMembershipParam) {
+      LOG.warn(
+          "llm.generator.require-membership=false: cualquier PROFESSOR opera sobre cualquier"
+              + " cohorte. Es transitorio hasta el alta del cliente en Identity (historia 8091)");
+    }
   }
 
   /**
@@ -32,6 +50,29 @@ public class CourseAuthorization {
         || actor == null
         || actor.delegatedUserId() == null
         || !memberships.membership(courseId, actor.delegatedUserId(), actor).isActiveTeacher()) {
+      throw new ResponseStatusException(
+          HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
+    }
+  }
+
+  /**
+   * Exige que el actor opere el generador: docente activo, no de solo lectura.
+   * Al usuario del Gateway solo se lo exime con require-membership=false.
+   *
+   * @param courseId curso sobre el que se exige el rol.
+   * @param actor identidad del llamador.
+   * @throws ResponseStatusException 403 si el actor no puede operar el generador.
+   */
+  public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
+    if (!requireMembership && actor != null && actor.user()) {
+      return;
+    }
+    if (courseId == null
+        || actor == null
+        || actor.delegatedUserId() == null
+        || !memberships
+            .membership(courseId, actor.delegatedUserId(), actor)
+            .isActiveGenerationTeacher()) {
       throw new ResponseStatusException(
           HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
     }
