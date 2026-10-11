@@ -1,8 +1,10 @@
 # Propuesta de evolución de `ATTEMPT_CLOSED` (Tema 05 → Tema 07)
 
 - **Estado:** propuesta funcional acordada por escrito entre Tema 05 y Tema 07 el 2026-10-09 y 2026-10-10.
-  **No está implementada en `llm-service`** y **no está en el AsyncAPI vigente** (8.1.0).
-- **Referencia:** `develop` en `0382908d`; AsyncAPI 8.1.0, OpenAPI 3.2.0.
+  `llm-service` ya lee `outcome` y publica `SCORE_NOT_EVALUATED` en la rama
+  `feature/evaluador-resultado-sin-nota` (AsyncAPI 8.3.0), **pendiente de merge a `develop`**. Los campos
+  `interactionId`, `position`, `at`, `conversationId` y `closeReason` se aceptan y se ignoran.
+- **Referencia:** `develop` en `0382908d` más esa rama; AsyncAPI 8.3.0, OpenAPI 3.2.0.
 - **US:** #4463, tarea #5041. Origen: cartas de Tema 05 y Tema 07 del 2026-10-09 y la confirmación de Tema 05
   del 2026-10-10 (ver [registro](../../registro/2026-10-09-g03-evaluador-us-4463.md)).
 - **Lectura:** «acordado» = ambos equipos lo dijeron por escrito; «propuesto» = una parte lo propuso y la otra
@@ -63,25 +65,26 @@ Sin cambios: `eventId`, `eventType`, `eventVersion`, `timestamp`, `producer`, `p
 | `role` | `student` o `tutor` | **Acordado**; implementado (el evaluador lee `student`) |
 | `content` | Texto no vacío, idioma original | Implementado (se lee) |
 | `at` | ISO-8601 UTC con `Z`: registro de la pregunta o recepción de la respuesta en Tema 05 | Propuesto; **T07 no lo lee** |
-| `outcome` | `completed`, `blocked` o `unavailable`. Una pregunta `unavailable` no lleva turno del tutor | Propuesto; **compromiso de T07 sin implementar**: el evaluador no lee `outcome` |
+| `outcome` | `completed`, `blocked` o `unavailable`. Una pregunta `unavailable` no lleva turno del tutor | Acordado; **implementado en T07** (rama sin mergear): un turno `unavailable` no va al modelo ni se penaliza |
 
-Compromiso de T07 antes de activar: leer `outcome` y no penalizar fallas del servicio. No alcanza con aceptar el
-campo. Hasta implementarlo y probarlo, esa parte no se activa y se avisa a Tema 05.
+Compromiso de T07, cumplido en la rama `feature/evaluador-resultado-sin-nota`: leer `outcome` y no penalizar
+fallas del servicio. Se avisa a Tema 05 cuando entre a `develop`.
 
 ## 5. Casos
 
 | Caso | Regla acordada | Comportamiento hoy en `llm-service` |
 |---|---|---|
 | Chat con respuestas `completed` | Evaluar | Evalúa |
-| `transcript: []` | No llamar al modelo; `SCORE_NOT_EVALUATED` / `NO_CHAT` | **Llama al modelo y publica una nota** (`EvaluatorPromptTest.anEmptyOrMissingTranscriptStillTravelsInsideItsBlock`) |
-| Solo interacciones `unavailable` | `SCORE_NOT_EVALUATED` / `NO_USABLE_TUTOR_RESPONSE` | Las evalúa como cualquier turno |
-| Mezcla de utilizables y `unavailable` | Evaluar lo utilizable, sin penalizar fallas del servicio | Evalúa todo; no distingue `outcome` |
+| `transcript: []` | No llamar al modelo; `SCORE_NOT_EVALUATED` / `NO_CHAT` | No llama al modelo y publica `SCORE_NOT_EVALUATED` / `NO_CHAT`, sin nota (rama sin mergear) |
+| Solo interacciones `unavailable` | `SCORE_NOT_EVALUATED` / `NO_USABLE_TUTOR_RESPONSE` | `SCORE_NOT_EVALUATED` / `NO_USABLE_TUTOR_RESPONSE`, sin llamar al modelo (rama sin mergear) |
+| Mezcla de utilizables y `unavailable` | Evaluar lo utilizable, sin penalizar fallas del servicio | Evalúa lo utilizable; los turnos `unavailable` no van al modelo (rama sin mergear) |
 | Evidencia incompleta por falla de persistencia | Tema 05 retiene el cierre y alerta; no envía `[]` | No aplica a T07 |
 
 ## 6. Resultado sin nota: `SCORE_NOT_EVALUATED` (propuesto)
 
 - **Estado:** propuesto por Tema 05, aceptado por Tema 07 como propuesta. **Tema 05 ya lo consume** (su PR #134,
-  mergeada en su `develop`). **`llm-service` no lo publica.**
+  mergeada en su `develop`). **`llm-service` lo publica en la rama `feature/evaluador-resultado-sin-nota` (AsyncAPI 8.3.0), pendiente de
+  merge.** Un intento que ya cerró sin nota no se vuelve a evaluar ni a publicar.
 - Payload: `attemptId`, `courseCohortId`, `learnerId`, `reason` (`NO_CHAT` | `NO_USABLE_TUTOR_RESPONSE`).
   Sin `score`, `dimensions` ni `retryFrom`.
 - Sin reintentos. Mismo envelope, productor `tema-07-llm-service`, key `attemptId` y headers que los demás `SCORE_*`.
@@ -106,8 +109,8 @@ código que el alumno escribió dentro de un mensaje sí forma parte de ese mens
 
 | Qué | Dueño |
 |---|---|
-| Leer `outcome` y no penalizar fallas de servicio | Tema 07 |
-| Implementar y publicar `SCORE_NOT_EVALUATED`, versión aditiva del AsyncAPI | Tema 07 |
+| Mergear la lectura de `outcome` (hecha en la rama) | Tema 07 |
+| Mergear `SCORE_NOT_EVALUATED` (hecho en la rama, AsyncAPI 8.3.0) y compartir commit y ejemplos con Tema 05 | Tema 07 |
 | Leer `challengeId` como dato requerido y mapear cohorte → curso | Tema 07 (y Tema 05 para el dato) |
 | Validar los límites del piloto | Tema 07 / Tema 05 |
 | Retener snapshots vacíos o solo `unavailable` mientras T07 no publique `SCORE_NOT_EVALUATED` | Tema 05 (protección de transición pendiente en T05; ver §3 de su confirmación) |

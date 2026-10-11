@@ -21,6 +21,8 @@ public class EvaluationMetrics {
   public static final String ATTEMPTS_COUNTER = "llm.evaluator.attempts";
   /** Nombre del contador de intentos diferidos, etiquetado por motivo. */
   public static final String DEFERRED_COUNTER = "llm.evaluator.deferred";
+  /** Nombre del contador de intentos sin nota, etiquetado por motivo. */
+  public static final String NOT_EVALUATED_COUNTER = "llm.evaluator.not_evaluated";
   /** Nombre del gauge de la cola diferida, etiquetado por estado. */
   public static final String QUEUE_GAUGE = "llm.evaluator.queue";
   /** Nombre del histograma de latencia (inicio de evaluación a SCORE_CALCULATED). */
@@ -73,6 +75,13 @@ public class EvaluationMetrics {
   public void recordScored(Instant start) {
     meters.counter(ATTEMPTS_COUNTER, "result", "scored").increment();
     latencyTimer.record(Duration.between(start, Instant.now()));
+  }
+
+  /** Registra un intento que terminó sin nota por falta de evidencia.
+   * @param reason motivo publicado en `SCORE_NOT_EVALUATED` */
+  public void recordNotEvaluated(String reason) {
+    meters.counter(ATTEMPTS_COUNTER, "result", "not_evaluated").increment();
+    meters.counter(NOT_EVALUATED_COUNTER, "reason", reason).increment();
   }
 
   /** Registra un diferimiento por motivo.

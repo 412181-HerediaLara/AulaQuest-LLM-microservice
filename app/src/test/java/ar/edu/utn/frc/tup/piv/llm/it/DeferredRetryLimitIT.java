@@ -20,6 +20,7 @@ class DeferredRetryLimitIT extends AbstractIntegrationIT {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
+          UUID.randomUUID(),
           new com.fasterxml.jackson.databind.ObjectMapper().createArrayNode().add("hola"),
           null);
 
