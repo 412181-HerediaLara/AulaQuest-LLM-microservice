@@ -5,7 +5,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ReviewEvent;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
@@ -242,10 +245,14 @@ public class DraftReviewService {
                   });
           ReviewedQuestion current = snapshot.question();
           QuestionDraft result =
-              regenerator()
-                  .regenerate(
-                      assignmentOf(current),
-                      regenerationRequest(courseCohortId, current, snapshot.context()));
+              AiCallScope.with(
+                  new AiCallAttribution(
+                      AiCallDomain.GENERATOR, courseCohortId, actor.delegatedUserId()),
+                  () ->
+                      regenerator()
+                          .regenerate(
+                              assignmentOf(current),
+                              regenerationRequest(courseCohortId, current, snapshot.context())));
           return transactions.execute(
               status ->
                   persistRegeneration(

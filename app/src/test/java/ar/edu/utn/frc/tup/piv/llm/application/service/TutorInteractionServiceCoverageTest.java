@@ -17,6 +17,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
@@ -48,6 +51,28 @@ class TutorInteractionServiceCoverageTest {
 
     assertThat(response.state()).isEqualTo("unavailable");
     assertThat(response.message()).contains("no está disponible");
+  }
+
+  @Test
+  void theTutorTurnIsAttributedToTheCourseAndTheLearnerThatAsked() {
+    var models = mock(ModelInvocationService.class);
+    var seen = new java.util.ArrayList<AiCallAttribution>();
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenAnswer(
+            invocation -> {
+              seen.add(AiCallScope.current());
+              throw new ModelTimeoutException("timeout");
+            });
+    var cohort = UUID.randomUUID();
+    var learner = UUID.randomUUID();
+
+    service(models).respond(request(null, UUID.randomUUID(), cohort, learner), UUID.randomUUID(), actor);
+
+    assertThat(seen).hasSize(1);
+    assertThat(seen.getFirst().domain()).isEqualTo(AiCallDomain.TUTOR);
+    assertThat(seen.getFirst().courseCohortId()).isEqualTo(cohort);
+    assertThat(seen.getFirst().userId()).isEqualTo(learner);
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
   @Test

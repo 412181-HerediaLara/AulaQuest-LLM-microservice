@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import java.math.BigDecimal;
 
 // DTO de frontera HTTP para GatewayUsageLog.Summary; componentes en snake_case.
 public record GatewayUsageSummaryResponse(
@@ -11,7 +13,7 @@ public record GatewayUsageSummaryResponse(
     long errors,
     @JsonProperty("input_tokens") int inputTokens,
     @JsonProperty("output_tokens") int outputTokens,
-    @JsonProperty("cost_usd") double costUsd,
+    @JsonProperty("cost_usd") @JsonSerialize(using = PlainDecimalSerializer.class) BigDecimal costUsd,
     @JsonProperty("avg_latency_ms") double avgLatencyMs) {
 
   /**

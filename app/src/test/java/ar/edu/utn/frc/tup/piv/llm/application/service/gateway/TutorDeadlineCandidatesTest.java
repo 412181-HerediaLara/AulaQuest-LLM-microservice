@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -197,8 +198,8 @@ class TutorDeadlineCandidatesTest {
   @Test
   void budgetStopsBeforeSdkAndDoesNotSpendAttempt() {
     var operation = operation();
-    budget.setLimit(ModelFunction.TUTOR, new GatewayBudget.Limit(1, 100));
-    budget.record(ModelFunction.TUTOR, 0);
+    budget.setLimit(ModelFunction.TUTOR, new GatewayBudget.Limit(1, BigDecimal.valueOf(100)));
+    budget.record(ModelFunction.TUTOR, BigDecimal.ZERO);
     var calls = new AtomicInteger();
     assertThat(operation.examineCandidate()).isTrue();
     assertThatThrownBy(() -> executor(NO_BREAKER).runTutor(spec("A", ignored -> {

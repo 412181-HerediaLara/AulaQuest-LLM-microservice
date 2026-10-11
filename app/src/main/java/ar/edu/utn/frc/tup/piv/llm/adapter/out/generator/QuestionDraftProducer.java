@@ -2,8 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DraftProducerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionGenerationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlan;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlanner;
@@ -75,9 +78,17 @@ public class QuestionDraftProducer implements DraftProducerPort {
     GenerationSpec spec = request.spec();
     ExamPlan plan = planner.plan(spec.plan());
     GeneratedDraft generated =
-        generation.generate(
-            new DraftRequest(
-                request.courseCohortId(), spec.scope(), plan, spec.seed(), spec.instructions()));
+        AiCallScope.with(
+            new AiCallAttribution(
+                AiCallDomain.GENERATOR, request.courseCohortId(), request.requestedBy()),
+            () ->
+                generation.generate(
+                    new DraftRequest(
+                        request.courseCohortId(),
+                        spec.scope(),
+                        plan,
+                        spec.seed(),
+                        spec.instructions())));
     ReviewDraft initial =
         ReviewDraft.initial(
             UUID.randomUUID(),
