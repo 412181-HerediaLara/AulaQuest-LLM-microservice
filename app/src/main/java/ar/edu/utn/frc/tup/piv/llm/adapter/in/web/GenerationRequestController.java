@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -114,7 +115,7 @@ public class GenerationRequestController {
 
   private CallerIdentity authorize(UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
-    courses.requireTeacher(courseCohortId, actor);
+    courses.requireGenerationTeacher(courseCohortId, actor);
     return actor;
   }
 
@@ -122,8 +123,12 @@ public class GenerationRequestController {
   public record Body(
       GenerationKind kind,
       @JsonProperty("total_questions") Integer totalQuestions,
-      @JsonProperty("type_percent") Map<QuestionType, Integer> typePercent,
-      @JsonProperty("difficulty_percent") Map<Difficulty, Integer> difficultyPercent,
+      @JsonProperty("type_percent")
+          @JsonDeserialize(using = TypePercentDeserializer.class)
+          Map<QuestionType, Integer> typePercent,
+      @JsonProperty("difficulty_percent")
+          @JsonDeserialize(using = DifficultyPercentDeserializer.class)
+          Map<Difficulty, Integer> difficultyPercent,
       List<DocumentItem> documents,
       @JsonProperty("focus_topic") String focusTopic,
       String instructions) {
