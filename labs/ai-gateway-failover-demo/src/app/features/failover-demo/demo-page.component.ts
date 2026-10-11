@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { catchError, concatMap, defaultIfEmpty, filter, finalize, forkJoin, from, last, map, of, switchMap, take, tap, timer } from 'rxjs';
 import { CandidateChainComponent } from '../candidate-chain/candidate-chain.component';
-import { GuidedTourComponent, TourStep } from '../guided-tour/guided-tour.component';
 import { FailoverApiService } from '../../core/failover-api.service';
 import { CandidateStatus, CandidateView, GatewayCall, Scenario, TimelineEntry } from '../../core/models';
 import { SCENARIOS } from '../../core/scenarios';
@@ -12,7 +11,7 @@ const labels = ['A', 'B', 'C'] as const;
 const baseCandidates = (): CandidateView[] => keys.map((key, index) => ({key, label: labels[index], status: 'IDLE'}));
 
 @Component({
-  selector: 'app-failover-demo-page', standalone: true, imports: [CandidateChainComponent, GuidedTourComponent], templateUrl: './demo-page.component.html', styleUrl: './demo-page.component.scss',
+  selector: 'app-failover-demo-page', standalone: true, imports: [CandidateChainComponent], templateUrl: './demo-page.component.html', styleUrl: './demo-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DemoPageComponent {
@@ -32,11 +31,7 @@ export class DemoPageComponent {
   readonly tutorialOpen = signal(false);
   readonly tutorialStep = signal(0);
   readonly technicalOpen = signal(false);
-  readonly tourIndex = signal(0);
   readonly selectedScenario = computed(() => this.scenarios.find(item => item.id === this.selectedId()) ?? this.scenarios[0]);
-  readonly winner = computed(() => this.candidates().find(candidate => candidate.status === 'SUCCESS'));
-  readonly attemptedCount = computed(() => this.recentCalls().length);
-  readonly totalLatency = computed(() => this.recentCalls().reduce((sum, call) => sum + call.latency_ms, 0));
   readonly result = computed(() => {
     const values = this.candidates();
     if (this.recentCalls().length === 0) { return {title: 'Todavía no hay un resultado.', body: 'Elegí una situación y ejecutá una solicitud real para ver la decisión del Gateway.', technical: 'WAITING_FOR_REQUEST'}; }
@@ -47,18 +42,7 @@ export class DemoPageComponent {
   });
   readonly messages = STATUS_MESSAGES;
   readonly role = candidateRole;
-  readonly tour: readonly TourStep[] = [
-    {target: 'la demostración', title: 'Bienvenida', description: 'Esta demo muestra cómo el AI Gateway elige y cambia de modelo automáticamente.'},
-    {target: 'los escenarios', title: 'Elegí una situación', description: 'El fake controla las respuestas, pero llm-service toma las decisiones reales.'},
-    {target: 'la cadena A, B y C', title: 'Cadena de modelos', description: 'A es el principal. B y C son respaldos y solo se usan cuando corresponde.'},
-    {target: 'Ejecutar solicitud real', title: 'Ejecutar', description: 'Esto envía una solicitud real al llm-service.'},
-    {target: 'el flujo central', title: 'Seguí el pulso', description: 'El recorrido explica qué candidato está intentando el Gateway.'},
-    {target: 'el estado actual', title: 'Decisión actual', description: 'Acá explicamos en español la decisión que acaba de tomar el sistema.'},
-    {target: 'la consola técnica', title: 'Eventos observados', description: 'Estos son los eventos técnicos reconciliados durante la ejecución.'},
-    {target: 'el resultado', title: 'Resultado', description: 'Al terminar queda una foto clara del recorrido y del resultado.'},
-    {target: 'deadline y breaker', title: 'Conceptos avanzados', description: 'También podés demostrar timeout, Circuit Breaker y recuperación.'},
-    {target: 'la demo', title: 'Listo para empezar', description: 'Ya podés probar los escenarios.'},
-  ];
+  readonly tutorial = ['Elegí una situación', 'Esta es la cadena de modelos', 'Ejecutá una solicitud real', 'Seguí el recorrido', 'Leé la bitácora', 'Revisá la evidencia'];
 
   constructor() { this.refreshEnvironment(); }
 
@@ -164,7 +148,8 @@ export class DemoPageComponent {
   }
 
   human(call: GatewayCall) { return messageForCall(call); }
-  setTourStep(step: number): void { this.tourIndex.set(step); }
+  nextTutorial(): void { this.tutorialStep.update(step => Math.min(step + 1, this.tutorial.length - 1)); }
+  previousTutorial(): void { this.tutorialStep.update(step => Math.max(step - 1, 0)); }
 
   private resetVisual(): void { this.candidates.set(baseCandidates()); this.timeline.set([]); }
   private fail(message: string): void { this.error.set(message); this.phase.set('La demostración no se pudo completar.'); }
