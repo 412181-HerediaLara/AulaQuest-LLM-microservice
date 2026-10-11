@@ -8,7 +8,7 @@
 .state-success { border-color:#15803d; }.state-success .position { background:#dcfce7; color:#166534; }
 .state-failed,.state-timeout { border-color:#b91c1c; }.state-failed .position,.state-timeout .position { background:#fee2e2; color:#991b1b; }
 .state-skipped { opacity:.7; border-style:dashed; }.state-skipped .position { background:#e2e8f0; }
-.state-recovering .position { background:#fef3c7; color:#92400e; }
+.state-recovering { border-color:#d97706; }.state-recovering::before { border-color:#d97706; animation:pulse 1s ease-in-out infinite; }.state-recovering .position { background:#fef3c7; color:#92400e; }
 @keyframes pulse { 50% { opacity:.35; } }
 @media (prefers-reduced-motion: reduce) { .state-running::before { animation:none; border-color:#2563eb; } }
 @media (max-width:720px) { .chain { flex-direction:column; }.connector { align-self:center; transform:rotate(90deg); }.candidate { min-height:5rem; } }

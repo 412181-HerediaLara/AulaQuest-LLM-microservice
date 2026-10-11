@@ -35,7 +35,16 @@ export function journey(calls: GatewayCall[], recovery = false): string[] {
     const name = call.provider.replace('demo-', '').toUpperCase();
     if (call.outcome === 'BREAKER_OPEN') { steps.push(`${name} fue omitido temporalmente por Circuit Breaker: no recibió una petición (attempts=0).`); }
     else {
-      steps.push(`${index === 0 ? evaluator ? 'El evaluador usa un único deployment' : recovery ? 'Después de la espera se probó nuevamente A' : 'La solicitud comenzó por el modelo principal A' : 'El Gateway continuó con el respaldo ' + name} (${call.provider}).`);
+      const start = evaluator
+        ? 'El evaluador usa un único deployment'
+        : recovery && index === 0
+          ? 'Después de la espera se probó nuevamente A con un probe HALF_OPEN'
+          : recovery
+            ? 'A se invocó nuevamente para verificar que recuperó la prioridad de principal'
+            : index === 0
+              ? 'La solicitud comenzó por el modelo principal A'
+              : 'El Gateway continuó con el respaldo ' + name;
+      steps.push(`${start} (${call.provider}).`);
       steps.push(call.outcome === 'OK' ? `${name} respondió correctamente en ${call.latency_ms} ms.` : `${name} ${call.outcome === 'TIMEOUT' ? 'agotó el tiempo disponible' : 'no respondió correctamente; el backend registró ' + call.outcome} (${call.latency_ms} ms).`);
     }
     if (calls[index + 1] && call.outcome !== 'OK') { steps.push(`La operación todavía pudo continuar: se observó que el Gateway probó el siguiente candidato, ${calls[index + 1].provider}.`); }
@@ -45,3 +54,23 @@ export function journey(calls: GatewayCall[], recovery = false): string[] {
   return steps;
 }
 export const consoleLine = (call: GatewayCall) => `[${call.at}] ${call.provider} · ${call.outcome} · ${call.latency_ms} ms · attempts=${call.attempts}`;
+
+/** Preserves repeated calls when the endpoint has no unique call id. */
+export function callsAddedSince(before: GatewayCall[], after: GatewayCall[]): GatewayCall[] {
+  const seen = new Map<string, number>();
+  for (const call of before) {
+    const key = callSignature(call);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  return after.filter(call => {
+    const key = callSignature(call);
+    const remaining = seen.get(key) ?? 0;
+    if (remaining === 0) { return true; }
+    seen.set(key, remaining - 1);
+    return false;
+  });
+}
+
+function callSignature(call: GatewayCall): string {
+  return [call.at, call.function, call.provider, call.model, call.outcome, call.attempts, call.latency_ms].join('|');
+}

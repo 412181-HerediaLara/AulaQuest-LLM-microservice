@@ -11,3 +11,7 @@
 .terminal .log-line { display:block; overflow-wrap:anywhere; padding:.3rem 0; }
 .replay-label { color:#48627e; font-size:.7rem; }
 .spotlight { transition:none!important; }
+.flow { grid-template-rows:auto minmax(0,1fr) auto auto 2.3rem; }
+.preparation { color:#7c4a03; font-size:.66rem; }
+.runtime-error { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.05rem .5rem; margin-top:.25rem; padding:.35rem .5rem; border:1px solid #dc2626; border-left:3px solid #b91c1c; border-radius:.35rem; background:#fef2f2; color:#7f1d1d; }
+.runtime-error strong { font-size:.72rem; }.runtime-error small { grid-column:1; font-size:.64rem; }.runtime-error button { grid-column:2; grid-row:1/3; align-self:center; }

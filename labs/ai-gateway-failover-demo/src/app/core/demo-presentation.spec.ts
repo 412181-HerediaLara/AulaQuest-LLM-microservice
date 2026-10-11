@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consoleLine, journey, overlaySegments, placePopover, spotlightGeometry, summary } from './demo-presentation';
+import { callsAddedSince, consoleLine, journey, overlaySegments, placePopover, spotlightGeometry, summary } from './demo-presentation';
 import { GatewayCall } from './models';
 const call = (provider: string, outcome: string, attempts = 1): GatewayCall => ({at:'2026-10-11T18:31:00Z', provider, outcome, attempts, latency_ms:49, model:provider, function:'TUTOR'});
 describe('presentación reconciliada', () => {
@@ -13,4 +13,9 @@ describe('presentación reconciliada', () => {
   it('cuatro overlays cubren exactamente el área exterior al target', () => { const rect = {top:100,left:200,width:400,height:300}; const segments = overlaySegments(rect,1440,900); expect(segments.length).toBe(4); expect(segments.reduce((area,r) => area+r.width*r.height,0)).toBe(1440*900-400*300); for (const r of segments) { expect(r.left+r.width<=rect.left || r.left>=rect.left+rect.width || r.top+r.height<=rect.top || r.top>=rect.top+rect.height).toBe(true); } });
   it('popover usa izquierda si derecha no cabe', () => { expect(placePopover({top:50,left:500,width:100,height:80},{width:200,height:120},{width:700,height:500}).left).toBe(286); });
   it('popover hace clamp cuando ningún lado cabe', () => { const p = placePopover({top:10,left:10,width:1360,height:740},{width:310,height:200},{width:1366,height:768}); expect(p.top + 200).toBeLessThanOrEqual(752); expect(p.left).toBeGreaterThanOrEqual(16); });
+  it('conserva eventos legítimos iguales en el mismo milisegundo', () => {
+    const duplicate = call('demo-a', 'PROVIDER_ERROR');
+    expect(callsAddedSince([duplicate], [duplicate, {...duplicate}])).toHaveLength(1);
+    expect(callsAddedSince([], [duplicate, {...duplicate}])).toHaveLength(2);
+  });
 });
