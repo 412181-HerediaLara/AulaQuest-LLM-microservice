@@ -147,6 +147,16 @@ class EvaluatorSkillRepositoryTest {
   }
 
   @Test
+  void lockCourse_takesAnAdvisoryTransactionLockOnTheCourse() {
+    UUID courseId = UUID.randomUUID();
+
+    repository.lockCourse(courseId);
+
+    verify(jdbc).queryForList(
+        eq("select pg_advisory_xact_lock(hashtext(?))"), eq(courseId.toString()));
+  }
+
+  @Test
   void updateCourseSkills_handlesNullActiveKeys() {
     UUID courseId = UUID.randomUUID();
     EvaluatorSkill s1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc", "TOOL", "Inst", true);

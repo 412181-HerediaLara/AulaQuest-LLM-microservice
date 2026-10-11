@@ -26,12 +26,14 @@ public class EvaluatorSkillsService {
   }
 
   /** Reemplaza las skills activas del curso. Si el conjunto resultante difiere
-   * del anterior, expira la calibración activa del curso.
+   * del anterior, expira la calibración activa del curso. Toma antes un lock
+   * del curso, así dos cambios simultáneos se aplican de a uno.
    * @param courseId curso a actualizar
    * @param activeKeys claves de las skills que deben quedar activas
    * @return true si el conjunto de skills activas cambió */
   @Transactional
   public boolean replaceCourseSkills(UUID courseId, Collection<String> activeKeys) {
+    repository.lockCourse(courseId);
     EvaluatorSkillSetVersion before = versionOf(courseId);
     repository.updateCourseSkills(courseId, activeKeys);
     boolean changed = !before.equals(versionOf(courseId));

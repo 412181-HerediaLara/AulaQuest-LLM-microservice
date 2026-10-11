@@ -48,6 +48,18 @@ class EvaluatorSkillsServiceTest {
   }
 
   @Test
+  void locksTheCourseBeforeReadingTheCurrentSet() {
+    when(repository.findActiveByCourse(courseId)).thenReturn(List.of(QUALITY));
+
+    service.replaceCourseSkills(courseId, List.of("code_quality"));
+
+    var order = inOrder(repository);
+    order.verify(repository).lockCourse(courseId);
+    order.verify(repository).findActiveByCourse(courseId);
+    order.verify(repository).updateCourseSkills(courseId, List.of("code_quality"));
+  }
+
+  @Test
   void keepingTheSameActiveSetLeavesTheCalibrationAlone() {
     when(repository.findActiveByCourse(courseId)).thenReturn(List.of(QUALITY, TESTS));
 

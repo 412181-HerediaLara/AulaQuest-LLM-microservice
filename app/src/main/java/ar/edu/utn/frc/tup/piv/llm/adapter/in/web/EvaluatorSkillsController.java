@@ -34,8 +34,8 @@ public class EvaluatorSkillsController {
 
   /** @param repositoryParam repositorio de skills del evaluador.
    * @param authorizationParam resolución de identidad del llamador.
-   * @param skillsServiceParam cambio de skills con expiración de calibración
-   * @param courseAuthorizationParam autorización de rol docente sobre */
+   * @param skillsServiceParam cambio de skills con expiración de calibración.
+   * @param courseAuthorizationParam autorización de rol docente sobre el curso. */
   public EvaluatorSkillsController(
       EvaluatorSkillRepository repositoryParam,
       EvaluatorSkillsService skillsServiceParam,
