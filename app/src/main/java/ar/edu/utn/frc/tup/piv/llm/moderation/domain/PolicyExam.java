@@ -30,8 +30,7 @@ public final class PolicyExam {
    * @param pairing política y golden con los que se rinde
    * @param cases casos del golden pareado
    * @param answers respuestas del proveedor, por referencia de caso
-   * @return el examen, sin textos
-   * @throws IllegalArgumentException si falta la respuesta de algún caso */
+   * @return el examen sin textos; falla si falta una respuesta */
   public static ExamResult run(
       SeverityClassifier policy,
       String provider,

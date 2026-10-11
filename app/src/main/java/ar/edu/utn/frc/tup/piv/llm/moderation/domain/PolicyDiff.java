@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 /** Qué cambia una versión de política contra la que rige (MOD-H10b): umbrales,
@@ -26,8 +27,8 @@ public final class PolicyDiff {
   private PolicyDiff() { }
 
   /** @param target versión que se quiere activar
-   * @param active la que rige, vacía si rige el application.yml (sin cambios que mostrar)
-   * @return los cambios, ordenados por parte y clave; vacío si no hay con qué comparar */
+   * @param active la que rige; vacía si rige el application.yml
+   * @return los cambios por parte y clave; vacío si no hay con qué comparar */
   public static List<Change> between(PolicyRecord target, Optional<PolicyRecord> active) {
     List<Change> changes = new ArrayList<>();
     if (active.isEmpty()) {
@@ -91,8 +92,8 @@ public final class PolicyDiff {
     return names;
   }
 
-  private static TreeSet<String> keys(Map<String, ?> first, Map<String, ?> second) {
-    TreeSet<String> keys = new TreeSet<>(first.keySet());
+  private static Set<String> keys(Map<String, ?> first, Map<String, ?> second) {
+    Set<String> keys = new TreeSet<>(first.keySet());
     keys.addAll(second.keySet());
     return keys;
   }
