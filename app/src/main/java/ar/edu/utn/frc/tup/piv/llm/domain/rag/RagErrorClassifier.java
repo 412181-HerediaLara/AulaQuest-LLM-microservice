@@ -52,8 +52,10 @@ public final class RagErrorClassifier {
       // ausente: reintentar devuelve exactamente el mismo resultado.
       case TranscriptNotFoundException ignored -> Boolean.FALSE;
       case InvalidDocumentSourceException ignored -> Boolean.FALSE;
+      case MaterialRejectionException ignored -> Boolean.FALSE;
       case HtmlExtractionException html -> isTransientHttpStatus(html.httpStatus());
       case CourseContentException content -> isTransientHttpStatus(content.httpStatus());
+      case ObjectDownloadException download -> isTransientHttpStatus(download.httpStatus());
       // El proveedor no respondió a tiempo: es saturación, no un fallo del material.
       case SocketTimeoutException ignored -> Boolean.TRUE;
       case EmbeddingTimeoutException ignored -> Boolean.TRUE;

@@ -130,9 +130,9 @@ public class DeferredEvaluationRetryWorker {
     }
   }
 
-  /** Revalida la calibración y, si sigue vigente, reintenta la evaluación. Si el
-   * intento se evalúa, el recorder ya cerró su fila y, si correspondía, el
-   * incidente; acá solo queda el camino del diferimiento.
+  /** Reintenta la evaluación. Si el intento se evalúa, o queda esperando su
+   * calibración, el recorder ya cerró su fila y, si correspondía, el incidente;
+   * acá solo queda el camino del diferimiento.
    * @param entry fila diferida tomada por el claim */
   private void retryInTransaction(DeferredEvaluationEntry entry) {
     DeferredAttempt attempt = entry.attempt();
@@ -143,11 +143,6 @@ public class DeferredEvaluationRetryWorker {
             attempt.learnerId(),
             attempt.challengeId(),
             attempt.transcript());
-    // La compuerta corrió antes de la primera evaluación y la calibración pudo
-    // dejar de ser válida mientras el intento esperaba: sin ella, sin modelo.
-    if (recorder.deferToCalibration(closed)) {
-      return;
-    }
     EvaluationOutcome outcome = evaluation.retry(closed);
     if (outcome == EvaluationOutcome.DEFERRED) {
       // evaluate ya registró el motivo: se conserva.

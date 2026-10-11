@@ -21,6 +21,8 @@ public final class TutorMetrics {
   static final String INTENTS = "llm.tutor.intents";
   /** Veces que el clasificador corrió y no decidió, por motivo. */
   static final String INTENT_FAILURES = "llm.tutor.intent.failures";
+  /** Contador de búsquedas de material del curso, por resultado. */
+  static final String RETRIEVALS = "llm.tutor.retrievals";
   /** Valor de {@code layer} para los cortes del clasificador de intención. */
   private static final String INTENT_LAYER = "intent";
   /** Valor de {@code intent} cuando el clasificador no pudo decidir. */
@@ -62,6 +64,14 @@ public final class TutorMetrics {
   public void recordIntent(TutorIntent intent) {
     if (meters != null) {
       meters.counter(INTENTS, "intent", intent == null ? UNCLASSIFIED : intent.wire()).increment();
+    }
+  }
+
+  /** @param outcome cómo terminó la búsqueda de material; una búsqueda que
+   *     no se hizo (capa apagada o pedido sin curso) no se cuenta */
+  public void recordRetrieval(TutorMaterialLookup.Outcome outcome) {
+    if (meters != null && outcome != TutorMaterialLookup.Outcome.SKIPPED) {
+      meters.counter(RETRIEVALS, "result", outcome.tag()).increment();
     }
   }
 

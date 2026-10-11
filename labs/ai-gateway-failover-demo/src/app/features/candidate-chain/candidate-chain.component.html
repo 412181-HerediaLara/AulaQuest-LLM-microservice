@@ -1,0 +1,13 @@
+<section class="chain" aria-label="Cadena de candidatos TUTOR">
+  <span class="flow-origin">{{ evaluator() ? 'EVALUATOR' : 'SOLICITUD' }}<small>↓</small></span>
+  @for (candidate of evaluator() ? candidates().slice(0, 1) : candidates(); track candidate.key; let last = $last) {
+    <article class="candidate" [id]="candidate.key === 'demo-a' ? 'tour-a' : candidate.key === 'demo-b' ? 'tour-backups' : null" [class]="'candidate state-' + candidate.status.toLowerCase()" [attr.aria-label]="candidate.label + ', ' + candidate.status">
+      <span class="position">{{ candidate.label }}</span>
+      <div><p>{{ role(candidate.key) }}</p><strong>{{ candidate.key }}</strong><small>{{ messages[candidate.status].icon }} {{ messages[candidate.status].title }}</small></div>
+      @if (candidate.latencyMs != null) { <span class="metric">{{ candidate.latencyMs }} ms</span> }
+      @if (candidate.outcome) { <span class="detail">{{ messages[candidate.status].technical }} · {{ candidate.outcome }}</span> }
+    </article>
+    @if (!last) { <span class="connector" [class.moving]="candidates()[$index + 1].status === 'RUNNING'" aria-hidden="true">{{ candidate.status === 'SKIPPED' ? '↷' : '→' }}</span> }
+  }
+  <span class="flow-origin">RESULTADO<small>✓ / ✕</small></span>
+</section>
