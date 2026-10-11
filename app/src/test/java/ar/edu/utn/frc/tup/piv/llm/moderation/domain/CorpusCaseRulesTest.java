@@ -83,6 +83,25 @@ class CorpusCaseRulesTest {
   }
 
   @Test
+  void aGoldenMessageCannotBeInTheCalibrationSetEither() {
+    CorpusCase practice =
+        new CorpusCase(null, "c-007", CorpusDataset.CALIBRATION, "no entiendo nada de esto", List.of(),
+            new CorpusCase.Label("scunthorpe", ModerationSeverity.BAJA, false, false, null, null));
+
+    assertThatThrownBy(
+            () -> CorpusCaseRules.requireNoCalibrationOverlap("No entiendo nada de esto!", List.of(practice)))
+        .isInstanceOfSatisfying(
+            CorpusRuleViolation.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("overlaps_calibration");
+              assertThat(e.getMessage()).contains("c-007").doesNotContain("entiendo");
+            });
+    assertThatCode(
+            () -> CorpusCaseRules.requireNoCalibrationOverlap("otra frase distinta por completo", List.of(practice)))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   void aCategoryNeedsAtLeastTwoCasesToLoseOne() {
     assertThatCode(() -> CorpusCaseRules.requireSpareCase(2)).doesNotThrowAnyException();
     assertThatThrownBy(() -> CorpusCaseRules.requireSpareCase(1))

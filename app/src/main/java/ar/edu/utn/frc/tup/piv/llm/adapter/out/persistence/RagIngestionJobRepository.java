@@ -29,7 +29,8 @@ public class RagIngestionJobRepository {
   /** Columnas devueltas por los SELECT de esta clase. */
   private static final String COLUMNS =
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
-          + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at";
+          + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
+          + " object_ref, content_hash, media_type, size_bytes, file_name";
 
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
@@ -80,8 +81,9 @@ public class RagIngestionJobRepository {
     int inserted =
         jdbc.update(
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
-                + " transcript_url, version, traceparent, request_id)"
-                + " select ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
+                + " media_type, size_bytes, file_name)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING'))",
             id,
@@ -93,6 +95,11 @@ public class RagIngestionJobRepository {
             source.version(),
             source.correlation() == null ? null : source.correlation().traceparent(),
             source.correlation() == null ? null : source.correlation().requestId(),
+            source.objectRef(),
+            source.contentHash(),
+            source.mediaType(),
+            source.sizeBytes(),
+            source.fileName(),
             courseCohortId,
             source.contentId(),
             source.version());
@@ -140,7 +147,7 @@ public class RagIngestionJobRepository {
     List<RagIngestionJob> discarded =
         jdbc.query(
             "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
-                + " updated_at = now() where state = 'RUNNING' and updated_at < ?"
+                + " url = null, updated_at = now() where state = 'RUNNING' and updated_at < ?"
                 + " and attempts >= ? returning " + COLUMNS,
             (rs, rowNum) -> mapRow(rs),
             WORKER_INTERRUPTED,
@@ -177,8 +184,8 @@ public class RagIngestionJobRepository {
    * @param documentId documento indexado. */
   public void markSucceeded(UUID id, UUID documentId) {
     jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, updated_at ="
-            + " now() where id = ? and state = 'RUNNING'",
+        "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, url = null,"
+            + " updated_at = now() where id = ? and state = 'RUNNING'",
         documentId,
         id);
   }
@@ -194,7 +201,8 @@ public class RagIngestionJobRepository {
     int updated =
         jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', attempts = ?,"
-                + " last_error = ?, updated_at = now() where id = ? and state = 'RUNNING'",
+                + " last_error = ?, url = null, updated_at = now() where id = ? and state ="
+                + " 'RUNNING'",
             attempts,
             reason,
             id);
@@ -203,28 +211,32 @@ public class RagIngestionJobRepository {
     }
   }
 
-  /** Marca un trabajo como fallido pero recuperable (HU #3989, tarea 3996),
-   * sin mandarlo a la Dead-Letter Queue: puede reintentarse.
+  /** Marca un trabajo como FAILED pero recuperable (HU #3989, tarea 3996). En
+   * los de referencia (FILE) purga la URL prefirmada (secreto que vence en 30
+   * min): reintentar exige republicar.
    * @param id trabajo a marcar
    * @param attempts intentos consumidos hasta el fallo
    * @param reason causa legible del fallo */
   public void markFailed(UUID id, int attempts, String reason) {
     jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'FAILED', attempts = ?, last_error = ?,"
-            + " updated_at = now() where id = ? and state = 'RUNNING'",
+            + " url = case when media_type is null then url else null end, updated_at = now()"
+            + " where id = ? and state = 'RUNNING'",
         attempts,
         reason,
         id);
   }
 
-  /** Devuelve a la cola un trabajo en FAILED para reintentarlo.
+  /** Devuelve a la cola un trabajo en FAILED para reintentarlo. Los trabajos
+   * sin URL (FILE por referencia, ya purgada) no se reintentan: requieren que
+   * Cursos republique el evento con una URL prefirmada fresca.
    * @param id trabajo a reintentar
    * @return {@code true} si el trabajo estaba en FAILED y se reencoló */
   public boolean retryFailed(UUID id) {
     return jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
                 + " next_attempt_at = now(), last_error = null, updated_at = now()"
-                + " where id = ? and state = 'FAILED'",
+                + " where id = ? and state = 'FAILED' and url is not null",
             id)
         > 0;
   }
@@ -276,7 +288,7 @@ public class RagIngestionJobRepository {
    * @return cantidad de trabajos descartados */
   public int cancelOpenFor(UUID courseCohortId, String contentId) {
     return jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
             + " updated_at = now() where course_cohort_id = ? and content_id = ?"
             + " and state in ('QUEUED', 'RUNNING')",
         MATERIAL_REMOVED,
@@ -291,7 +303,7 @@ public class RagIngestionJobRepository {
    * @return cantidad de trabajos descartados */
   public int cancelOpenForCourse(UUID courseCohortId) {
     return jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
             + " updated_at = now() where course_cohort_id = ?"
             + " and state in ('QUEUED', 'RUNNING', 'FAILED')",
         COURSE_RETIRED,
@@ -348,7 +360,15 @@ public class RagIngestionJobRepository {
             rs.getString("transcript_url"),
             rs.getInt("version"),
             new RagIngestionJob.Correlation(
-                rs.getString("traceparent"), rs.getString("request_id"))),
+                rs.getString("traceparent"), rs.getString("request_id")),
+            rs.getString("object_ref"),
+            rs.getString("content_hash"),
+            rs.getString("media_type"),
+            rs.getString("file_name"),
+            rs.getObject("size_bytes", Long.class),
+            null,
+            null,
+            null),
         new RagIngestionJob.Progress(
             RagJobState.valueOf(rs.getString("state")),
             rs.getInt("attempts"),

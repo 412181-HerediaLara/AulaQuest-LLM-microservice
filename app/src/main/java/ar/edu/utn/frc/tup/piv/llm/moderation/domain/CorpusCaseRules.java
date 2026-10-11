@@ -64,6 +64,22 @@ public final class CorpusCaseRules {
     }
   }
 
+  /** El mensaje de un caso nuevo del golden no puede estar, ni casi idéntico,
+   * en el calibration set (D-8).
+   * @param candidate mensaje que se quiere guardar
+   * @param calibration casos del calibration set
+   * @throws CorpusRuleViolation si coincide con alguno */
+  public static void requireNoCalibrationOverlap(String candidate,
+      List<CorpusCase> calibration) {
+    for (CorpusCase practice : calibration) {
+      if (CorpusOverlap.overlaps(practice.candidate(), candidate)) {
+        throw new CorpusRuleViolation("overlaps_calibration",
+            "El mensaje ya está (o es casi idéntico) en el calibration set: "
+                + practice.caseRef());
+      }
+    }
+  }
+
   /** Una categoría no puede quedar sin casos de calibración.
    * @param casesInCategory casos de calibración que hoy tiene la categoría
    * @throws CorpusRuleViolation si el caso afectado es el último */

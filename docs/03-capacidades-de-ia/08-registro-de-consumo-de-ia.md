@@ -1,9 +1,10 @@
-# 08 — Registro persistente de consumo de IA (Fase 1, HU N)
+# 08 — Registro persistente de consumo de IA y sus consultas (Fase 1)
 
 > Cada llamada que pasa por el AI Gateway deja una fila en `llm.ai_call_log` con su costo exacto.
 > Es la base de las consultas de consumo y del reparto de dinero de la Fase 1 (informativa: no corta
 > ningún uso). Contrato de las pantallas, propuesto:
 > [`tema-12-consumo-ia-pantallas.md`](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
+> Los endpoints de consulta ya están en el OpenAPI (ver "Consultas de consumo").
 
 ## Qué se guarda
 
@@ -33,6 +34,7 @@ confirmar por el responsable de datos y **todavía no hay un proceso que borre f
 | `ai_call_log_time_idx` | `ai_call_log` | `occurred_at` | Consumo por día, semana y mes |
 | `ai_call_log_course_time_idx` | `ai_call_log` | `course_cohort_id, occurred_at` | Consumo por curso en un rango |
 | `ai_call_log_domain_time_idx` | `ai_call_log` | `domain, occurred_at` | Consumo por dominio en un rango |
+| `ai_call_log_provider_time_idx` | `ai_call_log` | `provider, occurred_at` | Consumo acumulado por proveedor (V88) |
 | `uq_ai_model_price_current` | `ai_model_price` | `provider, model, effective_from` | Un solo precio por modelo y vigencia |
 
 ## Dominios
@@ -101,10 +103,89 @@ los ponga en cero. Si la base no responde, el servicio arranca igual con los con
 
 ## Dato "el curso usa IA"
 
-`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Hoy responde
-`GlobalCourseAiEnabledAdapter`, que devuelve la propiedad global `llm.consumption.course-ai-enabled`
-(por defecto `true`). Si el dato se desconoce, el curso cuenta como con IA para no ocultar consumo.
-Cuando Courses publique el dato por cohorte (historia ref 7692) alcanza con cambiar el adaptador.
+`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Responde
+`GatewayCourseAiEnabledClient`, que lee `ai_enabled` de la cohorte en Courses por el Gateway
+(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 60 s (historia
+ref 7692). La propiedad global `llm.consumption.course-ai-enabled` ya no existe.
+
+Si el dato se desconoce (Courses no responde o devuelve 403), la fila se registra con
+`course_ai_enabled = true` a propósito: es solo la etiqueta del registro y evita ocultar consumo real
+en los reportes. No decide el camino de ejecución; para eso `CourseAiModePort` resuelve «sin dato»
+como `UNKNOWN`, que no habilita gasto.
+
+## Consultas de consumo (etapa 3)
+
+Seis endpoints bajo `/api/llm/admin/consumption/**`, publicados en
+[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.6.0). Solo ADMIN: el Gateway
+inyecta `X-User-Roles` y la sesión debe traer el scope `llm.golden-set.manage` (no hay un scope propio de
+consumo todavía). Sin identidad responde 401 y sin el rol 403.
+
+| Endpoint | Qué devuelve |
+|---|---|
+| `GET /summary` | Mes frente al techo (`month`) y saldo total de proveedores (`balance`) |
+| `GET /providers` | Declarado, consumido y restante por proveedor con uso |
+| `PUT /providers/{provider_key}/funds` | Declara el total aportado vigente de un proveedor |
+| `GET /domains` | Consumo por dominio, ordenado por costo |
+| `GET /domains/{domain}` | Un dominio con modelos y latencia p50 y p95 |
+| `GET /timeseries` | Evolución por `day`, `week` o `month` (`granularity` es obligatoria) |
+
+Reglas comunes:
+
+- **Filtro:** `from` y `to` (fecha ISO, UTC, ambos inclusivos; por defecto el mes en curso hasta hoy) e
+  `include_non_ai` (por defecto `false`). Con `false` quedan fuera las llamadas de cursos con
+  `course_ai_enabled = false`; las llamadas sin curso se cuentan siempre. `/providers` no usa rango.
+- **Dinero:** cadena decimal en USD con 4 decimales (`"16.7500"`), nunca número JSON. La base guarda 8
+  decimales; el redondeo ocurre una sola vez, al armar la respuesta.
+- **Estimado:** toda respuesta trae `estimated: true`.
+- **Privacidad:** ninguna respuesta trae prompts, respuestas, alumnos ni cursos.
+- **Evolución:** sin huecos (los períodos vacíos traen ceros), semana ISO y mes calendario en UTC,
+  `is_partial` en el período que no terminó, rango máximo de 12 meses.
+- **Resumen del mes:** se mide desde el día 1 del mes de `to`, sin importar `from`. La proyección es
+  lineal (costo / días transcurridos × días del mes). El techo sale de
+  `llm.consumption.monthly-ceiling-usd` (20 por defecto).
+
+### Saldo por proveedor y carga de fondos
+
+Migración `V88__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
+`ai_call_log_provider_time_idx` sobre `ai_call_log (provider, occurred_at)`.
+
+| Columna de `ai_provider_funds` | Nota |
+|---|---|
+| `provider_key` | En minúsculas |
+| `amount_usd` | `NUMERIC(12,4)`, ≥ 0. Es el **total aportado vigente**, no un incremento |
+| `reason` | Obligatorio en la API, hasta 500 caracteres |
+| `created_by`, `created_at` | Administrador que declaró y cuándo |
+
+La tabla es append-only: la fila más reciente de un proveedor es la vigente y el historial se conserva.
+
+- **Saldo:** `restante = declarado − consumido` y puede ser negativo. `consumido` es el acumulado de
+  `ai_call_log` (sin rango) y respeta `include_non_ai`. Un proveedor sin llamadas no aparece en `GET /providers`.
+- **Sin consulta en vivo:** no hay adaptador de proveedor, así que todo ítem es `DECLARED_ONLY` y
+  `live_credit` es `null`. `last_funds_update` es `null` si nunca se declaró.
+- **Carga:** `PUT` exige `Idempotency-Key` (UUID). Misma clave y mismo cuerpo devuelve la respuesta original
+  sin duplicar; misma clave con otro cuerpo responde 409. Cada carga se audita en `llm.audit_events`
+  (`consumption.provider-funds.declared`) con autor, motivo, `request_id` y `traceparent`. Un proveedor sin
+  llamadas ni despliegue habilitado responde 404.
+- **Nombre para mostrar:** `llm.consumption.provider-names` (`clave=Nombre,clave2=Nombre2`). No está en
+  `application.yml`: sin ella `display_name` es la propia clave.
+
+### Errores
+
+`application/problem+json` con `type` `urn:tpi:llm:problem:<slug>` y la extensión `error`
+(`AiConsumptionExceptionHandler`, limitado a estos endpoints):
+
+| Estado | `error` | Cuándo |
+|---|---|---|
+| 401 | — | Sin identidad. Lo emite el filtro de seguridad compartido: `type` `https://tpi.utn.frc/errors/no-autenticado` y sin `error` |
+| 403 | `forbidden` | No es ADMIN |
+| 404 | `not_found` | Dominio o proveedor desconocido |
+| 409 | `idempotency_conflict` | `Idempotency-Key` con otro cuerpo o todavía en curso |
+| 422 | `invalid_parameter` | Parámetro inválido; trae `parameter` con su nombre |
+| 422 | `invalid_amount` | Monto negativo, con más de 4 decimales o ilegible |
+| 503 | `dependency_unavailable` | La base no responde; trae `retry_after` (30) y ningún detalle interno |
+
+El servicio devuelve `X-Request-Id` en la respuesta. No devuelve `traceparent`: lo recibe, lo deja en los
+logs y en la auditoría, pero no lo repite (lo decide `RequestCorrelationFilter`, compartido).
 
 ## Limitaciones conocidas
 
@@ -116,7 +197,9 @@ Cuando Courses publique el dato por cohorte (historia ref 7692) alcanza con camb
   mayor a cero. Un `TIMEOUT` de TUTOR que descontó del presupuesto pero con precio `0` (proveedor sin
   precio configurado) no se reconstruye.
 - Los contadores son solo del día UTC, que es lo que corta. Los totales del mes son una consulta
-  sobre esta tabla y llegan en la etapa 3.
-- No hay endpoint de consulta sobre esta tabla: llegan en la etapa 3, con cambio de OpenAPI aprobado.
+  sobre esta tabla (ver "Consultas de consumo").
+- Todo saldo de proveedor es el declarado: no hay consulta en vivo (`live_status` siempre
+  `DECLARED_ONLY`).
+- No existe una pantalla para cargar fondos ni la bolsa por curso: llegan en las etapas siguientes.
 - Los precios de la tabla no tienen API de administración: se cargan por SQL.
 - No hay un proceso que borre las filas vencidas por la retención.

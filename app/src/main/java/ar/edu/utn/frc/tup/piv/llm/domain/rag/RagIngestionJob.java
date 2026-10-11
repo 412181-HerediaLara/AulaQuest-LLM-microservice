@@ -17,19 +17,41 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
    * @param requestId identificador de la petición que originó el trabajo */
   public record Correlation(String traceparent, String requestId) { }
 
-  /** @param contentId identidad del material en Tema 02
-   * @param sourceType tipo de origen (FILE, LINK o VIDEO)
-   * @param url fuente a descargar (downloadUrl o URL del video)
-   * @param transcriptUrl transcripción de Cursos para un VIDEO
-   * @param version versión del material en Tema 02
-   * @param correlation trazabilidad del trabajo asíncrono */
+  // Material a procesar: identidad, tipo, fuente y descriptor de referencia.
   public record Source(
       String contentId,
       SourceType sourceType,
       String url,
       String transcriptUrl,
       int version,
-      Correlation correlation) { }
+      Correlation correlation,
+      String objectRef,
+      String contentHash,
+      String mediaType,
+      String fileName,
+      Long sizeBytes,
+      String unit,
+      String topic,
+      String language) {
+
+    /** @param contentIdArg identidad del material
+     * @param sourceTypeArg tipo de origen
+     * @param urlArg fuente a descargar
+     * @param transcriptUrlArg transcripción de Cursos, o {@code null}
+     * @param versionArg versión del material
+     * @param correlationArg trazabilidad del trabajo */
+    public Source(
+        String contentIdArg,
+        SourceType sourceTypeArg,
+        String urlArg,
+        String transcriptUrlArg,
+        int versionArg,
+        Correlation correlationArg) {
+      this(
+          contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
+          null, null, null, null, null, null, null, null);
+    }
+  }
 
   /** @param state estado actual del trabajo
    * @param attempts intentos consumidos hasta el momento
