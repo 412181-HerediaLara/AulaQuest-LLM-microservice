@@ -125,6 +125,9 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
         .asInt();
   }
 
+  /** #7804: una fila de calibración en RUNNING cuenta porque el intento sigue sin nota. Hoy el
+   * worker solo la marca RUNNING y nunca la termina; cuando exista el cierre va a pasar a
+   * COMPLETED o FAILED, que no cuentan (ver el caso de los estados finales, más abajo). */
   @Test
   void calibrationQueuedAndRunningAttemptsAreCountedWithDeferredAttempts() throws Exception {
     OffsetDateTime oldest = OffsetDateTime.parse("2026-09-30T12:00:00Z");
@@ -166,6 +169,8 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
     assertThat(pending(other)).isEqualTo(2);
   }
 
+  /** Los dos estados en que el worker va a dejar una fila al cerrarla. Hoy ninguno se alcanza:
+   * el worker todavía no evalúa ni completa las filas de la cola de calibración. */
   @Test
   void completedAndFailedCalibrationRowsDoNotCountOrProvideAnOldestDate() throws Exception {
     OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);

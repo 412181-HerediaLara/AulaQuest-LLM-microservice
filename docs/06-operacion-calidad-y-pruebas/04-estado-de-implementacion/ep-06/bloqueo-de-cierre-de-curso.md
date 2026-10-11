@@ -10,8 +10,11 @@
 1. Tema 05 emite `ATTEMPT_CLOSED` al terminar un intento.
 2. El evaluador procesa la conversación y publica el resultado; si no puede evaluar, difiere
    y reintenta según el límite configurado.
-3. Al agotar los reintentos, el intento queda pendiente. Para reprocesarlo, Tema 05 debe reenviar
-   `ATTEMPT_CLOSED` con un `eventId` nuevo; cambiar solamente la configuración no lo reinicia.
+3. Al agotar los reintentos, el intento queda pendiente y **hoy no hay un camino acordado para
+   reprocesarlo**. `llm-service` lo volvería a evaluar si recibiera otro `ATTEMPT_CLOSED` del
+   mismo intento con un `eventId` nuevo, pero Tema 05 no tiene ese reenvío: admite un solo
+   `ATTEMPT_CLOSED` por intento y no vuelve a publicar uno ya enviado (revisado en su rama
+   `develop` el 2026-10-11). Cambiar solamente la configuración tampoco lo reinicia.
 4. Está pendiente que Cursos consulte los pendientes y aplique el bloqueo antes de cerrar.
    Hasta implementarlo, podría cerrar la cohorte aunque falten resultados. `llm-service` no
    aplica por sí mismo ese bloqueo.
@@ -22,6 +25,9 @@ para autorización docente es una dependencia distinta del nuevo control de cier
 La implementación del bloqueo en Cursos está pendiente; las pruebas locales solo verifican el conteo.
 El conteo incluye la cola de calibración (#7804), pero su activación sigue pendiente:
 la compuerta permanece apagada y el worker aún no evalúa ni completa esas filas.
+Además, la compuerta solo encola intentos que traen el desafío, y el `ATTEMPT_CLOSED` que
+Tema 05 publica por defecto todavía no lo incluye: mientras no activen su formato ampliado,
+esa cola queda vacía y el conteo coincide con el de diferidos.
 
 ## Qué hace
 
@@ -135,7 +141,7 @@ Acordadas con el responsable de la épica el 2026-10-09.
 - **Durante una caída del evaluador, ningún curso afectado se puede cerrar** hasta que se resuelvan
   los intentos diferidos. Es el comportamiento buscado.
 - **Un intento que agotó sus reintentos bloquea el curso hasta que alguien lo reprocese.** No se
-  resuelve solo.
+  resuelve solo, y hoy no existe un mecanismo para reprocesarlo: ver el punto 3 del flujo.
 - **Los avisos que terminan en la dead-letter no se cuentan.** Un `ATTEMPT_CLOSED` rechazado nunca
   llega a la cola de diferidos: ni el que vino mal formado ni el que se rechazó por otro motivo
   aunque trajera el curso válido (por ejemplo, un desafío sin calibración asignada). Ese intento
@@ -143,8 +149,12 @@ Acordadas con el responsable de la épica el 2026-10-09.
   (tarea #5007), ese segundo caso se podría contar.
 - **La compuerta de calibración sigue apagada.** Se prepara la lectura de esa cola, sin
   habilitar el encolado ni modificar el worker. El worker actual solo pasa filas a `RUNNING`;
-  todavía no las evalúa ni completa. Una fila en `RUNNING` sin nota seguirá contando.
-  #7804 no debe cerrarse hasta que se complete ese flujo y se acuerde la activación.
+  todavía no las evalúa ni completa.
+- **Una fila de calibración en `RUNNING` cuenta, y hoy no sale nunca de ese estado.** Se cuenta
+  porque el intento sigue sin nota. Cuando el worker evalúe y cierre esas filas, van a pasar a
+  `COMPLETED` o `FAILED`, que no cuentan. Hasta entonces, con la compuerta encendida, una fila
+  en `RUNNING` dejaría el curso con un pendiente permanente. Por eso #7804 no debe cerrarse ni
+  la compuerta activarse hasta que ese flujo esté completo.
 - **La lectura no limpia las colas.** Publicar una nota excluye el intento del conteo aunque
   quede una fila antigua; no modifica sus estados ni sustituye el trabajo pendiente del worker.
 
@@ -156,6 +166,8 @@ Acordadas con el responsable de la épica el 2026-10-09.
 | Nombre del servicio llamador | Servicio de cursos | Sin valor inventado: se configura cuando lo confirmen. |
 | Habilitar el scope `llm.evaluation.pending.read` | Equipo del API Gateway | Igual que `llm.evaluation.read`. |
 | Ajustar el texto de la US sobre la «ventana» | Product Owner | La evidencia es la descripción del pull request. |
+| Cómo se reprocesa un intento que agotó sus reintentos | Tema 05 y equipo del evaluador | Sin acuerdo. Tema 05 no reenvía `ATTEMPT_CLOSED`; hace falta definir quién lo dispara y por qué vía. |
+| Que la cola de calibración reciba intentos | Tema 05 | Depende de que activen el `ATTEMPT_CLOSED` con el desafío. |
 
 ## Pruebas
 

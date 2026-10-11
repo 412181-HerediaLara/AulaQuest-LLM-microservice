@@ -24,6 +24,13 @@ contratos YAML, configuración, mensajes, worker ni nuevas dependencias.
 - La compuerta `llm.evaluations.calibration-gate-enabled` permanece apagada.
 - El worker todavía marca `RUNNING`, pero no evalúa ni completa esas filas. Su finalización
   corresponde al responsable del evaluador. #7804 no debe cerrarse hasta resolverlo.
+  Una fila en `RUNNING` cuenta porque el intento sigue sin nota; al existir el cierre pasará a
+  `COMPLETED` o `FAILED`, que no cuentan.
+- La cola solo recibe intentos que traen el desafío. El `ATTEMPT_CLOSED` que Tema 05 publica por
+  defecto no lo incluye (su formato ampliado está apagado), así que hoy la cola queda vacía.
+- No hay un camino acordado para reprocesar un intento que agotó sus reintentos: Tema 05 admite
+  un solo `ATTEMPT_CLOSED` por intento y no lo reenvía. Revisado en su rama `develop` el
+  2026-10-11, en lectura.
 - El conteo excluye una nota ya publicada sin limpiar filas; no implementa recuperación
   ni reprocesamiento de la cola.
 - El acuerdo escrito y la implementación del cierre en Cursos (#5018) siguen pendientes.
