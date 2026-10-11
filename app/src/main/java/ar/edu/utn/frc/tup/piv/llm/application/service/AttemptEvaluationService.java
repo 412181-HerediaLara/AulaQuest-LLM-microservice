@@ -95,7 +95,9 @@ public class AttemptEvaluationService {
     /** No se pudo evaluar ahora: se publicó `SCORE_DEFERRED`. */
     DEFERRED,
     /** No hay evidencia para evaluar: se publicó `SCORE_NOT_EVALUATED`. */
-    NOT_EVALUATED
+    NOT_EVALUATED,
+    /** Su calibración dejó de ser válida: espera en la cola de calibración. */
+    CALIBRATION_PENDING
   }
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
@@ -257,18 +259,25 @@ public class AttemptEvaluationService {
     return score(attempt, admission.usable(), start);
   }
 
-  /** Reintenta un intento diferido. Es {@link #evaluate} sin volver a dejar la
-   * constancia del saneado ni a contar sus señales: ya se registraron en la
-   * primera evaluación. La marca de revisión sí se vuelve a guardar: si la
-   * primera pasada se deshizo por un error inesperado, se había perdido.
+  /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
+   * del saneado, y con la calibración del desafío revalidada una vez resuelto el
+   * intento, ya con su candado tomado.
    * @param attempt intento diferido a reintentar
-   * @return {@code COMPLETED}, {@code DEFERRED} o {@code NOT_EVALUATED} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o
+   *     {@code CALIBRATION_PENDING} */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
     var admission = evidence.resolve(attempt);
     if (admission.closed()) {
       return admission.closedAs();
     }
+    // Sin la calibración vigente no se invoca al modelo. Va después del candado y
+    // de la comprobación de "ya resuelto": no se encola lo que otro ya resolvió.
+    if (outcomes.deferToCalibration(attempt)) {
+      return EvaluationOutcome.CALIBRATION_PENDING;
+    }
+    // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
+    // por un error inesperado, se había perdido.
     outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript()));
     return score(attempt, admission.usable(), start);
   }

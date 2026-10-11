@@ -90,38 +90,32 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
-  void aRetryCarriesTheStoredChallengeIdToTheCalibrationCheckAndTheEvaluation() {
+  void aRetryCarriesTheStoredChallengeIdToTheEvaluation() {
     when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
 
     worker.retryDue();
 
-    var checked = ArgumentCaptor.forClass(ClosedAttempt.class);
-    verify(recorder).deferToCalibration(checked.capture());
-    assertThat(checked.getValue().challengeId()).isEqualTo(challengeId);
     var attempt = ArgumentCaptor.forClass(ClosedAttempt.class);
     verify(evaluation).retry(attempt.capture());
     assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
   }
 
   @Test
-  void aRetryWhoseCalibrationIsNoLongerValidDoesNotInvokeTheEvaluator() {
-    when(recorder.deferToCalibration(any())).thenReturn(true);
+  void aRetryThatWaitsForItsCalibrationIsNeitherAFailureNorAnAnnouncement() {
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.CALIBRATION_PENDING);
 
     worker.retryDue();
 
-    verify(evaluation, never()).retry(any());
     verify(deferred, never()).recordRetryFailure(any(), any(), any());
     verify(recorder, never()).recordRetryExhausted(any());
   }
 
   @Test
   void aRetryWhoseChallengeHasNoCalibrationCountsAsAFailedRetryAndKeepsTheRow() {
-    when(recorder.deferToCalibration(any()))
-        .thenThrow(new CalibrationNotAssignedException(challengeId));
+    when(evaluation.retry(any())).thenThrow(new CalibrationNotAssignedException(challengeId));
 
     worker.retryDue();
 
-    verify(evaluation, never()).retry(any());
     verify(deferred)
         .recordRetryFailure(
             eq(entry.attempt().attemptId()),

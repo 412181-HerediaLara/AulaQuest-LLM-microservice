@@ -76,11 +76,13 @@ class AttemptEvaluationServiceTest {
   private final ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository published = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.class);
   private final DeferredEvaluationRepository deferredQueue = mock(DeferredEvaluationRepository.class);
   private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
+  private final EvaluationAvailabilityService availability =
+      mock(EvaluationAvailabilityService.class);
   private final EvaluationOutcomeRecorder outcomes =
       new EvaluationOutcomeRecorder(
           events, deferredQueue, incidents,
           new EvaluationMetrics(null), mock(EvaluationReviewFlagPort.class),
-          mock(EvaluationAvailabilityService.class));
+          availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           rubrics,
@@ -89,6 +91,48 @@ class AttemptEvaluationServiceTest {
           mapper,
           new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true, 40),
           outcomes);
+
+  @Test
+  void aRetryWhoseCalibrationIsNoLongerValidWaitsForItAndNeverInvokesTheModel() {
+    when(availability.queueWhenUnavailable(
+            attempt.attemptId(), attempt.challengeId(), attempt.attemptId()))
+        .thenReturn(true);
+
+    var outcome = service.retry(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.CALIBRATION_PENDING);
+    verify(models, never()).invoke(any(), any(), any(), any(), any());
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(deferredQueue).markCompleted(attempt.attemptId());
+  }
+
+  @Test
+  void aRetryOfAnAttemptResolvedMeanwhileIsNotQueuedForCalibration() {
+    when(published.findByAttempt(attempt.attemptId()))
+        .thenReturn(
+            java.util.Optional.of(
+                mock(
+                    ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository
+                        .EvaluationRow.class)));
+    when(availability.queueWhenUnavailable(any(), any(), any())).thenReturn(true);
+
+    var outcome = service.retry(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.COMPLETED);
+    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
+    verify(models, never()).invoke(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void theRetryTakesTheAttemptLockBeforeLookingAtTheCalibration() {
+    when(availability.queueWhenUnavailable(any(), any(), any())).thenReturn(true);
+
+    service.retry(attempt);
+
+    var order = org.mockito.Mockito.inOrder(published, availability);
+    order.verify(published).lockAttempt(attempt.attemptId());
+    order.verify(availability).queueWhenUnavailable(any(), any(), any());
+  }
 
   @Test
   void theModelCallIsAttributedToTheEvaluatorDomainTheCourseAndTheLearner() {
