@@ -1,0 +1,46 @@
+server {
+  listen 8080;
+  server_name _;
+
+  location ~ ^/demo/tutor(?<target>/api/llm/.*)$ {
+    proxy_pass http://host.docker.internal:8086$target$is_args$args;
+    proxy_set_header Authorization "";
+    proxy_set_header X-Service-Id "${TUTOR_SERVICE_ID}";
+    proxy_set_header X-Service-Scopes "llm.tutor.interact";
+    proxy_set_header X-Principal-Type "service";
+    proxy_set_header X-User-Id "";
+    proxy_set_header X-User-Roles "";
+    proxy_set_header X-Delegated-User "";
+    proxy_set_header X-Request-Id $http_x_request_id;
+    proxy_set_header traceparent $http_traceparent;
+  }
+
+  location ~ ^/demo/admin(?<target>/api/llm/.*)$ {
+    proxy_pass http://host.docker.internal:8086$target$is_args$args;
+    proxy_set_header Authorization "";
+    proxy_set_header X-Service-Id "backoffice-service";
+    proxy_set_header X-Service-Scopes "llm.golden-set.manage llm.model-assignment.manage";
+    proxy_set_header X-Principal-Type "service";
+    proxy_set_header X-User-Id "";
+    proxy_set_header X-User-Roles "ADMIN";
+    proxy_set_header X-Delegated-User "11111111-1111-1111-1111-111111111111";
+    proxy_set_header X-Request-Id $http_x_request_id;
+    proxy_set_header traceparent $http_traceparent;
+  }
+
+  location /demo/control/ {
+    proxy_pass http://host.docker.internal:9090/;
+    proxy_set_header Authorization "";
+    proxy_set_header X-Service-Id "";
+    proxy_set_header X-Service-Scopes "";
+    proxy_set_header X-User-Id "";
+    proxy_set_header X-User-Roles "";
+  }
+
+  location /api/llm/public/ {
+    proxy_pass http://host.docker.internal:8086;
+    proxy_set_header Authorization "";
+    proxy_set_header X-Service-Id "";
+    proxy_set_header X-Service-Scopes "";
+  }
+}

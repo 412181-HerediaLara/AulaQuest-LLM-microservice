@@ -1,0 +1,4 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--tpi-bg, #f4f7fb); color: var(--tpi-text, #122033); font-family: var(--tpi-font-family, Inter, system-ui, sans-serif); }
+button, select { font: inherit; }

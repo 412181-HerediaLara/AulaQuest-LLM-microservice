@@ -57,6 +57,15 @@ management:
         enabled: true
       show-details: never
 llm:
+  # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
+  consumption:
+    # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
+    monthly-ceiling-usd: ${LLM_CONSUMPTION_MONTHLY_CEILING_USD:20}
+    # Si los cursos usan IA mientras Courses no informe el dato por cohorte.
+    course-ai-enabled: ${LLM_CONSUMPTION_COURSE_AI_ENABLED:true}
+    # El registro se escribe en un hilo propio con cola acotada; false lo escribe en el mismo hilo.
+    async-persist: ${LLM_CONSUMPTION_ASYNC_PERSIST:true}
+    queue-capacity: ${LLM_CONSUMPTION_QUEUE_CAPACITY:1000}
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
@@ -79,6 +88,8 @@ llm:
     # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
     demo-material:
       path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
+      # true: toda cohorte ve este material (pruebas de integración). Por defecto solo la del archivo.
+      all-cohorts: ${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:false}
     # EP-11 (historia 5362): `rag` lee documentos y fragmentos de las tablas del RAG, solo lectura.
     # Vacío por defecto: no se registra el bean y todo queda como hoy.
     material:
@@ -229,6 +240,12 @@ llm:
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
+    # Capa 3 (#4398): busca material del curso del pedido mientras corre el clasificador y lo
+    # agrega al prompt. Apagada, el tutor se comporta como antes. Nunca lo frena: sin material
+    # que respalde, con error o pasado timeout-ms, responde sin material.
+    retrieval:
+      enabled: ${LLM_TUTOR_RETRIEVAL_ENABLED:false}
+      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:800}
     # Capa 4: clasifica la intención del mensaje antes de llamar al modelo del tutor. Usa la
     # función "moderator" del AI Gateway; mientras esa función no tenga modelo asignado, o si
     # falla o tarda más que timeout-ms, el mensaje pasa al tutor como si la capa no existiera.
@@ -280,6 +297,11 @@ llm:
       max-pages-without-chunks-ratio: ${LLM_RAG_QUALITY_MAX_PAGES_WITHOUT_CHUNKS_RATIO:0.10}
     # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
     extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
+    # HU #3964 (T17/T18): descarga del material por URL prefirmada del almacenamiento
+    # compartido. La allowlist admite hosts internos (host o host:puerto) solo para
+    # el destino de las URLs prefirmadas; vacía por defecto.
+    presigned-download:
+      allowed-hosts: ${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:}
     video:
       # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
       enabled: ${LLM_RAG_VIDEO_ENABLED:true}

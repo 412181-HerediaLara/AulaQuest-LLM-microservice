@@ -1,10 +1,21 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.5.0
+  version: 3.6.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.6.0 (aditivo)
+
+    Fase 1 de consumo y costo de IA. Solo ADMIN (el Gateway inyecta `X-User-Roles`); 401 sin sesión, 403 sin el rol.
+    `GET /admin/consumption/summary|providers|domains|domains/{domain}|timeseries` y
+    `PUT /admin/consumption/providers/{provider_key}/funds`. Todo importe es una cadena decimal exacta en USD
+    (4 decimales), nunca número JSON, y toda respuesta trae `estimated: true`: el costo se calcula con los tokens
+    de la respuesta del proveedor y la tabla de precios, y puede diferir de la factura. Los cursos con la IA
+    desactivada quedan fuera salvo `include_non_ai=true`; el consumo sin curso se cuenta siempre. Ninguna
+    respuesta trae prompts, respuestas, alumnos ni cursos. Errores `application/problem+json` con `type`
+    `urn:tpi:llm:problem:<slug>` y la extensión `error`. Sin cambios en operaciones existentes.
 
     ## Cambios de la 3.5.0 (aditivo)
 
@@ -1566,6 +1577,106 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '422': {description: 'Ya existe un caso de benchmark con esa consulta para la cohorte (índice único idx_rag_bm_cases_cohort_query).', content: {application/problem+json: {schema: {type: object}}}}
+  /admin/consumption/summary:
+    get:
+      tags: [AI consumption]
+      summary: Monthly AI cost against the ceiling and total provider balance
+      description: |-
+        El bloque `month` mide el mes de `to` desde su día 1, sin importar `from`; un `to` futuro se recorta a hoy.
+        `projected_close_usd` es lineal (costo / días transcurridos x días del mes) y `is_partial` es true mientras el
+        mes no terminó. El techo sale de `llm.consumption.monthly-ceiling-usd`. `balance` suma los proveedores con uso
+        y no depende de `from`/`to`.
+      operationId: getAiConsumptionSummary
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Resumen, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionSummary'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/providers:
+    get:
+      tags: [AI consumption]
+      summary: Declared funds, consumption and remaining balance per provider
+      description: |-
+        Solo proveedores con llamadas registradas. `consumed_usd` es acumulado (sin rango) y respeta `include_non_ai`.
+        `remaining_usd` = declarado - consumido y puede ser negativo. Hoy ningún proveedor se consulta en vivo: todo
+        ítem es `DECLARED_ONLY` y `live_credit` es null. `last_funds_update` es null si nunca se declaró.
+      operationId: listAiConsumptionProviders
+      parameters: [{$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Saldo por proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalanceList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/providers/{provider_key}/funds:
+    put:
+      tags: [AI consumption]
+      summary: Declare the current total funded for a provider
+      description: |-
+        `amount_usd` es el total aportado vigente, no un incremento: la fila más reciente reemplaza a la anterior y el
+        historial se conserva (append-only). Cada carga se audita con autor y motivo. Idempotente por `Idempotency-Key`:
+        misma clave y mismo cuerpo devuelve la respuesta original sin duplicar; misma clave con otro cuerpo, o con la
+        original todavía en curso, responde 409. Un proveedor sin llamadas ni despliegue habilitado responde 404.
+      operationId: declareAiProviderFunds
+      parameters: [{$ref: '#/components/parameters/ProviderKey'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
+      responses:
+        '200': {description: Saldo del proveedor tras la carga, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalance'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {description: 'Monto inválido (`invalid_amount`: negativo, más de 4 decimales o ilegible), `reason` vacío o de más de 500 caracteres, o `Idempotency-Key` ausente o que no es UUID (`invalid_parameter`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/domains:
+    get:
+      tags: [AI consumption]
+      summary: Consumption per domain, ranked by cost
+      operationId: listAiConsumptionDomains
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Dominios ordenados por costo descendente, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/domains/{domain}:
+    get:
+      tags: [AI consumption]
+      summary: Detail of one domain with models and latency
+      description: Un dominio válido sin llamadas en el rango responde 200 con ceros y `models` vacío.
+      operationId: getAiConsumptionDomain
+      parameters: [{$ref: '#/components/parameters/ConsumptionDomain'}, {$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Detalle del dominio, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionDetail'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/timeseries:
+    get:
+      tags: [AI consumption]
+      summary: Consumption over time
+      description: |-
+        Sin huecos: los períodos sin llamadas traen ceros. Semana ISO (lunes a domingo) y mes calendario, en UTC.
+        `period_start`/`period_end` pueden salirse del rango pedido; `is_partial` marca el período que todavía no terminó.
+        El rango no puede superar 12 meses.
+      operationId: getAiConsumptionTimeseries
+      parameters:
+        - {name: granularity, in: query, required: true, description: 'Obligatoria: sin ella responde 422.', schema: {type: string, enum: [day, week, month]}}
+        - {name: domain, in: query, schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
+        - {$ref: '#/components/parameters/ConsumptionFrom'}
+        - {$ref: '#/components/parameters/ConsumptionTo'}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+      responses:
+        '200': {description: Serie temporal, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionTimeseries'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -1593,6 +1704,11 @@ components:
     PresetId: {name: presetId, in: path, required: true, schema: {type: string, format: uuid}}
     Page: {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
     Size: {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    ConsumptionFrom: {name: from, in: query, description: 'Primer día (ISO-8601, UTC, inclusivo). Por defecto, el 1 del mes en curso.', schema: {type: string, format: date}}
+    ConsumptionTo: {name: to, in: query, description: 'Último día (ISO-8601, UTC, inclusivo). Por defecto, hoy.', schema: {type: string, format: date}}
+    IncludeNonAi: {name: include_non_ai, in: query, description: 'Si suma el consumo de cursos con la IA desactivada.', schema: {type: boolean, default: false}}
+    ProviderKey: {name: provider_key, in: path, required: true, schema: {type: string, maxLength: 64}}
+    ConsumptionDomain: {name: domain, in: path, required: true, schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
   requestBodies:
     RubricInput: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricInput'}}}}
     GoldenSetInput: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}, copy_from_base_version_id: {type: string, format: uuid}}}}}}
@@ -1633,6 +1749,8 @@ components:
     ModelAdapterPage: {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/ModelAdapterPage'}}}}
     ApiPage: {description: Página de recursos cuyo detalle se mantiene en el controller, content: {application/json: {schema: {$ref: '#/components/schemas/ApiPage'}}}}
     ApiObject: {description: Recurso administrativo; sus campos concretos se describen en la operación y en el consumidor de referencia, content: {application/json: {schema: {$ref: '#/components/schemas/ApiObject'}}}}
+    ConsumptionProblem: {description: 'RFC 7807 con `type` `urn:tpi:llm:problem:<slug>` y la extensión `error`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+    ConsumptionUnauthorized: {description: 'Sin identidad validada. Lo emite el filtro de seguridad compartido: `type` `https://tpi.utn.frc/errors/no-autenticado` y sin la extensión `error`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionUnauthorized'}}}}
     ModerationCorpusCasePage: {description: Página de casos del corpus, content: {application/json: {schema: {type: object, required: [items, page, size, total, corpus_version], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationCorpusCase'}}, page: {type: integer}, size: {type: integer}, total: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationGoldenCaseWritten: {description: Caso agregado y versiones resultantes, content: {application/json: {schema: {type: object, required: [case, golden_version, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, golden_version: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationGoldenVersions: {description: Versiones del golden set, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationGoldenVersion'}}}}}}}
@@ -2535,3 +2653,131 @@ components:
               weight: {type: number}
               score: {type: integer, minimum: 0, maximum: 100}
               justification: {type: [string, 'null'], maxLength: 280}
+    UsdAmount: {type: string, pattern: '^-?\d+\.\d{4}$', example: '16.7500', description: 'USD exactos con 4 decimales; nunca número JSON'}
+    ConsumptionDomain: {type: string, enum: [tutor, agent, personalized_challenge, evaluator, rag, moderation, generator, open_answer_grader, platform, unattributed]}
+    ConsumptionPeriod: {type: object, required: [from, to], properties: {from: {type: string, format: date}, to: {type: string, format: date}}}
+    ConsumptionProblem:
+      type: object
+      required: [type, title, status, detail, instance, error]
+      properties:
+        type: {type: string, example: 'urn:tpi:llm:problem:invalid-parameter'}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string}
+        error: {type: string, enum: [unauthorized, forbidden, not_found, invalid_parameter, invalid_amount, idempotency_conflict, dependency_unavailable]}
+        parameter: {type: string, description: 'Solo en invalid_parameter: nombre del parámetro o header'}
+        retry_after: {type: integer, description: 'Solo en dependency_unavailable: segundos sugeridos'}
+    ConsumptionUnauthorized:
+      type: object
+      required: [type, title, status, detail, instance]
+      properties:
+        type: {type: string, example: 'https://tpi.utn.frc/errors/no-autenticado'}
+        title: {type: string, example: No autenticado}
+        status: {type: integer, const: 401}
+        detail: {type: string}
+        instance: {type: string}
+    MonthSummary:
+      type: object
+      required: [month, cost_usd, calls, tokens_in, tokens_out, ceiling_usd, ceiling_used_pct, projected_close_usd, is_partial]
+      properties:
+        month: {type: string, example: '2026-10', description: 'YYYY-MM'}
+        cost_usd: {$ref: '#/components/schemas/UsdAmount'}
+        calls: {type: integer, minimum: 0}
+        tokens_in: {type: integer, minimum: 0}
+        tokens_out: {type: integer, minimum: 0}
+        ceiling_usd: {$ref: '#/components/schemas/UsdAmount'}
+        ceiling_used_pct: {type: string, example: '25.00', description: 'Porcentaje con 2 decimales; puede superar 100'}
+        projected_close_usd: {$ref: '#/components/schemas/UsdAmount'}
+        is_partial: {type: boolean}
+    FundsBalance:
+      type: object
+      required: [funded_usd, consumed_usd, remaining_usd]
+      properties: {funded_usd: {$ref: '#/components/schemas/UsdAmount'}, consumed_usd: {$ref: '#/components/schemas/UsdAmount'}, remaining_usd: {$ref: '#/components/schemas/UsdAmount'}}
+    ConsumptionSummary:
+      type: object
+      required: [period, include_non_ai, month, balance, estimated]
+      properties:
+        period: {$ref: '#/components/schemas/ConsumptionPeriod'}
+        include_non_ai: {type: boolean}
+        month: {$ref: '#/components/schemas/MonthSummary'}
+        balance: {$ref: '#/components/schemas/FundsBalance'}
+        estimated: {type: boolean, const: true}
+    ProviderBalance:
+      type: object
+      required: [provider_key, display_name, funded_usd, consumed_usd, remaining_usd, live_status, live_credit, last_funds_update]
+      properties:
+        provider_key: {type: string}
+        display_name: {type: string, description: 'Nombre configurado; si no hay, la propia clave'}
+        funded_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
+        live_status: {type: string, enum: [LIVE, DECLARED_ONLY], description: 'Hoy siempre DECLARED_ONLY'}
+        live_credit:
+          type: [object, 'null']
+          properties: {remaining_usd: {$ref: '#/components/schemas/UsdAmount'}, checked_at: {type: string, format: date-time}}
+        last_funds_update:
+          type: [object, 'null']
+          properties: {by: {type: string, format: uuid}, at: {type: string, format: date-time}}
+    ProviderBalanceList:
+      type: object
+      required: [estimated, items]
+      properties: {estimated: {type: boolean, const: true}, items: {type: array, items: {$ref: '#/components/schemas/ProviderBalance'}}}
+    ProviderFundsInput:
+      type: object
+      required: [amount_usd, reason]
+      properties:
+        amount_usd: {type: string, description: 'Cadena decimal >= 0, hasta 4 decimales y 8 enteros', example: '20.0000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    DomainConsumption:
+      type: object
+      required: [domain, calls, tokens_in, tokens_out, cost_usd, avg_cost_per_call_usd, errors, error_rate_pct]
+      properties:
+        domain: {$ref: '#/components/schemas/ConsumptionDomain'}
+        calls: {type: integer}
+        tokens_in: {type: integer}
+        tokens_out: {type: integer}
+        cost_usd: {$ref: '#/components/schemas/UsdAmount'}
+        avg_cost_per_call_usd: {$ref: '#/components/schemas/UsdAmount'}
+        errors: {type: integer}
+        error_rate_pct: {type: string, example: '1.33'}
+    DomainConsumptionList:
+      type: object
+      required: [period, include_non_ai, estimated, items]
+      properties:
+        period: {$ref: '#/components/schemas/ConsumptionPeriod'}
+        include_non_ai: {type: boolean}
+        estimated: {type: boolean, const: true}
+        items: {type: array, items: {$ref: '#/components/schemas/DomainConsumption'}}
+    DomainConsumptionDetail:
+      allOf:
+        - {$ref: '#/components/schemas/DomainConsumption'}
+        - type: object
+          required: [period, include_non_ai, estimated, latency_ms, models]
+          properties:
+            period: {$ref: '#/components/schemas/ConsumptionPeriod'}
+            include_non_ai: {type: boolean}
+            estimated: {type: boolean, const: true}
+            latency_ms: {type: object, required: [p50, p95], properties: {p50: {type: integer}, p95: {type: integer}}}
+            models:
+              type: array
+              items:
+                type: object
+                required: [provider_key, model, calls, tokens_in, tokens_out, cost_usd, errors]
+                properties: {provider_key: {type: string}, model: {type: string}, calls: {type: integer}, tokens_in: {type: integer}, tokens_out: {type: integer}, cost_usd: {$ref: '#/components/schemas/UsdAmount'}, errors: {type: integer}}
+    ConsumptionTimeseries:
+      type: object
+      required: [granularity, timezone, domain, period, include_non_ai, estimated, points]
+      properties:
+        granularity: {type: string, enum: [day, week, month]}
+        timezone: {type: string, const: UTC}
+        domain: {type: [string, 'null'], description: 'null si no se filtró'}
+        period: {$ref: '#/components/schemas/ConsumptionPeriod'}
+        include_non_ai: {type: boolean}
+        estimated: {type: boolean, const: true}
+        points:
+          type: array
+          items:
+            type: object
+            required: [period_start, period_end, cost_usd, calls, tokens_in, tokens_out, is_partial]
+            properties: {period_start: {type: string, format: date}, period_end: {type: string, format: date}, cost_usd: {$ref: '#/components/schemas/UsdAmount'}, calls: {type: integer}, tokens_in: {type: integer}, tokens_out: {type: integer}, is_partial: {type: boolean}}

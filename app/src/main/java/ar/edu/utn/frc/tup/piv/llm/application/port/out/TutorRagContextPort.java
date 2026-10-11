@@ -7,8 +7,8 @@ import java.util.UUID;
 
 /** Contexto del material del curso para el tutor (EP-05), con la misma regla
  * de respaldo que el chat RAG (LLM-EP09-H04, #3961): los fragmentos que lo
- * respaldan, sus citas y el veredicto de la {@code SupportPolicy}. Todavía no
- * lo usa el tutor: cablearlo cambia lo que recibe Tema 05 y se decide aparte. */
+ * respaldan, sus citas y el veredicto de la {@code SupportPolicy}. Lo usa la
+ * capa 3 del tutor (#4398), apagada por defecto. */
 public interface TutorRagContextPort {
   /** @param courseCohortId cohorte del alumno (partición obligatoria)
    * @param question pregunta o mensaje del alumno
