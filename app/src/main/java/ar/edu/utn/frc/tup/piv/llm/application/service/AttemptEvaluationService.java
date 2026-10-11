@@ -242,7 +242,7 @@ public class AttemptEvaluationService {
    * @return {@code COMPLETED}, {@code DEFERRED} o {@code NOT_EVALUATED} */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    var admission = evidence.admit(attempt);
+    var admission = evidence.resolve(attempt);
     if (admission.closed()) {
       return admission.closedAs();
     }
@@ -262,7 +262,7 @@ public class AttemptEvaluationService {
    * @return {@code COMPLETED}, {@code DEFERRED} o {@code NOT_EVALUATED} */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    var admission = evidence.admit(attempt);
+    var admission = evidence.resolve(attempt);
     if (admission.closed()) {
       return admission.closedAs();
     }
