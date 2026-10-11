@@ -36,7 +36,9 @@ import org.testcontainers.utility.DockerImageName;
       // El worker de re-moderación (EP-08) reclama TODA la cola: si corriera de fondo le robaría los
       // trabajos a los ITs que lo manejan a mano (ModerationQueueRecoveryIT).
       "llm.moderation.queue.poll-delay-ms=3600000",
-      "llm.provider.fake.enabled=true"
+      "llm.provider.fake.enabled=true",
+      // El registro de llamadas de IA se escribe en el mismo hilo para que los ITs lo lean ya.
+      "llm.consumption.async-persist=false"
     })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")

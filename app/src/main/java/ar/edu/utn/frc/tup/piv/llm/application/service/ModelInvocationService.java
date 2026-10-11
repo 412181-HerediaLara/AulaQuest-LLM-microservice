@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
@@ -287,7 +288,8 @@ public class ModelInvocationService {
                     + "ms",
                 "Fallo al invocar el modelo de " + name(function),
                 ModelTimeoutException::new,
-                retries(function)));
+                retries(function)),
+            AiCallScope.current());
     return function == ModelFunction.TUTOR
         ? executor.runTutor(spec, operation,
             observation -> recordTutorFailure(deployment, observation))
@@ -475,7 +477,8 @@ public class ModelInvocationService {
                 result -> schema.validate(ModelFunction.TUTOR, result.text())), timedCall),
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
             + timeout.toMillis() + "ms", "Fallo al invocar el modelo de tutor",
-            ModelTimeoutException::new, false));
+            ModelTimeoutException::new, false),
+        AiCallScope.current());
     return executor.runTutor(spec, operation, observation::set);
   }
 

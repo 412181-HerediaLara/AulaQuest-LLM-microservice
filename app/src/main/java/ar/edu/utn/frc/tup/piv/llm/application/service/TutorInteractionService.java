@@ -8,6 +8,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -251,7 +254,11 @@ public class TutorInteractionService {
 
       Conversation conversation =
           existing != null ? existing : conversations.save(nuevaConversacion(request));
-      TurnResult turn = classifiedTurn(request, conversation, traceId, actor);
+      TurnResult turn =
+          AiCallScope.with(
+              new AiCallAttribution(
+                  AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
+              () -> classifiedTurn(request, conversation, traceId, actor));
       response = turn.response();
       guard = turn.guard();
     }
