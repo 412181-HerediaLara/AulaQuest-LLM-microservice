@@ -1,0 +1,117 @@
+package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundAllowlist;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** Descarga el material desde la URL prefirmada de solo lectura del
+ * almacenamiento compartido (HU #3964 / T17). Hace un GET HTTP directo, sin el
+ * token M2M y sin seguir redirects, y solo admite destinos de la allowlist de
+ * almacenamiento (T18). La URL prefirmada es un secreto: no se loguea ni viaja
+ * en ninguna excepción. */
+@Component
+public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
+
+  /** Status usado para señalar que el cuerpo superó el tope permitido. */
+  private static final int PAYLOAD_TOO_LARGE = 413;
+
+  /** Status de una URL rechazada antes de emitir la petición. */
+  private static final int HTTP_BAD_REQUEST = 400;
+
+  /** Primer status de la familia 2xx (respuesta exitosa). */
+  private static final int HTTP_OK_MIN = 200;
+
+  /** Primer status fuera de la familia 2xx. */
+  private static final int HTTP_OK_MAX = 300;
+
+  /** Tiempo de conexión máximo con el almacenamiento. */
+  private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+
+  /** Cliente HTTP hacia el almacenamiento; no sigue redirects. */
+  private final HttpClient http;
+
+  /** Allowlist de hosts del almacenamiento (host o host:puerto). */
+  private final List<String> allowedHosts;
+
+  /** Tope de tiempo de la descarga, en milisegundos. */
+  private final Duration timeout;
+
+  /** Tope de bytes aceptado para el objeto descargado. */
+  private final long maxBytes;
+
+  /** @param allowedHostsParam allowlist de hosts separada por comas
+   * @param timeoutMsParam tope de tiempo de la descarga, en milisegundos
+   * @param maxBytesParam tope de bytes del objeto, en bytes */
+  public PresignedObjectDownloadAdapter(
+      @Value("${llm.rag.presigned-download.allowed-hosts:}") String allowedHostsParam,
+      @Value("${llm.rag.extraction-timeout-ms:10000}") long timeoutMsParam,
+      @Value("${llm.rag.max-upload-bytes:26214400}") long maxBytesParam) {
+    this.http =
+        HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(CONNECT_TIMEOUT)
+            .build();
+    this.allowedHosts =
+        Arrays.stream(allowedHostsParam.split(",")).map(String::trim).filter(h -> !h.isEmpty())
+            .toList();
+    this.timeout = Duration.ofMillis(timeoutMsParam);
+    this.maxBytes = maxBytesParam;
+  }
+
+  /** @param presignedUrl URL prefirmada de lectura
+   * @param traceparent contexto de traza a propagar, o {@code null}
+   * @param requestId identificador de correlación a propagar
+   * @return los bytes del documento
+   * @throws ObjectDownloadException si el destino no se admite, la descarga
+   *     falla o el cuerpo supera el tope */
+  @Override
+  public byte[] download(String presignedUrl, String traceparent, String requestId) {
+    URI uri;
+    try {
+      uri = OutboundAllowlist.require(presignedUrl, allowedHosts);
+    } catch (IllegalArgumentException rejectedUrl) {
+      throw new ObjectDownloadException(
+          "La URL prefirmada no es un destino admisible", HTTP_BAD_REQUEST, rejectedUrl);
+    }
+    HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(timeout).GET();
+    if (requestId != null && !requestId.isBlank()) {
+      request.header("X-Request-Id", requestId);
+    }
+    if (traceparent != null && !traceparent.isBlank()) {
+      request.header("traceparent", traceparent);
+    }
+    HttpResponse<byte[]> response;
+    try {
+      response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new ObjectDownloadException("La descarga del objeto fue interrumpida", 0, interrupted);
+    } catch (IOException networkFailure) {
+      throw new ObjectDownloadException(
+          "No se pudo contactar el almacenamiento", 0, networkFailure);
+    }
+    if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
+      throw new ObjectDownloadException(
+          "El almacenamiento rechazó la descarga", response.statusCode());
+    }
+    byte[] body = response.body();
+    if (body == null || body.length == 0) {
+      throw new ObjectDownloadException("El objeto descargado está vacío", 0);
+    }
+    if (body.length > maxBytes) {
+      throw new ObjectDownloadException("El objeto supera el tamaño máximo permitido",
+          PAYLOAD_TOO_LARGE);
+    }
+    return body;
+  }
+}

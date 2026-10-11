@@ -17,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementServi
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,14 +24,15 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.mockito.InOrder;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 class CourseMaterialListenerTest {
   private static final String TRACEPARENT =
       "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+  private static final String HASH = "a".repeat(64);
 
   private RagMaterialIngestionService materialIngestion;
   private RagDocumentRepository documents;
@@ -73,14 +73,25 @@ class CourseMaterialListenerTest {
         + "\"payload\":" + payload + "}";
   }
 
+  private String publishedPayload(UUID cohort, UUID materialId) {
+    return "{\"materialId\":\"" + materialId + "\",\"version\":1,"
+        + "\"object\":{\"bucket\":\"course-materials\","
+        + "\"key\":\"cohorts/" + cohort + "/apunte.pdf\","
+        + "\"uri\":\"https://storage.internal/apunte.pdf?sig=1\"},"
+        + "\"contentHash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
+        + "\"sizeBytes\":2048,\"mediaType\":\"application/pdf\",\"fileName\":\"apunte.pdf\","
+        + "\"courseCohortId\":\"" + cohort + "\","
+        + "\"ownership\":{\"uploadedBy\":\"" + UUID.randomUUID() + "\","
+        + "\"ownerService\":\"courses-service\"},"
+        + "\"publishedAt\":\"2026-10-06T18:46:30Z\"}";
+  }
+
   @Test
-  void enqueuesAnUploadedLink() {
+  void enqueuesAPublishedMaterialWithItsReferenceDescriptor() {
     UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
     String body =
-        envelope(
-            "COURSE_MATERIAL_UPLOADED",
-            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\","
-                + "\"url\":\"https://spring.io\",\"version\":1}");
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, materialId));
 
     listener.onMessage(body, cohort.toString(), headers());
 
@@ -88,61 +99,49 @@ class CourseMaterialListenerTest {
         .enqueue(
             eq(cohort),
             argThat(source ->
-                "c1".equals(source.contentId())
-                    && source.sourceType() == SourceType.LINK
-                    && "https://spring.io".equals(source.url())
+                materialId.toString().equals(source.contentId())
+                    && source.sourceType() == SourceType.FILE
+                    && "https://storage.internal/apunte.pdf?sig=1".equals(source.url())
+                    && ("course-materials/cohorts/" + cohort + "/apunte.pdf").equals(
+                        source.objectRef())
+                    && HASH.equals(source.contentHash())
+                    && "application/pdf".equals(source.mediaType())
+                    && "apunte.pdf".equals(source.fileName())
+                    && source.sizeBytes() == 2048L
                     && source.version() == 1));
   }
 
   @Test
-  void anUploadedFileUsesTheDownloadUrl() {
+  void retiresARetiredMaterialCancellingItsOpenJobsFirst() {
     UUID cohort = UUID.randomUUID();
-    String body =
-        envelope(
-            "COURSE_MATERIAL_UPLOADED",
-            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c2\",\"type\":\"FILE\","
-                + "\"downloadUrl\":\"/api/courses/contents/c2/download\",\"version\":2}");
-
-    listener.onMessage(body, cohort.toString(), headers());
-
-    verify(materialIngestion)
-        .enqueue(
-            eq(cohort),
-            argThat(source ->
-                "c2".equals(source.contentId())
-                    && source.sourceType() == SourceType.FILE
-                    && "/api/courses/contents/c2/download".equals(source.url())
-                    && source.version() == 2));
-  }
-
-  @Test
-  void aRemovedMaterialCancelsItsOpenJobsBeforeRetiringIt() {
-    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
     UUID docId = UUID.randomUUID();
-    when(ingestionJobs.cancelOpenFor(cohort, "c1")).thenReturn(2);
-    when(documents.findNotRetiredByContent(cohort, "c1"))
+    when(ingestionJobs.cancelOpenFor(cohort, materialId.toString())).thenReturn(2);
+    when(documents.findNotRetiredByContent(cohort, materialId.toString()))
         .thenReturn(List.of(new RagDocument(
             new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
             new RagDocument.Metadata("f", 1, 1, 1, "p"),
             new RagDocument.Lifecycle(true))));
     String body =
         envelope(
-            "COURSE_MATERIAL_REMOVED",
-            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\"}");
+            "COURSE_MATERIAL_RETIRED",
+            "{\"materialId\":\"" + materialId + "\",\"version\":1,"
+                + "\"courseCohortId\":\"" + cohort + "\","
+                + "\"retiredBy\":\"" + UUID.randomUUID() + "\","
+                + "\"retiredAt\":\"2026-10-06T19:00:00Z\"}");
 
     listener.onMessage(body, cohort.toString(), headers());
 
     // El orden importa: si un trabajo en cola sobreviviera al descarte, volvería
-    // a indexar el material que el paso siguiente retira (#3983: retiro auditado,
-    // con retired_at y caché invalidada, en vez de una simple desactivación).
+    // a indexar el material que el paso siguiente retira.
     InOrder order = inOrder(ingestionJobs, versions);
-    order.verify(ingestionJobs).cancelOpenFor(cohort, "c1");
+    order.verify(ingestionJobs).cancelOpenFor(cohort, materialId.toString());
     order.verify(versions)
         .retireAll(
             argThat(retired -> retired.size() == 1 && retired.get(0).id().equals(docId)),
             eq(cohort),
             eq(new RagVersionAuditPort.Actor(null, "req-1", TRACEPARENT)),
-            eq(CourseMaterialListener.REMOVED_REASON));
+            eq(CourseMaterialListener.RETIRED_REASON));
   }
 
   @Test
@@ -150,10 +149,7 @@ class CourseMaterialListenerTest {
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(false);
     UUID cohort = UUID.randomUUID();
     String body =
-        envelope(
-            "COURSE_MATERIAL_UPLOADED",
-            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\","
-                + "\"url\":\"https://x\",\"version\":1}");
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
 
     listener.onMessage(body, cohort.toString(), headers());
 
@@ -171,27 +167,7 @@ class CourseMaterialListenerTest {
   }
 
   @Test
-  void anAlreadyPendingMaterialIsLoggedAndNotRequeued() {
-    UUID cohort = UUID.randomUUID();
-    // Optional.empty() es la respuesta de la cola cuando ese material y versión ya
-    // tienen un trabajo pendiente o en curso: es la ruta que el nombre describe.
-    when(materialIngestion.enqueue(eq(cohort), any())).thenReturn(Optional.empty());
-    String body =
-        envelope(
-            "COURSE_MATERIAL_UPLOADED",
-            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\","
-                + "\"url\":\"https://x\",\"version\":1}");
-
-    listener.onMessage(body, cohort.toString(), headers());
-
-    // El ACK ya se consumió al reservar el eventId: no se manda a DLQ, porque la
-    // deduplicación la garantiza la cola, no el listener.
-    verify(materialIngestion).enqueue(eq(cohort), any());
-    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
-  }
-
-  @Test
-  void aMaterialEventWithoutTypeGoesToDeadLetter() {
+  void theLegacyUploadedEventIsNoLongerConsumed() {
     UUID cohort = UUID.randomUUID();
     String body =
         envelope(
@@ -200,31 +176,65 @@ class CourseMaterialListenerTest {
 
     listener.onMessage(body, cohort.toString(), headers());
 
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anAlreadyPendingMaterialIsLoggedAndNotRequeued() {
+    UUID cohort = UUID.randomUUID();
+    when(materialIngestion.enqueue(eq(cohort), any())).thenReturn(Optional.empty());
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), any());
+    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithoutObjectGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            "{\"materialId\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+                + "\"contentHash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
+                + "\"sizeBytes\":2048,\"mediaType\":\"application/pdf\",\"fileName\":\"f.pdf\","
+                + "\"courseCohortId\":\"" + cohort + "\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
     verify(materialIngestion, never()).enqueue(any(), any());
   }
 
   @Test
-  void anUnknownMaterialTypeGoesToDeadLetter() {
+  void aPublishedMaterialWithAWrongHashAlgorithmGoesToDeadLetter() {
     UUID cohort = UUID.randomUUID();
     String body =
         envelope(
-            "COURSE_MATERIAL_UPLOADED",
-            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"PODCAST\","
-                + "\"url\":\"https://x\"}");
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"SHA-256\"", "\"MD5\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
   }
 
   @Test
-  void aMaterialEventWhoseCohortIsNotAUuidGoesToDeadLetter() {
+  void aPublishedMaterialWithACohortThatIsNotAUuidGoesToDeadLetter() {
     String body =
         envelope(
-            "COURSE_MATERIAL_UPLOADED",
-            "{\"courseCohortId\":\"no-es-uuid\",\"contentId\":\"c1\",\"type\":\"LINK\","
-                + "\"url\":\"https://x\"}");
+            "COURSE_MATERIAL_PUBLISHED",
+            "{\"materialId\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+                + "\"object\":{\"bucket\":\"course-materials\",\"key\":\"cohorts/x/f.pdf\","
+                + "\"uri\":\"https://storage/f.pdf\"},"
+                + "\"contentHash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
+                + "\"sizeBytes\":2048,\"mediaType\":\"application/pdf\",\"fileName\":\"f.pdf\","
+                + "\"courseCohortId\":\"no-es-uuid\"}");
 
     listener.onMessage(body, "k", headers());
 
@@ -232,21 +242,8 @@ class CourseMaterialListenerTest {
   }
 
   @Test
-  void aLinkWithoutUrlGoesToDeadLetter() {
-    UUID cohort = UUID.randomUUID();
-    String body =
-        envelope(
-            "COURSE_MATERIAL_UPLOADED",
-            "{\"courseCohortId\":\"" + cohort + "\",\"contentId\":\"c1\",\"type\":\"LINK\"}");
-
-    listener.onMessage(body, cohort.toString(), headers());
-
-    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
-  }
-
-  @Test
-  void aRemovalWithoutCohortOrContentGoesToDeadLetter() {
-    String body = envelope("COURSE_MATERIAL_REMOVED", "{\"contentId\":\"c1\"}");
+  void aRetiredMaterialWithoutCohortOrMaterialIdGoesToDeadLetter() {
+    String body = envelope("COURSE_MATERIAL_RETIRED", "{\"version\":1}");
 
     listener.onMessage(body, "k", headers());
 
@@ -257,7 +254,7 @@ class CourseMaterialListenerTest {
   @Test
   void anInvalidEnvelopeGoesToDeadLetter() {
     String body =
-        "{\"eventId\":\"not-a-uuid\",\"eventType\":\"COURSE_MATERIAL_UPLOADED\","
+        "{\"eventId\":\"not-a-uuid\",\"eventType\":\"COURSE_MATERIAL_PUBLISHED\","
             + "\"eventVersion\":1,\"timestamp\":\"2026-09-30T11:00:00Z\","
             + "\"producer\":\"tema-02-courses-service\",\"payload\":{}}";
 

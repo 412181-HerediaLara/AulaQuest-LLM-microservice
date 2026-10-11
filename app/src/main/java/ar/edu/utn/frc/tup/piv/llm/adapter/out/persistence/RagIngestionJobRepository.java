@@ -29,7 +29,8 @@ public class RagIngestionJobRepository {
   /** Columnas devueltas por los SELECT de esta clase. */
   private static final String COLUMNS =
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
-          + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at";
+          + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
+          + " object_ref, content_hash, media_type, size_bytes, file_name";
 
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
@@ -80,8 +81,9 @@ public class RagIngestionJobRepository {
     int inserted =
         jdbc.update(
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
-                + " transcript_url, version, traceparent, request_id)"
-                + " select ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
+                + " media_type, size_bytes, file_name)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING'))",
             id,
@@ -93,6 +95,11 @@ public class RagIngestionJobRepository {
             source.version(),
             source.correlation() == null ? null : source.correlation().traceparent(),
             source.correlation() == null ? null : source.correlation().requestId(),
+            source.objectRef(),
+            source.contentHash(),
+            source.mediaType(),
+            source.sizeBytes(),
+            source.fileName(),
             courseCohortId,
             source.contentId(),
             source.version());
@@ -348,7 +355,15 @@ public class RagIngestionJobRepository {
             rs.getString("transcript_url"),
             rs.getInt("version"),
             new RagIngestionJob.Correlation(
-                rs.getString("traceparent"), rs.getString("request_id"))),
+                rs.getString("traceparent"), rs.getString("request_id")),
+            rs.getString("object_ref"),
+            rs.getString("content_hash"),
+            rs.getString("media_type"),
+            rs.getString("file_name"),
+            rs.getObject("size_bytes", Long.class),
+            null,
+            null,
+            null),
         new RagIngestionJob.Progress(
             RagJobState.valueOf(rs.getString("state")),
             rs.getInt("attempts"),

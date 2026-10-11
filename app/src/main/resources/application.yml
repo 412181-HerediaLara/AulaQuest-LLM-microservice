@@ -241,6 +241,11 @@ llm:
       max-pages-without-chunks-ratio: ${LLM_RAG_QUALITY_MAX_PAGES_WITHOUT_CHUNKS_RATIO:0.10}
     # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
     extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
+    # HU #3964 (T17/T18): descarga del material por URL prefirmada del almacenamiento
+    # compartido. La allowlist admite hosts internos (host o host:puerto) solo para
+    # el destino de las URLs prefirmadas; vacía por defecto.
+    presigned-download:
+      allowed-hosts: ${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:}
     video:
       # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
       enabled: ${LLM_RAG_VIDEO_ENABLED:true}

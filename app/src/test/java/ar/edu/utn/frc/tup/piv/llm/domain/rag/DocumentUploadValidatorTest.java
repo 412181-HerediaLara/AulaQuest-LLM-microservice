@@ -94,4 +94,46 @@ class DocumentUploadValidatorTest {
     big[4] = '-';
     return big;
   }
+
+  @Test
+  void validatePdfMediaTypeAcceptsOnlyPdf() {
+    assertThatCode(() -> validator.validatePdfMediaType("application/pdf"))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> validator.validatePdfMediaType("application/msword"))
+        .isInstanceOf(MaterialRejectionException.class)
+        .hasFieldOrPropertyWithValue("code", DocumentUploadValidator.UNSUPPORTED_MEDIA_TYPE);
+  }
+
+  @Test
+  void validateDeclaredMaterialSizeEnforcesTheContractCap() {
+    assertThatCode(() -> validator.validateDeclaredMaterialSize(1024L))
+        .doesNotThrowAnyException();
+    assertThatCode(
+            () -> validator.validateDeclaredMaterialSize(DocumentUploadValidator.MAX_DECLARED_BYTES))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> validator.validateDeclaredMaterialSize(null))
+        .isInstanceOf(MaterialRejectionException.class)
+        .hasFieldOrPropertyWithValue("code", DocumentUploadValidator.SIZE_LIMIT_EXCEEDED);
+    assertThatThrownBy(() -> validator.validateDeclaredMaterialSize(0L))
+        .isInstanceOf(MaterialRejectionException.class)
+        .hasFieldOrPropertyWithValue("code", DocumentUploadValidator.SIZE_LIMIT_EXCEEDED);
+    assertThatThrownBy(
+            () ->
+                validator.validateDeclaredMaterialSize(
+                    DocumentUploadValidator.MAX_DECLARED_BYTES + 1))
+        .isInstanceOf(MaterialRejectionException.class)
+        .hasFieldOrPropertyWithValue("code", DocumentUploadValidator.SIZE_LIMIT_EXCEEDED);
+  }
+
+  @Test
+  void validatePdfSignatureRejectsAnythingWithoutThePdfMagic() {
+    assertThatCode(() -> validator.validatePdfSignature("%PDF-1.7".getBytes()))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> validator.validatePdfSignature("PK\u0003\u0004docx".getBytes()))
+        .isInstanceOf(MaterialRejectionException.class)
+        .hasFieldOrPropertyWithValue("code", DocumentUploadValidator.INVALID_FILE);
+    assertThatThrownBy(() -> validator.validatePdfSignature(null))
+        .isInstanceOf(MaterialRejectionException.class)
+        .hasFieldOrPropertyWithValue("code", DocumentUploadValidator.INVALID_FILE);
+  }
 }

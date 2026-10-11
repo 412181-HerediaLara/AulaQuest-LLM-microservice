@@ -93,7 +93,6 @@ public final class OutboundUrlGuard {
   }
 
   /** Resuelve el {@code Location} de un redirect contra la URL actual.
-   *
    * @param currentUrl URL de la petición que devolvió el redirect
    * @param location valor crudo del header {@code Location}
    * @return la URL absoluta del siguiente salto

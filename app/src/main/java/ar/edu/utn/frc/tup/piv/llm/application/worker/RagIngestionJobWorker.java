@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -95,8 +96,11 @@ public class RagIngestionJobWorker {
   /** Extrae el texto principal de una URL externa (LINK). */
   private final UrlExtractionPort urlExtraction;
 
-  /** Descarga binarios y transcripciones de Cursos por el Gateway (FILE/VIDEO). */
+  /** Descarga binarios y transcripciones de Cursos por el Gateway (VIDEO). */
   private final CourseContentPort courseContent;
+
+  /** Descarga el PDF por la URL prefirmada del almacenamiento (FILE, T17). */
+  private final ObjectDownloadPort objectDownload;
 
   /** Extrae la transcripción de subtítulos de un video (VIDEO). */
   private final VideoTranscriptPort videoTranscript;
@@ -135,6 +139,7 @@ public class RagIngestionJobWorker {
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
     this.courseContent = dependencies.extractors().courseContent();
+    this.objectDownload = dependencies.extractors().objectDownload();
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documentExtraction();
     this.diagramEnricher =
@@ -152,15 +157,11 @@ public class RagIngestionJobWorker {
     this.backoff = options.backoff();
   }
 
-  /** Extractores de texto por tipo de material.
-   * @param urlExtraction extractor de enlaces (LINK)
-   * @param courseContent descarga de Cursos (FILE/VIDEO)
-   * @param videoTranscript subtítulos del proveedor (VIDEO)
-   * @param documentExtraction extracción de documentos (FILE)
-   * @param diagramDetector detección de diagramas del PDF (FILE, #3989) */
+  // Extractores de texto por tipo de material, según la fuente.
   public record Extractors(
       UrlExtractionPort urlExtraction,
       CourseContentPort courseContent,
+      ObjectDownloadPort objectDownload,
       VideoTranscriptPort videoTranscript,
       DocumentExtractionPort documentExtraction,
       DiagramDetectionPort diagramDetector) { }
@@ -289,12 +290,16 @@ public class RagIngestionJobWorker {
     };
   }
 
-  /** Descarga el binario por el Gateway, lo valida y extrae texto y páginas.
+  /** Descarga el PDF por la URL prefirmada, valida el descriptor declarado
+   * (tipo y tamaño) y la firma binaria, y extrae texto y páginas.
    * @param job trabajo FILE
    * @return las páginas extraídas y el binario descargado */
   private Extraction extractFile(RagIngestionJob job) {
-    byte[] bytes = courseContent.downloadDocument(job.url(), job.traceparent(), job.requestId());
-    uploadValidator.validateContent(bytes, job.contentId());
+    // Rechazo temprano por metadatos declarados, antes de descargar (T19).
+    uploadValidator.validatePdfMediaType(job.source().mediaType());
+    uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
+    byte[] bytes = objectDownload.download(job.url(), job.traceparent(), job.requestId());
+    uploadValidator.validatePdfSignature(bytes);
     try {
       List<ExtractedPage> pages = documentExtraction.extractTextWithPages(bytes).pages();
       return new Extraction(diagramEnricher.enrich(pages, bytes), bytes);

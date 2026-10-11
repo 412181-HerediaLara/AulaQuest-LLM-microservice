@@ -18,6 +18,21 @@ public final class DocumentUploadValidator {
   /** Factor de conversión de bytes a megabytes usado en los mensajes. */
   private static final double BYTES_PER_MEGABYTE = 1024.0 * 1024.0;
 
+  /** Tipo declarado admitido por el contrato en esta etapa (solo PDF). */
+  static final String PDF_MEDIA_TYPE = "application/pdf";
+
+  /** Tope efectivo declarado por Cursos (contrato §5.2), en bytes. */
+  static final long MAX_DECLARED_BYTES = 20_971_520L;
+
+  /** Código canónico del contrato para un tipo no soportado (T19). */
+  static final String UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE";
+
+  /** Código canónico del contrato para un tamaño excedido (T19). */
+  static final String SIZE_LIMIT_EXCEEDED = "SIZE_LIMIT_EXCEEDED";
+
+  /** Código canónico del contrato para un archivo inválido (T19). */
+  static final String INVALID_FILE = "INVALID_FILE";
+
   /** Tamaño máximo, en bytes, aceptado para una fuente subida. */
   private final long maxUploadBytes;
 
@@ -58,6 +73,38 @@ public final class DocumentUploadValidator {
               + " no es un documento válido: su contenido no es PDF ni un archivo ofimático"
               + " soportado (Word, Excel, PowerPoint, OpenDocument o RTF). Verificá que el archivo"
               + " no esté corrupto.");
+    }
+  }
+
+  /** Rechazo temprano por tipo declarado, antes de descargar (HU #3964 / T19).
+   * En esta etapa el contrato solo admite PDF.
+   * @param mediaType tipo declarado por Cursos
+   * @throws MaterialRejectionException con {@code UNSUPPORTED_MEDIA_TYPE} */
+  public void validatePdfMediaType(String mediaType) {
+    if (!PDF_MEDIA_TYPE.equals(mediaType)) {
+      throw new MaterialRejectionException(
+          UNSUPPORTED_MEDIA_TYPE, "El material no es un PDF declarado: " + mediaType);
+    }
+  }
+
+  /** Rechazo temprano por tamaño declarado, antes de descargar (T19).
+   * @param sizeBytes tamaño declarado por Cursos, en bytes
+   * @throws MaterialRejectionException con {@code SIZE_LIMIT_EXCEEDED} */
+  public void validateDeclaredMaterialSize(Long sizeBytes) {
+    if (sizeBytes == null || sizeBytes < 1 || sizeBytes > MAX_DECLARED_BYTES) {
+      throw new MaterialRejectionException(
+          SIZE_LIMIT_EXCEEDED, "El material supera el tamaño máximo permitido");
+    }
+  }
+
+  /** Valida la firma binaria de PDF {@code %PDF-} sobre los bytes descargados
+   * (T19), sin mirar extensión ni Content-Type.
+   * @param bytes contenido descargado
+   * @throws MaterialRejectionException con {@code INVALID_FILE} */
+  public void validatePdfSignature(byte[] bytes) {
+    if (bytes == null || !matchesMagic(bytes, PDF_MAGIC)) {
+      throw new MaterialRejectionException(
+          INVALID_FILE, "El material descargado no tiene la firma de un PDF válido");
     }
   }
 

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
@@ -46,21 +47,18 @@ public class RagIngestionJobWorkerConfig {
     return new RagMaterialIndexer.Stores(vectorStore, documents, jobs, writers);
   }
 
-  /** @param urlExtraction extractor de enlaces
-   * @param courseContent descarga de contenido de Cursos
-   * @param videoTranscript extractor de transcripciones de video
-   * @param documentExtraction extracción de documentos
-   * @param diagramDetector detección de diagramas del PDF (#3989)
-   * @return extractores por tipo de material */
+  // Extractores por tipo de material, con la descarga por URL prefirmada.
   @Bean
-  public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
+  static RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
       UrlExtractionPort urlExtraction,
       CourseContentPort courseContent,
+      ObjectDownloadPort objectDownload,
       VideoTranscriptPort videoTranscript,
       DocumentExtractionPort documentExtraction,
       ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector) {
     return new RagIngestionJobWorker.Extractors(
-        urlExtraction, courseContent, videoTranscript, documentExtraction, diagramDetector);
+        urlExtraction, courseContent, objectDownload, videoTranscript, documentExtraction,
+        diagramDetector);
   }
 
   /** @param jobs cola interna de trabajos
