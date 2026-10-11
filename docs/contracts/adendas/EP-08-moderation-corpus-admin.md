@@ -1,7 +1,8 @@
 # Adenda EP-08 · MOD-H09 — API admin del corpus de moderación (propuesta de contrato 3.4.0)
 
-> **Estado: PROPUESTA para aprobación (H09-T02).** Todavía **no** está en
-> `llm-service.openapi.yaml`. Diseño: [`11-moderacion-corpus-editable.md`](../../02-arquitectura-y-plataforma/11-moderacion-corpus-editable.md).
+> **Estado: PROPUESTA para aprobación (H09-T02).** Ya pasaron a `llm-service.openapi.yaml` (3.4.0)
+> el listado, el alta, la edición, la baja, las categorías (T06) y las sugerencias (T07). Aquí queda
+> pendiente solo **exportar** (T08). Diseño: [`11-moderacion-corpus-editable.md`](../../02-arquitectura-y-plataforma/11-moderacion-corpus-editable.md).
 
 ## Por qué es una adenda y no un cambio directo
 
@@ -80,14 +81,6 @@ categorías y exporta el corpus a `.jsonl`. El golden set es de solo lectura. Re
       parameters: [{name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [reason], properties: {reason: {type: string, minLength: 1, maxLength: 500}}}}}}
       responses: {'200': {$ref: '#/components/responses/ModerationCorpusCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
-  /admin/moderation/corpus/suggestions:
-    get:
-      operationId: suggestModerationCorpusCases
-      summary: Sugerencias del buscador (ADMIN)
-      description: Con `q` de 2 o más caracteres devuelve hasta 10 casos y categorías que contienen lo escrito, sin distinguir tildes ni mayúsculas. Sin coincidencias, listas vacías. Con menos de 2 caracteres, 400.
-      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
-      parameters: [{name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 200}}]
-      responses: {'200': {$ref: '#/components/responses/ModerationCorpusSuggestions'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/corpus/categories:
     get:
       operationId: listModerationCorpusCategories
@@ -113,7 +106,6 @@ categorías y exporta el corpus a `.jsonl`. El golden set es de solo lectura. Re
 ```yaml
     ModerationCorpusCasePage: {description: Página de casos del corpus, content: {application/json: {schema: {type: object, required: [items, page, size, total, corpus_version], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationCorpusCase'}}, page: {type: integer}, size: {type: integer}, total: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationCorpusCaseWritten: {description: Caso resultante y versión del corpus tras el cambio, content: {application/json: {schema: {type: object, required: [case, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, corpus_version: {type: integer}}}}}}
-    ModerationCorpusSuggestions: {description: Sugerencias del buscador, content: {application/json: {schema: {type: object, required: [cases, categories], properties: {cases: {type: array, maxItems: 10, items: {type: object, required: [id, case_ref, dataset, category, snippet], properties: {id: {type: string, format: uuid}, case_ref: {type: string}, dataset: {type: string, enum: [CALIBRATION, GOLDEN]}, category: {type: string}, snippet: {type: string, maxLength: 120}}}}, categories: {type: array, maxItems: 10, items: {type: string}}}}}}}
     ModerationCorpusCategories: {description: Categorías del corpus, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {type: object, required: [category, severity, protected, calibration_cases, golden_cases], properties: {category: {type: string}, severity: {type: string, enum: [LOW, MEDIUM, HIGH]}, protected: {type: boolean}, calibration_cases: {type: integer}, golden_cases: {type: integer}}}}}}}}}
 ```
 

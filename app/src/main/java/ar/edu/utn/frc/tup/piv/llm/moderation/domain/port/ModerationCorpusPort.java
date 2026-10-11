@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCategoryCount;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusFilter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusPage;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusSuggestion;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -54,6 +55,11 @@ public interface ModerationCorpusPort {
 
   /** @param entry cambio a dejar en la auditoría */
   void audit(CorpusAuditEntry entry);
+
+  /** @param normalizedQuery texto ya normalizado, solo letras, números y espacios
+   * @param limit cantidad máxima de sugerencias
+   * @return casos que contienen el texto, calibración primero */
+  List<CorpusSuggestion> suggest(String normalizedQuery, int limit);
 
   /** @return la cantidad de casos de cada categoría en cada set */
   List<CorpusCategoryCount> categoryCounts();

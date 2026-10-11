@@ -8,10 +8,13 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusAuditEntry;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCaseNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCaseRules;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCategories;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCategoryCount;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusFilter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusOverlap;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusPage;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusSuggestion;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationCorpusPort;
 import java.util.List;
 import java.util.UUID;
@@ -30,6 +33,11 @@ public class ModerationCorpusService {
   private static final String ACTION_UPDATE = "UPDATE";
   /** Acción de auditoría de una baja. */
   private static final String ACTION_DELETE = "DELETE";
+
+  /** Mínimo de caracteres que busca el buscador. */
+  public static final int MIN_QUERY_LENGTH = 2;
+  /** Máximo de sugerencias de cada tipo. */
+  public static final int MAX_SUGGESTIONS = 10;
 
   /** Persistencia del corpus. */
   private final ModerationCorpusPort corpus;
@@ -58,6 +66,32 @@ public class ModerationCorpusService {
   @Transactional(readOnly = true)
   public List<CorpusCategoryCount> categoryCounts() {
     return corpus.categoryCounts();
+  }
+
+  /** Sugerencias del buscador: casos y categorías que contienen el texto,
+   * sin distinguir tildes, mayúsculas ni signos.
+   * @param query lo que escribió el ADMIN
+   * @return hasta 10 casos y hasta 10 categorías; vacío si no hay coincidencias
+   * @throws IllegalArgumentException si tiene menos de 2 caracteres útiles */
+  @Transactional(readOnly = true)
+  public Suggestions suggest(String query) {
+    String normalized = query == null ? "" : CorpusOverlap.normalize(query);
+    if (normalized.length() < MIN_QUERY_LENGTH) {
+      throw new IllegalArgumentException(
+          "q must have at least 2 letters or digits");
+    }
+    List<String> categories = CorpusCategories.names().stream()
+        .filter(name -> name.replace('_', ' ').contains(normalized))
+        .limit(MAX_SUGGESTIONS).toList();
+    return new Suggestions(corpus.suggest(normalized, MAX_SUGGESTIONS),
+        categories);
+  }
+
+  /** Resultado del buscador.
+   * @param cases casos que contienen el texto
+   * @param categories categorías que contienen el texto */
+  public record Suggestions(List<CorpusSuggestion> cases,
+      List<String> categories) {
   }
 
   /** Agrega un caso al set de calibración.

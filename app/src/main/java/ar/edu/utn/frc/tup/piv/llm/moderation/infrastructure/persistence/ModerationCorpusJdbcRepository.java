@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusFilter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusOverlap;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusPage;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusSuggestion;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationCorpusPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -31,6 +32,12 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
 
   /** Candado de aplicación que serializa las escrituras del corpus. */
   private static final String LOCK_KEY = "moderation_corpus";
+
+  /** Nombre de la columna y del campo de la categoría. */
+  private static final String COL_CATEGORY = "category";
+
+  /** Largo del comienzo del mensaje que se muestra como sugerencia. */
+  private static final int SNIPPET_LENGTH = 120;
 
   /** Capacidad inicial del filtro dinámico del listado. */
   private static final int WHERE_CAPACITY = 128;
@@ -211,6 +218,26 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
         snapshot(entry.before()), snapshot(entry.after()));
   }
 
+  /** Casos que contienen el texto. No pensado para extensión.
+   * @param normalizedQuery texto ya normalizado (sin comodines de LIKE)
+   * @param limit cantidad máxima de sugerencias
+   * @return casos que contienen el texto, calibración primero */
+  @Override
+  public List<CorpusSuggestion> suggest(String normalizedQuery, int limit) {
+    return jdbc.query("""
+        select id, case_ref, dataset, category,
+          left(candidate, %d) as snippet
+        from llm.moderation_corpus_cases
+        where candidate_normalized ilike ?
+        order by dataset, case_ref limit ?
+        """.formatted(SNIPPET_LENGTH),
+        (rs, row) -> new CorpusSuggestion(rs.getObject("id", UUID.class),
+            rs.getString("case_ref"),
+            CorpusDataset.valueOf(rs.getString("dataset")),
+            rs.getString(COL_CATEGORY), rs.getString("snippet")),
+        "%" + normalizedQuery + "%", limit);
+  }
+
   /** Casos de cada categoría en cada set. No pensado para extensión.
    * @return una fila por categoría con datos */
   @Override
@@ -220,7 +247,7 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
           count(*) filter (where dataset = 'CALIBRATION') as calibration,
           count(*) filter (where dataset = 'GOLDEN') as golden
         from llm.moderation_corpus_cases group by category order by category
-        """, (rs, row) -> new CorpusCategoryCount(rs.getString("category"),
+        """, (rs, row) -> new CorpusCategoryCount(rs.getString(COL_CATEGORY),
         rs.getLong("calibration"), rs.getLong("golden")));
   }
 
@@ -228,7 +255,7 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     return new CorpusCase(rs.getObject("id", UUID.class),
         rs.getString("case_ref"), CorpusDataset.valueOf(rs.getString("dataset")),
         rs.getString("candidate"), contextOf(rs.getString("context")),
-        new CorpusCase.Label(rs.getString("category"),
+        new CorpusCase.Label(rs.getString(COL_CATEGORY),
             ModerationSeverity.valueOf(rs.getString("expected_severity")),
             rs.getBoolean("expected_block"), rs.getBoolean("doubtful"),
             rs.getString("notes")));
@@ -262,7 +289,7 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     node.put("dataset", corpusCase.dataset().name());
     node.put("candidate", corpusCase.candidate());
     node.set("context", contextNode(corpusCase.context()));
-    node.put("category", label.category());
+    node.put(COL_CATEGORY, label.category());
     node.put("expected_severity", label.severity().name());
     node.put("expected_block", label.block());
     node.put("doubtful", label.doubtful());

@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 3.4.0 (aditivo)
 
-    MOD-H09: API administrativa del corpus de moderación bajo `/admin/moderation/corpus`. El ADMIN lista los casos (`GET /cases`, con filtros y paginación), agrega (`POST /cases`), edita (`PATCH /cases/{caseId}`) y elimina (`DELETE /cases/{caseId}`) casos del set de calibración, siempre con `reason`, y consulta las categorías (`GET /categories`). El golden set es de solo lectura y un mensaje que ya está (o es casi idéntico) en el golden se rechaza con 422. Requiere el scope `llm.moderation-corpus.manage`. No cambia `/api/llm/**` ni el contrato con chat.
+    MOD-H09: API administrativa del corpus de moderación bajo `/admin/moderation/corpus`. El ADMIN lista los casos (`GET /cases`, con filtros y paginación), agrega (`POST /cases`), edita (`PATCH /cases/{caseId}`) y elimina (`DELETE /cases/{caseId}`) casos del set de calibración, siempre con `reason`, busca con sugerencias (`GET /suggestions`) y consulta las categorías (`GET /categories`). El golden set es de solo lectura y un mensaje que ya está (o es casi idéntico) en el golden se rechaza con 422. Requiere el scope `llm.moderation-corpus.manage`. No cambia `/api/llm/**` ni el contrato con chat.
 
     ## Cambios de la 3.3.0 (aditivo)
 
@@ -494,6 +494,14 @@ paths:
       parameters: [{name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [reason], properties: {reason: {type: string, minLength: 1, maxLength: 500}}}}}}
       responses: {'200': {$ref: '#/components/responses/ModerationCorpusCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/corpus/suggestions:
+    get:
+      operationId: suggestModerationCorpusCases
+      summary: Sugerencias del buscador (ADMIN)
+      description: Con `q` de 2 o más letras o números devuelve hasta 10 casos y hasta 10 categorías que contienen lo escrito, sin distinguir tildes, mayúsculas ni signos. Busca en ambos sets. Sin coincidencias, listas vacías. Con menos de 2 caracteres útiles, 400.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 200}}]
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusSuggestions'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/corpus/categories:
     get:
       operationId: listModerationCorpusCategories
@@ -1555,6 +1563,7 @@ components:
     ApiObject: {description: Recurso administrativo; sus campos concretos se describen en la operación y en el consumidor de referencia, content: {application/json: {schema: {$ref: '#/components/schemas/ApiObject'}}}}
     ModerationCorpusCasePage: {description: Página de casos del corpus, content: {application/json: {schema: {type: object, required: [items, page, size, total, corpus_version], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationCorpusCase'}}, page: {type: integer}, size: {type: integer}, total: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationCorpusCaseWritten: {description: Caso resultante y versión del corpus tras el cambio, content: {application/json: {schema: {type: object, required: [case, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, corpus_version: {type: integer}}}}}}
+    ModerationCorpusSuggestions: {description: Sugerencias del buscador, content: {application/json: {schema: {type: object, required: [cases, categories], properties: {cases: {type: array, maxItems: 10, items: {type: object, required: [id, case_ref, dataset, category, snippet], properties: {id: {type: string, format: uuid}, case_ref: {type: string}, dataset: {type: string, enum: [CALIBRATION, GOLDEN]}, category: {type: string}, snippet: {type: string, maxLength: 120}}}}, categories: {type: array, maxItems: 10, items: {type: string}}}}}}}
     ModerationCorpusCategories: {description: Categorías del corpus, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {type: object, required: [category, severity, protected, calibration_cases, golden_cases], properties: {category: {type: string}, severity: {type: string, enum: [LOW, MEDIUM, HIGH]}, protected: {type: boolean}, calibration_cases: {type: integer}, golden_cases: {type: integer}}}}}}}}}
   schemas:
     RagChatRequest:

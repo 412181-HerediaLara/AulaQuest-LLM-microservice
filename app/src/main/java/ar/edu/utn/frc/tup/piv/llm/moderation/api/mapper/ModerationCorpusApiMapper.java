@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCasePatchRe
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCaseRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCaseResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCategoriesResponse;
+import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusSuggestionsResponse;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationCorpusService;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.UpdateCorpusCaseCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCategories;
@@ -102,6 +104,19 @@ public final class ModerationCorpusApiMapper {
         new ModerationCorpusCaseResponse.LabelView(label.category(),
             label.severity().wire(), label.block(), label.doubtful(),
             label.notes()));
+  }
+
+  /** @param suggestions resultado del buscador
+   * @return las sugerencias como las ve el ADMIN */
+  public static ModerationCorpusSuggestionsResponse toSuggestions(
+      ModerationCorpusService.Suggestions suggestions) {
+    return new ModerationCorpusSuggestionsResponse(
+        suggestions.cases().stream()
+            .map(c -> new ModerationCorpusSuggestionsResponse.CaseSuggestion(
+                c.id(), c.caseRef(), c.dataset().name(), c.category(),
+                c.snippet()))
+            .toList(),
+        suggestions.categories());
   }
 
   /** @param counts casos de cada categoría con datos

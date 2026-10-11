@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCaseRequest
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCategoriesResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusDeleteRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusPageResponse;
+import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusSuggestionsResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusWriteResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper.ModerationCorpusApiMapper;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationCorpusService;
@@ -82,6 +83,21 @@ public class ModerationCorpusAdminController {
         result.items().stream().map(ModerationCorpusApiMapper::toResponse)
             .toList(),
         page, size, result.total(), service.currentVersion());
+  }
+
+  /** Sugerencias del buscador: hasta 10 casos y 10 categorías.
+   * @param q texto a buscar, de 2 o más letras o números
+   * @return los casos y categorías que contienen lo escrito */
+  @GetMapping(BASE + "/suggestions")
+  public ModerationCorpusSuggestionsResponse suggestions(
+      @RequestParam(required = false) String q) {
+    authorization.requireManager();
+    try {
+      return ModerationCorpusApiMapper.toSuggestions(service.suggest(q));
+    } catch (IllegalArgumentException e) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          e.getMessage(), e);
+    }
   }
 
   /** Las 12 categorías con su severidad y cantidad de casos.
