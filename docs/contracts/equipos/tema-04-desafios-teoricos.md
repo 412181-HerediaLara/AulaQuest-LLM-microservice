@@ -71,23 +71,22 @@ son de Tema 07, y la validación queda donde está el dato.
 - **Sesión:** viaja en la cookie `fu_at`. El Gateway la valida, borra los headers de identidad que mande
   el navegador e inyecta `X-Principal-Type: user`, `X-User-Id` y `X-User-Roles`. Para el profesor, el
   rol de plataforma es **`PROFESSOR`**.
-- **Rol:** el generador acepta **solo `PROFESSOR`**. Lo decide la membresía en la cohorte:
-  - pasa una membresía activa con rol `PROFESSOR`;
+- **Rol:** el generador acepta **solo `PROFESSOR`**, y lo decide el rol que el Gateway inyecta en
+  `X-User-Roles`:
+  - pasa un usuario con rol `PROFESSOR`;
   - `PROFESSOR_READ_ONLY`, `GESTOR`, `TEACHER`, `DOCENTE` y alumno reciben **403**.
-- **Membresía, contra courses-service:** `llm-service` consulta
-  `GET /api/course/course-cohorts/{id}/membership?user_id=` con su propio token de servicio (`MS` +
-  `course.enrollment.read`) y decide por `role`.
-  - Un usuario ajeno a la cohorte (`200` sin `role`) no pasa.
-  - Un `403` de cursos (permisos del servicio mal configurados) se responde como `503`, no como "no sos
-    docente".
+- **Sin control por cohorte (decisión de producto, 2026-10-11):** `llm-service` **no** consulta la
+  membresía del docente en la cohorte. Cualquier `PROFESSOR` puede operar el generador sobre cualquier
+  `courseCohortId` y ver el material de esa cohorte. Si más adelante se quiere restringir a los docentes
+  de la cohorte, se reintroduce la consulta a `GET /api/course/course-cohorts/{id}/membership` (ya está
+  implementada para la llamada de servicio) y se avisa antes: sería un cambio de contrato.
 - **Respuestas:**
 
   | Situación | Respuesta |
   |---|---|
   | Sin identidad | `401` |
-  | Con sesión, sin rol docente (alumno, gestor, solo lectura) | `403` |
-  | Rol docente, pero sin membresía activa `PROFESSOR` en esa cohorte | `403` (`404` en los endpoints del borrador, E4 a E9) |
-  | Cursos no disponible o mal configurado | `503` |
+  | Con sesión, sin rol `PROFESSOR` (alumno, gestor, solo lectura) | `403` |
+  | Rol `PROFESSOR` | se acepta, sin importar la cohorte |
 
 - **Sin cambios:** el camino de servicio (`admin-service` + `llm.generator.manage`) sigue funcionando
   para la demo y el Backoffice. El profesor no necesita ese scope.

@@ -38,13 +38,17 @@ public class CourseAuthorization {
   }
 
   /**
-   * Exige que el actor opere el generador: docente activo, no de solo lectura.
+   * Exige que el actor opere el generador. Al usuario del Gateway no se
+   * le consulta la membresía; la llamada de servicio se valida en cursos.
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
    * @throws ResponseStatusException 403 si el actor no puede operar el generador.
    */
   public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
+    if (isUserCaller(actor)) {
+      return;
+    }
     if (courseId == null
         || actor == null
         || actor.delegatedUserId() == null
@@ -54,5 +58,12 @@ public class CourseAuthorization {
       throw new ResponseStatusException(
           HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
     }
+  }
+
+  // El usuario del Gateway lleva su propio id como serviceId.
+  private static boolean isUserCaller(CallerIdentity actor) {
+    return actor != null
+        && actor.delegatedUserId() != null
+        && actor.delegatedUserId().toString().equals(actor.serviceId());
   }
 }

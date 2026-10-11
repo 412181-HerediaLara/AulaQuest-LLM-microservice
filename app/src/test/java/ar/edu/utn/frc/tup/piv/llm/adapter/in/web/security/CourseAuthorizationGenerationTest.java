@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -17,7 +19,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Quién puede operar el generador en un curso: solo PROFESSOR activo. */
+/** Quién opera el generador: el usuario con rol PROFESSOR; el servicio, según su docente. */
 class CourseAuthorizationGenerationTest {
 
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
@@ -57,6 +59,26 @@ class CourseAuthorizationGenerationTest {
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+  }
+
+  @Test
+  void aTeacherArrivingAsAUserIsNotCheckedAgainstTheCourse() {
+    UUID teacher = UUID.randomUUID();
+    CallerIdentity user = new CallerIdentity(teacher.toString(), teacher, null, null);
+    membershipIs("STUDENT", "ACTIVE");
+
+    assertThatCode(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), user))
+        .doesNotThrowAnyException();
+    verify(memberships, never()).membership(any(), any(), any());
+  }
+
+  @Test
+  void aDelegatedServiceCallIsStillCheckedAgainstTheCourse() {
+    membershipIs("STUDENT", "ACTIVE");
+
+    assertThatThrownBy(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), actor))
+        .isInstanceOf(ResponseStatusException.class);
+    verify(memberships).membership(any(), any(), any());
   }
 
   @Test

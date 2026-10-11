@@ -40,10 +40,12 @@ recibe `403`; sin identidad, `401`.
 Sigue valiendo la llamada de servicio: `X-Service-Id: admin-service` (`LLM_GENERATOR_TRUSTED_SERVICE`) con el
 scope `llm.generator.manage` (`LLM_GENERATOR_REQUIRED_SCOPE`) y el usuario delegado.
 
-En los dos casos el docente además tiene que serlo del curso-cohorte según el servicio de cursos. Para el
-generador, la membresía activa puede tener rol `PROFESSOR`, `TEACHER` o `DOCENTE`; `PROFESSOR_READ_ONLY`
-queda afuera porque el generador modifica pedidos y borradores. Esa regla es solo del generador
-(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireTeacher`.
+**Solo el rol `PROFESSOR`** opera el generador: `TEACHER`, `DOCENTE`, `PROFESSOR_READ_ONLY`, gestor y
+alumno reciben `403`. Decisión de producto del 2026-10-11: al usuario que llega por el Gateway **no** se le
+consulta la membresía en el curso-cohorte; cualquier `PROFESSOR` puede operar sobre cualquier cohorte. La
+llamada de servicio sigue validando a su docente delegado contra el servicio de cursos (activo y no de solo
+lectura). Esa regla es solo del generador (`CourseAuthorization.requireGenerationTeacher`): el resto de
+`llm-service` sigue con `requireTeacher`.
 
 ## Qué resuelve
 
@@ -101,7 +103,7 @@ pregunta sale del material.
 | Pedido inválido | `400` `ProblemDetail` con la lista de violaciones; no se crea nada |
 | Sin clave de idempotencia o clave no UUID | `400` `ProblemDetail` |
 | Cupo diario agotado | `429` `ProblemDetail` (`error: quota_exceeded`, `function: generator`, `retryAfter`) y header `Retry-After` en segundos hasta la medianoche UTC; no se crea nada |
-| No es docente del curso-cohorte, o el curso es de otro o no existe | `403`, la misma respuesta en los tres casos; no se crea nada ni se consume cupo |
+| El usuario no tiene rol `PROFESSOR` | `403`; no se crea nada ni se consume cupo |
 | Servicio de cursos caído | `503` |
 
 ### Estado de un pedido

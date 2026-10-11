@@ -794,7 +794,7 @@ paths:
       description: |
         Devuelve los documentos activos del curso-cohorte, ordenados por nombre, para que el docente elija
         sobre cuáles pedir la evaluación. El `id` es el `document_id` que acepta el pedido de generación.
-        Solo docentes del curso-cohorte; un curso ajeno y un usuario que no es docente responden `403`.
+        Solo el rol `PROFESSOR`; quien no lo tiene responde `403`. No se valida la membresía en el curso-cohorte.
         Existe solo con `llm.generator.jobs.enabled=true`. Con `llm.generator.material.source=rag` salen de
         las tablas del RAG (solo lectura); sin ella, del material en memoria de la demo.
       operationId: listGenerationMaterial
@@ -839,8 +839,8 @@ paths:
       summary: Pide la generación de una evaluación (EP-11 · H01)
       description: |
         Encola el pedido y responde sin esperar la generación; el contenido lo produce un trabajo aparte y el
-        estado se consulta con `GET`. Solo docentes del curso-cohorte, que se toma de la ruta y no del cuerpo.
-        Un curso ajeno, uno inexistente y un usuario que no es docente responden lo mismo (`403`).
+        estado se consulta con `GET`. Solo el rol `PROFESSOR`; el curso-cohorte se toma de la ruta y no del cuerpo.
+        Un usuario sin ese rol responde `403`. No se valida la membresía en el curso-cohorte.
 
         **Primera entrega con piezas simuladas:** el generador de contenido y el material del curso son
         simulados, así que `READY` todavía no implica que haya preguntas. Todo el pedido está apagado salvo
@@ -1510,7 +1510,7 @@ components:
   responses:
     Problem: {description: RFC 7807 Problem Details}
     GenerationForbidden:
-      description: El usuario no es docente del curso-cohorte, o el curso-cohorte es de otro o no existe; la respuesta es la misma en los tres casos.
+      description: El usuario no tiene el rol PROFESSOR.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/GenerationProblem' }

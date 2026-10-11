@@ -66,8 +66,10 @@ public class GeneratorGatewayAuthorization {
     return new CallerIdentity(auth.getName(), userId, details.requestId(), details.traceparent());
   }
 
+  // Solo PROFESSOR opera el generador; TEACHER, DOCENTE y solo lectura no.
   private static boolean hasTeacherRole(Authentication auth) {
     return auth.getAuthorities().stream()
-        .anyMatch(authority -> GatewayIdentitySupport.isTeacherRole(authority.getAuthority()));
+        .map(authority -> authority.getAuthority().trim().toUpperCase(java.util.Locale.ROOT))
+        .anyMatch(role -> "PROFESSOR".equals(role) || "ROLE_PROFESSOR".equals(role));
   }
 }

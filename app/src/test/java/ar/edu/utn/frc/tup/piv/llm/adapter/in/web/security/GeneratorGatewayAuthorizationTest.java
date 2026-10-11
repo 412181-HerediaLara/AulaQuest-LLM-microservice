@@ -66,6 +66,22 @@ class GeneratorGatewayAuthorizationTest {
   }
 
   @Test
+  void onlyTheProfessorRoleOperatesTheGenerator() {
+    for (String role : new String[] {"ROLE_TEACHER", "ROLE_DOCENTE", "TEACHER", "DOCENTE"}) {
+      authenticate(teacher.toString(), null, role);
+
+      assertRejected(HttpStatus.FORBIDDEN);
+    }
+  }
+
+  @Test
+  void theProfessorRoleIsAcceptedWithOrWithoutPrefix() {
+    authenticate(teacher.toString(), null, "professor");
+
+    assertThat(authorization.require().delegatedUserId()).isEqualTo(teacher);
+  }
+
+  @Test
   void aReadOnlyProfessorIsForbidden() {
     authenticate(teacher.toString(), null, "ROLE_PROFESSOR_READ_ONLY");
 
