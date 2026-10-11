@@ -35,7 +35,7 @@ final class LegacyGatewayExecution {
   <T> T run(Spec<T> spec) {
     String provider = spec.provider() == null ? "" : spec.provider().toLowerCase(Locale.ROOT);
     var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(provider) : null,
-        provider, spec.function(), System.nanoTime(), new AtomicBoolean());
+        provider, spec.function(), System.nanoTime(), new AtomicBoolean(), spec.attribution());
     executor.checkBudget(spec, ctx);
     executor.checkBreaker(spec, ctx);
 

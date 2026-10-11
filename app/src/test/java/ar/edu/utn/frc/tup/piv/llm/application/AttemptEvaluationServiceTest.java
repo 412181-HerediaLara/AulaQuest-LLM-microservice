@@ -31,6 +31,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Dimensi
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -86,6 +89,30 @@ class AttemptEvaluationServiceTest {
           mapper,
           new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true, 40),
           outcomes);
+
+  @Test
+  void theModelCallIsAttributedToTheEvaluatorDomainTheCourseAndTheLearner() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    var seen = new java.util.ArrayList<AiCallAttribution>();
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.add(AiCallScope.current());
+              return new ModelInvocationResult(
+                  withExplanation(
+                      "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"),
+                  "fake",
+                  "fake-evaluator-v1");
+            });
+
+    service.evaluate(attempt);
+
+    assertThat(seen).hasSize(1);
+    assertThat(seen.getFirst().domain()).isEqualTo(AiCallDomain.EVALUATOR);
+    assertThat(seen.getFirst().courseCohortId()).isEqualTo(attempt.courseCohortId());
+    assertThat(seen.getFirst().userId()).isEqualTo(attempt.learnerId());
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+  }
 
   @Test
   void aValidEvaluationPublishesTheScoreKeyedByCohortWithTheWeightedAggregate() {
