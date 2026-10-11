@@ -27,6 +27,7 @@ class GeneratorDemoMaterialConfigurationTest {
 
   private static final String PROPERTY = GeneratorDemoMaterialConfiguration.MATERIAL_PATH_PROPERTY;
   private static final UUID COHORT = UUID.fromString("77777777-7777-7777-7777-777777777777");
+  private static final UUID OTHER_COHORT = UUID.fromString("88888888-8888-8888-8888-888888888888");
   private static final UUID FIRST_DOCUMENT = UUID.fromString("a1000000-0000-0000-0000-000000000001");
   private static final UUID SECOND_DOCUMENT = UUID.fromString("a1000000-0000-0000-0000-000000000002");
   private static final UUID THIRD_DOCUMENT = UUID.fromString("a1000000-0000-0000-0000-000000000003");
@@ -60,6 +61,49 @@ class GeneratorDemoMaterialConfigurationTest {
                   .extracting(SourceFragment::text)
                   .containsExactly(FIRST_FRAGMENT_TEXT);
             });
+  }
+
+  @Test
+  void onlyTheFileCohortSeesTheMaterialByDefault() throws IOException {
+    GeneratorMaterialPort material = GeneratorDemoMaterialConfiguration.load(writeSmallMaterial());
+
+    assertThat(material.activeDocuments(COHORT)).hasSize(1);
+    assertThat(material.activeDocuments(OTHER_COHORT)).isEmpty();
+    assertThat(material.activeDocuments(OTHER_COHORT, List.of(FIRST_DOCUMENT))).isEmpty();
+  }
+
+  @Test
+  void everyCohortSeesTheMaterialWhenSharedAcrossCohorts() throws IOException {
+    GeneratorMaterialPort material =
+        GeneratorDemoMaterialConfiguration.load(writeSmallMaterial(), true);
+
+    assertThat(material.activeDocuments(OTHER_COHORT))
+        .extracting(MaterialDocument::name)
+        .containsExactly("Tema 1.pdf");
+    assertThat(material.activeDocuments(OTHER_COHORT, List.of(FIRST_DOCUMENT))).hasSize(1);
+    assertThat(material.fragments(OTHER_COHORT, FIRST_DOCUMENT, 1, 1))
+        .extracting(SourceFragment::id)
+        .containsExactly(FIRST_FRAGMENT);
+    assertThat(material.usedFragmentIds(OTHER_COHORT)).isEmpty();
+  }
+
+  @Test
+  void sharesTheMaterialAcrossCohortsOnlyWhenThePropertyIsTrue() throws IOException {
+    Path file = writeSmallMaterial();
+
+    runner
+        .withPropertyValues(
+            PROPERTY + "=" + file, GeneratorDemoMaterialConfiguration.ALL_COHORTS_PROPERTY + "=true")
+        .run(
+            context ->
+                assertThat(context.getBean(GeneratorMaterialPort.class).activeDocuments(OTHER_COHORT))
+                    .hasSize(1));
+    runner
+        .withPropertyValues(PROPERTY + "=" + file)
+        .run(
+            context ->
+                assertThat(context.getBean(GeneratorMaterialPort.class).activeDocuments(OTHER_COHORT))
+                    .isEmpty());
   }
 
   @Test

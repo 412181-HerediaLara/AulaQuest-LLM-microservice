@@ -1,0 +1,206 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** Capa 3 del tutor (US #4369, tarea #4398): busca material del curso del
+ * pedido mientras corre el clasificador de intención. Nunca frena al tutor:
+ * apagada, sin respaldo, con error o fuera de plazo devuelve una lista vacía y
+ * el tutor responde sin material. El filtro por curso lo hace el servidor. */
+@Component
+public class TutorMaterialLookup {
+  /** Fragmentos que entran al prompt, como máximo. */
+  static final int MAX_FRAGMENTS = 3;
+  /** Caracteres de cada fragmento que entran al prompt, como máximo. */
+  static final int MAX_FRAGMENT_CHARS = 1200;
+  /** Logger de las búsquedas que no devolvieron material por una falla. */
+  private static final Logger LOG = LoggerFactory.getLogger(TutorMaterialLookup.class);
+  /** Búsqueda que no se hizo: no hay nada que esperar. */
+  private static final Pending NOTHING =
+      new Pending(CompletableFuture.completedFuture(Result.SKIPPED), 0L);
+
+  /** Recuperación por cohorte con la política de respaldo vigente. */
+  private final TutorRagContextPort rag;
+  /** Si la capa está activa. */
+  private final boolean enabled;
+  /** Plazo de la búsqueda, contado desde que se lanza. */
+  private final Duration timeout;
+  /** Hilos de las búsquedas: una por pedido, en paralelo con el clasificador. */
+  private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+  /** @param ragParam recuperación por cohorte
+   * @param enabledParam si el tutor busca material del curso
+   * @param timeoutMs plazo de la búsqueda en milisegundos */
+  @Autowired
+  public TutorMaterialLookup(
+      TutorRagContextPort ragParam,
+      @Value("${llm.tutor.retrieval.enabled:false}") boolean enabledParam,
+      @Value("${llm.tutor.retrieval.timeout-ms:800}") long timeoutMs) {
+    if (timeoutMs <= 0) {
+      throw new IllegalArgumentException("llm.tutor.retrieval.timeout-ms debe ser mayor que cero");
+    }
+    this.rag = ragParam;
+    this.enabled = enabledParam;
+    this.timeout = Duration.ofMillis(timeoutMs);
+  }
+
+  /** @return una capa apagada, para quien arma el tutor sin búsqueda */
+  public static TutorMaterialLookup disabled() {
+    return new TutorMaterialLookup(null, false, 1L);
+  }
+
+  /** @param lookup capa inyectada, o {@code null}
+   * @return la misma, o una apagada si no se inyectó ninguna */
+  public static TutorMaterialLookup orDisabled(TutorMaterialLookup lookup) {
+    return lookup == null ? disabled() : lookup;
+  }
+
+  /** Lanza la búsqueda sin esperarla.
+   * @param courseCohortId curso del pedido; sin curso no se busca
+   * @param question mensaje del alumno
+   * @param attribution a quién se atribuye la llamada de IA de la búsqueda
+   * @return la búsqueda en curso, para esperarla con {@link Pending#await} */
+  public Pending start(UUID courseCohortId, String question, AiCallAttribution attribution) {
+    if (!enabled || courseCohortId == null) {
+      return NOTHING;
+    }
+    Map<String, String> logContext = MDC.getCopyOfContextMap();
+    long deadline = System.nanoTime() + timeout.toNanos();
+    return new Pending(
+        CompletableFuture.supplyAsync(
+            () -> search(courseCohortId, question, attribution, logContext), executor),
+        deadline);
+  }
+
+  // Corre en otro hilo: la atribución y la correlación del log no se heredan.
+  private Result search(
+      UUID courseCohortId,
+      String question,
+      AiCallAttribution attribution,
+      Map<String, String> logContext) {
+    if (logContext != null) {
+      MDC.setContextMap(logContext);
+    }
+    try {
+      var context =
+          AiCallScope.with(attribution, () -> rag.contextFor(courseCohortId, question));
+      List<String> fragments =
+          context.fragments().stream()
+              .limit(MAX_FRAGMENTS)
+              .map(chunk -> clip(chunk.content().text()))
+              .filter(text -> !text.isBlank())
+              .toList();
+      return fragments.isEmpty() ? Result.EMPTY : new Result(Outcome.USED, fragments);
+    } catch (RuntimeException failure) {
+      // Solo el tipo: el mensaje de un proveedor puede citar la consulta.
+      LOG.warn(
+          "Búsqueda de material del tutor fallida [curso={}, motivo={}]",
+          courseCohortId,
+          failure.getClass().getSimpleName());
+      return Result.FAILED;
+    } finally {
+      MDC.clear();
+    }
+  }
+
+  private static String clip(String text) {
+    if (text == null) {
+      return "";
+    }
+    return text.length() <= MAX_FRAGMENT_CHARS ? text : text.substring(0, MAX_FRAGMENT_CHARS);
+  }
+
+  /** Cómo terminó una búsqueda, para las métricas. */
+  public enum Outcome {
+    /** La capa está apagada o el pedido no trae curso. */
+    SKIPPED,
+    /** Hubo material con respaldo y entró al prompt. */
+    USED,
+    /** No hay material del curso que respalde la pregunta. */
+    EMPTY,
+    /** La búsqueda no terminó dentro de su plazo. */
+    TIMEOUT,
+    /** La búsqueda falló. */
+    FAILED;
+
+    /** @return el valor de la etiqueta en la métrica */
+    public String tag() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+
+  /** @param outcome cómo terminó la búsqueda
+   * @param fragments texto de los fragmentos que entran al prompt */
+  public record Result(Outcome outcome, List<String> fragments) {
+    /** La capa no buscó. */
+    static final Result SKIPPED = new Result(Outcome.SKIPPED, List.of());
+    /** Sin material que respalde. */
+    static final Result EMPTY = new Result(Outcome.EMPTY, List.of());
+    /** Fuera de plazo. */
+    static final Result TIMED_OUT = new Result(Outcome.TIMEOUT, List.of());
+    /** Con error. */
+    static final Result FAILED = new Result(Outcome.FAILED, List.of());
+
+    /** Copia defensiva de los fragmentos. */
+    public Result {
+      fragments = List.copyOf(fragments);
+    }
+  }
+
+  /** @param result resultado de la búsqueda
+   * @param budget plazo que le queda al modelo después de esperarla */
+  public record Awaited(Result result, Duration budget) { }
+
+  /** Una búsqueda lanzada.
+   * @param future resultado en curso
+   * @param deadlineNanos instante límite, en la escala de {@link System#nanoTime} */
+  public record Pending(CompletableFuture<Result> future, long deadlineNanos) {
+    /** Espera la búsqueda y descuenta esa espera del plazo del modelo.
+     * @param modelBudget plazo del modelo antes de esperar
+     * @return el resultado y el plazo que le queda al modelo, nunca en cero */
+    public Awaited awaitWithin(Duration modelBudget) {
+      if (future.isDone()) {
+        // Nada que esperar (capa apagada o búsqueda ya terminada): el plazo no cambia.
+        return new Awaited(await(), modelBudget);
+      }
+      long start = System.nanoTime();
+      Result result = await();
+      Duration left = modelBudget.minusNanos(System.nanoTime() - start);
+      return new Awaited(result, left.isPositive() ? left : Duration.ofMillis(1));
+    }
+
+    /** Espera lo que quede del plazo de la búsqueda, y no más.
+     * @return el resultado, o fuera de plazo si no llegó a tiempo */
+    public Result await() {
+      long left = Math.max(0L, deadlineNanos - System.nanoTime());
+      try {
+        return future.get(left, TimeUnit.NANOSECONDS);
+      } catch (TimeoutException late) {
+        return Result.TIMED_OUT;
+      } catch (ExecutionException failed) {
+        return Result.FAILED;
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        return Result.FAILED;
+      }
+    }
+  }
+}
