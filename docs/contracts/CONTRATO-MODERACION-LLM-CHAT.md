@@ -41,18 +41,18 @@ contrato y aplica por igual a `llm-service` y a chat/notificaciones. Cada equipo
 |---|---|---|
 | Cuerpo HTTP (pedido, respuesta y `problem+json`) | `snake_case` | `idempotency_key`, `decision_id`, `request_id` |
 | Payload de eventos Kafka | `snake_case` | `message_id`, `decision_id`, `resolved_at` |
-| Sobre de eventos Kafka (6 campos) | `camelCase`: lo fija la plataforma y **no se renombra** | `eventId`, `eventVersion` |
+| Sobre de eventos Kafka (6 campos) | `snake_case` (contratos-kafka v8, AsyncAPI 9.0.0) | `event_id`, `event_version` |
 | Valores de enum | `MAYÚSCULAS` | `ALLOW`, `LOW`, `SELF_HARM` |
 | Headers y path params | no cambian | `X-Request-Id`, `traceparent`, `{message_id}` |
 
 La regla: **todo lo que cruza entre equipos viaja en `snake_case`**, tanto el cuerpo HTTP como el payload de
-los eventos. Las únicas excepciones son lo que fija la plataforma: el sobre de
-6 campos, los headers y los valores de enum. Dentro de cada servicio el código puede usar el estilo que
+los eventos. Las únicas excepciones son lo que fija la plataforma: los headers y los valores de enum.
+El sobre de 6 campos que publicamos también va en `snake_case` desde el AsyncAPI 9.0.0. Dentro de cada servicio el código puede usar el estilo que
 prefiera; lo que cuenta es el nombre en el cable.
 
 Consecuencias que quedan a la vista: hasta que el resto de los eventos de `llm.events` (puntajes, calibración,
 material) migre en la ronda de proyecto, **el tópico mezcla payloads en `snake_case` (moderación) y en
-`camelCase` (el resto)**. Es una situación transitoria y esperada; cada consumidor ya filtra por `eventType`.
+`camelCase` (el resto)**. Es una situación transitoria y esperada; cada consumidor ya filtra por `event_type`.
 
 ---
 
@@ -249,13 +249,13 @@ con tope de 24 h.
 ### 5.1 Reglas comunes
 
 - Tópico del dominio: **`llm.events`** (existe en el broker desde 2026-09-28). Clave: `message_id`.
-- Sobre de plataforma, **6 campos obligatorios**: `eventId`, `eventType`, `eventVersion` (**exactamente `1`**),
+- Sobre de plataforma, **6 campos obligatorios**: `event_id`, `event_type`, `event_version` (**exactamente `1`**),
   `timestamp` (ISO-8601 UTC terminado en `Z`), `producer`, `payload`. JSON plano, `StringSerializer`.
-- `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`. Payloads en `snake_case` (§1). Los 6 campos del sobre se quedan como están.
+- El valor de `event_type` va en `MAYÚSCULAS_CON_GUION_BAJO`. Sobre y payloads en `snake_case` (§1).
 - `traceparent` y `X-Request-Id` viajan como **headers del mensaje**, nunca en el `payload`.
-  Publicamos además los headers `eventId` y `eventType`.
-- **Entrega al menos una vez**: el consumidor **deduplica por `eventId`**.
-- El consumidor **filtra por `eventType` y descarta el resto**: el tópico mezcla eventos de varios dominios.
+  Publicamos además los headers `eventId` y `eventType` (los headers conservan su nombre).
+- **Entrega al menos una vez**: el consumidor **deduplica por `event_id`**.
+- El consumidor **filtra por `event_type` y descarta el resto**: el tópico mezcla eventos de varios dominios.
   **Ignora los campos que no conoce** (así se agregan campos opcionales sin romper).
 - Mensaje inválido: no bloquea la partición. En `llm-service` queda en la tabla `event_dead_letter`; no
   publicamos en `.DLT`.
@@ -268,9 +268,9 @@ con tope de 24 h.
 
 ```json
 {
-  "eventId": "6f1c2b1e-8d3a-4a57-9a61-0c6e2f4b7d10",
-  "eventType": "MODERATION_DECISION_RESOLVED",
-  "eventVersion": 1,
+  "event_id": "6f1c2b1e-8d3a-4a57-9a61-0c6e2f4b7d10",
+  "event_type": "MODERATION_DECISION_RESOLVED",
+  "event_version": 1,
   "timestamp": "2026-10-06T14:03:12Z",
   "producer": "tema-07-llm-service",
   "payload": {
@@ -293,9 +293,9 @@ con tope de 24 h.
 
 ```json
 {
-  "eventId": "2c1a7e55-3b9f-4d0a-8e6c-1f5b7a9d3c20",
-  "eventType": "MODERATION_DECISION_EXPIRED",
-  "eventVersion": 1,
+  "event_id": "2c1a7e55-3b9f-4d0a-8e6c-1f5b7a9d3c20",
+  "event_type": "MODERATION_DECISION_EXPIRED",
+  "event_version": 1,
   "timestamp": "2026-10-07T14:03:12Z",
   "producer": "tema-07-llm-service",
   "payload": {
@@ -309,6 +309,9 @@ con tope de 24 h.
 `decision_id` es el de la fila `PENDING`. Chat manda el mensaje a revisión manual (§4.3).
 
 ### 5.3 Evento que emite chat (`producer`: `tema-11-chat`, tópico `chat.events`)
+
+> El sobre de este evento sigue en `camelCase` en el ejemplo hasta que el consumidor de llm-service migre
+> a `snake_case` (rama aparte, coordinada con chat).
 
 **`MODERATION_DECISION_REVERSED`** — un docente o ADMIN revirtió un bloqueo nuestro (aceptó una apelación o
 liberó el mensaje).
@@ -439,7 +442,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 | `llm-service` caído o `5xx` o `429` en el Gateway | Chat lo trata como `PENDING` y reintenta (§4.3). El chat **no se cae**, porque los no-candidatos no nos usan | chat |
 | Timeout de chat antes de que guardemos algo | Reintento con la misma clave. No hay duplicados: es idempotente | chat |
 | Kafka caído al resolver un `PENDING` | La decisión queda guardada y el evento sale por el outbox cuando vuelve (al menos una vez) | `llm-service` |
-| Evento duplicado | Se descarta por `eventId` | chat |
+| Evento duplicado | Se descarta por `event_id` | chat |
 | El evento llega antes que la respuesta HTTP | Válido: chat persistió antes de llamar y el evento es autoritativo | chat |
 | Mensaje editado | Mensaje nuevo, `message_id` nuevo (§3.2) | chat |
 | La misma clave con otro texto | `422`; no se hereda el veredicto del texto anterior | chat (bug) |

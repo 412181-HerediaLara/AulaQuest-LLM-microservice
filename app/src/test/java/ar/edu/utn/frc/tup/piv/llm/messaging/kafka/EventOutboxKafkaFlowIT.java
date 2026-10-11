@@ -115,14 +115,14 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     assertThat(record.value()).contains("messageId").contains("msg-h07");
     // El cuerpo es el envelope completo del estándar; el payload va anidado, no solo.
     assertThat(record.value())
-        .contains("\"eventId\":\"" + eventId + "\"")
-        .contains("\"eventType\":\"MESSAGE_UNBLOCKED\"")
+        .contains("\"event_id\":\"" + eventId + "\"")
+        .contains("\"event_type\":\"MESSAGE_UNBLOCKED\"")
         .contains("\"timestamp\"")
         .contains("\"producer\"")
         .contains("\"payload\":{");
     assertThat(headerValue(record, "eventId")).isEqualTo(eventId.toString());
     assertThat(headerValue(record, "eventType")).isEqualTo("MESSAGE_UNBLOCKED");
-    assertThat(record.value()).contains("\"eventVersion\":1");
+    assertThat(record.value()).contains("\"event_version\":1");
     assertThat(record.headers().lastHeader("eventVersion"))
         .as("eventVersion va en el body, no como header")
         .isNull();
@@ -251,7 +251,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
         .contains("\"score\"")
         .contains("fake-evaluator-v1");
     assertThat(score.value())
-        .contains("\"eventType\":\"SCORE_CALCULATED\"")
+        .contains("\"event_type\":\"SCORE_CALCULATED\"")
         .contains("\"payload\":{");
   }
 

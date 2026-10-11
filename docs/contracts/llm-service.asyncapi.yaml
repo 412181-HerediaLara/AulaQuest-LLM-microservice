@@ -1,12 +1,12 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 8.3.1
+  version: 9.0.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
-    eventType; envelope común {eventId, eventType, eventVersion, timestamp, producer, payload} con eventVersion
-    = 1 obligatorio; JSON plano; todo lo emitido en inglés; bus event-bus:29092 dentro de la red de Docker de la
+    event_type; envelope común {event_id, event_type, event_version, timestamp, producer, payload} (snake_case desde
+    v9.0.0) con event_version = 1 obligatorio; JSON plano; todo lo emitido en inglés; bus event-bus:29092 dentro de la red de Docker de la
     plataforma y tpi-plataforma.tail767776.ts.net:9092 desde la mesh (Tailscale), donde despliega cada equipo.
 
     TÓPICOS. El dominio Evaluación LLM (Tema 07) es dueño de `llm.events`: por ahí sale todo lo que publica
@@ -19,8 +19,8 @@ info:
     §4.2 son ilustrativos y no coinciden; manda este archivo.
 
     La correlación (traceparent / X-Request-Id) viaja como headers del mensaje Kafka, nunca en el payload
-    (convención de correlación de la plataforma). Los headers eventId y eventType repiten los del
-    envelope para filtrar sin deserializar. eventVersion va solo en el body, no como header.
+    (convención de correlación de la plataforma). Los headers eventId y eventType repiten event_id y event_type del
+    envelope para filtrar sin deserializar (los headers conservan su nombre). event_version va solo en el body, no como header.
 
     v5.0.0 unifica todos los canales del dominio en llm.events y cambia keys y producer — breaking change
     documentado, ver "Historial de versiones" al pie.
@@ -41,15 +41,16 @@ channels:
     address: llm.events
     x-topic-status: available
     description: >
-      Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios eventType con payloads distintos: cada consumidor
-      filtra por eventType y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
+      Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios event_type con payloads distintos: cada consumidor
+      filtra por event_type y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
       demás (incluidos los propios). Message Key = id del agregado: `attemptId` para ATTEMPT_CLOSED y SCORE_* (incluido
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incidentId` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
       para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
       campo `message_id` de su payload (la key es el valor, no el nombre del campo); `rubricVersionId` para CALIBRATION_*.
       ESTILOS: los payloads de moderación viajan en snake_case (regla de proyecto) y los demás eventos de este tópico
-      siguen en camelCase hasta la ronda de proyecto; cada consumidor filtra por eventType y debe leer cada payload
-      con el estilo de su evento. El sobre de 6 campos es camelCase para todos.
+      siguen en camelCase hasta la ronda de proyecto; cada consumidor filtra por event_type y debe leer cada payload
+      con el estilo de su evento. El sobre de 6 campos que publica llm-service es snake_case para todos (v9.0.0); el de los eventos que consume
+      sigue en camelCase (EnvelopeEntrante) hasta que cada productor migre.
       Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
@@ -234,7 +235,7 @@ components:
       type: object
       description: >
         Headers del mensaje Kafka (no forman parte del envelope JSON). La correlación nunca va en el payload.
-        eventVersion no se repite como header: va solo en el envelope.
+        event_version no se repite como header: va solo en el envelope.
       required: [eventId, eventType, traceparent, X-Request-Id]
       properties:
         eventId: { type: string, format: uuid, description: "Repite envelope.eventId." }
@@ -249,8 +250,35 @@ components:
     Envelope:
       type: object
       description: >
-        Envelope común de plataforma (skill `contratos-kafka` v2 de Notificaciones, §2). Son exactamente estos
-        seis campos, todos obligatorios. No renombrar, quitar ni agregar campos.
+        Envelope común de plataforma (skill `contratos-kafka` v8 de Notificaciones) de los eventos que publica
+        llm-service. Son exactamente estos seis campos en snake_case, todos obligatorios. No renombrar, quitar ni
+        agregar campos. El valor de `event_type` sigue en MAYÚSCULAS_CON_GUION_BAJO.
+      required: [event_id, event_type, event_version, timestamp, producer, payload]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
+        event_type:
+          type: string
+          description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MODERATION_DECISION_RESOLVED (§3)."
+        event_version:
+          type: integer
+          const: 1
+          description: >
+            Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
+            event_version o con otro valor se rechaza a `event_dead_letter`.
+        timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
+        producer:
+          type: string
+          description: >
+            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v2 §2). llm-service publica
+            `tema-07-llm-service` (propiedad llm.kafka.producer).
+        payload: { type: object, description: "Datos específicos del event_type (§2)." }
+    EnvelopeEntrante:
+      type: object
+      description: >
+        TRANSITORIO. Envelope en camelCase de los eventos que llm-service consume (ATTEMPT_CLOSED, COURSE_MATERIAL_*,
+        COURSE_ARCHIVED). Hasta que el consumidor migre a snake_case (rama aparte, coordinada con Tema 05 y Tema 02)
+        llm-service lee estos nombres. Seis campos, todos obligatorios.
       required: [eventId, eventType, eventVersion, timestamp, producer, payload]
       additionalProperties: false
       properties:
@@ -282,7 +310,7 @@ components:
         `unavailable`, cierra el intento con SCORE_NOT_EVALUATED sin llamar al modelo.
         Límites del piloto acordados y no validados todavía: 200 turnos, 4000 puntos de código por turno, 512 KiB.
       allOf:
-        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
             eventType: { const: ATTEMPT_CLOSED }
@@ -329,7 +357,7 @@ components:
     CourseArchivedEvent:
       description: "PROPUESTO, no implementado todavía. Evento de otro equipo (courses); el payload lo define el productor."
       allOf:
-        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
             eventType: { const: COURSE_ARCHIVED }
@@ -339,7 +367,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: MODEL_CHANGED }
+            event_type: { const: MODEL_CHANGED }
     ScoreCalculatedEvent:
       description: >
         Publicado cuando un intento cerrado es evaluado con éxito por el modelo y ponderado con la rúbrica.
@@ -352,7 +380,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: SCORE_CALCULATED }
+            event_type: { const: SCORE_CALCULATED }
             payload:
               type: object
               required: [attemptId, courseCohortId, learnerId, rubricVersionId, rubricKind, score, dimensions, evaluator]
@@ -400,7 +428,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: SCORE_CORRECTED }
+            event_type: { const: SCORE_CORRECTED }
             payload:
               type: object
               required: [attemptId, courseCohortId, learnerId, correctionId, rubricVersionId, previousScore, score, dimensions, origin]
@@ -432,7 +460,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: SCORE_DEFERRED }
+            event_type: { const: SCORE_DEFERRED }
             payload:
               type: object
               required: [attemptId, courseCohortId, learnerId, reason, retryFrom]
@@ -452,7 +480,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: SCORE_NOT_EVALUATED }
+            event_type: { const: SCORE_NOT_EVALUATED }
             payload:
               type: object
               required: [attemptId, courseCohortId, learnerId, reason]
@@ -471,7 +499,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: SCORE_DEFERRED_RETRY_EXHAUSTED }
+            event_type: { const: SCORE_DEFERRED_RETRY_EXHAUSTED }
             payload:
               type: object
               required: [attemptId, courseCohortId, learnerId, attemptCount, occurredAt]
@@ -489,7 +517,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: EVALUATOR_UNAVAILABLE }
+            event_type: { const: EVALUATOR_UNAVAILABLE }
             payload:
               type: object
               required: [incidentId, reasonCode, occurredAt, courseCohortId, affectedAttemptCount]
@@ -509,7 +537,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: EVALUATOR_RECOVERED }
+            event_type: { const: EVALUATOR_RECOVERED }
             payload:
               type: object
               required: [incidentId, occurredAt]
@@ -522,25 +550,25 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { type: string, enum: [CALIBRATION_APPROVED, CALIBRATION_OUT_OF_TOLERANCE] }
+            event_type: { type: string, enum: [CALIBRATION_APPROVED, CALIBRATION_OUT_OF_TOLERANCE] }
     JailbreakIncidentEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: JAILBREAK_INCIDENT_DETECTED }
+            event_type: { const: JAILBREAK_INCIDENT_DETECTED }
     ModerationDecisionResolvedEvent:
       description: >
         EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (contrato de moderación 3.0.0).
         Lo lee chat/notifications para publicar o dejar bloqueado el mensaje retenido. Si el resultado es HIGH, chat
-        avisa al docente y al ADMIN desde este evento. Nunca lleva el texto del candidato. El payload viaja en
-        snake_case (regla de proyecto); el sobre de 6 campos no cambia.
+        avisa al docente y al ADMIN desde este evento. Nunca lleva el texto del candidato. El payload y el sobre de 6
+        campos viajan en snake_case (regla de proyecto).
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: MODERATION_DECISION_RESOLVED }
+            event_type: { const: MODERATION_DECISION_RESOLVED }
             payload:
               type: object
               required: [message_id, decision, severity, category, decision_id, resolved_at]
@@ -563,7 +591,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: MODERATION_DECISION_EXPIRED }
+            event_type: { const: MODERATION_DECISION_EXPIRED }
             payload:
               type: object
               required: [message_id, decision_id, expired_at]
@@ -586,7 +614,7 @@ components:
         de servicio no alcance endpoints que no son de contenido.
         `url` de LINK/VIDEO sí es absoluta, pero debe ser http/https pública.
       allOf:
-        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
             eventType: { type: string, enum: [COURSE_MATERIAL_UPLOADED, COURSE_MATERIAL_UPDATED] }
@@ -620,7 +648,7 @@ components:
     CourseMaterialRemovedEvent:
       description: "PROVISORIO — baja lógica de un material (courses.events). Deja de participar de la búsqueda."
       allOf:
-        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
             eventType: { const: COURSE_MATERIAL_REMOVED }
@@ -644,7 +672,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: COURSE_MATERIAL_INGESTION_FAILED }
+            event_type: { const: COURSE_MATERIAL_INGESTION_FAILED }
             payload:
               type: object
               required: [courseCohortId, contentId, reason, details]
@@ -667,6 +695,16 @@ components:
 
 # Historial de versiones
 
+# - **v9.0.0 (2026-10-11):** el sobre de los eventos que publica llm-service pasa a snake_case, por
+#   contratos-kafka v8 (Tema 11): `event_id`, `event_type`, `event_version`, `timestamp`, `producer`,
+#   `payload`. Breaking change para todo consumidor de `llm.events`: quien lea `eventId`, `eventType` o
+#   `eventVersion` deja de ver esos campos. El valor de `event_type` sigue en MAYÚSCULAS y `event_version`
+#   sigue en 1. Los headers del mensaje (`eventId`, `eventType`, `traceparent`, `X-Request-Id`) no cambian.
+#   Los payloads de moderación ya eran snake_case; el de los demás eventos sigue en camelCase y se migra
+#   en otra ronda. El sobre de los eventos que llm-service consume (`EnvelopeEntrante`) sigue en
+#   camelCase hasta que el consumidor migre. **Coordinar el despliegue con practice-service (Tema 05),
+#   courses-service (Tema 02) y chat (Tema 11) antes de mergear.**
+#
 # - **v8.3.1 (2026-10-11):** PR #131 — `X-Request-Id` declara la exclusión de controles Unicode
 #   (Cc) y separadores de línea/párrafo (Zl, Zp) que ya aplica la ejecución. Conserva 1-200
 #   caracteres y admite símbolos, espacios y Unicode imprimible, sin imponer un alfabeto.

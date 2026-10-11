@@ -33,7 +33,7 @@ tags:
 - **Auth on incidents/retention.** A user principal with `X-User-Roles` (`TEACHER` for incidents on their course, `ADMIN` for retention) and `X-Teacher-Course-Ids` to filter assigned courses.
 - **Idempotency.** `POST /decisions` is idempotent by `message_id`: resending it returns the original decision even if the text changed (the mismatch is logged, not re-evaluated).
 - **Errors.** RFC 7807 (`application/problem+json`). `400` invalid data, `401` missing principal headers, `403` foreign course or insufficient role, `404` nonexistent resource, `409` conflict (duplicate appeal, withdrawing a decision without review), `422` non-appealable state.
-- **Async messaging.** Platform envelope `{eventId, eventType, eventVersion, timestamp, producer, payload}` with `eventVersion: 1` required, plain JSON text, `eventType` in `UPPER_SNAKE_CASE`, per the notifications team's [[contratos-kafka]]. One domain, one topic: everything from Tema 07 travels on `llm.events`. Details in [[llm-service-kafka-contract]].
+- **Async messaging.** Platform envelope `{event_id, event_type, event_version, timestamp, producer, payload}` (snake_case since AsyncAPI 9.0.0, contratos-kafka v8) with `event_version: 1` required, plain JSON text, `eventType` in `UPPER_SNAKE_CASE`, per the notifications team's [[contratos-kafka]]. One domain, one topic: everything from Tema 07 travels on `llm.events`. Details in [[llm-service-kafka-contract]].
 
 ## What Tema 11 calls (moderate before publishing)
 
