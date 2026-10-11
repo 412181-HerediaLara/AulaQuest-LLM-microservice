@@ -1,7 +1,8 @@
 # Contrato Tema 04 ↔ Tema 07: generador de preguntas teóricas
 
-> **Estado:** **acordado** entre Tema 04 y Tema 07 (cierre del 2026-10-10). Reemplaza la nota anterior
-> de Tema 04, que decía que no había integración con `llm-service`.
+> **Estado:** **acordado** entre Tema 04 y Tema 07 (cierre del 2026-10-10), salvo el ajuste del `403` del
+> 2026-10-11 (rol `PROFESSOR` y control de cohorte configurable), que está **propuesto** hasta el acuse de
+> Tema 04. Reemplaza la nota anterior de Tema 04, que decía que no había integración con `llm-service`.
 > **Redactó:** Tema 04 (Grupo 04). Tema 07 lo publica acá y lo mantiene alineado con el código y con
 > [`llm-service.openapi.yaml`](../llm-service.openapi.yaml), que es la fuente de verdad del cable.
 > **Base:** código de `2026-P4-BE/tpi-llm` en `4aa9a448`

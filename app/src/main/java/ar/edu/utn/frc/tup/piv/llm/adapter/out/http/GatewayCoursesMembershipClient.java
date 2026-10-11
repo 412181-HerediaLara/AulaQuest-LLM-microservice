@@ -88,7 +88,10 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
       return new ResponseStatusException(
           HttpStatus.SERVICE_UNAVAILABLE, "Courses no autorizó al servicio", exception);
     }
-    if (exception.getStatusCode().is4xxClientError()) {
+    boolean transientRejection =
+        status == HttpStatus.REQUEST_TIMEOUT.value()
+            || status == HttpStatus.TOO_MANY_REQUESTS.value();
+    if (exception.getStatusCode().is4xxClientError() && !transientRejection) {
       return new ResponseStatusException(
           HttpStatus.FORBIDDEN, "El actor no pertenece a la cohorte", exception);
     }

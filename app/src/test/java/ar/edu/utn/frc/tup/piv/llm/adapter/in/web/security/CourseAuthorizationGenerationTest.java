@@ -23,7 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 class CourseAuthorizationGenerationTest {
 
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-  private final CourseAuthorization authorization = new CourseAuthorization(memberships);
+  private final CourseAuthorization authorization = new CourseAuthorization(memberships, true);
   private final CallerIdentity actor = new CallerIdentity("u", UUID.randomUUID(), null, null);
 
   private void membershipIs(String role, String status) {

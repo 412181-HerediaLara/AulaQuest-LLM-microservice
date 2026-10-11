@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
@@ -134,6 +136,17 @@ class GatewayCoursesMembershipClientHttpTest {
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {408, 429})
+  void aTransientRejectionFromCoursesIsUnavailableNotForbidden(int status) {
+    respond(status, "{\"error\":\"retry\"}");
+
+    assertThatThrownBy(() -> client.membership(COHORT, USER, CALLER))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 
   @Test

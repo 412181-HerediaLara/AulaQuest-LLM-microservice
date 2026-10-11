@@ -3,7 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -12,6 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 /** Authorizes course-scoped teacher operations against the owner: courses-service. */
 @Component
 public class CourseAuthorization {
+  /** Registro de la configuración con la que arranca el control. */
+  private static final Logger LOG = LoggerFactory.getLogger(CourseAuthorization.class);
+
   /** Consulta la membresía del actor en el curso contra courses-service. */
   private final CourseMembershipPort memberships;
 
@@ -19,24 +23,19 @@ public class CourseAuthorization {
   private final boolean requireMembership;
 
   /**
-   * Con control de membresía por curso-cohorte para el usuario del Gateway.
-   *
-   * @param membershipsParam puerto de consulta de membresías de curso.
-   */
-  public CourseAuthorization(CourseMembershipPort membershipsParam) {
-    this(membershipsParam, true);
-  }
-
-  /**
    * @param membershipsParam puerto de consulta de membresías de curso.
    * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
    */
-  @Autowired
   public CourseAuthorization(
       CourseMembershipPort membershipsParam,
       @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam) {
     this.memberships = membershipsParam;
     this.requireMembership = requireMembershipParam;
+    if (!requireMembershipParam) {
+      LOG.warn(
+          "llm.generator.require-membership=false: cualquier PROFESSOR opera sobre cualquier"
+              + " cohorte. Es transitorio hasta el alta del cliente en Identity (historia 8091)");
+    }
   }
 
   /**

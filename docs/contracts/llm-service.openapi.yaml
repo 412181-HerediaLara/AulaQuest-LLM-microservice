@@ -868,8 +868,7 @@ paths:
         Existe solo con `llm.generator.jobs.enabled=true`. Con `llm.generator.material.source=rag` salen de
         las tablas del RAG (solo lectura); sin ella, del material en memoria de la demo.
       operationId: listGenerationMaterial
-      # Lo llama el docente por el Gateway (headers de identidad) o el servicio confiable con este scope.
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
       responses:
@@ -900,7 +899,7 @@ paths:
       summary: Lista los pedidos de generación del docente en el curso-cohorte
       description: Solo devuelve los pedidos del propio docente, el más nuevo primero (máx. 100).
       operationId: listGenerationRequests
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
       responses:
@@ -924,7 +923,7 @@ paths:
         pedidos por día UTC por docente y curso-cohorte (`llm.generator.jobs.daily-quota`); no lo consumen los
         pedidos rechazados ni los repetidos.
       operationId: createGenerationRequest
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -983,7 +982,7 @@ paths:
       summary: Consulta el estado de un pedido de generación
       description: Un pedido que no existe, o es de otro docente u otro curso-cohorte, responde `404`.
       operationId: getGenerationRequest
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1006,7 +1005,7 @@ paths:
       summary: Consulta el borrador de evaluación generado (EP-11 · H03)
       description: Devuelve la última versión o la versión indicada en version. Solo docentes del curso-cohorte. Un pedido ajeno o inexistente devuelve 404.
       operationId: getGenerationDraft
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1064,7 +1063,7 @@ paths:
       summary: Edita manualmente una pregunta del borrador (EP-11 · H03)
       description: Modifica enunciado y respuesta. Tipo, dificultad y fragmento fuente no se modifican. La pregunta vuelve a PENDING.
       operationId: editDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1110,7 +1109,7 @@ paths:
       summary: Marca el veredicto de revisión de una pregunta (EP-11 · H03)
       description: Asigna review_status a APPROVED, DISCARDED o PENDING. Preguntas fallidas no pueden aprobarse.
       operationId: reviewDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1152,7 +1151,7 @@ paths:
       summary: Solicita la regeneración con IA de una pregunta puntual (EP-11 · H03)
       description: Regenera la pregunta usando el mismo fragmento fuente. Hasta un máximo de 3 regeneraciones por pregunta.
       operationId: regenerateDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1191,7 +1190,7 @@ paths:
       summary: Aprueba el conjunto de preguntas del borrador (EP-11 · H03)
       description: Valida completitud (sin PENDING) y al menos una APPROVED. Fuentes retiradas devuelven 409 salvo acknowledge_retired_sources.
       operationId: approveDraft
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1225,7 +1224,7 @@ paths:
       summary: Crea una nueva versión a partir de la aprobada (EP-11 · H03)
       description: Abre una nueva versión en revisión copiando las preguntas con su estado y contador. Solo si la última versión está APPROVED.
       operationId: createDraftVersion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1550,6 +1549,7 @@ paths:
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
+    gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
   parameters:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
     ModelAssignmentIdempotencyKey:

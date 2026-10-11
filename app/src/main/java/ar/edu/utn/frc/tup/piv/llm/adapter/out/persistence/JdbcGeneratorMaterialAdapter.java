@@ -21,7 +21,7 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
   /** Documentos activos de una cohorte. */
   private static final String ACTIVE_DOCUMENTS_QUERY =
       "select id, file_name, page_count from llm.rag_documents"
-          + " where course_cohort_id = ? and active = true order by file_name, id";
+          + " where course_cohort_id = ? and active = true order by file_name, id limit ?";
   /** Documentos activos de una cohorte, por id, en orden estable. */
   private static final String ACTIVE_DOCUMENT_QUERY =
       "select id, file_name, page_count from llm.rag_documents"
@@ -41,6 +41,9 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
           + " where q.course_cohort_id = ? and d.status = 'APPROVED'"
           + " and q.review_status = 'APPROVED' limit ?";
 
+  /** Tope de documentos que lista una cohorte. */
+  private static final int MAX_LISTED_DOCUMENTS = 500;
+
   /** Tope de fragmentos usados que se devuelven: solo orientan la preferencia. */
   private static final int MAX_USED_FRAGMENTS = 10_000;
 
@@ -58,7 +61,8 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
 
   @Override
   public List<MaterialDocument> activeDocuments(UUID courseCohortId) {
-    return jdbc.query(ACTIVE_DOCUMENTS_QUERY, (rs, n) -> document(rs), courseCohortId);
+    return jdbc.query(
+        ACTIVE_DOCUMENTS_QUERY, (rs, n) -> document(rs), courseCohortId, MAX_LISTED_DOCUMENTS);
   }
 
   @Override
