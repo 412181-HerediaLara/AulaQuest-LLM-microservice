@@ -30,11 +30,10 @@ class SeverityClassifierTest {
 
   @Test
   void blocksFollowsTheVerdictRuleBajaPublishesMediaAndAltaBlock() {
-    assertThat(classifier.blocks(new ClassificationResult(0.9, false, "CLEAN", "omni"))).isFalse();
-    assertThat(classifier.blocks(result(0.49))).isFalse();
-    assertThat(classifier.blocks(result(0.50))).isTrue();
-    assertThat(classifier.blocks(result(0.85))).isTrue();
-    assertThat(classifier.blocks(null)).isFalse();
+    assertThat(classifier.assess(new ClassificationResult(0.9, false, "CLEAN", "omni")).blocks()).isFalse();
+    assertThat(classifier.assess(result(0.49)).blocks()).isFalse();
+    assertThat(classifier.assess(result(0.50)).blocks()).isTrue();
+    assertThat(classifier.assess(result(0.85)).blocks()).isTrue();
   }
 
   @Test
@@ -106,5 +105,36 @@ class SeverityClassifierTest {
 
   private static ClassificationResult result(double score) {
     return new ClassificationResult(score, true, "OFFENSIVE", "omni");
+  }
+
+  @Test
+  void assessKeepsTheProviderAnswerAndAddsTheSeverityOfThePolicy() {
+    ProviderVerdict verdict = classifier.assess(new ClassificationResult(0.9, true, "OFFENSIVE", "omni"));
+
+    assertThat(verdict).isEqualTo(new ProviderVerdict(ModerationSeverity.ALTA, "OFFENSIVE", 0.9, "omni"));
+    assertThat(verdict.blocks()).isTrue();
+  }
+
+  @Test
+  void assessOfAnUnmarkedAnswerIsLowAndDoesNotBlock() {
+    ProviderVerdict verdict = classifier.assess(ClassificationResult.allow("omni"));
+
+    assertThat(verdict.severity()).isEqualTo(ModerationSeverity.BAJA);
+    assertThat(verdict.blocks()).isFalse();
+  }
+
+  @Test
+  void blocksFollowsTheVerdictRuleOfEachSeverity() {
+    assertThat(new ProviderVerdict(ModerationSeverity.BAJA, "CLEAN", 0.0, "omni").blocks()).isFalse();
+    assertThat(new ProviderVerdict(ModerationSeverity.MEDIA, "OFFENSIVE", 0.5, "omni").blocks()).isTrue();
+    assertThat(new ProviderVerdict(ModerationSeverity.ALTA, "THREAT", 1.0, "omni").blocks()).isTrue();
+  }
+
+  @Test
+  void assessRejectsANullAnswerWhileSeverityKeepsTreatingItAsLow() {
+    assertThatThrownBy(() -> classifier.assess(null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("result");
+    assertThat(classifier.severity(null)).isEqualTo(ModerationSeverity.BAJA);
   }
 }

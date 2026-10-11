@@ -109,8 +109,8 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("V83 aplica: la tabla de fondos y el indice por proveedor existen")
-  void migrationV83CreatesTheFundsTableAndTheProviderIndex() {
+  @DisplayName("La migracion de fondos aplica: la tabla de fondos y el indice por proveedor existen")
+  void migrationCreatesTheFundsTableAndTheProviderIndex() {
     var columns =
         jdbc.queryForList(
             "select column_name from information_schema.columns where table_schema = 'llm' and"
@@ -126,6 +126,18 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
         .containsExactly("amount_usd", "created_at", "created_by", "id", "provider_key", "reason");
     assertThat(indexes).contains("ai_provider_funds_latest_idx", "ai_call_log_provider_time_idx");
     assertThat(version).isTrue();
+  }
+
+  @Test
+  @DisplayName("Fondos: una carga sin motivo la rechaza la base, no solo el servicio")
+  void theDatabaseRejectsAFundsRowWithoutReason() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "insert into llm.ai_provider_funds (provider_key, amount_usd, reason, created_by)"
+                        + " values ('groq', 1, null, ?)",
+                    UUID.randomUUID()))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
   }
 
   @Test

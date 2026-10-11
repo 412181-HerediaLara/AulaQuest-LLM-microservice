@@ -195,6 +195,17 @@ class AiConsumptionServiceTest {
   }
 
   @Test
+  void aFinishedMonthIsMeasuredWholeEvenIfTheFilterEndsEarlier() {
+    totalsAre(range("2026-09-01", "2026-09-30", false), "9.00000000", 100);
+
+    var summary = service.monthSummary(range("2026-09-01", "2026-09-05", false), LocalDate.of(2026, 10, 10));
+
+    verify(queries).totals(range("2026-09-01", "2026-09-30", false));
+    assertThat(summary.projectedCloseUsd()).isEqualByComparingTo("9");
+    assertThat(summary.partial()).isFalse();
+  }
+
+  @Test
   void aMonthWithoutCallsProjectsZero() {
     totalsAre(range("2026-10-01", "2026-10-10", false), "0", 0);
 

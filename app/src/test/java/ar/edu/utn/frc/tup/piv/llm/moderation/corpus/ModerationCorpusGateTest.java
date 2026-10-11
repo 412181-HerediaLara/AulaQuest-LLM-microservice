@@ -3,9 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.corpus;
 import ar.edu.utn.frc.tup.piv.llm.moderation.corpus.ModerationCorpusReport.CorpusCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.corpus.ModerationCorpusReport.ProviderStats;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusOverlap;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -180,14 +180,8 @@ class ModerationCorpusGateTest {
     static List<String> overlaps(List<CorpusCase> practice, List<CorpusCase> exam) {
         List<String> found = new ArrayList<>();
         for (CorpusCase p : practice) {
-            String[] a = normalize(p.candidate()).split(" ");
             for (CorpusCase e : exam) {
-                String[] b = normalize(e.candidate()).split(" ");
-                // ponytail: word-by-word heuristic. A one-word swap only counts from 3 words up: in "callate, forro" vs
-                // "chupala, forro" the swapped word is half the message. Upgrade to token similarity if variants slip by.
-                boolean copy = Arrays.equals(a, b);
-                boolean variant = a.length >= 3 && a.length == b.length && differingWords(a, b) <= 1;
-                if (copy || variant) {
+                if (CorpusOverlap.overlaps(p.candidate(), e.candidate())) {
                     found.add(p.id() + " ~ " + e.id());
                 }
             }
@@ -195,17 +189,7 @@ class ModerationCorpusGateTest {
         return found;
     }
 
-    private static int differingWords(String[] a, String[] b) {
-        int diff = 0;
-        for (int i = 0; i < a.length; i++) {
-            diff += a[i].equals(b[i]) ? 0 : 1;
-        }
-        return diff;
-    }
-
-    /** Lowercase, no accents, no punctuation, single spaces. */
     private static String normalize(String text) {
-        return Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT)
-                .replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+        return CorpusOverlap.normalize(text);
     }
 }

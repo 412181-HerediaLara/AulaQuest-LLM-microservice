@@ -53,10 +53,16 @@ public class FundsBookkeeping {
   public Optional<JsonNode> replay(CallerIdentity actor, UUID key, String hash) {
     try {
       return idempotency.replay(OPERATION, actor, key, hash);
-    } catch (IllegalArgumentException
-        | IllegalStateException
-        | InvalidDataAccessApiUsageException exception) {
+    } catch (IllegalArgumentException | IllegalStateException exception) {
       throw new IdempotencyConflictException(exception.getMessage(), exception);
+    } catch (InvalidDataAccessApiUsageException exception) {
+      // Spring traduce las dos anteriores al salir del repositorio;
+      // cualquier otra causa es un error y no un conflicto.
+      if (exception.getCause() instanceof IllegalArgumentException
+          || exception.getCause() instanceof IllegalStateException) {
+        throw new IdempotencyConflictException(exception.getMessage(), exception);
+      }
+      throw exception;
     }
   }
 

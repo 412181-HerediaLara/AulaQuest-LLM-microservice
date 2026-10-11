@@ -31,7 +31,7 @@ El almacenamiento es **infraestructura de plataforma** (como el bus Kafka), no u
 | Quién | Permisos sobre `courses-material` | Notas |
 |---|---|---|
 | `courses-service` (Tema 02) | Lectura y escritura | Sube, versiona y retira material. |
-| `llm-service` (Tema 07) | **Solo lectura**: `s3:GetObject`, `s3:GetObjectVersion`, `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketLocation` | Sin `PutObject` ni `DeleteObject`. En el lab, usuario `llm-service-readonly` con la política [`lab/minio/llm-readonly-policy.json`](../../../lab/minio/llm-readonly-policy.json). |
+| `llm-service` (Tema 07) | **Solo lectura**: `s3:GetObject`, `s3:GetObjectVersion`, `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketLocation` | Sin `PutObject` ni `DeleteObject`. El bootstrap vigente del laboratorio no provisiona todavía un usuario de solo lectura; su cobertura de integración corresponde a #7614. |
 | Admin de plataforma | Root | Solo plataforma; nunca en un servicio. |
 
 Las credenciales reales las emite plataforma y llegan por variables de entorno o un gestor de secretos
@@ -69,9 +69,9 @@ cohorts/{courseCohortId}/materials/{materialId}/v{version}/{fileName}         �
 ### Con plataforma
 1. ¿Hay un MinIO/S3 **compartido** de plataforma y quién lo opera? (a confirmar)
 2. Esquema de buckets: **un bucket por servicio dueño** (propuesta) o uno compartido con prefijos. (a confirmar)
-3. **Imagen y versión** de MinIO: las imágenes oficiales `minio/minio` y `quay.io/minio` dejaron de estar
-   disponibles públicamente; el lab usa `bitnamilegacy/minio:2025.5.24` (MinIO sin actualizaciones). Para
-   un entorno compartido hace falta una imagen mantenida o un S3 equivalente. (a confirmar)
+3. **Imagen y versión** del almacenamiento compartido: el laboratorio local usa
+   `dxflrs/garage:v2.3.0` como S3-compatible. La imagen y la operación del entorno compartido de plataforma
+   siguen a confirmar; este laboratorio no las define.
 4. Emisión y rotación de credenciales por servicio, y cómo llegan al contenedor (variables o gestor de
    secretos). (a confirmar)
 5. Endpoint interno (nombre de red) y si el acceso va por la red `tpi-platform`; sin exponer puertos a

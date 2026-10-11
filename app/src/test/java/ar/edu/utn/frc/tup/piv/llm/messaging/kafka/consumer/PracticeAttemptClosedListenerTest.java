@@ -257,7 +257,25 @@ class PracticeAttemptClosedListenerTest {
         attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(TRACEPARENT, requestId));
 
     assertRejectedWithoutReserving(
-        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres");
+        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
+            + " o con caracteres de control o separadores de línea");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"intento/123", "curso:123", "req 1", "ana@alumno.edu", "petición-1"})
+  void printableRequestIdsEvaluateTheAttemptWithTheirOriginalCorrelation(String requestId) {
+    when(consumed.tryReserve(any(), anyString(), anyString(), anyString())).thenReturn(true);
+    doAnswer(invocation -> {
+      assertThat(MDC.get("requestId")).isEqualTo(requestId);
+      return null;
+    }).when(evaluation).evaluate(any());
+
+    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key",
+        headers(TRACEPARENT, requestId));
+
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+    assertThat(MDC.get("requestId")).isNull();
   }
 
   private void assertRejectedWithoutReserving(int times, String reason) {
@@ -340,6 +358,40 @@ class PracticeAttemptClosedListenerTest {
     verify(availability).queueWhenUnavailable(eq(attemptId), isNull(), eq(eventId));
     verify(evaluation).evaluate(any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void theExtendedPayloadAgreedWithTema05IsAcceptedAndEvaluatedLikeTheOldOne() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    String extended =
+        "{\"attemptId\":\""
+            + attemptId
+            + "\",\"courseCohortId\":\""
+            + cohortId
+            + "\",\"learnerId\":\""
+            + learnerId
+            + "\",\"challengeId\":\""
+            + challengeId
+            + "\",\"conversationId\":null,\"closeReason\":\"SUBMITTED\",\"transcript\":["
+            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000001\",\"position\":0,"
+            + "\"role\":\"student\",\"content\":\"No entiendo mi recursion\","
+            + "\"at\":\"2026-10-10T15:01:00Z\",\"outcome\":\"completed\"},"
+            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000001\",\"position\":1,"
+            + "\"role\":\"tutor\",\"content\":\"Que pasa con n?\","
+            + "\"at\":\"2026-10-10T15:01:03Z\",\"outcome\":\"completed\"},"
+            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000002\",\"position\":2,"
+            + "\"role\":\"student\",\"content\":\"Y si el caso base falla?\","
+            + "\"at\":\"2026-10-10T15:03:00Z\",\"outcome\":\"unavailable\"}]}";
+
+    receive(attemptClosed("ATTEMPT_CLOSED", extended));
+
+    verify(availability).queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId));
+    var evaluated = org.mockito.ArgumentCaptor.forClass(ClosedAttempt.class);
+    verify(evaluation).evaluate(evaluated.capture());
+    assertThat(evaluated.getValue().challengeId()).isEqualTo(challengeId);
+    assertThat(evaluated.getValue().transcript()).hasSize(3);
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
   }
 
   @Test

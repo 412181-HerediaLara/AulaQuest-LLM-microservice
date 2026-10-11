@@ -8,6 +8,8 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class EventOutboxRelayEnvelopeTest {
   private final ObjectMapper mapper = new ObjectMapper();
@@ -48,7 +50,25 @@ class EventOutboxRelayEnvelopeTest {
         .hasMessageContaining(eventId.toString());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"intento/123", "curso:123", "req 1", "ana@alumno.edu", "petición-1"})
+  void printableCorrelationIsNotReplacedWhenPublishing(String requestId) {
+    assertThat(EventOutboxRelay.requestId(row("{}", requestId))).isEqualTo(requestId);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"req\n1", "req\r1", "req\t1", "req\u00001", "req\u20281"})
+  void oldRowsWithControlsUseTheirStableEventId(String requestId) {
+    var row = row("{}", requestId);
+    assertThat(EventOutboxRelay.requestId(row)).isEqualTo(eventId.toString());
+    assertThat(EventOutboxRelay.requestId(row)).isEqualTo(EventOutboxRelay.requestId(row));
+  }
+
   private EventOutboxRepository.OutboxRow row(String payloadJson) {
+    return row(payloadJson, null);
+  }
+
+  private EventOutboxRepository.OutboxRow row(String payloadJson, String requestId) {
     return new EventOutboxRepository.OutboxRow(
         new EventOutboxRepository.EventIdentity(eventId, KafkaTopics.LLM_EVENTS, "cohorte-1"),
         new EventOutboxRepository.EventMetadata(
@@ -56,6 +76,6 @@ class EventOutboxRelayEnvelopeTest {
             "tema-07-llm-service",
             OffsetDateTime.of(2026, 9, 19, 15, 0, 0, 0, ZoneOffset.UTC)),
         new EventOutboxRepository.Delivery(
-            payloadJson, new EventOutboxRepository.OutboxRow.Correlation(null, null), 0));
+            payloadJson, new EventOutboxRepository.OutboxRow.Correlation(requestId, null), 0));
   }
 }

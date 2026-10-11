@@ -176,8 +176,8 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("V84 aplica: las dos tablas y los indices nuevos existen")
-  void migrationV84CreatesTheTablesAndIndexes() {
+  @DisplayName("La migracion del presupuesto aplica: las dos tablas y los indices nuevos existen")
+  void migrationCreatesTheTablesAndIndexes() {
     var indexes = jdbc.queryForList("select indexname from pg_indexes where schemaname = 'llm'", String.class);
     var tables =
         jdbc.queryForList(

@@ -35,7 +35,7 @@ class DeadLetterRedactionIT extends AbstractIntegrationIT {
 
   @Test
   void aRedactedEventStoresNoContentInAnyColumn() {
-    String key = "redacted-" + UUID.randomUUID();
+    String key = attemptId.toString();
 
     deadLetter.sendRedacted(KafkaTopics.LLM_EVENTS, key, attemptClosed(), "Evento sin eventId");
 
@@ -45,6 +45,19 @@ class DeadLetterRedactionIT extends AbstractIntegrationIT {
     assertThat(row.get("cohort")).isEqualTo(cohortId.toString());
     assertThat(row.values())
         .allSatisfy(value -> assertThat(String.valueOf(value)).doesNotContain("ana.perez", "recursión"));
+  }
+
+  @Test
+  void aFreeTextKeyIsDiscardedWhileTheAttemptMetadataIsPreserved() {
+    deadLetter.sendRedacted(KafkaTopics.LLM_EVENTS, SECRET, attemptClosed(), "JSON malformado");
+
+    Map<String, Object> row = jdbc.queryForMap(
+        "select message_key, raw_value, payload::text as payload from llm.event_dead_letter"
+            + " where payload ->> 'attemptId' = ?", attemptId.toString());
+    assertThat(row.get("message_key")).isNull();
+    assertThat(row.get("raw_value")).isNull();
+    assertThat(String.valueOf(row.get("payload"))).contains(attemptId.toString(), cohortId.toString())
+        .doesNotContain(SECRET);
   }
 
   /** Los otros escritores de la tabla (material de cursos y RAG) no cambian: siguen con send. */

@@ -34,7 +34,7 @@ confirmar por el responsable de datos y **todavía no hay un proceso que borre f
 | `ai_call_log_time_idx` | `ai_call_log` | `occurred_at` | Consumo por día, semana y mes |
 | `ai_call_log_course_time_idx` | `ai_call_log` | `course_cohort_id, occurred_at` | Consumo por curso en un rango |
 | `ai_call_log_domain_time_idx` | `ai_call_log` | `domain, occurred_at` | Consumo por dominio en un rango |
-| `ai_call_log_provider_time_idx` | `ai_call_log` | `provider, occurred_at` | Consumo acumulado por proveedor (V83) |
+| `ai_call_log_provider_time_idx` | `ai_call_log` | `provider, occurred_at` | Consumo acumulado por proveedor (V88) |
 | `uq_ai_model_price_current` | `ai_model_price` | `provider, model, effective_from` | Un solo precio por modelo y vigencia |
 
 ## Dominios
@@ -103,15 +103,20 @@ los ponga en cero. Si la base no responde, el servicio arranca igual con los con
 
 ## Dato "el curso usa IA"
 
-`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Hoy responde
-`GlobalCourseAiEnabledAdapter`, que devuelve la propiedad global `llm.consumption.course-ai-enabled`
-(por defecto `true`). Si el dato se desconoce, el curso cuenta como con IA para no ocultar consumo.
-Cuando Courses publique el dato por cohorte (historia ref 7692) alcanza con cambiar el adaptador.
+`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Responde
+`GatewayCourseAiEnabledClient`, que lee `ai_enabled` de la cohorte en Courses por el Gateway
+(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 60 s (historia
+ref 7692). La propiedad global `llm.consumption.course-ai-enabled` ya no existe.
+
+Si el dato se desconoce (Courses no responde o devuelve 403), la fila se registra con
+`course_ai_enabled = true` a propósito: es solo la etiqueta del registro y evita ocultar consumo real
+en los reportes. No decide el camino de ejecución; para eso `CourseAiModePort` resuelve «sin dato»
+como `UNKNOWN`, que no habilita gasto.
 
 ## Consultas de consumo (etapa 3)
 
 Seis endpoints bajo `/api/llm/admin/consumption/**`, publicados en
-[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.4.0). Solo ADMIN: el Gateway
+[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.6.0). Solo ADMIN: el Gateway
 inyecta `X-User-Roles` y la sesión debe traer el scope `llm.golden-set.manage` (no hay un scope propio de
 consumo todavía). Sin identidad responde 401 y sin el rol 403.
 
@@ -141,7 +146,7 @@ Reglas comunes:
 
 ### Saldo por proveedor y carga de fondos
 
-Migración `V83__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
+Migración `V88__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
 `ai_call_log_provider_time_idx` sobre `ai_call_log (provider, occurred_at)`.
 
 | Columna de `ai_provider_funds` | Nota |
@@ -185,7 +190,7 @@ logs y en la auditoría, pero no lo repite (lo decide `RequestCorrelationFilter`
 ## Bolsa del curso y reparto del profesor (etapa 4, HU J)
 
 El ADMIN fija cuánto dinero de IA tiene un curso y el docente lo reparte entre sus alumnos. Es informativo: un
-alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`). Publicado en el OpenAPI 3.5.0.
+alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`). Publicado en el OpenAPI 3.7.0.
 
 | Endpoint | Quién | Qué hace |
 |---|---|---|
@@ -196,7 +201,7 @@ alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`
 | `POST .../ai-budget/students/bulk` | Docente activo, `Idempotency-Key` | El mismo monto a varios, todo o nada |
 | `GET /me/ai-budget?course_cohort_id=` | El propio alumno | Lo suyo y solo lo suyo |
 
-Migración `V84__course_ai_budget_and_student_allocation.sql`: `llm.course_ai_budget` (total versionado) y
+Migración `V90__course_ai_budget_and_student_allocation.sql`: `llm.course_ai_budget` (total versionado) y
 `llm.student_ai_allocation` (monto total por alumno), ambas append-only, y el índice
 `ai_call_log_course_user_idx` para sumar lo consumido por alumno y curso. Sin claves foráneas: los cursos y los
 alumnos viven en otros servicios.
@@ -231,7 +236,7 @@ confunde con un 401.
 
 ## Consumo por profesor y por alumno (etapa 4, HU E)
 
-`GET /api/llm/admin/consumption/users?role=PROFESSOR|STUDENT`, solo ADMIN, publicado en el OpenAPI 3.6.0.
+`GET /api/llm/admin/consumption/users?role=PROFESSOR|STUDENT`, solo ADMIN, publicado en el OpenAPI 3.7.0.
 Decisión y riesgos de privacidad:
 [`registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md`](../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md).
 
@@ -251,7 +256,7 @@ Decisión y riesgos de privacidad:
   rechazadas (401, 403, 422) no dejan auditoría.
 - **Fuera de alcance:** el cruce con los topes de cuota (historias ref 371 y 6765) queda para cuando esas
   historias existan.
-- **Índice:** reutiliza `ai_call_log_course_user_idx` (V84); no agrega migración.
+- **Índice:** reutiliza `ai_call_log_course_user_idx` (V90); no agrega migración.
 
 ## Limitaciones conocidas
 

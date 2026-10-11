@@ -36,7 +36,7 @@ class ModerationCandidateDecisionServiceTest {
             "default", new SeverityThresholds(0.5, 0.85),
             "fake", new SeverityThresholds(0.5, 0.85)));
     private final ModerationCandidateDecisionService service =
-            new ModerationCandidateDecisionService(repository, queue, router, severity);
+            new ModerationCandidateDecisionService(repository, queue, router);
 
     @BeforeEach
     void setUp() {
@@ -53,7 +53,7 @@ class ModerationCandidateDecisionServiceTest {
     void insultProducesBlock() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any())).thenReturn(
-                Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "fake")));
+                Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake"))));
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
 
@@ -64,7 +64,7 @@ class ModerationCandidateDecisionServiceTest {
     void greetingProducesAllow() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any())).thenReturn(
-                Optional.of(ClassificationResult.allow("fake")));
+                Optional.of(severity.assess(ClassificationResult.allow("fake"))));
 
         var decision = service.decideCandidate(command("hola profe, cuando es la entrega?"));
 
@@ -75,7 +75,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void allowCarriesADecisionId() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.allow("fake")));
+        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
 
         var decision = service.decideCandidate(command("hola profe"));
 
@@ -87,7 +87,7 @@ class ModerationCandidateDecisionServiceTest {
     void flaggedBelowMediaThresholdIsAllowBaja() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any())).thenReturn(
-                Optional.of(ClassificationResult.block("harassment", 0.3, "fake")));
+                Optional.of(severity.assess(ClassificationResult.block("harassment", 0.3, "fake"))));
 
         var decision = service.decideCandidate(command("che boludo"));
 
@@ -99,7 +99,7 @@ class ModerationCandidateDecisionServiceTest {
     void repeatedKeyDoesNotCallTheClassifier() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any())).thenReturn(
-                Optional.of(ClassificationResult.allow("fake")));
+                Optional.of(severity.assess(ClassificationResult.allow("fake"))));
 
         service.decideCandidate(command("primer intento"));
 
@@ -132,7 +132,7 @@ class ModerationCandidateDecisionServiceTest {
         java.util.concurrent.atomic.AtomicReference<ClassificationRequest> captured = new java.util.concurrent.atomic.AtomicReference<>();
         when(router.classify(any())).thenAnswer(inv -> {
             captured.set(inv.getArgument(0));
-            return Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "fake"));
+            return Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake")));
         });
 
         service.decideCandidate(command);
@@ -149,7 +149,7 @@ class ModerationCandidateDecisionServiceTest {
         java.util.concurrent.atomic.AtomicBoolean virtual = new java.util.concurrent.atomic.AtomicBoolean();
         when(router.classify(any())).thenAnswer(inv -> {
             virtual.set(Thread.currentThread().isVirtual());
-            return Optional.of(ClassificationResult.allow("fake"));
+            return Optional.of(severity.assess(ClassificationResult.allow("fake")));
         });
 
         service.decideCandidate(command("hola"));
@@ -177,12 +177,12 @@ class ModerationCandidateDecisionServiceTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return Optional.of(ClassificationResult.allow("fake"));
+            return Optional.of(severity.assess(ClassificationResult.allow("fake")));
         });
 
         // Timeout corto (100 ms) para que el clasificador lento no alcance a responder.
         ModerationCandidateDecisionService shortTimeout =
-                new ModerationCandidateDecisionService(repository, queue, router, severity, 100);
+                new ModerationCandidateDecisionService(repository, queue, router, 100);
         var decision = shortTimeout.decideCandidate(command("hola"));
 
         // Si venció el límite, NUNCA ALLOW: se degrada a PENDING (H-1).
@@ -193,7 +193,7 @@ class ModerationCandidateDecisionServiceTest {
     void persistsBlockDecisionWithSeverityAndWithoutText() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.classify(any())).thenReturn(
-                Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "fake")));
+                Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake"))));
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
 
@@ -262,7 +262,7 @@ class ModerationCandidateDecisionServiceTest {
             return Optional.empty();
         });
 
-        new ModerationCandidateDecisionService(repository, queue, router, severity, 50)
+        new ModerationCandidateDecisionService(repository, queue, router, 50)
                 .decideCandidate(command("hola"));
 
         assertThat(interrupted.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
@@ -272,7 +272,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void contentHashIsSha256Hex() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.allow("fake")));
+        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
 
         var decision = service.decideCandidate(command("hola profe"));
 
@@ -329,7 +329,7 @@ class ModerationCandidateDecisionServiceTest {
         ModerationDecision legacy = new ModerationDecision("msg-1", ModerationDecisionEnum.ALLOW,
                 new ModerationDecision.ClassifierRun("CLEAN", "det", 3), null, "1a2b3c4d");
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacy));
-        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.block("OFFENSIVE", 0.9, "fake")));
+        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake"))));
         when(repository.replaceLatest(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
@@ -382,7 +382,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void aConcurrentRequestWithADifferentCandidateIsRejectedAfterSaving() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.allow("fake")));
+        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(stored("texto del otro pedido"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.decideCandidate(command("mi texto")))
@@ -393,7 +393,7 @@ class ModerationCandidateDecisionServiceTest {
     void aConcurrentRequestWithTheSameCandidateGetsTheWinnersDecision() {
         ModerationDecision winner = stored("mi texto");
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(ClassificationResult.allow("fake")));
+        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(winner);
 
         assertThat(service.decideCandidate(command("mi texto"))).isSameAs(winner);

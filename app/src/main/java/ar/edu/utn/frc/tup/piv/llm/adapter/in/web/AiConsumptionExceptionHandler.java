@@ -166,7 +166,7 @@ public final class AiConsumptionExceptionHandler {
 
   /** @param exception falta de identidad o de rol
    * @param request peticion en curso
-   * @return 401 o 403, o el estado que traiga la excepcion */
+   * @return 401 o 403; cualquier otro estado se relanza para que lo resuelva Spring */
   @ExceptionHandler(ResponseStatusException.class)
   ProblemDetail status(ResponseStatusException exception, HttpServletRequest request) {
     HttpStatus status = HttpStatus.valueOf(exception.getStatusCode().value());
@@ -184,6 +184,9 @@ public final class AiConsumptionExceptionHandler {
               request);
       problem.setProperty(PROP_ERROR, "forbidden");
       return problem;
+    }
+    if (status != HttpStatus.UNAUTHORIZED) {
+      throw exception;
     }
     ProblemDetail problem =
         problem(

@@ -97,6 +97,7 @@ public final class RoutingObservability {
         ? actor.traceparent() : MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     return new CallerIdentity(actor.serviceId(), actor.delegatedUserId(),
         TraceContext.isValidRequestId(requestId) ? requestId : null,
-        TraceContext.isValidTraceparent(traceparent) ? traceparent : null);
+        TraceContext.isValidTraceparent(traceparent) ? traceparent : null,
+        actor.user());
   }
 }

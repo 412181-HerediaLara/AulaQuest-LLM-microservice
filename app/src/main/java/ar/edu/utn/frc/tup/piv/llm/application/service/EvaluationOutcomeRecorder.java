@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreNotEvaluated;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -20,9 +21,10 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
-/** Efectos de salida de una evaluación: publica `SCORE_CALCULATED` o
- * `SCORE_DEFERRED` y mantiene la cola diferida y los incidentes de evaluador
- * caído (US #369). Debe llamarse dentro de la transacción de quien evalúa. */
+/** Efectos de salida de una evaluación: publica `SCORE_CALCULATED`,
+ * `SCORE_DEFERRED` o `SCORE_NOT_EVALUATED` y mantiene la cola diferida y los
+ * incidentes de evaluador caído (US #369). Debe llamarse dentro de la
+ * transacción de quien evalúa. */
 @Service
 public class EvaluationOutcomeRecorder {
   /** Motivo del diferimiento por un error inesperado al evaluar. */
@@ -46,23 +48,28 @@ public class EvaluationOutcomeRecorder {
   private final EvaluationMetrics metrics;
   /** Marcas de revisión de los intentos. */
   private final EvaluationReviewFlagPort reviewFlags;
+  /** Compuerta de calibración, que el reintento vuelve a consultar. */
+  private final EvaluationAvailabilityService availability;
 
   /** @param eventsParam outbox transaccional de eventos
    * @param deferredParam cola de intentos diferidos
    * @param incidentsParam incidentes de evaluador caído
    * @param metricsParam métricas Micrometer del evaluador
-   * @param reviewFlagsParam marcas de revisión de los intentos */
+   * @param reviewFlagsParam marcas de revisión de los intentos
+   * @param availabilityParam compuerta de calibración de los reintentos */
   public EvaluationOutcomeRecorder(
       KafkaEventProducer eventsParam,
       DeferredEvaluationRepository deferredParam,
       EvaluatorIncidentRepository incidentsParam,
       EvaluationMetrics metricsParam,
-      EvaluationReviewFlagPort reviewFlagsParam) {
+      EvaluationReviewFlagPort reviewFlagsParam,
+      EvaluationAvailabilityService availabilityParam) {
     this.events = eventsParam;
     this.deferred = deferredParam;
     this.incidents = incidentsParam;
     this.metrics = metricsParam;
     this.reviewFlags = reviewFlagsParam;
+    this.availability = availabilityParam;
   }
 
   /** Publica el puntaje, cierra la fila diferida del intento (si la había) y
@@ -75,14 +82,68 @@ public class EvaluationOutcomeRecorder {
         score.attemptId().toString(),
         AttemptEvaluationService.SCORE_CALCULATED,
         score);
-    deferred.markCompleted(score.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, true));
+    closeDeferredRow(score.attemptId(), true);
     metrics.recordScored(start);
+  }
+
+  /** Cierra un intento sin nota por falta de evidencia: publica
+   * `SCORE_NOT_EVALUATED` y cierra su fila diferida, si la había. No anuncia
+   * recuperación: el evaluador no llegó a responder.
+   * @param attempt intento sin evidencia evaluable
+   * @param reason motivo, {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
+  public void recordNotEvaluated(ClosedAttempt attempt, String reason) {
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        attempt.attemptId().toString(),
+        AttemptEvaluationService.SCORE_NOT_EVALUATED,
+        new ScoreNotEvaluated(
+            attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), reason));
+    closeDeferredRow(attempt.attemptId(), false);
+    metrics.recordNotEvaluated(reason);
+  }
+
+  /** @param attemptId intento a consultar
+   * @return si ese intento ya cerró sin nota y no hay que repetirlo */
+  public boolean notEvaluatedAlreadyPublished(UUID attemptId) {
+    return events.alreadyEnqueued(
+        AttemptEvaluationService.SCORE_NOT_EVALUATED, attemptId.toString());
+  }
+
+  /** Revalida la calibración de un intento diferido antes de reintentarlo.
+   * Si dejó de ser válida, lo encola en calibración pendiente y cierra su
+   * fila diferida sin publicar otro `SCORE_DEFERRED`.
+   * @param attempt intento diferido a reintentar
+   * @return {@code true} si quedó esperando calibración
+   * @throws CalibrationNotAssignedException si no tiene calibración asignada */
+  public boolean deferToCalibration(ClosedAttempt attempt) {
+    // Un reintento no trae eventId: la clave de idempotencia es el intento.
+    UUID key = attempt.attemptId();
+    if (!availability.queueWhenUnavailable(key, attempt.challengeId(), key)) {
+      return false;
+    }
+    deferred.markCompleted(key).ifPresent(id -> closeIncidentIfDrained(id, false));
+    return true;
+  }
+
+  /** Cierra la fila diferida de un intento que ya cerró sin nota. No anuncia
+   * recuperación: el evaluador nunca llegó a responder.
+   * @param attemptId intento que ya publicó `SCORE_NOT_EVALUATED` */
+  public void recordAlreadyNotEvaluated(UUID attemptId) {
+    closeDeferredRow(attemptId, false);
   }
 
   /** Cierra la fila diferida de un intento que ya tenía su evaluación.
    * @param attemptId intento ya evaluado */
   public void recordAlreadyScored(UUID attemptId) {
-    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, true));
+    closeDeferredRow(attemptId, true);
+  }
+
+  /** Cierra la fila diferida del intento y, si era la última de su incidente,
+   * el incidente.
+   * @param attemptId intento cuya fila se cierra
+   * @param recovered {@code true} si el cierre se debe a que se evaluó */
+  private void closeDeferredRow(UUID attemptId, boolean recovered) {
+    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, recovered));
   }
 
   /** Deja constancia del saneado de la transcripción que va al proveedor
@@ -199,6 +260,7 @@ public class EvaluationOutcomeRecorder {
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
+            attempt.challengeId(),
             attempt.transcript(),
             incidentId),
         reason,
@@ -218,6 +280,7 @@ public class EvaluationOutcomeRecorder {
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
+            attempt.challengeId(),
             attempt.transcript(),
             null),
         UNEXPECTED_ERROR,
