@@ -208,6 +208,23 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aLegacyFileJobStillDownloadsThroughTheGateway() throws Exception {
+    RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 legacy".getBytes();
+    when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
+
+    worker.processNext();
+
+    verify(courseContent).downloadDocument("/download", "tp", "req");
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(jobs).markSucceeded(any(), any());
+  }
+
+  @Test
   void aFileWithANonPdfDeclaredMediaTypeIsRejectedBeforeDownloading() {
     RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
     onlyOneJob(job);

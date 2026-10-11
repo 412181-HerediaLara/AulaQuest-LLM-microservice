@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundAllowlist;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -100,9 +101,9 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
     if (traceparent != null && !traceparent.isBlank()) {
       request.header("traceparent", traceparent);
     }
-    HttpResponse<byte[]> response;
+    HttpResponse<InputStream> response;
     try {
-      response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+      response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw new ObjectDownloadException("La descarga del objeto fue interrumpida", 0, interrupted);
@@ -110,18 +111,24 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
       throw new ObjectDownloadException(
           "No se pudo contactar el almacenamiento", 0, networkFailure);
     }
-    if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
+    try (InputStream body = response.body()) {
+      if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
+        throw new ObjectDownloadException(
+            "El almacenamiento rechazó la descarga", response.statusCode());
+      }
+      // Lectura acotada: nunca se reservan más de maxBytes + 1 en memoria.
+      byte[] bytes = body.readNBytes((int) Math.min(maxBytes + 1, Integer.MAX_VALUE));
+      if (bytes.length == 0) {
+        throw new ObjectDownloadException("El objeto descargado está vacío", 0);
+      }
+      if (bytes.length > maxBytes) {
+        throw new ObjectDownloadException(
+            "El objeto supera el tamaño máximo permitido", PAYLOAD_TOO_LARGE);
+      }
+      return bytes;
+    } catch (IOException readFailure) {
       throw new ObjectDownloadException(
-          "El almacenamiento rechazó la descarga", response.statusCode());
+          "No se pudo leer el objeto descargado", 0, readFailure);
     }
-    byte[] body = response.body();
-    if (body == null || body.length == 0) {
-      throw new ObjectDownloadException("El objeto descargado está vacío", 0);
-    }
-    if (body.length > maxBytes) {
-      throw new ObjectDownloadException("El objeto supera el tamaño máximo permitido",
-          PAYLOAD_TOO_LARGE);
-    }
-    return body;
   }
 }

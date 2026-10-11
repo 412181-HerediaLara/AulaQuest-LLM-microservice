@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 class CourseMaterialListenerTest {
@@ -115,10 +117,11 @@ class CourseMaterialListenerTest {
   }
 
   @Test
-  void retiresARetiredMaterialCancellingItsOpenJobsFirst() {
+  void retiresARetiredMaterialRecordingWhoDidIt() {
     UUID cohort = UUID.randomUUID();
     UUID materialId = UUID.randomUUID();
     UUID docId = UUID.randomUUID();
+    UUID retiredBy = UUID.randomUUID();
     when(ingestionJobs.cancelOpenFor(cohort, materialId.toString())).thenReturn(2);
     when(documents.findNotRetiredByContent(cohort, materialId.toString()))
         .thenReturn(List.of(new RagDocument(
@@ -130,7 +133,7 @@ class CourseMaterialListenerTest {
             "COURSE_MATERIAL_RETIRED",
             "{\"materialId\":\"" + materialId + "\",\"version\":1,"
                 + "\"courseCohortId\":\"" + cohort + "\","
-                + "\"retiredBy\":\"" + UUID.randomUUID() + "\","
+                + "\"retiredBy\":\"" + retiredBy + "\","
                 + "\"retiredAt\":\"2026-10-06T19:00:00Z\"}");
 
     listener.onMessage(body, cohort.toString(), headers());
@@ -143,7 +146,7 @@ class CourseMaterialListenerTest {
         .retireAll(
             argThat(retired -> retired.size() == 1 && retired.get(0).id().equals(docId)),
             eq(cohort),
-            eq(new RagVersionAuditPort.Actor(null, "req-1", TRACEPARENT)),
+            eq(new RagVersionAuditPort.Actor(retiredBy, "req-1", TRACEPARENT)),
             eq(CourseMaterialListener.RETIRED_REASON));
   }
 
@@ -205,11 +208,48 @@ class CourseMaterialListenerTest {
         .send(
             eq(KafkaTopics.COURSES_EVENTS),
             eq(cohort.toString()),
-            eq(body),
+            any(),
             eq(
                 "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
                     + " o con caracteres de control o separadores de línea"));
     verifyNoInteractions(consumedEvents, materialIngestion, ingestionJobs, versions, documents);
+  }
+
+  @Test
+  void aPublishedMaterialWithAnObjectKeyOfAnotherCohortGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    UUID otherCohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("cohorts/" + cohort + "/", "cohorts/" + otherCohort + "/"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void theDeadLetterRedactsThePresignedUrl() {
+    UUID cohort = UUID.randomUUID();
+    // Hash inválido para forzar el dead-letter del _PUBLISHED.
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"algorithm\":\"SHA-256\"", "\"algorithm\":\"MD5\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    ArgumentCaptor<String> raw = ArgumentCaptor.forClass(String.class);
+    verify(deadLetterPublisher)
+        .send(eq(KafkaTopics.COURSES_EVENTS), any(), raw.capture(), any());
+    assertThat(raw.getValue())
+        .contains(CourseMaterialListener.REDACTED_URI)
+        .doesNotContain("https://storage.internal");
+    verify(materialIngestion, never()).enqueue(any(), any());
   }
 
   @Test

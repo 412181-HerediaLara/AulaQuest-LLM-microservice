@@ -302,15 +302,34 @@ public class RagIngestionJobWorker {
   }
 
   /** Descarga el PDF por la URL prefirmada, valida el descriptor declarado
-   * (tipo y tamaño) y la firma binaria, y extrae texto y páginas.
+   * (tipo y tamaño) y la firma binaria, y extrae texto y páginas. Los jobs
+   * anteriores al contrato de referencia (sin {@code mediaType}) siguen por el
+   * Gateway con su ruta relativa, para no morir al desplegar (T17).
    * @param job trabajo FILE
    * @return las páginas extraídas y el binario descargado */
   private Extraction extractFile(RagIngestionJob job) {
+    if (job.source().mediaType() == null) {
+      return extractLegacyFile(job);
+    }
     // Rechazo temprano por metadatos declarados, antes de descargar (T19).
     uploadValidator.validatePdfMediaType(job.source().mediaType());
     uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
     byte[] bytes = objectDownload.download(job.url(), job.traceparent(), job.requestId());
     uploadValidator.validatePdfSignature(bytes);
+    return extractPdf(bytes);
+  }
+
+  /** Job FILE previo al contrato: ruta relativa del Gateway y validación
+   * multi-formato como antes del deploy.
+   * @param job trabajo FILE legacy
+   * @return las páginas extraídas y el binario descargado */
+  private Extraction extractLegacyFile(RagIngestionJob job) {
+    byte[] bytes = courseContent.downloadDocument(job.url(), job.traceparent(), job.requestId());
+    uploadValidator.validateContent(bytes, job.contentId());
+    return extractPdf(bytes);
+  }
+
+  private Extraction extractPdf(byte[] bytes) {
     try {
       List<ExtractedPage> pages = documentExtraction.extractTextWithPages(bytes).pages();
       return new Extraction(diagramEnricher.enrich(pages, bytes), bytes);

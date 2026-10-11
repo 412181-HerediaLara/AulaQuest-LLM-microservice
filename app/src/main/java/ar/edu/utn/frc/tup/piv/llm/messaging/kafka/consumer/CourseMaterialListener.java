@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
@@ -48,6 +49,12 @@ public class CourseMaterialListener {
   private static final String SHA_256 = "SHA-256";
   /** Servicio dueño del material, exigido por el contrato §5.2. */
   private static final String OWNER_SERVICE = "courses-service";
+
+  /** Prefijo de la key del objeto dentro del bucket (§4). */
+  private static final String COHORTS_PREFIX = "cohorts/";
+
+  /** Marca con la que se reemplaza la URL prefirmada en el dead-letter. */
+  static final String REDACTED_URI = "<redacted>";
 
   /** Versión mínima admitida del material (contrato §5.2). */
   private static final int MIN_VERSION = 1;
@@ -111,8 +118,8 @@ public class CourseMaterialListener {
     try {
       envelope = mapper.readTree(rawValue);
     } catch (Exception malformed) {
-      deadLetterPublisher.send(
-          KafkaTopics.COURSES_EVENTS, key, rawValue, "JSON malformado: " + malformed.getMessage());
+      deadLetter(
+          key, rawValue, "JSON malformado: " + malformed.getMessage());
       return;
     }
 
@@ -131,7 +138,7 @@ public class CourseMaterialListener {
         EnvelopeValidation.rejection(
             envelope, eventId, correlation.traceparent(), correlation.requestId());
     if (rejection != null) {
-      deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, rawValue, rejection);
+      deadLetter(key, rawValue, rejection);
       return;
     }
 
@@ -181,7 +188,7 @@ public class CourseMaterialListener {
                 hashValue, sizeBytes, mediaType, fileName, uploadedBy, ownerService, publishedAt,
                 language));
     if (rejection != null) {
-      deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, rawValue, rejection);
+      deadLetter(key, rawValue, rejection);
       return;
     }
 
@@ -258,6 +265,9 @@ public class CourseMaterialListener {
         || !OBJECT_KEY.matcher(published.objectKey()).matches()) {
       return "COURSE_MATERIAL_PUBLISHED sin object.bucket o object.key válidos";
     }
+    if (!published.objectKey().startsWith(COHORTS_PREFIX + published.courseCohortId() + "/")) {
+      return "COURSE_MATERIAL_PUBLISHED con object.key de otra cohorte";
+    }
     if (isBlank(published.objectUri())) {
       return "COURSE_MATERIAL_PUBLISHED sin object.uri";
     }
@@ -312,19 +322,46 @@ public class CourseMaterialListener {
   private void retire(JsonNode payload, Correlation correlation, String key, String rawValue) {
     String courseCohortId = text(payload, "courseCohortId");
     String materialId = text(payload, "materialId");
-    if (!isUuid(courseCohortId) || !isUuid(materialId)) {
-      deadLetterPublisher.send(
-          KafkaTopics.COURSES_EVENTS,
+    String retiredBy = text(payload, "retiredBy");
+    if (!isUuid(courseCohortId) || !isUuid(materialId) || !isUuid(retiredBy)) {
+      deadLetter(
           key,
           rawValue,
-          "COURSE_MATERIAL_RETIRED sin courseCohortId o materialId válidos");
+          "COURSE_MATERIAL_RETIRED sin courseCohortId, materialId o retiredBy válidos");
       return;
     }
     retirement.retireMaterial(
         UUID.fromString(courseCohortId),
         materialId,
-        new RagVersionAuditPort.Actor(null, correlation.requestId(), correlation.traceparent()),
+        new RagVersionAuditPort.Actor(
+            UUID.fromString(retiredBy), correlation.requestId(), correlation.traceparent()),
         RETIRED_REASON);
+  }
+
+  /** Envía al dead-letter redactando la URL prefirmada (secreto) del payload.
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo del mensaje
+   * @param reason motivo del descarte */
+  private void deadLetter(String key, String rawValue, String reason) {
+    deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, redactObjectUri(rawValue), reason);
+  }
+
+  /** @param rawValue cuerpo crudo del mensaje
+   * @return el mismo cuerpo con {@code payload.object.uri} reemplazado por
+   *     {@link #REDACTED_URI}, o el original si no es redactable */
+  private String redactObjectUri(String rawValue) {
+    try {
+      JsonNode root = mapper.readTree(rawValue);
+      JsonNode object = root.path("payload").path("object");
+      if (object instanceof ObjectNode objectNode && objectNode.hasNonNull("uri")) {
+        objectNode.put("uri", REDACTED_URI);
+        return mapper.writeValueAsString(root);
+      }
+    } catch (Exception notRedactable) {
+      // Best-effort: si no se puede parsear, se conserva el cuerpo original.
+      LOG.debug("No se pudo redactar object.uri del DLQ [{}]", notRedactable.getClass().getSimpleName());
+    }
+    return rawValue;
   }
 
   private static boolean isMaterialEvent(String eventType) {

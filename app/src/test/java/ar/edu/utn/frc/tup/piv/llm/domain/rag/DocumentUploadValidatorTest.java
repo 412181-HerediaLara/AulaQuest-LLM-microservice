@@ -108,7 +108,7 @@ class DocumentUploadValidatorTest {
 
   @Test
   void validateDeclaredMaterialSizeEnforcesTheContractCap() {
-    long cap = 20_971_520L;
+    long cap = 26_214_400L;
     assertThatCode(() -> validator.validateDeclaredMaterialSize(1024L))
         .doesNotThrowAnyException();
     assertThatCode(() -> validator.validateDeclaredMaterialSize(cap)).doesNotThrowAnyException();
