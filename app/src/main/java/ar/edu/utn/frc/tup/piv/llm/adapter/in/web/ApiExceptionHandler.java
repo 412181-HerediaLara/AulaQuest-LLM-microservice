@@ -302,6 +302,24 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Un pedido sobre la política de moderación rompe una regla: 422, 404 o 409.
+   * @param exception regla incumplida.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con el estado de su tipo y el código de la regla. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRuleViolation.class)
+  ProblemDetail policyRuleViolation(
+      ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRuleViolation exception,
+      HttpServletRequest request) {
+    HttpStatus status = switch (exception.kind()) {
+      case INVALID -> HttpStatus.UNPROCESSABLE_ENTITY;
+      case NOT_FOUND -> HttpStatus.NOT_FOUND;
+      case CONFLICT -> HttpStatus.CONFLICT;
+    };
+    ProblemDetail p = problem(status, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, exception.code());
+    return p;
+  }
+
   /** Caso del corpus de moderación inexistente: 404.
    * @param exception caso pedido.
    * @param request petición HTTP en curso, usada para propagar el request id.

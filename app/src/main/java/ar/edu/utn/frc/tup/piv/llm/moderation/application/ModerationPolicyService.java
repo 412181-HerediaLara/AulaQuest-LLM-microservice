@@ -2,12 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ActivatePolicyCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ChangeContext;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.CreatePolicyCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.SavePolicyCommand;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusPolicy;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.GoldenVersion;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyActivation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRecord;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRuleViolation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRules;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyVersion;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationCorpusPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationGoldenPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationPolicyPort;
 import java.util.List;
@@ -31,13 +36,43 @@ public class ModerationPolicyService {
   private final ModerationPolicyPort policies;
   /** Versiones del golden, para parear. */
   private final ModerationGoldenPort golden;
+  /** Casos del corpus, de donde sale la política. */
+  private final ModerationCorpusPort corpus;
+  /** Deriva el golden pareado con la política. */
+  private final ModerationGoldenService goldenService;
 
   /** @param policiesParam versiones y activaciones
-   * @param goldenParam versiones del golden */
+   * @param goldenParam versiones del golden
+   * @param corpusParam casos del corpus
+   * @param goldenServiceParam golden versionado */
   public ModerationPolicyService(
-      ModerationPolicyPort policiesParam, ModerationGoldenPort goldenParam) {
+      ModerationPolicyPort policiesParam,
+      ModerationGoldenPort goldenParam,
+      ModerationCorpusPort corpusParam,
+      ModerationGoldenService goldenServiceParam) {
     this.policies = policiesParam;
     this.golden = goldenParam;
+    this.corpus = corpusParam;
+    this.goldenService = goldenServiceParam;
+  }
+
+  /** Guarda una versión con la política que sale del calibration set y el
+   * golden pareado, que se crea si la política cambió el mapa del corpus. No
+   * la activa. Todo en una transacción: si algo falla no queda un golden suelto.
+   * @param command umbrales, mapas del proveedor, motivo y ADMIN
+   * @return la versión guardada
+   * @throws PolicyRuleViolation igual que {@link #save} */
+  @Transactional
+  public PolicyRecord createFromCorpus(CreatePolicyCommand command) {
+    requireChange(command.change());
+    CorpusPolicy derived = CorpusPolicy.derive(corpus.all(CorpusDataset.CALIBRATION));
+    if (!derived.isUnanimous()) {
+      throw invalid("policy_not_unanimous", "La política del corpus tiene categorías no unánimes");
+    }
+    int goldenVersion = goldenService.deriveVersion(derived, command.change())
+        .map(GoldenVersion::version).orElseGet(this::latestGoldenVersion);
+    return save(new SavePolicyCommand(derived, command.thresholds(), command.categories(),
+        command.categoryMap(), goldenVersion, command.change()));
   }
 
   /** Guarda una versión nueva, pareada con una del golden. No la activa.
@@ -131,6 +166,12 @@ public class ModerationPolicyService {
     if (current != null && current == command.version()) {
       throw conflict("already_active", "Esa versión ya rige");
     }
+  }
+
+  private int latestGoldenVersion() {
+    return golden.latest().map(GoldenVersion::version).orElseThrow(() ->
+        new PolicyRuleViolation(PolicyRuleViolation.Kind.NOT_FOUND,
+            "golden_version_not_found", "Todavía no hay una versión del golden"));
   }
 
   private void requireGolden(int goldenVersion) {
