@@ -1,8 +1,7 @@
 # Moderación: golden set coherente con el corpus (diseño de MOD-H12 · H12-T01)
 
-> **Estado: reglas aprobadas por Juli el 2026-10-11.** Este documento fija las reglas; la persistencia del
-> golden versionado (H12-T03, H12-T05) y el alta de casos al golden (H12-T07) esperan su OK a la migración
-> Flyway y al contrato OpenAPI. No hay SQL ni endpoint nuevo en este documento.
+> **Estado: reglas aprobadas por Juli el 2026-10-11; migración `V86` y contrato `3.5.0` aprobados el
+> mismo día.** La sección 7 describe la persistencia y la API (H12-T03, H12-T05, H12-T07).
 
 ## 1. Qué resuelve
 
@@ -66,3 +65,45 @@ este documento cambie.
 - `moderation/domain/CorpusPolicy`: deriva la política y detecta conflictos (R1 a R3).
 - `moderation/domain/CorpusCoherenceCheck`: chequeos R6 a R10 y el informe `CorpusCoherence` (R11).
 - `ModerationGoldenNeverCalibratedTest`: la calibración no depende del golden (R1).
+
+## 7. Persistencia y API (H12-T03, H12-T05, H12-T07)
+
+### 7.1 Tablas (migración `V86`, append-only con `prevent_mutation`)
+
+| Tabla | Qué guarda |
+|---|---|
+| `moderation_golden_versions` | una fila por versión: hash de etiquetas, versión padre, motivo, autor, cantidad de casos y diff. La v1 es la semilla (sin padre ni autor) |
+| `moderation_golden_version_cases` | la foto completa del golden en cada versión (los textos no cambian entre versiones) |
+| `moderation_exam_results` | un examen por proveedor atado a `(policy_hash, golden_version)`; guarda cuántos casos, bloqueos, aciertos y los casos que fallaron, sin texto |
+
+`moderation_corpus_cases` (dataset `GOLDEN`) sigue siendo el estado vigente que usan H09 (solape, exportación);
+cada versión del golden es su foto inmutable. Un cambio de golden escribe las dos cosas en una transacción, bajo el
+mismo candado y la misma auditoría (`moderation_corpus_audit`) que el corpus.
+
+**Severidad en la base: `BAJA/MEDIA/ALTA`, no `LOW/MEDIUM/HIGH`.** La decisión 4a decía `LOW/MEDIUM/HIGH`, pero
+`moderation_corpus_cases` (V84) y `moderation_decisions` ya guardan `BAJA/MEDIA/ALTA` y el cable traduce con
+`ModerationSeverity.wire()`. Las tablas nuevas siguen esa convención para no mezclar dos vocabularios en el mismo
+esquema; la API sí responde `LOW/MEDIUM/HIGH`. Cambiarlo es una migración chica antes de integrar.
+
+### 7.2 Identidad de la política y del golden
+
+- `CorpusPolicy.hash()`: SHA-256 del mapa categoría → severidad. Cambia solo si cambia el mapa (R4).
+- `GoldenLabels.hash`: SHA-256 de `(referencia, categoría, severidad)` de cada caso, sin textos. Una política
+  nueva con el mismo mapa no genera golden nuevo; dos políticas pueden compartir golden.
+
+### 7.3 Servicio y API
+
+- `ModerationGoldenService.seedIfEmpty()`: crea la v1 con el golden vigente al arrancar (idempotente, bajo el candado).
+- `addCase`: valida como H09, rechaza un mensaje que está (o es casi idéntico) en el calibration set
+  (`overlaps_calibration`, 422), guarda el caso, lo audita y crea la versión nueva con su diff (R5, CA11).
+- `deriveVersion(policy, change)`: reetiqueta el golden según el mapa; si no cambió nada no crea versión. La invoca
+  H10 al activar una política; una política no unánime se rechaza (`policy_not_unanimous`, R2).
+- `saveExam` / `exams`: guarda y consulta exámenes por `(policy_hash, golden_version)`. Quien rinde el examen es H10.
+- `GET /admin/moderation/golden/versions` y `POST /admin/moderation/golden/cases` (contrato `3.5.0`), con el mismo
+  scope que el corpus: `llm.moderation-corpus.manage`.
+
+### 7.4 Pruebas
+
+`ModerationGoldenIT` (base real): semilla, alta con versión y diff, versión anterior intacta, 422 por solape y por reglas,
+400 sin motivo, 401/403, inmutabilidad, reetiquetado por cambio de mapa (y que el mismo mapa no hace nada),
+política con conflictos y exámenes por pareja. `GoldenLabelsTest` y `CorpusPolicyTest` cubren el dominio.

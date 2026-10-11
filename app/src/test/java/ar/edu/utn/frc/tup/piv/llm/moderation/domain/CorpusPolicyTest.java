@@ -70,6 +70,21 @@ class CorpusPolicyTest {
   }
 
   @Test
+  void theHashChangesOnlyWhenTheCategoryMapChanges() {
+    CorpusCase insult = practice("c-001", "insult", ModerationSeverity.MEDIA, false);
+    CorpusCase more = practice("c-002", "insult", ModerationSeverity.MEDIA, false);
+    CorpusCase threat = practice("c-003", "threat", ModerationSeverity.ALTA, false);
+    CorpusCase softer = practice("c-004", "threat", ModerationSeverity.MEDIA, false);
+
+    String base = CorpusPolicy.derive(List.of(insult, threat)).hash();
+
+    assertThat(base).hasSize(64)
+        .isEqualTo(CorpusPolicy.derive(List.of(threat, insult, more)).hash())
+        .isNotEqualTo(CorpusPolicy.derive(List.of(insult, softer)).hash())
+        .isNotEqualTo(CorpusPolicy.derive(List.of(insult)).hash());
+  }
+
+  @Test
   void anEmptyCorpusGivesAnEmptyUnanimousPolicy() {
     CorpusPolicy policy = CorpusPolicy.derive(List.of());
 

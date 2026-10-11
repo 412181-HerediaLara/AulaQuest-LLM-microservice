@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /** Política derivada del calibration set (MOD-H12): la severidad de cada
  * categoría, sacada de sus casos. Una categoría solo entra si es unánime.
@@ -74,6 +75,12 @@ public record CorpusPolicy(
     votes.computeIfAbsent(one.label().category(), k -> new EnumMap<>(ModerationSeverity.class))
         .computeIfAbsent(one.label().severity(), k -> new ArrayList<>())
         .add(one.caseRef());
+  }
+
+  /** @return hash del mapa categoría → severidad; cambia solo si cambia el mapa */
+  public String hash() {
+    return Digests.sha256(new TreeMap<>(severityByCategory).entrySet().stream()
+        .map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining("\n")));
   }
 
   /** @return true si todas las categorías con casos son unánimes */
