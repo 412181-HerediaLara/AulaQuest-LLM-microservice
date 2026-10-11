@@ -6,4 +6,4 @@ import { candidateRole, STATUS_MESSAGES } from '../../core/human-messages';
   selector: 'app-candidate-chain', standalone: true, templateUrl: './candidate-chain.component.html', styleUrl: './candidate-chain.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class CandidateChainComponent { readonly candidates = input.required<CandidateView[]>(); protected readonly role = candidateRole; protected readonly messages = STATUS_MESSAGES; }
+export class CandidateChainComponent { readonly candidates = input.required<CandidateView[]>(); readonly evaluator = input(false); protected readonly role = candidateRole; protected readonly messages = STATUS_MESSAGES; }

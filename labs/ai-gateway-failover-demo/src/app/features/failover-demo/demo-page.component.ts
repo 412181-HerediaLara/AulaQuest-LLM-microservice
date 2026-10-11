@@ -5,6 +5,7 @@ import { FailoverApiService } from '../../core/failover-api.service';
 import { CandidateStatus, CandidateView, GatewayCall, Scenario, TimelineEntry } from '../../core/models';
 import { SCENARIOS } from '../../core/scenarios';
 import { candidateRole, messageForCall, STATUS_MESSAGES } from '../../core/human-messages';
+import { consoleLine, journey, overlaySegments, placePopover, spotlightGeometry, summary } from '../../core/demo-presentation';
 
 const keys = ['demo-a', 'demo-b', 'demo-c'] as const;
 const labels = ['A', 'B', 'C'] as const;
@@ -31,32 +32,32 @@ export class DemoPageComponent {
   readonly tutorialOpen = signal(false);
   readonly tutorialStep = signal(0);
   readonly technicalOpen = signal(false);
+  readonly consoleOpen = signal(false);
+  readonly replaying = signal(false);
+  readonly recoveryVerified = signal(false);
+  readonly explainedSteps = computed(() => journey(this.recentCalls(), this.recoveryVerified()));
+  readonly logLine = consoleLine;
   readonly tourStep = signal(0);
   readonly tourRect = signal({top: 0, left: 0, width: 0, height: 0});
   readonly tourPopover = signal({top: 16, left: 16});
+  readonly tourOverlays = computed(() => overlaySegments(this.tourRect(), window.innerWidth, window.innerHeight));
   readonly selectedScenario = computed(() => this.scenarios.find(item => item.id === this.selectedId()) ?? this.scenarios[0]);
   readonly winner = computed(() => this.candidates().find(item => item.status === 'SUCCESS'));
   readonly totalLatency = computed(() => this.recentCalls().reduce((total, call) => total + call.latency_ms, 0));
-  readonly result = computed(() => {
-    const values = this.candidates();
-    if (this.recentCalls().length === 0) { return {title: 'Todavía no hay un resultado.', body: 'Elegí una situación y ejecutá una solicitud real para ver la decisión del Gateway.', technical: 'WAITING_FOR_REQUEST'}; }
-    const winner = values.find(item => item.status === 'SUCCESS');
-    if (winner) { return {title: 'La solicitud pudo completarse.', body: winner.key === 'demo-a' ? 'El modelo principal respondió y no fueron necesarios respaldos.' : `El Gateway cambió automáticamente hasta ${candidateRole(winner.key).toLowerCase()}.`, technical: `${winner.label} · ${winner.key} · SUCCESS`}; }
-    if (values.some(item => item.status === 'TIMEOUT')) { return {title: 'La operación quedó sin tiempo disponible.', body: 'El límite de tiempo pertenece a toda la operación: A consumió el margen y no quedó tiempo para B.', technical: 'TIMEOUT · global deadline'}; }
-    return {title: 'Ningún modelo pudo responder.', body: 'El Gateway probó los candidatos disponibles y terminó de forma controlada.', technical: 'EXHAUSTED / Tutor unavailable'};
-  });
+  readonly invokedCount = computed(() => this.recentCalls().filter(call => call.outcome !== 'BREAKER_OPEN').length);
+  readonly result = computed(() => summary(this.recentCalls(), this.recoveryVerified()));
   readonly messages = STATUS_MESSAGES;
   readonly role = candidateRole;
   readonly tutorial = [
-    {target: 'tour-scenarios', title: 'Elegí una situación', body: 'El fake controla las respuestas; llm-service decide el routing real.'},
+    {target: 'tour-scenarios', title: 'Elegí qué querés provocar', body: 'Cada botón prepara una situación local. Elegí uno y ejecutalo: el fake controla las respuestas, pero el Gateway decide qué modelo usar.'},
     {target: 'tour-flow', title: 'Cadena A, B y C', body: 'A es el principal. B y C son respaldos usados sólo cuando corresponde.'},
     {target: 'tour-a', title: 'Modelo principal', body: 'La solicitud siempre empieza por A cuando el Circuit Breaker está cerrado.'},
     {target: 'tour-backups', title: 'Modelos de respaldo', body: 'B y C se prueban únicamente después de un fallo recuperable.'},
-    {target: 'tour-concepts', title: 'Tiempo y protección', body: 'El deadline es global y el Circuit Breaker evita proveedores inestables.'},
+    {target: 'tour-concepts', title: 'Tiempo y protección', body: 'Los modelos comparten 2.5 segundos. OPEN evita A; después de la espera, HALF_OPEN permite probarlo. Recovery verifica esa prueba y una solicitud posterior.'},
     {target: 'tour-run', title: 'Ejecutar escenario', body: 'Este botón realiza una solicitud real al llm-service.'},
-    {target: 'tour-narrator', title: 'Narrador en vivo', body: 'Explica en español la decisión real que está tomando el Gateway.'},
-    {target: 'tour-console', title: 'Consola técnica', body: 'Muestra eventos reconciliados, sin prompts ni respuestas.'},
-    {target: 'tour-result', title: 'Resultado final', body: 'Conserva una foto clara del recorrido, la respuesta y el detalle técnico.'},
+    {target: 'tour-narrator', title: 'Seguí la historia', body: 'Mientras esperamos se informa la fase de la solicitud. Al llegar los datos reales, se reproduce el recorrido observado; no es un stream interno del Gateway.'},
+    {target: 'tour-console', title: 'Entendé el paso a paso', body: 'La explicación interpreta sólo llamadas observadas. El botón Consola técnica real cambia a los datos crudos: proveedor, outcome, tiempo e intentos.'},
+    {target: 'tour-result', title: 'Entendé cómo terminó', body: 'Revisá quién respondió y el motivo del cierre. Timeout consume el presupuesto global; EVALUATOR usa un deployment único y no recorre B/C.'},
   ] as const;
   readonly currentTour = computed(() => this.tutorial[this.tourStep()]);
 
@@ -80,12 +81,12 @@ export class DemoPageComponent {
   run(): void {
     if (!this.initialized() || this.running()) { return; }
     const scenario = this.selectedScenario();
-    this.running.set(true); this.error.set(null); this.timeline.set([]); this.recoverySeconds.set(null); this.resetVisual();
+    this.running.set(true); this.error.set(null); this.timeline.set([]); this.recoverySeconds.set(null); this.recoveryVerified.set(false); this.recentCalls.set([]); this.resetVisual();
     this.phase.set('Configurando escenario controlado…');
     this.api.resetFake().pipe(
       switchMap(() => this.api.configureFake(scenario.programs)),
       switchMap(() => scenario.evaluator ? this.executeEvaluator() : scenario.primeFailures ? this.primeBreaker(scenario) : of(undefined)),
-      switchMap(() => scenario.recovery ? this.runRecovery(scenario) : this.executeOnce()),
+      switchMap(() => scenario.evaluator ? of(undefined) : scenario.recovery ? this.runRecovery(scenario) : this.executeOnce()),
       finalize(() => this.running.set(false)),
     ).subscribe({error: error => this.fail('La ejecución no pudo completarse: ' + this.message(error))});
   }
@@ -99,10 +100,13 @@ export class DemoPageComponent {
 
   private runRecovery(scenario: Scenario) {
     this.phase.set('Breaker abierto: preparando recuperación de A…');
+    let probeSucceeded = false;
     return this.api.configureFake({...scenario.programs, 'demo-a': {mode: 'success'}}).pipe(
       switchMap(() => this.countdown(5)),
       switchMap(() => this.executeOnce()),
+      tap(() => { probeSucceeded = this.recentCalls().some(call => call.provider === 'demo-a' && call.outcome === 'OK'); }),
       switchMap(() => this.executeOnce()),
+      tap(() => this.recoveryVerified.set(probeSucceeded && this.recentCalls().some(call => call.provider === 'demo-a' && call.outcome === 'OK'))),
     );
   }
 
@@ -113,7 +117,7 @@ export class DemoPageComponent {
 
   private executeOnce(present = true) {
     this.phase.set('Invocando TUTOR a través del Gateway…');
-    this.candidates.update(items => items.map((item, index) => index === 0 ? {...item, status: 'RUNNING'} : item));
+    this.candidates.update(items => items.map((item, index) => index === 0 && !this.selectedScenario().primeFailures ? {...item, status: 'RUNNING'} : item));
     return this.api.calls().pipe(
       switchMap(before => this.api.tutorInteraction().pipe(catchError(error => of({error}))).pipe(switchMap(response => this.waitForCalls(before, response, present))))
     );
@@ -125,7 +129,7 @@ export class DemoPageComponent {
         const newCalls = calls.filter(call => !before.some(old => old.at === call.at && old.provider === call.provider && old.model === call.model));
         const tutorCalls = newCalls.filter(call => call.function === 'TUTOR' && keys.includes(call.provider as typeof keys[number]));
         return {tutorCalls, done: tutorCalls.length > 0};
-      }), filter(value => value.done), take(1), defaultIfEmpty({tutorCalls: [], done: true}), map(value => { if (present) { this.applyCalls(value.tutorCalls); } })
+      }), filter(value => value.done), take(1), defaultIfEmpty({tutorCalls: [], done: true}), switchMap(value => present ? this.replayCalls(value.tutorCalls) : of(undefined))
     );
   }
 
@@ -159,8 +163,19 @@ export class DemoPageComponent {
     });
     this.candidates.set(mapped);
     this.timeline.set(mapped.filter(item => item.status !== 'IDLE').map(item => ({provider: item.key, status: item.status, outcome: item.outcome ?? item.status, latencyMs: item.latencyMs})));
-    this.recentCalls.set(calls); this.phase.set(mapped.some(item => item.status === 'SUCCESS') ? 'Ejecución terminada con respuesta real.' : 'EXHAUSTED: no quedaron candidatos disponibles.');
+    this.recentCalls.set(calls); this.phase.set(summary(calls).title);
+    setTimeout(() => { const console = document.querySelector('.terminal'); if (console) { console.scrollTop = console.scrollHeight; } }, 0);
     this.api.usage().subscribe({error: () => undefined});
+  }
+
+  private replayCalls(calls: GatewayCall[]) {
+    if (!calls.length) { this.applyCalls([]); return of(undefined); }
+    this.replaying.set(true); this.resetVisual(); this.recentCalls.set([]);
+    return from(calls).pipe(concatMap((call, index) => {
+      this.phase.set(call.outcome === 'BREAKER_OPEN' ? 'A fue evitado: el Gateway pasó directamente al respaldo.' : `Recorrido observado: ${call.provider} ${call.outcome === 'OK' ? 'respondió' : 'devolvió ' + call.outcome}.`);
+      this.candidates.update(items => items.map(item => item.key === call.provider ? {...item, status: call.outcome === 'BREAKER_OPEN' ? 'SKIPPED' : 'RUNNING'} : item));
+      return timer(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 650).pipe(tap(() => this.applyCalls(calls.slice(0, index + 1))));
+    }), last(), finalize(() => this.replaying.set(false)));
   }
 
   human(call: GatewayCall) { return messageForCall(call); }
@@ -173,17 +188,11 @@ export class DemoPageComponent {
   private positionTour(): void {
     const target = document.getElementById(this.currentTour().target);
     if (!target) { return; }
-    const padding = 16; const gap = 14; const width = 310; const height = 178; const rect = target.getBoundingClientRect();
-    const spotlight = {top: rect.top - 10, left: rect.left - 10, width: rect.width + 20, height: rect.height + 20};
+    const rect = target.getBoundingClientRect();
+    const spotlight = spotlightGeometry(rect, window.innerWidth, window.innerHeight);
     this.tourRect.set(spotlight);
-    const candidates = [
-      {left: spotlight.left + spotlight.width + gap, top: spotlight.top},
-      {left: spotlight.left - width - gap, top: spotlight.top},
-      {left: spotlight.left, top: spotlight.top + spotlight.height + gap},
-      {left: spotlight.left, top: spotlight.top - height - gap},
-    ];
-    const found = candidates.find(candidate => candidate.left >= padding && candidate.top >= padding && candidate.left + width <= window.innerWidth - padding && candidate.top + height <= window.innerHeight - padding) ?? candidates[2];
-    this.tourPopover.set({left: Math.max(padding, Math.min(found.left, window.innerWidth - width - padding)), top: Math.max(padding, Math.min(found.top, window.innerHeight - height - padding))});
+    const popover = document.querySelector('.tour-popover')?.getBoundingClientRect();
+    this.tourPopover.set(placePopover(spotlight, {width: popover?.width ?? 310, height: popover?.height ?? 178}, {width: window.innerWidth, height: window.innerHeight}));
   }
 
   private resetVisual(): void { this.candidates.set(baseCandidates()); this.timeline.set([]); }

@@ -12,3 +12,18 @@
 @keyframes pulse { 50% { opacity:.35; } }
 @media (prefers-reduced-motion: reduce) { .state-running::before { animation:none; border-color:#2563eb; } }
 @media (max-width:720px) { .chain { flex-direction:column; }.connector { align-self:center; transform:rotate(90deg); }.candidate { min-height:5rem; } }
+.chain { height:100%; align-items:center; }
+.candidate small { white-space:normal; line-height:1.15; font-size:.76rem; }
+.connector { position:relative; }
+.connector::after { content:'●'; position:absolute; left:0; top:0; color:#2563eb; animation:transfer .65s ease-out; opacity:0; }
+.chain:has(.state-running) .connector::after { opacity:1; animation:transfer .65s ease-out infinite; }
+@keyframes transfer { from { transform:translateX(-8px); opacity:.2; } to { transform:translateX(8px); opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .connector::after { animation:none!important; } }
+.flow-origin { flex:0 0 4rem; text-align:center; color:#48627e; font-size:.63rem; font-weight:800; }
+.flow-origin small { display:block; margin-top:.5rem; }
+.chain:has(.state-running) .connector:not(.moving)::after { animation:none; opacity:0; }
+.connector.moving::after { opacity:1; animation:transfer .65s ease-out infinite; }
+.chain { align-items:center; }
+.chain .connector:not(.moving)::after { animation:none!important; opacity:0!important; }
+.chain .connector.moving::after { animation:transfer .65s ease-out infinite; opacity:1; }
+@media (prefers-reduced-motion:reduce) { .chain .connector.moving::after { animation:none; } }
