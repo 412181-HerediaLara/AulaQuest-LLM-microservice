@@ -1,0 +1,80 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Fondos por proveedor ({@code llm.ai_provider_funds}), append-only. */
+@Repository
+public class AiProviderFundsRepository implements AiProviderFundsPort {
+  /** Columnas de una carga de fondos. */
+  private static final String COLUMNS =
+      "id, provider_key, amount_usd, reason, created_by, created_at";
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** @param jdbcParam acceso JDBC */
+  public AiProviderFundsRepository(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void append(ProviderFundsEntry entry) {
+    jdbc.update(
+        "insert into llm.ai_provider_funds (" + COLUMNS + ") values (?, ?, ?, ?, ?, ?)",
+        entry.id(),
+        entry.providerKey(),
+        entry.amountUsd(),
+        entry.reason(),
+        entry.createdBy(),
+        Timestamp.from(entry.createdAt()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<String, ProviderFundsEntry> latestByProvider() {
+    Map<String, ProviderFundsEntry> latest = new LinkedHashMap<>();
+    jdbc.query(
+        "select distinct on (provider_key) " + COLUMNS
+            + " from llm.ai_provider_funds order by provider_key, created_at desc",
+        rs -> {
+          ProviderFundsEntry entry = entry(rs);
+          latest.put(entry.providerKey(), entry);
+        });
+    return latest;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<ProviderFundsEntry> latest(String providerKey) {
+    return jdbc
+        .query(
+            "select " + COLUMNS
+                + " from llm.ai_provider_funds where provider_key = ?"
+                + " order by created_at desc limit 1",
+            (rs, row) -> entry(rs),
+            providerKey)
+        .stream()
+        .findFirst();
+  }
+
+  private static ProviderFundsEntry entry(ResultSet rs) throws SQLException {
+    return new ProviderFundsEntry(
+        rs.getObject("id", UUID.class),
+        rs.getString("provider_key"),
+        rs.getBigDecimal("amount_usd"),
+        rs.getString("reason"),
+        rs.getObject("created_by", UUID.class),
+        rs.getTimestamp("created_at").toInstant());
+  }
+}

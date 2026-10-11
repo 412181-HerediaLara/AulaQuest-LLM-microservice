@@ -7,9 +7,11 @@ import ar.edu.utn.frc.tup.piv.llm.contract.SnakeCaseHttpContractAnalyzer.Analysi
 import ar.edu.utn.frc.tup.piv.llm.contract.SnakeCaseHttpContractAnalyzer.ControllerReport;
 import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.FixtureExposedGetterRequest;
 import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.FixtureIgnoredGetterRequest;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.introspect.AnnotatedMember;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
@@ -244,18 +247,33 @@ class ContractCoherenceTest {
     JavaType javaType = MAPPER.constructType(type);
     Set<String> names = new TreeSet<>();
     if (!input) {
-      collectProperties(MAPPER.getSerializationConfig().introspect(javaType), names);
+      Function<JavaType, BeanDescription> serialization =
+          MAPPER.getSerializationConfig()::introspect;
+      collectProperties(serialization.apply(javaType), names, serialization);
     }
     if (!output) {
-      collectProperties(MAPPER.getDeserializationConfig().introspect(javaType), names);
+      Function<JavaType, BeanDescription> deserialization =
+          MAPPER.getDeserializationConfig()::introspect;
+      collectProperties(deserialization.apply(javaType), names, deserialization);
     }
     return names;
   }
 
-  private static void collectProperties(BeanDescription description, Set<String> names) {
+  private static void collectProperties(
+      BeanDescription description,
+      Set<String> names,
+      Function<JavaType, BeanDescription> introspector) {
     for (BeanPropertyDefinition property : description.findProperties()) {
       // Properties Jackson ignores (@JsonIgnore) keep a name but no accessor: not wire names.
-      if (property.getName() != null && (property.couldSerialize() || property.couldDeserialize())) {
+      if (property.getName() == null || !(property.couldSerialize() || property.couldDeserialize())) {
+        continue;
+      }
+      // @JsonUnwrapped puts the nested type's properties at this level: the component's own name
+      // never travels on the wire, so it is replaced by the names of the type it flattens.
+      AnnotatedMember member = property.getPrimaryMember();
+      if (member != null && member.hasAnnotation(JsonUnwrapped.class)) {
+        collectProperties(introspector.apply(property.getPrimaryType()), names, introspector);
+      } else {
         names.add(property.getName());
       }
     }
