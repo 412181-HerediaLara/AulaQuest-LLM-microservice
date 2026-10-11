@@ -1,16 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
@@ -56,9 +55,8 @@ public class ModerationRemoderationWorker {
   /** Avisa una sola vez que no hay proveedores configurados. */
   private final AtomicBoolean noProvidersWarned = new AtomicBoolean();
 
-  /** @param router Round Robin de proveedores
-   * @param severity score o categoría a severidad */
-  public record Classifiers(RoundRobinModerationRouter router, SeverityClassifier severity) { }
+  /** @param router Round Robin de proveedores; ya devuelve la severidad aplicada */
+  public record Classifiers(RoundRobinModerationRouter router) { }
 
   /** @param queue cola de re-moderación
    * @param decisions decisiones append-only
@@ -180,7 +178,7 @@ public class ModerationRemoderationWorker {
     }
 
     long start = System.currentTimeMillis();
-    Optional<ClassificationResult> result =
+    Optional<ProviderVerdict> result =
         classifiers.router().classify(
             new ClassificationRequest(item.candidate(), item.context(), item.courseId(), null));
     if (result.isEmpty()) {
@@ -188,8 +186,8 @@ public class ModerationRemoderationWorker {
     }
 
     long latency = Math.max(1, System.currentTimeMillis() - start);
-    ClassificationResult classification = result.get();
-    String provider = classification.provider();
+    ProviderVerdict verdict = result.get();
+    String provider = verdict.provider();
     ModerationDecision finalDecision =
         ModerationDecision.verdict(
             item.messageId(),
@@ -197,8 +195,7 @@ public class ModerationRemoderationWorker {
             latency,
             ContentHash.sha256(item.candidate()),
             new ModerationDecision.Outcome(
-                classifiers.severity().severity(classification),
-                ModerationCategory.fromProvider(classification.category())));
+                verdict.severity(), ModerationCategory.fromProvider(verdict.category())));
 
     // Decisión final, evento (outbox) y DONE en una transacción: si el
     // proceso muere en el medio, el lease devuelve el trabajo sin perder
