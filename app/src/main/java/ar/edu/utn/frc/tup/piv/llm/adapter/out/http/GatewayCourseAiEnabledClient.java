@@ -166,20 +166,32 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
       if (response == null || response.aiEnabled() == null) {
         return backOff(courseCohortId, lastKnown, now);
       }
-      store(courseCohortId, new CachedValue(response.aiEnabled(), now.plus(ttl)));
+      store(
+          courseCohortId,
+          new CachedValue(response.aiEnabled(), now.plus(ttl), false));
       return Optional.of(response.aiEnabled());
     } catch (RestClientResponseException exception) {
       if (HttpStatus.NOT_FOUND.isSameCodeAs(exception.getStatusCode())) {
         // Sin cohorte: no se asume «con IA» ni se reutiliza lo cacheado.
         return backOff(courseCohortId, null, now);
       }
-      LOG.warn("Courses respondió {} al consultar ai_enabled",
-          exception.getStatusCode().value());
+      logFailure(stale, "HTTP " + exception.getStatusCode().value());
       return backOff(courseCohortId, lastKnown, now);
     } catch (RuntimeException exception) {
-      LOG.warn("No se pudo consultar ai_enabled a Courses: {}",
-          exception.getClass().getSimpleName());
+      logFailure(stale, exception.getClass().getSimpleName());
       return backOff(courseCohortId, lastKnown, now);
+    }
+  }
+
+  /** WARN la primera vez que falla una cohorte y DEBUG mientras siga
+   * fallando, para no emitir un WARN por cohorte en cada reintento.
+   * @param stale entrada anterior de la cohorte, o {@code null}
+   * @param reason causa resumida de la falla */
+  private static void logFailure(CachedValue stale, String reason) {
+    if (stale != null && stale.failed()) {
+      LOG.debug("Courses sigue sin responder ai_enabled: {}", reason);
+    } else {
+      LOG.warn("No se pudo consultar ai_enabled a Courses: {}", reason);
     }
   }
 
@@ -191,7 +203,9 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
    * @return el último valor conocido, o vacío si no hay */
   private Optional<Boolean> backOff(
       UUID courseCohortId, Boolean lastKnown, Instant now) {
-    store(courseCohortId, new CachedValue(lastKnown, now.plus(FAILURE_BACKOFF)));
+    store(
+        courseCohortId,
+        new CachedValue(lastKnown, now.plus(FAILURE_BACKOFF), true));
     return Optional.ofNullable(lastKnown);
   }
 
@@ -223,7 +237,8 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
     }
   }
 
-  private record CachedValue(Boolean aiEnabled, Instant expiresAt) { }
+  private record CachedValue(
+      Boolean aiEnabled, Instant expiresAt, boolean failed) { }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record CohortResponse(@JsonProperty("ai_enabled") Boolean aiEnabled) { }

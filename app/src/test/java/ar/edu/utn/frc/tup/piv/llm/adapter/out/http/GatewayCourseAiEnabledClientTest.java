@@ -8,6 +8,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -27,6 +30,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -271,6 +275,41 @@ class GatewayCourseAiEnabledClientTest {
     }
     pool.shutdown();
     assertThat(queries.get()).isEqualTo(1);
+  }
+
+  @Test
+  void logsTheFirstFailureAsWarnAndRepeatedFailuresAsDebug() throws Exception {
+    ch.qos.logback.classic.Logger logger =
+        (ch.qos.logback.classic.Logger)
+            LoggerFactory.getLogger(GatewayCourseAiEnabledClient.class);
+    Level previous = logger.getLevel();
+    logger.setLevel(Level.DEBUG);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      Chain chain = chain();
+      when(chain.responseSpec().body(any(Class.class)))
+          .thenThrow(new ResourceAccessException("timeout"))
+          .thenThrow(new ResourceAccessException("timeout"))
+          .thenAnswer(inv -> cohort(true))
+          .thenThrow(new ResourceAccessException("timeout"));
+
+      chain.client().findAiEnabled(COHORT);
+      chain.clock().advanceSeconds(11);
+      chain.client().findAiEnabled(COHORT);
+      chain.clock().advanceSeconds(11);
+      chain.client().findAiEnabled(COHORT);
+      chain.clock().advanceSeconds(61);
+      chain.client().findAiEnabled(COHORT);
+
+      assertThat(appender.list)
+          .extracting(ILoggingEvent::getLevel)
+          .containsExactly(Level.WARN, Level.DEBUG, Level.WARN);
+    } finally {
+      logger.detachAppender(appender);
+      logger.setLevel(previous);
+    }
   }
 
   @Test
