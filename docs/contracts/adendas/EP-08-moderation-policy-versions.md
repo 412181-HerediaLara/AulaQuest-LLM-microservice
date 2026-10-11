@@ -1,8 +1,8 @@
-# Adenda EP-08 · MOD-H10a — Versiones de política de moderación (contrato 3.7.0, BORRADOR)
+# Adenda EP-08 · MOD-H10a — Versiones de política de moderación (contrato 3.7.0)
 
-> **Estado: BORRADOR, sin aprobar.** No está en `llm-service.openapi.yaml` ni tiene controller. Hay que decidir el scope
-> (abajo) y aprobar este texto antes de integrarlo. La capa de abajo (migración V95, repositorio, `ModerationPolicyService`,
-> recargador de 30 s) ya existe en la rama `feature/EP08-H10-politica-activa`.
+> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.7.0), con su controller
+> (`ModerationPolicyAdminController`). Decisiones aprobadas por Disca el 2026-10-11: scope del corpus
+> (`llm.moderation-corpus.manage`), número 3.7.0 y 201 también en el replay de la `Idempotency-Key`.
 
 Cambio **aditivo**: cuatro operaciones nuevas bajo `/admin/moderation/policy`. No toca ningún esquema v1 de `/api/llm/**`
 ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contrato).
@@ -10,7 +10,7 @@ ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contr
 ## Reglas
 
 - **Autorización:** misma cadena que el corpus (`backoffice-service`, rol ADMIN en la identidad del Gateway). Sin
-  identidad válida 401; sin ADMIN 403; sin el scope 401. El scope está **pendiente de decisión** (ver "Decisión 1").
+  identidad válida 401; sin ADMIN 403; sin el scope 401. Scope: `llm.moderation-corpus.manage` (el mismo del corpus y del golden).
 - **Severidad** en el cable: `LOW/MEDIUM/HIGH` (se guarda `BAJA/MEDIA/ALTA`). Ningún texto de mensaje en cuerpos ni errores.
 - **Una versión es inmutable.** Guardarla no la activa. Activar y volver atrás son la misma operación: activar una versión
   **menor** que la vigente queda registrado como `ROLLBACK`. Nada se borra.
@@ -56,7 +56,7 @@ ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contr
       operationId: listModerationPolicyVersions
       summary: Versiones de la política de moderación y cuál rige (ADMIN)
       description: De la más nueva a la más vieja. `active_version` falta si rige el `application.yml`.
-      security: [{ serviceJwt: [SCOPE_A_DEFINIR] }]
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       responses: {'200': {$ref: '#/components/responses/ModerationPolicyVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       operationId: createModerationPolicyVersion
@@ -64,14 +64,14 @@ ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contr
       description: |-
         El servidor deriva `corpus_policy` del calibration set y parea la versión con el golden (H12). 422 si el corpus
         no es unánime, si falta `reason` o si los mapas se contradicen. 404 si `golden_version` no existe.
-      security: [{ serviceJwt: [SCOPE_A_DEFINIR] }]
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyVersionInput'}}}}
       responses: {'201': {$ref: '#/components/responses/ModerationPolicyVersionWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/activations:
     get:
       operationId: listModerationPolicyActivations
       summary: Registro de activaciones y vueltas atrás (ADMIN)
-      security: [{ serviceJwt: [SCOPE_A_DEFINIR] }]
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       responses: {'200': {$ref: '#/components/responses/ModerationPolicyActivations'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       operationId: activateModerationPolicyVersion
@@ -80,7 +80,7 @@ ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contr
         Activar una versión menor que la vigente queda como `ROLLBACK`. 409 si la vigente ya no es `expected_active_version`,
         si esa versión ya rige o si la `Idempotency-Key` se usó para otra versión. Con la misma clave y la misma versión
         devuelve la activación ya hecha.
-      security: [{ serviceJwt: [SCOPE_A_DEFINIR] }]
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyActivationInput'}}}}
       responses: {'201': {$ref: '#/components/responses/ModerationPolicyActivationWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
@@ -144,10 +144,18 @@ ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contr
 Respuestas de componentes (mismo estilo que `ModerationGoldenVersions`): `ModerationPolicyVersions` (`active_version` + `items`),
 `ModerationPolicyVersionWritten`, `ModerationPolicyActivations` (`items`) y `ModerationPolicyActivationWritten`.
 
-## Decisiones pendientes
+## Decisiones tomadas (Disca, 2026-10-11)
 
-1. **Scope.**
-   - A) Reusar `llm.moderation-corpus.manage`, como el golden. No exige que el Back Office emita un scope nuevo, y quien edita el corpus ya cambia la política derivada.
-   - B) Uno nuevo, `llm.moderation-policy.manage`: separa quién edita ejemplos de quién cambia lo que se bloquea en vivo, pero Back Office tiene que emitirlo y se agrega `llm.gateway.moderation-policy-required-scope`.
-2. **Número de contrato:** 3.7.0 (la 3.6.0 es la de `develop` hoy). Si otra rama sube a 3.7.0 antes, se renumera al integrar.
-3. **Replay con la misma `Idempotency-Key`:** hoy el servicio devuelve la activación ya hecha y el controller respondería **201** también en el replay. Si preferís distinguirlo (200 en replay), hay que agregarlo al servicio.
+1. **Scope:** se reusa `llm.moderation-corpus.manage`, como el golden. No hace falta que el Back Office emita un scope nuevo.
+   Si más adelante se quiere separar quién edita ejemplos de quién cambia lo que se bloquea en vivo, se agrega
+   `llm.moderation-policy.manage` y una propiedad `llm.gateway.moderation-policy-required-scope`.
+2. **Número de contrato:** 3.7.0 (la 3.6.0 era la de `develop`). Si otra rama sube a 3.7.0 antes, se renumera al integrar.
+3. **Replay con la misma `Idempotency-Key`:** responde **201** con la activación ya hecha, igual que la primera vez.
+
+## Cosas a tener presente
+
+- `POST /versions` puede crear una versión nueva del golden (H12 `deriveVersion`) si el mapa del corpus cambió, y
+  relabelea el golden vivo, aunque la política todavía no esté activa. Las versiones del golden son inmutables y cada
+  política guarda la suya, así que activar una anterior sigue examinando contra su golden.
+- El examen del 90 % con 0 falsos positivos y la excepción motivada se exigen en MOD-H10b: hoy `exception_reason` se guarda
+  pero no se exige.

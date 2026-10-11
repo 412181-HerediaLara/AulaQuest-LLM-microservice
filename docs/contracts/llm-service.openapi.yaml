@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.6.0
+  version: 3.7.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.7.0 (aditivo)
+
+    MOD-H10a: versiones de la política de moderación bajo `/admin/moderation/policy`. `GET /versions` lista las versiones (de la más nueva a la más vieja) y cuál rige (`active_version`, ausente si rige el `application.yml`); `POST /versions` guarda una versión sin activarla: el servidor deriva `corpus_policy` del calibration set y la parea con una versión del golden (H12), el cliente manda solo `thresholds`, `provider_categories`, `category_map` y `reason`. `GET /activations` lista las activaciones y vueltas atrás; `POST /activations` activa una versión (exige `Idempotency-Key` y, si había una vigente, `expected_active_version`: 409 si ya cambió). Activar una versión menor que la vigente queda como `ROLLBACK`; la misma `Idempotency-Key` devuelve la activación ya hecha (también 201). Una versión no se edita ni se borra. La instancia que recibe el pedido toma la política al terminar; las demás, en hasta 30 s. Errores `application/problem+json` con la extensión `error` (`policy_version_not_found`, `golden_version_not_found`, `active_version_changed`, `already_active`, `idempotency_key_reused`, `reason_required`, `policy_not_unanimous`, `category_map_unknown_category`, `none_must_be_low`, `provider_category_not_unanimous`, `provider_category_mismatch`). Mismo scope que el corpus (`llm.moderation-corpus.manage`). No cambia `/api/llm/**` ni el contrato con chat.
 
     ## Cambios de la 3.6.0 (aditivo)
 
@@ -551,6 +555,37 @@ paths:
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
       responses: {'201': {$ref: '#/components/responses/ModerationGoldenCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/versions:
+    get:
+      operationId: listModerationPolicyVersions
+      summary: Versiones de la política de moderación y cuál rige (ADMIN)
+      description: De la más nueva a la más vieja. `active_version` falta si rige el `application.yml`.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: createModerationPolicyVersion
+      summary: Guarda una versión de política (no la activa)
+      description: |-
+        El servidor deriva `corpus_policy` del calibration set y parea la versión con el golden (H12); si el mapa del corpus cambió, crea una versión nueva del golden en la misma transacción. 422 si el corpus no es unánime, si falta `reason` o si los mapas se contradicen. 400 en un cuerpo inválido (severidad que no es `LOW/MEDIUM/HIGH`, `media` mayor que `alta`).
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyVersionInput'}}}}
+      responses: {'201': {$ref: '#/components/responses/ModerationPolicyVersionWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/activations:
+    get:
+      operationId: listModerationPolicyActivations
+      summary: Registro de activaciones y vueltas atrás (ADMIN)
+      description: De la más nueva a la más vieja; la primera es la que rige.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyActivations'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: activateModerationPolicyVersion
+      summary: Activa una versión de política o vuelve atrás
+      description: |-
+        Activar una versión menor que la vigente queda como `ROLLBACK`. 409 si la vigente ya no es `expected_active_version`, si esa versión ya rige o si la `Idempotency-Key` se usó para otra versión. Con la misma clave y la misma versión devuelve la activación ya hecha (también 201). 404 si la versión no existe.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyActivationInput'}}}}
+      responses: {'201': {$ref: '#/components/responses/ModerationPolicyActivationWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/model-adapters:
     get:
       summary: List Model Adapters
@@ -1754,6 +1789,10 @@ components:
     ModerationCorpusCasePage: {description: Página de casos del corpus, content: {application/json: {schema: {type: object, required: [items, page, size, total, corpus_version], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationCorpusCase'}}, page: {type: integer}, size: {type: integer}, total: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationGoldenCaseWritten: {description: Caso agregado y versiones resultantes, content: {application/json: {schema: {type: object, required: [case, golden_version, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, golden_version: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationGoldenVersions: {description: Versiones del golden set, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationGoldenVersion'}}}}}}}
+    ModerationPolicyVersions: {description: Versiones de la política y cuál rige, content: {application/json: {schema: {type: object, required: [items], properties: {active_version: {type: integer, minimum: 1, description: 'Ausente si rige el application.yml'}, items: {type: array, items: {$ref: '#/components/schemas/ModerationPolicyVersion'}}}}}}}
+    ModerationPolicyVersionWritten: {description: Versión guardada (no activa), content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyVersion'}}}}
+    ModerationPolicyActivations: {description: Registro de activaciones, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationPolicyActivation'}}}}}}}
+    ModerationPolicyActivationWritten: {description: Activación registrada, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyActivation'}}}}
     ModerationCorpusCaseWritten: {description: Caso resultante y versión del corpus tras el cambio, content: {application/json: {schema: {type: object, required: [case, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, corpus_version: {type: integer}}}}}}
     ModerationCorpusSuggestions: {description: Sugerencias del buscador, content: {application/json: {schema: {type: object, required: [cases, categories], properties: {cases: {type: array, maxItems: 10, items: {type: object, required: [id, case_ref, dataset, category, snippet], properties: {id: {type: string, format: uuid}, case_ref: {type: string}, dataset: {type: string, enum: [CALIBRATION, GOLDEN]}, category: {type: string}, snippet: {type: string, maxLength: 120}}}}, categories: {type: array, maxItems: 10, items: {type: string}}}}}}}
     ModerationCorpusCategories: {description: Categorías del corpus, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {type: object, required: [category, severity, protected, calibration_cases, golden_cases], properties: {category: {type: string}, severity: {type: string, enum: [LOW, MEDIUM, HIGH]}, protected: {type: boolean}, calibration_cases: {type: integer}, golden_cases: {type: integer}}}}}}}}}
@@ -2118,6 +2157,58 @@ components:
               kind: {type: string, enum: [ADDED, REMOVED, RELABELED]}
               from: {type: string, enum: [LOW, MEDIUM, HIGH], description: 'Ausente si el caso es nuevo'}
               to: {type: string, enum: [LOW, MEDIUM, HIGH], description: 'Ausente si el caso salió'}
+    ModerationPolicyVersionInput:
+      type: object
+      required: [thresholds, provider_categories, category_map, reason]
+      properties:
+        thresholds:
+          type: object
+          description: 'Umbrales por proveedor (`default` para el resto); `media` no puede superar a `alta`'
+          additionalProperties: {type: object, required: [media, alta], properties: {media: {type: number, minimum: 0, maximum: 1}, alta: {type: number, minimum: 0, maximum: 1}}}
+        provider_categories:
+          type: object
+          description: 'Severidad por categoría del proveedor, por proveedor (los que deciden por categoría)'
+          additionalProperties: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}}
+        category_map:
+          type: object
+          description: 'Categoría del corpus a categoría del proveedor; `none` si no es violación (debe ser LOW)'
+          additionalProperties: {type: string}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    ModerationPolicyVersion:
+      type: object
+      required: [version, policy_hash, corpus_policy, thresholds, provider_categories, category_map, golden_version, reason, actor, created_at]
+      properties:
+        version: {type: integer, minimum: 1}
+        policy_hash: {type: string, description: 'SHA-256 del mapa del corpus; el mismo que ata los exámenes del golden'}
+        corpus_policy: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}}
+        thresholds: {type: object, additionalProperties: {type: object, properties: {media: {type: number}, alta: {type: number}}}}
+        provider_categories: {type: object, additionalProperties: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}}}
+        category_map: {type: object, additionalProperties: {type: string}}
+        golden_version: {type: integer, minimum: 1}
+        parent_version: {type: integer, description: 'Ausente en la primera'}
+        reason: {type: string}
+        actor: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+    ModerationPolicyActivationInput:
+      type: object
+      required: [version, reason]
+      properties:
+        version: {type: integer, minimum: 1}
+        expected_active_version: {type: integer, minimum: 1, description: 'La que el ADMIN vio vigente; ausente si rige el application.yml'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        exception_reason: {type: string, minLength: 1, maxLength: 500, description: 'Motivo de la excepción si el examen no alcanzó (se exige en MOD-H10b)'}
+    ModerationPolicyActivation:
+      type: object
+      required: [id, policy_version, action, actor, reason, created_at]
+      properties:
+        id: {type: integer, format: int64, description: 'Orden de registro; la activa es la mayor'}
+        policy_version: {type: integer}
+        previous_version: {type: integer, description: 'Ausente en la primera activación'}
+        action: {type: string, enum: [ACTIVATE, ROLLBACK]}
+        actor: {type: string, format: uuid}
+        reason: {type: string}
+        exception_reason: {type: string}
+        created_at: {type: string, format: date-time}
     ModerationCorpusCaseInput:
       type: object
       required: [candidate, category, expected_severity, expected_block, reason]
