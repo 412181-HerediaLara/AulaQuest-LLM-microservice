@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -123,7 +124,8 @@ public final class GatewayQuestionModel implements QuestionModelPort {
                 "El modelo del generador superó el timeout de " + timeout.toMillis() + "ms",
                 "Fallo al invocar el modelo del generador",
                 ModelTimeoutException::new,
-                true));
+                true),
+            AiCallScope.current());
     return executor.run(spec);
   }
 

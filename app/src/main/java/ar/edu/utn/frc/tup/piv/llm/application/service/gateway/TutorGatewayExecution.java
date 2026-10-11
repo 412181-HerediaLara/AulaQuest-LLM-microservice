@@ -131,7 +131,7 @@ final class TutorGatewayExecution {
     }
     String provider = spec.provider() == null ? "" : spec.provider().toLowerCase(Locale.ROOT);
     var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(provider) : null,
-        provider, spec.function(), System.nanoTime(), new AtomicBoolean());
+        provider, spec.function(), System.nanoTime(), new AtomicBoolean(), spec.attribution());
     if (Thread.currentThread().isInterrupted()) {
       var cancelled = new IllegalStateException(spec.failureMessage() + " (interrumpida)", new InterruptedException());
       executor.recordOutcome(ctx, spec.model(), 0, Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, 0);
