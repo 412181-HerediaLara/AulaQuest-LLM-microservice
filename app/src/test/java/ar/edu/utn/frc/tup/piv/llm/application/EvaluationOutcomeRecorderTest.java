@@ -105,6 +105,20 @@ class EvaluationOutcomeRecorderTest {
   }
 
   @Test
+  void anAttemptAlreadyClosedWithoutScoreClosesItsRowAndNeverAnnouncesARecovery() {
+    var incidentId = UUID.randomUUID();
+    when(deferred.markCompleted(attempt.attemptId())).thenReturn(Optional.of(incidentId));
+    when(deferred.countOpenByIncident(incidentId)).thenReturn(0);
+    when(incidents.resolveIncident(incidentId)).thenReturn(true);
+
+    recorder.recordAlreadyNotEvaluated(attempt.attemptId());
+
+    verify(deferred).markCompleted(attempt.attemptId());
+    verify(incidents).resolveIncident(incidentId);
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+  }
+
+  @Test
   void theLastOpenAttemptOfAnIncidentResolvesItAndAnnouncesTheRecovery() {
     var incidentId = UUID.randomUUID();
     when(deferred.markCompleted(attempt.attemptId())).thenReturn(Optional.of(incidentId));

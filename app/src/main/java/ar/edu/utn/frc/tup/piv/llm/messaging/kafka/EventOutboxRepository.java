@@ -17,6 +17,10 @@ public class EventOutboxRepository {
   /** Máximo de reintentos por fila; las superadas se omiten del poll. */
   public static final int MAX_PUBLISH_ATTEMPTS = 10;
 
+  /** Tipo de evento que la purga conserva: es la única marca de que un intento
+   * ya cerró sin nota, y el contrato promete publicarlo una sola vez. */
+  public static final String RETAINED_EVENT_TYPE = "SCORE_NOT_EVALUATED";
+
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
   /** Usado para serializar el payload del evento a JSON. */
@@ -107,19 +111,24 @@ public class EventOutboxRepository {
         eventId);
   }
 
-  /** Elimina filas publicadas más antiguas que el período de retención.
+  /** Elimina filas publicadas más antiguas que el período de retención, salvo
+   * las de {@link #RETAINED_EVENT_TYPE}: sin ellas un cierre reenviado con otro
+   * eventId volvería a publicar el resultado sin nota.
    * @param retentionDays días que se conservan las filas publicadas
    * @return cantidad de filas eliminadas */
   public int purgePublished(int retentionDays) {
     return jdbc.update(
         "delete from llm.event_outbox"
             + " where published_at is not null"
-            + " and published_at < now() - (? * interval '1 day')",
-        retentionDays);
+            + " and published_at < now() - (? * interval '1 day')"
+            + " and event_type <> ?",
+        retentionDays,
+        RETAINED_EVENT_TYPE);
   }
 
   /** Dice si ya se encoló un evento de ese tipo para esa clave. Mira también
-   * las filas ya publicadas, hasta que las purga la retención.
+   * las filas ya publicadas, hasta que las purga la retención (que conserva
+   * las de {@link #RETAINED_EVENT_TYPE}).
    * @param eventType tipo del evento buscado
    * @param messageKey clave de partición del mensaje
    * @return {@code true} si hay al menos una fila */

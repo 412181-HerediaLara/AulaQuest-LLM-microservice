@@ -47,6 +47,8 @@ public final class EvaluableTranscript {
       return new Selection(Verdict.NO_CHAT, transcript);
     }
     if (!transcript.isArray()) {
+      // Inalcanzable desde el listener, que rechaza lo que no es un arreglo. Se deja
+      // evaluable a propósito: NO_CHAT publicaría un resultado sin nota falso.
       return new Selection(Verdict.EVALUABLE, transcript);
     }
     ArrayNode usable = JsonNodeFactory.instance.arrayNode();

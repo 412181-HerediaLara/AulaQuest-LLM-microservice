@@ -38,14 +38,20 @@ final class AttemptEvidenceGate {
     }
   }
 
-  /** @param attempt intento cerrado que se quiere evaluar
+  /** Resuelve el intento y deja asentado el resultado: escribe, porque publica
+   * el evento sin nota o cierra la fila diferida de un duplicado.
+   * @param attempt intento cerrado que se quiere evaluar
    * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
-  Admission admit(ClosedAttempt attempt) {
+  Admission resolve(ClosedAttempt attempt) {
     var attemptId = attempt.attemptId();
-    if (published.findByAttempt(attemptId).isPresent()
-        || outcomes.notEvaluatedAlreadyPublished(attemptId)) {
-      LOG.warn("Intento {} ya está resuelto, suprimiendo evento duplicado", attemptId);
+    if (published.findByAttempt(attemptId).isPresent()) {
+      LOG.warn("Intento {} ya está puntuado, suprimiendo evento duplicado", attemptId);
       outcomes.recordAlreadyScored(attemptId);
+      return new Admission(null, EvaluationOutcome.COMPLETED);
+    }
+    if (outcomes.notEvaluatedAlreadyPublished(attemptId)) {
+      LOG.warn("Intento {} ya cerró sin nota, suprimiendo evento duplicado", attemptId);
+      outcomes.recordAlreadyNotEvaluated(attemptId);
       return new Admission(null, EvaluationOutcome.COMPLETED);
     }
     var selection = EvaluableTranscript.select(attempt.transcript());

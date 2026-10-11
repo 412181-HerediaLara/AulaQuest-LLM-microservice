@@ -216,6 +216,7 @@ P_MIXTO='{"attemptId":"'$ATT_MIXTO'","courseCohortId":"'$COHORT'","learnerId":"'
 publicar "$EV_MIXTO" ATTEMPT_CLOSED "$P_MIXTO"
 for i in 1 2 3 4 5 6 7 8; do
   calculados=$(scores_de "$ATT_MIXTO" | grep -c 'SCORE_CALCULATED'); [ "$calculados" -ge 1 ] && break
+  sleep 2
 done
 [ "$calculados" -eq 1 ] && ok "7  llego un SCORE_CALCULATED" || fail "7  hay $calculados SCORE_CALCULATED y se esperaba 1"
 sin=$(sin_nota "$ATT_MIXTO" | grep -c 'SCORE_NOT_EVALUATED')

@@ -125,6 +125,13 @@ public class EvaluationOutcomeRecorder {
     return true;
   }
 
+  /** Cierra la fila diferida de un intento que ya cerró sin nota. No anuncia
+   * recuperación: el evaluador nunca llegó a responder.
+   * @param attemptId intento que ya publicó `SCORE_NOT_EVALUATED` */
+  public void recordAlreadyNotEvaluated(UUID attemptId) {
+    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, false));
+  }
+
   /** Cierra la fila diferida de un intento que ya tenía su evaluación.
    * @param attemptId intento ya evaluado */
   public void recordAlreadyScored(UUID attemptId) {
