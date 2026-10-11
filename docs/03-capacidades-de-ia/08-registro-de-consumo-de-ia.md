@@ -34,7 +34,7 @@ confirmar por el responsable de datos y **todavía no hay un proceso que borre f
 | `ai_call_log_time_idx` | `ai_call_log` | `occurred_at` | Consumo por día, semana y mes |
 | `ai_call_log_course_time_idx` | `ai_call_log` | `course_cohort_id, occurred_at` | Consumo por curso en un rango |
 | `ai_call_log_domain_time_idx` | `ai_call_log` | `domain, occurred_at` | Consumo por dominio en un rango |
-| `ai_call_log_provider_time_idx` | `ai_call_log` | `provider, occurred_at` | Consumo acumulado por proveedor (V86) |
+| `ai_call_log_provider_time_idx` | `ai_call_log` | `provider, occurred_at` | Consumo acumulado por proveedor (V87) |
 | `uq_ai_model_price_current` | `ai_model_price` | `provider, model, effective_from` | Un solo precio por modelo y vigencia |
 
 ## Dominios
@@ -116,7 +116,7 @@ como `UNKNOWN`, que no habilita gasto.
 ## Consultas de consumo (etapa 3)
 
 Seis endpoints bajo `/api/llm/admin/consumption/**`, publicados en
-[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.5.0). Solo ADMIN: el Gateway
+[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.6.0). Solo ADMIN: el Gateway
 inyecta `X-User-Roles` y la sesión debe traer el scope `llm.golden-set.manage` (no hay un scope propio de
 consumo todavía). Sin identidad responde 401 y sin el rol 403.
 
@@ -146,7 +146,7 @@ Reglas comunes:
 
 ### Saldo por proveedor y carga de fondos
 
-Migración `V86__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
+Migración `V87__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
 `ai_call_log_provider_time_idx` sobre `ai_call_log (provider, occurred_at)`.
 
 | Columna de `ai_provider_funds` | Nota |

@@ -42,6 +42,9 @@ public interface ModerationCorpusPort {
   /** @return la próxima referencia libre del set de calibración (c-061...) */
   String nextCalibrationRef();
 
+  /** @return la próxima referencia libre del golden set (g-101...) */
+  String nextGoldenRef();
+
   /** @param corpusCase caso nuevo, sin id
    * @return el caso guardado, con id */
   CorpusCase insert(CorpusCase corpusCase);
