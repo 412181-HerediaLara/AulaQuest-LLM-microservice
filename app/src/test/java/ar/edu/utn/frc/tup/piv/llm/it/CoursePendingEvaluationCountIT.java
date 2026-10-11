@@ -11,7 +11,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** US #4996 (tareas #5017, #5019 y #5020): el servicio de cursos consulta cuántos intentos de un
+/** US #4996 (tareas #5017, #5019, #5020 y #7804): el servicio de cursos consulta cuántos intentos de un
  * curso siguen sin nota, contra la base real. */
 class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
   private static final String SERVICE = "courses-service";
@@ -125,6 +125,79 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
         .asInt();
   }
 
+  @Test
+  void calibrationQueuedAndRunningAttemptsAreCountedWithDeferredAttempts() throws Exception {
+    OffsetDateTime oldest = OffsetDateTime.parse("2026-09-30T12:00:00Z");
+    deferred(course, "DEFERRED", oldest.plusDays(2));
+    calibrationPending(course, UUID.randomUUID(), "QUEUED", oldest);
+    calibrationPending(course, UUID.randomUUID(), "RUNNING", oldest.plusDays(1));
+
+    JsonNode result = body(mvc.perform(asCourses(count(course))).andExpect(status().isOk()));
+
+    assertThat(result.get("pending_count").asInt()).isEqualTo(3);
+    assertThat(OffsetDateTime.parse(result.get("oldest_pending_at").asText()).toInstant())
+        .isEqualTo(oldest.toInstant());
+    assertThat(result.fieldNames()).toIterable()
+        .containsExactlyInAnyOrder("course_cohort_id", "pending_count", "oldest_pending_at");
+  }
+
+  @Test
+  void anAttemptPresentInBothQueuesCountsOnceUsingItsOldestPendingDate() throws Exception {
+    OffsetDateTime oldest = OffsetDateTime.parse("2026-09-30T12:00:00Z");
+    UUID attempt = deferred(course, "RUNNING", oldest.plusDays(1));
+    calibrationPending(course, attempt, "QUEUED", oldest);
+
+    JsonNode result = body(mvc.perform(asCourses(count(course))).andExpect(status().isOk()));
+
+    assertThat(result.get("pending_count").asInt()).isEqualTo(1);
+    assertThat(OffsetDateTime.parse(result.get("oldest_pending_at").asText()).toInstant())
+        .isEqualTo(oldest.toInstant());
+  }
+
+  @Test
+  void calibrationAttemptsAreIsolatedByTheAssignedCourse() throws Exception {
+    UUID other = UUID.randomUUID();
+    OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+    calibrationPending(course, UUID.randomUUID(), "QUEUED", now);
+    calibrationPending(other, UUID.randomUUID(), "QUEUED", now);
+    calibrationPending(other, UUID.randomUUID(), "RUNNING", now);
+
+    assertThat(pending(course)).isEqualTo(1);
+    assertThat(pending(other)).isEqualTo(2);
+  }
+
+  @Test
+  void completedAndFailedCalibrationRowsDoNotCountOrProvideAnOldestDate() throws Exception {
+    OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+    calibrationPending(course, UUID.randomUUID(), "COMPLETED", now);
+    calibrationPending(course, UUID.randomUUID(), "FAILED", now);
+
+    JsonNode result = body(mvc.perform(asCourses(count(course))).andExpect(status().isOk()));
+
+    assertThat(result.get("pending_count").asInt()).isZero();
+    assertThat(result.has("oldest_pending_at")).isFalse();
+  }
+
+  @Test
+  void publishingAScoreExcludesTheAttemptFromBothQueuesWithoutChangingTheirRows() throws Exception {
+    OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+    UUID attempt = deferred(course, "DEFERRED", now);
+    calibrationPending(course, attempt, "RUNNING", now);
+    assertThat(pending(course)).isEqualTo(1);
+
+    publish(course, attempt);
+
+    assertThat(pending(course)).isZero();
+    assertThat(jdbc.queryForObject(
+            "select state::text from llm.pending_evaluations where attempt_id = ?",
+            String.class, attempt))
+        .isEqualTo("RUNNING");
+    assertThat(jdbc.queryForObject(
+            "select state from llm.deferred_evaluations where attempt_id = ?",
+            String.class, attempt))
+        .isEqualTo("DEFERRED");
+  }
+
   private static MockHttpServletRequestBuilder count(UUID courseId) {
     return get("/api/llm/courses/{c}/pending-evaluations/count", courseId);
   }
@@ -161,5 +234,44 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
             + " '10000000-0000-0000-0000-000000000002'::uuid, 'MODULAR_CUSTOM', 'fake',"
             + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', 'tp-1')",
         UUID.randomUUID(), attempt, courseId, UUID.randomUUID(), "a".repeat(64));
+  }
+
+  private void calibrationPending(
+      UUID courseId, UUID attempt, String state, OffsetDateTime queuedAt) {
+    UUID challenge = UUID.randomUUID();
+    UUID run = calibrationAssignment(courseId, challenge);
+    OffsetDateTime started = "RUNNING".equals(state) ? queuedAt.plusSeconds(1) : null;
+    boolean finished = "COMPLETED".equals(state) || "FAILED".equals(state);
+    jdbc.update(
+        "insert into llm.pending_evaluations (attempt_id, assignment_challenge_id,"
+            + " calibration_run_id, idempotency_key, state, queued_at, started_at, completed_at)"
+            + " values (?, ?, ?, ?, ?::llm.evaluation_state, ?, ?, ?)",
+        attempt, challenge, run, UUID.randomUUID(), state, queuedAt,
+        started, finished ? queuedAt.plusSeconds(2) : null);
+  }
+
+  private UUID calibrationAssignment(UUID courseId, UUID challenge) {
+    UUID family = UUID.randomUUID();
+    UUID golden = UUID.randomUUID();
+    UUID run = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.golden_set_families (id, scope, name, created_by_user_id)"
+            + " values (?, 'PLATFORM', ?, ?)",
+        family, "pending-count-" + family, TEACHER);
+    jdbc.update(
+        "insert into llm.golden_set_versions (id, family_id, version_no, state,"
+            + " created_by_user_id, published_at) values (?, ?, 1, 'PUBLISHED', ?, now())",
+        golden, family, TEACHER);
+    jdbc.update(
+        "insert into llm.calibration_runs (id, course_id, rubric_version_id,"
+            + " golden_set_version_id, model_deployment_id, state, reason, created_by_user_id,"
+            + " finished_at) values (?, ?, '10000000-0000-0000-0000-000000000002'::uuid,"
+            + " ?, ?, 'FAILED', 'MANUAL', ?, now())",
+        run, courseId, golden, fakeDeployment("evaluator"), TEACHER);
+    jdbc.update(
+        "insert into llm.challenge_calibration_assignments"
+            + " (challenge_id, course_id, calibration_run_id) values (?, ?, ?)",
+        challenge, courseId, run);
+    return run;
   }
 }
