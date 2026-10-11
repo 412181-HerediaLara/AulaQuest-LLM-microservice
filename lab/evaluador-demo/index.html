@@ -157,7 +157,7 @@
     El servicio de desafíos prácticos (Tema 05) publica <code>ATTEMPT_CLOSED</code> con la transcripción del
     intento en el tópico <code>llm.events</code>. llm-service lo consume, evalúa cómo usó el alumno la IA
     (no si la solución está bien) en cinco dimensiones y publica <code>SCORE_CALCULATED</code> o, si el modelo
-    falla, <code>SCORE_DEFERRED</code>. En esta demo, un puente HTTP hace de Tema 05 y lee el tópico; al ejecutar
+    falla, <code>SCORE_DEFERRED</code>; si no hay chat que evaluar, <code>SCORE_NOT_EVALUATED</code>, sin nota. En esta demo, un puente HTTP hace de Tema 05 y lee el tópico; al ejecutar
     un escenario se resalta el paso que decidió.
   </p>
   <ol class="pipeline" id="pipeline"></ol>
@@ -261,7 +261,7 @@ const DIM_LABELS = { autonomy: "Autonomía", clarity: "Claridad", progression: "
 /* Identidades que inyecta el gateway de la demo según el prefijo (lab/evaluador-demo/default.conf.template). */
 const PROFILES = {
   "": { label: "Servicio de desafíos prácticos (Tema 05)", headers: "X-Service-Id: servicio confiable · X-Service-Scopes: llm.tutor.interact · sin X-Delegated-User", prefix: "/demo" },
-  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage · X-Delegated-User: docente 1111…", prefix: "/demo/admin" },
+  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage llm.model-assignment.manage · X-User-Roles: ADMIN (solo en rutas de administración) · X-Delegated-User: docente 1111…", prefix: "/demo/admin" },
   kafka: { label: "Tema 05 simulado (puente Kafka)", headers: "producer: tema-05-practice-service · headers del mensaje: traceparent, X-Request-Id", prefix: "/demo/kafka" }
 };
 
@@ -273,6 +273,9 @@ const PIPELINE = [
   { id: "validacion", title: "Validación y deduplicación", tags: [["sec", "seguridad"], ["stop", "puede cortar"]],
     desc: "El listener ignora otros eventType y manda a dead-letter lo mal formado (sin attemptId, attemptId que no es UUID, transcripción que no es lista, sin eventVersion, sin traceparent W3C, sin X-Request-Id, producer o timestamp fuera de formato). Un eventId ya procesado se descarta.",
     ref: "messaging/kafka/consumer/PracticeAttemptClosedListener · DeadLetterPublisher · KafkaConsumedEventsRepository" },
+  { id: "evidencia", title: "Evidencia evaluable", tags: [["", "sin llamar al modelo"], ["stop", "puede cortar"]],
+    desc: "Si la transcripción llega vacía, o solo trae preguntas que quedaron sin ayuda (outcome unavailable), no hay nada que evaluar: no se llama al modelo y se publica SCORE_NOT_EVALUATED, sin nota y una sola vez por intento. Las preguntas sin ayuda no se le muestran al modelo ni se penalizan.",
+    ref: "application/service/AttemptEvaluationService · EvaluableTranscript" },
   { id: "rubrica", title: "Rúbrica vigente", tags: [["", "5 dimensiones"]],
     desc: "Se lee la rúbrica con sus pesos y criterios por dimensión (autonomía, claridad, progresión, cumplimiento, eficiencia). Hoy sale de la configuración del servicio, no de la rúbrica activa del curso-cohorte.",
     ref: "application/service/AttemptEvaluationService · RubricVersionRepository" },
@@ -283,7 +286,7 @@ const PIPELINE = [
     desc: "El modelo devuelve las 5 dimensiones 0-100; el total lo calcula el código con los pesos de la rúbrica (deben sumar 100) y redondeo HALF_UP. El modelo no calcula el total.",
     ref: "domain/evaluation/AttemptScore" },
   { id: "salida", title: "Publicación por outbox", tags: [["", "Kafka"]],
-    desc: "SCORE_CALCULATED (o SCORE_DEFERRED) sale por la tabla outbox hacia llm.events, con key = attemptId, el mismo X-Request-Id y un traceparent hijo del recibido.",
+    desc: "SCORE_CALCULATED (o SCORE_DEFERRED o SCORE_NOT_EVALUATED) sale por la tabla outbox hacia llm.events, con key = attemptId, el mismo X-Request-Id y un traceparent hijo del recibido.",
     ref: "messaging/kafka/KafkaEventProducer · EventOutboxRelay" }
 ];
 
@@ -294,16 +297,18 @@ const STATUS = [
   ["anda", "Puntaje en 5 dimensiones con total ponderado por el código", "El modelo evalúa las dimensiones; el total sale de los pesos de la rúbrica.", "AttemptScore · escenario 1"],
   ["anda", "Publicar SCORE_CALCULATED con correlación", "key = attemptId, mismo X-Request-Id, traceparent hijo, evaluador (proveedor y modelo).", "KafkaEventProducer · escenario 1"],
   ["anda", "Degradar a SCORE_DEFERRED cuando el modelo falla", "Modelo caído o respuesta que no es el JSON esperado: no se pierde el intento, se avisa con el motivo.", "AttemptEvaluationService · escenario 5"],
-  ["parcial", "Idempotencia por intento", "Solo por eventId. Un segundo ATTEMPT_CLOSED del mismo intento con otro eventId genera otro puntaje (escenario 3). No hay tabla de evaluaciones con unicidad por intento en develop.", "origin/feature/tema-07-puntaje-explicado-2 (V44)"],
+  ["anda", "Una evaluación por intento", "Un segundo ATTEMPT_CLOSED del mismo intento con otro eventId no genera otro puntaje (escenario 3): la tabla de evaluaciones es append-only y única por intento.", "PublishedEvaluationRepository · escenario 3"],
+  ["anda", "Intento sin evidencia: SCORE_NOT_EVALUATED", "Chat vacío o solo preguntas sin ayuda (outcome unavailable): no se llama al modelo ni se da nota; sale una sola vez por intento. Las preguntas sin ayuda no se penalizan.", "AttemptEvaluationService · EvaluableTranscript · escenarios 6 a 8"],
   ["parcial", "Rúbrica del intento", "Se usa una rúbrica fija por configuración (llm.evaluation.rubric-version-id), no la activa del curso-cohorte.", "AttemptEvaluationService"],
   ["parcial", "Dead-letter", "Se guarda en la tabla llm.event_dead_letter; no se publica en un tópico .DLT ni hay endpoint para verla, por eso esta demo no puede mostrarla.", "DeadLetterPublisher"],
-  ["parcial", "Reintento de los diferidos", "SCORE_DEFERRED se publica con retryFrom pero ningún proceso vuelve a evaluar. El worker de pendientes es de calibración (EP-04).", "PendingEvaluationWorker"],
-  ["falta", "Guardar el puntaje y consultarlo", "No hay tabla de evaluaciones ni endpoint para leer el puntaje de un intento. Existe en una rama sin mergear.", "origin/feature/tema-07-puntaje-explicado-2 (PR 24)"],
-  ["falta", "Justificación y confianza por dimensión", "El evento trae solo las notas.", "—"],
-  ["falta", "Apelación del alumno y corrección docente", "Sin endpoints, sin tablas de apelación, sin auditoría de correcciones. llm.evaluation.override solo figura en el gateway de laboratorio.", "—"],
-  ["falta", "Bloquear el cierre de un curso con puntajes pendientes", "No hay consulta de si el curso puede cerrarse. Hoy solo existe pending-evaluations de calibración.", "—"],
-  ["falta", "Métricas y alertas del evaluador", "Sin métricas de evaluados, pendientes, tiempo hasta el puntaje ni tasa de apelación.", "—"],
-  ["doc", "Documentación de estado desfasada", "El estado de implementación de EP-06 dice que no hay listener, outbox ni evaluador; ya existen.", "docs/06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-06"]
+  ["anda", "Reintento de los diferidos", "SCORE_DEFERRED se publica con retryFrom y un worker propio reintenta con espera creciente. Al agotar los reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED.", "DeferredEvaluationRetryWorker"],
+  ["anda", "Guardar el puntaje y consultarlo", "La evaluación se guarda sin poder editarse. El alumno la consulta por intento y el docente tiene listado y detalle por curso.", "PublishedEvaluationRepository · lectura del alumno y del docente"],
+  ["anda", "Justificación y confianza por dimensión", "El evento trae una justificación breve por dimensión; la confianza se guarda y la ve el docente, no el alumno.", "ExplainedEvaluatorPrompt"],
+  ["anda", "Apelación del alumno y corrección docente", "El alumno apela y el docente corrige con un motivo: se agrega un registro y la evaluación original no cambia. SCORE_CORRECTED sale apagado hasta el OK de Tema 05.", "evaluation_appeals · evaluation_corrections (V79, V80)"],
+  ["parcial", "Bloquear el cierre de un curso con puntajes pendientes", "El conteo de pendientes por curso está en una rama sin mergear, esperando el visto bueno del contrato.", "US #4996"],
+  ["anda", "Métricas del evaluador", "Contadores por resultado y motivo, histograma del tiempo hasta el puntaje, cola diferida y costo y tokens por función.", "EvaluationMetrics"],
+  ["parcial", "Resultado con evaluador real y límites del piloto", "Corre con el modelo fake. No se validan todavía 200 turnos, 4000 puntos de código por turno ni 512 KiB por evento.", "docs/contracts/equipos/propuesta-attempt-closed-t05-t07.md"],
+  ["doc", "Estado de la integración con Tema 05", "Qué consume y qué rechaza el listener, con evidencia, y el acuerdo escrito con Tema 05.", "docs/06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05"]
 ];
 
 /* ---------- Utilidades ---------- */
@@ -387,6 +392,7 @@ async function eventsFor(q) {
 
 const scoresOf = list => list.filter(e => e.type === "SCORE_CALCULATED");
 const deferredOf = list => list.filter(e => e.type === "SCORE_DEFERRED");
+const notEvaluatedOf = list => list.filter(e => e.type === "SCORE_NOT_EVALUATED");
 
 async function waitFor(q, pred, { timeout = 45000, every = 1500 } = {}) {
   const t0 = Date.now();
@@ -467,7 +473,7 @@ async function restoreAssignment(mark) {
     const cands = await call("/api/llm/admin/evaluator-models", { profile: "admin" });
     calls.push(cands);
     if (cands.status !== 200) return { calls, done: false, restored: false };
-    const orphan = ((cands.json && cands.json.items) || []).find(d => d.candidateSlot === mark.slot && d.modelId === INVALID_MODEL);
+    const orphan = ((cands.json && cands.json.items) || []).find(d => d.candidate_slot === mark.slot && d.model_id === INVALID_MODEL);
     depId = orphan && orphan.id;
     if (!depId) { pendingRestore.clear(mark.runId); return { calls, done: true, restored: false }; }
   }
@@ -475,8 +481,8 @@ async function restoreAssignment(mark) {
   calls.push(cur);
   if (cur.status !== 200) return { calls, done: false, restored: false };
   let restored = false;
-  if (cur.json && cur.json.modelDeploymentId === depId) {
-    const put = await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { modelDeploymentId: mark.original }, profile: "admin" });
+  if (cur.json && cur.json.model_deployment_id === depId) {
+    const put = await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { model_deployment_id: mark.original }, profile: "admin" });
     calls.push(put);
     if (put.status !== 200) return { calls, done: false, restored: false };
     restored = true;
@@ -557,9 +563,9 @@ const SCENARIOS = [
       return { calls: [prev.r, again, wit.pub, wit.r, now.r].filter(Boolean), main: again, checks: [isStatus(again, 200), isComplete(prev), wit.check, isComplete(now),
         check("no aparece otro SCORE_CALCULATED (había " + before + ", hay " + after + ")", after === before)] };
     } },
-  { id: "mismo-intento", group: "Idempotencia", title: "Mismo intento, eventId nuevo → hoy otro puntaje",
-    desc: "Se publica el cierre del mismo intento con un eventId distinto. Documenta el comportamiento actual: no hay idempotencia por intento, así que se evalúa de nuevo.",
-    expect: "Un puntaje más para el mismo intento (hueco conocido, ver Estado y pendientes)", step: "validacion", gap: true,
+  { id: "mismo-intento", group: "Idempotencia", title: "Mismo intento, eventId nuevo → no se duplica",
+    desc: "Se publica el cierre del mismo intento con un eventId distinto, y detrás un intento testigo. Hay una sola evaluación por intento: cuando el testigo ya fue evaluado, no debe haber otro puntaje del intento original.",
+    expect: "La cantidad de SCORE_CALCULATED del intento no cambia", step: "validacion",
     async run() {
       const b = await ensureBase();
       if (!b.score) return { calls: [b.pub], checks: [check("el escenario 1 produjo un puntaje base", false)] };
@@ -567,11 +573,12 @@ const SCENARIOS = [
       const prev = await eventsFor(b.ev.attemptId);
       const before = scoresOf(prev.list).length;
       const ev = attemptClosed({ attemptId: b.ev.attemptId });
-      const pub = await publish(ev);
-      const w = await waitFor(b.ev.attemptId, l => scoresOf(l).length > before);
-      const after = scoresOf(w.last.list).length;
-      return { calls: [prev.r, pub, w.last.r], main: pub, checks: [isStatus(pub, 200), isComplete(prev), isComplete(w.last),
-        check("hoy llega otro puntaje del mismo intento (había " + before + ", hay " + after + "; se espera " + (before + 1) + ": sin idempotencia por intento)", after === before + 1)] };
+      const pub = await publish(ev, b.ev.attemptId);
+      const wit = await witness(b.ev.attemptId);
+      const now = await eventsFor(b.ev.attemptId);
+      const after = scoresOf(now.list).length;
+      return { calls: [prev.r, pub, wit.pub, wit.r, now.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200), isComplete(prev), wit.check, isComplete(now),
+        check("no aparece otro SCORE_CALCULATED (había " + before + ", hay " + after + ")", after === before)] };
     } },
   { id: "invalidos", group: "Validación", title: "Eventos inválidos → sin puntaje",
     desc: "Se publican siete eventos que el listener debe rechazar o ignorar: sin attemptId, attemptId que no es UUID, transcripción que no es lista, sin traceparent, sin X-Request-Id, sin eventVersion y otro eventType.",
@@ -618,20 +625,20 @@ const SCENARIOS = [
       const calls = [];
       const push = r => (calls.push(r), r);
       const orig = push(await call("/api/llm/model-assignments/evaluator", { profile: "admin" }));
-      const original = orig.json && orig.json.modelDeploymentId;
+      const original = orig.json && orig.json.model_deployment_id;
       if (!original) return { calls, checks: [check("leer la asignación actual del evaluador (HTTP " + orig.status + ")", false)] };
       const creds = push(await call("/api/llm/admin/provider-credentials", { profile: "admin" }));
-      const fake = ((creds.json && creds.json.items) || []).find(c => c.providerKey === "fake" && c.state === "ACTIVE");
+      const fake = ((creds.json && creds.json.items) || []).find(c => c.provider_key === "fake" && c.state === "ACTIVE");
       if (!fake) return { calls, checks: [check("hay una credencial fake activa", false)] };
       const cands = push(await call("/api/llm/admin/evaluator-models", { profile: "admin" }));
-      const used = ((cands.json && cands.json.items) || []).map(d => d.candidateSlot);
+      const used = ((cands.json && cands.json.items) || []).map(d => d.candidate_slot);
       const slot = [1, 2, 3].find(s => !used.includes(s));
       if (!slot) return { calls, checks: [check("hay un slot de candidato libre (1–3)", false)] };
       // La marca se anota ANTES de crear el deployment (con el slot) y se completa con su id apenas existe:
       // si la pestaña muere en el medio, la recuperación encuentra al candidato por el slot.
       const mark = { v: RESTORE_VERSION, runId: uuid(), tab: TAB_ID, at: Date.now(), original, slot, depId: null };
       pendingRestore.set(mark);
-      const dep = push(await call("/api/llm/admin/provider-credentials/" + fake.id + "/deployments", { method: "POST", body: { modelId: INVALID_MODEL, slot }, profile: "admin" }));
+      const dep = push(await call("/api/llm/admin/provider-credentials/" + fake.id + "/deployments", { method: "POST", body: { model_id: INVALID_MODEL, slot }, profile: "admin" }));
       const depId = dep.json && dep.json.id;
       if (!depId) {
         if (dep.status) pendingRestore.clear(mark.runId);   // respondió y no lo creó: no hay nada que deshacer
@@ -642,7 +649,7 @@ const SCENARIOS = [
       const ev = attemptClosed();
       let w = { hit: null, last: { r: null, list: [] } }, pub;
       try {
-        push(await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { modelDeploymentId: depId }, profile: "admin" }));
+        push(await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { model_deployment_id: depId }, profile: "admin" }));
         pub = push(await publish(ev));
         if (pub.status === 200) w = await waitFor(ev.attemptId, l => deferredOf(l)[0] || scoresOf(l)[0]);
       } finally {
@@ -657,7 +664,55 @@ const SCENARIOS = [
         check("motivo INVALID_MODEL_RESPONSE (llegó " + (p.reason || "—") + ")", p.reason === "INVALID_MODEL_RESPONSE"),
         check("trae retryFrom", !!p.retryFrom),
         check("mismo X-Request-Id que el cierre", d && d.headers["X-Request-Id"] === ev.headers["X-Request-Id"]),
-        check("asignación original restaurada", after.json && after.json.modelDeploymentId === original)], detail: d };
+        check("asignación original restaurada", after.json && after.json.model_deployment_id === original)], detail: d };
+    } },
+  { id: "chat-vacio", group: "Sin evidencia", title: "Chat vacío → SCORE_NOT_EVALUATED",
+    desc: "El alumno entregó sin usar el tutor y la transcripción llega vacía. No hay nada que evaluar: el evaluador no llama al modelo y publica SCORE_NOT_EVALUATED con motivo NO_CHAT, sin nota.",
+    expect: "SCORE_NOT_EVALUATED con reason NO_CHAT, sin score ni dimensions y ningún SCORE_CALCULATED", step: "evidencia",
+    async run() {
+      const ev = attemptClosed({ transcript: [] });
+      const pub = await publish(ev, ev.attemptId);
+      const w = pub.status === 200 ? await waitFor(ev.attemptId, l => notEvaluatedOf(l)[0] || scoresOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
+      const n = w.hit && w.hit.type === "SCORE_NOT_EVALUATED" ? w.hit : null;
+      const p = n && n.env && n.env.payload || {};
+      return { calls: [pub, w.last.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200),
+        check("llegó SCORE_NOT_EVALUATED" + (n ? " (" + (w.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), n),
+        check("motivo NO_CHAT (llegó " + (p.reason || "—") + ")", p.reason === "NO_CHAT"),
+        check("key = attemptId", n && n.key === ev.attemptId),
+        check("sin nota: no lleva score ni dimensions", n && p.score === undefined && p.dimensions === undefined),
+        check("no hay SCORE_CALCULATED del intento", scoresOf(w.last.list || []).length === 0),
+        check("mismo X-Request-Id que el cierre", n && n.headers["X-Request-Id"] === ev.headers["X-Request-Id"])], detail: n };
+    } },
+  { id: "sin-ayuda", group: "Sin evidencia", title: "Solo preguntas sin ayuda → SCORE_NOT_EVALUATED",
+    desc: "El tutor no estuvo disponible y todas las preguntas del alumno quedaron sin respuesta (outcome unavailable). Una falla del servicio no es una conducta del alumno: no hay evidencia, no se llama al modelo y no hay nota.",
+    expect: "SCORE_NOT_EVALUATED con reason NO_USABLE_TUTOR_RESPONSE y ningún SCORE_CALCULATED", step: "evidencia",
+    async run() {
+      const ev = attemptClosed({ transcript: [
+        { interactionId: uuid(), position: 0, role: "student", content: "¿Me ayudás con la recursión?", at: isoSeconds(), outcome: "unavailable" },
+        { interactionId: uuid(), position: 1, role: "student", content: "¿Hay alguien ahí?", at: isoSeconds(), outcome: "unavailable" }] });
+      const pub = await publish(ev, ev.attemptId);
+      const w = pub.status === 200 ? await waitFor(ev.attemptId, l => notEvaluatedOf(l)[0] || scoresOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
+      const n = w.hit && w.hit.type === "SCORE_NOT_EVALUATED" ? w.hit : null;
+      const p = n && n.env && n.env.payload || {};
+      return { calls: [pub, w.last.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200),
+        check("llegó SCORE_NOT_EVALUATED" + (n ? " (" + (w.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), n),
+        check("motivo NO_USABLE_TUTOR_RESPONSE (llegó " + (p.reason || "—") + ")", p.reason === "NO_USABLE_TUTOR_RESPONSE"),
+        check("no hay SCORE_CALCULATED del intento", scoresOf(w.last.list || []).length === 0)], detail: n };
+    } },
+  { id: "chat-mixto", group: "Sin evidencia", title: "Chat con una pregunta sin ayuda → se evalúa lo utilizable",
+    desc: "El alumno tuvo un intercambio real y una pregunta que quedó sin ayuda. Se evalúa lo utilizable: la pregunta sin ayuda no se le muestra al modelo ni se penaliza.",
+    expect: "SCORE_CALCULATED y ningún SCORE_NOT_EVALUATED", step: "evidencia",
+    async run() {
+      const ev = attemptClosed({ transcript: [
+        { position: 0, role: "student", content: "No entiendo por qué mi recursión no corta", outcome: "completed" },
+        { position: 1, role: "tutor", content: "¿Qué pasa con n en cada llamada?", outcome: "completed" },
+        { position: 2, role: "student", content: "¿Y si el caso base falla?", outcome: "unavailable" }] });
+      const pub = await publish(ev, ev.attemptId);
+      const w = pub.status === 200 ? await waitFor(ev.attemptId, l => scoresOf(l)[0] || notEvaluatedOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
+      const s = w.hit && w.hit.type === "SCORE_CALCULATED" ? w.hit : null;
+      return { calls: [pub, w.last.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200),
+        check("llegó SCORE_CALCULATED" + (s ? " (" + (w.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), s),
+        check("no hay SCORE_NOT_EVALUATED del intento", notEvaluatedOf(w.last.list || []).length === 0)], detail: s };
     } }
 ];
 
@@ -782,7 +837,7 @@ function renderEvents(list) {
   box.replaceChildren(...list.map(e => {
     const p = e.env && e.env.payload || {};
     const when = new Date(e.timestamp).toLocaleTimeString();
-    const head = el("h4", {}, el("span", { class: "chip " + (e.type === "SCORE_CALCULATED" ? "ok" : e.type === "SCORE_DEFERRED" ? "sec" : "") }, e.type),
+    const head = el("h4", {}, el("span", { class: "chip " + (e.type === "SCORE_CALCULATED" ? "ok" : e.type === "SCORE_DEFERRED" || e.type === "SCORE_NOT_EVALUATED" ? "sec" : "") }, e.type),
       el("span", { class: "muted small" }, "offset " + e.offset + " · " + when));
     const body = [];
     if (e.type === "SCORE_CALCULATED") {
@@ -790,6 +845,8 @@ function renderEvents(list) {
       DIMENSIONS.forEach(d => body.push(el("div", { class: "dim" }, DIM_LABELS[d], el("div", { class: "bar" }, el("i", { style: "width:" + (p.dimensions ? p.dimensions[d] : 0) + "%" })), (p.dimensions ? p.dimensions[d] : "—"))));
     } else if (e.type === "SCORE_DEFERRED") {
       body.push(el("div", {}, "motivo ", el("b", {}, p.reason || "—"), " · reintentar desde ", el("b", {}, p.retryFrom || "—")));
+    } else if (e.type === "SCORE_NOT_EVALUATED") {
+      body.push(el("div", {}, "sin nota · motivo ", el("b", {}, p.reason || "—")));
     } else if (e.type === "ATTEMPT_CLOSED") {
       body.push(el("div", { class: "small muted" }, "transcripción de " + (Array.isArray(p.transcript) ? p.transcript.length : "?") + " mensajes"));
     }

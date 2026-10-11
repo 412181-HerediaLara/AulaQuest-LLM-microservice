@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 8.2.0
+  version: 8.3.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -117,10 +117,11 @@ operations:
   publishScoreNotEvaluated:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
     description: >
-      PROPUESTO por Tema 05 (que ya lo consume) y aceptado por Tema 07 como propuesta (US #4463). llm-service
-      todavía no lo publica: hoy un transcript vacío se evalúa como cualquier otro. Key `attemptId`.
+      Lo emite AttemptEvaluationService cuando el intento no tiene evidencia que evaluar: transcript vacío
+      (NO_CHAT) o solo turnos `unavailable` (NO_USABLE_TUTOR_RESPONSE). Acordado con Tema 05, que lo consume
+      (US #4463). Una sola vez por intento. Key `attemptId`.
   publishScoreDeferred:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -274,9 +275,10 @@ components:
         Contrato de entrada acordado por escrito con Tema 05 (productor) el 2026-10-09/10 (US #4463). Cambio
         ADITIVO sobre v1: `eventVersion` sigue en 1 y los campos nuevos son opcionales para consumir eventos
         históricos. Hoy llm-service lee `attemptId`, `courseCohortId`, `learnerId`, `challengeId` (opcional) y,
-        de cada turno, `role` y `content`; los demás campos se aceptan y se ignoran: `conversationId`,
-        `closeReason` y, en cada turno, `interactionId`, `position`, `at` y `outcome`. Leer `outcome` es un
-        compromiso de Tema 07 todavía sin implementar. Un `transcript` vacío se evalúa hoy como cualquier otro.
+        de cada turno, `role`, `content` y `outcome`; los demás campos se aceptan y se ignoran:
+        `conversationId`, `closeReason` y, en cada turno, `interactionId`, `position` y `at`. Un turno con
+        `outcome` `unavailable` no va al modelo ni se penaliza. Un `transcript` vacío, o con solo turnos
+        `unavailable`, cierra el intento con SCORE_NOT_EVALUATED sin llamar al modelo.
         Límites del piloto acordados y no validados todavía: 200 turnos, 4000 puntos de código por turno, 512 KiB.
       allOf:
         - $ref: '#/components/schemas/Envelope'
@@ -322,7 +324,7 @@ components:
                         enum: [completed, blocked, unavailable]
                         description: >
                           Resultado conocido al fijar el snapshot. Una pregunta `unavailable` no lleva turno del
-                          tutor. llm-service todavía no lo lee.
+                          tutor y no se evalúa. Sin `outcome` (eventos v1) el turno cuenta como utilizable.
     CourseArchivedEvent:
       description: "PROPUESTO, no implementado todavía. Evento de otro equipo (courses); el payload lo define el productor."
       allOf:
@@ -441,10 +443,10 @@ components:
                 retryFrom: { type: string, format: date-time }
     ScoreNotEvaluatedEvent:
       description: >
-        PROPUESTO, no implementado en llm-service (US #4463). Resultado terminal sin nota: el intento no tiene
-        evidencia utilizable para evaluar. No es cero ni pendiente y no genera reintentos (a diferencia de
-        SCORE_DEFERRED). Sin `score`, `dimensions` ni `retryFrom`. Su efecto en la calificación global depende
-        de Tema 03.
+        Resultado terminal sin nota (US #4463): el intento no tiene evidencia utilizable para evaluar. No es
+        cero ni pendiente y no genera reintentos (a diferencia de SCORE_DEFERRED). Sin `score`, `dimensions`
+        ni `retryFrom`. Lo publica llm-service sin llamar al modelo y lo consume Tema 05. Su efecto en la
+        calificación global depende de Tema 03.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -664,6 +666,11 @@ components:
 
 # Historial de versiones
 
+#
+# - **v8.3.0 (2026-10-10):** US #4463 — llm-service publica `SCORE_NOT_EVALUATED` (pasa de PROPUESTO a
+#   implementado) y lee `outcome` de cada turno de `ATTEMPT_CLOSED`: un turno `unavailable` no se evalúa ni
+#   se penaliza, y un chat vacío o con solo turnos `unavailable` cierra sin nota y sin llamar al modelo. Sin
+#   cambios de esquema respecto de 8.2.0: solo estado de implementación y descripciones.
 #
 # - **v8.2.0 (2026-10-10):** US #4463 — `ATTEMPT_CLOSED` documenta el contrato acordado con Tema 05: `challengeId`,
 #   `conversationId`, `closeReason` y los campos de turno (`interactionId`, `position`, `role`, `content`, `at`,

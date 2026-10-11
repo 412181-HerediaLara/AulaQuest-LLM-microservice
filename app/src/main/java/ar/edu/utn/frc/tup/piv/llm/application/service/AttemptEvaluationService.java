@@ -33,11 +33,11 @@ import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 /** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con la función
- * EVALUATOR y publica `SCORE_CALCULATED` (score 0-100 y desglose) o
- * `SCORE_DEFERRED` si no se pudo evaluar. Fixture provisorio: el payload no
- * está validado con Tema 05, y la rúbrica sale de config (no de la
- * calibración del curso, porque no hay forma de mapear cohorte→curso). Debe
- * llamarse dentro de la transacción del consumidor (encola en el outbox). */
+ * EVALUATOR y publica `SCORE_CALCULATED`, `SCORE_DEFERRED` si no se pudo
+ * evaluar o `SCORE_NOT_EVALUATED` si no hay evidencia. La rúbrica sale de
+ * config (no de la calibración del curso: no hay mapeo cohorte→curso). Debe
+ * llamarse dentro de la transacción del consumidor (encola en el outbox).
+ * @see AttemptEvidenceGate */
 @Service
 public class AttemptEvaluationService {
   /** Tipo de evento publicado cuando el intento se evaluó con éxito. */
@@ -45,6 +45,9 @@ public class AttemptEvaluationService {
   /** Tipo de evento publicado cuando la evaluación se difiere para reintentar
    * más tarde. */
   public static final String SCORE_DEFERRED = "SCORE_DEFERRED";
+  /** Tipo de evento publicado cuando el intento no tiene evidencia que evaluar:
+   * resultado terminal sin nota, sin reintentos. */
+  public static final String SCORE_NOT_EVALUATED = "SCORE_NOT_EVALUATED";
   /** Versión de las reglas del evaluador de producción: formato con
    * justificación por dimensión y confianza (US #4423). Subirla cuando
    * cambien esas reglas. */
@@ -81,6 +84,8 @@ public class AttemptEvaluationService {
   private final boolean modularRubricsEnabled;
   /** Rechaza respuestas cuya justificación filtra la rúbrica o el prompt. */
   private final EvaluatorOutputGuard outputGuard;
+  /** Cierra sin nota lo que no tiene evidencia y descarta lo ya resuelto. */
+  private final AttemptEvidenceGate evidence;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -88,7 +93,9 @@ public class AttemptEvaluationService {
     /** El intento tiene su evaluación publicada. */
     COMPLETED,
     /** No se pudo evaluar ahora: se publicó `SCORE_DEFERRED`. */
-    DEFERRED
+    DEFERRED,
+    /** No hay evidencia para evaluar: se publicó `SCORE_NOT_EVALUATED`. */
+    NOT_EVALUATED
   }
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
@@ -185,6 +192,13 @@ public class AttemptEvaluationService {
   public record ScoreDeferred(
       UUID attemptId, UUID courseCohortId, UUID learnerId, String reason, String retryFrom) { }
 
+  /** @param attemptId intento que cerró sin nota
+   * @param courseCohortId curso/cohorte del intento
+   * @param learnerId alumno que hizo el intento
+   * @param reason {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
+  public record ScoreNotEvaluated(
+      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason) { }
+
   /** @param rubricVersionId versión de rúbrica configurada a usar
    * @param timeout timeout de invocación al modelo evaluador
    * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED`
@@ -221,24 +235,26 @@ public class AttemptEvaluationService {
     this.outcomes = outcomesParam;
     this.modularRubricsEnabled = config.modularRubricsEnabled();
     this.outputGuard = new EvaluatorOutputGuard(config.minLeakChars(), outcomesParam);
+    this.evidence = new AttemptEvidenceGate(publishedParam, outcomesParam);
   }
 
-  /** Evalúa un intento cerrado y publica `SCORE_CALCULATED` o, si algo impide
-   * evaluarlo ahora, `SCORE_DEFERRED`. Debe llamarse dentro de la transacción
-   * del consumidor del evento o del worker de reintentos.
+  /** Evalúa un intento cerrado y publica `SCORE_CALCULATED`, `SCORE_DEFERRED`
+   * o, sin evidencia, `SCORE_NOT_EVALUATED`. Va dentro de la transacción del
+   * consumidor o del worker de reintentos.
    * @param attempt intento cerrado a evaluar
-   * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
+   * @return {@code COMPLETED}, {@code DEFERRED} o {@code NOT_EVALUATED} */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    if (alreadyScored(attempt)) {
-      return EvaluationOutcome.COMPLETED;
+    var admission = evidence.resolve(attempt);
+    if (admission.closed()) {
+      return admission.closedAs();
     }
     // La constancia del saneado va antes de todo lo que puede diferir (rúbrica o
     // modelo): los reintentos no la repiten, así que no puede depender de ellos.
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
     outcomes.recordReviewFlag(attempt, screened);
-    return score(attempt, start);
+    return score(attempt, admission.usable(), start);
   }
 
   /** Reintenta un intento diferido. Es {@link #evaluate} sin volver a dejar la
@@ -246,26 +262,18 @@ public class AttemptEvaluationService {
    * primera evaluación. La marca de revisión sí se vuelve a guardar: si la
    * primera pasada se deshizo por un error inesperado, se había perdido.
    * @param attempt intento diferido a reintentar
-   * @return {@code COMPLETED} si quedó evaluado, {@code DEFERRED} si no */
+   * @return {@code COMPLETED}, {@code DEFERRED} o {@code NOT_EVALUATED} */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    if (alreadyScored(attempt)) {
-      return EvaluationOutcome.COMPLETED;
+    var admission = evidence.resolve(attempt);
+    if (admission.closed()) {
+      return admission.closedAs();
     }
     outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript()));
-    return score(attempt, start);
+    return score(attempt, admission.usable(), start);
   }
 
-  private boolean alreadyScored(ClosedAttempt attempt) {
-    boolean scored = published.findByAttempt(attempt.attemptId()).isPresent();
-    if (scored) {
-      LOG.warn("Intento {} ya fue evaluado, suprimiendo evento duplicado", attempt.attemptId());
-      outcomes.recordAlreadyScored(attempt.attemptId());
-    }
-    return scored;
-  }
-
-  private EvaluationOutcome score(ClosedAttempt attempt, Instant start) {
+  private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {
     try {
       EffectiveRubric effectiveRubric;
       try {
@@ -274,7 +282,7 @@ public class AttemptEvaluationService {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
       var rubric = ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions());
-      var result = invokeModel(rubric, attempt);
+      var result = invokeModel(attempt, rubric, usable);
       publishScore(attempt, evaluationFrom(result, rubric, effectiveRubric), effectiveRubric, start);
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
@@ -336,11 +344,12 @@ public class AttemptEvaluationService {
   }
 
   private ModelInvocationResult invokeModel(
-      EvaluatorPrompt.Rendered rubric, ClosedAttempt attempt) {
-    // Al proveedor va solo la transcripción saneada; la guardada sigue siendo la
-    // original. Se sanea en cada intento, reintentos incluidos; la constancia y
-    // las señales las registra evaluate() una sola vez por intento.
-    var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
+      ClosedAttempt attempt, EvaluatorPrompt.Rendered rubric, JsonNode usable) {
+    // Al proveedor va solo la transcripción saneada y sin las preguntas que no
+    // tuvieron ayuda; la guardada sigue siendo la original. Se sanea en cada
+    // intento, reintentos incluidos; la constancia y las señales las registra
+    // evaluate() una sola vez por intento.
+    var screened = EvaluatorTranscriptScreen.screen(usable);
     var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {
