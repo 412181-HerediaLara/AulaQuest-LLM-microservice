@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ActivePolicyReloader;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.CompletionRates;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ReloadableSeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ActivePolicyPort;
 import org.springframework.context.annotation.Bean;
@@ -19,5 +20,13 @@ public class ModerationPolicyConfig {
   public ActivePolicyReloader activePolicyReloader(
       ActivePolicyPort source, ReloadableSeverityClassifier policy) {
     return new ActivePolicyReloader(source, policy);
+  }
+
+  /** No pensado para extensión.
+   * @param properties ritmo configurado por proveedor
+   * @return el ritmo con el que se completan las respuestas */
+  @Bean
+  public CompletionRates completionRates(ModerationCompletionProperties properties) {
+    return new CompletionRates(properties.getCallsPerMinute());
   }
 }
