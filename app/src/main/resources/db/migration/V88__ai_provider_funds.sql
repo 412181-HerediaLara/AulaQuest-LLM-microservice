@@ -1,4 +1,4 @@
--- V87__ai_provider_funds.sql
+-- V88__ai_provider_funds.sql
 -- Fondos declarados por el administrador para cada proveedor de modelos (HU B, Fase 1 de consumo y
 -- costo de IA). Append-only: cada carga agrega una fila y el monto vigente de un proveedor es la
 -- mas reciente. amount_usd es el total aportado vigente, no un incremento. Agrega tambien un
