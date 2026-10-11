@@ -2,6 +2,10 @@
 
 Fecha: 2026-10-11. Alcance: seguimiento de la revisión del PR 131, tarea #5008.
 
+> Estado vigente: el merge de `develop` se aplicó sin conflictos y el gate completo
+> aprobó sobre el resultado combinado. El merge está pendiente de commit humano.
+> La evidencia actual está en «Gate aprobado después del merge», al final.
+
 ## Decisión vigente
 
 Se pospone el alfabeto global estricto y se retira la propuesta de AsyncAPI 9.0.0.
@@ -24,7 +28,7 @@ Se mantiene el filtrado UUID de claves del dead-letter redactado del evaluador. 
 ordinario de material sigue conservando el cuerpo recibido. No cambian puntajes, rúbricas,
 payloads ni tópicos. No hay migraciones, nuevas dependencias ni cambios a reglas de calidad.
 
-## Verificación
+## Verificación anterior al merge (histórica)
 
 `git diff --check` y `./mvnw clean compile` aprobaron esta decisión; la compilación terminó
 con `BUILD SUCCESS` en los ocho módulos. Las pruebas focalizadas aprobaron 253 casos,
@@ -69,7 +73,40 @@ focalizadas aprobadas. Su `verify` completó 3463 unitarias sin fallos/errores y
 pero se interrumpió durante integraciones al cambiar la decisión. No es evidencia de gate
 completo ni valida el código vigente. Sus reportes pueden eliminarse al ejecutar `clean`.
 
-La rama sigue en `feature/evaluador-regresion-seguridad`, HEAD `d9f83a84` más cambios sin commit.
-`origin/develop` avanzó a `203d477b` durante la verificación. La actualización sigue
-pendiente; hay que repetir el gate sobre la base
-actualizada antes de declarar listo el PR.
+En esa corrida, la rama estaba en `feature/evaluador-regresion-seguridad`, HEAD
+`d9f83a84` más cambios sin commit. `origin/develop` avanzó a `203d477b` durante la
+verificación; actualizar la base y repetir el gate todavía estaban pendientes.
+
+## Gate aprobado después del merge
+
+El usuario guardó los cambios en `91ca2478` y autorizó incorporar `develop` a
+`feature/evaluador-regresion-seguridad`. Se ejecutó `git merge --no-commit --no-ff
+develop`, con `develop` y `origin/develop` en `203d477b`. El merge fue automático,
+sin conflictos; no se modificaron `AGENTS.md` ni `CLAUDE.md`. La incorporación
+incluye los cambios ya versionados de `develop`, sin correcciones adicionales a
+componentes de otros equipos. El merge quedó sin commit y no se hizo push.
+
+Verificaciones desde la raíz, con JDK 21 y `mvnw.cmd` en Windows:
+
+- Baseline Checkstyle/PMD presente en `.code_quality` y `pom.xml`.
+- `git diff --check` y `git diff --cached --check`: aprobados.
+- `./mvnw clean compile`: `BUILD SUCCESS` en ocho módulos.
+- El comando focalizado anterior: 254 casos, cero fallos, errores u omisiones.
+- `./mvnw verify`: `BUILD SUCCESS` en ocho módulos; 3574 unitarias del módulo
+  principal sin fallos ni errores, con 11 omisiones; 529 integraciones sin fallos
+  ni errores, con 2 omisiones. Checkstyle y PMD: cero infracciones. La comprobación
+  de cobertura del gate también aprobó. Finalizó el 2026-10-11 a las 03:35:48,
+  hora de Argentina.
+- `./mvnw jacoco:report`: `BUILD SUCCESS`; instrucciones 96,19 %, líneas 95,99 %,
+  ramas 85,94 %. El umbral exigido de instrucciones es 90 %.
+
+Las cuatro pruebas de integración que habían fallado antes del merge aprobaron:
+`AgentMentionMetricsIT`, `ShadowPersistenceIT`, `Us232RealProviderGatewayIT` y
+`ModerationResilienceIT`. Esto valida el resultado combinado; no demuestra por
+sí solo la causa de cada fallo anterior.
+
+Logs ignorados: `app/target/pr-131-merge-focal.log`,
+`app/target/pr-131-merge-verify.log` y `app/target/pr-131-merge-jacoco.log`.
+El log de compilación limpia quedó en el directorio temporal del usuario como
+`llm-pr131-merge-clean-compile.log`. La actualización de este registro se hizo
+después del gate y no altera código, contratos ni reglas de calidad.
