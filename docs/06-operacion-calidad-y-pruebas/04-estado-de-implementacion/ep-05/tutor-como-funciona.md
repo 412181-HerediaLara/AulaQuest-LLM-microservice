@@ -133,6 +133,7 @@ el texto del mensaje o de la respuesta.
 | `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder), `rate_limited` (se superó la cuota diaria o el tope por desafío, HTTP 429) |
 | `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `intent`/`asks_solution`, `intent`/`manipulation`, `intent`/`off_topic` e `intent`/`offensive` (Capa 4); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
 | `llm.tutor.intents` | `intent` | Mensajes que pasaron por el clasificador (Capa 4): `legitimate`, `asks_solution`, `manipulation`, `off_topic`, `offensive` o `unclassified` (el clasificador falló, tardó de más o respondió algo ilegible y el mensaje siguió al tutor). No se cuenta nada si la capa está apagada |
+| `llm.tutor.retrievals` | `result` | Búsquedas de material del curso (Capa 3): `used` (entró material al prompt), `empty` (sin material que respalde), `timeout` o `failed`. Con la capa apagada no se cuenta nada |
 | `llm.tutor.intent.failures` | `reason` | Por qué el clasificador corrió y no decidió: `timeout`, `unreadable`, `budget`, `unavailable` o `error` (ver «Capa 4») |
 
 `blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
@@ -166,7 +167,7 @@ Ninguna capa alcanza sola; cada una frena lo que las otras no ven.
 |---|---|---|---|
 | 1 | Filtros determinísticos | ✅ Hecha | `domain/ai/InputGuard.isSuspicious` |
 | 2 | Separación estructural | ✅ Hecha | `domain/ai/UntrustedText` + `prompts/tutor/*-v1.txt` |
-| 3 | Perímetro por retrieval | 🔴 No en el tutor | Existe en el RAG, no conectado al tutor |
+| 3 | Perímetro por retrieval | 🟡 Conectada, apagada por defecto | `application/service/TutorMaterialLookup` + `TutorPrompts`, `prompts/tutor/*-v2.txt`. Consume `TutorRagContextPort` del RAG |
 | 4 | Clasificador de intención | ✅ Hecha (se activa al asignar un modelo a `moderator`) | `application/service/TutorIntentClassifier` + `TutorIntentGate`, `domain/ai/TutorIntent`. Definición: [`clasificador-de-intencion.md`](clasificador-de-intencion.md) |
 | 5 | Minimización de contexto | ✅ Hecha | Diseño de `TutorInteractionService` |
 | 6 | Guardarraíl de salida | 🟡 Parcial | `domain/ai/OutputAntiLeakGuard` |
@@ -220,12 +221,50 @@ caso es agregar una línea.
 
 El historial también se neutraliza porque incluye respuestas del modelo, que la Capa 1 no revisa.
 
-### Capa 3 — Perímetro por retrieval 🔴
+### Capa 3 — Perímetro por retrieval 🟡
 
-Que el tutor solo pueda hablar del material del curso porque el servidor filtra los fragmentos por
-curso, no porque se lo pidamos al modelo. Hoy el tutor no usa retrieval: su prompt lleva el id del
-desafío, el historial y la pregunta. El RAG (`RagChatService`) sí filtra por `courseCohortId`, pero
-es otro endpoint. Está en el backlog S5 ("Orquestación tutor").
+Desde la tarea #4398 el tutor puede recibir material del curso del pedido. **Está apagada por
+defecto** (`llm.tutor.retrieval.enabled`, variable `LLM_TUTOR_RETRIEVAL_ENABLED`): apagada, el
+tutor se comporta exactamente como antes y su prompt es el mismo (`v1`).
+
+Cómo funciona encendida:
+
+- **El curso lo fija el servidor.** La búsqueda usa el `course_cohort_id` del pedido y el filtro
+  por cohorte del RAG (`TutorRagContextPort`, con la política de respaldo vigente). Al modelo no
+  se le pide que filtre nada: un fragmento de otro curso no puede entrar al prompt.
+- **Corre en paralelo con la Capa 4.** Las dos necesitan solo el mensaje del alumno, así que la
+  búsqueda no le suma tiempo al turno. Si la Capa 4 corta el mensaje, no se la espera.
+- **Tiene su propio plazo** (`llm.tutor.retrieval.timeout-ms`, 800 ms), contado desde que se
+  lanza. Lo que el tutor espere por el material después de la Capa 4 se descuenta del plazo del
+  modelo, para no pasar los 3 s del Gateway.
+- **Nunca frena al tutor.** Sin material que respalde la pregunta, con error o fuera de plazo, el
+  tutor responde sin material, con el prompt de siempre.
+- **El material entra como dato.** Va dentro de `<material_curso>`, neutralizado igual que el
+  mensaje del alumno, y el prompt de sistema `v2` aclara que no son instrucciones y que no debe
+  copiarlo ni reproducir código que traiga.
+- **Entran como mucho 3 fragmentos**, de hasta 1200 caracteres cada uno.
+- **Sin citas.** La respuesta al alumno no cambia de formato: el contrato con Tema 05 es el mismo.
+- **Queda registrado** qué prompt se usó: el mensaje del tutor guarda `prompt_version` `v2` cuando
+  llevó material y `v1` cuando no.
+
+Decisión tomada (2026-10-11): **si no hay material que respalde, el tutor responde igual.** La
+historia habla de «limitar al tutor al material del curso»; se eligió no dejar sin tutor a un
+curso que no tiene material cargado. El perímetro vale para el material que entra al prompt, no
+para lo que el modelo puede decir. Es un desvío respecto de la lectura literal del CA1 de la US
+#4369.
+
+Límites conocidos:
+
+- **El material del docente sale hacia el proveedor del modelo** cuando la capa está encendida.
+  Antes al tutor no le llegaba ningún material del curso.
+- **Un material que traiga un ejercicio resuelto llega al modelo.** La Capa 6 lo frena solo si
+  coincide con la `expected_solution` de ese desafío o si la respuesta tiene forma de código según
+  el `risk_level`.
+- **No hay medición con modelo y embeddings reales.** El plazo de 800 ms no está medido; falta
+  comprobar el CA5 (respuesta dentro de los 3 s con las dos capas activas) antes de encenderla.
+- **La calidad de lo recuperado depende del RAG**, que todavía no tiene su medición de calidad.
+- **Una búsqueda que se pasa de plazo sigue corriendo de fondo** hasta su propio límite; su
+  resultado se descarta.
 
 ### Capa 4 — Clasificador de intención ✅
 
@@ -466,7 +505,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Capa 3 | Ver sección 3 |
+| Encender la Capa 3 | Está conectada y apagada. Falta medir el tiempo con modelo y embeddings reales (CA5 de la US #4369), cargar material de dos cursos en la demo local (#4412) y que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |

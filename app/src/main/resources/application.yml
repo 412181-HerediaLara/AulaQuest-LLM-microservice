@@ -238,6 +238,12 @@ llm:
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
+    # Capa 3 (#4398): busca material del curso del pedido mientras corre el clasificador y lo
+    # agrega al prompt. Apagada, el tutor se comporta como antes. Nunca lo frena: sin material
+    # que respalde, con error o pasado timeout-ms, responde sin material.
+    retrieval:
+      enabled: ${LLM_TUTOR_RETRIEVAL_ENABLED:false}
+      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:800}
     # Capa 4: clasifica la intención del mensaje antes de llamar al modelo del tutor. Usa la
     # función "moderator" del AI Gateway; mientras esa función no tenga modelo asignado, o si
     # falla o tarda más que timeout-ms, el mensaje pasa al tutor como si la capa no existiera.

@@ -54,12 +54,6 @@ public class TutorInteractionService {
   private static final String OPERATION = "tutor.interaction";
   /** Estado de respuesta cuando el tutor respondió sin degradación. */
   private static final String STATE_COMPLETED = "completed";
-  /** Versión del prompt socrático de tutoría. */
-  private static final String PROMPT_VERSION = "v1";
-  /** Archivo del system prompt socrático derivado de la versión. */
-  private static final String SYSTEM_PROMPT_FILE = "system-" + PROMPT_VERSION + ".txt";
-  /** Archivo de la plantilla de usuario derivada de la versión. */
-  private static final String USER_PROMPT_TEMPLATE_FILE = "user-" + PROMPT_VERSION + ".txt";
 
   /** Respaldo si `prompts/tutor/system-v1.txt` no se puede leer. */
   static final String DEFAULT_SYSTEM_PROMPT =
@@ -94,8 +88,10 @@ public class TutorInteractionService {
   private final TutorMetrics metrics;
   /** Timeout aplicado a la invocación del modelo tutor. */
   private final Duration timeout;
-  /** Plantillas y renderizado de prompts del tutor. */
-  private final TutorPromptTemplate promptTemplate;
+  /** Prompts del tutor, con y sin material del curso. */
+  private final TutorPrompts prompts = new TutorPrompts();
+  /** Capa 3: material del curso del pedido, buscado mientras corre la capa 4. */
+  private final TutorMaterialLookup material;
 
   /** Política de control de cuotas y topes por desafío. */
   private final TutorQuotaPolicy quotaPolicy;
@@ -117,10 +113,19 @@ public class TutorInteractionService {
   public record Bookkeeping(
       IdempotencyRepository idempotency, AuditRepository audit, ObjectMapper mapper) { }
 
-  /** Controles previos al modelo: cuota y clasificador de intención.
+  /** Lo que se resuelve antes del modelo: cuota, intención y material.
    * @param quota política de cuotas y tope por desafío
-   * @param classifier clasificador de intención, o {@code null} si no hay */
-  public record Guards(TutorQuotaPolicy quota, TutorIntentClassifier classifier) { }
+   * @param classifier clasificador de intención, o {@code null} si no hay
+   * @param material búsqueda de material del curso, o {@code null} si no hay */
+  public record Guards(
+      TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material) {
+    /** Sin búsqueda de material.
+     * @param quotaParam política de cuotas y tope por desafío
+     * @param classifierParam clasificador de intención, o {@code null} */
+    public Guards(TutorQuotaPolicy quotaParam, TutorIntentClassifier classifierParam) {
+      this(quotaParam, classifierParam, null);
+    }
+  }
 
   /** @param modelsParam modelo
    * @param bookkeeping idempotencia y auditoría
@@ -146,7 +151,7 @@ public class TutorInteractionService {
     this.messages = store.messages();
     this.mapper = bookkeeping.mapper();
     this.timeout = Duration.ofMillis(timeoutMs);
-    this.promptTemplate = new TutorPromptTemplate(SYSTEM_PROMPT_FILE, USER_PROMPT_TEMPLATE_FILE);
+    this.material = TutorMaterialLookup.orDisabled(guards.material());
     this.quotaPolicy =
         quotaPolicyParam != null
             ? quotaPolicyParam
@@ -278,6 +283,10 @@ public class TutorInteractionService {
   // al modelo, con el tiempo que dejó libre el clasificador.
   private TurnResult classifiedTurn(
       Request request, Conversation conversation, String traceId, CallerIdentity actor) {
+    // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
+    // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
+    var lookup =
+        material.start(request.courseCohortId(), request.message(), AiCallScope.current());
     var decision = intentGate.decide(request.message(), timeout);
     if (decision.blocked() != null) {
       return new TurnResult(
@@ -286,10 +295,22 @@ public class TutorInteractionService {
     List<Message> recentHistory = recentHistory(conversation.id());
     messages.save(
         Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId));
+    // Lo que se espere por el material sale del plazo del modelo.
+    var found = lookup.awaitWithin(decision.remaining());
+    metrics.recordRetrieval(found.result().outcome());
     InvocationOutcome outcome =
-        invokeModel(request, conversation, recentHistory, decision.remaining(), actor);
+        invokeModel(
+            request,
+            conversation,
+            new PromptInput(recentHistory, found.result().fragments()),
+            found.budget(),
+            actor);
     return processTurn(outcome, request, conversation, traceId);
   }
+
+  /** @param history turnos recientes de la conversación
+   * @param fragments material del curso; vacío si el turno va sin material */
+  private record PromptInput(List<Message> history, List<String> fragments) { }
 
   private Response block(
       TutorIntentGate.Blocked blocked, Request request, Conversation conversation, String traceId) {
@@ -445,12 +466,14 @@ public class TutorInteractionService {
   private InvocationOutcome invokeModel(
       Request request,
       Conversation conversation,
-      List<Message> history,
+      PromptInput input,
       Duration budget,
       CallerIdentity actor) {
-    String userPrompt =
-        promptTemplate.buildUserPrompt(request.challengeId(), request.message(), history);
-    String system = promptTemplate.buildSystemPrompt();
+    var prompt =
+        prompts.render(
+            request.challengeId(), request.message(), input.history(), input.fragments());
+    String userPrompt = prompt.user();
+    String system = prompt.system();
     long start = System.currentTimeMillis();
     try {
       var result = models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor);
@@ -458,7 +481,7 @@ public class TutorInteractionService {
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),
           result.model(),
-          PROMPT_VERSION,
+          prompt.version(),
           latenciaMs,
           null);
     } catch (ModelTimeoutException
