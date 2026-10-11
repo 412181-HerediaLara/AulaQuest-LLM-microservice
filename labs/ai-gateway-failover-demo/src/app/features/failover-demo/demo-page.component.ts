@@ -4,6 +4,7 @@ import { CandidateChainComponent } from '../candidate-chain/candidate-chain.comp
 import { FailoverApiService } from '../../core/failover-api.service';
 import { CandidateStatus, CandidateView, GatewayCall, Scenario, TimelineEntry } from '../../core/models';
 import { SCENARIOS } from '../../core/scenarios';
+import { candidateRole, messageForCall, STATUS_MESSAGES } from '../../core/human-messages';
 
 const keys = ['demo-a', 'demo-b', 'demo-c'] as const;
 const labels = ['A', 'B', 'C'] as const;
@@ -27,7 +28,21 @@ export class DemoPageComponent {
   readonly recentCalls = signal<GatewayCall[]>([]);
   readonly error = signal<string | null>(null);
   readonly recoverySeconds = signal<number | null>(null);
+  readonly tutorialOpen = signal(false);
+  readonly tutorialStep = signal(0);
+  readonly technicalOpen = signal(false);
   readonly selectedScenario = computed(() => this.scenarios.find(item => item.id === this.selectedId()) ?? this.scenarios[0]);
+  readonly result = computed(() => {
+    const values = this.candidates();
+    if (this.recentCalls().length === 0) { return {title: 'Todavía no hay un resultado.', body: 'Elegí una situación y ejecutá una solicitud real para ver la decisión del Gateway.', technical: 'WAITING_FOR_REQUEST'}; }
+    const winner = values.find(item => item.status === 'SUCCESS');
+    if (winner) { return {title: 'La solicitud pudo completarse.', body: winner.key === 'demo-a' ? 'El modelo principal respondió y no fueron necesarios respaldos.' : `El Gateway cambió automáticamente hasta ${candidateRole(winner.key).toLowerCase()}.`, technical: `${winner.label} · ${winner.key} · SUCCESS`}; }
+    if (values.some(item => item.status === 'TIMEOUT')) { return {title: 'La operación quedó sin tiempo disponible.', body: 'El límite de tiempo pertenece a toda la operación: A consumió el margen y no quedó tiempo para B.', technical: 'TIMEOUT · global deadline'}; }
+    return {title: 'Ningún modelo pudo responder.', body: 'El Gateway probó los candidatos disponibles y terminó de forma controlada.', technical: 'EXHAUSTED / Tutor unavailable'};
+  });
+  readonly messages = STATUS_MESSAGES;
+  readonly role = candidateRole;
+  readonly tutorial = ['Elegí una situación', 'Esta es la cadena de modelos', 'Ejecutá una solicitud real', 'Seguí el recorrido', 'Leé la bitácora', 'Revisá la evidencia'];
 
   constructor() { this.refreshEnvironment(); }
 
@@ -131,6 +146,10 @@ export class DemoPageComponent {
     this.recentCalls.set(calls); this.phase.set(mapped.some(item => item.status === 'SUCCESS') ? 'Ejecución terminada con respuesta real.' : 'EXHAUSTED: no quedaron candidatos disponibles.');
     this.api.usage().subscribe({error: () => undefined});
   }
+
+  human(call: GatewayCall) { return messageForCall(call); }
+  nextTutorial(): void { this.tutorialStep.update(step => Math.min(step + 1, this.tutorial.length - 1)); }
+  previousTutorial(): void { this.tutorialStep.update(step => Math.max(step - 1, 0)); }
 
   private resetVisual(): void { this.candidates.set(baseCandidates()); this.timeline.set([]); }
   private fail(message: string): void { this.error.set(message); this.phase.set('La demostración no se pudo completar.'); }
