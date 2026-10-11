@@ -7,8 +7,9 @@
 -- sobrevivir hasta el worker: se persisten en la cola.
 --
 -- Reutilización sin columna nueva: materialId → content_id; la URL prefirmada
--- (object.uri, efímera) → url. Aditivo y nullable: los trabajos existentes
--- siguen siendo válidos.
+-- (object.uri, efímera) → url. Las 5 columnas nuevas son aditivas y nullable:
+-- los trabajos existentes siguen siendo válidos. Además (NO aditivo) se quita
+-- el NOT NULL de url para poder purgar la URL prefirmada al cerrar el job.
 ALTER TABLE llm.rag_ingestion_jobs
   ADD COLUMN IF NOT EXISTS object_ref TEXT,
   ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64),
@@ -16,6 +17,7 @@ ALTER TABLE llm.rag_ingestion_jobs
   ADD COLUMN IF NOT EXISTS size_bytes BIGINT,
   ADD COLUMN IF NOT EXISTS file_name TEXT;
 
--- La URL prefirmada (object.uri) es efímera y un secreto: se purga al cerrar el
--- job (SUCCEEDED / DEAD_LETTER). La columna debe admitir NULL.
+-- La URL prefirmada (object.uri) es un secreto y vence en 30 min: se purga al
+-- cerrar el job (SUCCEEDED / DEAD_LETTER / FAILED). Esta columna deja de ser
+-- NOT NULL — cambio no aditivo — para admitir NULL.
 ALTER TABLE llm.rag_ingestion_jobs ALTER COLUMN url DROP NOT NULL;

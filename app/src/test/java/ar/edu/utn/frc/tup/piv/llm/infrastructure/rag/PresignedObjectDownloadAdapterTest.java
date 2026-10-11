@@ -146,4 +146,21 @@ class PresignedObjectDownloadAdapterTest {
         .isInstanceOf(ObjectDownloadException.class)
         .hasFieldOrPropertyWithValue("status", 0);
   }
+
+  @Test
+  void aDrippingBodyExceedingTheDeadlineIsAborted() {
+    // El cuerpo llega de a poco (goteo): el deadline total corta la lectura.
+    wireMock.stubFor(
+        get(urlEqualTo("/drip"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withBody("%PDF-1.7 ".repeat(200))
+                    .withChunkedDribbleDelay(10, 3000)));
+
+    assertThatThrownBy(
+            () -> adapter(100, 10L * 1024 * 1024).download(wireMock.baseUrl() + "/drip", null, null))
+        .isInstanceOf(ObjectDownloadException.class)
+        .hasFieldOrPropertyWithValue("status", 0);
+  }
 }

@@ -21,12 +21,6 @@ public final class DocumentUploadValidator {
   /** Tipo declarado admitido por el contrato en esta etapa (solo PDF). */
   private static final String PDF_MEDIA_TYPE = "application/pdf";
 
-  /** Tope máximo del material según el contrato (§6): Tema 07 valida 25 MB
-   * tanto sobre el {@code sizeBytes} declarado como sobre lo descargado. Cursos
-   * publica hasta 20 MB por su cuenta, pero el tope efectivo de acá es 25 MiB.
-   * Es el mismo valor que {@code llm.rag.max-upload-bytes} del adaptador. */
-  private static final long MAX_DECLARED_BYTES = 26_214_400L;
-
   /** Código canónico del contrato para un tipo no soportado (T19). */
   private static final String UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE";
 
@@ -90,11 +84,12 @@ public final class DocumentUploadValidator {
     }
   }
 
-  /** Rechazo temprano por tamaño declarado, antes de descargar (T19).
+  /** Rechazo temprano por tamaño declarado, antes de descargar (T19). Usa el
+   * mismo tope que la descarga ({@code llm.rag.max-upload-bytes}), una sola fuente.
    * @param sizeBytes tamaño declarado por Cursos, en bytes
    * @throws MaterialRejectionException con {@code SIZE_LIMIT_EXCEEDED} */
   public void validateDeclaredMaterialSize(Long sizeBytes) {
-    if (sizeBytes == null || sizeBytes < 1 || sizeBytes > MAX_DECLARED_BYTES) {
+    if (sizeBytes == null || sizeBytes < 1 || sizeBytes > maxUploadBytes) {
       throw new MaterialRejectionException(
           SIZE_LIMIT_EXCEEDED, "El material supera el tamaño máximo permitido");
     }

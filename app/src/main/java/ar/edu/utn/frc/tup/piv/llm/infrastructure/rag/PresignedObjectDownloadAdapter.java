@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundAllowlist;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -42,6 +43,9 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
 
   /** Tiempo de conexión máximo con el almacenamiento. */
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+
+  /** Tamaño del bloque de lectura del cuerpo descargado. */
+  private static final int READ_CHUNK_BYTES = 8192;
 
   /** Cliente HTTP hacia el almacenamiento; no sigue redirects. */
   private final HttpClient http;
@@ -116,19 +120,39 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
         throw new ObjectDownloadException(
             "El almacenamiento rechazó la descarga", response.statusCode());
       }
-      // Lectura acotada: nunca se reservan más de maxBytes + 1 en memoria.
-      byte[] bytes = body.readNBytes((int) Math.min(maxBytes + 1, Integer.MAX_VALUE));
+      byte[] bytes = readWithinDeadline(body);
       if (bytes.length == 0) {
         throw new ObjectDownloadException("El objeto descargado está vacío", 0);
-      }
-      if (bytes.length > maxBytes) {
-        throw new ObjectDownloadException(
-            "El objeto supera el tamaño máximo permitido", PAYLOAD_TOO_LARGE);
       }
       return bytes;
     } catch (IOException readFailure) {
       throw new ObjectDownloadException(
           "No se pudo leer el objeto descargado", 0, readFailure);
     }
+  }
+
+  /** Lee el cuerpo acotando el tamaño y el tiempo TOTAL (el timeout de la
+   * petición solo cubre hasta los headers). Nunca reserva más de
+   * {@code maxBytes + 1} y corta si el almacenamiento "gotea" bytes lentamente.
+   * @param body stream del cuerpo
+   * @return los bytes leídos, ya validado el tope
+   * @throws IOException si falla la lectura del stream */
+  private byte[] readWithinDeadline(InputStream body) throws IOException {
+    long deadline = System.nanoTime() + timeout.toNanos();
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buffer = new byte[READ_CHUNK_BYTES];
+    int read = body.read(buffer);
+    while (read != -1) {
+      out.write(buffer, 0, read);
+      if (out.size() > maxBytes) {
+        throw new ObjectDownloadException(
+            "El objeto supera el tamaño máximo permitido", PAYLOAD_TOO_LARGE);
+      }
+      if (System.nanoTime() > deadline) {
+        throw new ObjectDownloadException("La descarga del objeto excedió el tiempo máximo", 0);
+      }
+      read = body.read(buffer);
+    }
+    return out.toByteArray();
   }
 }

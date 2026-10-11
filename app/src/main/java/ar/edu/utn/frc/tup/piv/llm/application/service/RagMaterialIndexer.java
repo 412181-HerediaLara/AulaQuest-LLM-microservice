@@ -187,7 +187,7 @@ public class RagMaterialIndexer {
       return alreadyIndexed.get();
     }
 
-    String fileName = materialName(job.sourceType(), contentId, job.url());
+    String fileName = materialName(job.source(), contentId);
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
@@ -414,15 +414,27 @@ public class RagMaterialIndexer {
     }
   }
 
-  /** @param sourceType tipo de origen del material
+  /** Nombre visible del material: con descriptor usa el {@code fileName} de
+   * Cursos; nunca deriva el nombre de {@code source.url()} para FILE (es la URL
+   * prefirmada, un secreto). LINK/VIDEO/legacy sí usan su URL.
+   * @param source material a indexar
    * @param contentId identidad del material
-   * @param sourceUrl URL de la que se extrajo el texto
-   * @return nombre visible del material, acotado al largo de la columna */
-  private String materialName(SourceType sourceType, String contentId, String sourceUrl) {
-    String base = sourceUrl != null && !sourceUrl.isBlank() ? sourceUrl : "Material " + contentId;
-    if (sourceType == SourceType.VIDEO) {
+   * @return nombre visible, acotado al largo de la columna */
+  private String materialName(RagIngestionJob.Source source, String contentId) {
+    if (source.fileName() != null && !source.fileName().isBlank()) {
+      return truncate(source.fileName());
+    }
+    String base =
+        source.url() != null && !source.url().isBlank() ? source.url() : "Material " + contentId;
+    if (source.sourceType() == SourceType.VIDEO) {
       base = "Video " + base;
     }
-    return base.length() > FILE_NAME_MAX_LENGTH ? base.substring(0, FILE_NAME_MAX_LENGTH) : base;
+    return truncate(base);
+  }
+
+  private static String truncate(String name) {
+    return name.length() > FILE_NAME_MAX_LENGTH
+        ? name.substring(0, FILE_NAME_MAX_LENGTH)
+        : name;
   }
 }

@@ -211,28 +211,32 @@ public class RagIngestionJobRepository {
     }
   }
 
-  /** Marca un trabajo como fallido pero recuperable (HU #3989, tarea 3996),
-   * sin mandarlo a la Dead-Letter Queue: puede reintentarse.
+  /** Marca un trabajo como FAILED pero recuperable (HU #3989, tarea 3996). En
+   * los de referencia (FILE) purga la URL prefirmada (secreto que vence en 30
+   * min): reintentar exige republicar.
    * @param id trabajo a marcar
    * @param attempts intentos consumidos hasta el fallo
    * @param reason causa legible del fallo */
   public void markFailed(UUID id, int attempts, String reason) {
     jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'FAILED', attempts = ?, last_error = ?,"
-            + " updated_at = now() where id = ? and state = 'RUNNING'",
+            + " url = case when media_type is null then url else null end, updated_at = now()"
+            + " where id = ? and state = 'RUNNING'",
         attempts,
         reason,
         id);
   }
 
-  /** Devuelve a la cola un trabajo en FAILED para reintentarlo.
+  /** Devuelve a la cola un trabajo en FAILED para reintentarlo. Los trabajos
+   * sin URL (FILE por referencia, ya purgada) no se reintentan: requieren que
+   * Cursos republique el evento con una URL prefirmada fresca.
    * @param id trabajo a reintentar
    * @return {@code true} si el trabajo estaba en FAILED y se reencoló */
   public boolean retryFailed(UUID id) {
     return jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
                 + " next_attempt_at = now(), last_error = null, updated_at = now()"
-                + " where id = ? and state = 'FAILED'",
+                + " where id = ? and state = 'FAILED' and url is not null",
             id)
         > 0;
   }

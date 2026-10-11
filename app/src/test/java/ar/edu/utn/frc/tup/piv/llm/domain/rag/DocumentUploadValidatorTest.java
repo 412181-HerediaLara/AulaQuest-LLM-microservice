@@ -107,20 +107,22 @@ class DocumentUploadValidatorTest {
   }
 
   @Test
-  void validateDeclaredMaterialSizeEnforcesTheContractCap() {
+  void validateDeclaredMaterialSizeEnforcesTheConfiguredCap() {
     long cap = 26_214_400L;
-    assertThatCode(() -> validator.validateDeclaredMaterialSize(1024L))
+    var sizeValidator = new DocumentUploadValidator(cap);
+    assertThatCode(() -> sizeValidator.validateDeclaredMaterialSize(1024L))
         .doesNotThrowAnyException();
-    assertThatCode(() -> validator.validateDeclaredMaterialSize(cap)).doesNotThrowAnyException();
-    assertThatThrownBy(() -> validator.validateDeclaredMaterialSize(null))
+    assertThatCode(() -> sizeValidator.validateDeclaredMaterialSize(cap))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> sizeValidator.validateDeclaredMaterialSize(null))
         .isInstanceOfSatisfying(
             MaterialRejectionException.class,
             e -> assertThat(e.code()).isEqualTo("SIZE_LIMIT_EXCEEDED"));
-    assertThatThrownBy(() -> validator.validateDeclaredMaterialSize(0L))
+    assertThatThrownBy(() -> sizeValidator.validateDeclaredMaterialSize(0L))
         .isInstanceOfSatisfying(
             MaterialRejectionException.class,
             e -> assertThat(e.code()).isEqualTo("SIZE_LIMIT_EXCEEDED"));
-    assertThatThrownBy(() -> validator.validateDeclaredMaterialSize(cap + 1))
+    assertThatThrownBy(() -> sizeValidator.validateDeclaredMaterialSize(cap + 1))
         .isInstanceOfSatisfying(
             MaterialRejectionException.class,
             e -> assertThat(e.code()).isEqualTo("SIZE_LIMIT_EXCEEDED"));

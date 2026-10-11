@@ -14,7 +14,8 @@ public final class OutboundAllowlist {
   }
 
   /** @param url URL a validar
-   * @param allowedHosts allowlist de {@code host} o {@code host:puerto}
+   * @param allowedHosts allowlist de {@code host} o {@code host:puerto}. Una
+   *     entrada {@code host} sin puerto admite cualquier puerto de ese host.
    * @return la URL normalizada
    * @throws IllegalArgumentException si el destino no es admisible */
   public static URI require(String url, Collection<String> allowedHosts) {
