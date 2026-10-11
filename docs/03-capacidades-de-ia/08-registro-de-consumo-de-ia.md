@@ -103,10 +103,15 @@ los ponga en cero. Si la base no responde, el servicio arranca igual con los con
 
 ## Dato "el curso usa IA"
 
-`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Hoy responde
-`GlobalCourseAiEnabledAdapter`, que devuelve la propiedad global `llm.consumption.course-ai-enabled`
-(por defecto `true`). Si el dato se desconoce, el curso cuenta como con IA para no ocultar consumo.
-Cuando Courses publique el dato por cohorte (historia ref 7692) alcanza con cambiar el adaptador.
+`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Responde
+`GatewayCourseAiEnabledClient`, que lee `ai_enabled` de la cohorte en Courses por el Gateway
+(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 60 s (historia
+ref 7692). La propiedad global `llm.consumption.course-ai-enabled` ya no existe.
+
+Si el dato se desconoce (Courses no responde o devuelve 403), la fila se registra con
+`course_ai_enabled = true` a propósito: es solo la etiqueta del registro y evita ocultar consumo real
+en los reportes. No decide el camino de ejecución; para eso `CourseAiModePort` resuelve «sin dato»
+como `UNKNOWN`, que no habilita gasto.
 
 ## Consultas de consumo (etapa 3)
 

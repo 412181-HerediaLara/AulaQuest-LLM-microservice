@@ -1,0 +1,60 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class CourseAiModeServiceTest {
+
+  private static final UUID COHORT = UUID.randomUUID();
+
+  @Test
+  void aCohortWithAiResolvesAiEnabled() {
+    var service = new CourseAiModeService(id -> Optional.of(true));
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.AI_ENABLED);
+    assertThat(service.modeOf(COHORT).allowsAiSpend()).isTrue();
+  }
+
+  @Test
+  void aCohortWithoutAiResolvesNoAiAndNeverAllowsSpend() {
+    var service = new CourseAiModeService(id -> Optional.of(false));
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.NO_AI);
+    assertThat(service.modeOf(COHORT).allowsAiSpend()).isFalse();
+  }
+
+  @Test
+  void noDataResolvesUnknownAndNeverAllowsSpend() {
+    var service = new CourseAiModeService(id -> Optional.empty());
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.UNKNOWN);
+    assertThat(service.modeOf(COHORT).allowsAiSpend()).isFalse();
+  }
+
+  @Test
+  void aFailingSourceResolvesUnknownInsteadOfThrowing() {
+    var service =
+        new CourseAiModeService(
+            id -> {
+              throw new IllegalStateException("courses caído");
+            });
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.UNKNOWN);
+  }
+
+  @Test
+  void aMissingCohortResolvesUnknown() {
+    var service = new CourseAiModeService(id -> Optional.of(true));
+
+    assertThat(service.modeOf(null)).isEqualTo(CourseAiMode.UNKNOWN);
+  }
+
+  @Test
+  void aNullOptionalIsTreatedAsNoData() {
+    assertThat(CourseAiMode.fromEnabled(null)).isEqualTo(CourseAiMode.UNKNOWN);
+  }
+}
