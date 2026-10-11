@@ -1,13 +1,30 @@
 # Evaluador · Bloqueo de cierre de curso con evaluaciones pendientes
 
-> Estado al 2026-10-09. Cubre las tareas #5017, #5019 y #5020 de la US #4996.
-> Queda pendiente la #5018: el acuerdo escrito con el servicio de cursos, que es quien aplica el
-> bloqueo. Hasta que ese acuerdo se cierre, el endpoint existe pero nadie puede llamarlo.
+> Estado al 2026-10-10. Cubre las tareas #5017, #5019 y #5020 de la US #4996.
+> Queda pendiente la #5018: el acuerdo escrito con el servicio de cursos y su implementación
+> del bloqueo de cierre. El endpoint de consulta existe; su habilitación para Cursos sigue pendiente.
+
+## Flujo mientras la integración con Cursos está pendiente
+
+1. Tema 05 emite `ATTEMPT_CLOSED` al terminar un intento.
+2. El evaluador procesa la conversación y publica el resultado; si no puede evaluar, difiere
+   y reintenta según el límite configurado.
+3. Al agotar los reintentos, el intento queda pendiente. Para reprocesarlo, Tema 05 debe reenviar
+   `ATTEMPT_CLOSED` con un `eventId` nuevo; cambiar solamente la configuración no lo reinicia.
+4. Está pendiente que Cursos consulte los pendientes y aplique el bloqueo antes de cerrar.
+   Hasta implementarlo, podría cerrar la cohorte aunque falten resultados. `llm-service` no
+   aplica por sí mismo ese bloqueo.
+
+Esto no bloquea la regresión de seguridad #5008 ni agrega llamadas a Cursos en la evaluación.
+Supone que las integraciones existentes siguen funcionando: la consulta de membresía utilizada
+para autorización docente es una dependencia distinta del nuevo control de cierre.
+La implementación del bloqueo en Cursos está pendiente; las pruebas locales solo verifican el conteo.
+La inclusión de la cola de calibración (#7804) sigue pendiente; no se incorpora en esta entrega.
 
 ## Qué hace
 
-El servicio de cursos puede preguntar cuántos intentos de un curso siguen sin nota antes de
-cerrarlo:
+El endpoint informa cuántos intentos de un curso siguen sin nota. Está pendiente que Cursos
+lo integre en su operación de cierre:
 
 ```
 GET /api/llm/courses/{courseId}/pending-evaluations/count
@@ -20,9 +37,9 @@ GET /api/llm/courses/{courseId}/pending-evaluations/count
 - `courseId` es el identificador de curso-cohorte, igual que en el resto de las rutas de curso.
 - Con cero pendientes responde `200` con `pending_count` 0 y sin `oldest_pending_at`.
 - No devuelve datos de alumnos.
-- `llm-service` solo informa. **El bloqueo lo aplica el servicio de cursos**, y también su
-  registro de quién y cuándo. Acá queda un log por consulta, con el servicio llamador, el curso y
-  el conteo; no una auditoría.
+- `llm-service` solo informa. **Está pendiente que Cursos implemente el bloqueo y la auditoría
+  del cierre.** Acá queda un log por consulta, con el servicio llamador, el curso y el conteo;
+  no una auditoría.
 
 El endpoint anterior, `GET /courses/{courseId}/pending-evaluations`, no cambió: sigue listando la
 cola de calibración para el docente.
@@ -56,14 +73,14 @@ Consultar y cerrar son dos pasos de dos servicios distintos, así que entre uno 
 aparecer un pendiente nuevo: por ejemplo, un intento que se cierra justo después y cuya evaluación
 se difiere.
 
-Qué se le pide a quien cierra el curso:
+Acciones pendientes de implementación en Cursos:
 
 - Consultar **inmediatamente antes** de cerrar, dentro de la misma operación de cierre.
 - No guardar el resultado ni reutilizar uno anterior.
 
 Eso achica la ventana, pero no la elimina: no hay una transacción que abarque a los dos servicios.
 Es un límite aceptado. Cerrarla del todo exigiría que el cierre del curso impida antes que entren
-intentos nuevos, y eso es del servicio de cursos.
+intentos nuevos; ese control corresponde a Cursos y sigue pendiente.
 
 ## Quién puede llamarlo
 
