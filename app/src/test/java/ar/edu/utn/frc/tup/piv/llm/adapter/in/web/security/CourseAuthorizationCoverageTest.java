@@ -21,7 +21,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsANullCourse() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = new CourseAuthorization(memberships, true);
 
     assertForbidden(
         () ->
@@ -32,7 +32,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsANullActor() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = new CourseAuthorization(memberships, true);
 
     assertForbidden(() -> authorization.requireTeacher(UUID.randomUUID(), null));
     verify(memberships, never()).membership(any(), any(), any());
@@ -40,7 +40,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsAnActorWithoutDelegatedUser() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = new CourseAuthorization(memberships, true);
 
     assertForbidden(
         () ->
@@ -51,7 +51,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsWhenMembershipIsNotAnActiveTeacher() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = new CourseAuthorization(memberships, true);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
 
