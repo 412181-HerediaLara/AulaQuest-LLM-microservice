@@ -178,6 +178,46 @@ ambos como Problem Details.
 paginación y semántica de `updatedSince`). No implementar un consumidor asumiendo que ya está
 acordado.
 
+### 3.4 RQ-CS-04 — Modo de IA de la cohorte (`ai_enabled`)
+
+**Contexto:** el tutor (EP-05) y el corrector de preguntas abiertas (EP-12) eligen entre el camino
+con IA y el camino sin IA según la cohorte. Courses ya guarda `ai_enabled` por cohorte (historia de
+Courses ref 7189); Tema 07 lo consume, no pide un campo nuevo (historia LLM-EP02-H04, Taiga 7692).
+
+**Consulta (🟢 confirmada por Courses, 2026-10-11):** `GET /api/course/course-cohorts/{id}` por el
+Gateway, con token de servicio y el scope `course.cohorts.read` (solo lectura de la cohorte; se pide
+en los `needs` de `tpi-integration.yml`).
+
+| Campo de respuesta | Tipo | Uso en Tema 07 |
+|---|---|---|
+| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. Es lo único que se lee. |
+| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | No se usa para elegir el camino. |
+
+Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
+de baja.
+
+**Cómo lo usa Tema 07:** caché en memoria de 60 s (`llm.courses.ai-enabled-cache-ttl-seconds`);
+ante 4xx, 5xx o timeout usa el último valor cacheado y, si no hay, no informa dato (`UNKNOWN`), que
+quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` no asume «con IA» y
+descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
+
+**Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
+respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):
+
+1. **Ruta y errores:** la de arriba (`ai_enabled` booleano, `calibration_status` en la misma
+   respuesta; `401`/`403`/`404` como se indicó).
+2. **Activación sin IA:** una cohorte con `ai_enabled = false` **se activa sin calibración
+   aprobada** (ya en `develop` de Courses, ref 7189).
+3. **Cohortes anteriores:** quedaron con `ai_enabled = true` (valor por defecto de la migración).
+4. **Cambios con la cohorte activa:** apagar la IA se puede siempre; encenderla exige
+   `calibration_status = APPROVED` (si no, `409`). Una cohorte `ACTIVE` con `ai_enabled = true`
+   siempre tiene la calibración aprobada, por eso a Tema 07 le alcanza con `ai_enabled`. No hay
+   evento de cambio: de ahí el TTL corto.
+
+**Pendiente de Tema 07:** que una cohorte sin IA no quede bloqueada por evaluaciones pendientes ni
+por falta de modelo o proveedor es una regla de nuestros propios caminos (EP-05 y EP-12), no de
+Courses.
+
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 
 Canal `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el broker
@@ -215,6 +255,7 @@ de desarrollo de ningún equipo. Seguimiento en
 | 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 A confirmar |
 | 5 | Message key definitiva de los tópicos entre ambos equipos. | 🔴 A confirmar |
 | 6 | Tópicos: `courses.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
+| 7 | RQ-CS-04: ruta y forma de `ai_enabled`, activación de cohortes sin IA sin calibración (§3.4). | 🟢 Confirmado por Courses el 2026-10-11 (tpi-course#111) |
 
 Ninguno de estos puntos bloquea empezar a construir contra los endpoints ya **Definidos** de la
 sección 2 (los que hoy consulta Tema 02 sobre Tema 07); sí bloquean que Tema 07 implemente su lado
@@ -242,6 +283,6 @@ La confirmación de formatos reales y de la higiene de controles con productores
 tópicos. Referencia técnica única:
 [`MessageHeaders` en AsyncAPI](../llm-service.asyncapi.yaml).
 
-1. Tema 02 confirma o corrige los 6 puntos de la sección 6, uno por uno.
+1. Tema 02 confirma o corrige los 7 puntos de la sección 6, uno por uno.
 2. Una vez acordado un punto, se actualiza el mismo día el schema ejecutable afectado y este documento deja de listarlo como 🔴.
 3. La creación de `llm.events`, el formato canónico de `timestamp` y la política de evolución se coordinan con Notificaciones.
