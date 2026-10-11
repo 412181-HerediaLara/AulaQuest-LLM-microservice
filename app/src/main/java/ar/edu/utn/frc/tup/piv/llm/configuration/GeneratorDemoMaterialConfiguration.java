@@ -10,7 +10,9 @@ import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Condition;
@@ -31,6 +33,9 @@ public class GeneratorDemoMaterialConfiguration {
   /** Ruta del JSON con el material de la demo. */
   public static final String MATERIAL_PATH_PROPERTY = "llm.generator.demo-material.path";
 
+  /** Si es true, toda cohorte ve el material; por defecto solo la del archivo. */
+  public static final String ALL_COHORTS_PROPERTY = "llm.generator.demo-material.all-cohorts";
+
   /** Lector del JSON del material; solo tiene campos planos, sin módulos extra. */
   private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -43,7 +48,8 @@ public class GeneratorDemoMaterialConfiguration {
   @Bean
   @Conditional(MaterialPathConfigured.class)
   GeneratorMaterialPort generatorDemoMaterial(Environment environment) {
-    return load(Path.of(environment.getRequiredProperty(MATERIAL_PATH_PROPERTY).trim()));
+    boolean allCohorts = environment.getProperty(ALL_COHORTS_PROPERTY, Boolean.class, false);
+    return load(Path.of(environment.getRequiredProperty(MATERIAL_PATH_PROPERTY).trim()), allCohorts);
   }
 
   /**
@@ -55,6 +61,18 @@ public class GeneratorDemoMaterialConfiguration {
    * @return puerto cargado con el material del archivo
    */
   static GeneratorMaterialPort load(Path path) {
+    return load(path, false);
+  }
+
+  /**
+   * Igual que {@link #load(Path)}; con {@code allCohorts} el material del archivo
+   * se ofrece a cualquier cohorte y no solo a la que declara el archivo.
+   *
+   * @param path ruta del material
+   * @param allCohorts si toda cohorte ve el material
+   * @return puerto cargado con el material del archivo
+   */
+  static GeneratorMaterialPort load(Path path, boolean allCohorts) {
     if (!Files.isRegularFile(path)) {
       throw new IllegalStateException("El material de la demo no existe en la ruta " + path);
     }
@@ -67,7 +85,7 @@ public class GeneratorDemoMaterialConfiguration {
     requireComplete(file, path);
     InMemoryGeneratorMaterialAdapter material = new InMemoryGeneratorMaterialAdapter();
     file.documents().forEach(document -> addDocument(material, file.courseCohortId(), document));
-    return material;
+    return allCohorts ? new SharedAcrossCohorts(material, file.courseCohortId()) : material;
   }
 
   private static void addDocument(
@@ -90,6 +108,42 @@ public class GeneratorDemoMaterialConfiguration {
   private static void requireComplete(DemoMaterial file, Path path) {
     if (file.courseCohortId() == null || file.documents() == null || file.documents().isEmpty()) {
       throw new IllegalStateException("El material de la demo está incompleto: " + path);
+    }
+  }
+
+  /** Atiende cualquier cohorte con el material de la cohorte del archivo. */
+  private static final class SharedAcrossCohorts implements GeneratorMaterialPort {
+
+    /** Material cargado desde el archivo. */
+    private final GeneratorMaterialPort delegate;
+    /** Cohorte bajo la que se cargó el material. */
+    private final UUID ownerCohortId;
+
+    SharedAcrossCohorts(GeneratorMaterialPort delegateParam, UUID ownerCohortIdParam) {
+      this.delegate = delegateParam;
+      this.ownerCohortId = ownerCohortIdParam;
+    }
+
+    @Override
+    public List<MaterialDocument> activeDocuments(UUID courseCohortId) {
+      return delegate.activeDocuments(ownerCohortId);
+    }
+
+    @Override
+    public List<MaterialDocument> activeDocuments(
+        UUID courseCohortId, Collection<UUID> documentIds) {
+      return delegate.activeDocuments(ownerCohortId, documentIds);
+    }
+
+    @Override
+    public List<SourceFragment> fragments(
+        UUID courseCohortId, UUID documentId, int pageFrom, int pageTo) {
+      return delegate.fragments(ownerCohortId, documentId, pageFrom, pageTo);
+    }
+
+    @Override
+    public Set<UUID> usedFragmentIds(UUID courseCohortId) {
+      return delegate.usedFragmentIds(ownerCohortId);
     }
   }
 
