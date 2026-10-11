@@ -162,7 +162,7 @@ public class RagDocumentRepository {
         document.previewText(),
         document.active(),
         source.sourceType().name(),
-        source.url(),
+        source.objectRef() != null ? source.objectRef() : source.url(),
         source.contentId(),
         source.version(),
         contentHash,

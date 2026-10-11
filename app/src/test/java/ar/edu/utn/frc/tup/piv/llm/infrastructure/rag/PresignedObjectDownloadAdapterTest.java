@@ -40,6 +40,10 @@ class PresignedObjectDownloadAdapterTest {
     return new PresignedObjectDownloadAdapter(allowedHost, 5000, maxBytes);
   }
 
+  private static PresignedObjectDownloadAdapter adapter(long timeoutMs, long maxBytes) {
+    return new PresignedObjectDownloadAdapter(allowedHost, timeoutMs, maxBytes);
+  }
+
   @Test
   void downloadsTheObjectFromThePresignedUrl() {
     byte[] pdf = "%PDF-1.7 contenido".getBytes();
@@ -101,5 +105,45 @@ class PresignedObjectDownloadAdapterTest {
     assertThatThrownBy(() -> adapter(1024).download(null, null, null))
         .isInstanceOf(ObjectDownloadException.class)
         .hasFieldOrPropertyWithValue("status", 400);
+  }
+
+  @Test
+  void aRedirectIsNotFollowed() {
+    // Un almacenamiento no redirige legítimamente; seguir el 3xx podría llevar la
+    // petición a otro host. El adapter corta con el status del redirect.
+    wireMock.stubFor(
+        get(urlEqualTo("/redir"))
+            .willReturn(
+                aResponse().withStatus(302).withHeader("Location", wireMock.baseUrl() + "/target")));
+
+    assertThatThrownBy(() -> adapter(1024).download(wireMock.baseUrl() + "/redir", null, null))
+        .isInstanceOf(ObjectDownloadException.class)
+        .hasFieldOrPropertyWithValue("status", 302);
+  }
+
+  @Test
+  void aConnectionRefusedIsReportedAsNetworkFailure() throws Exception {
+    int freePort;
+    try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+      freePort = socket.getLocalPort();
+    }
+    var reachingNowhere =
+        new PresignedObjectDownloadAdapter("localhost:" + freePort, 2000, 1024);
+
+    assertThatThrownBy(
+            () -> reachingNowhere.download("http://localhost:" + freePort + "/f.pdf", null, null))
+        .isInstanceOf(ObjectDownloadException.class)
+        .hasFieldOrPropertyWithValue("status", 0);
+  }
+
+  @Test
+  void aTimeoutIsReportedAsNetworkFailure() {
+    wireMock.stubFor(
+        get(urlEqualTo("/slow"))
+            .willReturn(aResponse().withStatus(200).withBody("%PDF-1.7").withFixedDelay(500)));
+
+    assertThatThrownBy(() -> adapter(50, 1024).download(wireMock.baseUrl() + "/slow", null, null))
+        .isInstanceOf(ObjectDownloadException.class)
+        .hasFieldOrPropertyWithValue("status", 0);
   }
 }

@@ -147,7 +147,7 @@ public class RagIngestionJobRepository {
     List<RagIngestionJob> discarded =
         jdbc.query(
             "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
-                + " updated_at = now() where state = 'RUNNING' and updated_at < ?"
+                + " url = null, updated_at = now() where state = 'RUNNING' and updated_at < ?"
                 + " and attempts >= ? returning " + COLUMNS,
             (rs, rowNum) -> mapRow(rs),
             WORKER_INTERRUPTED,
@@ -184,8 +184,8 @@ public class RagIngestionJobRepository {
    * @param documentId documento indexado. */
   public void markSucceeded(UUID id, UUID documentId) {
     jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, updated_at ="
-            + " now() where id = ? and state = 'RUNNING'",
+        "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, url = null,"
+            + " updated_at = now() where id = ? and state = 'RUNNING'",
         documentId,
         id);
   }
@@ -201,7 +201,8 @@ public class RagIngestionJobRepository {
     int updated =
         jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', attempts = ?,"
-                + " last_error = ?, updated_at = now() where id = ? and state = 'RUNNING'",
+                + " last_error = ?, url = null, updated_at = now() where id = ? and state ="
+                + " 'RUNNING'",
             attempts,
             reason,
             id);
@@ -283,7 +284,7 @@ public class RagIngestionJobRepository {
    * @return cantidad de trabajos descartados */
   public int cancelOpenFor(UUID courseCohortId, String contentId) {
     return jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
             + " updated_at = now() where course_cohort_id = ? and content_id = ?"
             + " and state in ('QUEUED', 'RUNNING')",
         MATERIAL_REMOVED,
@@ -298,7 +299,7 @@ public class RagIngestionJobRepository {
    * @return cantidad de trabajos descartados */
   public int cancelOpenForCourse(UUID courseCohortId) {
     return jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
             + " updated_at = now() where course_cohort_id = ?"
             + " and state in ('QUEUED', 'RUNNING', 'FAILED')",
         COURSE_RETIRED,

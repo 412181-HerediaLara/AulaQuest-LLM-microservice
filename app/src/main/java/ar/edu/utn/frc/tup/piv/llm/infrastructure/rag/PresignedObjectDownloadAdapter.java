@@ -11,6 +11,8 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +23,9 @@ import org.springframework.stereotype.Component;
  * en ninguna excepción. */
 @Component
 public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
+
+  /** Logger de esta clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(PresignedObjectDownloadAdapter.class);
 
   /** Status usado para señalar que el cuerpo superó el tope permitido. */
   private static final int PAYLOAD_TOO_LARGE = 413;
@@ -64,6 +69,11 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
     this.allowedHosts =
         Arrays.stream(allowedHostsParam.split(",")).map(String::trim).filter(h -> !h.isEmpty())
             .toList();
+    if (this.allowedHosts.isEmpty()) {
+      LOG.warn(
+          "llm.rag.presigned-download.allowed-hosts está vacía: las URLs prefirmadas a un"
+              + " almacenamiento interno serán rechazadas por la política de destinos públicos");
+    }
     this.timeout = Duration.ofMillis(timeoutMsParam);
     this.maxBytes = maxBytesParam;
   }

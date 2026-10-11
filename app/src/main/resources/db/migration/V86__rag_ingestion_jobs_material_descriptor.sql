@@ -15,3 +15,7 @@ ALTER TABLE llm.rag_ingestion_jobs
   ADD COLUMN IF NOT EXISTS media_type VARCHAR(64),
   ADD COLUMN IF NOT EXISTS size_bytes BIGINT,
   ADD COLUMN IF NOT EXISTS file_name TEXT;
+
+-- La URL prefirmada (object.uri) es efímera y un secreto: se purga al cerrar el
+-- job (SUCCEEDED / DEAD_LETTER). La columna debe admitir NULL.
+ALTER TABLE llm.rag_ingestion_jobs ALTER COLUMN url DROP NOT NULL;

@@ -169,6 +169,27 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
         .isAfter(OffsetDateTime.now().plusSeconds(RETRY_DELAY.toSeconds() - 5));
   }
 
+  /** La URL prefirmada es un secreto y vence en 30 min: no se conserva tras cerrar el job. */
+  @Test
+  void markSucceededPurgesThePresignedUrl() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.RUNNING, 0, OffsetDateTime.now());
+
+    repository.markSucceeded(job.id(), aDocument());
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().url()).isNull();
+  }
+
+  @Test
+  void markDeadLetterPurgesThePresignedUrl() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.RUNNING, 0, OffsetDateTime.now());
+
+    repository.markDeadLetter(job.id(), 1, "PERMANENT_ERROR");
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().url()).isNull();
+  }
+
   /** `next_attempt_at` crudo: {@code RagIngestionJob.Progress} no lo expone. */
   private OffsetDateTime nextAttemptAt(UUID jobId) {
     return jdbc.queryForObject(
