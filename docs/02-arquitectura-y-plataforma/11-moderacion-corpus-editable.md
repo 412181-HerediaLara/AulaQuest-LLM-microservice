@@ -156,3 +156,21 @@ la exportación).
 5. **Scope y migración:** `llm.moderation-corpus.manage`; la migración usa el siguiente número libre
    (hoy `V83`; la columna `second_annotation` va aparte en la `V84`). Pendiente: corregir "V78" y el nombre del scope en Taiga (historia 7992, tarea 7995),
    solo cuando la responsable lo pida.
+
+## 12. Cómo se prueba cada criterio de aceptación (H09-T09)
+
+| CA de MOD-H09 | Prueba que lo demuestra |
+|---|---|
+| CA1 listar con filtros y paginación | `ModerationCorpusAdminIT` (listado, filtros, parámetros inválidos) |
+| CA2 alta con validaciones | `ModerationCorpusAdminIT` (reglas y cuerpos mal formados), `ModerationCorpusStoryIT` (límites 4096/500/512, contexto, posiciones), `CorpusCaseRulesTest` |
+| CA3 editar y borrar con motivo; mínimo por categoría | `ModerationCorpusAdminIT` (alta, edición, baja, categoría sin casos), `ModerationCorpusStoryIT` (cambio de mensaje, de contexto y de categoría) |
+| CA4 buscador | `ModerationCorpusSuggestionsIT` (tildes, tope de 10, vacío, comodines, 400) |
+| CA5 rechazo por solape con el golden | `ModerationCorpusAdminIT` (alta y edición), `CorpusCaseRulesTest`, `ModerationCorpusGateTest` |
+| CA6 categorías protegidas | `ModerationCorpusAdminIT`, `CorpusCaseRulesTest` |
+| CA7 401/403, 400/422, RFC 7807 | `ModerationCorpusStoryIT` (tipo de contenido, `request_id`, sin texto del mensaje), `ModerationCorpusAdminIT` |
+| CA8 auditoría y exportación | `ModerationCorpusExportIT` (reproduce los archivos del CI; antes y después de cada cambio), `ModerationCorpusAtomicityIT` (si falla la auditoría no queda nada a medias) |
+| CA9 semilla idempotente | `ModerationCorpusSeedIT` (160 casos, 28 segundas anotaciones, segundo arranque, relleno), `ModerationCorpusSeedFilesTest` |
+| Concurrencia | `ModerationCorpusStoryIT`: 8 escrituras simultáneas reciben versiones consecutivas y referencias distintas |
+
+Los cuatro escenarios BDD de la historia quedan cubiertos por las pruebas de CA4 (buscador), CA5
+(solape con el golden), CA6 (categoría protegida) y CA9 (semilla idempotente).

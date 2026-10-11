@@ -56,6 +56,42 @@ class ModerationCorpusSeedIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void startingAgainFillsInTheSecondAnnotationOfACaseSeededWithoutIt() throws IOException {
+    JsonNode row =
+        lines("calibration-set.jsonl").stream()
+            .map(l -> parse(l))
+            .filter(r -> r.hasNonNull("second_annotation"))
+            .findFirst()
+            .orElseThrow();
+    String ref = row.get("id").asText();
+    jdbc.update(
+        "update llm.moderation_corpus_cases set second_annotation = null"
+            + " where dataset = 'CALIBRATION' and case_ref = ?",
+        ref);
+
+    ApplicationArguments none = new DefaultApplicationArguments();
+    runners.stream()
+        .filter(r -> r.getClass().getSimpleName().equals("ModerationCorpusSeeder"))
+        .forEach(r -> run(r, none));
+
+    assertThat(
+            jdbc.queryForObject(
+                "select second_annotation from llm.moderation_corpus_cases"
+                    + " where dataset = 'CALIBRATION' and case_ref = ?",
+                String.class,
+                ref))
+        .isEqualTo(row.get("second_annotation").asText());
+  }
+
+  private JsonNode parse(String line) {
+    try {
+      return json.readTree(line);
+    } catch (IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
+  }
+
+  @Test
   void startingAgainDoesNotDuplicateCasesNorTheirAudit() {
     int cases = count("moderation_corpus_cases", SEEDED_REFS);
     int audit = count("moderation_corpus_audit", "action = 'SEED' and " + SEEDED_REFS);
