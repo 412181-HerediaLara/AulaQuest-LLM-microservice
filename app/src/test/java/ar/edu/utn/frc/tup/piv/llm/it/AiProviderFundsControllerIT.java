@@ -109,8 +109,8 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("V83 aplica: la tabla de fondos y el indice por proveedor existen")
-  void migrationV83CreatesTheFundsTableAndTheProviderIndex() {
+  @DisplayName("La migracion de fondos aplica: la tabla de fondos y el indice por proveedor existen")
+  void migrationCreatesTheFundsTableAndTheProviderIndex() {
     var columns =
         jdbc.queryForList(
             "select column_name from information_schema.columns where table_schema = 'llm' and"
@@ -129,7 +129,7 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("V83: una carga sin motivo la rechaza la base, no solo el servicio")
+  @DisplayName("Fondos: una carga sin motivo la rechaza la base, no solo el servicio")
   void theDatabaseRejectsAFundsRowWithoutReason() {
     org.assertj.core.api.Assertions.assertThatThrownBy(
             () ->
