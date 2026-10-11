@@ -55,7 +55,7 @@ no tiene calibración asignada", que es un caso distinto (y más fácil) del que
   solo escritura: la recuperación es manual, así que conviene una alerta sobre esa tabla.
 - **La compuerta corre fuera de `AttemptEvaluationGuard`:** si falla por un error de BD, la excepción sube y el bus
   reentrega, en vez de evaluar sin calibración. Corre en la transacción del listener (sin `REQUIRES_NEW`).
-- **Reintentos (tarea #761, 2026-10-10):** `deferred_evaluations` guarda ahora el `challenge_id` (V82, nullable) y
+- **Reintentos (tarea #761, 2026-10-10):** `deferred_evaluations` guarda ahora el `challenge_id` (V83, nullable) y
   `DeferredEvaluationRetryWorker` revalida la calibración antes de invocar al modelo, con la misma compuerta y el
   mismo interruptor. Con la compuerta apagada, o sin `challengeId`, no cambia nada. Si la calibración dejó de ser
   válida, el intento pasa a la cola de calibración pendiente (clave de idempotencia: el `attemptId`) y su fila
