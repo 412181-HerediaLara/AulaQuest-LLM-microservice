@@ -1,0 +1,126 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiModelPrice;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
+
+class AiCallCostCalculatorTest {
+
+  private static final Instant T0 = Instant.parse("2026-10-10T10:00:00Z");
+
+  private static GatewayProperties propsWith(String provider, double price) {
+    var props = new GatewayProperties();
+    var prices = new HashMap<String, Double>();
+    prices.put(provider, price);
+    props.getPricing().setUsdPer1kTokens(prices);
+    return props;
+  }
+
+  private static final class MutableClock extends Clock {
+    private Instant now = T0;
+
+    @Override
+    public java.time.ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(java.time.ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+  }
+
+  @Test
+  void providerPriceGivesExactDecimalWithEightDecimals() {
+    var calculator = new AiCallCostCalculator(propsWith("acme", 0.0006), null);
+
+    assertThat(calculator.cost("ACME", "m", 675, 85)).isEqualByComparingTo("0.000456");
+    assertThat(calculator.cost("acme", null, 1000, 0)).isEqualByComparingTo("0.0006");
+    assertThat(calculator.cost("acme", null, 1, 0).scale()).isEqualTo(AiCallCostCalculator.COST_SCALE);
+  }
+
+  @Test
+  void unknownOrNullProviderCostsNothing() {
+    var calculator = new AiCallCostCalculator(new GatewayProperties(), null);
+
+    assertThat(calculator.cost("desconocido", "m", 500, 500)).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(calculator.cost(null, null, 500, 500)).isEqualByComparingTo(BigDecimal.ZERO);
+  }
+
+  @Test
+  void modelPriceFromTableOverridesProviderPriceAndSeparatesInputFromOutput() {
+    AiModelPricePort prices =
+        (provider, model, at) ->
+            "gpt".equals(model)
+                ? Optional.of(new AiModelPrice(new BigDecimal("0.001"), new BigDecimal("0.003")))
+                : Optional.empty();
+    var calculator = new AiCallCostCalculator(propsWith("acme", 1.0), prices);
+
+    assertThat(calculator.cost("acme", "gpt", 1000, 1000)).isEqualByComparingTo("0.004");
+    assertThat(calculator.cost("acme", "otro", 1000, 1000)).isEqualByComparingTo("2");
+  }
+
+  @Test
+  void tablePriceIsCachedUntilItExpires() {
+    var calls = new AtomicInteger();
+    var clock = new MutableClock();
+    AiModelPricePort prices =
+        (provider, model, at) -> {
+          calls.incrementAndGet();
+          return Optional.of(new AiModelPrice(BigDecimal.ONE, BigDecimal.ONE));
+        };
+    var calculator = new AiCallCostCalculator(new GatewayProperties(), prices, clock);
+
+    calculator.cost("acme", "m", 10, 10);
+    calculator.cost("acme", "m", 10, 10);
+    assertThat(calls).hasValue(1);
+
+    clock.now = T0.plusSeconds(61);
+    calculator.cost("acme", "m", 10, 10);
+    assertThat(calls).hasValue(2);
+  }
+
+  @Test
+  void databaseFailureFallsBackToProviderPriceThenToLastKnownTablePrice() {
+    var clock = new MutableClock();
+    var fail = new java.util.concurrent.atomic.AtomicBoolean(false);
+    AiModelPricePort prices =
+        (provider, model, at) -> {
+          if (fail.get()) {
+            throw new DataAccessResourceFailureException("down");
+          }
+          return Optional.of(new AiModelPrice(new BigDecimal("2"), new BigDecimal("2")));
+        };
+    var calculator = new AiCallCostCalculator(propsWith("acme", 1.0), prices, clock);
+
+    assertThat(calculator.cost("acme", "m", 1000, 0)).isEqualByComparingTo("2");
+    fail.set(true);
+    clock.now = T0.plusSeconds(120);
+    assertThat(calculator.cost("acme", "m", 1000, 0)).isEqualByComparingTo("2");
+    assertThat(calculator.cost("acme", "nuevo", 1000, 0)).isEqualByComparingTo("1");
+  }
+
+  @Test
+  void defaultSpringConstructorUsesTheSystemClock() {
+    Map<String, Double> none = Map.of();
+    var props = new GatewayProperties();
+    props.getPricing().setUsdPer1kTokens(new HashMap<>(none));
+    assertThat(new AiCallCostCalculator(props, null).cost("x", "y", 5, 5)).isEqualByComparingTo("0");
+  }
+}

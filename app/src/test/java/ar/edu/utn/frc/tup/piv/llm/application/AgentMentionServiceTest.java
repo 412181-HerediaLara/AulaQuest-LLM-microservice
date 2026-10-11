@@ -17,6 +17,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.RagQueryService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -122,6 +125,33 @@ class AgentMentionServiceTest {
       assertThat(resp.citations().get(0).pageNumber()).isEqualTo(47);
       assertThat(resp.replyText()).isNotBlank();
       verify(modelInvocationService).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+    }
+
+    @Test
+    @DisplayName("T2 — la llamada al modelo se atribuye al dominio agent y a la cohorte de la mención")
+    void theModelCallIsAttributedToTheAgentDomainAndTheCohort() {
+      DocumentChunk chunk =
+          DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Apunte", 3, 1, "Un puntero.")
+              .conSimilitud(0.85);
+      when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
+          .thenReturn(List.of(chunk));
+      var seen = new java.util.ArrayList<AiCallAttribution>();
+      when(modelInvocationService.invokeWithActor(
+              eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+          .thenAnswer(
+              invocation -> {
+                seen.add(AiCallScope.current());
+                return new ModelInvocationResult("Respuesta.", "tok", "model-v1");
+              });
+
+      service.processMention(request("¿qué es un puntero?"), ACTOR);
+
+      assertThat(seen).hasSize(1);
+      assertThat(seen.getFirst().domain()).isEqualTo(AiCallDomain.AGENT);
+      assertThat(seen.getFirst().courseCohortId()).isEqualTo(UUID.fromString(COHORT_ID));
+      // El id de alumno de la prueba ("s-001") no es un UUID: no se inventa uno.
+      assertThat(seen.getFirst().userId()).isNull();
+      assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
     }
 
     @Test

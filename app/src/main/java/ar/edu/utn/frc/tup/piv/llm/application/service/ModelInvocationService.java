@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
@@ -18,8 +19,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingAuditTrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
-import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContextScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -183,8 +182,7 @@ public class ModelInvocationService {
    * @throws IllegalStateException si no hay modelo */
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
-    return invokeInternal(
-        function, systemPrompt, userPrompt, timeout, null, InvocationUsageContextScope.current());
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null);
   }
 
   /** @param function función de IA
@@ -199,13 +197,7 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       List<String> expectedScoreKeys) {
-    return invokeInternal(
-        function,
-        systemPrompt,
-        userPrompt,
-        timeout,
-        expectedScoreKeys,
-        InvocationUsageContextScope.current());
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, null);
   }
 
   /** @param function función solicitada
@@ -220,22 +212,14 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       CallerIdentity actor) {
-    InvocationUsageContext current = InvocationUsageContextScope.current();
-    return invokeInternal(
-        function,
-        systemPrompt,
-        userPrompt,
-        timeout,
-        null,
-        new InvocationUsageContext(
-            current.courseCohortId(), current.attributedUserId(), current.aiEnabled(), actor));
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, actor);
   }
 
   private ModelInvocationResult invokeInternal(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
-      List<String> expectedScoreKeys, InvocationUsageContext usageContext) {
+      List<String> expectedScoreKeys, CallerIdentity actor) {
     if (function == ModelFunction.TUTOR && candidateChains != null) {
-      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, usageContext);
+      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
     }
     TutorOperation operation = function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
     var config =
@@ -263,7 +247,7 @@ public class ModelInvocationService {
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
       recordTutorFailure(deployment, new GatewayExecutor.FailureObservation(facts, decision,
           operation.attempts()));
-      executor.recordTutorDeadlineBeforeCandidate(providerKey, deployment.modelId(), usageContext);
+      executor.recordTutorDeadlineBeforeCandidate(providerKey, deployment.modelId());
       throw new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
     }
 
@@ -305,7 +289,7 @@ public class ModelInvocationService {
                 "Fallo al invocar el modelo de " + name(function),
                 ModelTimeoutException::new,
                 retries(function)),
-            usageContext);
+            AiCallScope.current());
     return function == ModelFunction.TUTOR
         ? executor.runTutor(spec, operation,
             observation -> recordTutorFailure(deployment, observation))
@@ -314,7 +298,7 @@ public class ModelInvocationService {
 
   private ModelInvocationResult invokeTutor(
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
-      InvocationUsageContext context) {
+      CallerIdentity actor) {
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
     try {
@@ -325,7 +309,7 @@ public class ModelInvocationService {
       var failures = new TutorFailures(operation, trail);
       for (var candidate : chain.candidates()) {
         long candidateStarted = trail.startCandidate();
-        guardCandidate(candidate, operation, failures, trail, context);
+        guardCandidate(candidate, operation, failures, trail);
         if (!candidateEligibility.isEligible(candidate)) {
           trail.skipped(candidate, candidateStarted);
           continue;
@@ -351,20 +335,20 @@ public class ModelInvocationService {
       throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
     } finally {
       if (routingObservability != null) {
-        routingObservability.record(trail, context.actor());
+        routingObservability.record(trail, actor);
       }
     }
   }
 
   private void guardCandidate(
       ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation,
-      TutorFailures failures, RoutingAuditTrail trail, InvocationUsageContext context) {
+      TutorFailures failures, RoutingAuditTrail trail) {
     if (failures.present() && !operation.canAttempt()) {
       failures.cannotContinue();
     }
     if (!operation.examineCandidate()) {
       trail.exhausted();
-      throw deadlineExhausted(candidate, operation, context);
+      throw deadlineExhausted(candidate, operation);
     }
   }
 
@@ -457,15 +441,12 @@ public class ModelInvocationService {
   }
 
   private ModelTimeoutException deadlineExhausted(
-      ModelCandidateChainPort.ModelCandidate candidate,
-      TutorOperation operation,
-      InvocationUsageContext context) {
+      ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation) {
     var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
     var decision = new InvocationFailurePolicy().decide(ModelFunction.TUTOR, facts.signal(), facts.failure());
     recordTutorFailure(candidate.deployment(),
         new GatewayExecutor.FailureObservation(facts, decision, operation.attempts()));
-    executor.recordTutorDeadlineBeforeCandidate(
-        candidate.deployment().provider(), candidate.deployment().modelId(), context);
+    executor.recordTutorDeadlineBeforeCandidate(candidate.deployment().provider(), candidate.deployment().modelId());
     return new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
   }
 
@@ -497,7 +478,7 @@ public class ModelInvocationService {
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
             + timeout.toMillis() + "ms", "Fallo al invocar el modelo de tutor",
             ModelTimeoutException::new, false),
-        InvocationUsageContextScope.current());
+        AiCallScope.current());
     return executor.runTutor(spec, operation, observation::set);
   }
 

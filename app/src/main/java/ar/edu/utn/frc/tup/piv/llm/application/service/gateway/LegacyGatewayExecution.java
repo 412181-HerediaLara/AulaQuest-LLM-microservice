@@ -35,7 +35,7 @@ final class LegacyGatewayExecution {
   <T> T run(Spec<T> spec) {
     String provider = spec.provider() == null ? "" : spec.provider().toLowerCase(Locale.ROOT);
     var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(provider) : null,
-        provider, spec.function(), System.nanoTime(), new AtomicBoolean());
+        provider, spec.function(), System.nanoTime(), new AtomicBoolean(), spec.attribution());
     executor.checkBudget(spec, ctx);
     executor.checkBreaker(spec, ctx);
 
@@ -54,7 +54,8 @@ final class LegacyGatewayExecution {
         RuntimeException cause = failure.getCause();
         cause.addSuppressed(failure);
         releasePermission(ctx);
-        recordProviderError(spec, ctx, attempt);
+        executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
+            Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt);
         throw cause;
       } catch (Transient failure) {
         timedOut = false;
@@ -72,29 +73,12 @@ final class LegacyGatewayExecution {
     if (ctx.breaker() != null) {
       ctx.breaker().onError(executor.elapsed(ctx.started()), TimeUnit.MILLISECONDS, last);
     }
-    executor.recordOutcome(
-        spec,
-        ctx,
-        spec.model(),
-        new GatewayUsageLog.CallMetrics(
-            executor.elapsed(ctx.started()),
-            timedOut ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR,
-            spec.inputTokens(),
-            0,
-            attempt));
+    executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
+        timedOut ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt);
     if (timedOut) {
       return spec.timeoutFactory().apply(spec.timeoutMessage());
     }
     return new IllegalStateException(spec.failureMessage(), last);
-  }
-
-  private void recordProviderError(Spec<?> spec, CallContext ctx, int attempt) {
-    executor.recordOutcome(
-        spec,
-        ctx,
-        spec.model(),
-        new GatewayUsageLog.CallMetrics(
-            executor.elapsed(ctx.started()), Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt));
   }
 
   private void releasePermission(CallContext ctx) {

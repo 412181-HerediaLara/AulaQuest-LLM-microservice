@@ -2,12 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
-import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContextScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -327,11 +328,12 @@ public class AgentMentionService {
             + " material oficial.";
     String userPrompt = buildPromptWithContext(citations, request.text());
     var modelResult =
-        InvocationUsageContextScope.call(
-            new InvocationUsageContext(
-                parseUuid(request.cohortId()), parseUuid(request.studentId()), null, actor),
-            () -> modelInvocationService.invokeWithActor(
-                ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor));
+        AiCallScope.with(
+            AiCallAttribution.lenient(
+                AiCallDomain.AGENT, request.cohortId(), request.studentId()),
+            () ->
+                modelInvocationService.invokeWithActor(
+                    ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor));
     String generatedReply = modelResult != null ? modelResult.text() : "";
 
     // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2)
@@ -537,17 +539,6 @@ public class AgentMentionService {
       } catch (IllegalArgumentException e) {
         return UUID.nameUUIDFromBytes(cohortId.getBytes(StandardCharsets.UTF_8));
       }
-    }
-  }
-
-  private static UUID parseUuid(String value) {
-    if (value == null) {
-      return null;
-    }
-    try {
-      return UUID.fromString(value);
-    } catch (IllegalArgumentException ignored) {
-      return null;
     }
   }
 

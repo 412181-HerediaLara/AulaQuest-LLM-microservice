@@ -3,8 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
-import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContext;
-import ar.edu.utn.frc.tup.piv.llm.application.model.InvocationUsageContextScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -70,19 +68,6 @@ public class EmbeddingInvocationService {
    * @param timeout timeout de la invocación al adaptador
    * @return resultado con el vector ya validado */
   public EmbeddingResult embed(String text, Duration timeout) {
-    return embed(text, timeout, InvocationUsageContextScope.current());
-  }
-
-  /**
-   * Vectoriza un texto con metadata opcional para atribución de uso.
-   *
-   * @param text texto a vectorizar
-   * @param timeout timeout de la invocación al adaptador
-   * @param usageContext metadata opcional de atribución
-   * @return resultado con el vector ya validado
-   */
-  public EmbeddingResult embed(
-      String text, Duration timeout, InvocationUsageContext usageContext) {
     var config = requireEnabled();
     return run(
         config,
@@ -90,8 +75,7 @@ public class EmbeddingInvocationService {
         timeout,
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
-        this::validate,
-        usageContext);
+        this::validate);
   }
 
   /** Vectoriza un lote (ej. los chunks de un PDF recién indexado). A diferencia
@@ -119,8 +103,7 @@ public class EmbeddingInvocationService {
                         .filter(java.util.Objects::nonNull)
                         .mapToInt(EmbeddingResult::inputTokens)
                         .sum()),
-        this::validateBatch,
-        InvocationUsageContext.empty());
+        this::validateBatch);
   }
 
   /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
@@ -147,8 +130,7 @@ public class EmbeddingInvocationService {
       Duration timeout,
       java.util.function.Supplier<T> call,
       java.util.function.Function<T, int[]> usage,
-      java.util.function.Consumer<T> validator,
-      InvocationUsageContext usageContext) {
+      java.util.function.Consumer<T> validator) {
     return executor.run(
         new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId()),
@@ -158,8 +140,7 @@ public class EmbeddingInvocationService {
                 "El adaptador de embeddings superó el timeout de " + timeout.toMillis() + "ms",
                 "Fallo al invocar el adaptador de embeddings",
                 EmbeddingTimeoutException::new,
-                true),
-            usageContext));
+                true)));
   }
 
   /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo

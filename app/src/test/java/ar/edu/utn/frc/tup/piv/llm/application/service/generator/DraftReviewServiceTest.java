@@ -20,6 +20,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ReviewEvent;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -278,6 +281,33 @@ class DraftReviewServiceTest {
         service.reviewQuestion(cohort, requestId, failed.id(), ReviewStatus.DISCARDED, actor);
 
     assertThat(updated.reviewStatus()).isEqualTo(ReviewStatus.DISCARDED);
+  }
+
+  @Test
+  void regenerationCallsAreAttributedToTheCourseAndTheTeacherThatRegenerates() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    var seen = new java.util.ArrayList<AiCallAttribution>();
+    withModel(
+        prompt -> {
+          seen.add(AiCallScope.current());
+          return "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + LONG_STATEMENT
+              + "\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":1}";
+        });
+
+    service.regenerateQuestion(cohort, requestId, question.id(), actor);
+
+    assertThat(seen).isNotEmpty();
+    assertThat(seen)
+        .allSatisfy(
+            attribution -> {
+              assertThat(attribution.domain()).isEqualTo(AiCallDomain.GENERATOR);
+              assertThat(attribution.courseCohortId()).isEqualTo(cohort);
+              assertThat(attribution.userId()).isEqualTo(teacher);
+            });
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
   @Test
