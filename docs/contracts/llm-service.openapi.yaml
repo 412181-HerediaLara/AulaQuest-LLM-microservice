@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.3.0
+  version: 3.5.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.5.0 (aditivo)
+
+    MOD-H12: golden set versionado bajo `/admin/moderation/golden`. `GET /versions` lista las versiones del golden (la v1 es la semilla), cada una con el hash de sus etiquetas, su motivo y el diff contra la versión padre (`ADDED`, `REMOVED`, `RELABELED`, con la severidad en `LOW/MEDIUM/HIGH` y sin texto de mensajes). `POST /cases` agrega un caso al golden con `reason` y crea una versión nueva; el golden no se edita ni se borra. 422 si el mensaje ya está (o es casi idéntico) en el calibration set, si la categoría no existe, si la severidad no es la de su categoría o no coincide con `expected_block`, o si una categoría protegida quedaría en `LOW`. Mismo scope que el corpus (`llm.moderation-corpus.manage`). No cambia `/api/llm/**` ni el contrato con chat.
+
+    ## Cambios de la 3.4.0 (aditivo)
+
+    MOD-H09: API administrativa del corpus de moderación bajo `/admin/moderation/corpus`. El ADMIN lista los casos (`GET /cases`, con filtros y paginación), agrega (`POST /cases`), edita (`PATCH /cases/{caseId}`) y elimina (`DELETE /cases/{caseId}`) casos del set de calibración, siempre con `reason`, busca con sugerencias (`GET /suggestions`), consulta las categorías (`GET /categories`) y exporta un set a `.jsonl` (`GET /export`). El golden set es de solo lectura y un mensaje que ya está (o es casi idéntico) en el golden se rechaza con 422. Requiere el scope `llm.moderation-corpus.manage`. No cambia `/api/llm/**` ni el contrato con chat.
 
     ## Cambios de la 3.3.0 (aditivo)
 
@@ -452,6 +460,86 @@ paths:
       operationId: listCourseModelDeployments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {$ref: '#/components/responses/ApiPage'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/corpus/cases:
+    get:
+      operationId: listModerationCorpusCases
+      summary: Lista los casos del corpus de moderación (ADMIN)
+      description: Paginado, ordenado por set y `case_ref`. Sin `dataset` devuelve ambos sets.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters:
+        - {name: dataset, in: query, required: false, schema: {type: string, enum: [CALIBRATION, GOLDEN]}}
+        - {name: category, in: query, required: false, schema: {type: string}}
+        - {name: severity, in: query, required: false, schema: {type: string, enum: [LOW, MEDIUM, HIGH]}}
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCasePage'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: createModerationCorpusCase
+      summary: Agrega un caso al set de calibración
+      description: |-
+        422 si el mensaje ya está (o es casi idéntico) en el golden set, si la categoría no existe, si la severidad no es la de su categoría o no coincide con `expected_block`, o si una categoría protegida quedaría en `LOW`.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
+      responses: {'201': {$ref: '#/components/responses/ModerationCorpusCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/corpus/cases/{caseId}:
+    patch:
+      operationId: updateModerationCorpusCase
+      summary: Edita un caso del set de calibración
+      description: Solo cambian los campos enviados. Mismos 422 que el alta, y 422 si el caso es del golden o si su categoría quedaría sin casos. 404 si el caso no existe.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCasePatch'}}}}
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+    delete:
+      operationId: deleteModerationCorpusCase
+      summary: Elimina un caso del set de calibración
+      description: Exige `reason`. 422 si el caso es del golden o si su categoría quedaría sin casos. 404 si el caso no existe.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [reason], properties: {reason: {type: string, minLength: 1, maxLength: 500}}}}}}
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/corpus/suggestions:
+    get:
+      operationId: suggestModerationCorpusCases
+      summary: Sugerencias del buscador (ADMIN)
+      description: Con `q` de 2 o más letras o números devuelve hasta 10 casos y hasta 10 categorías que contienen lo escrito, sin distinguir tildes, mayúsculas ni signos. Busca en ambos sets. Sin coincidencias, listas vacías. Con menos de 2 caracteres útiles, 400.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 200}}]
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusSuggestions'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/corpus/export:
+    get:
+      operationId: exportModerationCorpus
+      summary: Exporta un set del corpus a `.jsonl`
+      description: Mismo formato que `calibration-set.jsonl` y `golden-set.jsonl` (severidad `BAJA/MEDIA/ALTA`), una línea por caso en orden de referencia, para versionar el baseline del CI. Falta `dataset` o es inválido, 400.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: dataset, in: query, required: true, schema: {type: string, enum: [CALIBRATION, GOLDEN]}}]
+      responses:
+        '200': {description: Una línea JSON por caso, content: {application/x-ndjson: {schema: {type: string}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /admin/moderation/corpus/categories:
+    get:
+      operationId: listModerationCorpusCategories
+      summary: Categorías del corpus con su severidad y cantidad de casos
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCategories'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/golden/versions:
+    get:
+      operationId: listModerationGoldenVersions
+      summary: Versiones del golden set con su diff (ADMIN)
+      description: De la más nueva a la más vieja. La v1 es la semilla (sin padre ni autor). Los cambios nombran casos y severidades, nunca el texto de un mensaje.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationGoldenVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/golden/cases:
+    post:
+      operationId: createModerationGoldenCase
+      summary: Agrega un caso al golden set y crea una versión nueva
+      description: |-
+        Exige `reason`. 422 si el mensaje ya está (o es casi idéntico) en el calibration set, si la categoría no existe, si la severidad no es la de su categoría o no coincide con `expected_block`, o si una categoría protegida quedaría en `LOW`.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
+      responses: {'201': {$ref: '#/components/responses/ModerationGoldenCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/model-adapters:
     get:
       summary: List Model Adapters
@@ -787,13 +875,51 @@ paths:
         '200': { description: Estado actual, content: { application/json: { schema: { $ref: '#/components/schemas/ShadowRun' } } } }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /v1/courses/{courseCohortId}/generation-material/documents:
+    get:
+      tags: [Generation]
+      summary: Lista los documentos del curso-cohorte sobre los que se puede pedir una generación
+      description: |
+        Devuelve los documentos activos del curso-cohorte, ordenados por nombre, para que el docente elija
+        sobre cuáles pedir la evaluación. El `id` es el `document_id` que acepta el pedido de generación.
+        Solo el rol `PROFESSOR`, y por defecto además docente activo de esa cohorte según el servicio de cursos
+        (`llm.generator.require-membership=true`); quien no lo es responde `403`, lo mismo para un curso ajeno
+        que para uno inexistente. Sin identidad, `401`. El servicio de cursos caído responde `503`.
+        Existe solo con `llm.generator.jobs.enabled=true`. Con `llm.generator.material.source=rag` salen de
+        las tablas del RAG (solo lectura); sin ella, del material en memoria de la demo.
+      operationId: listGenerationMaterial
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+      responses:
+        '200':
+          description: Documentos elegibles. Vacío si el curso no tiene material activo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, page_count]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        page_count: { type: integer, minimum: 1 }
+              example: { items: [{ id: 11111111-1111-1111-1111-111111111111, name: Apuntes de Estructuras de datos.pdf, page_count: 12 }] }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente (solo con el control de membresía activo). Reintentar. }
   /v1/courses/{courseCohortId}/generation-requests:
     get:
       tags: [Generation]
       summary: Lista los pedidos de generación del docente en el curso-cohorte
       description: Solo devuelve los pedidos del propio docente, el más nuevo primero (máx. 100).
       operationId: listGenerationRequests
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
       responses:
@@ -804,8 +930,9 @@ paths:
       summary: Pide la generación de una evaluación (EP-11 · H01)
       description: |
         Encola el pedido y responde sin esperar la generación; el contenido lo produce un trabajo aparte y el
-        estado se consulta con `GET`. Solo docentes del curso-cohorte, que se toma de la ruta y no del cuerpo.
-        Un curso ajeno, uno inexistente y un usuario que no es docente responden lo mismo (`403`).
+        estado se consulta con `GET`. Solo el rol `PROFESSOR`, y por defecto docente activo de la cohorte (`llm.generator.require-membership`);
+        el curso-cohorte se toma de la ruta y no del cuerpo. Quien no lo es responde `403`, igual para un curso
+        ajeno que para uno inexistente.
 
         **Primera entrega con piezas simuladas:** el generador de contenido y el material del curso son
         simulados, así que `READY` todavía no implica que haya preguntas. Todo el pedido está apagado salvo
@@ -816,7 +943,7 @@ paths:
         pedidos por día UTC por docente y curso-cohorte (`llm.generator.jobs.daily-quota`); no lo consumen los
         pedidos rechazados ni los repetidos.
       operationId: createGenerationRequest
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -875,7 +1002,7 @@ paths:
       summary: Consulta el estado de un pedido de generación
       description: Un pedido que no existe, o es de otro docente u otro curso-cohorte, responde `404`.
       operationId: getGenerationRequest
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -898,7 +1025,7 @@ paths:
       summary: Consulta el borrador de evaluación generado (EP-11 · H03)
       description: Devuelve la última versión o la versión indicada en version. Solo docentes del curso-cohorte. Un pedido ajeno o inexistente devuelve 404.
       operationId: getGenerationDraft
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -956,7 +1083,7 @@ paths:
       summary: Edita manualmente una pregunta del borrador (EP-11 · H03)
       description: Modifica enunciado y respuesta. Tipo, dificultad y fragmento fuente no se modifican. La pregunta vuelve a PENDING.
       operationId: editDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1002,7 +1129,7 @@ paths:
       summary: Marca el veredicto de revisión de una pregunta (EP-11 · H03)
       description: Asigna review_status a APPROVED, DISCARDED o PENDING. Preguntas fallidas no pueden aprobarse.
       operationId: reviewDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1044,7 +1171,7 @@ paths:
       summary: Solicita la regeneración con IA de una pregunta puntual (EP-11 · H03)
       description: Regenera la pregunta usando el mismo fragmento fuente. Hasta un máximo de 3 regeneraciones por pregunta.
       operationId: regenerateDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1083,7 +1210,7 @@ paths:
       summary: Aprueba el conjunto de preguntas del borrador (EP-11 · H03)
       description: Valida completitud (sin PENDING) y al menos una APPROVED. Fuentes retiradas devuelven 409 salvo acknowledge_retired_sources.
       operationId: approveDraft
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1117,7 +1244,7 @@ paths:
       summary: Crea una nueva versión a partir de la aprobada (EP-11 · H03)
       description: Abre una nueva versión en revisión copiando las preguntas con su estado y contador. Solo si la última versión está APPROVED.
       operationId: createDraftVersion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1442,6 +1569,7 @@ paths:
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
+    gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
   parameters:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
     ModelAssignmentIdempotencyKey:
@@ -1475,7 +1603,7 @@ components:
   responses:
     Problem: {description: RFC 7807 Problem Details}
     GenerationForbidden:
-      description: El usuario no es docente del curso-cohorte, o el curso-cohorte es de otro o no existe; la respuesta es la misma en los tres casos.
+      description: El usuario no tiene el rol PROFESSOR o, con el control de membresía activo, no es docente de esa cohorte; la respuesta es la misma para un curso ajeno y para uno inexistente.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/GenerationProblem' }
@@ -1505,6 +1633,12 @@ components:
     ModelAdapterPage: {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/ModelAdapterPage'}}}}
     ApiPage: {description: Página de recursos cuyo detalle se mantiene en el controller, content: {application/json: {schema: {$ref: '#/components/schemas/ApiPage'}}}}
     ApiObject: {description: Recurso administrativo; sus campos concretos se describen en la operación y en el consumidor de referencia, content: {application/json: {schema: {$ref: '#/components/schemas/ApiObject'}}}}
+    ModerationCorpusCasePage: {description: Página de casos del corpus, content: {application/json: {schema: {type: object, required: [items, page, size, total, corpus_version], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationCorpusCase'}}, page: {type: integer}, size: {type: integer}, total: {type: integer}, corpus_version: {type: integer}}}}}}
+    ModerationGoldenCaseWritten: {description: Caso agregado y versiones resultantes, content: {application/json: {schema: {type: object, required: [case, golden_version, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, golden_version: {type: integer}, corpus_version: {type: integer}}}}}}
+    ModerationGoldenVersions: {description: Versiones del golden set, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationGoldenVersion'}}}}}}}
+    ModerationCorpusCaseWritten: {description: Caso resultante y versión del corpus tras el cambio, content: {application/json: {schema: {type: object, required: [case, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, corpus_version: {type: integer}}}}}}
+    ModerationCorpusSuggestions: {description: Sugerencias del buscador, content: {application/json: {schema: {type: object, required: [cases, categories], properties: {cases: {type: array, maxItems: 10, items: {type: object, required: [id, case_ref, dataset, category, snippet], properties: {id: {type: string, format: uuid}, case_ref: {type: string}, dataset: {type: string, enum: [CALIBRATION, GOLDEN]}, category: {type: string}, snippet: {type: string, maxLength: 120}}}}, categories: {type: array, maxItems: 10, items: {type: string}}}}}}}
+    ModerationCorpusCategories: {description: Categorías del corpus, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {type: object, required: [category, severity, protected, calibration_cases, golden_cases], properties: {category: {type: string}, severity: {type: string, enum: [LOW, MEDIUM, HIGH]}, protected: {type: boolean}, calibration_cases: {type: integer}, golden_cases: {type: integer}}}}}}}}}
   schemas:
     RagChatRequest:
       type: object
@@ -1823,6 +1957,74 @@ components:
         oldest_pending_at: { type: string, format: date-time, description: Ausente cuando no hay pendientes }
     ApiPage: {type: object, required: [items], properties: {items: {type: array, items: {type: object, additionalProperties: true}}}}
     ApiObject: {type: object, additionalProperties: true}
+    ModerationCorpusContextMessage:
+      type: object
+      required: [position, sender_id, text]
+      properties:
+        position: {type: integer, enum: [-2, -1, 1]}
+        sender_id: {type: string, minLength: 1}
+        text: {type: string, minLength: 1, maxLength: 512}
+    ModerationCorpusCase:
+      type: object
+      required: [id, case_ref, dataset, candidate, context, category, expected_severity, expected_block, doubtful]
+      properties:
+        id: {type: string, format: uuid}
+        case_ref: {type: string, description: 'c-001, g-001...; los casos nuevos los numera el servidor'}
+        dataset: {type: string, enum: [CALIBRATION, GOLDEN]}
+        candidate: {type: string, minLength: 1, maxLength: 4096}
+        context: {type: array, maxItems: 3, items: {$ref: '#/components/schemas/ModerationCorpusContextMessage'}}
+        category: {type: string}
+        expected_severity: {type: string, enum: [LOW, MEDIUM, HIGH]}
+        expected_block: {type: boolean, description: 'true si y solo si expected_severity no es LOW'}
+        doubtful: {type: boolean}
+        notes: {type: string}
+        second_annotation: {type: string, enum: [LOW, MEDIUM, HIGH], readOnly: true, description: 'Etiqueta del segundo anotador, para el acuerdo entre anotadores; solo se lee'}
+    ModerationGoldenVersion:
+      type: object
+      required: [version, labels_hash, reason, case_count, created_at, changes]
+      properties:
+        version: {type: integer, minimum: 1}
+        labels_hash: {type: string, description: 'SHA-256 de (referencia, categoría, severidad) de cada caso; no depende de los textos'}
+        parent_version: {type: integer, description: 'Ausente en la semilla (v1)'}
+        reason: {type: string}
+        actor: {type: string, format: uuid, description: 'Ausente en la semilla (v1)'}
+        case_count: {type: integer}
+        created_at: {type: string, format: date-time}
+        changes:
+          type: array
+          items:
+            type: object
+            required: [case_ref, kind]
+            properties:
+              case_ref: {type: string}
+              kind: {type: string, enum: [ADDED, REMOVED, RELABELED]}
+              from: {type: string, enum: [LOW, MEDIUM, HIGH], description: 'Ausente si el caso es nuevo'}
+              to: {type: string, enum: [LOW, MEDIUM, HIGH], description: 'Ausente si el caso salió'}
+    ModerationCorpusCaseInput:
+      type: object
+      required: [candidate, category, expected_severity, expected_block, reason]
+      properties:
+        candidate: {type: string, minLength: 1, maxLength: 4096}
+        context: {type: array, maxItems: 3, items: {$ref: '#/components/schemas/ModerationCorpusContextMessage'}}
+        category: {type: string}
+        expected_severity: {type: string, enum: [LOW, MEDIUM, HIGH]}
+        expected_block: {type: boolean}
+        doubtful: {type: boolean}
+        notes: {type: string}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    ModerationCorpusCasePatch:
+      type: object
+      required: [reason]
+      description: Solo cambian los campos enviados.
+      properties:
+        candidate: {type: string, minLength: 1, maxLength: 4096}
+        context: {type: array, maxItems: 3, items: {$ref: '#/components/schemas/ModerationCorpusContextMessage'}}
+        category: {type: string}
+        expected_severity: {type: string, enum: [LOW, MEDIUM, HIGH]}
+        expected_block: {type: boolean}
+        doubtful: {type: boolean}
+        notes: {type: string}
+        reason: {type: string, minLength: 1, maxLength: 500}
     ModelCandidateBackup:
       type: object
       required: [model_deployment_id, priority]
@@ -1938,8 +2140,8 @@ components:
       properties:
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
-        difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel.", propertyNames: { enum: [EASY, MEDIUM, HARD] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY, multiple_choice, true_false, single_word, essay] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel. La clave se acepta en mayúscula (`EASY`) o en snake_case (`easy`).", propertyNames: { enum: [EASY, MEDIUM, HARD, easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
           minItems: 1

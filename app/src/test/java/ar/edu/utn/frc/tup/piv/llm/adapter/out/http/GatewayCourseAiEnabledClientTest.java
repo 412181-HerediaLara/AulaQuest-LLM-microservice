@@ -1,0 +1,370 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.lang.reflect.Constructor;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+class GatewayCourseAiEnabledClientTest {
+
+  private static final UUID COHORT = UUID.randomUUID();
+  private static final Instant T0 = Instant.parse("2026-10-11T10:00:00Z");
+
+  @AfterEach
+  void clearMdc() {
+    MDC.clear();
+  }
+
+  private static Object cohort(Boolean aiEnabled) throws Exception {
+    Class<?> type =
+        Class.forName(
+            "ar.edu.utn.frc.tup.piv.llm.adapter.out.http.GatewayCourseAiEnabledClient$CohortResponse");
+    Constructor<?> constructor = type.getDeclaredConstructor(Boolean.class);
+    constructor.setAccessible(true);
+    return constructor.newInstance(aiEnabled);
+  }
+
+  private static final class MutableClock extends Clock {
+    private Instant now = T0;
+
+    void advanceSeconds(long seconds) {
+      now = now.plusSeconds(seconds);
+    }
+
+    @Override
+    public ZoneOffset getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(java.time.ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+  }
+
+  private record Chain(
+      GatewayCourseAiEnabledClient client,
+      MutableClock clock,
+      RestClient.RequestHeadersSpec<?> headersSpec,
+      RestClient.ResponseSpec responseSpec) { }
+
+  private static Chain chain() {
+    RestClient client = mock(RestClient.class);
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    @SuppressWarnings("rawtypes")
+    RestClient.RequestHeadersUriSpec uriSpec = mock(RestClient.RequestHeadersUriSpec.class);
+    @SuppressWarnings("rawtypes")
+    RestClient.RequestHeadersSpec headersSpec = mock(RestClient.RequestHeadersSpec.class);
+    RestClient.ResponseSpec responseSpec = mock(RestClient.ResponseSpec.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.requestFactory(any(ClientHttpRequestFactory.class)))
+        .thenReturn(builder);
+    when(builder.build()).thenReturn(client);
+    when(client.get()).thenReturn(uriSpec);
+    when(uriSpec.uri(anyString(), any(Object[].class))).thenReturn(headersSpec);
+    when(headersSpec.headers(any())).thenReturn(headersSpec);
+    when(headersSpec.accept(any(MediaType.class))).thenReturn(headersSpec);
+    when(headersSpec.retrieve()).thenReturn(responseSpec);
+    MutableClock clock = new MutableClock();
+    return new Chain(
+        new GatewayCourseAiEnabledClient(
+            builder, "http://gateway", "service-token", 60, 1500, clock),
+        clock,
+        headersSpec,
+        responseSpec);
+  }
+
+  private static RestClientResponseException http(HttpStatus status) {
+    return new RestClientResponseException(
+        "boom", status.value(), status.getReasonPhrase(), null, new byte[0], StandardCharsets.UTF_8);
+  }
+
+  @Test
+  void returnsTrueAndFalseAsInformedByCourses() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+
+    Chain other = chain();
+    when(other.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(false));
+    assertThat(other.client().findAiEnabled(COHORT)).contains(false);
+  }
+
+  @Test
+  void cachesTheValueUntilTheTtlExpires() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+
+    chain.client().findAiEnabled(COHORT);
+    chain.clock().advanceSeconds(59);
+    chain.client().findAiEnabled(COHORT);
+    verify(chain.responseSpec(), times(1)).body(any(Class.class));
+
+    chain.clock().advanceSeconds(2);
+    chain.client().findAiEnabled(COHORT);
+    verify(chain.responseSpec(), times(2)).body(any(Class.class));
+  }
+
+  @Test
+  void reusesTheLastCachedValueWhenCoursesFailsAfterExpiry() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(false))
+        .thenThrow(http(HttpStatus.SERVICE_UNAVAILABLE));
+
+    chain.client().findAiEnabled(COHORT);
+    chain.clock().advanceSeconds(120);
+
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+  }
+
+  @Test
+  void neverAssumesAiWhenThereIsNoCachedValueAndCoursesFails() {
+    Chain serverError = chain();
+    when(serverError.responseSpec().body(any(Class.class))).thenThrow(http(HttpStatus.BAD_GATEWAY));
+    assertThat(serverError.client().findAiEnabled(COHORT)).isEmpty();
+
+    Chain forbidden = chain();
+    when(forbidden.responseSpec().body(any(Class.class))).thenThrow(http(HttpStatus.FORBIDDEN));
+    assertThat(forbidden.client().findAiEnabled(COHORT)).isEmpty();
+
+    Chain timeout = chain();
+    when(timeout.responseSpec().body(any(Class.class)))
+        .thenThrow(new ResourceAccessException("timeout"));
+    assertThat(timeout.client().findAiEnabled(COHORT)).isEmpty();
+  }
+
+  @Test
+  void aMissingCohortIsNotAssumedWithAiAndDropsTheCachedValue() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true))
+        .thenThrow(http(HttpStatus.NOT_FOUND));
+
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    chain.clock().advanceSeconds(120);
+
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+  }
+
+  @Test
+  void anEmptyOrIncompleteBodyYieldsNoDataWithoutCache() throws Exception {
+    Chain empty = chain();
+    when(empty.responseSpec().body(any(Class.class))).thenReturn(null);
+    assertThat(empty.client().findAiEnabled(COHORT)).isEmpty();
+
+    Chain withoutFlag = chain();
+    when(withoutFlag.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(null));
+    assertThat(withoutFlag.client().findAiEnabled(COHORT)).isEmpty();
+  }
+
+  @Test
+  void doesNotRetryOnEveryCallWhileCoursesIsFailing() {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenThrow(new ResourceAccessException("timeout"));
+
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    chain.clock().advanceSeconds(5);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), times(1)).body(any(Class.class));
+
+    chain.clock().advanceSeconds(6);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), times(2)).body(any(Class.class));
+  }
+
+  @Test
+  void recoversAsSoonAsTheBackoffEndsAndCoursesAnswers() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenThrow(http(HttpStatus.BAD_GATEWAY))
+        .thenAnswer(inv -> cohort(false));
+
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    chain.clock().advanceSeconds(11);
+
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+  }
+
+  @Test
+  void usesABoundedRequestFactoryThatDoesNotFollowRedirects() {
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.requestFactory(any(ClientHttpRequestFactory.class)))
+        .thenReturn(builder);
+    when(builder.build()).thenReturn(mock(RestClient.class));
+
+    new GatewayCourseAiEnabledClient(
+        builder, "http://gateway", "service-token", 60, 1500, new MutableClock());
+
+    ArgumentCaptor<ClientHttpRequestFactory> factory =
+        ArgumentCaptor.forClass(ClientHttpRequestFactory.class);
+    verify(builder).requestFactory(factory.capture());
+    assertThat(factory.getValue()).isInstanceOf(JdkClientHttpRequestFactory.class);
+  }
+
+  @Test
+  void concurrentLookupsOfTheSameCohortShareASingleQuery() throws Exception {
+    Chain chain = chain();
+    AtomicInteger queries = new AtomicInteger();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(
+            inv -> {
+              queries.incrementAndGet();
+              Thread.sleep(150);
+              return cohort(true);
+            });
+    int callers = 8;
+    ExecutorService pool = Executors.newFixedThreadPool(callers);
+    CountDownLatch start = new CountDownLatch(1);
+    List<Future<Optional<Boolean>>> results = new ArrayList<>();
+    for (int i = 0; i < callers; i++) {
+      results.add(
+          pool.submit(
+              () -> {
+                start.await();
+                return chain.client().findAiEnabled(COHORT);
+              }));
+    }
+    start.countDown();
+
+    for (Future<Optional<Boolean>> result : results) {
+      assertThat(result.get(10, TimeUnit.SECONDS)).contains(true);
+    }
+    pool.shutdown();
+    assertThat(queries.get()).isEqualTo(1);
+  }
+
+  @Test
+  void logsTheFirstFailureAsWarnAndRepeatedFailuresAsDebug() throws Exception {
+    ch.qos.logback.classic.Logger logger =
+        (ch.qos.logback.classic.Logger)
+            LoggerFactory.getLogger(GatewayCourseAiEnabledClient.class);
+    Level previous = logger.getLevel();
+    logger.setLevel(Level.DEBUG);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      Chain chain = chain();
+      when(chain.responseSpec().body(any(Class.class)))
+          .thenThrow(new ResourceAccessException("timeout"))
+          .thenThrow(new ResourceAccessException("timeout"))
+          .thenAnswer(inv -> cohort(true))
+          .thenThrow(new ResourceAccessException("timeout"));
+
+      chain.client().findAiEnabled(COHORT);
+      chain.clock().advanceSeconds(11);
+      chain.client().findAiEnabled(COHORT);
+      chain.clock().advanceSeconds(11);
+      chain.client().findAiEnabled(COHORT);
+      chain.clock().advanceSeconds(61);
+      chain.client().findAiEnabled(COHORT);
+
+      assertThat(appender.list)
+          .extracting(ILoggingEvent::getLevel)
+          .containsExactly(Level.WARN, Level.DEBUG, Level.WARN);
+    } finally {
+      logger.detachAppender(appender);
+      logger.setLevel(previous);
+    }
+  }
+
+  @Test
+  void theCacheNeverGrowsPastItsLimit() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+
+    for (int i = 0; i < 1100; i++) {
+      assertThat(chain.client().findAiEnabled(UUID.randomUUID())).contains(true);
+    }
+
+    assertThat(chain.client().cachedCohorts()).isLessThanOrEqualTo(1000);
+  }
+
+  @Test
+  void aNullCohortIsNotQueried() {
+    Chain chain = chain();
+
+    assertThat(chain.client().findAiEnabled(null)).isEqualTo(Optional.empty());
+    verify(chain.responseSpec(), times(0)).body(any(Class.class));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void propagatesTheServiceTokenAndTheCorrelationFromTheMdc() throws Exception {
+    MDC.put("requestId", "req-9");
+    MDC.put("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+
+    chain.client().findAiEnabled(COHORT);
+
+    ArgumentCaptor<Consumer<HttpHeaders>> captor = ArgumentCaptor.forClass(Consumer.class);
+    verify(chain.headersSpec()).headers(captor.capture());
+    HttpHeaders sent = new HttpHeaders();
+    captor.getValue().accept(sent);
+    assertThat(sent.getFirst(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer service-token");
+    assertThat(sent.getFirst("X-Request-Id")).isEqualTo("req-9");
+    assertThat(sent.getFirst("traceparent"))
+        .isEqualTo("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void generatesARequestIdWhenThereIsNoCorrelation() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+
+    chain.client().findAiEnabled(COHORT);
+
+    ArgumentCaptor<Consumer<HttpHeaders>> captor = ArgumentCaptor.forClass(Consumer.class);
+    verify(chain.headersSpec()).headers(captor.capture());
+    HttpHeaders sent = new HttpHeaders();
+    captor.getValue().accept(sent);
+    assertThat(sent.getFirst("X-Request-Id")).isNotBlank();
+    assertThat(sent.getFirst("traceparent")).isNull();
+  }
+}
