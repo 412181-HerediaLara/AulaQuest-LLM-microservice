@@ -1,8 +1,10 @@
 # Estado real de la integración de `ATTEMPT_CLOSED` (2026-10-10)
 
-Qué hace hoy `llm-service` con un `ATTEMPT_CLOSED` de Tema 05, según `develop` en `0382908d`. Lo que se acordó
-y no está implementado figura en la [propuesta](../../../contracts/equipos/propuesta-attempt-closed-t05-t07.md).
-Cada afirmación lleva archivo y línea o test. La integración **no se probó con un cierre real de Tema 05**
+Qué hace hoy `llm-service` con un `ATTEMPT_CLOSED` de Tema 05, según `develop` en `0382908d` más la rama
+`feature/evaluador-resultado-sin-nota` (lectura de `outcome` y `SCORE_NOT_EVALUATED`, todavía sin mergear). Lo que
+se acordó y no está implementado figura en la
+[propuesta](../../../contracts/equipos/propuesta-attempt-closed-t05-t07.md). Cada afirmación lleva archivo y línea
+o test. La integración **no se probó con un cierre real de Tema 05**
 (ver [procedimiento](procedimiento-primer-cierre-real.md)).
 
 ## 1. Qué se consume y qué se ignora
@@ -13,7 +15,8 @@ Cada afirmación lleva archivo y línea o test. La integración **no se probó c
 | Otro `eventType` | Se ignora sin reservar ni dead-letter | `:107-111`; `otherEventTypesOnTheSameTopicAreIgnoredWithoutReservingOrDeadLettering` |
 | Campos que lee del payload | `attemptId`, `courseCohortId`, `learnerId` (UUID) y `transcript` (array); `challengeId` opcional | `:278-293` |
 | `courseId`, `conversationId`, `closeReason` | No se leen | `:278-293` |
-| `transcript` | Cada turno se lee por `role` y `content`; no se lee `outcome`, `position`, `at` ni `interactionId` | `EvaluatorTranscriptScreen.java:38,106,118` |
+| `transcript` | Cada turno se lee por `role`, `content` y `outcome`; no se leen `position`, `at` ni `interactionId` | `EvaluatorTranscriptScreen.java:38,106,118`; `EvaluableTranscript.select` |
+| Turno con `outcome: unavailable` | No va al modelo ni se penaliza; queda en la transcripción guardada. Sin `outcome` (v1) el turno cuenta como utilizable | `EvaluableTranscriptTest`; `AttemptEvaluationWithoutEvidenceTest.aQuestionWithoutHelpIsNotShownToTheModelButStaysInTheStoredTranscript` |
 
 ## 2. Qué se rechaza y adónde va
 
@@ -40,6 +43,9 @@ Nota: el rechazo por id inválido en el payload ocurre **después** de reservar 
 |---|---|---|
 | Mismo `eventId` dos veces | Se evalúa una vez; el segundo se registra y se descarta | `:124-129`; `aDuplicatedEventIsNotEvaluatedAgain`, `aMessageReceivedTwiceWithTheSameEventIdIsEvaluatedOnlyOnce` |
 | Mismo `attemptId` con otro `eventId` | No se publica una segunda nota: el servicio de evaluación revisa el `attemptId` antes de evaluar (se prueba llamando al servicio, no pasando por el listener) | `AttemptClosedEvaluationFlowIT.theSameAttemptEvaluatedTwiceIsIgnoredByTheAttemptIdPreCheck` (una fila en `published_evaluations` y una en el outbox) |
+| `transcript` vacío | No se llama al modelo; se publica `SCORE_NOT_EVALUATED` con `NO_CHAT` y el intento no queda con nota | `AttemptEvaluationWithoutEvidenceTest.anEmptyChatClosesWithoutGradeAndNeverCallsTheModel`; `AttemptClosedEvaluationFlowIT.anEmptyChatIsClosedOnceWithoutGradeAndNothingIsStoredAsAnEvaluation` |
+| Solo turnos `unavailable` | Igual, con `NO_USABLE_TUTOR_RESPONSE` | `AttemptEvaluationWithoutEvidenceTest.onlyQuestionsWithoutHelpCloseWithoutGradeAsNoUsableTutorResponse` |
+| Intento que ya cerró sin nota | No se publica nada de nuevo y un chat que llegue después no se evalúa. La marca es la fila `SCORE_NOT_EVALUATED` del outbox (sin migración), que la purga a los 30 días | `aSecondClosureOfAnAttemptThatAlreadyClosedWithoutGradePublishesNothing`; `aChatThatArrivesAfterTheAttemptClosedWithoutGradeIsNotEvaluated` |
 | Error inesperado al evaluar | El intento va a la cola de reintentos y no se relanza | `:149`; `anUnexpectedExceptionFromEvaluationQueuesTheAttemptForRetryAndDoesNotRethrow` |
 | No se puede encolar | La excepción sube y el bus reentrega | `ifTheAttemptCannotBeQueuedTheExceptionPropagatesSoTheBusRedelivers` |
 | Falla la compuerta | La excepción sube; no se evalúa sin ella | `:145-148`; `ifTheGateFailsTheErrorPropagatesAndTheAttemptIsNeverEvaluatedWithoutIt` |
@@ -51,17 +57,21 @@ Nota: el rechazo por id inválido en el payload ocurre **después** de reservar 
 
 ## 4. Lo que hoy no se cumple de lo acordado
 
-- **Chat vacío:** `transcript: []` viaja al modelo y se publica una nota
-  (`EvaluatorPromptTest.anEmptyOrMissingTranscriptStillTravelsInsideItsBlock`).
-- **`outcome`:** no se lee; una falla del servicio no se distingue de una conducta del alumno.
-- **`SCORE_NOT_EVALUATED`:** no existe en el código ni en el AsyncAPI.
+Ya implementado en la rama `feature/evaluador-resultado-sin-nota` (ver la sección 3): lectura de `outcome` y
+`SCORE_NOT_EVALUATED`. Sigue pendiente:
+
 - **Límites del piloto:** no se valida cantidad de turnos, largo por turno ni tamaño del evento. No hay límites de
   Kafka configurados en el repo (solo `max-request-size` HTTP, `application.yml:34`).
 - **`challengeId`:** opcional en el listener; el mapeo cohorte → curso no existe, por eso la compuerta no puede
-  validar la calibración de un curso (bloquea #752 y #761).
-- **Dead-letter:** `event_dead_letter` guarda `raw_value` (el cuerpo crudo, con el chat) y un trigger bloquea
-  `UPDATE` y `DELETE` (`V38__event_outbox_drop_event_version_and_dead_letter.sql`). No se puede purgar ni borrar
-  por intento. No existe `PAYLOAD_ERASED`.
+  validar la calibración de un curso (bloquea #752; #761 ya revalida al reintentar cuando el aviso trae
+  `challengeId`).
+- **Dead-letter:** desde el PR #121 los rechazos de `ATTEMPT_CLOSED` guardan solo metadatos
+  (`DeadLetterPublisher.sendRedacted`: ids, tamaño y SHA-256), no el cuerpo. Las filas anteriores pueden conservar
+  `raw_value` y un trigger bloquea `UPDATE` y `DELETE`
+  (`V38__event_outbox_drop_event_version_and_dead_letter.sql`): no se pueden purgar por intento. No existe
+  `PAYLOAD_ERASED`. Publicar un sobre (metadatos y motivo, sin cuerpo) en `llm.events.DLT` está acordado con
+  Tema 11 por escrito (2026-10-10) y **sin implementar**. Tema 11 no habilitará ACL en el broker: la mitigación
+  acordada es que el sobre no lleve datos del alumno ni trazas de error en las cabeceras.
 
 ## 5. Lo que publica `llm-service`
 

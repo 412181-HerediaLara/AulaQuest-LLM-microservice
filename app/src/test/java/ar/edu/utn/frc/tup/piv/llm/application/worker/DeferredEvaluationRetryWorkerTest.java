@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker.RetryPolicy;
@@ -45,6 +46,7 @@ class DeferredEvaluationRetryWorkerTest {
   private final DeferredEvaluationRetryWorker worker;
 
   private final UUID incidentId = UUID.randomUUID();
+  private final UUID challengeId = UUID.randomUUID();
   private final DeferredEvaluationEntry entry = entryIn(DeferredEvaluationRepository.RUNNING, 1);
 
   DeferredEvaluationRetryWorkerTest() {
@@ -63,6 +65,7 @@ class DeferredEvaluationRetryWorkerTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
+            challengeId,
             new ObjectMapper().createArrayNode(),
             incidentId),
         retryCount,
@@ -87,14 +90,43 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
-  void aRetryRunsWithoutChallengeIdBecauseTheQueueDoesNotStoreIt() {
+  void aRetryCarriesTheStoredChallengeIdToTheCalibrationCheckAndTheEvaluation() {
     when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
 
     worker.retryDue();
 
+    var checked = ArgumentCaptor.forClass(ClosedAttempt.class);
+    verify(recorder).deferToCalibration(checked.capture());
+    assertThat(checked.getValue().challengeId()).isEqualTo(challengeId);
     var attempt = ArgumentCaptor.forClass(ClosedAttempt.class);
     verify(evaluation).retry(attempt.capture());
-    assertThat(attempt.getValue().challengeId()).isNull();
+    assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
+  }
+
+  @Test
+  void aRetryWhoseCalibrationIsNoLongerValidDoesNotInvokeTheEvaluator() {
+    when(recorder.deferToCalibration(any())).thenReturn(true);
+
+    worker.retryDue();
+
+    verify(evaluation, never()).retry(any());
+    verify(deferred, never()).recordRetryFailure(any(), any(), any());
+    verify(recorder, never()).recordRetryExhausted(any());
+  }
+
+  @Test
+  void aRetryWhoseChallengeHasNoCalibrationCountsAsAFailedRetryAndKeepsTheRow() {
+    when(recorder.deferToCalibration(any()))
+        .thenThrow(new CalibrationNotAssignedException(challengeId));
+
+    worker.retryDue();
+
+    verify(evaluation, never()).retry(any());
+    verify(deferred)
+        .recordRetryFailure(
+            eq(entry.attempt().attemptId()),
+            eq(DeferredEvaluationRetryWorker.CALIBRATION_NOT_ASSIGNED),
+            any());
   }
 
   @Test
