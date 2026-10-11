@@ -26,6 +26,12 @@ final class RedactedEvent {
 
   private RedactedEvent() { }
 
+  /** @param key clave recibida, que puede contener texto libre
+   * @return la clave si es un UUID canónico, o {@code null} para no persistir texto */
+  static String safeKey(String key) {
+    return key != null && UUID_FORM.matcher(key).matches() ? key : null;
+  }
+
   /** @param rawValue cuerpo crudo del aviso; puede ser {@code null} o no ser JSON
    * @return JSON con eventId, eventType, attemptId y courseCohortId cuando
    *     vienen bien formados, más el tamaño en bytes y el SHA-256 del aviso */

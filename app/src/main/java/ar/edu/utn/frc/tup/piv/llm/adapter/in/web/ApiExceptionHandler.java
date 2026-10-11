@@ -288,6 +288,33 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Un cambio del corpus de moderación rompe una regla de negocio: 422. El
+   * mensaje es fijo y nunca incluye el texto de un mensaje.
+   * @param exception regla incumplida.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 422 y el código de la regla. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusRuleViolation.class)
+  ProblemDetail corpusRuleViolation(
+      ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusRuleViolation exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, exception.code());
+    return p;
+  }
+
+  /** Caso del corpus de moderación inexistente: 404.
+   * @param exception caso pedido.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 404. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCaseNotFoundException.class)
+  ProblemDetail corpusCaseNotFound(
+      ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCaseNotFoundException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "not_found");
+    return p;
+  }
+
   @ExceptionHandler(ResponseStatusException.class)
   ProblemDetail statusException(ResponseStatusException exception, HttpServletRequest request) {
     ProblemDetail p =

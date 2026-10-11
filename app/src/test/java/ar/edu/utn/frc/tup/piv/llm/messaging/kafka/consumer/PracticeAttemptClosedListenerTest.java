@@ -257,7 +257,25 @@ class PracticeAttemptClosedListenerTest {
         attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(TRACEPARENT, requestId));
 
     assertRejectedWithoutReserving(
-        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres");
+        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
+            + " o con caracteres de control o separadores de línea");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"intento/123", "curso:123", "req 1", "ana@alumno.edu", "petición-1"})
+  void printableRequestIdsEvaluateTheAttemptWithTheirOriginalCorrelation(String requestId) {
+    when(consumed.tryReserve(any(), anyString(), anyString(), anyString())).thenReturn(true);
+    doAnswer(invocation -> {
+      assertThat(MDC.get("requestId")).isEqualTo(requestId);
+      return null;
+    }).when(evaluation).evaluate(any());
+
+    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key",
+        headers(TRACEPARENT, requestId));
+
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+    assertThat(MDC.get("requestId")).isNull();
   }
 
   private void assertRejectedWithoutReserving(int times, String reason) {

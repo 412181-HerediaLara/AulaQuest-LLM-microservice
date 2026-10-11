@@ -353,6 +353,17 @@ Además del body, cada mensaje debe incluir los headers `eventId`, `eventType`, 
 Trace Context válido) y `X-Request-Id`. Los dos primeros repiten el envelope para filtrar sin
 deserializar; los dos últimos preservan la correlación de punta a punta y no van en el `payload`.
 
+**Revisión del PR 131 (2026-10-11):** se retiró el alfabeto estricto y la propuesta de AsyncAPI 9.0.0.
+AsyncAPI 8.3.1 conserva 1-200 caracteres y declara la exclusión de controles (`Cc`) y
+separadores de línea/párrafo (`Zl`, `Zp`), sin imponer un alfabeto de símbolos o letras.
+`intento/123`, `curso:123`, espacios dentro del identificador, `@` y letras no ASCII se aceptan;
+su valor se conserva al evaluar y publicar `SCORE_*`. La ejecución rechaza valores ausentes,
+en blanco, mayores de 200 caracteres y controles/separadores de línea o párrafo, incluidos
+CR y LF. No elimina datos personales. La confirmación de formatos reales y de la higiene de
+controles con productores/Tema 11 sigue **pendiente**; un alfabeto adicional requiere acuerdo
+previo. No cambia el payload ni los tópicos. La definición técnica es
+[`MessageHeaders` en AsyncAPI](../llm-service.asyncapi.yaml).
+
 > **Un dominio, un tópico: `llm.events`.** `contratos-kafka` asigna un único tópico por dominio de negocio.
 > Todo lo que produce el dominio LLM **y todo lo que se le dirige** viaja por `llm.events`: ustedes publican ahí
 > el `ATTEMPT_CLOSED` y leen ahí los `SCORE_*`. Por eso **cada consumidor filtra por `eventType`** y descarta el
