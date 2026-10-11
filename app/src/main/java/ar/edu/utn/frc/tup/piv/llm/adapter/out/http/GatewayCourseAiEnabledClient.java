@@ -36,6 +36,9 @@ import org.springframework.web.client.RestClientResponseException;
 @Primary
 @Component
 public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
+  /** Espera antes de volver a consultar tras una falla. */
+  private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
+
   /** Registro de fallos al consultar a Courses. */
   private static final Logger LOG =
       LoggerFactory.getLogger(GatewayCourseAiEnabledClient.class);
@@ -49,9 +52,6 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   /** Vigencia del valor cacheado. */
   private final Duration ttl;
 
-  /** Espera antes de volver a consultar tras una falla. */
-  private final Duration failureBackoff;
-
   /** Reloj inyectable, para probar el vencimiento. */
   private final Clock clock;
 
@@ -63,16 +63,13 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
    * @param gatewayBaseUrl URL base del Gateway
    * @param serviceTokenParam token de servicio M2M
    * @param ttlSeconds vigencia de la caché, en segundos
-   * @param backoffSeconds espera tras una falla, en segundos
-   * @param timeoutMs timeout de conexión y de lectura, en milisegundos
+   * @param timeoutMs timeout de conexión y de lectura, en ms
    * @param clockParam reloj del servicio */
   public GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       @Value("${llm.courses.service-token}") String serviceTokenParam,
       @Value("${llm.courses.ai-enabled-cache-ttl-seconds:60}") long ttlSeconds,
-      @Value("${llm.courses.ai-enabled-failure-backoff-seconds:10}")
-          long backoffSeconds,
       @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
       Clock clockParam) {
     this.client =
@@ -82,7 +79,6 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
             .build();
     this.serviceToken = serviceTokenParam;
     this.ttl = Duration.ofSeconds(ttlSeconds);
-    this.failureBackoff = Duration.ofSeconds(backoffSeconds);
     this.clock = clockParam;
   }
 
@@ -91,12 +87,12 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
    *     este cliente a otro host */
   private static ClientHttpRequestFactory boundedWithoutRedirects(
       Duration timeout) {
-    HttpClient http =
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(timeout)
-            .build();
-    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
+    JdkClientHttpRequestFactory factory =
+        new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(timeout)
+                .build());
     factory.setReadTimeout(timeout);
     return factory;
   }
@@ -151,7 +147,7 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
    * @return el último valor conocido, o vacío si no hay */
   private Optional<Boolean> backOff(
       UUID courseCohortId, Boolean lastKnown, Instant now) {
-    cache.put(courseCohortId, new CachedValue(lastKnown, now.plus(failureBackoff)));
+    cache.put(courseCohortId, new CachedValue(lastKnown, now.plus(FAILURE_BACKOFF)));
     return Optional.ofNullable(lastKnown);
   }
 

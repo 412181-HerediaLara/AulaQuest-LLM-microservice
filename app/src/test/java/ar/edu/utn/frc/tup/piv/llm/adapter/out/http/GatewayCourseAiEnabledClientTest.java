@@ -97,7 +97,7 @@ class GatewayCourseAiEnabledClientTest {
     MutableClock clock = new MutableClock();
     return new Chain(
         new GatewayCourseAiEnabledClient(
-            builder, "http://gateway", "service-token", 60, 10, 1500, clock),
+            builder, "http://gateway", "service-token", 60, 1500, clock),
         clock,
         headersSpec,
         responseSpec);
@@ -225,7 +225,7 @@ class GatewayCourseAiEnabledClientTest {
     when(builder.build()).thenReturn(mock(RestClient.class));
 
     new GatewayCourseAiEnabledClient(
-        builder, "http://gateway", "service-token", 60, 10, 1500, new MutableClock());
+        builder, "http://gateway", "service-token", 60, 1500, new MutableClock());
 
     ArgumentCaptor<ClientHttpRequestFactory> factory =
         ArgumentCaptor.forClass(ClientHttpRequestFactory.class);
