@@ -1,11 +1,14 @@
-<section class="chain" aria-label="Cadena de candidatos TUTOR">
-  @for (candidate of candidates(); track candidate.key; let last = $last) {
-    <article class="candidate" [class]="'candidate state-' + candidate.status.toLowerCase()" [attr.aria-label]="candidate.label + ', ' + candidate.status">
-      <span class="position">{{ candidate.label }}</span>
-      <div><p>{{ role(candidate.key) }}</p><strong>{{ candidate.key }}</strong><small>{{ messages[candidate.status].icon }} {{ messages[candidate.status].title }}</small></div>
-      @if (candidate.latencyMs != null) { <span class="metric">{{ candidate.latencyMs }} ms</span> }
-      @if (candidate.outcome) { <span class="detail">{{ messages[candidate.status].technical }} · {{ candidate.outcome }}</span> }
+<section class="flow" aria-label="Recorrido real de la solicitud por los candidatos TUTOR">
+  <div class="endpoint request"><span>REQUEST</span><small>Solicitud Tutor</small></div>
+  @for (candidate of candidates(); track candidate.key) {
+    <div class="flow-link" [class.active]="candidate.status !== 'IDLE'" [class.skip]="candidate.status === 'SKIPPED'" aria-hidden="true"><i></i><span>→</span></div>
+    <article class="node" [class]="'node state-' + candidate.status.toLowerCase()" [attr.aria-label]="role(candidate.key) + ': ' + messages[candidate.status].title">
+      <span class="node-letter">{{ candidate.label }}</span>
+      <div class="node-copy"><p>{{ role(candidate.key) }}</p><h3>{{ candidate.key }}</h3><strong>{{ messages[candidate.status].icon }} {{ messages[candidate.status].title }}</strong><small>{{ candidate.status === 'RUNNING' ? 'Probando este modelo…' : messages[candidate.status].technical }}</small></div>
+      @if (candidate.latencyMs != null) { <span class="node-metric">{{ candidate.latencyMs }} ms</span> }
+      @if (candidate.outcome) { <code>{{ candidate.outcome }}</code> }
     </article>
-    @if (!last) { <span class="connector" aria-hidden="true">→</span> }
   }
+  <div class="flow-link result-link" [class.active]="candidates().some(candidate => candidate.status === 'SUCCESS')" aria-hidden="true"><i></i><span>→</span></div>
+  <div class="endpoint result"><span>RESULT</span><small>Respuesta</small></div>
 </section>

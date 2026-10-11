@@ -1,0 +1,15 @@
+<div class="tour" role="dialog" aria-modal="true" aria-live="polite" [attr.aria-label]="'Tutorial: ' + current().title">
+  <div class="tour-mask" aria-hidden="true"></div>
+  <article class="tour-card">
+    <p class="tour-progress">Tutorial guiado · Paso {{ step() + 1 }} de {{ steps().length }}</p>
+    <h2>{{ current().title }}</h2>
+    <p>{{ current().description }}</p>
+    <p class="tour-target">Mirando: {{ current().target }}</p>
+    <footer>
+      <button type="button" (click)="close()">Saltar</button>
+      <span></span>
+      <button type="button" [disabled]="step() === 0" (click)="previous()">Anterior</button>
+      <button type="button" class="primary" (click)="last() ? close() : next()">{{ last() ? 'Empezar' : 'Siguiente' }}</button>
+    </footer>
+  </article>
+</div>
