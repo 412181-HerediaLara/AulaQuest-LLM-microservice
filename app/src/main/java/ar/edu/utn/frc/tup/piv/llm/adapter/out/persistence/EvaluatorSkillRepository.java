@@ -95,11 +95,14 @@ order by s.skill_key
     return findActiveByCourse(courseId).stream().map(EvaluatorSkill::skillKey).toList();
   }
 
-  /** Toma un lock de transacción sobre el curso, para que dos cambios de skills
-   * del mismo curso no se mezclen. Se libera al cerrar la transacción.
+  /** Toma un lock de transacción sobre las skills del curso, para que dos
+   * cambios del mismo curso no se mezclen. La clave lleva prefijo para no
+   * chocar con otros locks. Se libera al cerrar la transacción.
    * @param courseId curso cuyas skills se van a cambiar. */
   public void lockCourse(UUID courseId) {
-    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", courseId.toString());
+    jdbc.queryForList(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        "llm:evaluator-skills:" + courseId);
   }
 
   /** Reemplaza el estado de activación de todas las skills del catálogo para el

@@ -153,7 +153,8 @@ class EvaluatorSkillRepositoryTest {
     repository.lockCourse(courseId);
 
     verify(jdbc).queryForList(
-        eq("select pg_advisory_xact_lock(hashtext(?))"), eq(courseId.toString()));
+        eq("select pg_advisory_xact_lock(hashtextextended(?, 0))"),
+        eq("llm:evaluator-skills:" + courseId));
   }
 
   @Test
