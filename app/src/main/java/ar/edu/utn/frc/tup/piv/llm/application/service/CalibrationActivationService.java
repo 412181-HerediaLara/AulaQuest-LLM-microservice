@@ -59,6 +59,9 @@ public class CalibrationActivationService {
       CallerIdentity actor,
       String confirmationToken,
       Set<UUID> selectedChallenges) {
+    // Con el lock del curso, un PUT de skills no puede colarse entre este
+    // chequeo y la activación: o espera, o ya cambió las skills y se ve acá.
+    skillsVersions.lockCourse(courseId);
     if (skillsVersions.isOutdated(runId, courseId)) {
       expiration.expireRunBySkills(runId);
       throw new IllegalStateException(

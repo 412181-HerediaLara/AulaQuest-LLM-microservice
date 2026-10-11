@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -89,6 +90,9 @@ class CalibrationActivationServiceCoverageTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("otro conjunto de skills");
 
+    var order = inOrder(skillsVersions);
+    order.verify(skillsVersions).lockCourse(courseId);
+    order.verify(skillsVersions).isOutdated(runId, courseId);
     verify(expiration).expireRunBySkills(runId);
     verify(workflow, never()).activate(eq(courseId), eq(runId), eq(actor));
     verify(assignments, never())

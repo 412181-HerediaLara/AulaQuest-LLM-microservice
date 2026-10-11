@@ -72,6 +72,13 @@ class CalibrationSkillsVersionsTest {
   }
 
   @Test
+  void lockCourseTakesTheLockOfTheCourseSkills() {
+    versions.lockCourse(courseId);
+
+    verify(skills).lockCourse(courseId);
+  }
+
+  @Test
   void aRunWithoutARecordedVersionIsNeverOutdated() {
     when(skills.findRunSkillsVersion(runId)).thenReturn(Optional.empty());
 

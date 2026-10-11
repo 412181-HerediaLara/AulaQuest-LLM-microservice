@@ -30,6 +30,13 @@ public class CalibrationSkillsVersions {
     return active;
   }
 
+  /** Toma el lock de las skills del curso hasta el fin de la transacción: un
+   * cambio de skills simultáneo espera, o termina antes y queda a la vista.
+   * @param courseId curso de la corrida */
+  public void lockCourse(UUID courseId) {
+    skills.lockCourse(courseId);
+  }
+
   /** Indica si el curso cambió sus skills desde que empezó la corrida. Una
    * corrida sin versión registrada nunca figura como desactualizada.
    * @param runId corrida a consultar
