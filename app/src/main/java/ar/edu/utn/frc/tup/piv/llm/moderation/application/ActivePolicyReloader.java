@@ -53,6 +53,7 @@ public final class ActivePolicyReloader {
     }
     target.replace(active.get().toClassifier());
     loaded.set(active.get().version());
+    LOG.info("Política de moderación activa: versión {}", active.get().version());
     return true;
   }
 }
