@@ -49,13 +49,15 @@ public class AiConsumptionService {
   }
 
   /** Mide el mes que contiene al dia consultado, o a hoy si ese dia aun no
-   * llego. El inicio del filtro no cuenta: el mes se mide desde su dia 1.
+   * llego. El inicio del filtro no cuenta: el mes se mide desde su dia 1. Un
+   * mes ya terminado se mide entero, aunque el filtro termine antes.
    * @param filter rango y cursos sin IA; solo importan el fin y los cursos
    * @param today dia de hoy en UTC
    * @return consumo del mes, techo y proyeccion lineal de cierre */
   public MonthSummary monthSummary(ConsumptionFilter filter, LocalDate today) {
-    LocalDate anchor = filter.to().isAfter(today) ? today : filter.to();
-    YearMonth month = YearMonth.from(anchor);
+    LocalDate reached = filter.to().isAfter(today) ? today : filter.to();
+    YearMonth month = YearMonth.from(reached);
+    LocalDate anchor = month.atEndOfMonth().isBefore(today) ? month.atEndOfMonth() : reached;
     ConsumptionTotals totals =
         queries.totals(new ConsumptionFilter(month.atDay(1), anchor, filter.includeNonAi()));
     BigDecimal projected =

@@ -8,7 +8,7 @@ CREATE TABLE llm.ai_provider_funds (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   provider_key VARCHAR(64) NOT NULL,
   amount_usd NUMERIC(12,4) NOT NULL CHECK (amount_usd >= 0),
-  reason VARCHAR(500),
+  reason VARCHAR(500) NOT NULL,
   created_by UUID NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

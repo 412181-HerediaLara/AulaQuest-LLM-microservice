@@ -129,6 +129,18 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("V83: una carga sin motivo la rechaza la base, no solo el servicio")
+  void theDatabaseRejectsAFundsRowWithoutReason() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "insert into llm.ai_provider_funds (provider_key, amount_usd, reason, created_by)"
+                        + " values ('groq', 1, null, ?)",
+                    UUID.randomUUID()))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+  }
+
+  @Test
   @DisplayName("El repositorio agrega filas y devuelve la mas reciente por proveedor")
   void theRepositoryKeepsHistoryAndReturnsTheLatestPerProvider() {
     fundsRepository.append(entry("groq", "10.0000", "2026-10-01T09:00:00Z"));
