@@ -58,10 +58,11 @@ obtienen exclusivamente de [`../../contracts/llm-service.openapi.yaml`](../contr
 partir de `GARAGE_DEFAULT_*`. El API S3 escucha sólo dentro de Docker en `garage:3900`, con región
 `garage`; no hay puertos publicados al host. El runtime de `llm-service` todavía no usa este servicio.
 
-Antes de arrancar, copiar `.env.example` a `.env` y generar una vez `GARAGE_RPC_SECRET` junto con una
-access key y secret key de laboratorio. No se versionan ni se reemplazan mientras exista el volumen
-`llm-garage-data`: allí quedan los metadatos del nodo, bucket, claves y objetos. Si se requiere un
-laboratorio nuevo, bajar el stack con `--volumes` y generar los tres valores otra vez.
+El compose tiene defaults públicos e inseguros para que cualquier comando funcione sin `.env`. Para aislar
+un laboratorio persistente, copiar `.env.example` a `.env` y generar una vez `GARAGE_RPC_SECRET` junto
+con una access key y secret key de laboratorio. No se versionan ni se reemplazan mientras exista el
+volumen `llm-garage-data`: allí quedan los metadatos del nodo, bucket, claves y objetos. Si se requiere
+un laboratorio nuevo, bajar el stack con `--volumes` y generar los tres valores otra vez.
 
 El healthcheck ejecuta directamente `/garage status`; la imagen v2.3.0 no contiene shell ni `curl`.
 Para comprobar S3 desde un contenedor CLI en la red `llm-default`, exportar primero las credenciales
@@ -72,7 +73,7 @@ set -a; . ./.env; set +a
 docker run --rm --network llm-default \
   -e AWS_ACCESS_KEY_ID="$GARAGE_DEFAULT_ACCESS_KEY" \
   -e AWS_SECRET_ACCESS_KEY="$GARAGE_DEFAULT_SECRET_KEY" \
-  -e AWS_DEFAULT_REGION="$S3_REGION" amazon/aws-cli \
+  -e AWS_DEFAULT_REGION="$S3_REGION" amazon/aws-cli:2.37.12 \
   --endpoint-url http://garage:3900 s3api head-bucket --bucket course-materials
 ```
 

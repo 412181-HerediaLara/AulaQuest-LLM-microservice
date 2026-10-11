@@ -22,6 +22,11 @@ EOF
 
 # La clave AES de credenciales es obligatoria (compose.yaml); si no viene del entorno o de .env, se genera una descartable.
 export LLM_CREDENTIALS_MASTER_KEY="${LLM_CREDENTIALS_MASTER_KEY:-$(openssl rand -base64 32)}"
+# Garage acepta secretos RPC de 32 bytes hexadecimales. El smoke descarta sus volúmenes al salir, así
+# que genera valores efímeros sin requerir un .env de laboratorio.
+export GARAGE_RPC_SECRET="${GARAGE_RPC_SECRET:-$(openssl rand -hex 32)}"
+export GARAGE_DEFAULT_ACCESS_KEY="${GARAGE_DEFAULT_ACCESS_KEY:-smoke-$(openssl rand -hex 12)}"
+export GARAGE_DEFAULT_SECRET_KEY="${GARAGE_DEFAULT_SECRET_KEY:-$(openssl rand -hex 32)}"
 
 dc() { docker compose -p "$project_name" -f compose.yaml -f "$override" "$@"; }
 

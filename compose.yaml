@@ -118,10 +118,12 @@ services:
     entrypoint: ["/garage"]
     command: ["server", "--single-node", "--default-bucket"]
     environment:
-      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Definir un secreto RPC local persistente}
-      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY:?Definir una access key local}
-      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY:?Definir una secret key local}
-      GARAGE_DEFAULT_BUCKET: course-materials
+      # Defaults deliberadamente inseguros, exclusivos del laboratorio: permiten `compose down` y
+      # el arranque inicial sin .env. Para un volumen persistente, reemplazarlos una vez en .env.
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY:-garage-lab-default-access}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY:-abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-course-materials}
     volumes:
       - ./lab/garage/garage.toml:/etc/garage.toml:ro
       - llm-garage-data:/var/lib/garage
