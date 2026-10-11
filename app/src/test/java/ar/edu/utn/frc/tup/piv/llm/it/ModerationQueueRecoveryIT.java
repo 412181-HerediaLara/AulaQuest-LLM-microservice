@@ -142,7 +142,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                     classifyingThreads.add(Thread.currentThread().getName());
                     sleep(40);
                     return ClassificationResult.block("harassment", 0.74, "fake");
-                })), provider -> true);
+                })), provider -> true, severity());
         ModerationRemoderationWorker.QueueSettings small = new ModerationRemoderationWorker.QueueSettings(2, 5, 0, 0);
         ModerationRemoderationWorker first = worker(queue, decisions, slow, recordingPublisher(), small);
         ModerationRemoderationWorker second = worker(queue, decisions, slow, recordingPublisher(), small);
@@ -402,12 +402,12 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
 
     private RoundRobinModerationRouter router() {
         return new RoundRobinModerationRouter(List.of(new ModerationClassifierCandidate("fake",
-                request -> ClassificationResult.block("harassment", 0.74, "fake"))), provider -> providerUp.get());
+                request -> ClassificationResult.block("harassment", 0.74, "fake"))), provider -> providerUp.get(), severity());
     }
 
     /** decideCandidate is @Transactional in the app; built by hand here, so the test wraps it the same way. */
     private ModerationDecision decide(String key) {
-        ModerationCandidateDecisionService service = new ModerationCandidateDecisionService(decisions, queue, router(), severity());
+        ModerationCandidateDecisionService service = new ModerationCandidateDecisionService(decisions, queue, router());
         return tx.execute(status -> service.decideCandidate(command(key, "sos un pelotudo")));
     }
 
@@ -420,7 +420,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
                                                 RoundRobinModerationRouter router, ModerationEventPublisherPort publisher,
                                                 ModerationRemoderationWorker.QueueSettings settings) {
         return new ModerationRemoderationWorker(new ModerationRemoderationWorker.Storage(q, d, tx), publisher,
-                new ModerationRemoderationWorker.Classifiers(router, severity()), settings, new SimpleMeterRegistry());
+                new ModerationRemoderationWorker.Classifiers(router), settings, new SimpleMeterRegistry());
     }
 
     private static SeverityClassifier severity() {

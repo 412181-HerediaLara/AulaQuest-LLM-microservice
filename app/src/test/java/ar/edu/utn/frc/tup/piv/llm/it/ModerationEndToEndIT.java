@@ -5,7 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRelay;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ReplayAnswers;
@@ -527,12 +528,12 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         private final RoundRobinModerationRouter delegate;
 
         SwitchableRouter(RoundRobinModerationRouter delegateParam) {
-            super(List.of(), provider -> true);
+            super(List.of(), provider -> true, new SeverityClassifier(Map.of()));
             this.delegate = delegateParam;
         }
 
         @Override
-        public Optional<ClassificationResult> classify(ClassificationRequest request) {
+        public Optional<ProviderVerdict> classify(ClassificationRequest request) {
             if (!PROVIDERS_UP.get()) {
                 return Optional.empty();
             }

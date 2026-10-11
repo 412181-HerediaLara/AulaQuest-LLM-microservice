@@ -4,16 +4,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedExce
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import jakarta.annotation.PreDestroy;
@@ -57,8 +56,6 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   private final ModerationRemoderationQueuePort remoderationQueue;
   /** Round Robin de proveedores. */
   private final RoundRobinModerationRouter router;
-  /** Score o categoría a severidad. */
-  private final SeverityClassifier severityClassifier;
   /** Límite de la clasificación, en ms. */
   private final long timeoutMs;
   /** Transacción corta que envuelve guardar el PENDING y encolarlo. */
@@ -67,7 +64,6 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   /** @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
    * @param routerParam Round Robin de proveedores
-   * @param severityParam clasificador de severidad
    * @param timeoutMsParam límite de la clasificación, en ms
    * @param transactionParam transacción corta de guardar y encolar el PENDING */
   @Autowired
@@ -75,13 +71,11 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       ModerationDecisionRepositoryPort repositoryParam,
       ModerationRemoderationQueuePort queueParam,
       RoundRobinModerationRouter routerParam,
-      SeverityClassifier severityParam,
       @Value("${llm.moderation.timeout-ms:800}") long timeoutMsParam,
       TransactionOperations transactionParam) {
     this.repository = repositoryParam;
     this.remoderationQueue = queueParam;
     this.router = routerParam;
-    this.severityClassifier = severityParam;
     this.timeoutMs = Math.max(1, timeoutMsParam);
     this.transaction = transactionParam;
   }
@@ -90,19 +84,16 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
    * @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
    * @param routerParam Round Robin de proveedores
-   * @param severityParam clasificador de severidad
    * @param timeoutMsParam límite de la clasificación, en ms */
   public ModerationCandidateDecisionService(
       ModerationDecisionRepositoryPort repositoryParam,
       ModerationRemoderationQueuePort queueParam,
       RoundRobinModerationRouter routerParam,
-      SeverityClassifier severityParam,
       long timeoutMsParam) {
     this(
         repositoryParam,
         queueParam,
         routerParam,
-        severityParam,
         timeoutMsParam,
         TransactionOperations.withoutTransaction());
   }
@@ -110,14 +101,12 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   /** Con el límite por defecto de 800 ms.
    * @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
-   * @param routerParam Round Robin de proveedores
-   * @param severityParam clasificador de severidad */
+   * @param routerParam Round Robin de proveedores */
   public ModerationCandidateDecisionService(
       ModerationDecisionRepositoryPort repositoryParam,
       ModerationRemoderationQueuePort queueParam,
-      RoundRobinModerationRouter routerParam,
-      SeverityClassifier severityParam) {
-    this(repositoryParam, queueParam, routerParam, severityParam, DEFAULT_TIMEOUT_MS);
+      RoundRobinModerationRouter routerParam) {
+    this(repositoryParam, queueParam, routerParam, DEFAULT_TIMEOUT_MS);
   }
 
   /** No pensado para extensión.
@@ -147,15 +136,15 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     }
 
     long start = System.currentTimeMillis();
-    Optional<ClassificationResult> result = classify(command, loggedKey);
+    Optional<ProviderVerdict> result = classify(command, loggedKey);
     if (result.isEmpty()) {
       return degradeToPendingAndEnqueue(
           key, command, System.currentTimeMillis() - start, replaceLegacy);
     }
 
-    ClassificationResult classification = result.get();
+    ProviderVerdict verdict = result.get();
     long latency = System.currentTimeMillis() - start;
-    String provider = classification.provider();
+    String provider = verdict.provider();
     ModerationDecision decision =
         ModerationDecision.verdict(
             key,
@@ -163,8 +152,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             latency,
             ContentHash.sha256(command.candidate()),
             new ModerationDecision.Outcome(
-                severityClassifier.severity(classification),
-                ModerationCategory.fromProvider(classification.category())));
+                verdict.severity(), ModerationCategory.fromProvider(verdict.category())));
     LOG.info(
         "Candidato '{}' {} severidad={} provider={} latency={} ms",
         loggedKey, decision.getDecision(), decision.getSeverity(), provider, latency);
@@ -177,9 +165,9 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
    * @param loggedKey clave ya saneada para el log
    * @return el resultado, o vacío si no hay proveedor, venció, falló o no se
    *     pudo lanzar (en esos casos queda PENDING, nunca ALLOW) */
-  private Optional<ClassificationResult> classify(
+  private Optional<ProviderVerdict> classify(
       ModerationDecisionCommand command, String loggedKey) {
-    Future<Optional<ClassificationResult>> task;
+    Future<Optional<ProviderVerdict>> task;
     try {
       task = classifications.submit(() -> router.classify(toClassificationRequest(command)));
     } catch (RejectedExecutionException e) {
@@ -187,7 +175,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       return Optional.empty();
     }
     try {
-      Optional<ClassificationResult> result = task.get(timeoutMs, TimeUnit.MILLISECONDS);
+      Optional<ProviderVerdict> result = task.get(timeoutMs, TimeUnit.MILLISECONDS);
       if (result.isEmpty()) {
         LOG.warn("Sin proveedor disponible para idempotency_key='{}': PENDING.", loggedKey);
       }
