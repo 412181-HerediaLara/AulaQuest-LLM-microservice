@@ -121,14 +121,8 @@ decisiones D-162 (evolución pendiente, no bloquea esta lectura).
 
 ### 3.1 RQ-CS-01 — Autorizar a un docente por cohorte
 
-> ✅ **Vigente (2026-10-10).** Courses no implementó la ruta propuesta de abajo. `llm-service` consulta
-> `GET /api/course/course-cohorts/{id}/membership?user_id={userId}` (rol `MS` y scope
-> `course.enrollment.read`) y lee `role` (`STUDENT`, `PROFESSOR`, `PROFESSOR_READ_ONLY`, `GESTOR`). Un
-> usuario ajeno a la cohorte responde `200` sin `role`; una cohorte inexistente, `404`; un servicio sin
-> el scope, `403`, que `llm-service` trata como `503`. La propuesta original queda como historia.
-
-**Consulta propuesta (no implementada):** `GET /api/courses/{courseCohortId}/members/{userId}` por el
-Gateway, antes de que Tema 07 permita crear, editar o publicar rúbricas, Golden Sets, calibraciones o
+**Consulta propuesta:** `GET /api/courses/{courseCohortId}/members/{userId}` por el Gateway, antes
+de que Tema 07 permita crear, editar o publicar rúbricas, Golden Sets, calibraciones o
 configuración de modelos vinculada a esa cohorte.
 
 | Campo de respuesta | Obligatorio | Motivo |
