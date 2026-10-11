@@ -51,27 +51,35 @@ El Workbench no es el frontend final. Sirve como consumidor plug-and-play de ref
 equipo Angular: las rutas, esquemas, paginación, idempotencia, `If-Match`, SSE y Problem Details se
 obtienen exclusivamente de [`../../contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml).
 
-## MinIO del laboratorio (#3966)
+## Garage del laboratorio (#7446)
 
-`compose.yaml` levanta `minio` (almacenamiento de objetos) y `minio-init`, que corre una vez por `up` y
-termina. El init ([`lab/minio/init.sh`](../../lab/minio/init.sh), idempotente) crea el bucket
-`courses-material` con versionado, sube el PDF de ejemplo del repo con su SHA-256 como metadata y crea el
-usuario de **solo lectura** `llm-service-readonly`. Simula lo que Tema 02 y plataforma pondrían en el
-entorno compartido ([propuesta](../contracts/equipos/plataforma-almacenamiento-material-propuesta.md)).
-`llm-service` todavía no lo lee (#3969). Credenciales de ejemplo en `.env.example`.
+`compose.yaml` levanta `garage` con `dxflrs/garage:v2.3.0` como nodo único. Arranca con
+`--single-node --default-bucket`; el bootstrap oficial crea el bucket fijo `course-materials` y las credenciales S3 a
+partir de `GARAGE_DEFAULT_*`. El API S3 escucha sólo dentro de Docker en `garage:3900`, con región
+`garage`; no hay puertos publicados al host. El runtime de `llm-service` todavía no usa este servicio.
 
-Sin puertos publicados (ADR-015). Para probar la lectura con el usuario de solo lectura:
+El compose tiene defaults públicos e inseguros para que cualquier comando funcione sin `.env`. Para aislar
+un laboratorio persistente, copiar `.env.example` a `.env` y generar una vez `GARAGE_RPC_SECRET` junto
+con una access key y secret key de laboratorio. No se versionan ni se reemplazan mientras exista el
+volumen `llm-garage-data`: allí quedan los metadatos del nodo, bucket, claves y objetos. Si se requiere
+un laboratorio nuevo, bajar el stack con `--volumes` y generar los tres valores otra vez.
+
+El healthcheck ejecuta directamente `/garage status`; la imagen v2.3.0 no contiene shell ni `curl`.
+Para comprobar S3 desde un contenedor CLI en la red `llm-default`, exportar primero las credenciales
+locales de `.env` como variables AWS:
 
 ```bash
-docker run --rm --network llm-default --entrypoint sh bitnamilegacy/minio-client:2025.5.21 -c '
-  mc alias set ro http://minio:9000 llm-service-readonly llm-service-readonly-secret
-  mc ls --recursive ro/courses-material
-  mc stat ro/courses-material/templates/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/materials/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/v1/PRD-Plataforma-Gamificada-TP.pdf'
+set -a; . ./.env; set +a
+docker run --rm --network llm-default \
+  -e AWS_ACCESS_KEY_ID="$GARAGE_DEFAULT_ACCESS_KEY" \
+  -e AWS_SECRET_ACCESS_KEY="$GARAGE_DEFAULT_SECRET_KEY" \
+  -e AWS_DEFAULT_REGION="$S3_REGION" amazon/aws-cli:2.37.12 \
+  --endpoint-url http://garage:3900 s3api head-bucket --bucket course-materials
 ```
 
-Escribir o borrar con ese usuario responde *Access Denied*. Volver a correr el init
-(`docker compose -f compose.yaml run --rm minio-init`) no sube otra versión si el PDF no cambió (compara el
-SHA-256 de la metadata).
+El PDF semilla y la cuenta de solo lectura anteriores se retiraron deliberadamente: no tenían consumidor
+activo en tests, scripts ni runtime y no son un requisito de #7446. La carga/descarga real de objetos se
+verifica con credenciales de bootstrap; los escenarios de integración de ingesta quedan en #7614.
 
 ## Escenarios de prueba (UUIDs mágicos)
 

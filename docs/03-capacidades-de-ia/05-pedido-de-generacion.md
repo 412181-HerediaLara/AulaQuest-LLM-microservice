@@ -30,11 +30,26 @@ tabla `generation_requests`, la cola con `SKIP LOCKED`, los reintentos, el cupo 
 
 Todo lo de esta página (endpoints, trabajo y cola) existe solo con `llm.generator.jobs.enabled=true`
 (`LLM_GENERATOR_JOBS_ENABLED`); apagado por defecto, porque sin el generador real un pedido aceptado
-quedaría pendiente para siempre. Encendido exige un bean `GeneratorMaterialPort` (el RAG real llega con la
-historia ref 5362; la demo carga uno en memoria): sin él la aplicación no arranca. El Gateway tiene que
-enviar `X-Service-Id: admin-service` (`LLM_GENERATOR_TRUSTED_SERVICE`) y el scope `llm.generator.manage`
-(`LLM_GENERATOR_REQUIRED_SCOPE`), más el usuario delegado; el docente además tiene que serlo del
-curso-cohorte según el servicio de cursos.
+quedaría pendiente para siempre. Encendido exige un bean `GeneratorMaterialPort`: el RAG real con
+`LLM_GENERATOR_MATERIAL_SOURCE=rag` (historia ref 5362, solo lectura sobre `rag_documents` y `rag_chunks`)
+o el material en memoria de la demo; sin uno de los dos la aplicación no arranca.
+
+**Quién puede llamar.** El docente que llega al Gateway como usuario (`X-Principal-Type: user`, `X-User-Id`
+y un rol docente como `PROFESSOR`). Un usuario autenticado sin rol docente (alumno, gestor, solo lectura)
+recibe `403`; sin identidad, `401`.
+Sigue valiendo la llamada de servicio: `X-Service-Id: admin-service` (`LLM_GENERATOR_TRUSTED_SERVICE`) con el
+scope `llm.generator.manage` (`LLM_GENERATOR_REQUIRED_SCOPE`) y el usuario delegado.
+
+**Solo el rol `PROFESSOR`** opera el generador: `TEACHER`, `DOCENTE`, `PROFESSOR_READ_ONLY`, gestor y
+alumno reciben `403`. Además, con `llm.generator.require-membership=true` (por defecto) debe ser docente
+activo de la cohorte según el servicio de cursos; un docente ajeno, un curso ajeno y uno inexistente reciben
+el mismo `403`. La llamada de servicio valida siempre a su docente delegado contra cursos.
+
+**Excepción transitoria (decisión de producto del 2026-10-11):** con `LLM_GENERATOR_REQUIRE_MEMBERSHIP=false`
+el usuario con rol `PROFESSOR` no se consulta contra cursos y puede operar sobre cualquier cohorte. Es solo
+para el server mientras el token de servicio contra cursos no sea válido (historia 8091); se vuelve a `true`
+cuando Identity dé el alta del cliente. La regla es solo del generador
+(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireTeacher`.
 
 ## Qué resuelve
 
@@ -60,7 +75,7 @@ Header obligatorio `Idempotency-Key` (UUID). Cuerpo:
 |---|---|---|
 | `kind` | sí | `THEORY` o `PRACTICAL`. El generador real de cada uno llega con su historia; el simulado procesa ambos |
 | `total_questions` | sí | de 1 al tope (`llm.generator.max-questions`, hoy 30) |
-| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`; suma 100 |
+| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`; suma 100. La clave se acepta en mayúscula o en snake_case (`multiple_choice`): el front compartido convierte todas las claves a snake_case. La misma clave en las dos formas se rechaza |
 | `difficulty_percent` | sí | porcentaje entero por `EASY`, `MEDIUM`, `HARD`; suma 100. Un nivel único es 100 % en ese nivel |
 | `documents` | sí | de 1 al tope (`max-documents`, hoy 5); cada uno `{document_id, page_from?, page_to?}`, sin repetir |
 | `focus_topic` | no | hasta `max-focus-topic-chars` (hoy 200); solo orienta la preferencia |
@@ -92,7 +107,7 @@ pregunta sale del material.
 | Pedido inválido | `400` `ProblemDetail` con la lista de violaciones; no se crea nada |
 | Sin clave de idempotencia o clave no UUID | `400` `ProblemDetail` |
 | Cupo diario agotado | `429` `ProblemDetail` (`error: quota_exceeded`, `function: generator`, `retryAfter`) y header `Retry-After` en segundos hasta la medianoche UTC; no se crea nada |
-| No es docente del curso-cohorte, o el curso es de otro o no existe | `403`, la misma respuesta en los tres casos; no se crea nada ni se consume cupo |
+| El usuario no tiene rol `PROFESSOR`, o (con el control de membresía) no es docente del curso-cohorte, o el curso es de otro o no existe | `403`, la misma respuesta en los casos de curso; no se crea nada ni se consume cupo |
 | Servicio de cursos caído | `503` |
 
 ### Estado de un pedido

@@ -31,13 +31,13 @@ class GatewayCoursesMembershipClientTest {
   private static final CallerIdentity CALLER =
       new CallerIdentity("workbench", USER, "req-1", "tp-1");
 
-  private static Object membershipResponse(String role, String status) throws Exception {
+  private static Object membershipResponse(String role) throws Exception {
     Class<?> type =
         Class.forName(
             "ar.edu.utn.frc.tup.piv.llm.adapter.out.http.GatewayCoursesMembershipClient$MembershipResponse");
-    Constructor<?> constructor = type.getDeclaredConstructor(String.class, String.class);
+    Constructor<?> constructor = type.getDeclaredConstructor(String.class);
     constructor.setAccessible(true);
-    return constructor.newInstance(role, status);
+    return constructor.newInstance(role);
   }
 
   private static Chain chain() {
@@ -72,7 +72,7 @@ class GatewayCoursesMembershipClientTest {
   void membershipReturnsTheActiveTeacherStatus() throws Exception {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class)))
-        .thenAnswer(inv -> membershipResponse("TEACHER", "ACTIVE"));
+        .thenAnswer(inv -> membershipResponse("TEACHER"));
 
     Membership membership = chain.client().membership(COURSE, USER, CALLER);
 
@@ -85,7 +85,7 @@ class GatewayCoursesMembershipClientTest {
   void membershipPropagatesCorrelationAndDefaultRequestIdWhenMissing() throws Exception {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class)))
-        .thenAnswer(inv -> membershipResponse("TEACHER", "ACTIVE"));
+        .thenAnswer(inv -> membershipResponse("TEACHER"));
     CallerIdentity noTrace = new CallerIdentity("workbench", USER, null, "   ");
 
     chain.client().membership(COURSE, USER, noTrace);
@@ -103,7 +103,7 @@ class GatewayCoursesMembershipClientTest {
   void membershipPropagatesForANullCaller() throws Exception {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class)))
-        .thenAnswer(inv -> membershipResponse("TEACHER", "ACTIVE"));
+        .thenAnswer(inv -> membershipResponse("TEACHER"));
 
     chain.client().membership(COURSE, USER, null);
 
@@ -125,19 +125,73 @@ class GatewayCoursesMembershipClientTest {
   }
 
   @Test
-  void membershipRejectsWhenTheBodyIsMissing() {
+  void membershipWithoutBodyHasNoRoleAndIsNotATeacher() {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class))).thenReturn(null);
+
+    Membership membership = chain.client().membership(COURSE, USER, CALLER);
+
+    assertThat(membership.role()).isNull();
+    assertThat(membership.isActiveTeacher()).isFalse();
+  }
+
+  @Test
+  void aUserOutsideTheCohortComesBackWithoutRole() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> membershipResponse(null));
+
+    Membership membership = chain.client().membership(COURSE, USER, CALLER);
+
+    assertThat(membership.role()).isNull();
+    assertThat(membership.status()).isNull();
+    assertThat(membership.isActiveGenerationTeacher()).isFalse();
+  }
+
+  @Test
+  void aProfessorComesBackActive() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> membershipResponse("PROFESSOR"));
+
+    Membership membership = chain.client().membership(COURSE, USER, CALLER);
+
+    assertThat(membership.role()).isEqualTo("PROFESSOR");
+    assertThat(membership.status()).isEqualTo("ACTIVE");
+    assertThat(membership.isActiveGenerationTeacher()).isTrue();
+  }
+
+  @Test
+  void membershipMapsANotFoundCohortToForbidden() {
+    Chain chain = chain();
+    doThrow(
+            new RestClientResponseException(
+                "missing", 404, "Not Found", new HttpHeaders(), new byte[0], StandardCharsets.UTF_8))
+        .when(chain.responseSpec())
+        .body(any(Class.class));
 
     assertForbidden(() -> chain.client().membership(COURSE, USER, CALLER));
   }
 
   @Test
-  void membershipMaps4xxToForbidden() {
+  void membershipMapsCoursesRejectingTheServiceToUnavailable() {
+    for (int status : new int[] {401, 403}) {
+      Chain chain = chain();
+      doThrow(
+              new RestClientResponseException(
+                  "denied", status, "denied", new HttpHeaders(), new byte[0], StandardCharsets.UTF_8))
+          .when(chain.responseSpec())
+          .body(any(Class.class));
+
+      assertUnavailable(() -> chain.client().membership(COURSE, USER, CALLER));
+    }
+  }
+
+  @Test
+  void membershipMapsOtherClientErrorsToForbidden() {
     Chain chain = chain();
     doThrow(
             new RestClientResponseException(
-                "denied", 403, "Forbidden", new HttpHeaders(), new byte[0], StandardCharsets.UTF_8))
+                "bad", 400, "Bad Request", new HttpHeaders(), new byte[0], StandardCharsets.UTF_8))
         .when(chain.responseSpec())
         .body(any(Class.class));
 

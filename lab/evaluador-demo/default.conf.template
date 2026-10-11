@@ -19,13 +19,21 @@ map $perfil $demo_service_id {
 }
 
 map $perfil $demo_service_scopes {
-    admin  "llm.golden-set.manage";
+    admin  "llm.golden-set.manage llm.model-assignment.manage";
     default "llm.tutor.interact";
 }
 
 map $perfil $demo_delegated_user {
     admin  "11111111-1111-1111-1111-111111111111";
     default "";
+}
+
+# Las rutas de administración del evaluador (modelo asignado, credenciales y candidatos) exigen el rol ADMIN
+# (GatewayIdentitySupport.requireAdminAndScope). Solo ellas lo reciben, y solo con el perfil admin: el resto
+# de las rutas del perfil sigue sin roles, como antes.
+map "$perfil:$ruta" $demo_user_roles {
+    default "";
+    "~^admin:/api/llm/(model-assignments|admin)/" "ADMIN";
 }
 
 map $http_x_request_id $demo_correlation_id {
@@ -52,7 +60,7 @@ server {
         # Un valor vacío hace que nginx no reenvíe el header: así se descarta lo que mande el navegador.
         proxy_set_header X-Delegated-User $demo_delegated_user;
         proxy_set_header X-User-Id "";
-        proxy_set_header X-User-Roles "";
+        proxy_set_header X-User-Roles $demo_user_roles;
         proxy_set_header X-Teacher-Course-Ids "";
         proxy_set_header Authorization "";
         proxy_set_header X-Request-Id $demo_correlation_id;

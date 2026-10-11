@@ -35,7 +35,8 @@ public class DeferredEvaluationRepository {
 
   /** Columnas que devuelven las lecturas de la cola. */
   private static final String COLUMNS =
-      "attempt_id, course_cohort_id, learner_id, transcript, retry_count, max_retries,"
+      "attempt_id, course_cohort_id, learner_id, challenge_id, transcript, retry_count,"
+          + " max_retries,"
           + " state, last_reason, last_attempt_at, next_retry_at, incident_id";
 
   /** Acceso JDBC a la base del servicio. */
@@ -73,11 +74,12 @@ public class DeferredEvaluationRepository {
     jdbc.update(
         """
         insert into llm.deferred_evaluations (
-          attempt_id, course_cohort_id, learner_id, transcript, state, last_reason,
-          next_retry_at, incident_id, max_retries
-        ) values (?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?, ?)
+          attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
+          last_reason, next_retry_at, incident_id, max_retries
+        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?, ?)
         on conflict (attempt_id) do update set
           transcript = excluded.transcript,
+          challenge_id = coalesce(excluded.challenge_id, deferred_evaluations.challenge_id),
           retry_count = case
             when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED') then 0
             else deferred_evaluations.retry_count
@@ -96,6 +98,7 @@ public class DeferredEvaluationRepository {
         attempt.attemptId(),
         attempt.courseCohortId(),
         attempt.learnerId(),
+        attempt.challengeId(),
         toJson(attempt.transcript()),
         reason,
         Timestamp.from(nextRetryAt),
@@ -126,8 +129,8 @@ public class DeferredEvaluationRepository {
             updated_at = now()
         from due
         where d.attempt_id = due.attempt_id
-        returning d.attempt_id, d.course_cohort_id, d.learner_id, d.transcript,
-                  d.retry_count, d.max_retries, d.state, d.last_reason,
+        returning d.attempt_id, d.course_cohort_id, d.learner_id, d.challenge_id,
+                  d.transcript, d.retry_count, d.max_retries, d.state, d.last_reason,
                   d.last_attempt_at, d.next_retry_at, d.incident_id
         """,
         (rs, row) -> mapEntry(rs),
@@ -180,8 +183,9 @@ public class DeferredEvaluationRepository {
             next_retry_at = case when retry_count >= max_retries then null else now() end,
             updated_at = now()
         where state = 'RUNNING' and updated_at < now() - make_interval(secs => cast(? as double precision))
-        returning attempt_id, course_cohort_id, learner_id, transcript, retry_count,
-                  max_retries, state, last_reason, last_attempt_at, next_retry_at, incident_id
+        returning attempt_id, course_cohort_id, learner_id, challenge_id, transcript,
+                  retry_count, max_retries, state, last_reason, last_attempt_at,
+                  next_retry_at, incident_id
         """,
         (rs, row) -> mapEntry(rs),
         lease.toSeconds());
@@ -263,6 +267,7 @@ public class DeferredEvaluationRepository {
             rs.getObject("attempt_id", UUID.class),
             rs.getObject("course_cohort_id", UUID.class),
             rs.getObject("learner_id", UUID.class),
+            rs.getObject("challenge_id", UUID.class),
             readTranscript(rs.getString("transcript")),
             rs.getObject("incident_id", UUID.class)),
         rs.getInt("retry_count"),
@@ -292,12 +297,14 @@ public class DeferredEvaluationRepository {
   /** @param attemptId intento
    * @param courseCohortId cohorte, clave de partición
    * @param learnerId alumno
+   * @param challengeId desafío del intento, {@code null} si el aviso no lo traía
    * @param transcript transcripción, {@code null} si la fila ya se cerró
    * @param incidentId incidente del evaluador asociado, si lo hubo */
   public record DeferredAttempt(
       UUID attemptId,
       UUID courseCohortId,
       UUID learnerId,
+      UUID challengeId,
       JsonNode transcript,
       UUID incidentId) { }
 

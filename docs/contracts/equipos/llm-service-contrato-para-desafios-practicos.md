@@ -353,6 +353,17 @@ Además del body, cada mensaje debe incluir los headers `eventId`, `eventType`, 
 Trace Context válido) y `X-Request-Id`. Los dos primeros repiten el envelope para filtrar sin
 deserializar; los dos últimos preservan la correlación de punta a punta y no van en el `payload`.
 
+**Revisión del PR 131 (2026-10-11):** se retiró el alfabeto estricto y la propuesta de AsyncAPI 9.0.0.
+AsyncAPI 8.3.1 conserva 1-200 caracteres y declara la exclusión de controles (`Cc`) y
+separadores de línea/párrafo (`Zl`, `Zp`), sin imponer un alfabeto de símbolos o letras.
+`intento/123`, `curso:123`, espacios dentro del identificador, `@` y letras no ASCII se aceptan;
+su valor se conserva al evaluar y publicar `SCORE_*`. La ejecución rechaza valores ausentes,
+en blanco, mayores de 200 caracteres y controles/separadores de línea o párrafo, incluidos
+CR y LF. No elimina datos personales. La confirmación de formatos reales y de la higiene de
+controles con productores/Tema 11 sigue **pendiente**; un alfabeto adicional requiere acuerdo
+previo. No cambia el payload ni los tópicos. La definición técnica es
+[`MessageHeaders` en AsyncAPI](../llm-service.asyncapi.yaml).
+
 > **Un dominio, un tópico: `llm.events`.** `contratos-kafka` asigna un único tópico por dominio de negocio.
 > Todo lo que produce el dominio LLM **y todo lo que se le dirige** viaja por `llm.events`: ustedes publican ahí
 > el `ATTEMPT_CLOSED` y leen ahí los `SCORE_*`. Por eso **cada consumidor filtra por `eventType`** y descarta el
@@ -369,9 +380,17 @@ deserializar; los dos últimos preservan la correlación de punta a punta y no v
 | `attemptId` | UUID | obligatorio |
 | `courseCohortId` | UUID | obligatorio |
 | `learnerId` | UUID | obligatorio |
-| `transcript` | array | obligatorio; la conversación alumno-tutor completa, sin truncar |
+| `transcript` | array | obligatorio; la conversación alumno-tutor completa, sin truncar. Puede ser `[]` (ver «Sin evidencia») |
+| `challengeId` | UUID | opcional para nosotros; ustedes lo envían (acordado). Con él la compuerta de calibración ubica el curso y la calibración del desafío |
+| `conversationId` | UUID o `null` | opcional; informativo, no lo usamos para evaluar |
+| `closeReason` | `SUBMITTED` | opcional; hoy no lo usamos |
 
 Forma recomendada de cada elemento del `transcript`: `{ "role": "student" | "tutor", "content": "..." }`.
+Campos opcionales por turno, acordados con Tema 05 (los eventos anteriores, sin ellos, siguen aceptados):
+`interactionId`, `position` y `at` (los aceptamos y hoy los ignoramos) y **`outcome`**
+(`completed` \| `blocked` \| `unavailable`), que **sí leemos**: un turno `unavailable` es una falla del servicio,
+no una conducta del alumno, así que no se le muestra al modelo ni se penaliza. Un turno sin `outcome` cuenta
+como utilizable.
 El contrato exige los seis campos del envelope, `timestamp` como texto ISO-8601 UTC terminado en `Z`
 (se aceptan fracciones de segundo), `producer` con formato `tema-XX-service-name` y el payload indicado
 arriba. `llm-service` lo valida: un `ATTEMPT_CLOSED` que no cumple va a `event_dead_letter` (sección
@@ -394,6 +413,34 @@ formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-servic
     "transcript": [
       { "role": "student", "content": "No entiendo por qué mi recursión no corta" },
       { "role": "tutor", "content": "¿Qué pasa con `n` en cada llamada?" }
+    ]
+  }
+}
+```
+
+Ejemplo del payload ampliado (campos de la ampliación acordada; el payload anterior sigue siendo válido):
+
+```json
+{
+  "eventId": "9f0c6c1e-6d0b-4c53-9a3e-0b1f6c8f2a12",
+  "eventType": "ATTEMPT_CLOSED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-10T15:10:00Z",
+  "producer": "tema-05-practice-service",
+  "payload": {
+    "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
+    "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
+    "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
+    "challengeId": "b1e2c3d4-0002-4a00-8000-000000000002",
+    "conversationId": null,
+    "closeReason": "SUBMITTED",
+    "transcript": [
+      { "interactionId": "c0000000-0000-4000-8000-000000000001", "position": 0, "role": "student",
+        "content": "No entiendo por qué mi recursión no corta", "at": "2026-10-10T15:01:00Z", "outcome": "completed" },
+      { "interactionId": "c0000000-0000-4000-8000-000000000001", "position": 1, "role": "tutor",
+        "content": "¿Qué pasa con `n` en cada llamada?", "at": "2026-10-10T15:01:03Z", "outcome": "completed" },
+      { "interactionId": "c0000000-0000-4000-8000-000000000002", "position": 2, "role": "student",
+        "content": "¿Y si el caso base falla?", "at": "2026-10-10T15:03:00Z", "outcome": "unavailable" }
     ]
   }
 }
@@ -468,13 +515,57 @@ devolviendo `score` (la original) y suma un campo opcional `current_score` solo 
 **`SCORE_CORRECTED` (PROPUESTO, AsyncAPI 8.1.0, apagado hasta su conformidad):** `attemptId`, `courseCohortId`,
 `learnerId`, `correctionId`, `rubricVersionId`, `previousScore`, `score`, `dimensions` y `origin`; sin motivo. Es
 un evento distinto: no reemplaza ni borra `SCORE_CALCULATED`. **Necesitamos que nos confirmen** si lo consumen,
-cómo se lo pasan al motor de desafíos y que la nota vigente es el último evento por `attemptId`. Hoy filtran
+cómo se lo pasan al motor de desafíos y cuál es la regla de nota vigente (ustedes rechazaron «el último evento
+recibido» y pidieron una revisión autoritativa: queda por acordar, no la integren todavía). Hoy filtran
 solo `SCORE_CALCULATED` y `SCORE_DEFERRED` y lo descartarían. También: si quieren cerrar el CA de «tiempos entre
 mensajes», la transcripción de `ATTEMPT_CLOSED` tendría que traer marcas de tiempo.
 
 **`SCORE_DEFERRED`** cuando no se pudo evaluar: `attemptId`, `courseCohortId`,
 `learnerId`, `reason` (`MODEL_UNAVAILABLE` \| `INVALID_MODEL_RESPONSE` \| `RUBRIC_UNAVAILABLE`) y
 `retryFrom` (instante ISO-8601 sugerido para reintentar).
+
+**`SCORE_NOT_EVALUATED`** (AsyncAPI 8.3.0) cuando el intento no tiene evidencia que evaluar. Es un resultado
+**terminal y sin nota**: no es cero, no queda pendiente y no se reintenta (a diferencia de `SCORE_DEFERRED`).
+Campos: `attemptId`, `courseCohortId`, `learnerId` y `reason`: `NO_CHAT` (`transcript` vacío) o
+`NO_USABLE_TUTOR_RESPONSE` (solo turnos `unavailable`). Sin `score`, `dimensions` ni `retryFrom`. Se publica una
+sola vez por intento y sin llamar al modelo.
+
+```json
+{
+  "eventId": "5b7e1a40-2c9d-4f3a-8e61-7a0d4c9b3e22",
+  "eventType": "SCORE_NOT_EVALUATED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-10T15:10:02.118Z",
+  "producer": "tema-07-llm-service",
+  "payload": {
+    "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
+    "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
+    "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
+    "reason": "NO_CHAT"
+  }
+}
+```
+
+**`SCORE_DEFERRED_RETRY_EXHAUSTED`** cuando el intento agotó sus reintentos sin lograr una nota. Es un estado
+terminal de error, sin nota. Campos: `attemptId`, `courseCohortId`, `learnerId`, `attemptCount` (**reintentos
+hechos**, no ejecuciones totales: al agotarse vale el límite del intento, 5 por defecto) y `occurredAt`.
+
+```json
+{
+  "eventId": "8d2f6b13-4e07-4a5c-9b18-3c6e0a7d1f44",
+  "eventType": "SCORE_DEFERRED_RETRY_EXHAUSTED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-10T23:40:00.000Z",
+  "producer": "tema-07-llm-service",
+  "payload": {
+    "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
+    "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
+    "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
+    "attemptCount": 5,
+    "occurredAt": "2026-10-10T23:40:00Z"
+  }
+}
+```
 
 ### Garantías
 
@@ -486,6 +577,7 @@ mensajes», la transcripción de `ATTEMPT_CLOSED` tendría que traer marcas de t
 | Falta o es inválido `eventId`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `eventId`: corríjanlo y reenvíenlo con el mismo `eventId` |
 | Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
+| <a id="sin-evidencia"></a>Sin evidencia: `transcript` vacío o solo turnos `unavailable` | No se llama al modelo: `SCORE_NOT_EVALUATED` con `NO_CHAT` o `NO_USABLE_TUTOR_RESPONSE`, sin nota. Una sola vez por intento: reenviar el cierre con otro `eventId` no publica nada más, ni siquiera si el chat llega después |
 | Reevaluar un intento diferido | No hace falta: desde la US #369 lo reintentamos solos con backoff exponencial y llega otro score o, al agotar los reintentos, `SCORE_DEFERRED_RETRY_EXHAUSTED`. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado; si el intento ya tiene nota, no se publica un segundo `SCORE_CALCULATED` (una corrección del docente es otro evento, `SCORE_CORRECTED`) |
 
 Consuman los eventos de score de forma idempotente por `eventId`. Nuestros mensajes llevan además

@@ -25,7 +25,12 @@ class DeferredEvaluationRetryLimitTest {
     var repository = new DeferredEvaluationRepository(jdbc, mapper, 3);
     var attempt =
         new DeferredAttempt(
-            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), mapper.createArrayNode(), null);
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            mapper.createArrayNode(),
+            null);
 
     repository.enqueue(attempt, "MODEL_UNAVAILABLE", Instant.now());
 
@@ -34,6 +39,28 @@ class DeferredEvaluationRetryLimitTest {
     verify(jdbc).update(sql.capture(), args.capture());
     assertThat(sql.getValue()).contains("max_retries");
     assertThat(args.getValue()[args.getValue().length - 1]).isEqualTo(3);
+  }
+
+  @Test
+  void aQueuedAttemptStoresItsChallengeToRevalidateTheCalibrationOnRetry() {
+    var repository = new DeferredEvaluationRepository(jdbc, mapper, 3);
+    var challengeId = UUID.randomUUID();
+    var attempt =
+        new DeferredAttempt(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            challengeId,
+            mapper.createArrayNode(),
+            null);
+
+    repository.enqueue(attempt, "MODEL_UNAVAILABLE", Instant.now());
+
+    var sql = ArgumentCaptor.forClass(String.class);
+    var args = ArgumentCaptor.forClass(Object[].class);
+    verify(jdbc).update(sql.capture(), args.capture());
+    assertThat(sql.getValue()).contains("challenge_id");
+    assertThat(args.getValue()).contains(challengeId);
   }
 
   @ParameterizedTest

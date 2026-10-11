@@ -111,7 +111,7 @@ Cuando Courses publique el dato por cohorte (historia ref 7692) alcanza con camb
 ## Consultas de consumo (etapa 3)
 
 Seis endpoints bajo `/api/llm/admin/consumption/**`, publicados en
-[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.4.0). Solo ADMIN: el Gateway
+[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.5.0). Solo ADMIN: el Gateway
 inyecta `X-User-Roles` y la sesión debe traer el scope `llm.golden-set.manage` (no hay un scope propio de
 consumo todavía). Sin identidad responde 401 y sin el rol 403.
 
