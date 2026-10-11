@@ -15,9 +15,15 @@ async function request(path, options = {}) {
     request.on('error', reject); if (options.body) { request.write(options.body); } request.end();
   });
 }
+async function waitForServer() {
+  let failure;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try { return await request('/v1/models'); } catch (error) { failure = error; await wait(50); }
+  }
+  throw failure;
+}
 try {
-  await wait(150);
-  assert.equal((await request('/v1/models')).status, 200);
+  assert.equal((await waitForServer()).status, 200);
   let response = await request('/v1/chat/completions', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({model: 'demo-a'})});
   assert.equal(response.status, 200);
   await request('/control/scenario', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({programs: {'demo-a': {mode: 'http', status: 429}}})});
