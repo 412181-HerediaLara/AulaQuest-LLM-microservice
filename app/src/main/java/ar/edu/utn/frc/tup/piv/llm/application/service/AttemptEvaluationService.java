@@ -282,7 +282,7 @@ public class AttemptEvaluationService {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
       var rubric = ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions());
-      var result = invokeModel(rubric, usable);
+      var result = invokeModel(attempt, rubric, usable);
       publishScore(attempt, evaluationFrom(result, rubric, effectiveRubric), effectiveRubric, start);
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
@@ -343,7 +343,8 @@ public class AttemptEvaluationService {
     return new EffectiveRubric(versionId, kind, dimensions);
   }
 
-  private ModelInvocationResult invokeModel(EvaluatorPrompt.Rendered rubric, JsonNode usable) {
+  private ModelInvocationResult invokeModel(
+      ClosedAttempt attempt, EvaluatorPrompt.Rendered rubric, JsonNode usable) {
     // Al proveedor va solo la transcripción saneada y sin las preguntas que no
     // tuvieron ayuda; la guardada sigue siendo la original. Se sanea en cada
     // intento, reintentos incluidos; la constancia y las señales las registra
