@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepos
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository.EvaluatorIncident;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
@@ -43,20 +44,25 @@ public class EvaluationOutcomeRecorder {
   private final EvaluatorIncidentRepository incidents;
   /** Métricas Micrometer del evaluador. */
   private final EvaluationMetrics metrics;
+  /** Marcas de revisión de los intentos. */
+  private final EvaluationReviewFlagPort reviewFlags;
 
   /** @param eventsParam outbox transaccional de eventos
    * @param deferredParam cola de intentos diferidos
    * @param incidentsParam incidentes de evaluador caído
-   * @param metricsParam métricas Micrometer del evaluador */
+   * @param metricsParam métricas Micrometer del evaluador
+   * @param reviewFlagsParam marcas de revisión de los intentos */
   public EvaluationOutcomeRecorder(
       KafkaEventProducer eventsParam,
       DeferredEvaluationRepository deferredParam,
       EvaluatorIncidentRepository incidentsParam,
-      EvaluationMetrics metricsParam) {
+      EvaluationMetrics metricsParam,
+      EvaluationReviewFlagPort reviewFlagsParam) {
     this.events = eventsParam;
     this.deferred = deferredParam;
     this.incidents = incidentsParam;
     this.metrics = metricsParam;
+    this.reviewFlags = reviewFlagsParam;
   }
 
   /** Publica el puntaje, cierra la fila diferida del intento (si la había) y
@@ -110,6 +116,17 @@ public class EvaluationOutcomeRecorder {
     }
     metrics.recordTranscriptSignals("jailbreak", screened.jailbreakTurns());
     metrics.recordTranscriptSignals("suspicious", screened.suspiciousTurns());
+  }
+
+  /** Guarda la marca de revisión del intento si su transcripción tiene señales
+   * (US #5002). Se llama en cada pasada, reintentos incluidos: repetirla no
+   * cambia nada, y así la marca no depende de que la primera pasada termine.
+   * @param attempt intento que se va a evaluar
+   * @param screened resultado de sanear la transcripción */
+  public void recordReviewFlag(ClosedAttempt attempt, EvaluatorTranscriptScreen.Screened screened) {
+    if (!screened.reviewSignals().isEmpty()) {
+      reviewFlags.flag(attempt.attemptId(), attempt.courseCohortId(), screened.reviewSignals());
+    }
   }
 
   /** Cuenta una respuesta del evaluador rechazada por la guarda de salida. */

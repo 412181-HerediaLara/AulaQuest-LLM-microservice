@@ -10,9 +10,12 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.FragmentSelectionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionGenerationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionJsonReader;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
@@ -161,6 +164,31 @@ class QuestionDraftProducerTest {
 
     assertThat(model.calls).isZero();
     verify(store, never()).saveInitialDraftIfAbsent(any());
+  }
+
+  @Test
+  void everyGenerationCallIsAttributedToTheCourseAndTheTeacherThatAsked() {
+    var request = request(2);
+    when(store.findLatest(cohort, request.id())).thenReturn(Optional.empty());
+    var seen = new java.util.ArrayList<AiCallAttribution>();
+    var model =
+        new CountingModel(
+            prompt -> {
+              seen.add(AiCallScope.current());
+              return validChoice();
+            });
+
+    producer(model).produce(request);
+
+    assertThat(seen).hasSize(2);
+    assertThat(seen)
+        .allSatisfy(
+            attribution -> {
+              assertThat(attribution.domain()).isEqualTo(AiCallDomain.GENERATOR);
+              assertThat(attribution.courseCohortId()).isEqualTo(cohort);
+              assertThat(attribution.userId()).isEqualTo(teacher);
+            });
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
   @Test

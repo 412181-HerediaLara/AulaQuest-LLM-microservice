@@ -4,10 +4,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationSummary;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 // Fila del listado docente en el cable HTTP, en snake_case. Los campos sin
-// valor (nota o historial de diferimiento) se omiten.
+// valor (nota, historial de diferimiento o señales de revisión) se omiten;
+// needs_review va siempre.
 public record TeacherEvaluationSummaryResponse(
     @JsonProperty("attempt_id") UUID attemptId,
     @JsonProperty("learner_id") UUID learnerId,
@@ -16,7 +18,9 @@ public record TeacherEvaluationSummaryResponse(
     Integer score,
     BigDecimal confidence,
     @JsonProperty("retry_count") Integer retryCount,
-    @JsonProperty("last_reason") String lastReason) {
+    @JsonProperty("last_reason") String lastReason,
+    @JsonProperty("needs_review") boolean needsReview,
+    @JsonProperty("review_signals") List<String> reviewSignals) {
 
   /** @param summary fila del listado
    * @return el DTO de frontera equivalente */
@@ -29,6 +33,8 @@ public record TeacherEvaluationSummaryResponse(
         summary.outcome().score(),
         summary.outcome().confidence(),
         summary.deferral().retryCount(),
-        summary.deferral().lastReason());
+        summary.deferral().lastReason(),
+        !summary.outcome().reviewSignals().isEmpty(),
+        summary.outcome().reviewSignals().isEmpty() ? null : summary.outcome().reviewSignals());
   }
 }

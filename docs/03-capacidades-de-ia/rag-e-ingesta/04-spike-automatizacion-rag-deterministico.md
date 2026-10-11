@@ -1266,6 +1266,11 @@ capas según quién las produce y cuándo.
 > (recall@1/@3/@5 y MRR) calculada a partir de `rag_benchmark_case_results.rank_found`, **sin
 > migración y sin alterar el KPI**. Persistir cada K en la corrida sí exigiría migración
 > (aprobación §3) y coordinar con `LLM-EP09-H08`.
+>
+> ⚠️ **Salvedad (2026-10-10).** El runner vigente busca la fuente esperada **solo en el top-3**
+> (`RagBenchmarkService.RECALL_K = 3`), así que `rank_found` vale **0..3** y `recall@5`/`MRR` **no**
+> se pueden derivar de la corrida. Mientras no se cambie el runner, esas métricas salen de la
+> **Vía A** (§10.7.5, `EmbeddingModelComparisonIT`), que rankea in-memory sin tope.
 
 **Capa 2 — calidad de recuperación (las aporta este spike como método; hoy no se calculan):**
 
@@ -1368,20 +1373,62 @@ sinónimos regionales, la palanca es normalización/híbrido, no cambiar el mode
 > `Pendientes` #3). Objetivo: cerrar con **evidencia propia** la celda `(a medir)` del proveedor de
 > embeddings; el leaderboard MTEB no decide (§4.2.1).
 
-**Estado del registro** (se actualiza en cada corrida):
+**Estado del registro** (se actualiza en cada corrida). `Vía` = **A** · harness offline (§10.7.5,
+`EmbeddingModelComparisonIT`) o **B** · pipeline real/benchmark (§10.7.6). Toda celda sin medición
+propia queda `(a medir)` (§10.7.9 #6).
 
-| Candidato | Runtime | recall@3 | recall@5 | MRR | Lat. P50/P95 (query) | RAM/CPU | Costo | ¿Ganador? | Fecha |
-|---|---|---|---|---|---|---|---|---|---|
-| `multilingual-e5-base` (baseline) | ONNX en proceso | `(a medir)` | `(a medir)` | `(a medir)` | `(a medir)` | `(a medir)` | 0 | — | — |
-| `multilingual-e5-small` | ONNX en proceso | `(a medir)` | | | | | 0 | — | — |
-| Gemini `gemini-embedding-001` @768 | cloud (M1) | `(a medir)` | | | | ~0 | `(a medir)` | — | — |
-| OpenAI `text-embedding-3-small` @768 | cloud (M1) | `(a medir)` | | | | ~0 | `(a medir)` | — | — |
-| … | | | | | | | | | |
+| Candidato | Dims | Runtime | Vía | recall@3 | recall@5 | MRR | Lat. P50/P95 (query) | RAM/CPU | Costo USD/1M | ¿Ganador? | Fecha |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `multilingual-e5-base` (baseline) | 768 | ONNX en proceso | A·B | **100 %** | **100 %** | **1.000** | **8 / 10 ms** | **serv. ~1,48 GiB (marg. ~0,62 GiB) · ~35 ms CPU/consulta** | 0 | — (baseline) | 2026-10-10 |
+| `nomic-embed-text` (Ollama local) | 768 | servicio local OpenAI-compatible | A·B | **100 %** | **100 %** | **0.967** | **30 / 38 ms** | **~0,32 GiB (servicio aparte; no suma a `llm-service`)** | 0 | — | 2026-10-10 |
+| `multilingual-e5-small` | 384 | ONNX en proceso | A | **96,7 %** | **100 %** | **0.983** | **3 / 4 ms** | **serv. ~1,07 GiB (marg. ~0,21 GiB) · ~14 ms CPU/consulta** | 0 | — | 2026-10-10 |
+| `multilingual-e5-large` | 1024 | ONNX en proceso | A | `(a medir)` | | | | | 0 | — | — |
+| `paraphrase-multilingual-mpnet-base-v2` | 768 | ONNX en proceso | A·B | **93,3 %** | **100 %** | **0.909** | **6 / 8 ms** | **serv. ~1,48 GiB (marg. ~0,62 GiB) · ~30 ms CPU/consulta** | 0 | — | 2026-10-10 |
+| `bge-m3` | 1024 | ONNX / servicio | A | `(a medir)` | | | | | 0 | — | — |
+| OpenAI `text-embedding-3-small` @768 | 1536→768 | cloud (M1) | A | `(a medir)` | | | | ~0 | 0.02 | — | — |
+| OpenAI `text-embedding-3-large` @768 | 3072→768 | cloud (M1) | A | `(a medir)` | | | | ~0 | 0.13 | — | — |
+| Gemini `gemini-embedding-001` | 3072 | cloud (API directa; producto @768 vía M1) | A | **100 %** | **100 %** | **1.000** | **621 / 763 ms** | ~0 local (cloud) | 0.15 | — | 2026-10-10 |
+| Cohere `embed-v4.0` @768 | 1536→768 | cloud (M1) | A | `(a medir)` | | | | ~0 | 0.12 | — | — |
+| Voyage `voyage-3` @768 | 1024→768 | cloud (M1) | A | `(a medir)` | | | | ~0 | 0.06 | — | — |
+| Jina `jina-embeddings-v3` | 1024 | cloud (API OpenAI-compatible) | A | **100 %** | **100 %** | **0.983** | **326 / 449 ms** | ~0 local (cloud) | free tier / pago | — | 2026-10-10 |
+| … | | | | | | | | | | | |
 
-> **Hallazgo preliminar (2026-10-10):** el runtime ONNX local **en proceso** mostró un consumo de
-> RAM/CPU elevado `(a medir con números)`. Por eso el protocolo mide **dos ejes** a la vez: el
-> *modelo* y el *runtime* (§4.3: en proceso vs. servicio aparte). El runtime puede cambiar la
-> decisión sin cambiar el modelo.
+> **Corrida del baseline (2026-10-10).** Corpus sintético `rag-benchmark-corpus.json` (16 fragmentos,
+> 40 consultas: 30 con respuesta y 10 de abstención), `top_k = 8`. `recall@3` sale de la corrida del
+> pipeline real (`RagQualityCalibrationIT`,
+> [`calibracion-umbral.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/calibracion-umbral.md):
+> 100 %); `recall@5`, `MRR` y latencia, del harness de la Vía A
+> ([`comparacion-embeddings-multilingual-e5-base.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-multilingual-e5-base.md)).
+> La latencia es **in-process** (mide solo el embedding de la consulta, sin ANN ni generación) y
+> la RAM/CPU se midieron en el host de desarrollo (RAM del contenedor `llm-service` con
+> `docker stats`/`VmRSS`; CPU con el harness), **no** en el pod objetivo (`(a medir)` en el pod).
+
+> **Hallazgo (2026-10-10):** el runtime ONNX local **en proceso** del baseline tiene un footprint de
+> RAM **elevado**. En el **servicio** arriba (`llm-service`, modelo cargado): RSS ~1,48 GiB, contra
+> ~0,86 GiB con el ONNX apagado → **~0,62 GiB marginales** por el modelo int8
+> (`model_quantized.onnx`, 278 MB). En un JVM aislado con solo el modelo: ~845 MB marginales (pico
+> ~904 MB) y carga de ~5,7 s. CPU: **~35 ms de CPU por consulta** (ONNX multihilo, ~4 núcleos
+> ocupados), latencia de muro 8/10 ms y ~117 consultas/s in-process; CPU en reposo ~0,3–1,3 %. Por
+> eso el protocolo mide **dos ejes** a la vez: el *modelo* y el *runtime* (§4.3: en proceso vs.
+> servicio aparte); el runtime puede cambiar la decisión sin cambiar el modelo.
+
+> **Soporte en el código (2026-10-10).** La Vía B hoy solo es viable si el adapter entrega 768 dims
+> sin parámetro extra: `OnnxLocalProviderAdapter` (modelo local de 768) y
+> `OpenAiCompatibleProviderAdapter` (`POST {baseUrl}/v1/embeddings` con `model`+`input`, **sin**
+> `dimensions`). `GeminiProviderAdapter` **no implementa `embed()`** y `OpenAiEmbeddingsClient` **no
+> envía `dimensions`**: por eso OpenAI `text-embedding-3-*`, Gemini y los cloud >768 quedan en la
+> Vía A hasta que exista ese soporte o se apruebe un cambio de adapter (§3 de `AGENTS.md`).
+
+**Cómo se completa cada columna:**
+
+| Columna | Insumo / comando |
+|---|---|
+| recall@3, recall@5, MRR | Vía A: `EmbeddingModelComparisonIT` (rankeo in-memory, `top_k = 8`); Vía B: `rag_benchmark_runs` / `RagBenchmarkService` |
+| Lat. P50/P95 (query) | Vía A: cronometraje del harness (solo embedding); Vía B: `RagMetrics` |
+| RAM/CPU | §10.7.7: `docker stats <llm-service>` / `ps -o rss` con el modelo cargado (pod objetivo) |
+| Costo USD/1M | tokens reales × precio verificado de §4.2 (cloud siempre por el AI Gateway M1) |
+| ¿Ganador? | los 8 criterios del ADR-025 + KPIs EP-09 (§10.7.8) |
+| Fecha | fecha de la corrida (`AAAA-MM-DD`) |
 
 #### 10.7.1. Regla de la misma vara (congelar variables de confusión)
 
@@ -1411,26 +1458,53 @@ tras truncar no cambia el orden. Los modelos de otra dimensión nativa (p. ej. `
 
 #### 10.7.4. Candidatos y elegibilidad
 
-| Candidato | Dims | ¿Medianable sin migración? | Notas |
-|---|---|---|---|
-| `multilingual-e5-base` (ONNX, actual) | 768 | ✅ | baseline; mide además RAM/CPU |
-| `multilingual-e5-small` (ONNX) | 384 | ❌ | menos recursos; calidad `(a medir)` |
-| Gemini `gemini-embedding-001` | 768 (`outputDimensionality`) | ✅ | cloud, vía M1 |
-| OpenAI `text-embedding-3-small/large` | `dimensions=768` | ✅ | cloud, vía M1 |
-| Cohere / Voyage / Jina | configurable a 768 | ✅ | cloud, vía M1 |
-| `bge-m3` | 1024 | ❌ | descartado en ADR-023 |
+| Candidato | Dims | Vía A (harness) | Vía B (pipeline real) | Notas |
+|---|---|---|---|---|
+| `multilingual-e5-base` (ONNX, actual) | 768 | ✅ | ✅ (entrega 768 sin parámetro) | baseline; mide además RAM/CPU |
+| `paraphrase-multilingual-mpnet-base-v2` (ONNX/MPNet) | 768 | ✅ | ✅ (prefijos e5 vacíos vía config) | alternativa a e5-base (ADR-023); medida 2026-10-10 (§10.7.11) |
+| `nomic-embed-text` (Ollama/local) | 768 | ✅ | ✅ si el endpoint devuelve 768 nativas | vía `openai-compatible`; medida 2026-10-10 (§10.7.11) |
+| `multilingual-e5-small` (ONNX) | 384 | ✅ | ❌ | menos recursos; medida el 2026-10-10 (§10.7.11) |
+| Gemini `gemini-embedding-001` | 768 (`outputDimensionality`) | ✅ | ❌ | el adapter Gemini **no implementa `embed()`** (2026-10-10) |
+| OpenAI `text-embedding-3-small/large` | `dimensions=768` | ✅ | ❌ | el cliente OpenAI-compatible **no envía `dimensions`** (2026-10-10) |
+| Jina `jina-embeddings-v3` | 1024 nativo (768 con param) | ✅ | ❌ (requiere `dimensions`; probado con cambio temporal) | medida el 2026-10-10 (§10.7.11) |
+| Cohere / Voyage | configurable a 768 | ✅ | ❌ | idem: sin parámetro de dimensión del lado del adapter |
+| `bge-m3` | 1024 | ✅ | ❌ | descartado en ADR-023 |
+
+> **Vía A vs. Vía B (2026-10-10).** La **Vía A** (harness offline) mide cualquier dimensión y no
+> depende del adapter. La **Vía B** (pipeline real) solo funciona hoy si el adapter devuelve 768
+> dims sin parámetro extra; ver la nota de soporte en el registro (arriba).
 
 #### 10.7.5. Vía A — harness offline (recomendada para comparar)
 
 Compara modelos **sin** tocar `rag_chunks`, **sin** migración y **sin** la restricción de 768 dims;
-traduce el §4.2.1 ("congelar variables, cambiar solo el codificador"). Artefacto de test/spike: un IT
-`EmbeddingModelComparisonIT` (`@EnabledIfEnvironmentVariable`, salteado en CI) que, por modelo:
+traduce el §4.2.1 ("congelar variables, cambiar solo el codificador"). **Harness usado durante el
+spike (2026-10-10; no versionado):** `EmbeddingModelComparisonIT` (módulo `app`, `@EnabledIf` → salteado en CI si no hay
+modelo/API key) que, por modelo:
 1. lee `documents[].chunks[].text` del corpus **como viene** (sin re-chunkear);
-2. calcula embeddings de chunks y queries llamando al `ProviderInvocationGateway`/provider directo
-   (sin `EmbeddingInvocationService`, para no chocar con la validación de 768);
-3. rankea in-memory por coseno (top-K) y calcula `recall@K`, `MRR`, `precision@K`;
-4. cronometra latencia (query y lote) y, si es local, captura RAM/CPU;
-5. escribe un **reporte markdown** (patrón `RagThresholdCalibrationReport`).
+2. calcula embeddings de chunks y queries con el modelo elegido, según la **familia**
+   `LLM_EMBEDDING_FAMILY`: `onnx` local (`OnnxEmbeddingModel`) o cloud `openai`/`gemini`
+   (`OpenAiEmbeddingModel` / `GoogleAiEmbeddingModel`), sin pasar por `EmbeddingInvocationService`;
+3. rankea in-memory por coseno (`top_k = 8`) y calcula `recall@1/@3/@5` y `MRR`;
+4. cronometra la latencia por consulta (P50/P95); RAM/CPU se miden aparte (§10.7.7);
+5. escribe un **reporte markdown por modelo** (`comparacion-embeddings-<modelo>.md`).
+
+Comandos:
+```bash
+# ONNX local
+LLM_ONNX_LOCAL_MODEL_PATH=~/models/multilingual-e5-base/model_quantized.onnx \
+LLM_ONNX_LOCAL_TOKENIZER_PATH=~/models/multilingual-e5-base/tokenizer.json \
+./mvnw -pl app -am verify -Dtest=NoUnit -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=EmbeddingModelComparisonIT -Djacoco.skip=true
+
+# Cloud (la API key va por entorno; NUNCA al repo ni a .env)
+LLM_EMBEDDING_FAMILY=gemini LLM_EMBEDDING_MODEL=gemini-embedding-001 GEMINI_API_KEY=... \
+./mvnw -pl app -am verify -Dtest=NoUnit -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test=EmbeddingModelComparisonIT -Djacoco.skip=true
+```
+
+> La **familia e5** usa prefijos `query:`/`passage:`; **Gemini** usa `taskType`
+> (`RETRIEVAL_QUERY`/`RETRIEVAL_DOCUMENT`); OpenAI/Gemini **no** llevan prefijos. Cloud se llama por
+> **API directa** (fuera del M1; ver *caveat* en §10.7.11).
 
 No crea tablas, migraciones ni dependencias.
 
@@ -1444,6 +1518,11 @@ Confirma el **finalista** en el pipeline real (pgvector HNSW + `SupportPolicy` +
 4. correr el benchmark y leer KPIs;
 5. repetir por candidato, **uno por vez** (regla §4.2: nunca dos modelos activos a la vez);
 6. reasignar al baseline al terminar.
+
+**Harness usado durante el spike (2026-10-10; no versionado):** `RagEmbeddingViaBComparisonIT` (módulo `app`) automatiza el
+circuito: registra el deployment del modelo elegido (`LLM_EMBEDDING_FAMILY` = `onnx` u `openai`),
+carga el corpus, corre el benchmark real y escribe `via-b-<modelo>.md`. No crea tablas, migraciones ni
+dependencias.
 
 ```bash
 # Local ONNX
@@ -1464,7 +1543,8 @@ O con el servicio arriba (rol ADMIN): `POST ${app.api.private-path}/admin/rag/be
 | Modelo en servicio aparte (TEI/pod) | `docker stats` del contenedor de embeddings |
 | Cloud | RAM/CPU local ≈ 0; medir latencia de red |
 
-Capturar **dos fotos**: (a) en reposo con el modelo cargado, (b) pico de ingesta.
+Capturar **dos fotos**: (a) en reposo con el modelo cargado, (b) pico de ingesta. _Baseline medido
+el 2026-10-10: ver §10.7.11._
 
 #### 10.7.8. Criterio de decisión
 
@@ -1488,6 +1568,151 @@ cloud con fallback SIN IA). El resultado completa la celda `(a medir)` de ADR-02
 2. Corrida del finalista (Vía B) sobre corpus de cátedra.
 3. **El modelo ganador se registra en el ADR de embeddings** (ADR-023, precisando el alcance del
    ADR-025): proveedor y runtime adoptados, con la evidencia de §10.7 y su fecha.
+
+#### 10.7.11. Resultados iniciales: e5 (base/small), mpnet, nomic, Jina y Gemini (2026-10-10)
+
+Primeras corridas del protocolo. Corpus sintético `rag-benchmark-corpus.json` (16 fragmentos, 40
+consultas: 30 con respuesta y 10 de abstención), `top_k = 8`. Tres modelos locales ONNX int8, uno
+local como servicio aparte (Ollama) y uno cloud. Números **relativos** (§10.7.3).
+
+**Recuperación** (harness Vía A, `EmbeddingModelComparisonIT`):
+
+| Modelo | dims | recall@1 | recall@3 | recall@5 | MRR | Lat. P50 | Lat. P95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `multilingual-e5-base` (ONNX, baseline) | 768 | 100,0 % | 100,0 % | 100,0 % | 1.000 | 7 ms | 8 ms |
+| `multilingual-e5-small` (ONNX) | 384 | 96,7 % | 100,0 % | 100,0 % | 0.983 | 3 ms | 4 ms |
+| `paraphrase-multilingual-mpnet-base-v2` (ONNX) | 768 | 86,7 % | 93,3 % | 100,0 % | 0.909 | 6 ms | 8 ms |
+| `nomic-embed-text` (Ollama local) | 768 | 93,3 % | 100,0 % | 100,0 % | 0.967 | 30 ms | 38 ms |
+| `jina-embeddings-v3` (cloud) | 1024 | 96,7 % | 100,0 % | 100,0 % | 0.983 | 326 ms | 449 ms |
+| `gemini-embedding-001` (cloud) | 3072 | 100,0 % | 100,0 % | 100,0 % | 1.000 | 621 ms | 763 ms |
+
+Sobre este corpus sintético **la calidad separa**: e5-base, `nomic-embed-text`, Jina y Gemini llegan a
+`recall@3` = 100 %; **mpnet queda en 93,3 %** (falla 4 casos en rank 1 y 2 en el top-3, con similitudes
+de 0,27–0,58 en punteros / merge sort / memoria). En `recall@1`: e5-base/Gemini 100 %, e5-small y Jina
+96,7 %, nomic 93,3 %, mpnet 86,7 %. Todos ≥ el KPI (85 %). El `recall@3` del baseline coincide con el de
+la corrida del pipeline real (`RagQualityCalibrationIT` → 100 %). Detalle por caso de cada modelo
+(rank y similitud coseno) en
+[`…-multilingual-e5-base.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-multilingual-e5-base.md),
+[`…-multilingual-e5-small.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-multilingual-e5-small.md),
+[`…-paraphrase-multilingual-mpnet-base-v2.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-paraphrase-multilingual-mpnet-base-v2.md),
+[`…-nomic-embed-text.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-nomic-embed-text.md),
+[`…-jina-embeddings-v3.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-jina-embeddings-v3.md)
+y [`…-gemini-embedding-001.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-gemini-embedding-001.md).
+
+**Recursos** (host de desarrollo):
+
+| Modelo | Carga | RSS servicio (reposo) | Marginal servicio | RSS probe (marginal/pico) | CPU/consulta | Throughput |
+|---|---:|---:|---:|---:|---:|---:|
+| `multilingual-e5-base` (ONNX) | ~5,7 s | ~1,48 GiB | ~0,62 GiB | +845 / 904 MB | ~35 ms | ~117 q/s |
+| `multilingual-e5-small` (ONNX) | ~5,4 s | ~1,07 GiB | ~0,21 GiB | +623 / 680 MB | ~14 ms | ~302 q/s |
+| `paraphrase-multilingual-mpnet-base-v2` (ONNX) | ~5,6 s | ~1,48 GiB | ~0,62 GiB | +847 / 905 MB | ~30 ms | ~138 q/s |
+| `nomic-embed-text` (Ollama, servicio aparte) | ~1–2 s | — | — | ~327 MiB (`llama-server` + `ollama`) | n/d | n/d |
+| `multilingual-e5-base` (**TEI**, servicio aparte) | ~1–2 min (descarga) | — | — | ~3,2 GiB (fp32) | n/d | n/d |
+| `jina-embeddings-v3` (cloud) | — | ~0 local | ~0 local | — | ≈ 0 (offloaded) | limitado por red |
+| `gemini-embedding-001` (cloud) | — | ~0 local | ~0 local | — | ≈ 0 (offloaded) | limitado por red |
+
+**Vía B — pipeline real** (`RagEmbeddingViaBComparisonIT`): mismo corpus, indexado en `pgvector` HNSW y corrido por el benchmark real (`SupportPolicy` + citas):
+
+| Modelo | recall@3 | cita | abstención | cruces entre cohortes | KPI |
+|---|---:|---:|---:|---:|:---:|
+| `multilingual-e5-base` (baseline) | 100,0 % | 100,0 % | 0,0 % | 0 | ✓ |
+| `intfloat/multilingual-e5-base` (vía **TEI**, servicio aparte) | 100,0 % | 100,0 % | 0,0 % | 0 | ✓ |
+| `paraphrase-multilingual-mpnet-base-v2` | 93,3 % | 100,0 % | 0,0 % | 0 | ✓ |
+| `nomic-embed-text` | 100,0 % | 100,0 % | 0,0 % | 0 | ✓ |
+| `jina-embeddings-v3` * | 100,0 % | 100,0 % | 0,0 % | 0 | ✓ |
+
+\* **Jina** por Vía B requirió un cambio **temporal** en el adapter OpenAI-compatible (enviar
+`dimensions=768`), **revertido** al terminar: la prueba quedó registrada, pero el cambio **no** se
+conserva. En el estado actual del código, Jina solo entra por Vía A (ver §10.7.4).
+
+> **`e5-base` como servicio (TEI).** Se probó el patrón "sacar el modelo del proceso": **TEI**
+> (`ghcr.io/huggingface/text-embeddings-inference`) sirviendo `intfloat/multilingual-e5-base` y
+> expuesto por `/v1/embeddings` OpenAI-compatible. `llm-service` lo consume con el provider
+> `openai-compatible` (**sin cambios de código de ruteo**) y da `recall@3` = 100 %. Detalle: los
+> prefijos e5 (`query:`/`passage:`) **no** se aplican por defecto (acá igual dio 100 %; se pueden
+> agregar por config del adapter o del lado de TEI si el corpus real lo pide). **Recursos:** TEI con
+> el modelo **fp32** ocupa ~3,2 GiB en **su** contenedor (aislado de `llm-service`).
+
+> La Vía B **coincide** con la Vía A en `recall@3` (e5-base 100 %, mpnet 93,3 %, nomic 100 %): confirma que
+> el pipeline real recupera igual que el harness offline. Los modelos que **no** entran por Vía B hoy
+> necesitan cambio de adapter (OpenAI/Jina: parámetro `dimensions`; Gemini: implementar `embed()`) o
+> migración (e5-small, 384 dims). La Vía B **exige reindexar** (operación de datos, no DDL).
+
+> **Lectura (preliminar):** la calidad **separa**: e5-base, `nomic`, Jina y Gemini tocan el techo
+> (`recall@3` 100 %); mpnet baja a 93,3 %. La otra mitad del trade-off es
+> **latencia/costo/soberanía** (§8) vs. **footprint**: **in-process** (ONNX, ~0,2–0,6 GiB que **suman**
+> al servicio) · **servicio aparte** (Ollama ~0,32 GiB; TEI con e5 fp32 ~3,2 GiB, que **no** suman a
+> `llm-service` pero sí a la máquina) · **cloud** (~0 local pero ~326–763 ms por consulta y el material
+> sale). Sobre corpus sintético **todavía no alcanza para decidir** (§10.7.3): falta el corpus de
+> cátedra y casos difíciles (§10.6, §10.7.4). RSS del servicio sin ONNX (referencia del marginal):
+> ~0,86 GiB.
+
+> **Caveat de método (cloud).** La corrida de Gemini se hizo por **API directa con langchain4j** (fuera
+> del AI Gateway M1), porque el adapter Gemini del servicio **no implementa `embed()`**: es una
+> medición de **calidad del modelo**, no del camino productivo. En producto, cloud va **por M1**
+> (§10.7.9 #4) y con `outputDimensionality=768` para entrar en `vector(768)`; acá se midió a **3072
+> dims nativas**. Registrar el costo real con tokens sigue `(a medir)`. El candidato **OpenAI
+> `text-embedding-3-small`** también se intentó el 2026-10-10, pero la cuenta respondió
+> `insufficient_quota` (sin crédito): queda `(a medir)`.
+
+<!--
+  Nota operativa (no se renderiza) — qué hubo que tocar para que funcione cada proveedor y poder
+  medir. NADA de código de producción; solo entorno + un harness de test.
+
+  ONNX local (el proveedor `onnx-local` viene APAGADO por defecto y sin modelo distribuido):
+  - Variables de entorno (solo para la corrida):
+      LLM_ONNX_LOCAL_ENABLED=true
+      LLM_ONNX_LOCAL_MODEL_ID=multilingual-e5-base
+      LLM_ONNX_LOCAL_MODEL_PATH=/models/model_quantized.onnx
+      LLM_ONNX_LOCAL_TOKENIZER_PATH=/models/tokenizer.json
+  - Montaje de solo lectura del modelo dentro del contenedor:
+      ~/models/multilingual-e5-base:/models:ro
+  - Se aplicó con un overlay de Compose efímero FUERA del repo
+    (compose.yaml + compose.debug.yaml + compose.onnx-probe.yaml temporal), recreando `llm-service`.
+    Al terminar, el servicio se restauró a su estado original (LLM_ONNX_LOCAL_ENABLED=false) y se
+    limpió el overlay. No se tocaron `compose.yaml`, `compose.debug.yaml` ni `.env`.
+  - Los archivos del modelo (278 MB int8 + 17 MB tokenizer) NO se versionan (ADR-023): se descargan
+    de https://huggingface.co/Xenova/multilingual-e5-base y se montan como volumen.
+  - Para `multilingual-e5-small` (384 dims) se repitió el MISMO procedimiento apuntando el env y el
+    overlay a ~/models/multilingual-e5-small (int8, 113 MB).
+  - Para `paraphrase-multilingual-mpnet-base-v2` (MPNet, 768 dims, ~278 MB) se repitió igual, con un
+    detalle: es de OTRA familia, así que NO lleva los prefijos e5 "query:"/"passage:". El harness los
+    aplica SOLO si el model-id contiene "e5"; y para el pipeline (Vía B) los prefijos del provider se
+    vacían por config (LLM_PROVIDER_ONNX_LOCAL_QUERY_PREFIX="" y _DOCUMENT_PREFIX="").
+
+  OpenAI-compatible local (Ollama, Vía A):
+  - Se corrió un contenedor `ollama/ollama` con `-p 11434:11434` y `ollama pull nomic-embed-text`
+    (768 dims, gguf, 274 MB). El harness lo usó con LLM_EMBEDDING_FAMILY=openai,
+    LLM_EMBEDDING_MODEL=nomic-embed-text, OPENAI_BASE_URL=http://localhost:11434/v1 y una api key
+    dummy (OPENAI_API_KEY=ollama). Al ser servicio aparte, su RAM/CPU NO se suman a `llm-service`.
+  - Es el camino más simple para probar cualquier endpoint OpenAI-compatible gratis (Ollama / Jina /
+    Mistral) sin tocar producción. Jina (`jina-embeddings-v3`, 1024 dims) se midió con su free key
+    (https://api.jina.ai/v1) pasada solo por entorno; NUNCA al repo.
+  - TEI (Text Embeddings Inference): se levantó `ghcr.io/huggingface/text-embeddings-inference:cpu-latest`
+    con `--model-id intfloat/multilingual-e5-base` en el puerto 8080 y se apuntó el provider
+    `openai-compatible` a http://localhost:8080/v1 (sin cambios de código de ruteo). recall@3 = 100 %.
+    RAM del contenedor TEI con fp32 ~3,2 GiB (aislada de llm-service). Es el patrón "modelo como
+    servicio" para e5-base. Los prefijos e5 no se aplicaron (no hizo falta en el corpus sintético).
+
+  Cloud (Gemini, Vía A):
+  - El harness soporta LLM_EMBEDDING_FAMILY=onnx|openai|gemini. Para cloud se pasó la API key por
+    entorno (GEMINI_API_KEY / OPENAI_API_KEY), NUNCA al repo ni a .env. Se usó la capa gratuita de
+    Google AI Studio. OpenAI quedó bloqueado por falta de crédito (insufficient_quota) y NO se midió.
+  - Gemini usa taskType distinto para query (RETRIEVAL_QUERY) y documento (RETRIEVAL_DOCUMENT);
+    para cloud NO se aplican los prefijos e5 "query:"/"passage:" (solo la familia ONNX local los usa).
+  - La llamada cloud fue DIRECTA con langchain4j (HttpClient del propio test), sin pasar por el AI
+    Gateway M1, porque el adapter Gemini del servicio todavía no implementa embed(). Desviación
+    consciente y acotada a la medición (ver Caveat de método arriba).
+  - Harness usado en el spike (NO versionado): app/src/test/java/.../it/EmbeddingModelComparisonIT.java.
+
+  Vía B (pipeline real):
+  - Harness de Vía B usado en el spike (NO versionado): app/src/test/java/.../it/RagEmbeddingViaBComparisonIT.java. Registra el
+    deployment (onnx-local u openai-compatible), indexa el corpus con el modelo y corre el benchmark
+    real; escribe via-b-<modelo>.md. Se corrió con mpnet (93,3 % recall@3) y nomic/Ollama (100 %),
+    coincidiendo con la Vía A. No crea tablas, migraciones ni dependencias.
+  - Los modelos que no entran por Vía B hoy requieren cambio de adapter (OpenAI/Jina: dimensions;
+    Gemini: embed()) o migración (e5-small 384). Nada de eso se hizo: son §3.
+-->
 
 ---
 
