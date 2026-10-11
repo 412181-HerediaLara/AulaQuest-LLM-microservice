@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -93,5 +94,51 @@ class DocumentUploadValidatorTest {
     big[3] = 'F';
     big[4] = '-';
     return big;
+  }
+
+  @Test
+  void validatePdfMediaTypeAcceptsOnlyPdf() {
+    assertThatCode(() -> validator.validatePdfMediaType("application/pdf"))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> validator.validatePdfMediaType("application/msword"))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("UNSUPPORTED_MEDIA_TYPE"));
+  }
+
+  @Test
+  void validateDeclaredMaterialSizeEnforcesTheConfiguredCap() {
+    long cap = 26_214_400L;
+    var sizeValidator = new DocumentUploadValidator(cap);
+    assertThatCode(() -> sizeValidator.validateDeclaredMaterialSize(1024L))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> sizeValidator.validateDeclaredMaterialSize(cap))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> sizeValidator.validateDeclaredMaterialSize(null))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("SIZE_LIMIT_EXCEEDED"));
+    assertThatThrownBy(() -> sizeValidator.validateDeclaredMaterialSize(0L))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("SIZE_LIMIT_EXCEEDED"));
+    assertThatThrownBy(() -> sizeValidator.validateDeclaredMaterialSize(cap + 1))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("SIZE_LIMIT_EXCEEDED"));
+  }
+
+  @Test
+  void validatePdfSignatureRejectsAnythingWithoutThePdfMagic() {
+    assertThatCode(() -> validator.validatePdfSignature("%PDF-1.7".getBytes()))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> validator.validatePdfSignature("PK\u0003\u0004docx".getBytes()))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("INVALID_FILE"));
+    assertThatThrownBy(() -> validator.validatePdfSignature(null))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("INVALID_FILE"));
   }
 }

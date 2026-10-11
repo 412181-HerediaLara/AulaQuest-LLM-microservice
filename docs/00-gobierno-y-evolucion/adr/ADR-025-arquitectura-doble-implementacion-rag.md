@@ -30,6 +30,10 @@
   embeddings, la dimensión, el filtrado por metadatos, la granularidad, la cuantización, el chunking,
   la búsqueda agéntica/GraphRAG, el contexto largo y la capa de jueces **siguen pendientes de
   medición o de aprobación** (`AGENTS.md` §3). Este ADR **no cierra** ninguna de esas decisiones.
+- **Alcance de esta revisión (2026-10-11):** incorpora el **contrato de entrada con Tema 02**
+  (ingesta por referencia autorizada: eventos, URL prefirmada, referencia + hash, resultado por
+  evento) desde el spike `04` §12.6. Es un contrato **acordado con Cursos, pendiente de
+  implementación** (H05, T13–T33); no decide nada del modo de recuperación ni crea dependencias.
 
 ## Contexto
 
@@ -49,6 +53,15 @@ Restricciones que enmarcan la decisión (verificadas en el repositorio):
 | La plataforma usa Java/Spring exclusivo; toda llamada a un modelo pasa por el AI Gateway (M1) | ADR-005, ADR-001 |
 | No se crean tablas, migraciones ni dependencias nuevas en este spike | Regla del spike y `AGENTS.md` §3 |
 | La dimensión del embedding está fijada hoy en `vector(768)`; elegir otra dimensión en el barrido de selección exigiría migración | `V28__tutor_conversations_and_rag.sql`, spike `04` §4.2.1 |
+| La FASE 1 (ingesta) no arranca de una subida propia: el material entra por **contrato con Tema 02** (evento `COURSE_MATERIAL_PUBLISHED`), se lee por **URL prefirmada** y se persiste **referencia + hash**, sin binario | AsyncAPI [material-ingesta](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml), H05 (T13–T33), spike `04` §12.6 |
+
+**La entrada de material no depende de la modalidad.** La doble implementación decide **cómo se
+recupera y se sintetiza** (léxico vs. vectorial); el **contrato de entrada es común**: el material lo
+posee **Tema 02** y llega por referencia autorizada (evento `COURSE_MATERIAL_PUBLISHED` /
+`COURSE_MATERIAL_RETIRED`), se descarga por **URL prefirmada**, se verifica su **hash SHA-256** y se
+persiste **referencia + hash** (sin binario). Ambos modos indexan el **mismo** material y respetan el
+mismo aislamiento por `courseCohortId`. El contrato y sus puntos abiertos están detallados en el
+spike `04` §12.6 y en el AsyncAPI de material-ingesta.
 
 El **set de evaluación de recuperación** que el spike exige **ya existe** como suite de benchmark del
 RAG; se **reutiliza** para medir, no se crea uno nuevo. Las mediciones cuantitativas siguen marcadas
@@ -230,11 +243,17 @@ código vigente en cada paso y los puntos que no admiten improvisación (`AGENTS
 
 | Paso | Qué se hace | Componente vigente / artefacto |
 |---|---|---|
-| 1 | Extraer texto por página | `TikaDocumentExtractionAdapter`, `PdfBoxTableExtractionAdapter`, `TesseractOcrAdapter` |
-| 2 | Chunking estructural determinístico (encabezados + párrafos; 300–500 palabras; bloques atómicos enteros) | `TextChunker` |
-| 3 | Metadatos por chunk (`document_id`, `course_cohort_id`, `page_number`, `section_title`, `content_hash`, idioma, visibilidad) + dedup | `RagMaterialIndexer` / `RagIngestionService` |
-| 4 | Indexar en **FTS nativo**: `tsvector` generado (`setweight` título 'A' + contenido 'B') + índice **GIN** + índice por `scope_id` | *(nuevo)* `LexicalIndexPort` |
-| 5 | Un fallo de embeddings **no aborta** la ingesta (clasifica y queda recuperable) | ya cubierto por el pipeline actual |
+| 1 | Recibir el **evento de material** de Tema 02 (`COURSE_MATERIAL_PUBLISHED`) y **encolar** el trabajo | `CourseMaterialListener` (adaptador Kafka) |
+| 2 | **Descargar** el objeto por URL prefirmada y **verificar** el `contentHash` (SHA-256) | *(nuevo)* cliente de descarga + verificación |
+| 3 | Extraer texto por página | `TikaDocumentExtractionAdapter`, `PdfBoxTableExtractionAdapter`, `TesseractOcrAdapter` |
+| 4 | Chunking estructural determinístico (encabezados + párrafos; 300–500 palabras; bloques atómicos enteros) | `TextChunker` |
+| 5 | Metadatos por chunk (`document_id`, `course_cohort_id`, `page_number`, `section_title`, `content_hash`, idioma, visibilidad) + dedup (exacto por `content_hash`; casi-duplicados intra-documento con SimHash, spike `04` `§6.3`) + persistir `object_ref` (sin binario) | `RagMaterialIndexer` / `RagIngestionService` |
+| 6 | Indexar en **FTS nativo**: `tsvector` generado (`setweight` título 'A' + contenido 'B') + índice **GIN** + índice por `scope_id` | *(nuevo)* `LexicalIndexPort` |
+| 7 | Un fallo de embeddings **no aborta** la ingesta (clasifica y queda recuperable); publicar `MATERIAL_INDEXED` / `MATERIAL_INDEXING_FAILED` | ya cubierto por el pipeline actual |
+
+La ingesta entra por el **contrato con Tema 02** (spike `04` §12.6): el archivo es de Cursos, Tema 07
+lo lee por referencia y persiste referencia + hash. La **modalidad de recuperación no cambia este
+paso**.
 
 La ingesta es **idempotente por `content_hash`** y mantiene el **aislamiento por `course_cohort_id`**
 (partición obligatoria).
@@ -298,6 +317,12 @@ flowchart TD
 - La calibración del modo léxico prioriza **precision**: en la síntesis extractiva un fragmento
   irrelevante sobre el umbral se **cita textualmente** y contamina la respuesta (no hay LLM que lo
   filtre).
+- **Rango del score por modalidad (regla de dominio).** El score de coseno vive en `[-1,1]` y el de
+  `ts_rank_cd` en un rango no acotado y creciente. La compuerta `SupportPolicy` no compara rangos
+  distintos "a ojo": se adopta como regla de dominio que **el adaptador léxico normaliza su score a
+  `[0,1]`** antes de entregarlo a `RagCitationFactory` y a la compuerta, de modo que `minScore`
+  conserva una semántica única. La regla vive en `domain`, no en el adapter. *(Cierra `§12.3 #1` del
+  spike `04`.)*
 
 #### Pendiente de aprobación (`AGENTS.md` §3) — fuera de esta decisión
 
@@ -306,6 +331,26 @@ flowchart TD
 3. **Dependencia nueva** solo si se adopta BM25 real (`pg_search`/`pg_fts`) o Lucene como fallback.
 
 Ninguno de estos tres se da por hecho en este ADR.
+
+#### Cierre del modo SIN IA (alcance congelado)
+
+El modo SIN IA queda **especificado por completo** para implementarse; no quedan huecos de diseño.
+
+**Baseline (entra, sin dependencias nuevas):**
+- Motor léxico FTS nativo (`tsvector` + GIN + `ts_rank_cd`).
+- Dedup exacto por `content_hash` + casi-duplicados **intra-documento** con SimHash (spike `04` `§6.3`).
+- Normalización de español en la tokenización (tildes/elisiones).
+- Síntesis extractiva por plantilla + citas verbatim.
+- Selector de modalidad por config + fallback CON IA → SIN IA + "modalidad usada" en el contrato.
+
+**Diferido (con disparador medible, no adoptado):**
+- BM25 real (`pg_search`/`pg_fts`) o Lucene → sólo si `recall@3 < 85 %` (Pendientes #4).
+- Dedup **cross-corpus** (MinHash + LSH) → sólo si se miden duplicados entre documentos (`§6.3`).
+- Híbrido RRF / MMR / reranking / semantic cache → fuera del baseline.
+
+**Estado de implementación: Pendiente.** Ninguna tarea del modo SIN IA está construida hoy; el
+servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A `LLM-EP09-H10`**
+(indexado) y **HU-B `LLM-EP09-H11`** (consulta + conmutación), detalladas en el spike `04` `§11`.
 
 ## Consecuencias
 
@@ -375,8 +420,9 @@ Ninguno de estos tres se da por hecho en este ADR.
 3. **Decidir el proveedor de embeddings (local ONNX vs. cloud)** con el spike de medición de ADR-023
    (`Pendientes` #2): tamaño de imagen, RAM residente y latencia por consulta/lote en el pod objetivo.
    Hasta entonces, **ONNX no está confirmado** como default.
-4. Si la calidad léxica medida no alcanza, **propuesta de aprobación** de la extensión BM25 (o
-   Lucene) como historia nueva.
+4. **BM25 real / Lucene (sólo con disparador).** Se propone sólo si la medición del baseline FTS
+   arroja `recall@3 < 85 %` o el diagnóstico por modo de fallo lo justifica; implica dependencia nueva
+   (aprobación `AGENTS.md` §3).
 5. Si se adopta JEV, **aprobación de la dependencia/proveedor** y del cambio de contrato de
    consumidor; si no, quedarse con un clasificador local detrás de `DecisionPort`.
 6. **Historias de implementación derivadas propuestas** (no cargadas en Taiga): **HU-A
@@ -399,10 +445,19 @@ Ninguno de estos tres se da por hecho en este ADR.
     página) y si conviene multi-query/HyDE, MMR o contextual retrieval; la búsqueda agéntica y
     GraphRAG/LazyGraphRAG quedan **fuera** de adopción. El chunking baseline (`§6.1`) es recursive
     ~512 tokens + 10 % solape, y cambiarlo **obliga a re-indexar**.
+11. **Dedup cross-corpus (sólo con disparador).** Adoptar MinHash + LSH con tabla de firmas si se
+    miden casi-duplicados **entre** documentos; hoy el baseline deduplica sólo intra-documento
+    (spike `04` `§6.3`). Implica migración + dependencia (aprobación `AGENTS.md` §3).
+12. **Puntos abiertos del contrato con Tema 02** (spike `04` §12.6): payload de `COURSE_ARCHIVED`
+    (bloqueado con Cursos), columnas `unit`/`topic` (migración, H05 T33), `visibility` del material
+    (en la adenda, ausente del AsyncAPI) y conciliación del tope **20 MB (AsyncAPI) vs. 25 MB
+    (adenda)**. El contrato de ingesta lo implementa **`LLM-EP09-H05`** (T13–T33), no este ADR.
 
 ## Referencias
 
 - Informe comparado: [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md).
+- Detalle del modo SIN IA y del dedup: spike `04` `§3` (motor léxico), `§6.3` (dedup de casi-duplicados) y `§12` (proceso operativo).
+- Contrato de ingesta con Tema 02: AsyncAPI [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml) y adenda borrador [`tema-02-adenda-ingesta-rag-borrador.md`](../../contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md) (spike `04` §12.6; implementación H05, T13–T33).
 - Spike multifuente: [`02 — Spike RAG multifuente`](../../03-capacidades-de-ia/rag-e-ingesta/02-spike-rag-multifuente.md) y [`01 — Almacenamiento e ingesta`](../../03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md).
 - Historia y tareas: [`spike-01-rag-comparado.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-09/spike-01-rag-comparado.md) · [`spike-01.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/tareas/ep-09/spike-01.md).
 - ADR relacionados: [ADR-023](ADR-023-proveedor-de-embeddings-rag.md), [ADR-024](ADR-024-aprobacion-dependencias-ocr-y-migraciones-rag.md), [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api), [ADR-004](../02-decisiones-y-pendientes.md).

@@ -1,0 +1,172 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainDetailResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainsResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderItemResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProvidersResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.SummaryResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.TimeseriesResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeclareFunds;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiConsumptionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiProviderFundsService;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Consumo y costo de IA para el administrador (Fase 1, solo lectura).
+ * Solo ADMIN. No expone alumnos, prompts ni respuestas. */
+@RestController
+@RequestMapping("${app.api.private-path}/admin/consumption")
+public class AiConsumptionController {
+  /** Parametro con el primer dia del rango. */
+  private static final String PARAM_FROM = "from";
+  /** Parametro con el ultimo dia del rango. */
+  private static final String PARAM_TO = "to";
+  /** Parametro que incluye los cursos sin IA. */
+  private static final String PARAM_INCLUDE_NON_AI = "include_non_ai";
+
+  /** Consultas de consumo y costo. */
+  private final AiConsumptionService service;
+
+  /** Saldo por proveedor y carga de fondos. */
+  private final AiProviderFundsService funds;
+
+  /** Exige el rol ADMIN y la identidad que llega por el Gateway. */
+  private final GoldenSetAuthorization authorization;
+
+  /** Reloj que fija el dia de hoy en UTC. */
+  private final Clock clock;
+
+  /** @param serviceParam consultas de consumo y costo
+   * @param fundsParam saldo por proveedor y carga de fondos
+   * @param authorizationParam validacion del rol ADMIN
+   * @param clockParam reloj UTC */
+  public AiConsumptionController(
+      AiConsumptionService serviceParam,
+      AiProviderFundsService fundsParam,
+      GoldenSetAuthorization authorizationParam,
+      Clock clockParam) {
+    this.service = serviceParam;
+    this.funds = fundsParam;
+    this.authorization = authorizationParam;
+    this.clock = clockParam;
+  }
+
+  /** @param from primer dia, ISO-8601; no afecta la medicion del mes
+   * @param to ultimo dia, ISO-8601; por defecto hoy
+   * @param includeNonAi si incluye cursos sin IA; por defecto false
+   * @return el consumo del mes en curso frente al techo mensual */
+  @GetMapping("/summary")
+  public SummaryResponse summary(
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
+    authorization.requireAdmin();
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    return SummaryResponse.of(
+        filter, service.monthSummary(filter, today), funds.balance(filter.includeNonAi()));
+  }
+
+  /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
+   * @return el saldo de cada proveedor con uso, sin depender de un rango */
+  @GetMapping("/providers")
+  public ProvidersResponse providers(
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
+    authorization.requireAdmin();
+    return ProvidersResponse.of(funds.providers(ConsumptionFilter.parseIncludeNonAi(includeNonAi)));
+  }
+
+  /** Declara el total aportado vigente de un proveedor. Repetir el pedido con
+   * la misma Idempotency-Key y el mismo cuerpo no duplica la carga.
+   * @param providerKey proveedor, por ejemplo {@code groq}
+   * @param idempotencyKey UUID que identifica el pedido; obligatorio
+   * @param body monto vigente y motivo
+   * @return el saldo del proveedor tras la carga */
+  @PutMapping("/providers/{provider_key}/funds")
+  public ProviderItemResponse declareFunds(
+      @PathVariable("provider_key") String providerKey,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+      @RequestBody ProviderFundsRequest body) {
+    CallerIdentity actor = authorization.requireAdmin();
+    var command =
+        new DeclareFunds(providerKey, body.amountUsd(), body.reason(), parseKey(idempotencyKey), actor);
+    return ProviderItemResponse.from(funds.declareFunds(command));
+  }
+
+  private static UUID parseKey(String text) {
+    try {
+      return UUID.fromString(text == null ? "" : text.trim());
+    } catch (IllegalArgumentException exception) {
+      throw new InvalidConsumptionParameterException(
+          "Idempotency-Key", "Idempotency-Key es obligatoria y debe ser un UUID", exception);
+    }
+  }
+
+  /** @param from primer dia, ISO-8601; por defecto el inicio del mes
+   * @param to ultimo dia, ISO-8601; por defecto hoy
+   * @param includeNonAi si incluye cursos sin IA; por defecto false
+   * @return el consumo por dominio, del que mas cuesta al que menos */
+  @GetMapping("/domains")
+  public DomainsResponse domains(
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
+    authorization.requireAdmin();
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    return DomainsResponse.of(filter, service.domains(filter));
+  }
+
+  /** @param granularity day, week o month; obligatoria
+   * @param domain dominio de la lista cerrada, o nulo para el total
+   * @param from primer dia, ISO-8601; por defecto el inicio del mes
+   * @param to ultimo dia, ISO-8601; por defecto hoy
+   * @param includeNonAi si incluye cursos sin IA; por defecto false
+   * @return la evolucion del consumo, con todos los periodos del rango */
+  @GetMapping("/timeseries")
+  public TimeseriesResponse timeseries(
+      @RequestParam(name = "granularity", required = false) String granularity,
+      @RequestParam(name = "domain", required = false) String domain,
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
+    authorization.requireAdmin();
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    var query =
+        new TimeseriesQuery(filter, Granularity.parse(granularity), service.optionalDomain(domain));
+    var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    return TimeseriesResponse.of(query, service.timeseries(query, today));
+  }
+
+  /** @param domain dominio de la lista cerrada
+   * @param from primer dia, ISO-8601; por defecto el inicio del mes
+   * @param to ultimo dia, ISO-8601; por defecto hoy
+   * @param includeNonAi si incluye cursos sin IA; por defecto false
+   * @return el detalle del dominio, con su latencia y sus modelos */
+  @GetMapping("/domains/{domain}")
+  public DomainDetailResponse domain(
+      @PathVariable("domain") String domain,
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
+    authorization.requireAdmin();
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    return DomainDetailResponse.of(filter, service.domain(filter, domain));
+  }
+}

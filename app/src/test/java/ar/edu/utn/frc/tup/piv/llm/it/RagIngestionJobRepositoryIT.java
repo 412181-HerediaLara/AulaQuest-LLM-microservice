@@ -169,6 +169,74 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
         .isAfter(OffsetDateTime.now().plusSeconds(RETRY_DELAY.toSeconds() - 5));
   }
 
+  /** La URL prefirmada es un secreto y vence en 30 min: no se conserva tras cerrar el job. */
+  @Test
+  void markSucceededPurgesThePresignedUrl() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.RUNNING, 0, OffsetDateTime.now());
+
+    repository.markSucceeded(job.id(), aDocument());
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().url()).isNull();
+  }
+
+  @Test
+  void markDeadLetterPurgesThePresignedUrl() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.RUNNING, 0, OffsetDateTime.now());
+
+    repository.markDeadLetter(job.id(), 1, "PERMANENT_ERROR");
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().url()).isNull();
+  }
+
+  /** #3964/seguridad: en un job con descriptor, FAILED purga la URL prefirmada
+   * y por lo tanto no se puede reintentar sin republicar. */
+  @Test
+  void markFailedPurgesThePresignedUrlOfAReferenceJobAndBlocksRetry() {
+    RagIngestionJob job = enqueuedDescriptor();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now());
+
+    repository.markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().url()).isNull();
+    assertThat(repository.retryFailed(job.id())).isFalse();
+  }
+
+  /** Los jobs sin descriptor (LINK/VIDEO/legacy) conservan su URL y sí se reintentan. */
+  @Test
+  void markFailedKeepsTheUrlOfAJobWithoutDescriptorSoItCanBeRetried() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now());
+
+    repository.markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().url()).isEqualTo("https://x");
+    assertThat(repository.retryFailed(job.id())).isTrue();
+  }
+
+  private RagIngestionJob enqueuedDescriptor() {
+    return repository
+        .enqueue(
+            cohort,
+            new RagIngestionJob.Source(
+                UUID.randomUUID().toString(),
+                SourceType.FILE,
+                "https://storage.internal/f.pdf?sig=x",
+                null,
+                1,
+                null,
+                "course-materials/cohorts/x/f.pdf",
+                "a".repeat(64),
+                "application/pdf",
+                "f.pdf",
+                2048L,
+                null,
+                null,
+                null))
+        .orElseThrow();
+  }
+
   /** `next_attempt_at` crudo: {@code RagIngestionJob.Progress} no lo expone. */
   private OffsetDateTime nextAttemptAt(UUID jobId) {
     return jdbc.queryForObject(

@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +48,7 @@ public class RealCalibrationExecutor {
   /** Política de settings de inferencia, capability-driven. */
   private final CalibrationInferencePolicy policy;
   /** Repositorio de habilidades técnicas activas por curso (rúbricas modulares). */
-  private final EvaluatorSkillRepository skillRepository;
+  private final Optional<CalibrationSkillsVersions> skillsVersions;
   /** Prompts de evaluación y parseo de la respuesta del proveedor. */
   private final CalibrationEvaluationPrompts prompts;
 
@@ -77,7 +78,8 @@ public class RealCalibrationExecutor {
     this.registry = providerAccess.registry();
     this.json = jsonParam;
     this.policy = policyParam;
-    this.skillRepository = skillRepositoryParam;
+    this.skillsVersions =
+        Optional.ofNullable(skillRepositoryParam).map(CalibrationSkillsVersions::new);
     this.prompts = new CalibrationEvaluationPrompts(jsonParam);
   }
 
@@ -194,9 +196,11 @@ public class RealCalibrationExecutor {
     int completed = 0;
     String fingerprint = null;
     var activeSkills =
-        skillRepository != null && execution.courseId() != null
-            ? skillRepository.findActiveByCourse(execution.courseId())
-            : List.<EvaluatorSkill>of();
+        execution.courseId() == null
+            ? List.<EvaluatorSkill>of()
+            : skillsVersions
+                .map(versions -> versions.beginRun(runId, execution.courseId()))
+                .orElseGet(List::<EvaluatorSkill>of);
     List<Map<String, Integer>> allHuman = new ArrayList<>();
     List<Map<String, Integer>> allModel = new ArrayList<>();
     for (var item : execution.cases()) {
@@ -223,8 +227,23 @@ public class RealCalibrationExecutor {
     var metrics = CalibrationMetrics.assessDynamic(allHuman, allModel, execution.dynamicWeights());
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
     runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
+    boolean outdated = skillsChanged(runId, execution);
+    if (outdated) {
+      runs.expire(runId, "SKILLS_CHANGED");
+    }
     runs.refreshStability(runId);
-    return metrics.passed();
+    return metrics.passed() && !outdated;
+  }
+
+  /** Indica si el curso cambió sus skills mientras corría la calibración.
+   * @param runId corrida que termina
+   * @param execution datos de la corrida
+   * @return true si la versión de skills registrada ya no es la vigente */
+  private boolean skillsChanged(UUID runId, CalibrationRunRepository.Execution execution) {
+    return execution.courseId() != null
+        && skillsVersions
+            .map(versions -> versions.isOutdated(runId, execution.courseId()))
+            .orElse(false);
   }
 
   /** T-658: una corrida institucional habilita (o vuelve a dejar en candidato)
