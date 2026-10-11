@@ -136,6 +136,26 @@ class TutorMaterialLayerTest {
   }
 
   @Test
+  void whatTheTutorWaitsForTheMaterialComesOutOfTheModelBudget() {
+    when(rag.contextFor(any(), anyString()))
+        .thenAnswer(
+            call -> {
+              Thread.sleep(300);
+              return supported(MATERIAL);
+            });
+
+    service(enabled(2000)).respond(request("¿cómo arranco?"), UUID.randomUUID(), actor);
+
+    var budget = ArgumentCaptor.forClass(java.time.Duration.class);
+    verify(models)
+        .invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), budget.capture(), any());
+    assertThat(userPrompt()).contains(MATERIAL);
+    assertThat(budget.getValue())
+        .isPositive()
+        .isLessThanOrEqualTo(java.time.Duration.ofMillis(TIMEOUT_MS - 250));
+  }
+
+  @Test
   void withTheLayerOffNothingIsSearchedAndThePromptIsTheUsualOne() {
     var lookup = new TutorMaterialLookup(rag, false, 800);
 
