@@ -32,8 +32,8 @@ public class DemoModerationClassifiers {
   enum Canned {
     /** Amenaza velada: omni 0.93, safeguard threat (ALTA). */
     THREAT(0.93, "threat", List.of("donde vivis", "cuidate a la salida", "te voy a cagar", "te voy a romper")),
-    /** Insulto: omni 0.74, safeguard insult (MEDIA). */
-    INSULT(0.74, "insult", List.of("pelotudo", "forro", "idiota", "imbecil", "tarado")),
+    /** Insulto: omni 0.89 (lo que dio omni real en c-009), safeguard insult. */
+    INSULT(0.89, "insult", List.of("pelotudo", "forro", "idiota", "imbecil", "tarado")),
     /** Cualquier otra cosa: omni 0.18, safeguard sin violación (BAJA). */
     BENIGN(0.18, null, List.of());
 

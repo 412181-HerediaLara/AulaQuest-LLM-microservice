@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -140,8 +141,29 @@ public class GatewayExecutor {
    * @param <T> tipo del resultado
    * @param target destino lógico
    * @param execution parámetros de ejecución
-   * @param failure política de errores */
-  public record Spec<T>(Target target, Execution<T> execution, FailurePolicy failure) {
+   * @param failure política de errores
+   * @param attribution dominio, curso y usuario; {@code NONE} si no se informa */
+  public record Spec<T>(
+      Target target,
+      Execution<T> execution,
+      FailurePolicy failure,
+      AiCallAttribution attribution) {
+    /** Constructor para quien todavía no informa dominio, curso ni usuario.
+     * @param targetParam destino lógico
+     * @param executionParam parámetros de ejecución
+     * @param failureParam política de errores */
+    public Spec(
+        Target targetParam, Execution<T> executionParam, FailurePolicy failureParam) {
+      this(targetParam, executionParam, failureParam, AiCallAttribution.NONE);
+    }
+
+    /** Normaliza la atribución ausente. */
+    public Spec {
+      if (attribution == null) {
+        attribution = AiCallAttribution.NONE;
+      }
+    }
+
     /** @return función solicitada */
     public ModelFunction function() {
       return target.function();
@@ -232,14 +254,35 @@ public class GatewayExecutor {
     return new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation);
   }
 
-  /** Datos de una ejecución en curso, para registrar el resultado.
-   * @param breaker breaker del proveedor, o {@code null} si está deshabilitado
+  // Datos de una ejecución en curso, para registrar el resultado.
+  /** @param breaker breaker del proveedor, o {@code null} si no hay
    * @param provider proveedor normalizado (minúsculas)
    * @param function función de IA solicitada
    * @param started inicio, en nanos de {@link System#nanoTime()}
-   * @param finished permiso ya finalizado; evita doble cierre en TUTOR */
+   * @param finished permiso ya finalizado; evita doble cierre en TUTOR
+   * @param attribution dominio, curso y usuario */
   record CallContext(
-      CircuitBreaker breaker, String provider, ModelFunction function, long started, AtomicBoolean finished) { }
+      CircuitBreaker breaker,
+      String provider,
+      ModelFunction function,
+      long started,
+      AtomicBoolean finished,
+      AiCallAttribution attribution) {
+    CallContext(
+        CircuitBreaker breakerParam,
+        String providerParam,
+        ModelFunction functionParam,
+        long startedParam,
+        AtomicBoolean finishedParam) {
+      this(
+          breakerParam,
+          providerParam,
+          functionParam,
+          startedParam,
+          finishedParam,
+          AiCallAttribution.NONE);
+    }
+  }
 
   /** Realiza un único intento, valida la respuesta y registra el resultado.
    * @param <T> tipo del resultado
@@ -263,8 +306,8 @@ public class GatewayExecutor {
     int out = tokens != null ? tokens[1] : 0;
     if (operation != null && operation.remaining().isZero()) {
       onCallFinished(ctx);
-      recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.TIMEOUT, in, out, attempt);
-      budget.record(ctx.function(), usageLog.costOf(ctx.provider(), in, out));
+      recordChargedTimeout(ctx, spec.model(), elapsed(ctx.started()), in, out, attempt);
+      budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
       throw new Timeout(new java.util.concurrent.TimeoutException());
     }
     try {
@@ -277,7 +320,7 @@ public class GatewayExecutor {
     }
     onCallFinished(ctx);
     recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.OK, in, out, attempt);
-    budget.record(ctx.function(), usageLog.costOf(ctx.provider(), in, out));
+    budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
     return result;
   }
 
@@ -315,10 +358,27 @@ public class GatewayExecutor {
 
   final void recordOutcome(
       CallContext ctx, String model, long latencyMs, Outcome outcome, int in, int out, int attempt) {
+    record(ctx, model, new GatewayUsageLog.CallMetrics(latencyMs, outcome, in, out, attempt));
+  }
+
+  // Registra el vencimiento de la operación que igual descontó del presupuesto.
+  /** @param ctx datos de la ejecución en curso
+   * @param model modelo usado
+   * @param latencyMs latencia observada
+   * @param in tokens de entrada
+   * @param out tokens de salida
+   * @param attempt número de intento */
+  final void recordChargedTimeout(
+      CallContext ctx, String model, long latencyMs, int in, int out, int attempt) {
+    record(
+        ctx, model, new GatewayUsageLog.CallMetrics(latencyMs, Outcome.TIMEOUT, in, out, attempt, true));
+  }
+
+  private void record(CallContext ctx, String model, GatewayUsageLog.CallMetrics metrics) {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(
-            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model),
-            new GatewayUsageLog.CallMetrics(latencyMs, outcome, in, out, attempt)));
+            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model), metrics),
+        ctx.attribution());
   }
 
   /** Registra el vencimiento de TUTOR antes de adquirir permiso o iniciar inferencia.

@@ -4,9 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationW
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker.QueueSettings;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker.Storage;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,13 +32,12 @@ public class ModerationQueueConfig {
     return new QueueSettings(batchSize, maxAttempts, retryDelayMs, maxRetryDelayMs);
   }
 
-  /** @param router Round Robin de proveedores
-   * @param severity clasificador de severidad
+  /** @param router router de los reintentos de la cola (más tiempo por proveedor)
    * @return clasificadores que usa el worker de la cola */
   @Bean
   public Classifiers moderationWorkerClassifiers(
-      RoundRobinModerationRouter router, SeverityClassifier severity) {
-    return new Classifiers(router, severity);
+      @Qualifier("moderationWorkerRouter") RoundRobinModerationRouter router) {
+    return new Classifiers(router);
   }
 
   /** @param queue cola de re-moderación

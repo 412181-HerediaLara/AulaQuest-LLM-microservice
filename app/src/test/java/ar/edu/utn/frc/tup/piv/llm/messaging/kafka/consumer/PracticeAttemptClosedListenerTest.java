@@ -89,7 +89,7 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().learnerId()).isEqualTo(learnerId);
     assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
-    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
@@ -136,7 +136,7 @@ class PracticeAttemptClosedListenerTest {
 
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
-    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
@@ -146,7 +146,7 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", "{}"));
 
     verify(evaluation, never()).evaluate(any());
-    verify(deadLetter).send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
   }
 
   @Test
@@ -161,7 +161,7 @@ class PracticeAttemptClosedListenerTest {
 
     verify(evaluation, never()).evaluate(any());
     verify(deadLetter, times(2))
-        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
   }
 
   @Test
@@ -170,12 +170,12 @@ class PracticeAttemptClosedListenerTest {
     receive("{\"noEventId\":true}");
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()).replace(eventId.toString(), "no-uuid"));
 
-    verify(deadLetter).send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
         eq("Evento sin eventId"));
-    verify(deadLetter).send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
         eq("eventId no es un UUID válido"));
     verify(deadLetter, times(3))
-        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
   }
@@ -257,12 +257,30 @@ class PracticeAttemptClosedListenerTest {
         attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(TRACEPARENT, requestId));
 
     assertRejectedWithoutReserving(
-        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres");
+        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
+            + " o con caracteres de control o separadores de línea");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"intento/123", "curso:123", "req 1", "ana@alumno.edu", "petición-1"})
+  void printableRequestIdsEvaluateTheAttemptWithTheirOriginalCorrelation(String requestId) {
+    when(consumed.tryReserve(any(), anyString(), anyString(), anyString())).thenReturn(true);
+    doAnswer(invocation -> {
+      assertThat(MDC.get("requestId")).isEqualTo(requestId);
+      return null;
+    }).when(evaluation).evaluate(any());
+
+    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key",
+        headers(TRACEPARENT, requestId));
+
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+    assertThat(MDC.get("requestId")).isNull();
   }
 
   private void assertRejectedWithoutReserving(int times, String reason) {
     verify(deadLetter, times(times))
-        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), eq(reason));
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), eq(reason));
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
   }
@@ -339,6 +357,40 @@ class PracticeAttemptClosedListenerTest {
 
     verify(availability).queueWhenUnavailable(eq(attemptId), isNull(), eq(eventId));
     verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void theExtendedPayloadAgreedWithTema05IsAcceptedAndEvaluatedLikeTheOldOne() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    String extended =
+        "{\"attemptId\":\""
+            + attemptId
+            + "\",\"courseCohortId\":\""
+            + cohortId
+            + "\",\"learnerId\":\""
+            + learnerId
+            + "\",\"challengeId\":\""
+            + challengeId
+            + "\",\"conversationId\":null,\"closeReason\":\"SUBMITTED\",\"transcript\":["
+            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000001\",\"position\":0,"
+            + "\"role\":\"student\",\"content\":\"No entiendo mi recursion\","
+            + "\"at\":\"2026-10-10T15:01:00Z\",\"outcome\":\"completed\"},"
+            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000001\",\"position\":1,"
+            + "\"role\":\"tutor\",\"content\":\"Que pasa con n?\","
+            + "\"at\":\"2026-10-10T15:01:03Z\",\"outcome\":\"completed\"},"
+            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000002\",\"position\":2,"
+            + "\"role\":\"student\",\"content\":\"Y si el caso base falla?\","
+            + "\"at\":\"2026-10-10T15:03:00Z\",\"outcome\":\"unavailable\"}]}";
+
+    receive(attemptClosed("ATTEMPT_CLOSED", extended));
+
+    verify(availability).queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId));
+    var evaluated = org.mockito.ArgumentCaptor.forClass(ClosedAttempt.class);
+    verify(evaluation).evaluate(evaluated.capture());
+    assertThat(evaluated.getValue().challengeId()).isEqualTo(challengeId);
+    assertThat(evaluated.getValue().transcript()).hasSize(3);
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
     verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
   }
 
@@ -351,7 +403,7 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(evaluation, never()).evaluate(any());
-    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
@@ -366,7 +418,7 @@ class PracticeAttemptClosedListenerTest {
     verify(evaluation, never()).deferAfterUnexpectedFailure(any());
     var reason = ArgumentCaptor.forClass(String.class);
     verify(deadLetter)
-        .send(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
     assertThat(reason.getValue())
         .contains("sin calibración asignada")
         .contains(challengeId.toString());
@@ -384,7 +436,7 @@ class PracticeAttemptClosedListenerTest {
 
     verify(evaluation, never()).evaluate(any());
     verify(evaluation, never()).deferAfterUnexpectedFailure(any());
-    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
@@ -396,7 +448,7 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(evaluation).evaluate(any());
-    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
@@ -422,7 +474,7 @@ class PracticeAttemptClosedListenerTest {
     var queued = ArgumentCaptor.forClass(ClosedAttempt.class);
     verify(evaluation).deferAfterUnexpectedFailure(queued.capture());
     assertThat(queued.getValue().attemptId()).isEqualTo(attemptId);
-    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
@@ -436,7 +488,7 @@ class PracticeAttemptClosedListenerTest {
     assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("queue down");
-    verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
 }

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /** Convierte un resultado de clasificación en severidad (EP-08, H03-02/H03-03).
@@ -49,10 +50,25 @@ public class SeverityClassifier {
                                         Map.Entry::getValue))));
   }
 
-  /** Severidad de un resultado. No pensado para extensión.
-   * @param result resultado ya clasificado (score normalizado 0..1)
-   * @return BAJA, MEDIA o ALTA */
-  public ModerationSeverity severity(ClassificationResult result) {
+  /** Único punto donde la respuesta de un proveedor pasa a veredicto: la usan
+   * el router (producción) y quien reproduce respuestas grabadas (calibrador,
+   * reporte del corpus). No pensado para extensión.
+   * @param result respuesta ya clasificada por el proveedor
+   * @return su veredicto, con la severidad de la política vigente
+   * @throws IllegalArgumentException si result es null */
+  public ProviderVerdict assess(ClassificationResult result) {
+    if (result == null) {
+      throw new IllegalArgumentException("result no puede ser null");
+    }
+    return new ProviderVerdict(
+        severity(result), result.category(), result.score(), result.provider());
+  }
+
+  /** Severidad de un resultado. Solo {@link #assess} la usa: fuera de este
+   * paquete se pide el veredicto. A diferencia de assess, acepta null.
+   * @param result resultado ya clasificado (score 0..1), o null
+   * @return BAJA, MEDIA o ALTA; BAJA si result es null o no está marcado */
+  ModerationSeverity severity(ClassificationResult result) {
     if (result == null || !result.flagged()) {
       return ModerationSeverity.BAJA;
     }
@@ -70,6 +86,22 @@ public class SeverityClassifier {
       return ModerationSeverity.MEDIA;
     }
     return ModerationSeverity.BAJA;
+  }
+
+  /** Umbrales vigentes de un proveedor (los usa el calibrador para comparar).
+   * No pensado para extensión.
+   * @param provider id del proveedor
+   * @return sus umbrales, los default o los de respaldo */
+  public SeverityThresholds thresholdsFor(String provider) {
+    return resolve(provider);
+  }
+
+  /** Mapa de categorías de un proveedor que decide por categoría (safeguard).
+   * No pensado para extensión.
+   * @param provider id del proveedor
+   * @return el mapa (inmodificable), o vacío si el proveedor usa umbrales */
+  public Optional<Map<String, ModerationSeverity>> categoriesFor(String provider) {
+    return Optional.ofNullable(severityByCategory.get(provider));
   }
 
   /** @param provider id del proveedor

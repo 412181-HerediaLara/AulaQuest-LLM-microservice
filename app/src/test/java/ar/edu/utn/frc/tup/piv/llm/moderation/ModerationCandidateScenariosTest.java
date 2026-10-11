@@ -87,16 +87,16 @@ class ModerationCandidateScenariosTest {
         when(repository.findLatestByKey(anyString())).thenReturn(Optional.empty());
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
 
-        RoundRobinModerationRouter router = new RoundRobinModerationRouter(List.of(
-                new ModerationClassifierCandidate(OpenAiModerationAdapter.PROVIDER, recordedOmni()),
-                new ModerationClassifierCandidate(GroqSafeguardAdapter.PROVIDER, recordedLlamaGuard())),
-                provider -> true);
         // Same provisional values as application.yml (H03-02 / H03-03).
         SeverityClassifier severity = new SeverityClassifier(
                 Map.of(SeverityClassifier.DEFAULT_PROVIDER_KEY, new SeverityThresholds(0.50, 0.85),
                         OpenAiModerationAdapter.PROVIDER, new SeverityThresholds(0.50, 0.85)),
                 Map.of(GroqSafeguardAdapter.PROVIDER, Map.of("THREAT", ModerationSeverity.ALTA, "INSULT", ModerationSeverity.MEDIA)));
-        ModerationCandidateDecisionService service = new ModerationCandidateDecisionService(repository, queue, router, severity);
+        RoundRobinModerationRouter router = new RoundRobinModerationRouter(List.of(
+                new ModerationClassifierCandidate(OpenAiModerationAdapter.PROVIDER, recordedOmni()),
+                new ModerationClassifierCandidate(GroqSafeguardAdapter.PROVIDER, recordedLlamaGuard())),
+                provider -> true, severity);
+        ModerationCandidateDecisionService service = new ModerationCandidateDecisionService(repository, queue, router);
 
         GatewayIdentityFilter identityFilter = new GatewayIdentityFilter();
         identityFilter.setTrustUnsignedBearer(true);
@@ -271,9 +271,9 @@ class ModerationCandidateScenariosTest {
 
     private MockMvc pendingOnlyMvc() {
         RoundRobinModerationRouter down = new RoundRobinModerationRouter(List.of(
-                new ModerationClassifierCandidate(OpenAiModerationAdapter.PROVIDER, recordedOmni())), provider -> false);
+                new ModerationClassifierCandidate(OpenAiModerationAdapter.PROVIDER, recordedOmni())), provider -> false, new SeverityClassifier(Map.of()));
         ModerationCandidateDecisionService service = new ModerationCandidateDecisionService(
-                repository, queue, down, new SeverityClassifier(Map.of()));
+                repository, queue, down);
         GatewayIdentityFilter identityFilter = new GatewayIdentityFilter();
         identityFilter.setTrustUnsignedBearer(true);
         return MockMvcBuilders.standaloneSetup(new ModerationDecisionController(

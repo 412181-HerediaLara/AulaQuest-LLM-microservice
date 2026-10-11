@@ -36,7 +36,9 @@ import org.testcontainers.utility.DockerImageName;
       // El worker de re-moderación (EP-08) reclama TODA la cola: si corriera de fondo le robaría los
       // trabajos a los ITs que lo manejan a mano (ModerationQueueRecoveryIT).
       "llm.moderation.queue.poll-delay-ms=3600000",
-      "llm.provider.fake.enabled=true"
+      "llm.provider.fake.enabled=true",
+      // El registro de llamadas de IA se escribe en el mismo hilo para que los ITs lo lean ya.
+      "llm.consumption.async-persist=false"
     })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -140,7 +142,7 @@ public abstract class AbstractIntegrationIT {
   }
 
   /**
-   * Identidad de docente de un curso, tal como la propaga el API Gateway (admin-service delegando).
+   * Identidad de docente de un curso, tal como la propaga el API Gateway (backoffice-service delegando).
    */
   protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
       asTeacher(
@@ -150,9 +152,10 @@ public abstract class AbstractIntegrationIT {
     // hacía el header `X-Teacher-Course-Ids`. Así los casos de "otro curso" siguen dando 403.
     CURSOS_DEL_DOCENTE.clear();
     CURSOS_DEL_DOCENTE.add(courseId);
+    CURSOS_CON_PROFESSOR.clear();
     return request
         .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "admin-service")
+        .header("X-Service-Id", "backoffice-service")
         .header(
             "X-Service-Scopes",
             "llm.golden-set.manage llm.rubric-template.manage llm.tutor.interact llm.rag.query"
@@ -169,7 +172,7 @@ public abstract class AbstractIntegrationIT {
       asAdmin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
     return request
         .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "admin-service")
+        .header("X-Service-Id", "backoffice-service")
         .header("X-Service-Scopes", "llm.institutional-calibration.manage llm.model-assignment.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
@@ -198,6 +201,10 @@ public abstract class AbstractIntegrationIT {
   static final java.util.Set<java.util.UUID> CURSOS_DEL_DOCENTE =
       java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+  /** Cohortes donde el docente de prueba tiene el rol PROFESSOR, el que acepta el generador. */
+  static final java.util.Set<java.util.UUID> CURSOS_CON_PROFESSOR =
+      java.util.concurrent.ConcurrentHashMap.newKeySet();
+
   /**
    * Stub de courses-service. Desde la integración main↔dev la autorización de curso ya no se
    * resuelve con headers: `CourseAuthorization` consulta a Courses por el Gateway ({@code
@@ -211,27 +218,30 @@ public abstract class AbstractIntegrationIT {
     try {
       COURSES_STUB = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(0), 0);
       COURSES_STUB.createContext(
-          "/api/courses",
+          "/api/course",
           exchange -> {
             String[] partes = exchange.getRequestURI().getPath().split("/");
-            // /api/courses/{courseCohortId}/members/{userId}
+            // /api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}
             boolean matriculado = false;
-            if (partes.length >= 6 && "members".equals(partes[4])) {
+            String cohorte = null;
+            if (partes.length >= 6 && "membership".equals(partes[5])) {
               try {
-                java.util.UUID.fromString(partes[5]); // valida que sea un userId
-                matriculado = CURSOS_DEL_DOCENTE.contains(java.util.UUID.fromString(partes[3]));
+                cohorte = java.util.UUID.fromString(partes[4]).toString();
+                matriculado = CURSOS_DEL_DOCENTE.contains(java.util.UUID.fromString(cohorte));
               } catch (IllegalArgumentException noEsUuid) {
                 matriculado = false;
               }
             }
+            // Courses real responde 200 sin `role` a quien no pertenece a la cohorte. El rol
+            // TEACHER es el que aceptan los controles compartidos; PROFESSOR se prueba aparte.
+            boolean profesor = cohorte != null && CURSOS_CON_PROFESSOR.contains(java.util.UUID.fromString(cohorte));
+            String rol = !matriculado ? "null" : profesor ? "\"PROFESSOR\"" : "\"TEACHER\"";
             byte[] cuerpo =
-                matriculado
-                    ? "{\"role\":\"TEACHER\",\"status\":\"ACTIVE\"}"
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)
-                    : "{\"error\":\"not a member\"}"
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                ("{\"course_cohort_id\":\"" + cohorte + "\",\"cohort_status\":\"ACTIVE\",\"role\":"
+                        + rol + ",\"can_read\":" + matriculado + ",\"can_write\":" + matriculado + "}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(matriculado ? 200 : 404, cuerpo.length);
+            exchange.sendResponseHeaders(200, cuerpo.length);
             exchange.getResponseBody().write(cuerpo);
             exchange.close();
           });

@@ -1,0 +1,180 @@
+@let q = question();
+<article class="question-card" [class.locked]="disabled()">
+  <generic-card [tone]="'neutral'" [padding]="'md'">
+    <!-- Cabecera de la pregunta -->
+    <header class="q-header">
+      <div class="q-title-group">
+        <h3>#{{ q.position }} · {{ q.type }} · {{ q.difficulty }}</h3>
+        <generic-badge [tone]="reviewStatusTone()" [text]="q.review_status" />
+      </div>
+
+      <div class="q-flags">
+        @if (q.edited) {
+          <generic-badge [tone]="'cyan'" [text]="'Editada'" />
+        }
+        @if (q.generation_failed) {
+          <generic-badge [tone]="'red'" [text]="'Falla de generación'" />
+        }
+        <generic-badge
+          [tone]="'neutral'"
+          [text]="'Regen ' + q.regenerations_used + '/' + (q.regenerations_used + q.regenerations_left)"
+        />
+      </div>
+    </header>
+
+    <!-- Alerta si falló la generación -->
+    @if (q.generation_failed) {
+      <div class="failed-alert">
+        <strong>Falló la generación por el modelo:</strong>
+        {{ (q.failure_reasons ?? []).join(' · ') || 'Error de procesamiento en el generador.' }}
+        <p class="failed-hint">Esta pregunta solo se puede regenerar o descartar.</p>
+      </div>
+    }
+
+    <!-- Campo de Enunciado -->
+    <div class="field-block">
+      <label for="stmt-{{ q.id }}">Enunciado de la consigna</label>
+      <textarea
+        id="stmt-{{ q.id }}"
+        class="tpi-textarea"
+        rows="2"
+        [disabled]="disabled() || actionInProgress()"
+        [value]="statementInput()"
+        (input)="statementInput.set($any($event.target).value)"
+      ></textarea>
+    </div>
+
+    <!-- Campos de Respuesta según el Tipo -->
+    @if (q.type === 'MULTIPLE_CHOICE') {
+      <div class="field-block">
+        <label for="opts-{{ q.id }}">Opciones posibles (una por línea)</label>
+        <textarea
+          id="opts-{{ q.id }}"
+          class="tpi-textarea"
+          rows="4"
+          [disabled]="disabled() || actionInProgress()"
+          [value]="optionsInput()"
+          (input)="optionsInput.set($any($event.target).value)"
+        ></textarea>
+      </div>
+      <div class="field-block inline-field">
+        <label for="correct-idx-{{ q.id }}">Índice de opción correcta (correct_option_index: 0-based):</label>
+        <input
+          id="correct-idx-{{ q.id }}"
+          type="number"
+          min="0"
+          class="tpi-input-number"
+          [disabled]="disabled() || actionInProgress()"
+          [value]="correctOptionIndexInput()"
+          (input)="correctOptionIndexInput.set(+$any($event.target).value)"
+        />
+      </div>
+    } @else if (q.type === 'TRUE_FALSE') {
+      <div class="field-block inline-field">
+        <label for="tf-val-{{ q.id }}">Respuesta correcta (correct_answer):</label>
+        <select
+          id="tf-val-{{ q.id }}"
+          class="tpi-select"
+          [disabled]="disabled() || actionInProgress()"
+          [value]="correctAnswerInput() ? 'true' : 'false'"
+          (change)="correctAnswerInput.set($any($event.target).value === 'true')"
+        >
+          <option value="true">true (Verdadero)</option>
+          <option value="false">false (Falso)</option>
+        </select>
+      </div>
+    } @else {
+      <div class="field-block">
+        <label for="exp-ans-{{ q.id }}">Respuesta esperada / rúbrica (expected_answer)</label>
+        <textarea
+          id="exp-ans-{{ q.id }}"
+          class="tpi-textarea"
+          rows="2"
+          [disabled]="disabled() || actionInProgress()"
+          [value]="expectedAnswerInput()"
+          (input)="expectedAnswerInput.set($any($event.target).value)"
+        ></textarea>
+      </div>
+    }
+
+    <!-- Tarjeta del fragmento fuente del RAG -->
+    @if (q.source; as src) {
+      <div class="source-box" [class.suspect]="src.instruction_suspect">
+        <div class="source-header">
+          <span class="source-ref">
+            <strong>{{ src.document_name }}</strong> · Página {{ src.page_number }} · Doc <code>{{ src.document_id }}</code>
+          </span>
+          @if (src.instruction_suspect) {
+            <generic-badge [tone]="'gold'" [text]="'Posible instrucción inyectada en fuente'" />
+          }
+        </div>
+        <p class="source-text">{{ src.text }}</p>
+      </div>
+    }
+
+    <!-- Fila de Botones de Acción -->
+    <div class="actions-row">
+      <generic-button
+        [variant]="'cyan'"
+        [size]="'sm'"
+        [disabled]="disabled() || actionInProgress()"
+        (click)="onSave()"
+      >
+        Guardar edición
+      </generic-button>
+
+      <generic-button
+        [variant]="'green'"
+        [size]="'sm'"
+        [disabled]="disabled() || actionInProgress() || q.generation_failed || q.review_status === 'APPROVED'"
+        (click)="onReview('APPROVED')"
+      >
+        Aprobar
+      </generic-button>
+
+      <generic-button
+        [variant]="'red'"
+        [size]="'sm'"
+        [disabled]="disabled() || actionInProgress() || q.review_status === 'DISCARDED'"
+        (click)="onReview('DISCARDED')"
+      >
+        Descartar
+      </generic-button>
+
+      <generic-button
+        [variant]="'neutral'"
+        [size]="'sm'"
+        [disabled]="disabled() || actionInProgress() || q.review_status === 'PENDING'"
+        (click)="onReview('PENDING')"
+      >
+        Volver a pendiente
+      </generic-button>
+
+      <generic-button
+        [variant]="'gold'"
+        [size]="'sm'"
+        [disabled]="disabled() || actionInProgress() || q.regenerations_left <= 0"
+        (click)="onRegenerate()"
+      >
+        Regenerar (quedan {{ q.regenerations_left }})
+      </generic-button>
+
+      @if (actionInProgress()) {
+        <generic-spinner [label]="'Procesando pregunta…'" [size]="'sm'" />
+      }
+    </div>
+
+    <!-- Banner de feedback de última acción -->
+    @if (lastResult(); as res) {
+      <div class="result-banner" [class]="res.kind">
+        <span class="result-msg">{{ res.message }}</span>
+        @if (res.problemDetail; as pd) {
+          <details class="pd-details">
+            <summary>Problem Details</summary>
+            <pre><code>{{ pd | json }}</code></pre>
+          </details>
+        }
+      </div>
+    }
+  </generic-card>
+</article>

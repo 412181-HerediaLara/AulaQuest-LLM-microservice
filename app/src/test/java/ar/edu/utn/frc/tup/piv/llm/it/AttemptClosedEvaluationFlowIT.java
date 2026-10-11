@@ -69,8 +69,63 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     }
 
     private void triggerEvaluation(UUID attemptId) {
-        ClosedAttempt attempt = new ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), (new ObjectMapper()).createArrayNode());
-        attemptEvaluationService.evaluate(attempt);
+        // Un chat con una consulta: un chat vacío cierra sin nota (SCORE_NOT_EVALUATED).
+        var transcript = new ObjectMapper().createArrayNode();
+        transcript.addObject().put("role", "student").put("content", "no entiendo mi recursión");
+        attemptEvaluationService.evaluate(closedAttempt(attemptId, transcript));
+    }
+
+    private ClosedAttempt closedAttempt(UUID attemptId, com.fasterxml.jackson.databind.JsonNode transcript) {
+        return new ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+    }
+
+    private int countOutbox(String eventType, UUID attemptId) {
+        Integer count = jdbc.queryForObject(
+            "SELECT count(*) FROM llm.event_outbox WHERE event_type = ? AND message_key = ?",
+            Integer.class, eventType, attemptId.toString());
+        return count == null ? 0 : count;
+    }
+
+    @Test
+    void anEmptyChatIsClosedOnceWithoutGradeAndNothingIsStoredAsAnEvaluation() {
+        UUID attemptId = UUID.randomUUID();
+        var empty = new ObjectMapper().createArrayNode();
+
+        var first = attemptEvaluationService.evaluate(closedAttempt(attemptId, empty));
+        var second = attemptEvaluationService.evaluate(closedAttempt(attemptId, empty));
+
+        assertThat(first).isEqualTo(AttemptEvaluationService.EvaluationOutcome.NOT_EVALUATED);
+        assertThat(second).isEqualTo(AttemptEvaluationService.EvaluationOutcome.COMPLETED);
+        assertThat(countOutbox("SCORE_NOT_EVALUATED", attemptId)).isEqualTo(1);
+        assertThat(countOutbox("SCORE_CALCULATED", attemptId)).isZero();
+        assertThat(countOutbox("SCORE_DEFERRED", attemptId)).isZero();
+        String reason = jdbc.queryForObject(
+            "SELECT payload->>'reason' FROM llm.event_outbox WHERE event_type = 'SCORE_NOT_EVALUATED'"
+                + " AND message_key = ?", String.class, attemptId.toString());
+        assertThat(reason).isEqualTo("NO_CHAT");
+        Integer stored = jdbc.queryForObject(
+            "SELECT count(*) FROM llm.published_evaluations WHERE attempt_id = ?",
+            Integer.class, attemptId);
+        assertThat(stored).isZero();
+    }
+
+    @Test
+    void anAttemptWithOnlyUnavailableQuestionsClosesWithoutGradeAndAChatLaterIsNotEvaluated() {
+        UUID attemptId = UUID.randomUUID();
+        var unavailable = new ObjectMapper().createArrayNode();
+        unavailable.addObject().put("role", "student").put("content", "hola").put("outcome", "unavailable");
+        var withChat = new ObjectMapper().createArrayNode();
+        withChat.addObject().put("role", "student").put("content", "hola").put("outcome", "completed");
+
+        attemptEvaluationService.evaluate(closedAttempt(attemptId, unavailable));
+        attemptEvaluationService.evaluate(closedAttempt(attemptId, withChat));
+
+        assertThat(countOutbox("SCORE_NOT_EVALUATED", attemptId)).isEqualTo(1);
+        assertThat(countOutbox("SCORE_CALCULATED", attemptId)).isZero();
+        String reason = jdbc.queryForObject(
+            "SELECT payload->>'reason' FROM llm.event_outbox WHERE event_type = 'SCORE_NOT_EVALUATED'"
+                + " AND message_key = ?", String.class, attemptId.toString());
+        assertThat(reason).isEqualTo("NO_USABLE_TUTOR_RESPONSE");
     }
     private UUID createCustomRubric(String kind) {
         UUID versionId = UUID.randomUUID();

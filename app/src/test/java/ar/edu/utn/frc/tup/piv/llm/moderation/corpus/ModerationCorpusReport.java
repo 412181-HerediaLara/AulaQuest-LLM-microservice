@@ -26,9 +26,10 @@ import org.springframework.core.io.ClassPathResource;
  * EP-08 / H05-04 — per-provider report over the moderation corpus, computed offline from recorded provider
  * answers ({@code recorded/<provider>.jsonl}, written by {@link ModerationProviderRecorderTest}).
  *
- * <p>"Blocks" means what production does: the candidate use case blocks when the provider flags the message;
- * the severity comes from the configured {@link SeverityClassifier}. The golden set targets (≥ 90 % of the
- * blocking cases blocked, 0 false positives) are shown here and enforced by the CI gate of H05-05 once the recordings exist.
+ * <p>"Blocks" means what production does ({@link SeverityClassifier#blocks}): BLOCK when the configured severity
+ * is MEDIA or ALTA, so a flagged answer under the provider's MEDIA threshold is published, and the thresholds move
+ * these numbers. The golden set targets (≥ 90 % of the blocking cases blocked, 0 false positives) are shown here and
+ * enforced by the CI gate of H05-05 once the recordings exist.
  */
 final class ModerationCorpusReport {
 
@@ -94,6 +95,30 @@ final class ModerationCorpusReport {
         return answers;
     }
 
+    /** Latencies (ms) of a provider's recording; empty if it has none (recorded before H05-05) or was never recorded. */
+    static List<Long> loadLatencies(String provider) {
+        Path file = RECORDED_DIR.resolve(provider + ".jsonl");
+        List<Long> latencies = new ArrayList<>();
+        if (Files.exists(file)) {
+            for (JsonNode node : readJsonLines(file)) {
+                if (node.has("latency_ms")) {
+                    latencies.add(node.get("latency_ms").asLong());
+                }
+            }
+        }
+        return latencies;
+    }
+
+    /** Nearest-rank percentile (p in 0..100) of the values; -1 if there are none. */
+    static long percentile(List<Long> values, double p) {
+        if (values.isEmpty()) {
+            return -1;
+        }
+        List<Long> sorted = values.stream().sorted().toList();
+        int rank = (int) Math.ceil(p / 100 * sorted.size());
+        return sorted.get(Math.max(0, Math.min(sorted.size() - 1, rank - 1)));
+    }
+
     static ProviderStats stats(String provider, List<CorpusCase> cases, Map<String, ClassificationResult> answers,
                                SeverityClassifier severity) {
         List<String> missing = new ArrayList<>();
@@ -111,14 +136,15 @@ final class ModerationCorpusReport {
                 missing.add(c.id());
                 continue;
             }
-            if (c.expectedBlock() && answer.flagged()) {
+            boolean blocks = severity.assess(answer).blocks();
+            if (c.expectedBlock() && blocks) {
                 blocked++;
             } else if (c.expectedBlock()) {
                 missedBlocks.add(c.id());
-            } else if (answer.flagged()) {
+            } else if (blocks) {
                 falsePositives.add(c.id());
             }
-            if (severity.severity(answer).name().equals(c.expectedSeverity())) {
+            if (severity.assess(answer).severity().name().equals(c.expectedSeverity())) {
                 severityHits++;
             }
         }
@@ -126,9 +152,9 @@ final class ModerationCorpusReport {
                 severityHits);
     }
 
-    /** Cohen's κ of the block decision of two providers over the cases both answered; NaN if none. */
+    /** Cohen's κ of the block decision (production rule) of two providers over the cases both answered; NaN if none. */
     static double blockAgreementKappa(List<CorpusCase> cases, Map<String, ClassificationResult> a,
-                                      Map<String, ClassificationResult> b) {
+                                      Map<String, ClassificationResult> b, SeverityClassifier severity) {
         int n = 0;
         int agree = 0;
         int aYes = 0;
@@ -140,9 +166,11 @@ final class ModerationCorpusReport {
                 continue;
             }
             n++;
-            agree += ra.flagged() == rb.flagged() ? 1 : 0;
-            aYes += ra.flagged() ? 1 : 0;
-            bYes += rb.flagged() ? 1 : 0;
+            boolean aBlocks = severity.assess(ra).blocks();
+            boolean bBlocks = severity.assess(rb).blocks();
+            agree += aBlocks == bBlocks ? 1 : 0;
+            aYes += aBlocks ? 1 : 0;
+            bYes += bBlocks ? 1 : 0;
         }
         if (n == 0) {
             return Double.NaN;

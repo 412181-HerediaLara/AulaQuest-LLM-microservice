@@ -1,0 +1,24 @@
+{
+  "period": {
+    "from": "2026-10-01",
+    "to": "2026-10-10"
+  },
+  "include_non_ai": false,
+  "month": {
+    "month": "2026-10",
+    "cost_usd": "5.0000",
+    "calls": 412,
+    "tokens_in": 183200,
+    "tokens_out": 61400,
+    "ceiling_usd": "20.0000",
+    "ceiling_used_pct": "25.00",
+    "projected_close_usd": "15.5000",
+    "is_partial": true
+  },
+  "balance": {
+    "funded_usd": "60.0000",
+    "consumed_usd": "18.2500",
+    "remaining_usd": "41.7500"
+  },
+  "estimated": true
+}

@@ -69,7 +69,7 @@ class GatewayIdentityRealHttpIT {
 
     HttpHeaders headers = new HttpHeaders();
     headers.set("X-Principal-Type", "service");
-    headers.set("X-Service-Id", "admin-service");
+    headers.set("X-Service-Id", "backoffice-service");
     headers.set("X-Service-Scopes", "llm.golden-set.manage");
     headers.set("X-Delegated-User", teacherId.toString());
     headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
@@ -102,5 +102,56 @@ class GatewayIdentityRealHttpIT {
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  private HttpStatus callAs(
+      String service, String scope, String delegated, HttpMethod method, String path, String body) {
+    HttpHeaders headers = new HttpHeaders();
+    headers.set("X-Principal-Type", "service");
+    headers.set("X-Service-Id", service);
+    headers.set("X-Service-Scopes", scope);
+    if (delegated != null) {
+      headers.set("X-Delegated-User", delegated);
+    }
+    headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+    return HttpStatus.valueOf(
+        restTemplate
+            .exchange(
+                "http://localhost:" + port + path, method, new HttpEntity<>(body, headers), String.class)
+            .getStatusCode()
+            .value());
+  }
+
+  @Test
+  void backOfficeIsAcceptedAsDelegatedAdminOnlyInTheTwoDelegatedGroups() {
+    String teacher = UUID.randomUUID().toString();
+    String profile = "/api/llm/admin/institutional-calibration/profile";
+    String assignment = "/api/llm/model-assignments/EVALUATOR";
+    String institutional = "llm.institutional-calibration.manage";
+    String assignments = "llm.model-assignment.manage";
+
+    assertThat(callAs("backoffice-service", institutional, teacher, HttpMethod.GET, profile, null))
+        .isNotIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
+    assertThat(callAs("backoffice-service", assignments, teacher, HttpMethod.GET, assignment, null))
+        .isNotIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
+
+    assertThat(callAs("courses-service", institutional, teacher, HttpMethod.GET, profile, null))
+        .isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
+    assertThat(callAs("backoffice-service", institutional, null, HttpMethod.GET, profile, null))
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(callAs("backoffice-service", institutional, "no-uuid", HttpMethod.GET, profile, null))
+        .isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(callAs("backoffice-service", "otro.scope", teacher, HttpMethod.GET, profile, null))
+        .isEqualTo(HttpStatus.UNAUTHORIZED);
+
+    assertThat(
+            callAs(
+                "backoffice-service",
+                "llm.golden-set.manage",
+                teacher,
+                HttpMethod.GET,
+                "/api/llm/admin/rag/benchmark/runs/" + UUID.randomUUID(),
+                null))
+        .isEqualTo(HttpStatus.FORBIDDEN);
   }
 }

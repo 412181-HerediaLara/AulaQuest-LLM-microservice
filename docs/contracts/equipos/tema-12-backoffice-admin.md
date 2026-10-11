@@ -20,11 +20,33 @@
 | Elemento | Regla |
 |---|---|
 | Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. |
-| Autenticación | JWT M2M con scope administrativo (p. ej. `llm.calibration.manage`), `traceparent` y `X-Request-Id` obligatorios. Las asignaciones de modelo requieren además el scope `llm.model-assignment.manage`. |
+| Autenticación | Back Office llama por el API Gateway con token M2M y el Gateway lo marca como servicio **`backoffice-service`** (`X-Service-Id`); agrega `X-Delegated-User` (UUID del administrador) y **no** inyecta `X-User-Roles` en tokens de servicio. Nunca se envían ni se confían los headers `X-*`. Scope estándar `llm.golden-set.manage` para rúbricas de curso, Golden Sets, calibración, evidencia, credenciales y despliegues; `llm.rubric-template.manage` para plantillas institucionales; `llm.institutional-calibration.manage` para la calibración institucional; `llm.model-assignment.manage` para las asignaciones de modelo. `traceparent` y `X-Request-Id` obligatorios. Ver §1.1 para el rol ADMIN. |
 | Idempotencia | Toda escritura que el OpenAPI declara con `Idempotency-Key` (UUID) la exige: misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. Las asignaciones de modelo exigen el header por compatibilidad administrativa, pero todavía no implementan replay ni deduplicación persistente. |
 | Errores | RFC 7807. `404` recurso inexistente, `409` conflicto de estado/idempotencia (p. ej. preview vencido), `422` entrada inválida. |
 | Secretos | Credenciales de proveedor son `writeOnly` en el request y vienen enmascaradas en toda respuesta; nunca se filtran en eventos ni en logs. |
 | Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, eventVersion, timestamp, producer, payload}` con `eventVersion: 1` obligatorio, JSON plano, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO` (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico. |
+
+### 1.1 Rol ADMIN delegado (acotado) y responsabilidad de Back Office
+
+- Solo la **calibración institucional** (`/admin/institutional-calibration/**`) y la **asignación de
+  modelos** (`/model-assignments/**`) exigen ADMIN. Como el Gateway no puede llevar un rol en un
+  token de servicio, `llm-service` acepta como ADMIN delegado a un servicio de la lista
+  `llm.gateway.admin-delegating-services` (hoy solo `backoffice-service`) cuando se cumplen **las tres
+  condiciones juntas**: el `X-Service-Id` está en la lista, el request trae el scope del grupo y
+  `X-Delegated-User` es un UUID válido. Si falta alguna: `401` sin scope; `403` sin delegado, con
+  delegado inválido o con un servicio fuera de la lista.
+- La excepción **no** abre otros endpoints ADMIN (por ejemplo el benchmark de RAG). Credenciales,
+  `evaluator-models`, `test-model`, `discover-models` y `deployments` no exigen ADMIN: piden servicio
+  confiable, scope y `X-Delegated-User`.
+- **Responsabilidad de Back Office:** solo usa `backoffice-service` + `X-Delegated-User` para
+  acciones de un ADMIN verificado en su frontera (`@PreAuthorize("hasRole('ADMIN')")`). `llm-service`
+  confía en esa verificación y registra al usuario delegado como actor de la acción.
+- El servicio confiable de la API administrativa cambió de `admin-service` a `backoffice-service`
+  (`llm.gateway.trusted-service`). El generador, el tutor, RAG y el resto de los dominios mantienen
+  su propio servicio confiable.
+- **Credenciales (payload vigente):** `provider_key`, `display_name`, `configuration` y
+  `secrets.apiKey` (`writeOnly`). La referencia a vault (`secret_ref`) es de una etapa posterior:
+  ver [`tema-12-adenda-secretos-por-referencia-borrador.md`](tema-12-adenda-secretos-por-referencia-borrador.md).
 
 ## 2. Qué nos llama Tema 12 (operando la API de Tema 07)
 

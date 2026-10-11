@@ -22,6 +22,11 @@ EOF
 
 # La clave AES de credenciales es obligatoria (compose.yaml); si no viene del entorno o de .env, se genera una descartable.
 export LLM_CREDENTIALS_MASTER_KEY="${LLM_CREDENTIALS_MASTER_KEY:-$(openssl rand -base64 32)}"
+# Garage acepta secretos RPC de 32 bytes hexadecimales. El smoke descarta sus volúmenes al salir, así
+# que genera valores efímeros sin requerir un .env de laboratorio.
+export GARAGE_RPC_SECRET="${GARAGE_RPC_SECRET:-$(openssl rand -hex 32)}"
+export GARAGE_DEFAULT_ACCESS_KEY="${GARAGE_DEFAULT_ACCESS_KEY:-smoke-$(openssl rand -hex 12)}"
+export GARAGE_DEFAULT_SECRET_KEY="${GARAGE_DEFAULT_SECRET_KEY:-$(openssl rand -hex 32)}"
 
 dc() { docker compose -p "$project_name" -f compose.yaml -f "$override" "$@"; }
 
@@ -36,7 +41,7 @@ fi
 mvn -q -DskipTests package
 
 start_ts=$(date +%s)
-# --wait devuelve error porque minio-init es un contenedor de una sola ejecucion que termina (exit 0): se espera
+# El storage de laboratorio es Garage y expone su estado mediante healthcheck; se espera
 # la salud de la app a mano.
 dc up --build -d
 for _ in $(seq 1 60); do

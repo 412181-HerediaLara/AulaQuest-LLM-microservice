@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoundRobinConfig;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoutingProperties;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -36,6 +38,8 @@ class RoundRobinProvidersIT {
 
   private static final String OMNI_PATH = "/v1/moderations";
   private static final String GROQ_PATH = "/v1/chat/completions";
+  /** Política de prueba: umbrales por defecto, sin categorías. */
+  private static final SeverityClassifier POLICY = new SeverityClassifier(java.util.Map.of());
   private static final String OMNI_KEY = "sk-test-omni-SECRET";
   private static final String GROQ_KEY = "gsk-test-groq-SECRET";
   private static final ClassificationRequest CANDIDATE =
@@ -69,7 +73,7 @@ class RoundRobinProvidersIT {
 
     // Breaker opens after 2 recorded calls with >= 50 % failures, stays open for 30 s.
     resilience = new ModerationProviderResilience(300, 2, 50f, 30_000, new SimpleMeterRegistry());
-    router = new ModerationRoundRobinConfig().moderationRouter(List.of(
+    router = new ModerationRoundRobinConfig(POLICY).moderationRouter(List.of(
         new OpenAiModerationAdapter("http://127.0.0.1:" + omni.port(), OMNI_KEY, "omni-moderation-latest", 300),
         new GroqSafeguardAdapter("http://127.0.0.1:" + groq.port(), GROQ_KEY, "openai/gpt-oss-safeguard-20b", 300)),
         resilience);
@@ -103,6 +107,27 @@ class RoundRobinProvidersIT {
     return groq.countRequestsMatching(postRequestedFor(urlEqualTo(GROQ_PATH)).build()).getCount();
   }
 
+  /** H05-05: the production default (PRIORITY, safeguard first) wired with the real adapters and breakers. */
+  @Test
+  void priorityRoutingAsksTheSafeguardAndUsesOmniOnlyWhenTheSafeguardFails() {
+    RoundRobinModerationRouter priority = new ModerationRoundRobinConfig(POLICY).moderationRouter(List.of(
+        new OpenAiModerationAdapter("http://127.0.0.1:" + omni.port(), OMNI_KEY, "omni-moderation-latest", 300),
+        new GroqSafeguardAdapter("http://127.0.0.1:" + groq.port(), GROQ_KEY, "openai/gpt-oss-safeguard-20b", 500)),
+        resilience, new ModerationRoutingProperties());
+
+    for (int i = 0; i < 4; i++) {
+      assertThat(priority.classify(CANDIDATE)).map(ProviderVerdict::provider)
+          .contains(GroqSafeguardAdapter.PROVIDER);
+    }
+    assertThat(groqCalls()).isEqualTo(4);
+    assertThat(omniCalls()).isZero();
+
+    groq.stubFor(post(urlEqualTo(GROQ_PATH)).willReturn(aResponse().withStatus(503)));
+    assertThat(priority.classify(CANDIDATE)).map(ProviderVerdict::provider)
+        .contains(OpenAiModerationAdapter.PROVIDER);
+    assertThat(omniCalls()).isEqualTo(1);
+  }
+
   @Test
   void rotationSplitsCallsEvenly() {
     for (int i = 0; i < 8; i++) {
@@ -118,10 +143,10 @@ class RoundRobinProvidersIT {
     omni.stubFor(post(urlEqualTo(OMNI_PATH)).willReturn(okJson("{\"results\":[]}").withFixedDelay(500)));
 
     long started = System.nanoTime();
-    Optional<ClassificationResult> result = router.classify(CANDIDATE); // turn 0 = omni
+    Optional<ProviderVerdict> result = router.classify(CANDIDATE); // turn 0 = omni
     long elapsedMs = (System.nanoTime() - started) / 1_000_000;
 
-    assertThat(result).map(ClassificationResult::provider).contains(GroqSafeguardAdapter.PROVIDER);
+    assertThat(result).map(ProviderVerdict::provider).contains(GroqSafeguardAdapter.PROVIDER);
     assertThat(elapsedMs).isLessThan(800);
   }
 
@@ -146,7 +171,7 @@ class RoundRobinProvidersIT {
     int omniBefore = omniCalls();
     int groqBefore = groqCalls();
 
-    Optional<ClassificationResult> result = router.classify(CANDIDATE);
+    Optional<ProviderVerdict> result = router.classify(CANDIDATE);
 
     assertThat(result).isEmpty();
     assertThat(omniCalls() - omniBefore + groqCalls() - groqBefore).isZero();

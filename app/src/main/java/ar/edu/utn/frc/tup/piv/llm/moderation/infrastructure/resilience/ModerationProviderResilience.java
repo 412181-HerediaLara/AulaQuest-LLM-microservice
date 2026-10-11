@@ -81,13 +81,24 @@ public class ModerationProviderResilience implements ModerationAvailabilityPort 
     return state == CircuitBreaker.State.CLOSED || state == CircuitBreaker.State.HALF_OPEN;
   }
 
-  /** Ejecuta la llamada con breaker y timeout, registrando éxito o falla.
+  /** Ejecuta la llamada con breaker y el timeout general.
    * No pensado para extensión.
    * @param provider id del proveedor
    * @param invocation llamada síncrona
    * @param <T> tipo del resultado
    * @return el resultado, o null si el breaker está abierto o falló */
   public <T> T execute(String provider, Supplier<T> invocation) {
+    return execute(provider, callTimeout, invocation);
+  }
+
+  /** Igual, con un timeout propio del proveedor (H05-05: el safeguard).
+   * @param provider id del proveedor
+   * @param timeout timeout de esta llamada (null: el general)
+   * @param invocation llamada síncrona
+   * @param <T> tipo del resultado
+   * @return el resultado, o null si el breaker está abierto o falló */
+  public <T> T execute(String provider, Duration timeout, Supplier<T> invocation) {
+    Duration limit = timeout != null ? timeout : callTimeout;
     CircuitBreaker breaker = breaker(provider);
     if (!breaker.tryAcquirePermission()) {
       LOG.warn("Proveedor '{}' no disponible: breaker abierto. No se llama a la red.", provider);
@@ -97,7 +108,7 @@ public class ModerationProviderResilience implements ModerationAvailabilityPort 
     TimeLimiter timeLimiter =
         TimeLimiter.of(
             "llm-moderation-" + provider,
-            TimeLimiterConfig.custom().timeoutDuration(callTimeout).build());
+            TimeLimiterConfig.custom().timeoutDuration(limit).build());
 
     long started = System.nanoTime();
     try {
@@ -111,7 +122,7 @@ public class ModerationProviderResilience implements ModerationAvailabilityPort 
       breaker.onError(elapsedMillis(started), TimeUnit.MILLISECONDS, e);
       LOG.warn(
           "Proveedor '{}' falló (timeout {} ms o error). Se degrada.",
-          provider, callTimeout.toMillis());
+          provider, limit.toMillis());
       return null;
     }
   }

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 8.0.0
+  version: 8.3.1
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -56,6 +56,8 @@ channels:
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
+      scoreCorrected: { $ref: '#/components/messages/ScoreCorrected' }
+      scoreNotEvaluated: { $ref: '#/components/messages/ScoreNotEvaluated' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
       scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
       evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
@@ -105,6 +107,21 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishScoreCorrected:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      PROPUESTO a Tema 05, sin conformidad todavía: el código existe pero está apagado por
+      `llm.evaluation.score-corrected-event.enabled` (false por defecto).
+  publishScoreNotEvaluated:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite AttemptEvaluationService cuando el intento no tiene evidencia que evaluar: transcript vacío
+      (NO_CHAT) o solo turnos `unavailable` (NO_USABLE_TUTOR_RESPONSE). Acordado con Tema 05, que lo consume
+      (US #4463). Una sola vez por intento. Key `attemptId`.
   publishScoreDeferred:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -170,6 +187,12 @@ components:
     ScoreResult:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreCalculatedEvent' }
+    ScoreCorrected:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreCorrectedEvent' }
+    ScoreNotEvaluated:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreNotEvaluatedEvent' }
     DeferredScore:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
@@ -217,7 +240,12 @@ components:
         eventId: { type: string, format: uuid, description: "Repite envelope.eventId." }
         eventType: { type: string, description: "Repite envelope.eventType." }
         traceparent: { type: string, description: "W3C trace context válido." }
-        X-Request-Id: { type: string, description: "Id de correlación obligatorio." }
+        X-Request-Id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '^(?![\s\S]*[\u0000-\u001F\u007F-\u009F\u2028\u2029])[\s\S]+$'
+          description: "Id de correlación obligatorio de 1 a 200 caracteres, sin controles Unicode (Cc) ni separadores de línea o párrafo (Zl, Zp). Se admiten símbolos, espacios y Unicode imprimible."
     Envelope:
       type: object
       description: >
@@ -245,8 +273,14 @@ components:
         payload: { type: object, description: "Datos específicos del eventType (§2)." }
     AttemptClosedEvent:
       description: >
-        PROVISORIO — contrato de entrada aún en convergencia con Tema 05 (productor). llm-service solo lee los
-        campos listados; los desconocidos se ignoran.
+        Contrato de entrada acordado por escrito con Tema 05 (productor) el 2026-10-09/10 (US #4463). Cambio
+        ADITIVO sobre v1: `eventVersion` sigue en 1 y los campos nuevos son opcionales para consumir eventos
+        históricos. Hoy llm-service lee `attemptId`, `courseCohortId`, `learnerId`, `challengeId` (opcional) y,
+        de cada turno, `role`, `content` y `outcome`; los demás campos se aceptan y se ignoran:
+        `conversationId`, `closeReason` y, en cada turno, `interactionId`, `position` y `at`. Un turno con
+        `outcome` `unavailable` no va al modelo ni se penaliza. Un `transcript` vacío, o con solo turnos
+        `unavailable`, cierra el intento con SCORE_NOT_EVALUATED sin llamar al modelo.
+        Límites del piloto acordados y no validados todavía: 200 turnos, 4000 puntos de código por turno, 512 KiB.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -259,7 +293,39 @@ components:
                 attemptId: { type: string, format: uuid }
                 courseCohortId: { type: string, format: uuid }
                 learnerId: { type: string, format: uuid }
-                transcript: { type: array, items: { type: object } }
+                challengeId:
+                  type: string
+                  format: uuid
+                  description: >
+                    Desafío del intento. Obligatorio para Tema 05; opcional para llm-service, que sin él no puede
+                    aplicar la compuerta de calibración.
+                conversationId:
+                  type: [string, 'null']
+                  format: uuid
+                  description: >
+                    Informativo. `null` si Tema 05 consolida varias conversaciones. llm-service no lo usa para
+                    evaluar.
+                closeReason:
+                  type: string
+                  enum: [SUBMITTED]
+                  description: Motivo del cierre. `EXPIRED` se acordará cuando Tema 05 tenga una transición autoritativa.
+                transcript:
+                  type: array
+                  description: Único chat evaluado. Puede ser vacío.
+                  items:
+                    type: object
+                    properties:
+                      interactionId: { type: string, format: uuid, description: "Igual para la pregunta y su respuesta." }
+                      position: { type: integer, minimum: 0, description: "Consecutivo, igual al índice. Lo garantiza Tema 05; llm-service no lo valida." }
+                      role: { type: string, enum: [student, tutor] }
+                      content: { type: string, minLength: 1 }
+                      at: { type: string, format: date-time, description: "UTC con Z: registro de la pregunta o recepción de la respuesta en Tema 05." }
+                      outcome:
+                        type: string
+                        enum: [completed, blocked, unavailable]
+                        description: >
+                          Resultado conocido al fijar el snapshot. Una pregunta `unavailable` no lleva turno del
+                          tutor y no se evalúa. Sin `outcome` (eventos v1) el turno cuenta como utilizable.
     CourseArchivedEvent:
       description: "PROPUESTO, no implementado todavía. Evento de otro equipo (courses); el payload lo define el productor."
       allOf:
@@ -320,6 +386,38 @@ components:
                   properties:
                     provider: { type: string, description: "`fake` en modo test." }
                     model: { type: string, description: "`fake-evaluator-v1` en modo test." }
+    ScoreCorrectedEvent:
+      description: >
+        PROPUESTO (US #4424), sin conformidad de Tema 05 todavía: apagado por defecto. Se publica cuando el docente
+        corrige la nota de un intento (solo resultado CORRECTED; mantener la nota no publica nada). Informa la nota
+        vigente: no reemplaza ni borra el SCORE_CALCULATED anterior, que sigue siendo la evaluación original.
+        La regla de nota vigente para quien lo consuma queda por acordar con Tema 05, que no acepta "el último
+        evento recibido": hace falta una revisión autoritativa y una regla para la entrega fuera de orden. No
+        lleva el motivo del docente ni la transcripción. Apagado, la corrección se guarda igual
+        pero no deja fila en el outbox: al habilitarlo no se republican las correcciones anteriores y hay que
+        reenviarlas aparte.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: SCORE_CORRECTED }
+            payload:
+              type: object
+              required: [attemptId, courseCohortId, learnerId, correctionId, rubricVersionId, previousScore, score, dimensions, origin]
+              properties:
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                correctionId: { type: string, format: uuid }
+                rubricVersionId: { type: string, format: uuid, description: "Versión de rúbrica de la evaluación original." }
+                previousScore: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente antes de esta corrección." }
+                score: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente después de esta corrección." }
+                dimensions:
+                  type: object
+                  minProperties: 1
+                  description: "Mapa clave-valor con el puntaje entero 0-100 de cada dimensión de la rúbrica, ya corregido."
+                  additionalProperties: { type: integer, minimum: 0, maximum: 100 }
+                origin: { type: string, enum: [APPEAL, AUDIT_SAMPLE, LOW_CONFIDENCE] }
     ScoreDeferredEvent:
       description: >
         PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05. Se publica cuando el
@@ -344,6 +442,27 @@ components:
                 learnerId: { type: string, format: uuid }
                 reason: { type: string, enum: [MODEL_UNAVAILABLE, INVALID_MODEL_RESPONSE, RUBRIC_UNAVAILABLE] }
                 retryFrom: { type: string, format: date-time }
+    ScoreNotEvaluatedEvent:
+      description: >
+        Resultado terminal sin nota (US #4463): el intento no tiene evidencia utilizable para evaluar. No es
+        cero ni pendiente y no genera reintentos (a diferencia de SCORE_DEFERRED). Sin `score`, `dimensions`
+        ni `retryFrom`. Lo publica llm-service sin llamar al modelo y lo consume Tema 05. Su efecto en la
+        calificación global depende de Tema 03.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            eventType: { const: SCORE_NOT_EVALUATED }
+            payload:
+              type: object
+              required: [attemptId, courseCohortId, learnerId, reason]
+              properties:
+                attemptId: { type: string, format: uuid }
+                courseCohortId: { type: string, format: uuid }
+                learnerId: { type: string, format: uuid }
+                reason:
+                  type: string
+                  enum: [NO_CHAT, NO_USABLE_TUTOR_RESPONSE]
     ScoreDeferredRetryExhaustedEvent:
       description: >
         Un intento diferido agotó sus reintentos ("pendiente prolongada", US #369). Se publica una sola vez;
@@ -360,7 +479,7 @@ components:
                 attemptId: { type: string, format: uuid }
                 courseCohortId: { type: string, format: uuid }
                 learnerId: { type: string, format: uuid }
-                attemptCount: { type: integer, minimum: 1, description: "Reintentos hechos." }
+                attemptCount: { type: integer, minimum: 1, description: "Reintentos hechos, no ejecuciones totales. Al agotarse vale el límite del intento: 5 por defecto (llm.evaluation.deferred-retry.max-retries), fijado al encolar." }
                 occurredAt: { type: string, format: date-time }
     EvaluatorUnavailableEvent:
       description: >
@@ -547,6 +666,28 @@ components:
                     - RETRIES_EXHAUSTED
 
 # Historial de versiones
+
+# - **v8.3.1 (2026-10-11):** PR #131 — `X-Request-Id` declara la exclusión de controles Unicode
+#   (Cc) y separadores de línea/párrafo (Zl, Zp) que ya aplica la ejecución. Conserva 1-200
+#   caracteres y admite símbolos, espacios y Unicode imprimible, sin imponer un alfabeto.
+#
+#
+# - **v8.3.0 (2026-10-10):** US #4463 — llm-service publica `SCORE_NOT_EVALUATED` (pasa de PROPUESTO a
+#   implementado) y lee `outcome` de cada turno de `ATTEMPT_CLOSED`: un turno `unavailable` no se evalúa ni
+#   se penaliza, y un chat vacío o con solo turnos `unavailable` cierra sin nota y sin llamar al modelo. Sin
+#   cambios de esquema respecto de 8.2.0: solo estado de implementación y descripciones.
+#
+# - **v8.2.0 (2026-10-10):** US #4463 — `ATTEMPT_CLOSED` documenta el contrato acordado con Tema 05: `challengeId`,
+#   `conversationId`, `closeReason` y los campos de turno (`interactionId`, `position`, `role`, `content`, `at`,
+#   `outcome`). Aditivo y compatible con v1: ningún campo nuevo es obligatorio. Se corrige la descripción de
+#   `SCORE_CORRECTED` (la regla de nota vigente queda por acordar; no cambia el payload) y la de `attemptCount`
+#   (reintentos hechos). Se agrega `SCORE_NOT_EVALUATED` como PROPUESTO (Key `attemptId`, sin nota, sin
+#   reintentos): Tema 05 ya lo consume, llm-service todavía no lo publica ni lee `outcome`.
+#
+# - **v8.1.0 (2026-10-09):** US #4424 — se agrega `SCORE_CORRECTED` en `llm.events` (Key `attemptId`), la nota
+#   vigente tras una corrección del docente. Aditivo y PROPUESTO: no cambia `SCORE_CALCULATED` ni ningún payload
+#   existente, y el código lo publica solo con `llm.evaluation.score-corrected-event.enabled` (apagado) hasta la
+#   conformidad de Tema 05. Los consumidores que filtran por `eventType` no se ven afectados.
 #
 # - **v8.0.0 (2026-10-06):** contrato de moderación 3.0.0 (EP-08, H01-07 y H01-10). Breaking change en
 #   `MODERATION_DECISION_RESOLVED`, que todavía no tiene consumidor real: el payload pasa a snake_case

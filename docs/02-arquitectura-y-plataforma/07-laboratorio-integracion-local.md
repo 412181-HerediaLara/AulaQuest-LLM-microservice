@@ -51,27 +51,35 @@ El Workbench no es el frontend final. Sirve como consumidor plug-and-play de ref
 equipo Angular: las rutas, esquemas, paginación, idempotencia, `If-Match`, SSE y Problem Details se
 obtienen exclusivamente de [`../../contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml).
 
-## MinIO del laboratorio (#3966)
+## Garage del laboratorio (#7446)
 
-`compose.yaml` levanta `minio` (almacenamiento de objetos) y `minio-init`, que corre una vez por `up` y
-termina. El init ([`lab/minio/init.sh`](../../lab/minio/init.sh), idempotente) crea el bucket
-`courses-material` con versionado, sube el PDF de ejemplo del repo con su SHA-256 como metadata y crea el
-usuario de **solo lectura** `llm-service-readonly`. Simula lo que Tema 02 y plataforma pondrían en el
-entorno compartido ([propuesta](../contracts/equipos/plataforma-almacenamiento-material-propuesta.md)).
-`llm-service` todavía no lo lee (#3969). Credenciales de ejemplo en `.env.example`.
+`compose.yaml` levanta `garage` con `dxflrs/garage:v2.3.0` como nodo único. Arranca con
+`--single-node --default-bucket`; el bootstrap oficial crea el bucket fijo `course-materials` y las credenciales S3 a
+partir de `GARAGE_DEFAULT_*`. El API S3 escucha sólo dentro de Docker en `garage:3900`, con región
+`garage`; no hay puertos publicados al host. El runtime de `llm-service` todavía no usa este servicio.
 
-Sin puertos publicados (ADR-015). Para probar la lectura con el usuario de solo lectura:
+El compose tiene defaults públicos e inseguros para que cualquier comando funcione sin `.env`. Para aislar
+un laboratorio persistente, copiar `.env.example` a `.env` y generar una vez `GARAGE_RPC_SECRET` junto
+con una access key y secret key de laboratorio. No se versionan ni se reemplazan mientras exista el
+volumen `llm-garage-data`: allí quedan los metadatos del nodo, bucket, claves y objetos. Si se requiere
+un laboratorio nuevo, bajar el stack con `--volumes` y generar los tres valores otra vez.
+
+El healthcheck ejecuta directamente `/garage status`; la imagen v2.3.0 no contiene shell ni `curl`.
+Para comprobar S3 desde un contenedor CLI en la red `llm-default`, exportar primero las credenciales
+locales de `.env` como variables AWS:
 
 ```bash
-docker run --rm --network llm-default --entrypoint sh bitnamilegacy/minio-client:2025.5.21 -c '
-  mc alias set ro http://minio:9000 llm-service-readonly llm-service-readonly-secret
-  mc ls --recursive ro/courses-material
-  mc stat ro/courses-material/templates/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/materials/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/v1/PRD-Plataforma-Gamificada-TP.pdf'
+set -a; . ./.env; set +a
+docker run --rm --network llm-default \
+  -e AWS_ACCESS_KEY_ID="$GARAGE_DEFAULT_ACCESS_KEY" \
+  -e AWS_SECRET_ACCESS_KEY="$GARAGE_DEFAULT_SECRET_KEY" \
+  -e AWS_DEFAULT_REGION="$S3_REGION" amazon/aws-cli:2.37.12 \
+  --endpoint-url http://garage:3900 s3api head-bucket --bucket course-materials
 ```
 
-Escribir o borrar con ese usuario responde *Access Denied*. Volver a correr el init
-(`docker compose -f compose.yaml run --rm minio-init`) no sube otra versión si el PDF no cambió (compara el
-SHA-256 de la metadata).
+El PDF semilla y la cuenta de solo lectura anteriores se retiraron deliberadamente: no tenían consumidor
+activo en tests, scripts ni runtime y no son un requisito de #7446. La carga/descarga real de objetos se
+verifica con credenciales de bootstrap; los escenarios de integración de ingesta quedan en #7614.
 
 ## Escenarios de prueba (UUIDs mágicos)
 
@@ -90,6 +98,54 @@ Navegá a `http://localhost:4200/courses/<UUID>` con el UUID correspondiente:
 > **Nota:** la identidad de desarrollo vive en el Gateway mock, no en el workbench ni en
 > `llm-service`. Cambiarla debe hacerse como un escenario explícito de gateway, nunca enviando
 > headers desde el navegador.
+
+## Moderador con respuestas grabadas (perfil `moderacion-fake`)
+
+Sirve para que chat-service pruebe la conexión real entre microservicios (chat → API Gateway →
+`llm-service` desplegado) contra `POST /api/llm/moderation/v1/decisions` **sin gastar cuota de Groq ni
+de OpenAI** (el safeguard gratis sostiene ~2 pedidos por minuto). Con el perfil, el moderador contesta
+con las **respuestas reales ya grabadas** de los 160 casos del corpus. Todo lo demás es el de
+producción: ruteo `PRIORITY`, umbrales de severidad, idempotencia, outbox, auth y headers del Gateway. Ningún adaptador HTTP, compose ni config del servidor cambia.
+
+**Prender** (en el servidor): en el `.env` junto al compose, `SPRING_PROFILES_ACTIVE=default,moderacion-fake`
+(si ya hay otro perfil, agregar `,moderacion-fake`) y recrear solo `llm-service`:
+
+```bash
+docker compose -f compose.server.yaml up -d
+# mesh: el nombre de proyecto importa
+docker compose -p llm-service -f compose.mesh.yaml up -d --build
+```
+
+**Apagar:** sacar `moderacion-fake` del `.env` y repetir el comando. El perfil se lee **al arrancar**
+(no por mensaje), así que recrear el contenedor corta `llm-service` unos segundos para todo lo que
+atiende (moderador, tutor, evaluador): avisar a quien esté probando. Chat manda siempre lo mismo; el
+interruptor no viaja en el request.
+
+La imagen del servidor (`compose.server.yaml`) tiene que incluir este código: quién la publica y con
+qué etiqueta se acuerda aparte. Para confirmar que quedó prendido, `docker compose logs llm-service`
+muestra el aviso `PERFIL moderacion-fake ACTIVO` en cada arranque.
+
+| Qué manda chat | Qué contesta el moderador |
+| :--- | :--- |
+| Un `candidate` idéntico al de un caso de `calibration-set.jsonl` o `golden-set.jsonl` (`app/src/test/resources/moderation/`) | El veredicto real del safeguard, calibrado como en producción (`classifier_used: llama-guard`) |
+| Cualquier otro texto | `ALLOW` con severidad `LOW` y `classifier_used: llama-guard`, al instante: nunca `PENDING`, no se encola |
+| La misma `idempotency_key` con otro texto | `422`, como siempre: usar una clave distinta por mensaje |
+
+Límites:
+
+- `classifier_used` muestra ids reales (`llama-guard`, `omni-moderation`) aunque la respuesta sea grabada.
+- La respuesta es instantánea y con `PRIORITY` siempre decide el safeguard: no se ejercitan el timeout de
+  700 ms ni el respaldo a omni.
+- **Un mensaje fuera del corpus sale permitido aunque sea un insulto o una amenaza.** El veredicto solo es
+  confiable para los 160 casos; no es una medida de calidad del moderador.
+- No se puede probar el camino `PENDING` ni `EXPIRED` con este perfil: el fake nunca falla. Ese camino existe
+  en el modo real, cuando los proveedores fallan, y el relay de Kafka sigue apagado (`llm.kafka.enabled=false`),
+  así que los eventos diferidos no llegan a chat. Lo síncrono sí se prueba de punta a punta.
+- Si se recalibra o se cambia el corpus hay que regenerar los archivos (ver el
+  [README del corpus](../../app/src/test/resources/moderation/README.md)).
+- **Nunca con usuarios reales.**
+- Volver a la IA real en ese servidor exige las `LLM_MODERATION_*` (y las keys) en el compose, que hoy
+  `compose.server.yaml` y `compose.mesh.yaml` no pasan al contenedor: es un cambio de despliegue a acordar.
 
 ## Demo del tutor
 

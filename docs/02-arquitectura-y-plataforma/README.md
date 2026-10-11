@@ -22,6 +22,13 @@ servicios o dependencias.
    protección preventiva de cuota/contexto, límites de carga administrados, deshabilitación y
    revisión de skills por seguridad, y el modelo de evaluador único sin fallback
    (D-27 a D-38 y D-88 a D-91).
+9. [Moderador fake (perfil `moderacion-fake`)](09-moderador-fake-moderacion-fake.md): qué hace, para
+   qué se hizo, cómo se prende y apaga con `SPRING_PROFILES_ACTIVE` y en qué se diferencia del
+   moderador real.
+10. [Moderación: traducción por proveedor](10-moderacion-traduccion-por-proveedor.md): cómo cada
+   IA del rotativo se traduce a una severidad (`ProviderVerdict`) y cómo sumar un proveedor nuevo.
+11. [Moderación: corpus editable por el ADMIN](11-moderacion-corpus-editable.md): diseño de MOD-H09
+   (tablas, versiones, auditoría, reglas y scope). Borrador para aprobación.
 
 ## Cómo leerla
 

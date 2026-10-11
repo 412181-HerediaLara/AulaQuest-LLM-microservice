@@ -8,7 +8,7 @@
 # Cada identidad es un prefijo de ruta, así la página puede mostrar las respuestas del servicio a
 # llamadores distintos sin mandar headers propios:
 #   /api/llm/...                              servicio de desafíos prácticos (Tema 05), sin delegado
-#   /demo/admin/api/llm/...                   admin-service con rol ADMIN (telemetría y asignación de modelo)
+#   /demo/admin/api/llm/...                   backoffice-service con rol ADMIN (telemetría y asignación de modelo)
 #   /demo/servicio-no-confiable/api/llm/...   un servicio que no es el confiable del tutor
 #   /demo/scope-incorrecto/api/llm/...        el servicio confiable, sin el scope llm.tutor.interact
 #   /demo/delegado-otro/api/llm/...           el servicio confiable delegando a OTRO alumno
@@ -19,7 +19,7 @@
 
 map $perfil $demo_service_id {
     ""                     "${TUTOR_SERVICE_ID}";
-    admin                  "admin-service";
+    admin                  "backoffice-service";
     servicio-no-confiable  "courses-service";
     default                "${TUTOR_SERVICE_ID}";
 }

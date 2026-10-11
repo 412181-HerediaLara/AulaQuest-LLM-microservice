@@ -622,6 +622,60 @@ clasificador; la descripción de `motivo_incidente` en el OpenAPI no menciona lo
 
 📄 [`tutor-como-funciona.md`](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/tutor-como-funciona.md) (sección «Capa 4»)
 
+### ADR-025 — Apelación y corrección de una nota: reglas de negocio (US #4424, tarea #4432)
+
+**Decisión (2026-10-09):** la apelación de una nota **entra en el alcance** del MVP. Resuelve la
+contradicción de C-6 (Parte B, más abajo): manda `01-fuentes-de-verdad-y-convenciones.md` §5, que la lista en el MVP, y
+la prioridad de la US pasa de Should a Must. El esfuerzo se limita al backend de `llm-service`.
+
+Lo que eso implica:
+
+- **Cantidad y plazo.** Una apelación por evaluación, impuesta por un índice único. Plazo de **14 días**
+  desde la publicación de la nota, hoy **global** y configurable por propiedad
+  (`llm.evaluation.appeal-window-days`). Solo se apela una evaluación con nota: una diferida no.
+- **Plazo configurable por el docente (a futuro, fuera de esta US).** La intención es que cada docente
+  fije el plazo de su curso. Eso exige una configuración por `course_cohort_id` (tabla o columna, es decir
+  una migración) y un endpoint docente para cambiarla. Mientras tanto vale el valor global.
+- **Quién resuelve.** Un docente del curso. Estados de la apelación: `OPEN`, `RESOLVED`, `REJECTED`.
+- **Todo se agrega, nada se actualiza.** El estado se **deriva**: una apelación está `OPEN` hasta que existe
+  una fila de resolución. Esa fila vive en la tabla de correcciones, con un `outcome` (`CORRECTED` o
+  `UPHELD`, que mantiene la nota y exige motivo). Solo `CORRECTED` publica evento. Alternativa descartada:
+  una tercera tabla de resoluciones (más limpia, pero suma una migración).
+- **Corrección sin apelación.** El docente puede corregir con origen `AUDIT_SAMPLE` o `LOW_CONFIDENCE`; lo
+  informa en el request y se valida contra un enum. El origen `APPEAL` exige una apelación `OPEN` de ese
+  intento. El muestreo automático queda fuera.
+- **Llamadores.** El alumno apela a través de `practice-service` con alumno delegado, scope propio
+  `llm.evaluation.appeal` (propuesto; lo habilita el equipo del API Gateway junto con `llm.evaluation.read`).
+  El docente usa su identidad por el Gateway (patrón `GoldenSetAuthorization` + `CourseAuthorization`).
+  Endpoints mínimos: apelar, listar las apelaciones abiertas de un curso y corregir.
+- **Tiempos entre mensajes e incidentes.** Se sigue la decisión de la US #4998: los tiempos se omiten porque
+  la transcripción no garantiza marcas de tiempo, y los incidentes salen de `deferred_evaluations`. **El CA2
+  de la US #4424 queda parcial** hasta que Tema 05 mande marcas de tiempo. No se toca `ATTEMPT_CLOSED`.
+- **Nota corregida.** Se informa con un evento nuevo, sin borrar ni reemplazar `SCORE_CALCULATED`. No se
+  recalcula el pasado: monedas y experiencia las decide el servicio dueño del cálculo. El evento es una
+  **propuesta** hasta que Tema 05 la confirme; el código va apagado hasta entonces.
+- **El total del docente manda.** En una corrección el docente envía `score` y `dimensions`; el servicio valida
+  rangos y que las claves sean exactamente las de la evaluación, pero **no** recalcula el total con los pesos
+  de la rúbrica. Es una decisión humana sobre la nota (CA3 pide guardar anterior y nueva, no coherencia con los
+  pesos) y exigir la ponderación impediría una corrección global sin tocar cada dimensión. Consecuencia: quien
+  consuma la nota corregida no debe recalcular el total a partir de las dimensiones.
+- **El alumno no consulta el estado de su apelación en `llm-service`.** Los CA de la US le piden apelar y ver
+  su desglose; solo ve `current_score` si hubo una corrección. Una apelación abierta o rechazada (`UPHELD`) no
+  se le muestra. Un `GET` o un campo `appeal` en la respuesta de la evaluación sería un cambio aditivo del
+  OpenAPI: se consulta antes y queda fuera de esta US.
+- **Cambios de contrato, todos aditivos:** ruta nueva, scope nuevo y evento nuevo; no se modifica ninguna
+  respuesta ni evento existente. Afecta a Tema 05 (llama al endpoint de apelar y consume el evento) y al
+  catálogo skillhub (contrato HTTP de practice-service, contrato Kafka y guía de Tema 05).
+
+**Por qué:** la corrección tiene efecto sobre monedas y experiencia del alumno y tiene que ser auditable.
+Un modelo que solo agrega filas conserva la nota original (las notas publicadas son append-only por
+trigger) y deja evidencia de cada decisión sin ningún `UPDATE`.
+
+**Qué tendría que pasar para revisarla:** que el Product Owner o la cátedra saquen la apelación del
+alcance; que Tema 05 rechace el evento nuevo o pida otro formato; o que los docentes necesiten un plazo por
+curso antes de fin de cuatrimestre (se adelanta la configuración por curso).
+
+
 ---
 
 ## Parte B — Preguntas abiertas para el Product Owner
@@ -1188,6 +1242,8 @@ contradicen sobre si esto hace falta *ahora*:
 **Recomendación:** por jerarquía documental (00 es fuente 3, la reprogramación se autodeclara sin
 rango de fuente), la lectura por defecto debería ser "sí, es MVP" — pero la decisión final depende
 del calendario real, que es dato del PO, no nuestro.
+
+**Resuelta para la apelación (2026-10-09):** entra en el alcance. Ver ADR-025. El resto de EP-06 sigue como está descripto.
 
 **Prioridad:** 🔴 Crítica — cambia ~416 h de compromiso y es exactamente el tipo de brecha que se
 nota en una defensa.

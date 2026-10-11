@@ -4,6 +4,9 @@ llm:
     resilience:
       # Breaker opens after the usual 5 calls but tries again (half-open) after 5 s instead of 30 s.
       open-wait-ms: 5000
+    routing:
+      # H05-05: the console shows providers taking turns (case 6: one provider down, the other answers).
+      mode: ROUND_ROBIN
     queue:
       # Retry a PENDING every 2-5 s, and keep trying for a few minutes so a long outage never ends in FAILED.
       retry-delay-ms: 2000

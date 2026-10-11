@@ -59,6 +59,8 @@ management:
 llm:
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
+    # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
+    require-membership: ${LLM_GENERATOR_REQUIRE_MEMBERSHIP:true}
     max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}
     max-documents: ${LLM_GENERATOR_MAX_DOCUMENTS:5}
     max-focus-topic-chars: ${LLM_GENERATOR_MAX_FOCUS_TOPIC_CHARS:200}
@@ -77,6 +79,10 @@ llm:
     # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
     demo-material:
       path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
+    # EP-11 (historia 5362): `rag` lee documentos y fragmentos de las tablas del RAG, solo lectura.
+    # Vacío por defecto: no se registra el bean y todo queda como hoy.
+    material:
+      source: ${LLM_GENERATOR_MATERIAL_SOURCE:}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
@@ -93,11 +99,19 @@ llm:
       poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
       simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
   gateway:
-    trusted-service: admin-service
+    # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
+    # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
+    trusted-service: backoffice-service
+    # Servicios (ids separados por coma) que se aceptan como ADMIN delegado, solo en calibración
+    # institucional y asignación de modelos: exigen scope del grupo y X-Delegated-User UUID válido.
+    # El servicio es responsable de verificar el rol ADMIN del usuario final en su frontera.
+    admin-delegating-services: ${LLM_GATEWAY_ADMIN_DELEGATING_SERVICES:backoffice-service}
     required-scope: llm.golden-set.manage
     template-required-scope: llm.rubric-template.manage
     institutional-required-scope: llm.institutional-calibration.manage
     model-assignment-required-scope: llm.model-assignment.manage
+    # MOD-H09: API admin del corpus de moderación (casos del set de calibración).
+    moderation-corpus-required-scope: llm.moderation-corpus.manage
     # EP-02·H03: política del AI Gateway (reintentos + circuit breaker por proveedor) y precios
     # por 1k tokens (input + output) usados para estimar el costo. Sin estas claves rigen los defaults.
     resilience:
@@ -143,12 +157,32 @@ llm:
     read:
       trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
       required-scope: ${LLM_EVALUATION_READ_REQUIRED_SCOPE:llm.evaluation.read}
+    # US #4424: el alumno apela su nota por practice-service; el scope lo habilita el API Gateway.
+    appeal:
+      trusted-service: ${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:practice-service}
+      required-scope: ${LLM_EVALUATION_APPEAL_REQUIRED_SCOPE:llm.evaluation.appeal}
+    # Plazo global para apelar, contado desde la publicación. A futuro lo configura el docente por curso.
+    appeal-window-days: ${LLM_EVALUATION_APPEAL_WINDOW_DAYS:14}
+    # US #4424: SCORE_CORRECTED apagado hasta que Tema 05 confirme cómo lo consume. Apagado, la
+    # corrección se guarda igual pero no deja fila en el outbox (ver la republicación en el registro).
+    score-corrected-event:
+      enabled: ${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:false}
+    # US #4996: el servicio de cursos consulta cuántos intentos del curso siguen sin nota antes de
+    # cerrarlo. Sin trusted-service configurado el endpoint rechaza toda llamada (401): se completa
+    # cuando se cierre el acuerdo con ese equipo. El scope lo habilita el API Gateway.
+    pending:
+      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:}
+      required-scope: ${LLM_EVALUATION_PENDING_REQUIRED_SCOPE:llm.evaluation.pending.read}
     # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
     deferred-retry:
       delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}
       initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
       batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
       max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
+      # US #5002: reintentos que recibe un intento diferido antes de quedar RETRY_EXHAUSTED. Debe ser
+      # mayor que cero. Vale para las filas que se encolan desde el cambio; las ya encoladas conservan
+      # el límite con que entraron.
+      max-retries: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_RETRIES:5}
       # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
       # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
       lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
@@ -157,6 +191,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
+    # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
+    # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
+    output-guard:
+      min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
   agent:
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
@@ -256,47 +295,50 @@ llm:
   moderation:
     trusted-service: chat-service
     required-scope: moderation:decide
-    timeout-ms: 800
+    timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
     contextual:
       base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
       model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
       timeout-ms: 300
-    # EP-08 / H04-02: phase-1 classifiers of the Round Robin. Keys only from the environment, never in code or logs.
+    # EP-08 / H04-02: moderation classifiers. Keys only from the environment, never in code or logs.
     classifiers:
       omni:
         base-url: ${LLM_MODERATION_OMNI_URL:https://api.openai.com}
         api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
-        timeout-ms: 300
+        timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:5000}  # techo HTTP: en vivo corta antes (routing/resilience), la cola usa hasta acá
       llama-guard:
         # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
         # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
-        # Off by default: its measured p50 (~430 ms) is above the 300 ms per-provider budget, so turning it
-        # on is a team decision (timeout). Enabled with a blank api-key it is not registered (warning in the log).
-        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:false}
+        # H05-05: on by default and first in the routing order (omni cannot reach the golden set targets with any
+        # threshold). With a blank api-key it is not registered (warning in the log) and omni decides alone.
+        # Groq free tier: it sustained ~2 calls per minute; above that the 429s open its breaker and omni decides.
+        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:true}
         base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
         model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
-        timeout-ms: 300
+        timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
     offensive:
       default-threshold: 0.70
-    # EP-08 (H03-02): umbrales BAJA/MEDIA/ALTA por proveedor. Los valores provisorios se recalibran
-    # con el golden set (MOD-H05). Viven en config para que un ajuste no requiera redespliegue.
+    # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
+    # salen del calibrador de moderación (SeverityThresholdCalibrator) sobre calibration-set.jsonl, nunca del
+    # golden set: ModerationSeverityCalibrationGateTest falla si no coinciden con lo calibrado. omni quedó en
+    # 0.86 (0 falsos positivos en calibración, bloquea 9/24): es el respaldo; el safeguard decide primero.
     severity:
       providers:
         default:
           media: 0.50
           alta: 0.85
         omni-moderation:
-          media: 0.50
-          alta: 0.85
+          media: 0.86
+          alta: 0.92
         llama-guard:
           media: 0.50
           alta: 0.85
       # EP-08 (H03-03, H04-07): the safeguard answers a category, not a score, so its severity comes from
-      # the category of our policy (GroqSafeguardAdapter.POLICY). Provisional until calibration (D-5);
-      # an unlisted category is MEDIA.
+      # the category of our policy (prompts/moderation/safeguard-policy-v2.txt). Calibrated (H05-05): the
+      # calibrator keeps this map; a category it flags is never lowered to BAJA. An unlisted category is MEDIA.
       categories:
         llama-guard:
           THREAT: ALTA     # announced or veiled harm
@@ -308,9 +350,21 @@ llm:
           HARASSMENT: MEDIA
           INSULT: MEDIA
           OTHER: MEDIA     # flagged without a recognisable category
-    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 300 ms + métricas).
+    # EP-08 (H05-05): ruteo entre proveedores. PRIORITY: el safeguard decide y omni solo responde si el
+    # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Tiempos (chat corta a 2,5 s):
+    # corte total 2100 ms y 1800 ms por proveedor. Medido desde un laptop: el safeguard tarda p50 578 ms,
+    # p95 1132 ms, y omni entre 0,3 y 2,9 s; con 300/700/800 ms casi todo quedaba PENDING.
+    routing:
+      mode: ${LLM_MODERATION_ROUTING_MODE:PRIORITY}
+      order: llama-guard, omni-moderation
+      call-timeout-ms:
+        llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+    # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
+    queue:
+      call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
+    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
-      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:300}
+      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}
       minimum-calls: ${LLM_MODERATION_RESILIENCE_MINIMUM_CALLS:5}
       failure-rate-threshold: ${LLM_MODERATION_RESILIENCE_FAILURE_RATE_THRESHOLD:50.0}
       open-wait-ms: ${LLM_MODERATION_RESILIENCE_OPEN_WAIT_MS:30000}

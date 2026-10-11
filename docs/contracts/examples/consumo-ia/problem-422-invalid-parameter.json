@@ -1,0 +1,9 @@
+{
+  "type": "urn:tpi:llm:problem:invalid-parameter",
+  "title": "Parámetro inválido",
+  "status": 422,
+  "detail": "granularity debe ser day, week o month.",
+  "instance": "/api/llm/admin/consumption/timeseries",
+  "error": "invalid_parameter",
+  "parameter": "granularity"
+}

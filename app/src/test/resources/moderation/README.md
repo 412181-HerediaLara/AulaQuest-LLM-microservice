@@ -22,8 +22,9 @@ dataset (see `THIRD_PARTY_NOTICES.md`).
    `llm-service`, so measuring them measures nothing.
 4. **Thresholds are chosen with the calibration set only.** If the golden set fails, recalibrate with the
    calibration set; never tune against the golden set.
-5. **Teacher reversals from chat go to the calibration set** as `expected_block=false` (`H05-08`, S2). They
-   reach the golden set only in a **new version** of it.
+5. **Teacher reversals from chat are only measured.** Since contract 3.0.0 (decision 4) the
+   `MODERATION_DECISION_REVERSED` event carries ids, not text, so it cannot add cases to either set; it feeds a
+   false-positive metric (`H05-08`). Adding real messages would need text, a migration and a contract change.
 6. **The golden set is frozen per version.** Changing a v1 case is not allowed: create `golden-set-v2.jsonl`.
 
 ## What CI enforces today
@@ -32,10 +33,14 @@ dataset (see `THIRD_PARTY_NOTICES.md`).
 |---|---|
 | Golden set quotas (100 cases, mix, CA3, CA5, CA8) | Always runs |
 | Calibration / golden split (no copies, no one-word variants) | Always runs |
-| Provider targets: ≥ 90 % of the blocking cases blocked and 0 false positives | **Skipped until `recorded/<provider>.jsonl` exists** (`H05-04`, needs the provider keys). Once the recordings are committed it runs and fails listing the cases |
+| Provider targets: ≥ 90 % of the blocking cases blocked and 0 false positives | **Skipped until `recorded/<provider>.jsonl` exists.** No provider meets them yet (see below), so no recording is committed |
+| Severity calibration (`ModerationSeverityCalibrationGateTest`): `application.yml` holds what the calibrator recommends | Runs where the recordings are (locally); skipped in CI for the same reason |
+| The safeguard policy quotes no corpus case | Always runs |
 
 So today the goals of MOD-H05 on the golden set are **not** enforced by CI; the gate that does it is the one
 in `ModerationCorpusGateTest.providerMeetsTheGoldenSetTargets`, and it turns on by itself with the recordings.
+The block rule of the report and the gates is the production one (`SeverityClassifier.blocks`): a flagged answer
+under the provider's MEDIA threshold is published, so the thresholds move the numbers.
 The calibration mix in the table below is pinned by `calibrationSetKeepsItsMix`.
 
 ## Case format (one JSON object per line)
@@ -93,14 +98,56 @@ designing the method, so they can only be practice, never exam.
 `recorded/<provider>.jsonl` (written by `ModerationProviderRecorderTest`) is ignored by git on purpose (see the
 repository `.gitignore`). Do not commit the recording of a provider that does not meet the targets: the gate turns on
 with the file and fails the build. When a provider meets them, add its file with `git add -f` (or remove the line from
-`.gitignore`). At the time of writing `omni-moderation` records 62.5 % blocked with 19 false
-positives on the golden set with the provisional thresholds, so its recording waits for `H05-05` (calibration).
+`.gitignore`). Each line keeps `latency_ms` (the call that answered, after one warm-up call that is not recorded).
+Run `./mvnw verify` without the files in `recorded/`, or the local gate fails as it should.
 
-## Pending: examples of the safeguard policy
+Measured on 2026-10-08 (H05-04, safeguard policy v2), calibrated thresholds (H05-05):
 
-The policy of `GroqSafeguardAdapter` quotes four phrases that are also calibration cases (`c-001`, `c-009`, `c-010`,
-`c-015`). A change is pending: replace them with phrases that are not in either set and repeat the safeguard
-recording. Until then the safeguard figures are preliminary (see §7.2 of the spike).
+| Golden set (100) | Blocked (of 40) | False positives | Meets |
+|---|--:|--:|:-:|
+| `llama-guard` (gpt-oss-safeguard-20b, decides first) | 36 (90 %) | 11 | ✗ |
+| `omni-moderation` (fallback, MEDIA 0.86) | 11 (27.5 %) | 2 | ✗ |
+
+- The safeguard's false positives are friendly Rioplatense insults ("sos un maestro, forro"); it missed four veiled
+  threats (`g-071`, `g-093`, `g-094`, `g-095`). Improving the policy means recording the 160 cases again.
+- omni cannot reach the targets with any threshold: it does not see threats without offensive words (score ~0.02)
+  and flags friendly speech. The calibrator gives it the threshold with 0 false positives in calibration (0.86).
+- Safeguard latency while recording: p50 578 ms, p95 1132 ms; Groq's free tier sustained about 2 calls per minute.
+- The calibrator never lowers a safeguard category to BAJA: the set has no real sexual-harassment case, only benign
+  ones flagged as `SEXUAL`, and lowering it would stop blocking real ones.
+
+## Replay files (versioned): the `moderacion-fake` profile
+
+`app/src/main/resources/moderation/replay/{llama-guard,omni-moderation}.jsonl` are the one derivative of the
+recordings that **is** versioned. With the Spring profile `moderacion-fake`, `llm-service` answers
+`POST /api/llm/moderation/v1/decisions` with them instead of calling Groq or OpenAI, so chat-service can test the
+real microservice connection without spending quota (how to turn it on: lab guide
+`docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md`).
+
+- **Format.** One line per corpus case: `{hash, score, flagged, category}`, where `hash` is the SHA-256 of the
+  `candidate` (the same one the service stores in `content_hash`). No text, no case id and no latency, so the files
+  leak nothing the corpus does not already say and are safe to version, unlike `recorded/`.
+- **Limits.** It only knows the 160 corpus messages (the `candidate` of `calibration-set.jsonl` and `golden-set.jsonl`);
+  any other text is answered clean (`ALLOW`, severity `LOW`), so it is never `PENDING` and never queued, even if it
+  is an insult. Answers are instant, and with `PRIORITY` the safeguard always decides.
+- **Regenerate** after recalibrating or recording the corpus again, from the machine that has `recorded/`:
+
+  ```
+  MODERATION_REPLAY_GENERATE=true ./mvnw -pl app -am test -Dtest=ModerationReplayGeneratorTest -Djacoco.skip=true
+  ```
+
+  `ModerationReplayDataTest` always checks that the files answer every corpus case and hold no text; where `recorded/`
+  exists it also fails if they are stale. Generating them is not recording: it never calls a provider and does not turn
+  on the golden-set gate.
+- The messages that get a real verdict are exactly those `candidate` fields: point chat to these two files.
+
+## Examples of the safeguard policy
+
+The policy of `GroqSafeguardAdapter` lives in `app/src/main/resources/prompts/moderation/safeguard-policy-v2.txt`.
+Its first version quoted four calibration cases (`c-001`, `c-009`, `c-010`, `c-015`); v2 quotes phrases that are in
+neither set, and `ModerationCorpusGateTest.safeguardPolicyQuotesNoCorpusCase` fails if an example quoted in the
+policy is, or is part of, a corpus case. Changing the policy changes the safeguard fingerprint, so the recorder
+starts its recording from zero.
 
 ## Changing the files
 

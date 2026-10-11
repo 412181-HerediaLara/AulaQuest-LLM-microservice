@@ -1,0 +1,220 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOrigin;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationCorrection;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreCorrectedEvent;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationAppealPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/** El docente corrige o confirma la nota de un intento (US #4424).
+ * Agrega un registro: la evaluación original no cambia. */
+@Service
+public class EvaluationCorrectionService {
+  /** Evento que informa la nota vigente tras una corrección. */
+  public static final String SCORE_CORRECTED = "SCORE_CORRECTED";
+
+  /** Puntaje máximo de una nota o dimensión. */
+  private static final int MAX_SCORE = 100;
+
+  /** Evaluaciones publicadas, append-only. */
+  private final PublishedEvaluationRepository published;
+
+  /** Apelaciones registradas. */
+  private final EvaluationAppealPort appeals;
+
+  /** Correcciones registradas. */
+  private final EvaluationCorrectionPort corrections;
+
+  /** Outbox transaccional de eventos. */
+  private final KafkaEventProducer events;
+
+  /** Si se informa por evento; apagado hasta la conformidad de Tema 05. */
+  private final boolean eventEnabled;
+
+  /** @param publishedParam evaluaciones publicadas
+   * @param appealsParam apelaciones registradas
+   * @param correctionsParam correcciones registradas
+   * @param eventsParam outbox transaccional de eventos
+   * @param eventEnabledParam si se publica {@code SCORE_CORRECTED} */
+  public EvaluationCorrectionService(
+      PublishedEvaluationRepository publishedParam,
+      EvaluationAppealPort appealsParam,
+      EvaluationCorrectionPort correctionsParam,
+      KafkaEventProducer eventsParam,
+      @Value("${llm.evaluation.score-corrected-event.enabled:false}") boolean eventEnabledParam) {
+    this.published = publishedParam;
+    this.appeals = appealsParam;
+    this.corrections = correctionsParam;
+    this.events = eventsParam;
+    this.eventEnabled = eventEnabledParam;
+  }
+
+  /** @param courseId curso del docente
+   * @param attemptId intento a corregir
+   * @param teacherId docente que corrige
+   * @param command pedido de corrección
+   * @return la corrección registrada
+   * @throws ResponseStatusException 400, 404 o 409 */
+  @Transactional
+  public EvaluationCorrection correct(
+      UUID courseId, UUID attemptId, UUID teacherId, CorrectionCommand command) {
+    validate(command);
+    EvaluationRow evaluation =
+        published
+            .findByAttempt(attemptId)
+            .filter(row -> row.courseCohortId().equals(courseId))
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, TeacherEvaluationQueryService.NOT_FOUND));
+    corrections.lock(evaluation.id());
+    ScoreSnapshot previous =
+        corrections
+            .findLatest(evaluation.id())
+            .map(EvaluationCorrection::next)
+            .orElseGet(() -> original(evaluation));
+    var correction =
+        new EvaluationCorrection(
+            UUID.randomUUID(),
+            new EvaluationCorrection.Target(
+                evaluation.id(), attemptId, courseId, evaluation.learnerId()),
+            new EvaluationCorrection.Decision(
+                appealOf(command.origin(), evaluation),
+                teacherId,
+                command.origin(),
+                command.outcome(),
+                command.reason().trim()),
+            previous,
+            next(command, previous),
+            null);
+    EvaluationCorrection saved =
+        corrections
+            .insert(correction)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.CONFLICT, "La apelación de esta nota ya fue resuelta"));
+    publish(saved, evaluation);
+    return saved;
+  }
+
+  private void publish(EvaluationCorrection saved, EvaluationRow evaluation) {
+    if (!eventEnabled || saved.decision().outcome() != CorrectionOutcome.CORRECTED) {
+      return;
+    }
+    var target = saved.target();
+    events.enqueue(
+        KafkaTopics.LLM_EVENTS,
+        target.attemptId().toString(),
+        SCORE_CORRECTED,
+        new ScoreCorrectedEvent(
+            new ScoreCorrectedEvent.Identity(
+                target.attemptId(), target.courseCohortId(), target.learnerId()),
+            new ScoreCorrectedEvent.Details(
+                saved.id(),
+                evaluation.rubricVersionId(),
+                saved.previous().score(),
+                saved.next().score(),
+                saved.next().dimensions(),
+                saved.decision().origin().name())));
+  }
+
+  private UUID appealOf(CorrectionOrigin origin, EvaluationRow evaluation) {
+    if (origin != CorrectionOrigin.APPEAL) {
+      return null;
+    }
+    return appeals
+        .findByEvaluation(evaluation.id())
+        .map(EvaluationAppeal::id)
+        .orElseThrow(
+            () ->
+                new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Esa nota no tiene una apelación para resolver"));
+  }
+
+  private static ScoreSnapshot original(EvaluationRow evaluation) {
+    Map<String, Integer> dimensions = new LinkedHashMap<>();
+    evaluation.dimensions().stream()
+        .sorted(Comparator.comparingInt(DimensionRow::displayOrder))
+        .forEach(dimension -> dimensions.put(dimension.dimensionKey(), dimension.score()));
+    return new ScoreSnapshot(evaluation.score(), dimensions);
+  }
+
+  private static ScoreSnapshot next(CorrectionCommand command, ScoreSnapshot previous) {
+    if (command.outcome() == CorrectionOutcome.UPHELD) {
+      return previous;
+    }
+    var proposed = command.proposed();
+    requireScore(proposed.score(), "score");
+    if (!proposed.dimensions().keySet().equals(previous.dimensions().keySet())) {
+      throw badRequest(
+          "dimensions debe tener exactamente las dimensiones de la evaluación: "
+              + previous.dimensions().keySet());
+    }
+    Map<String, Integer> dimensions = new LinkedHashMap<>();
+    previous
+        .dimensions()
+        .keySet()
+        .forEach(
+            key -> {
+              Integer value = proposed.dimensions().get(key);
+              requireScore(value, "dimensions." + key);
+              dimensions.put(key, value);
+            });
+    var next = new ScoreSnapshot(proposed.score(), dimensions);
+    if (next.equals(previous)) {
+      throw badRequest("La corrección no cambia la nota ni las dimensiones vigentes");
+    }
+    return next;
+  }
+
+  private static void validate(CorrectionCommand command) {
+    if (command == null || command.origin() == null || command.outcome() == null) {
+      throw badRequest("origin y outcome son obligatorios");
+    }
+    if (command.reason() == null || command.reason().isBlank()) {
+      throw badRequest("El motivo de la corrección es obligatorio");
+    }
+    if (command.reason().trim().length() > EvaluationAppealService.MAX_REASON) {
+      throw badRequest(
+          "El motivo no puede superar los " + EvaluationAppealService.MAX_REASON + " caracteres");
+    }
+    boolean corrected = command.outcome() == CorrectionOutcome.CORRECTED;
+    var proposed = command.proposed();
+    if (corrected
+        && (proposed == null || proposed.score() == null || proposed.dimensions() == null)) {
+      throw badRequest("score y dimensions son obligatorios para corregir la nota");
+    }
+    if (!corrected && proposed != null) {
+      throw badRequest("Mantener la nota no lleva score ni dimensions");
+    }
+  }
+
+  private static void requireScore(Integer score, String field) {
+    if (score == null || score < 0 || score > MAX_SCORE) {
+      throw badRequest(field + " debe estar entre 0 y " + MAX_SCORE);
+    }
+  }
+
+  private static ResponseStatusException badRequest(String reason) {
+    return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+  }
+}

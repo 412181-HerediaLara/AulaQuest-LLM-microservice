@@ -2,6 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -21,6 +25,9 @@ public final class GatewayIdentitySupport {
    * operaciones institucionales (plantillas/calibración a nivel plataforma). */
   private static final String ADMIN_ROLE = "ADMIN";
 
+  /** Formato válido de un id de servicio delegante. */
+  private static final Pattern SERVICE_ID = Pattern.compile("[a-z0-9][a-z0-9-]*");
+
   private GatewayIdentitySupport() { }
 
   /** Exige servicio/scope válidos y resuelve la identidad delegada.
@@ -31,6 +38,22 @@ public final class GatewayIdentitySupport {
    *     identidad delegada sea inválida */
   public static CallerIdentity requireServiceAndScope(String trustedService, String requiredScope) {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
+  }
+
+  /** Consulta de servicio a servicio: exige servicio y scope, y el usuario
+   * delegado es opcional (queda {@code null} si no viene).
+   * @param trustedService identidad de servicio confiable esperada.
+   * @param requiredScope scope requerido para la operación.
+   * @return el llamador, con el usuario delegado si lo informó.
+   * @throws ResponseStatusException 401 sin permiso; 403 delegado inválido */
+  public static CallerIdentity requireServiceOnly(String trustedService, String requiredScope) {
+    Authentication auth = requireTrusted(trustedService, requiredScope);
+    GatewayCallerDetails details = detailsOf(auth);
+    String delegated = details.delegatedUser();
+    if (delegated == null || delegated.isBlank()) {
+      return new CallerIdentity(auth.getName(), null, details.requestId(), details.traceparent());
+    }
+    return callerIdentity(auth);
   }
 
   /** Tutor: sin delegado (o en workbench) el alumno es {@code learnerId}.
@@ -84,6 +107,51 @@ public final class GatewayIdentitySupport {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Requiere rol ADMIN");
     }
     return requireServiceAndScope(trustedService, requiredScope);
+  }
+
+  /** Igual que la variante sin lista, aceptando servicios delegantes.
+   * @param trustedService servicio confiable esperado.
+   * @param requiredScope scope requerido.
+   * @param delegatingServices servicios que delegan el rol ADMIN.
+   * @return la identidad delegada resuelta.
+   * @throws ResponseStatusException 403 sin ADMIN o delegación; 401 sin scope */
+  public static CallerIdentity requireAdminAndScope(
+      String trustedService, String requiredScope, Set<String> delegatingServices) {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    boolean delegating =
+        !isWorkbenchTrusted(auth)
+            && !detailsOf(auth).userRoles().contains(ADMIN_ROLE)
+            && auth != null
+            && delegatingServices.contains(auth.getName());
+    if (!delegating) {
+      return requireAdminAndScope(trustedService, requiredScope);
+    }
+    if (!hasAuthority(auth, requiredScope)) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el permiso requerido");
+    }
+    return callerIdentity(auth);
+  }
+
+  /** Normaliza y valida una lista de ids de servicio separados por coma.
+   * @param raw ids separados por coma, puede ser {@code null}.
+   * @return conjunto inmutable de ids; vacío si no hay ninguno.
+   * @throws IllegalArgumentException si algún id es inválido */
+  public static Set<String> parseServices(String raw) {
+    if (raw == null) {
+      return Set.of();
+    }
+    Set<String> services =
+        Arrays.stream(raw.split(","))
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .collect(Collectors.toUnmodifiableSet());
+    for (String service : services) {
+      if (!SERVICE_ID.matcher(service).matches()) {
+        throw new IllegalArgumentException(
+            "llm.gateway.admin-delegating-services: id de servicio inválido: " + service);
+      }
+    }
+    return services;
   }
 
   private static CallerIdentity callerIdentity(Authentication auth) {

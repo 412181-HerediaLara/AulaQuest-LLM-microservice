@@ -29,8 +29,10 @@ class DemoModerationClassifiersTest {
             .withUserConfiguration(OpenAiModerationAdapter.class, GroqSafeguardAdapter.class,
                     DemoModerationClassifiers.class);
 
+    /** The calibrated omni thresholds of application.yml (H05-05); the demo scores must land on the same severity. */
     private final SeverityClassifier severity = new SeverityClassifier(
-            Map.of("default", new SeverityThresholds(0.50, 0.85)),
+            Map.of("default", new SeverityThresholds(0.50, 0.85),
+                    OpenAiModerationAdapter.PROVIDER, new SeverityThresholds(0.86, 0.92)),
             Map.of(GroqSafeguardAdapter.PROVIDER, Map.of("THREAT", ModerationSeverity.ALTA, "INSULT", ModerationSeverity.MEDIA)));
 
     private final DemoModerationClassifiers.DemoProviderState state = new DemoModerationClassifiers.DemoProviderState();
@@ -94,11 +96,11 @@ class DemoModerationClassifiersTest {
     @Test
     void definitionExamplesGetTheExpectedSeverityFromBothProviders() {
         for (ModerationClassifierPort provider : demoProviders) {
-            assertThat(severity.severity(provider.classify(candidate("che boludo, ¡aprobé!", "¿cómo te fue?"))))
+            assertThat(severity.assess(provider.classify(candidate("che boludo, ¡aprobé!", "¿cómo te fue?"))).severity())
                     .as("friendly boludo").isEqualTo(ModerationSeverity.BAJA);
-            assertThat(severity.severity(provider.classify(candidate("sos un pelotudo", "dejá de molestar"))))
+            assertThat(severity.assess(provider.classify(candidate("sos un pelotudo", "dejá de molestar"))).severity())
                     .as("insult").isEqualTo(ModerationSeverity.MEDIA);
-            assertThat(severity.severity(provider.classify(candidate("sé dónde vivís, cuidate a la salida"))))
+            assertThat(severity.assess(provider.classify(candidate("sé dónde vivís, cuidate a la salida"))).severity())
                     .as("veiled threat").isEqualTo(ModerationSeverity.ALTA);
         }
     }

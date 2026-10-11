@@ -56,7 +56,7 @@ services:
       # EP-08: keys de los clasificadores del moderador (ver .env.example). Sin pasarlas acá no llegan
       # al contenedor y todo candidato queda PENDING. La de omni cae a la key contextual si falta.
       LLM_MODERATION_OMNI_API_KEY: ${LLM_MODERATION_OMNI_API_KEY:-${LLM_MODERATION_CONTEXTUAL_API_KEY:-}}
-      LLM_MODERATION_LLAMA_GUARD_ENABLED: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:-false}
+      LLM_MODERATION_LLAMA_GUARD_ENABLED: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:-true}
       LLM_MODERATION_LLAMA_GUARD_API_KEY: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:-}
       LLM_MODERATION_LLAMA_GUARD_MODEL: ${LLM_MODERATION_LLAMA_GUARD_MODEL:-openai/gpt-oss-safeguard-20b}
     depends_on:
@@ -111,49 +111,29 @@ services:
       timeout: 5s
       retries: 12
 
-  minio:
-    # Almacenamiento de objetos del LABORATORIO (Taiga #3966): simula el MinIO compartido de plataforma
-    # donde Tema 02 guarda el material del curso; llm-service solo lee por referencia + hash (adenda
-    # docs/contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md). Todavía no lo usa el código: el
-    # adaptador que lee el objeto es #3969. Imagen: las oficiales minio/minio y quay.io/minio dejaron de
-    # estar disponibles públicamente; bitnamilegacy/minio es MinIO (misma API y `mc`), sin
-    # actualizaciones: sirve para el lab, no para producción (a confirmar con plataforma).
-    image: bitnamilegacy/minio:2025.5.24
+  garage:
+    # Almacenamiento S3-compatible del laboratorio (Taiga #7446 / T29).
+    # El runtime Java no usa todavía este servicio: la integración llega en tareas posteriores.
+    image: dxflrs/garage:v2.3.0
+    entrypoint: ["/garage"]
+    command: ["server", "--single-node", "--default-bucket"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-llm-lab-admin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-llm-lab-admin-secret}
+      # Defaults deliberadamente inseguros, exclusivos del laboratorio: permiten `compose down` y
+      # el arranque inicial sin .env. Para un volumen persistente, reemplazarlos una vez en .env.
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY:-garage-lab-default-access}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY:-abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-course-materials}
     volumes:
-      - llm-minio-data:/bitnami/minio/data
+      - ./lab/garage/garage.toml:/etc/garage.toml:ro
+      - llm-garage-data:/var/lib/garage
     healthcheck:
-      test: ["CMD-SHELL", "curl -fs http://localhost:9000/minio/health/live"]
+      # La imagen v2.3.0 no trae shell: ejecutar el binario directamente evita asumir herramientas extra.
+      test: ["CMD", "/garage", "status"]
       interval: 5s
       timeout: 3s
       retries: 12
-    # Sin "ports" (ADR-015). Para inspeccionarlo: `docker compose run --rm minio-init` o un contenedor
-    # `mc` en la red llm-default (docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md).
-
-  minio-init:
-    # Corre una vez por `up` y termina: bucket con versionado, PDF de ejemplo con su SHA-256 en la
-    # metadata y un usuario de SOLO LECTURA para llm-service (lab/minio/init.sh, idempotente).
-    image: bitnamilegacy/minio-client:2025.5.21
-    entrypoint: ["/bin/sh", "/seed/init.sh"]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-llm-lab-admin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-llm-lab-admin-secret}
-      MATERIAL_BUCKET: ${LLM_MATERIAL_BUCKET:-courses-material}
-      LLM_MATERIAL_READONLY_ACCESS_KEY: ${LLM_MATERIAL_READONLY_ACCESS_KEY:-llm-service-readonly}
-      LLM_MATERIAL_READONLY_SECRET_KEY: ${LLM_MATERIAL_READONLY_SECRET_KEY:-llm-service-readonly-secret}
-      # UUIDs de ejemplo del laboratorio (no existen en Tema 02).
-      LAB_MATERIAL_TEMPLATE_ID: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
-      LAB_MATERIAL_ID: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
-    volumes:
-      - ./lab/minio/init.sh:/seed/init.sh:ro
-      - ./lab/minio/llm-readonly-policy.json:/seed/llm-readonly-policy.json:ro
-      - ./app/src/main/resources/fuentes/PRD-Plataforma-Gamificada-TP.pdf:/seed/sample.pdf:ro
-    depends_on:
-      minio:
-        condition: service_healthy
-    restart: "no"
+    # Sin "ports": S3 sólo escucha dentro de llm-default en garage:3900.
 
   # Eureka y API Gateway NO están acá, ni siquiera comentados:
   # docs/06-operacion-calidad-y-pruebas/03-matriz-de-pruebas-de-infraestructura.md registra que "no
@@ -168,8 +148,8 @@ volumes:
   # `docker compose down --volumes`.
   llm-postgres-data:
   # llm-redis-data:   # descomentar junto con el servicio `redis` de más arriba
-  # Objetos del MinIO del laboratorio (#3966).
-  llm-minio-data:
+  # Metadatos y objetos de Garage del laboratorio (#7446). Se conserva entre reinicios.
+  llm-garage-data:
 
 # Redes: llm-default para comunicación interna con PostgreSQL y tpi-platform para integración
 # con el stack de plataforma (Eureka, Gateway y otros microservicios del Topic 01).

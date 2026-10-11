@@ -166,20 +166,20 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
   @Test
   void malformedEventWithoutEventIdIsRoutedToDeadLetterAndDoesNotBlockNextEvents() {
-    String marker = "noEventId-" + UUID.randomUUID();
+    String marker = UUID.randomUUID().toString();
     testProducer.send(
-        new ProducerRecord<>(KafkaTopics.LLM_EVENTS, "curso-x", "{\"" + marker + "\":true}"));
+        new ProducerRecord<>(KafkaTopics.LLM_EVENTS, marker, "{\"" + marker + "\":true}"));
     testProducer.flush();
 
     waitUntil(
         () -> {
           Integer rows =
               jdbc.queryForObject(
-                  "select count(*) from llm.event_dead_letter where source_topic = ? and raw_value"
-                      + " like ? and reason = ?",
+                  "select count(*) from llm.event_dead_letter where source_topic = ? and"
+                      + " message_key = ? and raw_value is null and reason = ?",
                   Integer.class,
                   KafkaTopics.LLM_EVENTS,
-                  "%" + marker + "%",
+                  marker,
                   "Evento sin eventId");
           return rows != null && rows == 1;
         });
@@ -271,10 +271,10 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
         () -> {
           Integer rows =
               jdbc.queryForObject(
-                  "select count(*) from llm.event_dead_letter where raw_value like ? and reason"
-                      + " like ?",
+                  "select count(*) from llm.event_dead_letter where payload ->> 'eventId' = ?"
+                      + " and raw_value is null and reason like ?",
                   Integer.class,
-                  "%" + eventId + "%",
+                  eventId.toString(),
                   "header traceparent%");
           return rows != null && rows == 1;
         });

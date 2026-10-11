@@ -1,0 +1,31 @@
+{
+  "granularity": "week",
+  "timezone": "UTC",
+  "domain": null,
+  "period": {
+    "from": "2026-10-01",
+    "to": "2026-10-10"
+  },
+  "include_non_ai": false,
+  "estimated": true,
+  "points": [
+    {
+      "period_start": "2026-09-28",
+      "period_end": "2026-10-04",
+      "cost_usd": "1.8000",
+      "calls": 150,
+      "tokens_in": 70000,
+      "tokens_out": 24000,
+      "is_partial": false
+    },
+    {
+      "period_start": "2026-10-05",
+      "period_end": "2026-10-11",
+      "cost_usd": "3.2000",
+      "calls": 262,
+      "tokens_in": 113200,
+      "tokens_out": 37400,
+      "is_partial": true
+    }
+  ]
+}
