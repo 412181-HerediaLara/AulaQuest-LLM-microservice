@@ -6,8 +6,9 @@
   suspende para la ruta de embeddings del RAG la restricción de "embeddings locales, no por API" de
   ADR-006** (que recupera plena vigencia al revertir) y obliga a declarar a Google en el Anexo A de los
   T&C mientras Google sea el proveedor asignado. No es una decisión permanente: ver
-  [Vigencia y reversión](#vigencia-y-reversión). No autoriza migraciones ni el `UPDATE` masivo de
-  reindexado: se piden aparte (AGENTS.md §3).
+  [Vigencia y reversión](#vigencia-y-reversión). No agrega migraciones. **Ojo con el reindexado:** el
+  worker de reindexado (`llm.rag.reindex.enabled`, encendido por defecto) revectoriza solo los chunks
+  generados con otro modelo apenas cambia la asignación (ver [Consecuencias](#consecuencias)).
 - **Fecha:** 2026-10-11
 - **Origen:** rama `feature/ep09-asignar-proveedor-rag` (EP-09). Continúa LLM-EP09-H03.
 - **Relación con otros ADR:** **suspende temporalmente** la restricción de ADR-006 solo para la ruta de
@@ -71,6 +72,16 @@ adapter de Gemini **no implementaba** la operación de embeddings del SPI (`embe
 - **Costo recurrente por token** de ingesta y de consulta, según la tabla vigente de Google.
 - Requiere que `LLM_CREDENTIALS_MASTER_KEY` esté configurada y que exista la credencial; sin ella,
   la función `embedding` no tiene despliegue y el RAG no indexa ni busca.
+- **Cambiar la asignación revectoriza todo el material.** La búsqueda solo usa chunks del modelo activo
+  (`PgVectorStoreAdapter.ACTIVE_EMBEDDING_MODEL`). Hasta reindexar, el material ya cargado no se
+  encuentra. El worker de reindexado (`llm.rag.reindex.enabled`, `true` por defecto, lotes de 32 cada
+  30 s) lo revectoriza solo, y por lo tanto **envía a Google todo el material ya indexado**. Para
+  evitarlo hay que apagarlo con `LLM_RAG_REINDEX_ENABLED=false` antes de asignar Gemini. Lo mismo, a la
+  inversa, al revertir.
+- **El umbral de abstención no se traslada.** `min_score` se calibra con el modelo de embeddings
+  ([calibración de EP-09](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/calibracion-umbral.md),
+  hecha con `multilingual-e5-base`): los puntajes de similitud de Gemini tienen otra distribución. Con
+  Gemini asignado hay que repetir la calibración con `RagQualityCalibrationIT` antes de fijar el umbral.
 
 **Neutras**
 
@@ -86,8 +97,9 @@ Esta decisión es **transitoria**: habilita la Opción B mientras no esté opera
   entorno objetivo, o por decisión del dueño de EP-09.
 - **Reversión (sin código):** reasignar `function_model_config.embedding` a `onnx-local` (o al fake) con
   `PUT /model-assignments/embedding`. El `embed()` de Gemini queda como capacidad inerte.
-- **Al revertir:** ADR-006 vuelve a regir; los chunks vectorizados con Gemini deben reindexarse (UPDATE
-  masivo, hoy pendiente #4); se puede retirar a Google del Anexo A si deja de usarse para embeddings.
+- **Al revertir:** ADR-006 vuelve a regir; los chunks vectorizados con Gemini se reindexan con el modelo
+  local (el worker lo hace solo si está encendido, ver pendiente #4); se puede retirar a Google del
+  Anexo A si deja de usarse para embeddings.
 - **Dueño del cierre:** responsable de EP-09.
 
 ## Pendientes
@@ -95,9 +107,11 @@ Esta decisión es **transitoria**: habilita la Opción B mientras no esté opera
 1. Declarar a Google en el Anexo A de los T&C (E12-07) antes de usar material real.
 2. Confirmar condiciones y cuotas del free tier / tier pago vigentes.
 3. Medir latencia y costo en el pod objetivo con el corpus real de cátedra.
-4. Autorizar por entorno el `UPDATE` masivo de reindexado de chunks generados con otro modelo.
+4. Decidir por entorno si el worker de reindexado queda encendido al cambiar de proveedor (hoy lo
+   está por defecto y revectoriza todo el material con el modelo nuevo).
 5. Definir la fecha/criterio de reversión de esta medida transitoria y confirmarlo con el responsable
    de EP-09.
+6. Repetir la calibración del umbral de abstención con Gemini antes de fijar `min_score`.
 
 ## Referencias
 

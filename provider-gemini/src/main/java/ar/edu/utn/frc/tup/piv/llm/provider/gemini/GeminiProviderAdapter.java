@@ -52,6 +52,9 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
    * ADR-023) para encajar con la columna `vector(768)` sin migrar.
    * `gemini-embedding-001` es 3072 nativo y admite este truncado. */
   private static final int EMBEDDING_DIMENSIONS = 768;
+  /** Tope de transporte de una llamada de embeddings, como el de OpenAI: sin
+   * él, el SDK deja el hilo esperando aunque el gateway ya haya cortado. */
+  private static final int EMBEDDING_TIMEOUT_SECONDS = 30;
   /** Timeout de conexión para todas las llamadas HTTP al proveedor. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */
@@ -163,6 +166,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .modelName(request.modelId())
               .outputDimensionality(EMBEDDING_DIMENSIONS)
               .taskType(taskType(request.inputType()))
+              .timeout(Duration.ofSeconds(EMBEDDING_TIMEOUT_SECONDS))
               .logRequests(false)
               .logResponses(false)
               .build();
