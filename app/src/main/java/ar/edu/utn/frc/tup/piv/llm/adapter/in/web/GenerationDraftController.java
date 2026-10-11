@@ -175,7 +175,7 @@ public class GenerationDraftController {
   private CallerIdentity authorize(UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     try {
-      courses.requireTeacher(courseCohortId, actor);
+      courses.requireGenerationTeacher(courseCohortId, actor);
     } catch (ResponseStatusException exception) {
       if (exception.getStatusCode() == HttpStatus.FORBIDDEN) {
         throw notFoundWithCause(exception);

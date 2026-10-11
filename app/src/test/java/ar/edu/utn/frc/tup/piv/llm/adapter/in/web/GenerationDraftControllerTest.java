@@ -137,7 +137,7 @@ class GenerationDraftControllerTest {
   }
 
   private static void failTeacher(CourseAuthorization courses, HttpStatus status) {
-    doThrow(new ResponseStatusException(status, "no")).when(courses).requireTeacher(any(), any());
+    doThrow(new ResponseStatusException(status, "no")).when(courses).requireGenerationTeacher(any(), any());
   }
 
   @Test

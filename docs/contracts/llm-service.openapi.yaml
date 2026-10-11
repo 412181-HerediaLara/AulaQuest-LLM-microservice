@@ -875,13 +875,51 @@ paths:
         '200': { description: Estado actual, content: { application/json: { schema: { $ref: '#/components/schemas/ShadowRun' } } } }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /v1/courses/{courseCohortId}/generation-material/documents:
+    get:
+      tags: [Generation]
+      summary: Lista los documentos del curso-cohorte sobre los que se puede pedir una generación
+      description: |
+        Devuelve los documentos activos del curso-cohorte, ordenados por nombre, para que el docente elija
+        sobre cuáles pedir la evaluación. El `id` es el `document_id` que acepta el pedido de generación.
+        Solo el rol `PROFESSOR`, y por defecto además docente activo de esa cohorte según el servicio de cursos
+        (`llm.generator.require-membership=true`); quien no lo es responde `403`, lo mismo para un curso ajeno
+        que para uno inexistente. Sin identidad, `401`. El servicio de cursos caído responde `503`.
+        Existe solo con `llm.generator.jobs.enabled=true`. Con `llm.generator.material.source=rag` salen de
+        las tablas del RAG (solo lectura); sin ella, del material en memoria de la demo.
+      operationId: listGenerationMaterial
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+      responses:
+        '200':
+          description: Documentos elegibles. Vacío si el curso no tiene material activo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, page_count]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        page_count: { type: integer, minimum: 1 }
+              example: { items: [{ id: 11111111-1111-1111-1111-111111111111, name: Apuntes de Estructuras de datos.pdf, page_count: 12 }] }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente (solo con el control de membresía activo). Reintentar. }
   /v1/courses/{courseCohortId}/generation-requests:
     get:
       tags: [Generation]
       summary: Lista los pedidos de generación del docente en el curso-cohorte
       description: Solo devuelve los pedidos del propio docente, el más nuevo primero (máx. 100).
       operationId: listGenerationRequests
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
       responses:
@@ -892,8 +930,9 @@ paths:
       summary: Pide la generación de una evaluación (EP-11 · H01)
       description: |
         Encola el pedido y responde sin esperar la generación; el contenido lo produce un trabajo aparte y el
-        estado se consulta con `GET`. Solo docentes del curso-cohorte, que se toma de la ruta y no del cuerpo.
-        Un curso ajeno, uno inexistente y un usuario que no es docente responden lo mismo (`403`).
+        estado se consulta con `GET`. Solo el rol `PROFESSOR`, y por defecto docente activo de la cohorte (`llm.generator.require-membership`);
+        el curso-cohorte se toma de la ruta y no del cuerpo. Quien no lo es responde `403`, igual para un curso
+        ajeno que para uno inexistente.
 
         **Primera entrega con piezas simuladas:** el generador de contenido y el material del curso son
         simulados, así que `READY` todavía no implica que haya preguntas. Todo el pedido está apagado salvo
@@ -904,7 +943,7 @@ paths:
         pedidos por día UTC por docente y curso-cohorte (`llm.generator.jobs.daily-quota`); no lo consumen los
         pedidos rechazados ni los repetidos.
       operationId: createGenerationRequest
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -963,7 +1002,7 @@ paths:
       summary: Consulta el estado de un pedido de generación
       description: Un pedido que no existe, o es de otro docente u otro curso-cohorte, responde `404`.
       operationId: getGenerationRequest
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -986,7 +1025,7 @@ paths:
       summary: Consulta el borrador de evaluación generado (EP-11 · H03)
       description: Devuelve la última versión o la versión indicada en version. Solo docentes del curso-cohorte. Un pedido ajeno o inexistente devuelve 404.
       operationId: getGenerationDraft
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1044,7 +1083,7 @@ paths:
       summary: Edita manualmente una pregunta del borrador (EP-11 · H03)
       description: Modifica enunciado y respuesta. Tipo, dificultad y fragmento fuente no se modifican. La pregunta vuelve a PENDING.
       operationId: editDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1090,7 +1129,7 @@ paths:
       summary: Marca el veredicto de revisión de una pregunta (EP-11 · H03)
       description: Asigna review_status a APPROVED, DISCARDED o PENDING. Preguntas fallidas no pueden aprobarse.
       operationId: reviewDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1132,7 +1171,7 @@ paths:
       summary: Solicita la regeneración con IA de una pregunta puntual (EP-11 · H03)
       description: Regenera la pregunta usando el mismo fragmento fuente. Hasta un máximo de 3 regeneraciones por pregunta.
       operationId: regenerateDraftQuestion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1171,7 +1210,7 @@ paths:
       summary: Aprueba el conjunto de preguntas del borrador (EP-11 · H03)
       description: Valida completitud (sin PENDING) y al menos una APPROVED. Fuentes retiradas devuelven 409 salvo acknowledge_retired_sources.
       operationId: approveDraft
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1205,7 +1244,7 @@ paths:
       summary: Crea una nueva versión a partir de la aprobada (EP-11 · H03)
       description: Abre una nueva versión en revisión copiando las preguntas con su estado y contador. Solo si la última versión está APPROVED.
       operationId: createDraftVersion
-      security: [{ serviceJwt: [llm.generator.manage] }]
+      security: [{ gatewayUser: [] }, { serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/GenerationRequestId'
@@ -1530,6 +1569,7 @@ paths:
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
+    gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
   parameters:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
     ModelAssignmentIdempotencyKey:
@@ -1563,7 +1603,7 @@ components:
   responses:
     Problem: {description: RFC 7807 Problem Details}
     GenerationForbidden:
-      description: El usuario no es docente del curso-cohorte, o el curso-cohorte es de otro o no existe; la respuesta es la misma en los tres casos.
+      description: El usuario no tiene el rol PROFESSOR o, con el control de membresía activo, no es docente de esa cohorte; la respuesta es la misma para un curso ajeno y para uno inexistente.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/GenerationProblem' }
@@ -2100,8 +2140,8 @@ components:
       properties:
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
-        difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel.", propertyNames: { enum: [EASY, MEDIUM, HARD] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY, multiple_choice, true_false, single_word, essay] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel. La clave se acepta en mayúscula (`EASY`) o en snake_case (`easy`).", propertyNames: { enum: [EASY, MEDIUM, HARD, easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
           minItems: 1

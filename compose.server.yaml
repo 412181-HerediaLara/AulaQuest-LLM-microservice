@@ -95,6 +95,13 @@ services:
       # courses-service vía Gateway: obligatorias sin el perfil workbench (el servicio no arranca sin ellas).
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
       LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:?falta LLM_COURSES_SERVICE_TOKEN en .env (token M2M de la plataforma)}"
+      # Generador de evaluaciones (EP-11). Apagado por defecto: sin el flag no existen sus endpoints.
+      # Encendido exige LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG); producer=simulated no genera preguntas.
+      LLM_GENERATOR_JOBS_ENABLED: "${LLM_GENERATOR_JOBS_ENABLED:-false}"
+      LLM_GENERATOR_MATERIAL_SOURCE: "${LLM_GENERATOR_MATERIAL_SOURCE:-}"
+      LLM_GENERATOR_JOBS_PRODUCER: "${LLM_GENERATOR_JOBS_PRODUCER:-simulated}"
+      # true: el docente debe serlo de la cohorte según courses. false solo mientras el token de servicio falle.
+      LLM_GENERATOR_REQUIRE_MEMBERSHIP: "${LLM_GENERATOR_REQUIRE_MEMBERSHIP:-true}"
       # JWKS a través del API Gateway (nunca a users-service directo)
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"

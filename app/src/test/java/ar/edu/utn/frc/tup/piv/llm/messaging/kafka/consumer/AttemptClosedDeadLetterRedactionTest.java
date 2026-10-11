@@ -23,6 +23,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -156,6 +159,45 @@ class AttemptClosedDeadLetterRedactionTest {
     assertThat(appenders.get(0).list)
         .singleElement()
         .satisfies(event -> assertThat(event.getMDCPropertyMap()).isEmpty());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"req\n1", "req\r1", "req\t1", "req\u00001", "req\u00851",
+      "req\u20281", "req\u20291"})
+  void controlsInRequestIdAreRejectedWithoutLoggingTheirContents(String requestId) {
+    listener.onMessage(
+        envelope(eventId.toString(), payload(attemptId.toString())),
+        attemptId.toString(),
+        Map.of("traceparent", TRACEPARENT, "X-Request-Id", requestId));
+
+    Object[] stored = stored();
+    assertThat(String.valueOf(stored[3])).contains("header X-Request-Id", "caracteres de control");
+    assertThat(appenders.get(0).list).singleElement().satisfies(event -> {
+      assertThat(event.getMDCPropertyMap()).doesNotContainKey("requestId")
+          .containsEntry("traceparent", TRACEPARENT);
+      assertThat(event.getFormattedMessage()).doesNotContain(requestId);
+    });
+    assertThat(MDC.get("requestId")).isNull();
+    assertThat(MDC.get("traceparent")).isNull();
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {SECRET, "", "1-1-1-1-1", "550e8400e29b41d4a716446655440000"})
+  void aMalformedKafkaKeyIsNotKeptInTheRedactedDeadLetter(String key) {
+    listener.onMessage("{\"transcript\": " + SECRET, key,
+        Map.of("traceparent", TRACEPARENT, "X-Request-Id", "req-1"));
+
+    Object[] stored = stored();
+    assertThat(stored[1]).isNull();
+    assertNothingOfTheLearnerIsKeptOrLogged(stored, "JSON malformado");
+  }
+
+  @Test
+  void aValidKafkaKeyIsPreservedForDiagnosis() {
+    receive("{\"transcript\": " + SECRET);
+
+    assertThat(stored()[1]).isEqualTo(attemptId.toString());
   }
 
   @Test
