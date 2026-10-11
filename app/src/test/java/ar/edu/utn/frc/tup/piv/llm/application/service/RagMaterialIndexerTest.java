@@ -169,6 +169,32 @@ class RagMaterialIndexerTest {
     verify(documents, never()).findByContentAndHash(any(), any(), any());
   }
 
+  /** Descriptor de referencia (FILE) con fileName visible y URL prefirmada. */
+  private RagIngestionJob fileJobWithDescriptor(String url, String fileName) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-1", SourceType.FILE, url, null, 1, null, "course-materials/cohorts/x/f.pdf",
+            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  /** #3964/seguridad: el nombre visible sale del descriptor, nunca de la URL
+   * prefirmada (secreto). */
+  @Test
+  void theDisplayNameComesFromTheDescriptorAndNeverFromThePresignedUrl() {
+    RagIngestionJob job =
+        fileJobWithDescriptor("https://storage.internal/f.pdf?sig=secreto", "apunte.pdf");
+    stubFullIngestion(job, false);
+
+    indexer.ingestText(job, List.of(new ExtractedPage(1, "contenido suficientemente largo")));
+
+    org.mockito.ArgumentCaptor<RagDocument> saved =
+        org.mockito.ArgumentCaptor.forClass(RagDocument.class);
+    verify(documents).saveMaterial(saved.capture(), any(), any());
+    assertThat(saved.getValue().fileName()).isEqualTo("apunte.pdf").doesNotContain("http");
+  }
+
   private static String sha256(byte[] payload) {
     try {
       return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));

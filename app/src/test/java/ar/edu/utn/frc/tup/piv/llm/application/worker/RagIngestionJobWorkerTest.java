@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -63,6 +64,7 @@ class RagIngestionJobWorkerTest {
   private RagMaterialIndexer ingestion;
   private UrlExtractionPort urlExtraction;
   private CourseContentPort courseContent;
+  private ObjectDownloadPort objectDownload;
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
   private RagIngestionFailureReporter failures;
@@ -75,6 +77,7 @@ class RagIngestionJobWorkerTest {
     ingestion = mock(RagMaterialIndexer.class);
     urlExtraction = mock(UrlExtractionPort.class);
     courseContent = mock(CourseContentPort.class);
+    objectDownload = mock(ObjectDownloadPort.class);
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
@@ -92,7 +95,10 @@ class RagIngestionJobWorkerTest {
             jobs,
             ingestion,
             new RagIngestionJobWorker.Extractors(
-                urlExtraction, courseContent, videoTranscript, documentExtraction,
+                urlExtraction,
+                new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload),
+                videoTranscript,
+                documentExtraction,
                 mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
             failures,
             new RagMetrics()),
@@ -119,6 +125,18 @@ class RagIngestionJobWorkerTest {
         new RagIngestionJob.Source(
             "c1", type, url, transcriptUrl, version, new RagIngestionJob.Correlation("tp", "req")),
         new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
+  }
+
+  /** @return un trabajo FILE con el descriptor de referencia del contrato */
+  private RagIngestionJob fileJob(String url, int version) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            "c1", SourceType.FILE, url, null, version,
+            new RagIngestionJob.Correlation("tp", "req"),
+            "course-materials/cohorts/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf",
+            1024L, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
   /** @return el instante exacto al que el worker reprogramó el trabajo. */
@@ -173,10 +191,27 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void processesAFileJobDownloadingThroughTheGateway() throws Exception {
-    RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
+  void processesAFileJobDownloadingByPresignedUrl() throws Exception {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
     onlyOneJob(job);
     byte[] pdf = "%PDF-1.7 contenido".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(pdf);
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
+
+    worker.processNext();
+
+    verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
+    verify(courseContent, never()).downloadDocument(any(), any(), any());
+    verify(jobs).markSucceeded(any(), any());
+  }
+
+  @Test
+  void aLegacyFileJobStillDownloadsThroughTheGateway() throws Exception {
+    RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 legacy".getBytes();
     when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
@@ -185,7 +220,66 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(courseContent).downloadDocument("/download", "tp", "req");
+    verify(objectDownload, never()).download(any(), any(), any());
     verify(jobs).markSucceeded(any(), any());
+  }
+
+  @Test
+  void aFileWithANonPdfDeclaredMediaTypeIsRejectedBeforeDownloading() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    // Descriptor con mediaType ajeno al PDF: rechazo temprano (T19).
+    RagIngestionJob nonPdf =
+        new RagIngestionJob(
+            job.identity(),
+            new RagIngestionJob.Source(
+                "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
+                new RagIngestionJob.Correlation("tp", "req"),
+                "course-materials/cohorts/x/f.docx", "a".repeat(64),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "f.docx", 1024L, null, null, null),
+            job.progress());
+    onlyOneJob(nonPdf);
+
+    worker.processNext();
+
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(nonPdf), eq(1), any(), eq("UNSUPPORTED_MEDIA_TYPE"));
+  }
+
+  @Test
+  void aFileOverTheDeclaredSizeLimitIsRejectedBeforeDownloading() {
+    RagIngestionJob base = fileJob("https://storage/obj?sig=1", 1);
+    RagIngestionJob tooBig =
+        new RagIngestionJob(
+            base.identity(),
+            new RagIngestionJob.Source(
+                "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
+                new RagIngestionJob.Correlation("tp", "req"),
+                "course-materials/cohorts/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf",
+                30L * 1024 * 1024, null, null, null),
+            base.progress());
+    onlyOneJob(tooBig);
+
+    worker.processNext();
+
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(tooBig), eq(1), any(), eq("SIZE_LIMIT_EXCEEDED"));
+  }
+
+  @Test
+  void aFileWithoutThePdfSignatureIsRejectedAsInvalidFile() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] notPdf = "GIF89a...".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(notPdf);
+
+    worker.processNext();
+
+    verify(failures)
+        .discardAndReport(eq(job), eq(1), any(), eq("INVALID_FILE"));
   }
 
   @Test
@@ -466,10 +560,10 @@ class RagIngestionJobWorkerTest {
 
   @Test
   void anInvalidSourceDocumentIsDiscardedWithoutRetrying() throws Exception {
-    RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
     onlyOneJob(job);
     byte[] pdf = "%PDF-1.7".getBytes();
-    when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(pdf);
     when(documentExtraction.extractTextWithPages(pdf))
         .thenThrow(new InvalidDocumentSourceException("documento cifrado"));
 
