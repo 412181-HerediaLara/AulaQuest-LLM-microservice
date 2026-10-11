@@ -46,11 +46,23 @@ class UserConsumptionServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper());
+    service = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), true);
   }
 
   private static UserConsumption row(UUID course) {
     return new UserConsumption(USER, course, new BigDecimal("2"), new BigDecimal("0.45"), 38, 9100);
+  }
+
+  @Test
+  void whileTheViewIsNotEnabledItAnswers404WithoutAuditingOrReading() {
+    var disabled = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), false);
+    var query = UserQuery.parse("STUDENT", null, null, null, null);
+
+    assertThatThrownBy(() -> disabled.users(query, ACTOR))
+        .isInstanceOfSatisfying(
+            org.springframework.web.server.ResponseStatusException.class,
+            failure -> assertThat(failure.getStatusCode().value()).isEqualTo(404));
+    verifyNoInteractions(queries, budgets, auditLog);
   }
 
   @Test

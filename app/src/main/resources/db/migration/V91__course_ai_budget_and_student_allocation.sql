@@ -27,6 +27,16 @@ CREATE TABLE llm.student_ai_allocation (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Append-only también en la base, como las demás tablas de historial: el trigger rechaza UPDATE y
+-- DELETE con la misma función de V1, así el historial del dinero no se puede reescribir.
+CREATE TRIGGER course_ai_budget_append_only
+  BEFORE UPDATE OR DELETE ON llm.course_ai_budget
+  FOR EACH ROW EXECUTE FUNCTION prevent_mutation();
+
+CREATE TRIGGER student_ai_allocation_append_only
+  BEFORE UPDATE OR DELETE ON llm.student_ai_allocation
+  FOR EACH ROW EXECUTE FUNCTION prevent_mutation();
+
 CREATE INDEX student_ai_allocation_latest_idx
   ON llm.student_ai_allocation (course_cohort_id, student_id, created_at DESC);
 

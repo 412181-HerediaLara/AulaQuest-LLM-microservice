@@ -14,7 +14,10 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Consumo y dinero por profesor y por alumno, solo para el administrador.
  * Devuelve solo UUID y cifras: nunca nombres ni contenido. */
@@ -31,27 +34,39 @@ public class UserConsumptionService {
   private final AuditRepository auditLog;
   /** Arma el detalle JSON de la auditoria. */
   private final ObjectMapper mapper;
+  /** Si la vista esta publicada; apagada hasta firmar la privacidad. */
+  private final boolean enabled;
 
   /** @param queriesParam lecturas agregadas del registro de llamadas
    * @param budgetsParam bolsa de cada curso
    * @param auditParam bitacora de auditoria
-   * @param mapperParam serializador JSON */
+   * @param mapperParam serializador JSON
+   * @param enabledParam si la vista por usuario esta publicada */
   public UserConsumptionService(
       AiConsumptionQueryPort queriesParam,
       CourseBudgetPort budgetsParam,
       AuditRepository auditParam,
-      ObjectMapper mapperParam) {
+      ObjectMapper mapperParam,
+      @Value("${llm.consumption.user-view-enabled:false}") boolean enabledParam) {
     this.queries = queriesParam;
     this.budgets = budgetsParam;
     this.auditLog = auditParam;
     this.mapper = mapperParam;
+    this.enabled = enabledParam;
   }
 
   /** Audita la consulta antes de leer: sin auditoria no se devuelven datos.
    * @param query rol, curso opcional y pagina ya validados
    * @param actor administrador que consulta
-   * @return la pagina de usuarios y la bolsa de cada curso que aparece */
+   * @return la pagina de usuarios y la bolsa de cada curso que aparece
+   * @throws ResponseStatusException 404 si la vista no esta publicada */
   public UserConsumptionResult users(UserQuery query, CallerIdentity actor) {
+    if (!enabled) {
+      // Muestra UUID de alumnos: no se publica hasta firmar la decision de
+      // privacidad (docs/registro/2026-10-10-decision-vista-por-usuario...).
+      throw new ResponseStatusException(
+          HttpStatus.NOT_FOUND, "La vista de consumo por usuario no esta habilitada");
+    }
     audit(query, actor);
     UserConsumptionPage page = queries.users(query);
     Map<UUID, CoursePool> pools = new LinkedHashMap<>();

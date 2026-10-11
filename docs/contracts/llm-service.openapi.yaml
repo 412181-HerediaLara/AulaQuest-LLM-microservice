@@ -1820,6 +1820,7 @@ paths:
         '200': {description: Una página de usuarios con la bolsa de cada curso, content: {application/json: {schema: {$ref: '#/components/schemas/UserConsumptionList'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {description: 'La vista no está habilitada (llm.consumption.user-view-enabled, apagada por defecto hasta firmar la decisión de privacidad)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
 components:

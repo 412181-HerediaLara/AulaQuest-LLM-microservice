@@ -223,7 +223,8 @@ Reglas:
   cuerpo, 409. Un pedido rechazado libera su clave.
 - **Membresía:** el docente y cada destinatario se validan contra Courses (`CourseMembershipPort`). Un
   destinatario que no es alumno activo hace fallar todo el pedido con 403; con Courses caído responde 503. El
-  masivo admite hasta 500 alumnos y los valida de a uno.
+  masivo admite hasta 500 alumnos. Courses responde de a un usuario, así que se consulta en paralelo, con
+  hasta 8 consultas a la vez (`ActiveStudentCheck`); ante varias fallas decide la del primer alumno de la lista.
 - **Auditoría:** cada total y cada reparto quedan en `llm.audit_events` con autor y motivo.
 - **Origen del crédito:** cada asignación guarda su origen (`ADMIN_POOL`, `PROFESSOR_ASSIGNMENT`). Los orígenes
   `MARKET_PRIZE` y `MARKET_AUCTION` están previstos para un contrato futuro con Market y no existen: sumarlos
@@ -237,6 +238,8 @@ confunde con un 401.
 ## Consumo por profesor y por alumno (etapa 4, HU E)
 
 `GET /api/llm/admin/consumption/users?role=PROFESSOR|STUDENT`, solo ADMIN, publicado en el OpenAPI 3.7.0.
+**Apagado por defecto:** responde 404 mientras `llm.consumption.user-view-enabled`
+(`LLM_CONSUMPTION_USER_VIEW_ENABLED`) sea `false`, hasta firmar la decisión de privacidad de abajo.
 Decisión y riesgos de privacidad:
 [`registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md`](../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md).
 

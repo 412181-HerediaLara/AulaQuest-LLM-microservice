@@ -76,8 +76,8 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
               }
               return new Membership(students.contains(user) || isExtraStudent(user) ? "STUDENT" : "OBSERVER", "ACTIVE");
             });
-    jdbc.update("delete from llm.student_ai_allocation");
-    jdbc.update("delete from llm.course_ai_budget");
+    // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
+    jdbc.execute("truncate llm.student_ai_allocation, llm.course_ai_budget");
     jdbc.update("delete from llm.ai_call_log");
     jdbc.update("delete from llm.idempotency_requests where operation like 'consumption.%'");
   }

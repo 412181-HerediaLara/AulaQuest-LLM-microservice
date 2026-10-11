@@ -58,8 +58,8 @@ public class CourseBudgetService {
   private final CourseBudgetPort budgets;
   /** Lecturas agregadas del registro de llamadas. */
   private final AiConsumptionQueryPort queries;
-  /** Membresia de cursos, de la que es dueno courses-service. */
-  private final CourseMembershipPort memberships;
+  /** Alumnos activos del curso, segun courses-service. */
+  private final ActiveStudentCheck activeStudents;
   /** Idempotencia, auditoria y transaccion. */
   private final AllocationBookkeeping bookkeeping;
 
@@ -74,7 +74,7 @@ public class CourseBudgetService {
       AllocationBookkeeping bookkeepingParam) {
     this.budgets = budgetsParam;
     this.queries = queriesParam;
-    this.memberships = membershipsParam;
+    this.activeStudents = new ActiveStudentCheck(membershipsParam);
     this.bookkeeping = bookkeepingParam;
   }
 
@@ -142,7 +142,7 @@ public class CourseBudgetService {
    * @throws ResponseStatusException 403 si no es alumno activo del curso */
   public StudentBudgetView mine(UUID courseCohortId, CallerIdentity learner) {
     UUID studentId = requireAuthor(learner);
-    requireActiveStudent(courseCohortId, studentId, learner);
+    activeStudents.require(courseCohortId, studentId, learner);
     Map<UUID, BigDecimal> allocations = budgets.latestAllocations(courseCohortId);
     return student(
         studentId,
@@ -167,7 +167,7 @@ public class CourseBudgetService {
       return fromStored(replayed.get());
     }
     try {
-      ids.forEach(id -> requireActiveStudent(command.courseCohortId(), id, actor));
+      activeStudents.requireAll(command.courseCohortId(), ids, actor);
       return bookkeeping.inTransaction(() -> apply(command, ids, amount, note, author));
     } catch (RuntimeException exception) {
       bookkeeping.release(actor, command.idempotencyKey());
@@ -253,13 +253,6 @@ public class CourseBudgetService {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Falta la identidad del usuario");
     }
     return actor.delegatedUserId();
-  }
-
-  private void requireActiveStudent(UUID course, UUID studentId, CallerIdentity actor) {
-    if (!memberships.membership(course, studentId, actor).isActiveStudent()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El destinatario no es un alumno activo del curso");
-    }
   }
 
   private static String hash(List<UUID> ids, BigDecimal amount, String note) {
