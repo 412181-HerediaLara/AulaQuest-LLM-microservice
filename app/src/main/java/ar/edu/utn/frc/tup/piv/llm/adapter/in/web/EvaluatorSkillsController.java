@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillsService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
@@ -22,6 +23,9 @@ public class EvaluatorSkillsController {
   /** Catálogo de skills del evaluador y su activación por curso. */
   private final EvaluatorSkillRepository repository;
 
+  /** Cambia las skills activas y expira la calibración del curso si cambian. */
+  private final EvaluatorSkillsService skillsService;
+
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final GoldenSetAuthorization authorization;
 
@@ -30,12 +34,15 @@ public class EvaluatorSkillsController {
 
   /** @param repositoryParam repositorio de skills del evaluador.
    * @param authorizationParam resolución de identidad del llamador.
+   * @param skillsServiceParam cambio de skills con expiración de calibración
    * @param courseAuthorizationParam autorización de rol docente sobre */
   public EvaluatorSkillsController(
       EvaluatorSkillRepository repositoryParam,
+      EvaluatorSkillsService skillsServiceParam,
       GoldenSetAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam) {
     this.repository = repositoryParam;
+    this.skillsService = skillsServiceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
   }
@@ -88,7 +95,7 @@ public class EvaluatorSkillsController {
           "UNKNOWN_SKILL_KEY: Una o más skills especificadas no existen en el catálogo");
     }
 
-    repository.updateCourseSkills(courseId, activeKeys);
+    skillsService.replaceCourseSkills(courseId, activeKeys);
 
     return repository.findCourseSkills(courseId).stream()
         .map(

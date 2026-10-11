@@ -55,6 +55,31 @@ class CalibrationExpirationServiceTest {
   }
 
   @Test
+  void expiresTheActiveRunOfACourseWhenItsSkillsChange() {
+    var jdbc = mock(JdbcTemplate.class);
+    var runs = mock(CalibrationRunRepository.class);
+    UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
+    when(jdbc.queryForList(anyString(), eq(UUID.class), eq(courseId)))
+        .thenReturn(List.of(runId));
+
+    new CalibrationExpirationService(jdbc, runs).expireBySkills(courseId);
+
+    verify(runs).expire(runId, "SKILLS_CHANGED");
+  }
+
+  @Test
+  void leavesAlonePassedRunsWhenACourseHasNoActiveCalibration() {
+    var jdbc = mock(JdbcTemplate.class);
+    var runs = mock(CalibrationRunRepository.class);
+    UUID courseId = UUID.randomUUID();
+    when(jdbc.queryForList(anyString(), eq(UUID.class), eq(courseId))).thenReturn(List.of());
+
+    new CalibrationExpirationService(jdbc, runs).expireBySkills(courseId);
+
+    verify(runs, never()).expire(any(), any());
+  }
+
+  @Test
   void ignoresEmptyExpirationScans() {
     var jdbc = mock(JdbcTemplate.class);
     var runs = mock(CalibrationRunRepository.class);
