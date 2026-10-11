@@ -1,4 +1,4 @@
--- V83__moderation_corpus_editable.sql
+-- V84__moderation_corpus_editable.sql
 -- MOD-H09 (EP-08): corpus de moderación editable por el ADMIN. Diseño aprobado en
 -- docs/02-arquitectura-y-plataforma/11-moderacion-corpus-editable.md.
 --   moderation_corpus_cases  estado vigente de los casos (calibration set y golden set).

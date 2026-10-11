@@ -1,4 +1,4 @@
--- V84__moderation_corpus_second_annotation.sql
+-- V85__moderation_corpus_second_annotation.sql
 -- MOD-H09 (EP-08): el corpus de moderación guarda la etiqueta del segundo anotador de los casos
 -- dudosos (campo second_annotation de los .jsonl). Alimenta el acuerdo entre anotadores (kappa de
 -- Cohen) que el CI recalcula desde los archivos. Es opcional y de solo lectura para el ADMIN: la

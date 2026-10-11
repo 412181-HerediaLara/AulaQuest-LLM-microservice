@@ -14,7 +14,7 @@ tabla pero **no se edita** desde H09: su edición pasa por H12.
 ## 2. Hallazgos del repo que ajustan lo planeado
 
 1. **V78 ya está ocupada.** `develop` llega hasta `V81__evaluation_review_flags.sql`. La migración de
-   H09 es la **siguiente libre al momento de escribirla** (hoy `V83`, porque `develop` ya usa la V82). Hay que corregir el título de
+   H09 es la **siguiente libre al momento de escribirla** (hoy `V84`, porque `develop` ya usa hasta la V83). Hay que corregir el título de
    H09-T03 y la descripción de la historia, que dicen V78.
 2. **Nombre del scope.** Los scopes admin existentes usan guion: `llm.golden-set.manage`,
    `llm.institutional-calibration.manage`, `llm.model-assignment.manage`. Se propone
@@ -51,7 +51,7 @@ Dos tablas, en el mismo esquema que `moderation_decisions`. Sin extensiones nuev
 | `expected_severity` | `VARCHAR(5)` | `BAJA`/`MEDIA`/`ALTA` |
 | `expected_block` | `BOOLEAN` | `CHECK (expected_block = (expected_severity <> 'BAJA'))` |
 | `doubtful`, `notes` | `BOOLEAN`, `TEXT` | se conservan para no perder datos de la semilla |
-| `second_annotation` | `VARCHAR(5) NULL` | etiqueta del segundo anotador (`BAJA`/`MEDIA`/`ALTA`); migración `V84`; **solo lectura** para el ADMIN: se conserva, se muestra y se exporta (alimenta el κ de Cohen del CI) |
+| `second_annotation` | `VARCHAR(5) NULL` | etiqueta del segundo anotador (`BAJA`/`MEDIA`/`ALTA`); migración `V85`; **solo lectura** para el ADMIN: se conserva, se muestra y se exporta (alimenta el κ de Cohen del CI) |
 | `created_at`, `updated_at` | `TIMESTAMPTZ` | |
 
 Índice por `(dataset, category)`. El buscador usa `ILIKE` sobre `candidate_normalized`; con ~160 filas
@@ -154,7 +154,7 @@ la exportación).
 3. **Versionado:** estado vigente + auditoría con `corpus_version`.
 4. **Autolesión:** fuera de H09; queda como pendiente de datos (no hay categoría ni casos).
 5. **Scope y migración:** `llm.moderation-corpus.manage`; la migración usa el siguiente número libre
-   (hoy `V83`; la columna `second_annotation` va aparte en la `V84`). Pendiente: corregir "V78" y el nombre del scope en Taiga (historia 7992, tarea 7995),
+   (hoy `V84`; la columna `second_annotation` va aparte en la `V85`). Pendiente: corregir "V78" y el nombre del scope en Taiga (historia 7992, tarea 7995),
    solo cuando la responsable lo pida.
 
 ## 12. Cómo se prueba cada criterio de aceptación (H09-T09)

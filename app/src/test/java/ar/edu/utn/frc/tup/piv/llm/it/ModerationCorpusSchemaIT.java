@@ -7,7 +7,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 
-/** MOD-H09 (H09-T03) contra la base real: lo que la migración V83 garantiza por sí sola. */
+/** MOD-H09 (H09-T03) contra la base real: lo que la migración V84 garantiza por sí sola. */
 class ModerationCorpusSchemaIT extends AbstractIntegrationIT {
   private static final String INSERT_CASE =
       "insert into llm.moderation_corpus_cases (case_ref, dataset, candidate, candidate_normalized,"
