@@ -65,9 +65,9 @@ public class SeverityClassifier {
   }
 
   /** Severidad de un resultado. Solo {@link #assess} la usa: fuera de este
-   * paquete se pide el veredicto, no la severidad suelta.
-   * @param result resultado ya clasificado (score normalizado 0..1)
-   * @return BAJA, MEDIA o ALTA */
+   * paquete se pide el veredicto. A diferencia de assess, acepta null.
+   * @param result resultado ya clasificado (score 0..1), o null
+   * @return BAJA, MEDIA o ALTA; BAJA si result es null o no está marcado */
   ModerationSeverity severity(ClassificationResult result) {
     if (result == null || !result.flagged()) {
       return ModerationSeverity.BAJA;
