@@ -1,0 +1,11 @@
+<section class="chain" aria-label="Cadena de candidatos TUTOR">
+  @for (candidate of candidates(); track candidate.key; let last = $last) {
+    <article class="candidate" [class]="'candidate state-' + candidate.status.toLowerCase()" [attr.aria-label]="candidate.label + ', ' + candidate.status">
+      <span class="position">{{ candidate.label }}</span>
+      <div><strong>{{ candidate.key }}</strong><small>{{ candidate.status }}</small></div>
+      @if (candidate.latencyMs != null) { <span class="metric">{{ candidate.latencyMs }} ms</span> }
+      @if (candidate.outcome) { <span class="detail">{{ candidate.outcome }}</span> }
+    </article>
+    @if (!last) { <span class="connector" aria-hidden="true">→</span> }
+  }
+</section>
