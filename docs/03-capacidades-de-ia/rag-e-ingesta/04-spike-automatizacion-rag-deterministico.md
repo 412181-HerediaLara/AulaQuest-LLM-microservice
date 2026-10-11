@@ -47,6 +47,8 @@
 6. [Estrategias transversales](#6-estrategias-transversales)
    - 6.1. Estrategias de chunking
    - 6.2. Caching semántico, compresión de contexto y descomposición de latencia
+   - 6.3. Deduplicación de casi-duplicados (ingesta)
+     - 6.3.1. Umbrales y parámetros: qué significa cada uno
 7. [Cómo conviven los modos (conmutación y fallback)](#7-cómo-conviven-los-modos-conmutación-y-fallback)
 8. [Comparativa integral](#8-comparativa-integral)
 9. [Dictamen: qué implementar en cada caso y por qué](#9-dictamen-qué-implementar-en-cada-caso-y-por-qué)
@@ -55,6 +57,7 @@
    - 10.7. Protocolo de comparación de modelos de embeddings (registro vivo)
 11. [Historias derivadas propuestas (CA5)](#11-historias-derivadas-propuestas-ca5)
 12. [Proceso operativo del RAG SIN IA](#12-proceso-operativo-del-rag-sin-ia)
+    - 12.6. Contrato de entrada con Tema 02 (material por referencia autorizada)
 13. [Referencias](#13-referencias)
 
 ---
@@ -256,7 +259,7 @@ híbrido ya resuelto) al costo de operar otro servicio.
 - **Scoring:** BM25 / BM25F (ponderar `titulo`, `unidad`, `contenido`); en FTS nativo, `ts_rank_cd`
   con `setweight` de título (A) y densidad de cobertura.
 - **Normalización de idioma:** stemming/diccionario en **español**; sinónimos y acentos.
-- **Deduplicación:** MinHash / SimHash para descartar casi-duplicados en ingesta.
+- **Deduplicación:** MinHash / SimHash para descartar casi-duplicados en ingesta (método completo en `§6.3`).
 - **Fusión híbrida:** *Reciprocal Rank Fusion* (RRF) si más adelante se combina léxico + denso
   (ver §4.5).
 - **Síntesis SIN IA (extractiva):** no se genera texto. Se seleccionan las oraciones/fragmentos con
@@ -277,7 +280,7 @@ flowchart TD
     subgraph ING["FASE 1 · INGESTA"]
         A1["Extraer texto<br/>(PDFBox/Tika)"] --> A2["Chunking estructural<br/>determinístico"]
         A2 --> A3["Metadatos:<br/>documento · sección · página · idioma"]
-        A3 --> A4["Dedup MinHash/SimHash"]
+        A3 --> A4["Dedup casi-duplicados<br/>(SimHash · §6.3)"]
         A4 --> A5["Indexar en Postgres<br/>tsvector + GIN"]
     end
 
@@ -292,6 +295,12 @@ flowchart TD
     end
 ```
 
+> **Entrada de material (común a ambos modos).** La FASE 1 no arranca de una subida a Tema 07: el
+> material **entra por referencia autorizada** de **Tema 02 (Cursos)** y se indexa desde el objeto
+> referenciado. El contrato completo (eventos, descriptor, URL prefirmada, integridad por hash,
+> códigos de fallo y puntos abiertos) está en **§12.6**; el modo (SIN IA / CON IA) decide *cómo se
+> recupera*, no *cómo llega el material*.
+
 #### 3.4.2. Instrucciones de implementación (paso a paso)
 
 1. **Ingesta — extracción:** extraer texto por página (misma capa de extracción que el modo CON IA).
@@ -299,7 +308,8 @@ flowchart TD
    párrafo; bloques atómicos (tablas/código) sin partir.
 3. **Metadatos por chunk:** `document_id`, `scope_id` (clave de partición), `page_number`,
    `section_title`, `content_hash`, `idioma`, `visibilidad`.
-4. **Dedup:** calcular MinHash/SimHash y descartar duplicados antes de indexar.
+4. **Dedup:** calcular MinHash/SimHash y descartar duplicados antes de indexar. Método, umbrales y
+   puerto en `§6.3` (intra-documento; cross-corpus queda diferido).
 5. **DDL e índice:** crear la tabla con columna generada `tsvector` e índice **GIN** (ver 3.4.3).
 6. **Consulta:** filtrar por `scope_id` en el servidor (nunca en el prompt) y ejecutar la búsqueda
    con `LIMIT K` (K típico 3–8).
@@ -1072,6 +1082,172 @@ filtrado/compresión antes de armar el prompt: descartar los chunks menos releva
 un modelo barato, en lugar de inflar la ventana. Suma una llamada por consulta → impacto en
 latencia/costo `(a medir)`.
 
+### 6.3. Deduplicación de casi-duplicados (ingesta)
+
+Es **transversal a ambos modos**: el corpus limpio alimenta tanto el índice léxico como el vectorial.
+Ocurre **solo en Fase 1 (ingesta, offline)**, entre el chunking (`§6.1`) y el indexado
+(`§3.4.2` paso 5 / `§4.8` paso 4). Este apartado documenta **método**; no crea tablas, migraciones ni
+dependencias (`§10.4`).
+
+**Motivo.** Texto repetido o casi repetido (encabezados/pies, el mismo párrafo en dos versiones del
+apunte, citas repetidas, artefactos de OCR) infla el corpus, hace que el mismo contenido ocupe varias
+posiciones del top-K y **contamina la síntesis extractiva**, que cita verbatim y no filtra ruido. En
+el modo léxico, además, ensucia el ranking de `ts_rank_cd`/BM25.
+
+**Dos capas:**
+
+| Capa | Mecanismo | Detecta | Costo |
+|---|---|---|---|
+| Exacta | `content_hash` (SHA-256) | mismo texto byte a byte | trivial |
+| Aproximada | **SimHash** sobre texto normalizado | textos casi iguales (diferencias menores) | bajo |
+
+La capa exacta es, además, la base de la **idempotencia** de la ingesta que ya exige `§3.4.6`. La
+capa aproximada se aplica **después**, solo sobre lo que pasó la exacta.
+
+**Alcance de esta versión: intra-documento.** Se deduplica dentro de un mismo material, sin estado
+entre documentos. Es stateless, no requiere tabla de firmas ni migración, y cubre el caso dominante
+(repetidos internos). La deduplicación **cross-corpus** (firmas persistidas + LSH) queda como
+**opción futura**, a habilitar solo si la medición muestra duplicados que atraviesan documentos —
+misma regla que `§6.1`: no agregar complejidad sin dato `(a medir)`.
+
+**Método (determinístico, sin redes neuronales):**
+
+1. **Normalizar** el texto del chunk reutilizando la tokenización base del modo léxico (`§3.4.2`
+   paso 3): minúsculas → quitar acentos/diacríticos → quitar puntuación → colapsar espacios.
+2. **SimHash:** hashear cada token con un hash de 64 bits determinístico (semilla fija), acumular
+   `+peso`/`−peso` por bit según el token y tomar el signo de cada bit como firma del chunk.
+3. **Comparar** por **distancia de Hamming** entre firmas; bajo el umbral, el chunk es
+   casi-duplicado y se **descarta**.
+4. Los coeficientes/semilla son **fijos** ⇒ mismo texto produce el mismo resultado (determinismo y
+   pruebas reproducibles).
+
+**Umbrales configurables (no hardcodeados), `(a medir)` — su significado en `§6.3.1`:**
+
+| Parámetro | Default propuesto | Nota |
+|---|---|---|
+| `dedup.simhash.enabled` | `false` | se habilita por configuración externa (RF-IA-24) |
+| `dedup.simhash.maxHamming` | 3 (de 64 bits) | mayor ⇒ más agresivo |
+| `dedup.simhash.normalizeAccents` | `true` | alineado a la normalización de español (`§10.6`) |
+
+**Puerto (hexagonal, `domain/rag` — algoritmo puro, sin Spring/JDBC):**
+
+```java
+public interface NearDuplicateDetector {
+  /** Devuelve solo los chunks que NO son casi-duplicados entre sí (intra-documento). */
+  List<DocumentChunk> distinct(List<DocumentChunk> chunks);
+}
+```
+
+**Punto de enganche:** en `RagMaterialIndexer`, entre `TextChunker` y `VectorStorePort.indexChunks(...)`.
+
+**Observabilidad:** registrar por documento `chunksTotales`, `descartadosExactos`,
+`descartadosCercanos` y el umbral usado, con `traceparent`/`X-Request-Id` (insumo del diagnóstico por
+modo de fallo, `§10.3`).
+
+**Criterios de aceptación (orientativos; la implementación nace como historia derivada, `§11`):**
+
+- Texto idéntico ⇒ 1 solo chunk; diferencias de espacios/mayúsculas/acentos ⇒ duplicado; temas
+  distintos ⇒ **no** duplicado.
+- Igual entrada ⇒ misma salida (determinismo), verificado por prueba repetida.
+- La ingesta sigue siendo idempotente (`content_hash`).
+- Sin regresión de `recall@3 ≥ 85 %` ni cruces de cohorte `= 0` respecto del baseline sin dedup
+  (`LLM-EP09-H08`).
+
+#### 6.3.1. Umbrales y parámetros: qué significa cada uno
+
+Conviene distinguir **umbrales** (comparan un número contra un corte) de **parámetros estructurales**
+(definen *cómo* se calcula, no un corte). Los primeros se calibran con datos; los segundos, con el
+método.
+
+| Elemento | Tipo | Valor propuesto | Qué controla |
+|---|---|---|---|
+| `dedup.simhash.enabled` | Interruptor | `false` | Enciende/apaga la capa aproximada |
+| `dedup.simhash.maxHamming` | **Umbral** | 3 (de 64 bits) | Distancia de Hamming máxima para considerar casi-duplicado |
+| `dedup.simhash.normalizeAccents` | Estructural | `true` | Si "canción" ≡ "cancion" antes de hashear |
+| `dedup.minhash.shingleSize` *(cross-corpus, diferido)* | Estructural | 3 palabras | Tamaño del n-grama (*shingle*) |
+| `dedup.minhash.minJaccard` *(cross-corpus, diferido)* | **Umbral** | 0,80 | Jaccard mínimo para considerar casi-duplicado |
+| `dedup.lsh.bands` / `rows` *(cross-corpus, diferido)* | Estructural | 32 × 4 | Sensibilidad de LSH (recall vs. falsos positivos) |
+
+**`dedup.simhash.enabled`.** No es un umbral. En `false`, solo corre el dedup exacto por
+`content_hash` (comportamiento actual, cero riesgo); en `true`, activa SimHash. Se expone por
+configuración externa (RF-IA-24) para poder medir antes/después sin redeploy.
+
+**`dedup.simhash.maxHamming` (el umbral central).** El SimHash comprime cada chunk en un entero de
+64 bits; dos chunks son casi-iguales si sus firmas difieren en pocos bits, medido por la **distancia
+de Hamming**:
+
+```
+d_H(a, b) = popcount(a XOR b)     // 0 = idénticos, 64 = opuestos
+```
+
+El corte es: si `d_H ≤ maxHamming`, el chunk se considera casi-duplicado y se descarta.
+
+- **↓ (1–2):** dedup conservador; puede dejar pasar algunos casi-duplicados (falsos negativos).
+- **↑ (6–8+):** dedup agresivo; riesgo de borrar chunks distintos pero parecidos (falsos positivos).
+
+**Por qué 3 es un default sólido.** Para dos firmas **no relacionadas**, cada bit es casi una moneda
+al aire y la distancia esperada es ~32 bits. La probabilidad de que dos textos sin relación caigan
+casualmente a ≤3 bits es
+
+```
+P(d_H ≤ 3) = [C(64,0)+C(64,1)+C(64,2)+C(64,3)] / 2^64
+           ≈ 43.745 / 1,84·10^19  ≈ 2,4·10^-15
+```
+
+prácticamente imposible. Con `maxHamming = 8` la tasa aleatoria sigue en ~2,8·10⁻¹⁰: el límite
+práctico no lo pone el azar sino la similitud semántica real entre chunks legítimamente distintos.
+
+> ⚠️ **El "3 de 64" depende del ancho de la firma.** Con una firma de 128 bits hay que recalibrar con
+> la misma fórmula `P(≤t) = Σ C(n,i)/2ⁿ`; no es "6" con la misma tasa.
+
+**`dedup.simhash.normalizeAccents`.** No es un corte: decide qué cuenta como "igual" antes de
+hashear. `true` ⇒ "canción" ≡ "cancion" (alineado a `§10.6`, tildes y elisiones). El resto de la
+normalización (minúsculas, puntuación, espacios colapsados) es **fija**, no configurable, por
+reproducibilidad.
+
+**`dedup.minhash.shingleSize` (cross-corpus, diferido).** Tamaño de la ventana con que se corta el
+texto en *shingles* (n-gramas). `k=2` ⇒ más sensible a diferencias pequeñas; `k=4–5` ⇒ más robusto a
+reordenamientos locales pero detecta menos paráfrasis. Es estructural.
+
+**`dedup.minhash.minJaccard` (cross-corpus, diferido).** Umbral sobre el **índice de Jaccard** entre
+conjuntos de shingles:
+
+```
+J(A,B) = |A ∩ B| / |A ∪ B|        ∈ [0,1]
+```
+
+Si `J ≥ minJaccard` ⇒ casi-duplicados. Se **estima** con la firma MinHash (fracción de posiciones
+coincidentes), no se calcula exacto. `0,6` es agresivo; `0,95` es casi solo idénticos.
+
+**`dedup.lsh.bands` / `rows` (cross-corpus, diferido).** LSH evita comparar todos contra todos: la
+firma de `k = bands × rows` valores se parte en bandas de `rows` filas y **dos chunks son candidatos
+si coinciden exactamente en al menos una banda**. Con `k = 32 × 4 = 128`; más bandas ⇒ más recall y
+más falsos positivos. La probabilidad de ser candidato para un Jaccard `s` es
+`P = 1 − (1 − s^rows)^bands`, que es la fórmula de calibración del par (bands, rows).
+
+**Capa exacta (`content_hash`).** Sin umbral: `hash(a) == hash(b)` ⇒ idénticos ⇒ se descarta. Es O(1)
+por comparación y no arriesga falsos positivos; por eso corre **primero**.
+
+**Flujo de decisión:**
+
+```
+chunk → ¿content_hash ya visto?  --sí--> descartar (exacto)
+                                --no-->  ¿SimHash Hamming ≤ maxHamming?  --sí--> descartar (aprox.)
+                                                                        --no--> indexar
+```
+
+**Regla de calibración (evita elegir a ojo):**
+
+1. Empezar conservador (`enabled=false` hasta medir; `maxHamming=3`).
+2. Correr sobre el set de `LLM-EP09-H08` y verificar **no regresión**: `recall@3 ≥ 85 %` y cruces de
+   cohorte `= 0`.
+3. Subir `maxHamming` solo si hay evidencia de duplicados que se escapan, re-midiendo cada vez.
+4. Todas las celdas cuantitativas son `(a medir)` hasta correr sobre corpus real de cátedra (`#4000`).
+
+> **Fuera de esta versión (bloqueante de `AGENTS.md` §3 si se adopta):** tabla de firmas para
+> deduplicación cross-corpus (**migración Flyway**) y cualquier **dependencia nueva** de hashing.
+> El algoritmo se implementa en Java puro (FNV-1a 64 + aritmética), sin sumar librerías.
+
 ---
 
 ## 7. Cómo conviven los modos (conmutación y fallback)
@@ -1100,6 +1276,10 @@ Reglas de convivencia:
 5. **Fallback trazable:** el cambio de modalidad y su motivo quedan registrados con
    `traceparent`/`X-Request-Id` (ver §6) y nunca se devuelve un `500` crudo. Su implementación es la
    **HU-B `LLM-EP09-H11` · T3** (§11).
+
+> **La conmutación es sobre recuperación/síntesis, no sobre la ingesta.** Ambos modos comparten el
+> **mismo contrato de entrada de material con Tema 02** (§12.6): el cambio de modalidad no altera
+> cómo llega ni cómo se indexa el material.
 
 ---
 
@@ -1729,6 +1909,9 @@ conserva. En el estado actual del código, Jina solo entra por Vía A (ver §10.
   recuperación CON IA (vectores) y/o SIN IA (índice léxico) · **Para** que cualquier consumidor
   consultable los use sin acoplarse al motor.
 - **Relación:** extiende **H01** (hoy indexa solo vectores con `pgvector`).
+- **Entrada:** el material entra por el **contrato con Tema 02** (ingesta por referencia autorizada,
+  §12.6), implementado por **`LLM-EP09-H05`** (T13–T33). Este spike no duplica ese contrato: lo toma
+  como la puerta de la FASE 1. La modalidad (SIN IA / CON IA) no cambia cómo llega el material.
 - **Motores configurables:** vectores (modelo por config, [ADR-023](../../00-gobierno-y-evolucion/adr/ADR-023-proveedor-de-embeddings-rag.md))
   y motor léxico seleccionable (FTS nativo por defecto → BM25 → Lucene/externo) detrás de
   `LexicalIndexPort`.
@@ -1813,7 +1996,7 @@ conserva. En el estado actual del código, Jina solo entra por Vía A (ver §10.
    solape de un párrafo; bloques atómicos (tablas/código) sin partir.
 3. Metadatos por chunk: `document_id`, `course_cohort_id`, `page_number`, `section_title`,
    `content_hash`, idioma, visibilidad.
-4. Dedup MinHash/SimHash antes de indexar.
+4. Dedup MinHash/SimHash antes de indexar (método en `§6.3`).
 5. Indexar en Postgres: columna generada `tsvector` (`setweight` título 'A' + contenido 'B'), índice
    **GIN** e índice por `scope_id`.
 
@@ -1906,6 +2089,9 @@ camino léxico y devuelve el mismo contrato, registrando modalidad y motivo con
 | 2 | Agregar "modalidad usada" al contrato | Cambio OpenAPI v1 | Aprobación explícita (`AGENTS.md` §3) |
 | 3 | Migración Flyway `rag_chunks_lexical` (+ GIN, + `scope_id`) | DDL | Aprobación explícita (`AGENTS.md` §3) |
 | 4 | BM25 real (`pg_search`/`pg_fts`) o Lucene | Dependencia nueva | Solo si la calidad léxica medida no alcanza; aprobación explícita |
+| 5 | Payload de `COURSE_ARCHIVED` (retiro por cohorte archivada) | Acuerdo con Tema 02 | Bloqueado hasta que Cursos fije el payload (adenda §6.1; §12.6) |
+| 6 | Columnas `unit` / `topic` del material | DDL | Migración Flyway con aprobación explícita (`AGENTS.md` §3.1; H05 T33) |
+| 7 | `visibility` del material (teoría vs. soluciones) | Contrato / índice | En la adenda borrador, **ausente** del AsyncAPI publicado; conciliar antes de fijar el esquema (§12.6) |
 
 ### 12.4. Notas de diseño (insumos de la revisión de referencia)
 
@@ -1954,6 +2140,84 @@ Lo genuinamente nuevo: **índice léxico + selector de motor**.
 **KPI de cierre:** los mismos del benchmark (§1.1, §10.1) — `recall@3 ≥ 85 %` y
 `cross_cohort_violations = 0` — corridos sobre corpus real de cátedra (`#4000`).
 
+### 12.6. Contrato de entrada con Tema 02 (material por referencia autorizada)
+
+> **Qué es esta sección.** Ancla la **FASE 1 (ingesta)** de §3.4/§12.1 a su **puerta de entrada
+> real**: el contrato con **Tema 02 (Cursos y Matrícula)**, dueño del material. El material **no se
+> sube** a Tema 07: entra por **referencia autorizada**. **Este contrato es común a ambos modos**
+> (SIN IA y CON IA): la modalidad elige *cómo se recupera*, no *cómo llega el material*. El contrato
+> ejecutable es el AsyncAPI
+> [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml);
+> su implementación son las tareas **T13–T33 de `LLM-EP09-H05`**. Esta sección **no crea tablas,
+> migraciones ni dependencias**.
+
+**Mensajes (Kafka, envelope de plataforma de seis campos, `eventVersion: 1`):**
+
+| Dirección | Tópico | `eventType` | Key | Efecto en Tema 07 |
+|---|---|---|---|---|
+| Entrada | `courses.events` | `COURSE_MATERIAL_PUBLISHED` | `courseCohortId` | Encola la ingesta de esa versión del material |
+| Entrada | `courses.events` | `COURSE_MATERIAL_RETIRED` | `courseCohortId` | Retiro lógico (fuera de búsqueda; conserva filas y chunks) |
+| Salida | `llm.events` | `MATERIAL_INDEXED` | `materialId` | Resultado: indexado, con `chunkCount` |
+| Salida | `llm.events` | `MATERIAL_INDEXING_FAILED` | `materialId` | Resultado: fallo permanente, con `failureReason` |
+
+> **Garantía *exactly-one-result*.** Por cada material y versión, Tema 07 publica **exactamente uno**
+> de los dos resultados. Un material retirado no emite resultado. Los reintentos reutilizan el mismo
+> `eventId`; Tema 07 deduplica por `eventId` **y** por `materialId + version + contentHash`.
+
+**Descriptor del material (`COURSE_MATERIAL_PUBLISHED.payload`) y su uso:**
+
+| Campo | Uso en Tema 07 |
+|---|---|
+| `materialId` | Identidad estable del material en Cursos; base de la idempotencia junto con `version` |
+| `version` | Una versión mayor reemplaza el índice de la anterior; una menor o igual se ignora |
+| `object.bucket` + `object.key` | Referencia persistida (`object_ref = bucket/key`); el nombre final es solo para mostrar |
+| `object.uri` | URL **prefirmada de solo lectura** (30 min) para descargar el objeto; es un secreto, nunca se registra ni se devuelve |
+| `contentHash` (`SHA-256`) | Se recalcula sobre los bytes descargados; si no coincide → `HASH_MISMATCH` y no se indexa |
+| `sizeBytes` / `mediaType` | Rechazo temprano por tope y tipo (`application/pdf`; firma `%PDF-`) |
+| `fileName` | Se muestra en las citas ("Fuente: … Pág. …") |
+| `courseCohortId` | Clave de partición obligatoria y de auditoría; **es el `scope_id` del aislamiento** |
+| `unit` / `topic` | Habilita el retrieval por cobertura del generador (dependen de columnas nuevas; ver puntos abiertos) |
+| `language` | Idioma del material (ISO 639-1; default `es`) |
+| `ownership` / `publishedAt` | Auditoría (docente que publicó, servicio dueño, instante) |
+
+**Reglas que fija el contrato:**
+
+1. **El archivo es de Tema 02.** Tema 07 lee por URL prefirmada y persiste **referencia + hash**;
+   **no guarda copia** (`pdf_bytes = NULL`, `object_ref` + `content_hash` poblados).
+2. **Aislamiento por `courseCohortId`** en cada chunk (misma clave que el `scope_id` de §3.4/§12.2):
+   el filtro se aplica en el servidor, nunca en el prompt.
+3. **Idempotencia y deduplicación:** `eventId` (tabla de consumidos) + `materialId + version + contentHash`.
+4. **Códigos de fallo canónicos** (= `failureReason` de `MATERIAL_INDEXING_FAILED`):
+   `OBJECT_NOT_FOUND`, `OBJECT_ACCESS_DENIED`, `HASH_MISMATCH`, `SIZE_LIMIT_EXCEEDED`,
+   `UNSUPPORTED_MEDIA_TYPE`, `INVALID_FILE`, `EMBEDDING_UNAVAILABLE`, `QUALITY_CHECK_FAILED`.
+   Objeto inexistente (`404`/`NoSuchKey`) es **temporal** (reintento con backoff 30 s/2 min/5 min);
+   URL vencida o firma inválida (`400`/`403`) es **permanente** (`OBJECT_ACCESS_DENIED`).
+5. **Correlación:** `traceparent` y `X-Request-Id` viajan como **headers Kafka**, nunca dentro del payload.
+
+**Puntos abiertos del contrato (no bloquean el diseño del modo, sí la implementación puntual):**
+
+| Punto | Estado |
+|---|---|
+| Payload de `COURSE_ARCHIVED` | **Bloqueado** con Tema 02 (adenda §6.1); el caso de uso `RagMaterialRetirementService` ya existe |
+| Columnas `unit` / `topic` | Campo del contrato **sin columna**; requiere **migración** (aprobación `AGENTS.md` §3.1; H05 T33) |
+| `visibility` (`STUDENT` / `TEACHER`) | Presente en la **adenda borrador**, **ausente** del AsyncAPI publicado: el material `TEACHER` no debe llegar al tutor del alumno |
+| Tope de tamaño | **20 MB** en el AsyncAPI vs. **25 MB** en la adenda; conciliar antes de fijar el límite |
+| B-7 (template vs. cohorte) | El AsyncAPI ya fija `courseCohortId` como partición, pero la pregunta template/cohorte sigue abierta con Tema 02 |
+
+**Flujo de ingesta (una vez / al cambiar el corpus), anclado al contrato:**
+
+```mermaid
+flowchart LR
+    C["Tema 02 · Cursos<br/>publica COURSE_MATERIAL_PUBLISHED"] --> L["CourseMaterialListener<br/>filtra eventType + dedup eventId"]
+    L --> J["Encola job<br/>(rag_ingestion_jobs · QUEUED)"]
+    J --> D["Descarga object.uri<br/>(URL prefirmada, sin Bearer)"]
+    D --> H{"SHA-256 ==<br/>contentHash.value?"}
+    H -- "No" --> F["FAILED · HASH_MISMATCH<br/>→ MATERIAL_INDEXING_FAILED"]
+    H -- "Sí" --> X["Extracción + chunking<br/>(FASE 1 de §12.1)"]
+    X --> I["Indexar (vectores y/o léxico)<br/>persiste object_ref + content_hash"]
+    I --> OK["MATERIAL_INDEXED<br/>(chunkCount)"]
+```
+
 ---
 
 ## 13. Referencias
@@ -1992,22 +2256,23 @@ Lo genuinamente nuevo: **índice léxico + selector de motor**.
 **Otros**
 26. pgvector: https://github.com/pgvector/pgvector
 27. Documentos internos del proyecto: [`01 — Almacenamiento e ingesta`](01-almacenamiento-e-ingesta.md), [`02 — Spike RAG multifuente`](02-spike-rag-multifuente.md), [`03 — Operación y contrato de ingesta`](03-operacion-y-contrato-de-ingesta.md) y [`03-capacidades-de-ia/01 — Modelos, costos y contexto`](../01-modelos-costos-y-contexto.md).
+28. Contrato con Tema 02 (Cursos) — ingesta por referencia autorizada: AsyncAPI [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml) (implementación H05, T13–T33) y adenda borrador [`tema-02-adenda-ingesta-rag-borrador.md`](../../contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md). Insumo de §12.6.
 
 **Selección, evaluación y calidad de recuperación**
-28. Bhavsar, P. (Splunk) — *Cómo elegir un modelo de incrustación para RAG: por qué tus evaluaciones personalizadas superan a la clasificación pública*, 2026-09-14. (Artículo de proveedor: se cita como referencia, no como medición propia.)
-29. Open-RAG — *Retrieval-Augmented Generation with In-Context Relevance* (ICML), Universidad de Ciencia y Tecnología de Hong Kong: fine-tuning del recuperador de extremo a extremo para la relevancia en contexto del RAG.
+29. Bhavsar, P. (Splunk) — *Cómo elegir un modelo de incrustación para RAG: por qué tus evaluaciones personalizadas superan a la clasificación pública*, 2026-09-14. (Artículo de proveedor: se cita como referencia, no como medición propia.)
+30. Open-RAG — *Retrieval-Augmented Generation with In-Context Relevance* (ICML), Universidad de Ciencia y Tecnología de Hong Kong: fine-tuning del recuperador de extremo a extremo para la relevancia en contexto del RAG.
 
 **Chunking y optimización de producción**
-30. Baigency (Diego Parada) — *Retrieval-Augmented Generation (RAG): guía técnica 2026*, 2026-06-14. Insumo de §4.5 (MMR, multi-query), §4.6 (reranking) y §6.2 (caching semántico, compresión de contexto, latencia). (Artículo de proveedor: se cita como referencia, no como medición propia.)
-31. Baigency (Diego Parada) — *Chunking en RAG: estrategias de fragmentación que funcionan*, 2026-06-21. Insumo de §6.1. (Artículo de proveedor.)
+31. Baigency (Diego Parada) — *Retrieval-Augmented Generation (RAG): guía técnica 2026*, 2026-06-14. Insumo de §4.5 (MMR, multi-query), §4.6 (reranking) y §6.2 (caching semántico, compresión de contexto, latencia). (Artículo de proveedor: se cita como referencia, no como medición propia.)
+32. Baigency (Diego Parada) — *Chunking en RAG: estrategias de fragmentación que funcionan*, 2026-06-21. Insumo de §6.1. (Artículo de proveedor.)
 
 **Contexto largo, recuperación avanzada y multimodal**
-32. Liu, N. F. et al. — *Lost in the Middle: How Language Models Use Long Contexts*, 2023 (arXiv:2307.03172). Insumo de §1.2 y §4.9.
-33. Hsieh, C.-P. et al. — *RULER: What's the Real Context Size of Your Long-Context Language Models?*, 2024. Insumo de §1.2 y §4.9.
-34. Modarressi, A. et al. — *NoLiMa: Long-Context Evaluation Beyond Literal Matching*, 2025. Insumo de §1.2 y §4.9.
-35. Chroma — *Context Rot: How Increasing Input Tokens Impacts LLM Performance*, 2025. Insumo de §1.2 y §4.9. (Informe de proveedor.)
-36. Microsoft Research — *GraphRAG: Unlocking LLM discovery on narrative private data*, 2024, y *LazyGraphRAG*. Insumo de §4.5.
-37. Faysse, M. et al. — *ColPali: Efficient Document Retrieval with Vision Language Models*, ICLR 2025. Insumo de §4.5, con cross-ref al [spike RAG multifuente](02-spike-rag-multifuente.md).
+33. Liu, N. F. et al. — *Lost in the Middle: How Language Models Use Long Contexts*, 2023 (arXiv:2307.03172). Insumo de §1.2 y §4.9.
+34. Hsieh, C.-P. et al. — *RULER: What's the Real Context Size of Your Long-Context Language Models?*, 2024. Insumo de §1.2 y §4.9.
+35. Modarressi, A. et al. — *NoLiMa: Long-Context Evaluation Beyond Literal Matching*, 2025. Insumo de §1.2 y §4.9.
+36. Chroma — *Context Rot: How Increasing Input Tokens Impacts LLM Performance*, 2025. Insumo de §1.2 y §4.9. (Informe de proveedor.)
+37. Microsoft Research — *GraphRAG: Unlocking LLM discovery on narrative private data*, 2024, y *LazyGraphRAG*. Insumo de §4.5.
+38. Faysse, M. et al. — *ColPali: Efficient Document Retrieval with Vision Language Models*, ICLR 2025. Insumo de §4.5, con cross-ref al [spike RAG multifuente](02-spike-rag-multifuente.md).
 
 > Todas las cifras de precios y benchmarks son **fotos con fecha**; se verifican en la página oficial
 > del proveedor antes de fijarlas. Las celdas `(a medir)` se completan con el plan de la §10.
