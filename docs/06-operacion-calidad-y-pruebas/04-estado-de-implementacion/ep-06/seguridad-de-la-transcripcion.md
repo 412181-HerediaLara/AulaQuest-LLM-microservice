@@ -358,8 +358,16 @@ En Windows se utilizó `mvnw.cmd`, con `JAVA_HOME` del proceso apuntando a
   del 90 % corresponde a instrucciones; no todas las métricas alcanzan ese porcentaje.
 - Los omitidos corresponden a pruebas condicionales existentes de migraciones, corpus de
   moderación y modelo ONNX local. Esos escenarios opcionales no quedaron verificados.
-- Javadoc y `docker compose config` no se ejecutaron para esta entrega: siguen pendientes
-  del checklist adicional de PR. No marcar esos controles como aprobados.
+- Verificación adicional posterior, sobre `2cef2025` en la misma feature:
+  `./mvnw compile javadoc:javadoc` terminó con `BUILD SUCCESS` en los ocho módulos. Emitió
+  advertencias por comentarios incompletos; no fue una generación sin advertencias. La primera
+  ejecución se bloqueó por permisos de escritura en `target/reports/apidocs`; se repitió con
+  permiso autorizado, sin modificar el código.
+- `docker compose -f compose.yaml config --no-interpolate --quiet` pasó la validación de
+  estructura. `docker compose -f compose.yaml config --quiet` no pudo completar la interpolación
+  porque falta `SPRING_DATASOURCE_PASSWORD` y no hay `.env` en este checkout. La validación con
+  configuración local real sigue pendiente; no se inventaron credenciales ni se levantaron
+  servicios. Esta comprobación parcial no equivale a validar el entorno de ejecución completo.
 
 Los logs locales `app/target/evaluador-5008-verify-final.log` y
 `app/target/evaluador-5008-jacoco.log`, y los reportes `app/target/site/jacoco/`, están ignorados
