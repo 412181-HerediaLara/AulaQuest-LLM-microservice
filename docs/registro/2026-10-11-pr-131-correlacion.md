@@ -2,9 +2,9 @@
 
 Fecha: 2026-10-11. Alcance: seguimiento de la revisión del PR 131, tarea #5008.
 
-> Estado vigente: `develop` (`871dc248`) quedó incorporado en `d9b95745` sin conflictos.
-> El gate completo de la corrección P1 aprobó sobre esa base más los cambios sin commit.
-> La evidencia vigente está en «Resolución del P1 sobre develop 871dc248», al final.
+> Estado vigente: se incorporó `develop` (`35ea5c53`) sin conflictos; merge pendiente
+> de commit humano. El gate completo aprobó, pero Javadoc falló en un comentario de
+> moderación incorporado desde `develop`. Ver la última sección para la evidencia.
 
 ## Decisión vigente
 
@@ -158,3 +158,48 @@ Logs ignorados: `app/target/pr-131-p1-focal.log`, `pr-131-p1-verify.log` y
 `llm-pr131-p1-clean-compile.log` en el directorio temporal del usuario.
 Javadoc: `app/target/pr-131-p1-javadoc.log`. Esta actualización posterior al gate solo
 registra evidencia, sin alterar código, contrato ni reglas de calidad.
+
+## Gate sobre develop 35ea5c53
+
+Se incorporaron los 22 commits nuevos de `develop` mediante
+`git merge --no-commit --no-ff develop` en `feature/evaluador-regresion-seguridad`,
+con HEAD `dff7a1c1` y MERGE_HEAD `35ea5c53`. No hubo conflictos ni cambios en
+`AGENTS.md` o `CLAUDE.md`. Las modificaciones importadas de moderación, migraciones
+y laboratorio son las ya versionadas en `develop`; no se corrigieron esos componentes.
+AsyncAPI conserva 8.3.1. El merge permanece pendiente de commit humano.
+
+El primer inicio de verificación se detuvo a pedido del usuario. Después se revisó
+el alcance del merge: contiene código, migraciones, configuración y tests, además
+de documentación. El usuario autorizó retomar el gate sobre el resultado combinado.
+
+Verificaciones desde la raíz con JDK 21:
+
+- Baseline Checkstyle/PMD presente. `git diff --check` y `git diff --cached --check`
+  aprobados antes y después de las pruebas.
+- `./mvnw clean compile`: `BUILD SUCCESS`, ocho módulos.
+- Comando focalizado anterior: 458 casos, sin fallos, errores u omisiones.
+- `./mvnw verify`: `BUILD SUCCESS`, ocho módulos; 3826 unitarias del módulo principal
+  sin fallos ni errores, con 11 omisiones; 583 integraciones sin fallos ni errores,
+  con 2 omisiones. Las siete clases de integración nuevas del corpus de moderación
+  aprobaron sus 43 casos. Checkstyle y PMD sin infracciones; gate de cobertura aprobado.
+  Finalizó el 2026-10-11 a las 05:35:00, hora de Argentina.
+- `./mvnw jacoco:report`: `BUILD SUCCESS`; instrucciones 96,28 %, líneas 96,07 %,
+  ramas 86,17 %. La exigencia obligatoria de instrucciones es 90 %.
+- `./mvnw compile javadoc:javadoc`: `BUILD FAILURE`. El error es una referencia
+  no resuelta a `CorpusRuleViolation` en el comentario `@throws` de
+  `ModerationCorpusService.java:151`. Ese comentario procede de `develop`, commit
+  `59e71cedb`; no se modificó. Javadoc terminó el 2026-10-11 a las 05:36:21,
+  hora de Argentina. El checkbox de Javadoc no debe marcarse aprobado para este merge.
+
+Surefire volvió a informar el cierre de una JVM que no salió dentro de 30 segundos
+después de `System.exit(0)`. El resultado de `verify` fue código 0 y `BUILD SUCCESS`,
+con cero fallos o errores en los reportes. No se alteraron pruebas ni reglas.
+
+Logs ignorados en `app/target`: `pr-131-develop35-focal.log`,
+`pr-131-develop35-verify.log`, `pr-131-develop35-jacoco.log` y
+`pr-131-develop35-javadoc.log`. Compilación limpia:
+`llm-pr131-develop35-clean-compile.log` en el directorio temporal del usuario.
+
+Esta actualización solo registra evidencia y no requiere repetir Maven. Las
+observaciones posteriores de la revisión sobre identificadores en blanco, longitud
+en code points y otros casos de Unicode no se implementaron en este merge.
