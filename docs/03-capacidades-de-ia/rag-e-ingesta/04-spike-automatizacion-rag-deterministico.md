@@ -109,8 +109,8 @@ Este spike **no crea ni modifica** corpus, tablas, migraciones ni tests (regla d
   integración, soberanía, latencia, determinismo).
 - **Muestra de material autorizado:**
   [`app/src/main/resources/fuentes/PRD-Plataforma-Gamificada-TP.pdf`](../../../app/src/main/resources/fuentes/PRD-Plataforma-Gamificada-TP.pdf)
-  — documento de la cátedra versionado en el repo, ya usado como `sample.pdf` por el laboratorio
-  (`compose.yaml` → `minio-init`) y por `RagIngestionServiceTest.uploadSampleLoadsTheSampleDocument`.
+  — documento de la cátedra versionado en el repo, usado por
+  `RagIngestionServiceTest.uploadSampleLoadsTheSampleDocument`.
   Se acepta como **muestra real y autorizada** del spike. **Salvedad explícita:** es el PRD de la
   plataforma, **no** material de una cohorte de estudiantes; su carácter de material didáctico y la
   validación por cohorte quedan en `#4000`.
