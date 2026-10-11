@@ -431,6 +431,7 @@ class RealCalibrationExecutorTest {
     executor.execute(runId);
 
     verify(skillRepository).findActiveByCourse(courseId);
+    verify(skillRepository).saveRunSkillsVersion(eq(runId), anyString());
 
     org.mockito.ArgumentCaptor<String> promptCaptor =
         org.mockito.ArgumentCaptor.forClass(String.class);
@@ -451,8 +452,94 @@ class RealCalibrationExecutorTest {
             eq(dynamicWeights));
     verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
     verify(runs).refreshStability(runId);
+    verify(runs, org.mockito.Mockito.never()).expire(eq(runId), anyString());
   }
 
+
+  @Test
+  void execute_modularRun_whenTheCourseChangedItsSkillsDuringTheRun_expiresIt() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    var registry = mock(ProviderRegistry.class);
+    var skillRepository =
+        mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.class);
+    UUID runId = UUID.randomUUID();
+    UUID courseId = UUID.randomUUID();
+    UUID deploymentId = UUID.randomUUID();
+    UUID credentialId = UUID.randomUUID();
+    UUID caseId = UUID.randomUUID();
+    var executor =
+        new RealCalibrationExecutor(
+            runs,
+            usage,
+            new RealCalibrationExecutor.ProviderAccess(gateway, registry),
+            json,
+            new CalibrationInferencePolicy(),
+            skillRepository);
+
+    CalibrationRunRepository.Run run =
+        new CalibrationRunRepository.Run(
+        new CalibrationRunRepository.RunIdentity(runId, courseId, "COURSE"),
+        new CalibrationRunRepository.RunProgress("RUNNING", 0),
+        new CalibrationRunRepository.RunTargets(UUID.randomUUID(), UUID.randomUUID(), deploymentId),
+        new CalibrationRunRepository.RunMetrics(null, null),
+        new CalibrationRunRepository.RunAudit("MANUAL", java.time.Instant.now(), null, null, null, null));
+    CalibrationRunRepository.Deployment deployment =
+        new CalibrationRunRepository.Deployment(
+            deploymentId, credentialId, "openai-compatible", "gpt-4o-mini");
+
+    var aiAdapter = adapter();
+    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
+    var credential = activeCredential(credentialId);
+    when(usage.get(credentialId)).thenReturn(Optional.of(credential));
+
+    com.fasterxml.jackson.databind.node.ArrayNode transcript = json.createArrayNode();
+    com.fasterxml.jackson.databind.node.ObjectNode context = json.createObjectNode();
+    Map<String, Integer> dynamicHuman = Map.of("code_quality", 80, "test_runner", 90);
+    CalibrationRunRepository.Case c =
+        new CalibrationRunRepository.Case(caseId, transcript, context, Map.of(), dynamicHuman);
+
+    List<String> dimensionKeys = List.of("code_quality", "test_runner");
+    Map<String, Integer> dynamicWeights = Map.of("code_quality", 60, "test_runner", 40);
+
+    CalibrationRunRepository.Execution execution =
+        new CalibrationRunRepository.Execution(
+            new CalibrationRunRepository.ExecutionSubject(run, deployment),
+            new CalibrationRunRepository.ExecutionRubric(
+                "Rúbrica modular",
+                "MODULAR_CUSTOM",
+                "Enfocarse en buenas prácticas de clean code",
+                dimensionKeys),
+            new CalibrationRunRepository.ExecutionScoring(Map.of(), dynamicWeights),
+            new CalibrationRunRepository.ExecutionSample(List.of(c), 0L));
+    when(runs.execution(runId)).thenReturn(execution);
+
+    ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill
+        activeSkill =
+            new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository
+                .EvaluatorSkill(
+                "code_quality",
+                "Revisor de Calidad",
+                "Inspecciona código",
+                "STATIC_ANALYSIS",
+                "Evaluar legibilidad y modularidad estricta.",
+                true);
+    when(skillRepository.findActiveByCourse(courseId)).thenReturn(List.of(activeSkill));
+    when(skillRepository.findRunSkillsVersion(runId))
+        .thenReturn(java.util.Optional.of("stale-version"));
+
+    when(gateway.invoke(any(), eq("gpt-4o-mini"), anyString(), any(), any()))
+        .thenReturn(
+            new ProviderReply(
+                "```json\n{\"code_quality\": 85, \"test_runner\": 90}\n```", 120, 60, "fp-2"));
+
+    executor.execute(runId);
+
+    verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
+    verify(runs).expire(runId, "SKILLS_CHANGED");
+    verify(runs).refreshStability(runId);
+  }
   @Test
   void parseScoresModular_validatesKeysAndNumberRanges() {
     var executor =

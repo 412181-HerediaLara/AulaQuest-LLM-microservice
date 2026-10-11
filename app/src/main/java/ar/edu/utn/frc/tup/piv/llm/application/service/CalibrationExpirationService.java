@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Expira calibraciones activas cuando cambia la rúbrica, el golden set o las
@@ -79,6 +80,15 @@ public class CalibrationExpirationService {
             UUID.class,
             courseId)
         .forEach(id -> runs.expire(id, "SKILLS_CHANGED"));
+  }
+
+  /** Expira una corrida concreta cuyo conjunto de skills dejó de ser el del
+   * curso. Va en transacción propia: debe quedar guardado aunque quien la pide
+   * deshaga su trabajo al rechazar la activación.
+   * @param runId corrida a expirar */
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void expireRunBySkills(UUID runId) {
+    runs.expire(runId, "SKILLS_CHANGED");
   }
 
   /** Expira las calibraciones activas o de plataforma cuya antigüedad superó el

@@ -80,6 +80,17 @@ class CalibrationExpirationServiceTest {
   }
 
   @Test
+  void expiresASingleRunWhenItsSkillsAreNoLongerTheCoursesOnes() {
+    var jdbc = mock(JdbcTemplate.class);
+    var runs = mock(CalibrationRunRepository.class);
+    UUID runId = UUID.randomUUID();
+
+    new CalibrationExpirationService(jdbc, runs).expireRunBySkills(runId);
+
+    verify(runs).expire(runId, "SKILLS_CHANGED");
+  }
+
+  @Test
   void ignoresEmptyExpirationScans() {
     var jdbc = mock(JdbcTemplate.class);
     var runs = mock(CalibrationRunRepository.class);

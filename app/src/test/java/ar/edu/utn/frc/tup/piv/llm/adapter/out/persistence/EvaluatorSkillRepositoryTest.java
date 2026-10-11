@@ -158,6 +158,30 @@ class EvaluatorSkillRepositoryTest {
   }
 
   @Test
+  void saveRunSkillsVersion_storesTheVersionInTheRun() {
+    UUID runId = UUID.randomUUID();
+
+    repository.saveRunSkillsVersion(runId, "abc123");
+
+    verify(jdbc)
+        .update(eq("update llm.calibration_runs set skills_version = ? where id = ?"),
+            eq("abc123"), eq(runId));
+  }
+
+  @Test
+  void findRunSkillsVersion_returnsTheStoredVersionOrEmpty() {
+    UUID runId = UUID.randomUUID();
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(runId)))
+        .thenReturn(List.of("abc123"))
+        .thenReturn(java.util.Collections.singletonList(null))
+        .thenReturn(List.of());
+
+    assertThat(repository.findRunSkillsVersion(runId)).contains("abc123");
+    assertThat(repository.findRunSkillsVersion(runId)).isEmpty();
+    assertThat(repository.findRunSkillsVersion(runId)).isEmpty();
+  }
+
+  @Test
   void updateCourseSkills_handlesNullActiveKeys() {
     UUID courseId = UUID.randomUUID();
     EvaluatorSkill s1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc", "TOOL", "Inst", true);
