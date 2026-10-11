@@ -23,6 +23,8 @@ import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -84,6 +86,8 @@ class GatewayCourseAiEnabledClientTest {
     RestClient.RequestHeadersSpec headersSpec = mock(RestClient.RequestHeadersSpec.class);
     RestClient.ResponseSpec responseSpec = mock(RestClient.ResponseSpec.class);
     when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.requestFactory(any(ClientHttpRequestFactory.class)))
+        .thenReturn(builder);
     when(builder.build()).thenReturn(client);
     when(client.get()).thenReturn(uriSpec);
     when(uriSpec.uri(anyString(), any(Object[].class))).thenReturn(headersSpec);
@@ -92,7 +96,8 @@ class GatewayCourseAiEnabledClientTest {
     when(headersSpec.retrieve()).thenReturn(responseSpec);
     MutableClock clock = new MutableClock();
     return new Chain(
-        new GatewayCourseAiEnabledClient(builder, "http://gateway", "service-token", 60, clock),
+        new GatewayCourseAiEnabledClient(
+            builder, "http://gateway", "service-token", 60, 10, 1500, clock),
         clock,
         headersSpec,
         responseSpec);
@@ -180,6 +185,52 @@ class GatewayCourseAiEnabledClientTest {
     Chain withoutFlag = chain();
     when(withoutFlag.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(null));
     assertThat(withoutFlag.client().findAiEnabled(COHORT)).isEmpty();
+  }
+
+  @Test
+  void doesNotRetryOnEveryCallWhileCoursesIsFailing() {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenThrow(new ResourceAccessException("timeout"));
+
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    chain.clock().advanceSeconds(5);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), times(1)).body(any(Class.class));
+
+    chain.clock().advanceSeconds(6);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), times(2)).body(any(Class.class));
+  }
+
+  @Test
+  void recoversAsSoonAsTheBackoffEndsAndCoursesAnswers() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenThrow(http(HttpStatus.BAD_GATEWAY))
+        .thenAnswer(inv -> cohort(false));
+
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    chain.clock().advanceSeconds(11);
+
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+  }
+
+  @Test
+  void usesABoundedRequestFactoryThatDoesNotFollowRedirects() {
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.requestFactory(any(ClientHttpRequestFactory.class)))
+        .thenReturn(builder);
+    when(builder.build()).thenReturn(mock(RestClient.class));
+
+    new GatewayCourseAiEnabledClient(
+        builder, "http://gateway", "service-token", 60, 10, 1500, new MutableClock());
+
+    ArgumentCaptor<ClientHttpRequestFactory> factory =
+        ArgumentCaptor.forClass(ClientHttpRequestFactory.class);
+    verify(builder).requestFactory(factory.capture());
+    assertThat(factory.getValue()).isInstanceOf(JdkClientHttpRequestFactory.class);
   }
 
   @Test
