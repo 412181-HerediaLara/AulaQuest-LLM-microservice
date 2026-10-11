@@ -33,6 +33,7 @@ export class DemoPageComponent {
   readonly technicalOpen = signal(false);
   readonly tourStep = signal(0);
   readonly tourRect = signal({top: 0, left: 0, width: 0, height: 0});
+  readonly tourPopover = signal({top: 16, left: 16});
   readonly selectedScenario = computed(() => this.scenarios.find(item => item.id === this.selectedId()) ?? this.scenarios[0]);
   readonly winner = computed(() => this.candidates().find(item => item.status === 'SUCCESS'));
   readonly totalLatency = computed(() => this.recentCalls().reduce((total, call) => total + call.latency_ms, 0));
@@ -169,7 +170,21 @@ export class DemoPageComponent {
   closeTour(): void { this.tutorialOpen.set(false); }
   @HostListener('window:resize') onResize(): void { if (this.tutorialOpen()) { this.positionTour(); } }
   @HostListener('document:keydown.escape') onEscape(): void { if (this.tutorialOpen()) { this.closeTour(); } }
-  private positionTour(): void { const target = document.getElementById(this.currentTour().target); if (!target) { return; } const rect = target.getBoundingClientRect(); this.tourRect.set({top: rect.top - 6, left: rect.left - 6, width: rect.width + 12, height: rect.height + 12}); }
+  private positionTour(): void {
+    const target = document.getElementById(this.currentTour().target);
+    if (!target) { return; }
+    const padding = 16; const gap = 14; const width = 310; const height = 178; const rect = target.getBoundingClientRect();
+    const spotlight = {top: rect.top - 10, left: rect.left - 10, width: rect.width + 20, height: rect.height + 20};
+    this.tourRect.set(spotlight);
+    const candidates = [
+      {left: spotlight.left + spotlight.width + gap, top: spotlight.top},
+      {left: spotlight.left - width - gap, top: spotlight.top},
+      {left: spotlight.left, top: spotlight.top + spotlight.height + gap},
+      {left: spotlight.left, top: spotlight.top - height - gap},
+    ];
+    const found = candidates.find(candidate => candidate.left >= padding && candidate.top >= padding && candidate.left + width <= window.innerWidth - padding && candidate.top + height <= window.innerHeight - padding) ?? candidates[2];
+    this.tourPopover.set({left: Math.max(padding, Math.min(found.left, window.innerWidth - width - padding)), top: Math.max(padding, Math.min(found.top, window.innerHeight - height - padding))});
+  }
 
   private resetVisual(): void { this.candidates.set(baseCandidates()); this.timeline.set([]); }
   private fail(message: string): void { this.error.set(message); this.phase.set('La demostración no se pudo completar.'); }
