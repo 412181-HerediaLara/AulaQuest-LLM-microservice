@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
@@ -50,6 +51,13 @@ class AiConsumptionExceptionHandlerTest {
     assertThat(forbidden.getProperties()).containsEntry("error", "forbidden");
     assertThat(unauthorized.getStatus()).isEqualTo(401);
     assertThat(unauthorized.getProperties()).containsEntry("error", "unauthorized");
+  }
+
+  @Test
+  void anyOtherStatusIsNotMislabeledAsUnauthenticated() {
+    var other = new ResponseStatusException(HttpStatus.BAD_GATEWAY, "otro estado");
+
+    assertThatThrownBy(() -> handler.status(other, request)).isSameAs(other);
   }
 
   @Test

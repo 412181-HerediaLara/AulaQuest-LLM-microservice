@@ -16,6 +16,12 @@ import java.util.Locale;
 public record ConsumptionFilter(
     LocalDate from, LocalDate to, boolean includeNonAi) {
 
+  /** Primer anio aceptado en {@code from} y {@code to}. */
+  public static final int MIN_YEAR = 2000;
+
+  /** Ultimo anio aceptado en {@code from} y {@code to}. */
+  public static final int MAX_YEAR = 2100;
+
   /** Valida que el rango no este invertido. */
   public ConsumptionFilter {
     if (from.isAfter(to)) {
@@ -70,12 +76,18 @@ public record ConsumptionFilter(
   }
 
   private static LocalDate date(String name, String text) {
+    LocalDate parsed;
     try {
-      return LocalDate.parse(text.trim());
+      parsed = LocalDate.parse(text.trim());
     } catch (DateTimeParseException exception) {
       throw new InvalidConsumptionParameterException(
           name, name + " debe ser una fecha ISO-8601 (yyyy-MM-dd)", exception);
     }
+    if (parsed.getYear() < MIN_YEAR || parsed.getYear() > MAX_YEAR) {
+      throw new InvalidConsumptionParameterException(
+          name, name + " debe estar entre los anios " + MIN_YEAR + " y " + MAX_YEAR);
+    }
+    return parsed;
   }
 
 }

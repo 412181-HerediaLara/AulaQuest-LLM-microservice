@@ -82,6 +82,18 @@ class ConsumptionFilterTest {
   }
 
   @Test
+  void aDateOutsideTheSupportedYearsIsRejectedNamingTheParameter() {
+    assertThatThrownBy(() -> parse("1999-12-31", "2026-10-01", null))
+        .isInstanceOf(InvalidConsumptionParameterException.class)
+        .satisfies(e -> assertThat(((InvalidConsumptionParameterException) e).parameter()).isEqualTo("from"))
+        .hasMessageContaining("2000")
+        .hasMessageContaining("2100");
+    assertThatThrownBy(() -> parse("2026-10-01", "+300000-01-01", null))
+        .satisfies(e -> assertThat(((InvalidConsumptionParameterException) e).parameter()).isEqualTo("to"));
+    assertThat(parse("2000-01-01", "2100-12-31", null).to()).isEqualTo(LocalDate.of(2100, 12, 31));
+  }
+
+  @Test
   void aNonBooleanIncludeNonAiIsRejected() {
     assertThatThrownBy(() -> parse(null, null, "si"))
         .isInstanceOf(InvalidConsumptionParameterException.class)

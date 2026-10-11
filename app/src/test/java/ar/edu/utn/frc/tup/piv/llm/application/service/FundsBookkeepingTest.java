@@ -61,7 +61,7 @@ class FundsBookkeepingTest {
     when(idempotency.replay(eq(OPERATION), any(), any(), anyString()))
         .thenThrow(new IllegalArgumentException("otro payload"))
         .thenThrow(new IllegalStateException("en curso"))
-        .thenThrow(new InvalidDataAccessApiUsageException("traducida"));
+        .thenThrow(new InvalidDataAccessApiUsageException("traducida", new IllegalArgumentException("otro payload")));
 
     assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
         .isInstanceOf(IdempotencyConflictException.class)
@@ -72,6 +72,14 @@ class FundsBookkeepingTest {
     assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
         .isInstanceOf(IdempotencyConflictException.class)
         .hasMessage("traducida");
+  }
+
+  @Test
+  void aTranslatedErrorWithAnotherCauseIsNotDisguisedAsAConflict() {
+    var failure = new InvalidDataAccessApiUsageException("uso incorrecto de la API");
+    when(idempotency.replay(eq(OPERATION), any(), any(), anyString())).thenThrow(failure);
+
+    assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h")).isSameAs(failure);
   }
 
   @Test
