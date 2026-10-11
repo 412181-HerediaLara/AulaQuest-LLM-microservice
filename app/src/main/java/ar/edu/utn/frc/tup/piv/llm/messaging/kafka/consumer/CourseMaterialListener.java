@@ -59,6 +59,8 @@ public class CourseMaterialListener {
   private static final Pattern OBJECT_KEY = Pattern.compile("^cohorts/[^/]+/.+");
   /** Patrón del nombre visible: sin separadores de ruta (§5.2). */
   private static final Pattern FILE_NAME = Pattern.compile("^[^/\\\\]+$");
+  /** Patrón del idioma opcional: ISO 639-1 (§5.2). */
+  private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2}$");
   /** Patrón de la huella SHA-256 declarada: 64 caracteres hexadecimales. */
   private static final Pattern SHA_256_HEX = Pattern.compile("^[a-fA-F0-9]{64}$");
 
@@ -170,12 +172,14 @@ public class CourseMaterialListener {
     String uploadedBy = text(ownership, "uploadedBy");
     String ownerService = text(ownership, "ownerService");
     String publishedAt = text(payload, "publishedAt");
+    String language = text(payload, "language");
 
     String rejection =
         rejectPublished(
             new Published(
                 courseCohortId, materialId, version, bucket, objectKey, objectUri, algorithm,
-                hashValue, sizeBytes, mediaType, fileName, uploadedBy, ownerService, publishedAt));
+                hashValue, sizeBytes, mediaType, fileName, uploadedBy, ownerService, publishedAt,
+                language));
     if (rejection != null) {
       deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, rawValue, rejection);
       return;
@@ -196,7 +200,7 @@ public class CourseMaterialListener {
             sizeBytes,
             text(payload, "unit"),
             text(payload, "topic"),
-            text(payload, "language"));
+            language);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -224,7 +228,18 @@ public class CourseMaterialListener {
     if (object != null) {
       return object;
     }
-    return rejectMetadata(published);
+    String metadata = rejectMetadata(published);
+    if (metadata != null) {
+      return metadata;
+    }
+    return rejectLanguage(published);
+  }
+
+  private static String rejectLanguage(Published published) {
+    if (!isBlank(published.language()) && !LANGUAGE.matcher(published.language()).matches()) {
+      return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
+    }
+    return null;
   }
 
   private static String rejectIdentity(Published published) {
@@ -287,7 +302,8 @@ public class CourseMaterialListener {
       String fileName,
       String uploadedBy,
       String ownerService,
-      String publishedAt) { }
+      String publishedAt,
+      String language) { }
 
   /** @param payload nodo `payload` de un {@code COURSE_MATERIAL_RETIRED}
    * @param correlation headers de correlación del evento

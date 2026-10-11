@@ -7,6 +7,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
@@ -27,6 +28,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 
 class CourseMaterialListenerTest {
@@ -144,6 +147,71 @@ class CourseMaterialListenerTest {
             eq(CourseMaterialListener.RETIRED_REASON));
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "req.alpha_123-9",
+        "550e8400-e29b-41d4-a716-446655440000",
+        "nombre.apellido",
+        "123456",
+        "curso:123",
+        "intento/123",
+        "pedido 123",
+        "ana@alumno.edu",
+        "petición-1"
+      })
+  void allowedRequestIdsKeepMaterialIngestionWorking(String requestId) {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(
+        body,
+        cohort.toString(),
+        Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, requestId));
+
+    verify(consumedEvents)
+        .tryReserve(
+            any(),
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq("COURSE_MATERIAL_PUBLISHED"),
+            eq(CourseMaterialListener.CONSUMER_GROUP));
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    requestId.equals(source.correlation().requestId())
+                        && TRACEPARENT.equals(source.correlation().traceparent())));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "req\n1", "req\r1", "req\t1", "req\u00001", "req\u00851", "req\u20281", "req\u20291"
+      })
+  void controlCharactersRejectMaterialBeforeReservation(String requestId) {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(
+        body,
+        cohort.toString(),
+        Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, requestId));
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq(cohort.toString()),
+            eq(body),
+            eq(
+                "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
+                    + " o con caracteres de control o separadores de línea"));
+    verifyNoInteractions(consumedEvents, materialIngestion, ingestionJobs, versions, documents);
+  }
+
   @Test
   void duplicateEventsAreIgnoredAfterReservation() {
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(false);
@@ -249,6 +317,39 @@ class CourseMaterialListenerTest {
 
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
     verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithAnInvalidLanguageGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace(
+                    "\"publishedAt\":\"2026-10-06T18:46:30Z\"",
+                    "\"publishedAt\":\"2026-10-06T18:46:30Z\",\"language\":\"ESP\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithAValidLanguageIsEnqueued() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace(
+                    "\"publishedAt\":\"2026-10-06T18:46:30Z\"",
+                    "\"publishedAt\":\"2026-10-06T18:46:30Z\",\"language\":\"es\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), argThat(source -> "es".equals(source.language())));
   }
 
   @Test
