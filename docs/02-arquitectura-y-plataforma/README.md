@@ -27,6 +27,8 @@ servicios o dependencias.
    moderador real.
 10. [Moderación: traducción por proveedor](10-moderacion-traduccion-por-proveedor.md): cómo cada
    IA del rotativo se traduce a una severidad (`ProviderVerdict`) y cómo sumar un proveedor nuevo.
+11. [Moderación: corpus editable por el ADMIN](11-moderacion-corpus-editable.md): diseño de MOD-H09
+   (tablas, versiones, auditoría, reglas y scope). Borrador para aprobación.
 
 ## Cómo leerla
 

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -30,6 +31,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class DeferredEvaluationRetryWorker {
   /** Motivo ciego de un reintento que falló por un error inesperado. */
   static final String RETRY_FAILED = "RETRY_FAILED";
+  /** Motivo ciego de un reintento cuyo desafío ya no tiene calibración. */
+  static final String CALIBRATION_NOT_ASSIGNED = "CALIBRATION_NOT_ASSIGNED";
   /** Exponente máximo del backoff, para no desbordar el desplazamiento. */
   private static final int MAX_BACKOFF_EXPONENT = 16;
   /** Registrador de alertas operativas del worker. */
@@ -105,6 +108,15 @@ public class DeferredEvaluationRetryWorker {
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, TraceContext.newRoot());
     try {
       transactions.executeWithoutResult(status -> retryInTransaction(entry));
+    } catch (CalibrationNotAssignedException unassigned) {
+      // No va a dead-letter: se perdería la transcripción guardada. Cuenta como
+      // reintento fallido y, al agotarse, sale SCORE_DEFERRED_RETRY_EXHAUSTED.
+      LOG.error(
+          "El desafío del intento {} no tiene calibración asignada, no se reintenta"
+              + " [cohorte={}]",
+          entry.attempt().attemptId(),
+          entry.attempt().courseCohortId());
+      transactions.executeWithoutResult(status -> afterFailure(entry, CALIBRATION_NOT_ASSIGNED));
     } catch (RuntimeException unexpected) {
       LOG.error(
           "Falla inesperada al reintentar {} [cohorte={}, tipo={}]",
@@ -118,22 +130,25 @@ public class DeferredEvaluationRetryWorker {
     }
   }
 
-  /** Si el intento se evalúa, el recorder ya cerró su fila y, si correspondía,
-   * el incidente; acá solo queda el camino del diferimiento.
+  /** Revalida la calibración y, si sigue vigente, reintenta la evaluación. Si el
+   * intento se evalúa, el recorder ya cerró su fila y, si correspondía, el
+   * incidente; acá solo queda el camino del diferimiento.
    * @param entry fila diferida tomada por el claim */
   private void retryInTransaction(DeferredEvaluationEntry entry) {
     DeferredAttempt attempt = entry.attempt();
-    EvaluationOutcome outcome =
-        evaluation.retry(
-            new ClosedAttempt(
-                attempt.attemptId(),
-                attempt.courseCohortId(),
-                attempt.learnerId(),
-                // La compuerta corre antes de la primera evaluación y falla cerrada. Acá
-                // no se repite: deferred_evaluations no guarda challengeId. Revalidar
-                // la calibración al reintentar es la tarea #761 (pide una migración).
-                null,
-                attempt.transcript()));
+    ClosedAttempt closed =
+        new ClosedAttempt(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            attempt.challengeId(),
+            attempt.transcript());
+    // La compuerta corrió antes de la primera evaluación y la calibración pudo
+    // dejar de ser válida mientras el intento esperaba: sin ella, sin modelo.
+    if (recorder.deferToCalibration(closed)) {
+      return;
+    }
+    EvaluationOutcome outcome = evaluation.retry(closed);
     if (outcome == EvaluationOutcome.DEFERRED) {
       // evaluate ya registró el motivo: se conserva.
       afterFailure(entry, null);

@@ -227,6 +227,14 @@ public class PublishedEvaluationRepository {
       String transcriptJson,
       Trace trace) { }
 
+  /** Toma un candado de la transacción sobre el intento. Serializa a quienes
+   * lo resuelven a la vez (listener y worker) y se suelta al terminar.
+   * @param attemptId intento que se va a resolver */
+  public void lockAttempt(UUID attemptId) {
+    jdbc.queryForList(
+        "select pg_advisory_xact_lock(hashtextextended(?::text, 0))", attemptId.toString());
+  }
+
   /** @param attemptId identificador del intento cerrado
    * @return la evaluación con sus dimensiones, si existe */
   public Optional<EvaluationRow> findByAttempt(UUID attemptId) {
