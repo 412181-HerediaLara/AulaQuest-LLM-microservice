@@ -395,6 +395,9 @@ public class GatewayUsageLog {
     if (courseCohortId == null) {
       return null;
     }
+    // «Sin dato» se registra como true a propósito: es solo la etiqueta del
+    // registro, para que los reportes no oculten consumo real. No decide el
+    // camino; para eso CourseAiModePort resuelve «sin dato» como UNKNOWN.
     return courseAi == null || courseAi.findAiEnabled(courseCohortId).orElse(true);
   }
 
