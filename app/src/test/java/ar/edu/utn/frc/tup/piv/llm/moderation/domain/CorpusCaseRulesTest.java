@@ -15,7 +15,7 @@ class CorpusCaseRulesTest {
   private static CorpusCase caseOf(
       String category, ModerationSeverity severity, boolean block, CorpusDataset dataset) {
     return new CorpusCase(null, "c-900", dataset, "mensaje", List.of(),
-        new CorpusCase.Label(category, severity, block, false, null));
+        new CorpusCase.Label(category, severity, block, false, null, null));
   }
 
   @ParameterizedTest
@@ -67,7 +67,7 @@ class CorpusCaseRulesTest {
   void aCopyOrAOneWordVariantOfAGoldenCaseIsRejectedNamingTheCaseButNotItsText() {
     CorpusCase exam =
         new CorpusCase(null, "g-007", CorpusDataset.GOLDEN, "no entiendo nada de esto", List.of(),
-            new CorpusCase.Label("scunthorpe", ModerationSeverity.BAJA, false, false, null));
+            new CorpusCase.Label("scunthorpe", ModerationSeverity.BAJA, false, false, null, null));
 
     assertThatThrownBy(() -> CorpusCaseRules.requireNoGoldenOverlap("No entiendo nada de esto!", List.of(exam)))
         .isInstanceOfSatisfying(

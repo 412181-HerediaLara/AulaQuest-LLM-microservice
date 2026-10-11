@@ -14,11 +14,14 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ChangeContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.CorpusWrite;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.CreateCorpusCaseCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.UpdateCorpusCaseCommand;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusFilter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusPage;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -98,6 +101,27 @@ public class ModerationCorpusAdminController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
           e.getMessage(), e);
     }
+  }
+
+  /** Exporta un set del corpus a {@code .jsonl}, con el formato de los
+   * archivos que usa el CI.
+   * @param dataset CALIBRATION o GOLDEN
+   * @return una línea JSON por caso, en orden de referencia */
+  @GetMapping(BASE + "/export")
+  public ResponseEntity<String> export(
+      @RequestParam(required = false) String dataset) {
+    authorization.requireManager();
+    CorpusDataset set = ModerationCorpusApiMapper.dataset(dataset);
+    if (set == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "dataset is required: CALIBRATION or GOLDEN");
+    }
+    String file = set.name().toLowerCase(java.util.Locale.ROOT) + ".jsonl";
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType("application/x-ndjson"))
+        .header(HttpHeaders.CONTENT_DISPOSITION,
+            "attachment; filename=\"" + file + "\"")
+        .body(ModerationCorpusApiMapper.toJsonl(service.export(set)));
   }
 
   /** Las 12 categorías con su severidad y cantidad de casos.

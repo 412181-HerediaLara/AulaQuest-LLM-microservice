@@ -21,18 +21,19 @@ public record ModerationCorpusCaseResponse(
     @JsonProperty("context") List<ContextMessageRequest> context,
     @JsonUnwrapped LabelView label) {
 
-  /** Etiquetado del caso tal como lo ve el ADMIN.
-   * @param category categoría del corpus
+  /** @param category categoría del corpus
    * @param expectedSeverity LOW, MEDIUM o HIGH
    * @param expectedBlock si debe bloquearse
    * @param doubtful si el etiquetado es dudoso
-   * @param notes notas del etiquetador */
+   * @param notes notas del etiquetador
+   * @param secondAnnotation etiqueta del segundo anotador, solo lectura */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record LabelView(
       @JsonProperty("category") String category,
       @JsonProperty("expected_severity") String expectedSeverity,
       @JsonProperty("expected_block") boolean expectedBlock,
       @JsonProperty("doubtful") boolean doubtful,
-      @JsonProperty("notes") String notes) {
+      @JsonProperty("notes") String notes,
+      @JsonProperty("second_annotation") String secondAnnotation) {
   }
 }

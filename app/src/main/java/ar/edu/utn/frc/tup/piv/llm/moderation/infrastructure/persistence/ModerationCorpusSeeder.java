@@ -44,8 +44,9 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
     private static final String INSERT_CASE = """
             insert into llm.moderation_corpus_cases (case_ref, dataset,
               candidate, candidate_normalized, context, category,
-              expected_severity, expected_block, doubtful, notes)
-            values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+              expected_severity, expected_block, doubtful, notes,
+              second_annotation)
+            values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
             on conflict (dataset, case_ref) do nothing
             returning id
             """;
@@ -122,13 +123,35 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
                 row.get("expected_severity").asText(),
                 row.get("expected_block").asBoolean(),
                 row.path("doubtful").asBoolean(false),
-                row.hasNonNull("notes") ? row.get("notes").asText() : null);
+                text(row, "notes"), text(row, "second_annotation"));
         if (ids.isEmpty()) {
+            backfillSecondAnnotation(dataset, ref, row);
             return 0;
         }
         jdbc.update(INSERT_AUDIT, SEED_VERSION, ids.get(0), ref, dataset,
                 SEED_REASON, line);
         return 1;
+    }
+
+    /** Completa la segunda anotación de un caso sembrado sin ella.
+     * @param dataset set del caso
+     * @param ref referencia del caso
+     * @param row línea del archivo; nunca pisa un valor ya cargado */
+    private void backfillSecondAnnotation(String dataset, String ref,
+            JsonNode row) {
+        String second = text(row, "second_annotation");
+        if (second != null) {
+            jdbc.update("""
+                    update llm.moderation_corpus_cases
+                    set second_annotation = ?
+                    where dataset = ? and case_ref = ?
+                      and second_annotation is null
+                    """, second, dataset, ref);
+        }
+    }
+
+    private static String text(JsonNode row, String field) {
+        return row.hasNonNull(field) ? row.get(field).asText() : null;
     }
 
     private JsonNode parse(String line) {

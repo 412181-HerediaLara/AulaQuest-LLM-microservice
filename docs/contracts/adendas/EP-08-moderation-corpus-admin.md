@@ -1,8 +1,8 @@
 # Adenda EP-08 · MOD-H09 — API admin del corpus de moderación (propuesta de contrato 3.4.0)
 
-> **Estado: PROPUESTA para aprobación (H09-T02).** Ya pasaron a `llm-service.openapi.yaml` (3.4.0)
-> el listado, el alta, la edición, la baja, las categorías (T06) y las sugerencias (T07). Aquí queda
-> pendiente solo **exportar** (T08). Diseño: [`11-moderacion-corpus-editable.md`](../../02-arquitectura-y-plataforma/11-moderacion-corpus-editable.md).
+> **Estado: INTEGRADA.** Todas las operaciones de esta propuesta ya pasaron a
+> `llm-service.openapi.yaml` (3.4.0): listado, alta, edición, baja y categorías (T06), sugerencias
+> (T07) y exportar (T08). Se conserva como registro de las decisiones de contrato. Diseño: [`11-moderacion-corpus-editable.md`](../../02-arquitectura-y-plataforma/11-moderacion-corpus-editable.md).
 
 ## Por qué es una adenda y no un cambio directo
 

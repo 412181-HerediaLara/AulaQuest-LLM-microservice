@@ -68,6 +68,13 @@ public class ModerationCorpusService {
     return corpus.categoryCounts();
   }
 
+  /** @param dataset set a exportar
+   * @return todos sus casos, en orden de referencia */
+  @Transactional(readOnly = true)
+  public List<CorpusCase> export(CorpusDataset dataset) {
+    return corpus.all(dataset);
+  }
+
   /** Sugerencias del buscador: casos y categorías que contienen el texto,
    * sin distinguir tildes, mayúsculas ni signos.
    * @param query lo que escribió el ADMIN
@@ -176,7 +183,8 @@ public class ModerationCorpusService {
         patch.severity() != null ? patch.severity() : old.severity(),
         patch.block() != null ? patch.block() : old.block(),
         patch.doubtful() != null ? patch.doubtful() : old.doubtful(),
-        patch.notes() != null ? patch.notes() : old.notes());
+        patch.notes() != null ? patch.notes() : old.notes(),
+        old.secondAnnotation());
     return new CorpusCase(before.id(), before.caseRef(), before.dataset(),
         cmd.candidate() != null ? cmd.candidate() : before.candidate(),
         cmd.context() != null ? cmd.context() : before.context(), label);

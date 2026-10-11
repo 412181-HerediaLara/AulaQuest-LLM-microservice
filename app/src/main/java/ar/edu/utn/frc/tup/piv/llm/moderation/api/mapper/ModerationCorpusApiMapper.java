@@ -14,6 +14,8 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCategoryCount;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusContextMessage;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -75,7 +77,7 @@ public final class ModerationCorpusApiMapper {
   public static CorpusCase.Label label(ModerationCorpusCaseRequest.Labeling label) {
     return new CorpusCase.Label(label.category(),
         severity(label.expectedSeverity()), label.expectedBlock(),
-        Boolean.TRUE.equals(label.doubtful()), label.notes());
+        Boolean.TRUE.equals(label.doubtful()), label.notes(), null);
   }
 
   /** @param label etiquetado recibido en una edición, puede ser {@code null}
@@ -103,7 +105,39 @@ public final class ModerationCorpusApiMapper {
             .toList(),
         new ModerationCorpusCaseResponse.LabelView(label.category(),
             label.severity().wire(), label.block(), label.doubtful(),
-            label.notes()));
+            label.notes(),
+            label.secondAnnotation() == null
+                ? null : label.secondAnnotation().wire()));
+  }
+
+  /** Una línea por caso, con el mismo formato de los archivos del corpus
+   * (severidad BAJA/MEDIA/ALTA): sirve para versionar el baseline del CI.
+   * @param cases casos a exportar
+   * @return el contenido del archivo {@code .jsonl} */
+  public static String toJsonl(List<CorpusCase> cases) {
+    StringBuilder out = new StringBuilder();
+    for (CorpusCase c : cases) {
+      ObjectNode line = JsonNodeFactory.instance.objectNode();
+      line.put("id", c.caseRef());
+      line.put("candidate", c.candidate());
+      var context = line.putArray("context");
+      for (CorpusContextMessage m : c.context()) {
+        context.addObject().put("position", m.position())
+            .put("sender_id", m.senderId()).put("text", m.text());
+      }
+      line.put("expected_severity", c.label().severity().name());
+      line.put("expected_block", c.label().block());
+      line.put("category", c.label().category());
+      line.put("doubtful", c.label().doubtful());
+      if (c.label().secondAnnotation() != null) {
+        line.put("second_annotation", c.label().secondAnnotation().name());
+      }
+      if (c.label().notes() != null) {
+        line.put("notes", c.label().notes());
+      }
+      out.append(line).append('\n');
+    }
+    return out.toString();
   }
 
   /** @param suggestions resultado del buscador

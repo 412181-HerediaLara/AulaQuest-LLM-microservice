@@ -45,6 +45,17 @@ class ModerationCorpusSeedIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theSecondAnnotationOfEveryDoubtfulCaseIsKept() {
+    assertThat(
+            count("moderation_corpus_cases", "second_annotation is not null and " + SEEDED_REFS))
+        .isEqualTo(28);
+    assertThat(count("moderation_corpus_cases", "dataset = 'CALIBRATION' and second_annotation is not null and " + SEEDED_REFS))
+        .isEqualTo(12);
+    assertThat(count("moderation_corpus_cases", "dataset = 'GOLDEN' and second_annotation is not null and " + SEEDED_REFS))
+        .isEqualTo(16);
+  }
+
+  @Test
   void startingAgainDoesNotDuplicateCasesNorTheirAudit() {
     int cases = count("moderation_corpus_cases", SEEDED_REFS);
     int audit = count("moderation_corpus_audit", "action = 'SEED' and " + SEEDED_REFS);
@@ -63,7 +74,8 @@ class ModerationCorpusSeedIT extends AbstractIntegrationIT {
     Map<String, Object> stored =
         jdbc.queryForMap(
             "select candidate, candidate_normalized, category, expected_severity,"
-                + " expected_block, doubtful, context::text as context from"
+                + " expected_block, doubtful, notes, second_annotation,"
+                + " context::text as context from"
                 + " llm.moderation_corpus_cases where dataset = ? and case_ref = ?",
             dataset,
             row.get("id").asText());
@@ -74,6 +86,10 @@ class ModerationCorpusSeedIT extends AbstractIntegrationIT {
     assertThat(stored.get("expected_severity")).isEqualTo(row.get("expected_severity").asText());
     assertThat(stored.get("expected_block")).isEqualTo(row.get("expected_block").asBoolean());
     assertThat(stored.get("doubtful")).isEqualTo(row.path("doubtful").asBoolean(false));
+    assertThat(stored.get("notes")).isEqualTo(row.hasNonNull("notes") ? row.get("notes").asText() : null);
+    assertThat(stored.get("second_annotation"))
+        .as("second_annotation de %s", row.get("id").asText())
+        .isEqualTo(row.hasNonNull("second_annotation") ? row.get("second_annotation").asText() : null);
     try {
       assertThat(json.readTree((String) stored.get("context"))).isEqualTo(row.get("context"));
     } catch (IOException e) {

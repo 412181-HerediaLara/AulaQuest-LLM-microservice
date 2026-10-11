@@ -281,4 +281,31 @@ class ModerationCorpusAdminIT extends AbstractIntegrationIT {
     mvc.perform(admin(delete(BASE + "/cases/" + id)).content("{\"reason\":\"limpieza\"}"))
         .andExpect(status().isOk());
   }
+
+  @Test
+  void editingACaseNeverTouchesItsSecondAnnotationAndTheApiShowsIt() throws Exception {
+    JsonNode created =
+        body(create(newCase("insult", "MEDIUM", true)).andExpect(status().isCreated()));
+    UUID id = UUID.fromString(created.path("case").path("id").asText());
+    assertThat(created.path("case").has("second_annotation")).isFalse();
+    jdbc.update("update llm.moderation_corpus_cases set second_annotation = 'ALTA' where id = ?", id);
+
+    JsonNode edited =
+        body(
+            mvc.perform(
+                    admin(patch(BASE + "/cases/" + id))
+                        .content(
+                            "{\"notes\":\"otra nota\",\"second_annotation\":\"BAJA\",\"reason\":\"ajuste\"}"))
+                .andExpect(status().isOk()));
+
+    assertThat(edited.path("case").path("second_annotation").asText()).isEqualTo("HIGH");
+    assertThat(
+            jdbc.queryForObject(
+                "select second_annotation from llm.moderation_corpus_cases where id = ?",
+                String.class,
+                id))
+        .isEqualTo("ALTA");
+    mvc.perform(admin(delete(BASE + "/cases/" + id)).content("{\"reason\":\"limpieza\"}"))
+        .andExpect(status().isOk());
+  }
 }

@@ -45,8 +45,12 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
   /** Columnas de un caso, en el orden que lee {@link #toCase}. */
   private static final String COLUMNS = """
       id, case_ref, dataset, candidate, context::text as context, category,
-      expected_severity, expected_block, doubtful, notes
+      expected_severity, expected_block, doubtful, notes, second_annotation
       """;
+
+  /** Consulta base de un caso, sin filtros. */
+  private static final String SELECT_CASES =
+      "select " + COLUMNS + " from llm.moderation_corpus_cases";
 
   /** Acceso a la base. */
   private final JdbcTemplate jdbc;
@@ -107,7 +111,7 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     args.add(size);
     args.add((long) page * size);
     List<CorpusCase> items = jdbc.query(
-        "select " + COLUMNS + " from llm.moderation_corpus_cases" + where
+        SELECT_CASES + where
             + " order by dataset, case_ref limit ? offset ?",
         (rs, row) -> toCase(rs), args.toArray());
     return new CorpusPage(items, total == null ? 0 : total);
@@ -118,8 +122,7 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
    * @return el caso, si existe */
   @Override
   public Optional<CorpusCase> find(UUID id) {
-    return jdbc.query("select " + COLUMNS
-        + " from llm.moderation_corpus_cases where id = ?",
+    return jdbc.query(SELECT_CASES + " where id = ?",
         (rs, row) -> toCase(rs), id).stream().findFirst();
   }
 
@@ -127,8 +130,7 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
    * @return los casos del golden set */
   @Override
   public List<CorpusCase> golden() {
-    return jdbc.query("select " + COLUMNS
-        + " from llm.moderation_corpus_cases where dataset = 'GOLDEN'"
+    return jdbc.query(SELECT_CASES + " where dataset = 'GOLDEN'"
         + " order by case_ref", (rs, row) -> toCase(rs));
   }
 
@@ -166,14 +168,14 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     UUID id = jdbc.queryForObject("""
         insert into llm.moderation_corpus_cases (case_ref, dataset, candidate,
           candidate_normalized, context, category, expected_severity,
-          expected_block, doubtful, notes)
-        values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+          expected_block, doubtful, notes, second_annotation)
+        values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
         returning id
         """, UUID.class, corpusCase.caseRef(), corpusCase.dataset().name(),
         corpusCase.candidate(), CorpusOverlap.normalize(corpusCase.candidate()),
         contextNode(corpusCase.context()).toString(), label.category(),
         label.severity().name(), label.block(), label.doubtful(),
-        label.notes());
+        label.notes(), nameOrNull(label.secondAnnotation()));
     return find(id).orElseThrow();
   }
 
@@ -218,6 +220,16 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
         snapshot(entry.before()), snapshot(entry.after()));
   }
 
+  /** Todos los casos de un set. No pensado para extensión.
+   * @param dataset set a exportar
+   * @return sus casos, en orden de referencia */
+  @Override
+  public List<CorpusCase> all(CorpusDataset dataset) {
+    return jdbc.query(SELECT_CASES + " where dataset = ?"
+        + " order by length(case_ref), case_ref",
+        (rs, row) -> toCase(rs), dataset.name());
+  }
+
   /** Casos que contienen el texto. No pensado para extensión.
    * @param normalizedQuery texto ya normalizado (sin comodines de LIKE)
    * @param limit cantidad máxima de sugerencias
@@ -258,7 +270,16 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
         new CorpusCase.Label(rs.getString(COL_CATEGORY),
             ModerationSeverity.valueOf(rs.getString("expected_severity")),
             rs.getBoolean("expected_block"), rs.getBoolean("doubtful"),
-            rs.getString("notes")));
+            rs.getString("notes"),
+            severityOrNull(rs.getString("second_annotation"))));
+  }
+
+  private static ModerationSeverity severityOrNull(String name) {
+    return name == null ? null : ModerationSeverity.valueOf(name);
+  }
+
+  private static String nameOrNull(ModerationSeverity severity) {
+    return severity == null ? null : severity.name();
   }
 
   private List<CorpusContextMessage> contextOf(String json) {
@@ -294,6 +315,7 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     node.put("expected_block", label.block());
     node.put("doubtful", label.doubtful());
     node.put("notes", label.notes());
+    node.put("second_annotation", nameOrNull(label.secondAnnotation()));
     return node.toString();
   }
 

@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 3.4.0 (aditivo)
 
-    MOD-H09: API administrativa del corpus de moderación bajo `/admin/moderation/corpus`. El ADMIN lista los casos (`GET /cases`, con filtros y paginación), agrega (`POST /cases`), edita (`PATCH /cases/{caseId}`) y elimina (`DELETE /cases/{caseId}`) casos del set de calibración, siempre con `reason`, busca con sugerencias (`GET /suggestions`) y consulta las categorías (`GET /categories`). El golden set es de solo lectura y un mensaje que ya está (o es casi idéntico) en el golden se rechaza con 422. Requiere el scope `llm.moderation-corpus.manage`. No cambia `/api/llm/**` ni el contrato con chat.
+    MOD-H09: API administrativa del corpus de moderación bajo `/admin/moderation/corpus`. El ADMIN lista los casos (`GET /cases`, con filtros y paginación), agrega (`POST /cases`), edita (`PATCH /cases/{caseId}`) y elimina (`DELETE /cases/{caseId}`) casos del set de calibración, siempre con `reason`, busca con sugerencias (`GET /suggestions`), consulta las categorías (`GET /categories`) y exporta un set a `.jsonl` (`GET /export`). El golden set es de solo lectura y un mensaje que ya está (o es casi idéntico) en el golden se rechaza con 422. Requiere el scope `llm.moderation-corpus.manage`. No cambia `/api/llm/**` ni el contrato con chat.
 
     ## Cambios de la 3.3.0 (aditivo)
 
@@ -502,6 +502,18 @@ paths:
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       parameters: [{name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 200}}]
       responses: {'200': {$ref: '#/components/responses/ModerationCorpusSuggestions'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/corpus/export:
+    get:
+      operationId: exportModerationCorpus
+      summary: Exporta un set del corpus a `.jsonl`
+      description: Mismo formato que `calibration-set.jsonl` y `golden-set.jsonl` (severidad `BAJA/MEDIA/ALTA`), una línea por caso en orden de referencia, para versionar el baseline del CI. Falta `dataset` o es inválido, 400.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: dataset, in: query, required: true, schema: {type: string, enum: [CALIBRATION, GOLDEN]}}]
+      responses:
+        '200': {description: Una línea JSON por caso, content: {application/x-ndjson: {schema: {type: string}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
   /admin/moderation/corpus/categories:
     get:
       operationId: listModerationCorpusCategories
@@ -1904,6 +1916,7 @@ components:
         expected_block: {type: boolean, description: 'true si y solo si expected_severity no es LOW'}
         doubtful: {type: boolean}
         notes: {type: string}
+        second_annotation: {type: string, enum: [LOW, MEDIUM, HIGH], readOnly: true, description: 'Etiqueta del segundo anotador, para el acuerdo entre anotadores; solo se lee'}
     ModerationCorpusCaseInput:
       type: object
       required: [candidate, category, expected_severity, expected_block, reason]

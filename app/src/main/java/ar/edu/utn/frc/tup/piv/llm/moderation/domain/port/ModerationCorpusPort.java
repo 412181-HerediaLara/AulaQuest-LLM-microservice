@@ -56,6 +56,10 @@ public interface ModerationCorpusPort {
   /** @param entry cambio a dejar en la auditoría */
   void audit(CorpusAuditEntry entry);
 
+  /** @param dataset set a exportar
+   * @return todos sus casos, en orden de referencia */
+  List<CorpusCase> all(CorpusDataset dataset);
+
   /** @param normalizedQuery texto ya normalizado, solo letras, números y espacios
    * @param limit cantidad máxima de sugerencias
    * @return casos que contienen el texto, calibración primero */

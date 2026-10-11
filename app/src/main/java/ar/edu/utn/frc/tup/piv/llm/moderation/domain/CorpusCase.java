@@ -17,17 +17,18 @@ public record CorpusCase(
     List<CorpusContextMessage> context,
     Label label) {
 
-  /** Etiquetado de un caso del corpus.
-   * @param category categoría del corpus
+  /** @param category categoría del corpus
    * @param severity severidad esperada
    * @param block si debe bloquearse
    * @param doubtful si el etiquetado es dudoso
-   * @param notes notas del etiquetador, puede ser {@code null} */
+   * @param notes notas del etiquetador, puede ser {@code null}
+   * @param secondAnnotation etiqueta del segundo anotador, solo lectura */
   public record Label(
       String category,
       ModerationSeverity severity,
       boolean block,
       boolean doubtful,
-      String notes) {
+      String notes,
+      ModerationSeverity secondAnnotation) {
   }
 }
