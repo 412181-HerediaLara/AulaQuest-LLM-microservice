@@ -107,6 +107,13 @@ class GatewayUsageLogPersistenceTest {
   }
 
   @Test
+  void courseWithoutAiDataIsRecordedAsWithAiOnPurpose() {
+    log(Optional.empty()).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
+
+    assertThat(saved.getFirst().courseAiEnabled()).isTrue();
+  }
+
+  @Test
   void courseAiEnabledFollowsTheGlobalSettingWhenThereIsACourse() {
     log(Optional.of(false)).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
 
