@@ -57,6 +57,15 @@ management:
         enabled: true
       show-details: never
 llm:
+  # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
+  consumption:
+    # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
+    monthly-ceiling-usd: ${LLM_CONSUMPTION_MONTHLY_CEILING_USD:20}
+    # Si los cursos usan IA mientras Courses no informe el dato por cohorte.
+    course-ai-enabled: ${LLM_CONSUMPTION_COURSE_AI_ENABLED:true}
+    # El registro se escribe en un hilo propio con cola acotada; false lo escribe en el mismo hilo.
+    async-persist: ${LLM_CONSUMPTION_ASYNC_PERSIST:true}
+    queue-capacity: ${LLM_CONSUMPTION_QUEUE_CAPACITY:1000}
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.

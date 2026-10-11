@@ -35,7 +35,7 @@ y [`registro/coverage-matrix-agente-B-cuotas-contratos.md`](registro/coverage-ma
 | Reglas de Gateway, descubrimiento y comunicación micro a micro | [02/06 — Gateway y discovery](02-arquitectura-y-plataforma/06-gateway-y-discovery/README.md) |
 | Golden Set, rúbricas editables y calibración | [03 — Golden Set y calibración](03-capacidades-de-ia/golden-set-y-calibracion/README.md) |
 | RAG e ingesta de material | [03 — RAG e ingesta](03-capacidades-de-ia/rag-e-ingesta/README.md) |
-| Registro persistente de consumo y costo de IA (tablas, campos, índices, dominios) | [03 — Registro de consumo de IA](03-capacidades-de-ia/08-registro-de-consumo-de-ia.md) |
+| Registro persistente de consumo y costo de IA (tablas, campos, índices, dominios) y sus consultas de administrador | [03 — Registro de consumo de IA](03-capacidades-de-ia/08-registro-de-consumo-de-ia.md) |
 | Estado real de código frente a lo planificado | [06/04 — Estado de implementación](06-operacion-calidad-y-pruebas/04-estado-de-implementacion/README.md) |
 | Épicas, historias, tareas y sprints | [07/09 — Trabajo ejecutable](07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/README.md) |
 | Plantillas oficiales de Taiga y sprint | [07/10 — Plantillas](07-planificacion-y-trabajo-equipo/10-plantillas/README.md) |
