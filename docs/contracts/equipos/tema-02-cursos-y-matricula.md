@@ -184,34 +184,39 @@ acordado.
 con IA y el camino sin IA según la cohorte. Courses ya guarda `ai_enabled` por cohorte (historia de
 Courses ref 7189); Tema 07 lo consume, no pide un campo nuevo (historia LLM-EP02-H04, Taiga 7692).
 
-**Consulta propuesta:** una de las dos, a elección de Tema 02, por el Gateway y con token de servicio:
+**Consulta (🟢 confirmada por Courses, 2026-10-11):** `GET /api/course/course-cohorts/{id}` por el
+Gateway, con token de servicio y el scope `course.cohorts.read` (solo lectura de la cohorte; se pide
+en los `needs` de `tpi-integration.yml`).
 
-- `GET /api/courses/{courseCohortId}` (la cohorte), o
-- `GET /api/courses/calibration-catalog/{courseCohortId}` (RQ-CS-03), si ya devuelve el indicador.
+| Campo de respuesta | Tipo | Uso en Tema 07 |
+|---|---|---|
+| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. Es lo único que se lee. |
+| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | No se usa para elegir el camino. |
 
-| Campo de respuesta | Tipo | Obligatorio | Motivo |
-|---|---|---|---|
-| `courseCohortId` | UUID | Sí | Corrobora la cohorte consultada. |
-| `aiEnabled` | boolean | Sí | `true` → `AI_ENABLED`; `false` → `NO_AI`. |
-| `calibrationStatus` | string | No | Solo informativo; ver pregunta 3. |
+Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
+de baja.
 
-**Cómo lo usa Tema 07:** caché en memoria de vencimiento corto; ante 4xx, 5xx o timeout usa el
-último valor cacheado y, si no hay, `UNKNOWN`, que quien decide el camino trata como sin IA (ante
-la duda no se gasta). El valor no sale en ninguna respuesta hacia afuera.
+**Cómo lo usa Tema 07:** caché en memoria de 60 s (`llm.courses.ai-enabled-cache-ttl-seconds`);
+ante 4xx, 5xx o timeout usa el último valor cacheado y, si no hay, no informa dato (`UNKNOWN`), que
+quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` no asume «con IA» y
+descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
 
-**Preguntas para Tema 02 (🔴 sin respuesta hasta que figure por escrito debajo):**
+**Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
+respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):
 
-1. ¿Qué ruta devuelve `ai_enabled` de una cohorte, con qué nombre de campo y qué errores
-   (`404` cohorte inexistente, `403` sin autorización)?
-2. ¿Una cohorte con `ai_enabled = false` puede activarse sin `calibration_status`? Tema 07
-   necesita que **una cohorte sin IA nunca quede bloqueada** para habilitarse (ni por calibración,
-   ni por evaluaciones pendientes, ni por falta de modelo o proveedor).
-3. ¿Qué devuelve `calibration_status` en una cohorte sin IA (`null`, `NOT_REQUIRED`, otro)?
-4. Para el tutor y el corrector, ¿alcanza con `ai_enabled` o se exige además
-   `calibration_status = APPROVED`? Propuesta de Tema 07: alcanza con `ai_enabled`; la calibración
-   es del evaluador del uso de IA.
+1. **Ruta y errores:** la de arriba (`ai_enabled` booleano, `calibration_status` en la misma
+   respuesta; `401`/`403`/`404` como se indicó).
+2. **Activación sin IA:** una cohorte con `ai_enabled = false` **se activa sin calibración
+   aprobada** (ya en `develop` de Courses, ref 7189).
+3. **Cohortes anteriores:** quedaron con `ai_enabled = true` (valor por defecto de la migración).
+4. **Cambios con la cohorte activa:** apagar la IA se puede siempre; encenderla exige
+   `calibration_status = APPROVED` (si no, `409`). Una cohorte `ACTIVE` con `ai_enabled = true`
+   siempre tiene la calibración aprobada, por eso a Tema 07 le alcanza con `ai_enabled`. No hay
+   evento de cambio: de ahí el TTL corto.
 
-**Respuesta de Tema 02:** *(pendiente; registrar acá fecha, quién respondió y el texto.)*
+**Pendiente de Tema 07:** que una cohorte sin IA no quede bloqueada por evaluaciones pendientes ni
+por falta de modelo o proveedor es una regla de nuestros propios caminos (EP-05 y EP-12), no de
+Courses.
 
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 
@@ -250,7 +255,7 @@ de desarrollo de ningún equipo. Seguimiento en
 | 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 A confirmar |
 | 5 | Message key definitiva de los tópicos entre ambos equipos. | 🔴 A confirmar |
 | 6 | Tópicos: `courses.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
-| 7 | RQ-CS-04: ruta y forma de `ai_enabled`, activación de cohortes sin IA sin calibración, valor de `calibration_status` en ese caso (§3.4). | 🔴 A confirmar |
+| 7 | RQ-CS-04: ruta y forma de `ai_enabled`, activación de cohortes sin IA sin calibración (§3.4). | 🟢 Confirmado por Courses el 2026-10-11 (tpi-course#111) |
 
 Ninguno de estos puntos bloquea empezar a construir contra los endpoints ya **Definidos** de la
 sección 2 (los que hoy consulta Tema 02 sobre Tema 07); sí bloquean que Tema 07 implemente su lado
