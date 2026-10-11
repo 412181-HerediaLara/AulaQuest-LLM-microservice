@@ -39,7 +39,10 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
       "select distinct q.source_fragment_id from llm.generation_draft_questions q"
           + " join llm.generation_drafts d on d.id = q.draft_id"
           + " where q.course_cohort_id = ? and d.status = 'APPROVED'"
-          + " and q.review_status = 'APPROVED'";
+          + " and q.review_status = 'APPROVED' limit ?";
+
+  /** Tope de fragmentos usados que se devuelven: solo orientan la preferencia. */
+  private static final int MAX_USED_FRAGMENTS = 10_000;
 
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
@@ -95,7 +98,11 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
   @Override
   public Set<UUID> usedFragmentIds(UUID courseCohortId) {
     return Set.copyOf(
-        jdbc.query(USED_FRAGMENTS_QUERY, (rs, n) -> rs.getObject(1, UUID.class), courseCohortId));
+        jdbc.query(
+            USED_FRAGMENTS_QUERY,
+            (rs, n) -> rs.getObject(1, UUID.class),
+            courseCohortId,
+            MAX_USED_FRAGMENTS));
   }
 
   private static MaterialDocument document(java.sql.ResultSet rs) throws java.sql.SQLException {
