@@ -22,6 +22,9 @@ public final class TraceContext {
    * request_id} del outbox y de la auditoría (V1, V35). */
   public static final int MAX_REQUEST_ID_LENGTH = 200;
 
+  /** Alfabeto de correlación permitido: evita texto libre y caracteres de control. */
+  private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9._-]+");
+
   /** {@code version-traceid-parentid-flags} en hexadecimal minúscula (W3C
    * Trace Context, nivel 1). */
   private static final Pattern TRACEPARENT =
@@ -64,11 +67,12 @@ public final class TraceContext {
   }
 
   /** @param requestId valor recibido, puede ser null
-   * @return true si no está en blanco y entra en {@link #MAX_REQUEST_ID_LENGTH} */
+   * @return true si usa letras ASCII, números, punto, guion o guion bajo y entra
+   *     en {@link #MAX_REQUEST_ID_LENGTH} */
   public static boolean isValidRequestId(String requestId) {
     return requestId != null
-        && !requestId.isBlank()
-        && requestId.length() <= MAX_REQUEST_ID_LENGTH;
+        && requestId.length() <= MAX_REQUEST_ID_LENGTH
+        && REQUEST_ID.matcher(requestId).matches();
   }
 
   /** @param parent {@code traceparent} de la operación que origina el evento,

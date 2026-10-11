@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.core.env.Environment;
@@ -85,6 +87,25 @@ class KafkaEventProducerTest {
 
     assertThat(UUID.fromString(requestIdOf(outbox))).isNotNull();
     assertThat(TraceContext.isValidTraceparent(traceparentOf(outbox))).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"ana@alumno.edu", "req 1", "req\n1"})
+  void freeTextInTheMdcDoesNotReachTheOutbox(String incoming) {
+    var outbox = mock(EventOutboxRepository.class);
+    var producer = new KafkaEventProducer(outbox, environment());
+    MDC.put("requestId", incoming);
+    MDC.put("traceparent", PARENT);
+    try {
+      producer.enqueue(
+          KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
+    } finally {
+      MDC.clear();
+    }
+
+    assertThat(UUID.fromString(requestIdOf(outbox))).isNotNull();
+    assertThat(traceparentOf(outbox))
+        .matches("00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01");
   }
 
   private static Environment environment() {

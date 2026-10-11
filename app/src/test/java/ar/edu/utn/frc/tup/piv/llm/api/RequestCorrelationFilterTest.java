@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -58,6 +60,25 @@ class RequestCorrelationFilterTest {
 
     assertThat(UUID.fromString(response.getHeader("X-Request-Id"))).isNotNull();
     assertThat(duringChain.get()).isEqualTo(response.getHeader("X-Request-Id"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"ana@alumno.edu", "req 1", "req\n1", "req/1"})
+  void replacesFreeTextBeforePassingTheRequestToTheApplication(String incoming)
+      throws ServletException, IOException {
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Request-Id", incoming);
+    var response = new MockHttpServletResponse();
+    AtomicReference<String> duringChain = new AtomicReference<>();
+
+    filter.doFilter(request, response,
+        (req, res) -> duringChain.set(MDC.get("requestId")));
+
+    String replacement = response.getHeader("X-Request-Id");
+    assertThat(UUID.fromString(replacement)).isNotNull();
+    assertThat(request.getAttribute("X-Request-Id")).isEqualTo(replacement);
+    assertThat(duringChain.get()).isEqualTo(replacement);
+    assertThat(MDC.get("requestId")).isNull();
   }
 
   @Test

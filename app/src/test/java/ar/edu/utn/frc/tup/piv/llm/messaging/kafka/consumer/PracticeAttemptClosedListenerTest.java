@@ -257,7 +257,8 @@ class PracticeAttemptClosedListenerTest {
         attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(TRACEPARENT, requestId));
 
     assertRejectedWithoutReserving(
-        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres");
+        1, "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
+            + " o con caracteres fuera de [A-Za-z0-9._-]");
   }
 
   private void assertRejectedWithoutReserving(int times, String reason) {
