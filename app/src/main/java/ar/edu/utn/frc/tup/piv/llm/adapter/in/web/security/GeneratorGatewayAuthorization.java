@@ -63,7 +63,7 @@ public class GeneratorGatewayAuthorization {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El usuario no es docente");
     }
     GatewayCallerDetails details = GatewayIdentitySupport.detailsOf(auth);
-    return new CallerIdentity(auth.getName(), userId, details.requestId(), details.traceparent());
+    return CallerIdentity.ofUser(userId, details.requestId(), details.traceparent());
   }
 
   // Solo PROFESSOR opera el generador; TEACHER, DOCENTE y solo lectura no.

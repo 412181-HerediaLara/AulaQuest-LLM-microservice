@@ -100,6 +100,8 @@ services:
       LLM_GENERATOR_JOBS_ENABLED: "${LLM_GENERATOR_JOBS_ENABLED:-false}"
       LLM_GENERATOR_MATERIAL_SOURCE: "${LLM_GENERATOR_MATERIAL_SOURCE:-}"
       LLM_GENERATOR_JOBS_PRODUCER: "${LLM_GENERATOR_JOBS_PRODUCER:-simulated}"
+      # true: el docente debe serlo de la cohorte según courses. false solo mientras el token de servicio falle.
+      LLM_GENERATOR_REQUIRE_MEMBERSHIP: "${LLM_GENERATOR_REQUIRE_MEMBERSHIP:-true}"
       # JWKS a través del API Gateway (nunca a users-service directo)
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"

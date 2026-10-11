@@ -147,6 +147,16 @@ class GenerationRequestEnumKeysTest {
   }
 
   @Test
+  void aNullPercentageIsRejectedInsteadOfFailingLater() throws Exception {
+    mvc.perform(
+            asTeacher(
+                "\"type_percent\":{\"multiple_choice\":100},\"difficulty_percent\":{\"EASY\":null}"))
+        .andExpect(status().isBadRequest());
+
+    verify(service, never()).request(any(), any(), any(), any());
+  }
+
+  @Test
   void aPercentageMapThatIsNotAnObjectIsRejected() throws Exception {
     mvc.perform(asTeacher("\"type_percent\":[1,2],\"difficulty_percent\":{\"easy\":100}"))
         .andExpect(status().isBadRequest());

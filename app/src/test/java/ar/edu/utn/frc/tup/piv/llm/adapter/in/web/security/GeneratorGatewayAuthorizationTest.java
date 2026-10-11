@@ -54,6 +54,7 @@ class GeneratorGatewayAuthorizationTest {
     CallerIdentity identity = authorization.require();
 
     assertThat(identity.delegatedUserId()).isEqualTo(teacher);
+    assertThat(identity.user()).isTrue();
     assertThat(identity.requestId()).isEqualTo("req-1");
     assertThat(identity.traceparent()).isEqualTo("tp-1");
   }

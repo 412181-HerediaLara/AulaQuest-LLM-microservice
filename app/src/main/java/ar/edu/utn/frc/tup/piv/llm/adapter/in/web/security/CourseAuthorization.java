@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -13,11 +15,28 @@ public class CourseAuthorization {
   /** Consulta la membresía del actor en el curso contra courses-service. */
   private final CourseMembershipPort memberships;
 
+  /** Si el usuario del Gateway también debe ser docente de la cohorte. */
+  private final boolean requireMembership;
+
   /**
+   * Con control de membresía por curso-cohorte para el usuario del Gateway.
+   *
    * @param membershipsParam puerto de consulta de membresías de curso.
    */
   public CourseAuthorization(CourseMembershipPort membershipsParam) {
+    this(membershipsParam, true);
+  }
+
+  /**
+   * @param membershipsParam puerto de consulta de membresías de curso.
+   * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
+   */
+  @Autowired
+  public CourseAuthorization(
+      CourseMembershipPort membershipsParam,
+      @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam) {
     this.memberships = membershipsParam;
+    this.requireMembership = requireMembershipParam;
   }
 
   /**
@@ -38,15 +57,15 @@ public class CourseAuthorization {
   }
 
   /**
-   * Exige que el actor opere el generador. Al usuario del Gateway no se
-   * le consulta la membresía; la llamada de servicio se valida en cursos.
+   * Exige que el actor opere el generador: docente activo, no de solo lectura.
+   * Al usuario del Gateway solo se lo exime con require-membership=false.
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
    * @throws ResponseStatusException 403 si el actor no puede operar el generador.
    */
   public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
-    if (isUserCaller(actor)) {
+    if (!requireMembership && actor != null && actor.user()) {
       return;
     }
     if (courseId == null
@@ -58,12 +77,5 @@ public class CourseAuthorization {
       throw new ResponseStatusException(
           HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
     }
-  }
-
-  // El usuario del Gateway lleva su propio id como serviceId.
-  private static boolean isUserCaller(CallerIdentity actor) {
-    return actor != null
-        && actor.delegatedUserId() != null
-        && actor.delegatedUserId().toString().equals(actor.serviceId());
   }
 }

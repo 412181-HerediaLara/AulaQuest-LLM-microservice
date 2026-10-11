@@ -794,10 +794,13 @@ paths:
       description: |
         Devuelve los documentos activos del curso-cohorte, ordenados por nombre, para que el docente elija
         sobre cuáles pedir la evaluación. El `id` es el `document_id` que acepta el pedido de generación.
-        Solo el rol `PROFESSOR`; quien no lo tiene responde `403`. No se valida la membresía en el curso-cohorte.
+        Solo el rol `PROFESSOR`, y por defecto además docente activo de esa cohorte según el servicio de cursos
+        (`llm.generator.require-membership=true`); quien no lo es responde `403`, lo mismo para un curso ajeno
+        que para uno inexistente. Sin identidad, `401`. El servicio de cursos caído responde `503`.
         Existe solo con `llm.generator.jobs.enabled=true`. Con `llm.generator.material.source=rag` salen de
         las tablas del RAG (solo lectura); sin ella, del material en memoria de la demo.
       operationId: listGenerationMaterial
+      # Lo llama el docente por el Gateway (headers de identidad) o el servicio confiable con este scope.
       security: [{ serviceJwt: [llm.generator.manage] }]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
@@ -820,8 +823,9 @@ paths:
                         name: { type: string }
                         page_count: { type: integer, minimum: 1 }
               example: { items: [{ id: 11111111-1111-1111-1111-111111111111, name: Apuntes de Estructuras de datos.pdf, page_count: 12 }] }
+        '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/GenerationForbidden' }
-        '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente. Reintentar. }
+        '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente (solo con el control de membresía activo). Reintentar. }
   /v1/courses/{courseCohortId}/generation-requests:
     get:
       tags: [Generation]
@@ -839,8 +843,9 @@ paths:
       summary: Pide la generación de una evaluación (EP-11 · H01)
       description: |
         Encola el pedido y responde sin esperar la generación; el contenido lo produce un trabajo aparte y el
-        estado se consulta con `GET`. Solo el rol `PROFESSOR`; el curso-cohorte se toma de la ruta y no del cuerpo.
-        Un usuario sin ese rol responde `403`. No se valida la membresía en el curso-cohorte.
+        estado se consulta con `GET`. Solo el rol `PROFESSOR`, y por defecto docente activo de la cohorte (`llm.generator.require-membership`);
+        el curso-cohorte se toma de la ruta y no del cuerpo. Quien no lo es responde `403`, igual para un curso
+        ajeno que para uno inexistente.
 
         **Primera entrega con piezas simuladas:** el generador de contenido y el material del curso son
         simulados, así que `READY` todavía no implica que haya preguntas. Todo el pedido está apagado salvo
@@ -1510,7 +1515,7 @@ components:
   responses:
     Problem: {description: RFC 7807 Problem Details}
     GenerationForbidden:
-      description: El usuario no tiene el rol PROFESSOR.
+      description: El usuario no tiene el rol PROFESSOR o, con el control de membresía activo, no es docente de esa cohorte; la respuesta es la misma para un curso ajeno y para uno inexistente.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/GenerationProblem' }

@@ -67,6 +67,19 @@ class JdbcGeneratorMaterialAdapterIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("los elegidos salen ordenados por nombre y sin repetir, y una lista vacía no consulta")
+  void chosenDocumentsComeInStableOrderWithoutDuplicates() {
+    UUID second = document(cohort, "b.pdf", 3, true);
+    UUID first = document(cohort, "a.pdf", 3, true);
+
+    List<MaterialDocument> found =
+        adapter.activeDocuments(cohort, List.of(second, first, second, first));
+
+    assertThat(found).extracting(MaterialDocument::id).containsExactly(first, second);
+    assertThat(adapter.activeDocuments(cohort, List.of())).isEmpty();
+  }
+
+  @Test
   @DisplayName("los fragmentos respetan el rango, el orden y excluyen los sospechosos")
   void fragmentsRespectRangeOrderAndSuspects() {
     UUID doc = document(cohort, "a.pdf", 5, true);

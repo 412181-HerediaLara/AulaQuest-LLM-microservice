@@ -75,18 +75,23 @@ son de Tema 07, y la validación queda donde está el dato.
   `X-User-Roles`:
   - pasa un usuario con rol `PROFESSOR`;
   - `PROFESSOR_READ_ONLY`, `GESTOR`, `TEACHER`, `DOCENTE` y alumno reciben **403**.
-- **Sin control por cohorte (decisión de producto, 2026-10-11):** `llm-service` **no** consulta la
-  membresía del docente en la cohorte. Cualquier `PROFESSOR` puede operar el generador sobre cualquier
-  `courseCohortId` y ver el material de esa cohorte. Si más adelante se quiere restringir a los docentes
-  de la cohorte, se reintroduce la consulta a `GET /api/course/course-cohorts/{id}/membership` (ya está
-  implementada para la llamada de servicio) y se avisa antes: sería un cambio de contrato.
+- **Cohorte:** por defecto `llm-service` también exige que el docente lo sea de la cohorte
+  (`llm.generator.require-membership=true`), consultando
+  `GET /api/course/course-cohorts/{id}/membership?user_id=` con su token de servicio. Un docente ajeno a
+  la cohorte, un curso ajeno y uno inexistente reciben el mismo `403`.
+- **Excepción transitoria (decisión de producto, 2026-10-11):** mientras el token de servicio contra
+  cursos no sea válido, el server puede correr con `require-membership=false`. En ese modo cualquier
+  `PROFESSOR` opera sobre cualquier `courseCohortId` y ve el material de esa cohorte, y courses no se
+  consulta. Se vuelve a `true` cuando Identity dé el alta del cliente (historia 8091). Pasar de un modo a
+  otro cambia quién recibe `403`, así que se avisa a Tema 04.
 - **Respuestas:**
 
   | Situación | Respuesta |
   |---|---|
   | Sin identidad | `401` |
   | Con sesión, sin rol `PROFESSOR` (alumno, gestor, solo lectura) | `403` |
-  | Rol `PROFESSOR` | se acepta, sin importar la cohorte |
+  | Rol `PROFESSOR`, pero no docente activo de esa cohorte | `403` (con el control de membresía activo) |
+  | Cursos no disponible o mal configurado | `503` (con el control de membresía activo) |
 
 - **Sin cambios:** el camino de servicio (`admin-service` + `llm.generator.manage`) sigue funcionando
   para la demo y el Backoffice. El profesor no necesita ese scope.

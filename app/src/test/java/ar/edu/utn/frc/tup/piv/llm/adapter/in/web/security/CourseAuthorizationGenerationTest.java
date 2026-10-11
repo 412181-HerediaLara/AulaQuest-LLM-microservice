@@ -62,14 +62,41 @@ class CourseAuthorizationGenerationTest {
   }
 
   @Test
-  void aTeacherArrivingAsAUserIsNotCheckedAgainstTheCourse() {
-    UUID teacher = UUID.randomUUID();
-    CallerIdentity user = new CallerIdentity(teacher.toString(), teacher, null, null);
+  void aTeacherArrivingAsAUserIsCheckedAgainstTheCourseByDefault() {
+    CallerIdentity user = CallerIdentity.ofUser(UUID.randomUUID(), null, null);
     membershipIs("STUDENT", "ACTIVE");
 
-    assertThatCode(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), user))
+    assertThatThrownBy(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), user))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    verify(memberships).membership(any(), any(), any());
+  }
+
+  @Test
+  void theMembershipCheckCanBeSwitchedOffOnlyForTheUser() {
+    CourseAuthorization relaxed = new CourseAuthorization(memberships, false);
+    CallerIdentity user = CallerIdentity.ofUser(UUID.randomUUID(), null, null);
+    membershipIs("STUDENT", "ACTIVE");
+
+    assertThatCode(() -> relaxed.requireGenerationTeacher(UUID.randomUUID(), user))
         .doesNotThrowAnyException();
     verify(memberships, never()).membership(any(), any(), any());
+    assertThatThrownBy(() -> relaxed.requireGenerationTeacher(UUID.randomUUID(), actor))
+        .isInstanceOf(ResponseStatusException.class);
+  }
+
+  @Test
+  void aServiceIdThatLooksLikeTheUserIdIsNotTreatedAsAUser() {
+    CourseAuthorization relaxed = new CourseAuthorization(memberships, false);
+    UUID id = UUID.randomUUID();
+    membershipIs("STUDENT", "ACTIVE");
+
+    assertThatThrownBy(
+            () ->
+                relaxed.requireGenerationTeacher(
+                    UUID.randomUUID(), new CallerIdentity(id.toString(), id, null, null)))
+        .isInstanceOf(ResponseStatusException.class);
   }
 
   @Test

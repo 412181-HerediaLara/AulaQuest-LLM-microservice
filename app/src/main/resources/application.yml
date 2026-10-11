@@ -59,6 +59,8 @@ management:
 llm:
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
+    # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
+    require-membership: ${LLM_GENERATOR_REQUIRE_MEMBERSHIP:true}
     max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}
     max-documents: ${LLM_GENERATOR_MAX_DOCUMENTS:5}
     max-focus-topic-chars: ${LLM_GENERATOR_MAX_FOCUS_TOPIC_CHARS:200}

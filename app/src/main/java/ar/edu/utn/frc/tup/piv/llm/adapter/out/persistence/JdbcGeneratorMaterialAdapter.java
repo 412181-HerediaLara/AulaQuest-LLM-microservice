@@ -22,10 +22,11 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
   private static final String ACTIVE_DOCUMENTS_QUERY =
       "select id, file_name, page_count from llm.rag_documents"
           + " where course_cohort_id = ? and active = true order by file_name, id";
-  /** Un documento activo de una cohorte. */
+  /** Documentos activos de una cohorte, por id, en orden estable. */
   private static final String ACTIVE_DOCUMENT_QUERY =
       "select id, file_name, page_count from llm.rag_documents"
-          + " where course_cohort_id = ? and id = ? and active = true";
+          + " where course_cohort_id = ? and id = any(?) and active = true"
+          + " order by file_name, id";
   /** Fragmentos utilizables de un documento activo dentro de un rango de páginas. */
   private static final String FRAGMENTS_QUERY =
       "select c.id, c.document_id, d.file_name, c.page_number, c.chunk_index, c.content"
@@ -59,9 +60,17 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
 
   @Override
   public List<MaterialDocument> activeDocuments(UUID courseCohortId, Collection<UUID> documentIds) {
-    return new HashSet<>(documentIds).stream()
-        .flatMap(id -> jdbc.query(ACTIVE_DOCUMENT_QUERY, (rs, n) -> document(rs), courseCohortId, id).stream())
-        .toList();
+    if (documentIds.isEmpty()) {
+      return List.of();
+    }
+    UUID[] ids = new HashSet<>(documentIds).toArray(UUID[]::new);
+    return jdbc.query(
+        ACTIVE_DOCUMENT_QUERY,
+        statement -> {
+          statement.setObject(1, courseCohortId);
+          statement.setArray(2, statement.getConnection().createArrayOf("uuid", ids));
+        },
+        (rs, n) -> document(rs));
   }
 
   @Override

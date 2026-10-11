@@ -44,8 +44,10 @@ public abstract class EnumPercentDeserializer<E extends Enum<E>>
       String name = parser.currentName();
       E key = keyOf(name, context);
       parser.nextToken();
-      Integer value =
-          parser.currentToken() == JsonToken.VALUE_NULL ? null : context.readValue(parser, Integer.class);
+      if (parser.currentToken() == JsonToken.VALUE_NULL) {
+        context.reportInputMismatch(type, "El porcentaje de %s no puede ser null", name);
+      }
+      Integer value = context.readValue(parser, Integer.class);
       if (result.containsKey(key)) {
         context.reportInputMismatch(type, "La clave %s está repetida", name);
       }
