@@ -152,8 +152,8 @@ public class EventOutboxRelay {
   }
 
   /** @param row fila del outbox
-   * @return el X-Request-Id guardado o, si falta, el eventId (estable entre
-   * reintentos de publicación) */
+   * @return el X-Request-Id guardado o el eventId si falta o es inválido;
+   *     estable entre reintentos de publicación */
   static String requestId(EventOutboxRepository.OutboxRow row) {
     String stored = row.correlation().requestId();
     return TraceContext.isValidRequestId(stored) ? stored : row.eventId().toString();

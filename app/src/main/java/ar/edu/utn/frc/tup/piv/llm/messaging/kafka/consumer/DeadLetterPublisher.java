@@ -54,7 +54,7 @@ public class DeadLetterPublisher {
         "insert into llm.event_dead_letter (source_topic, message_key, payload, reason) values"
             + " (?, ?, ?::jsonb, ?)",
         sourceTopic,
-        key,
+        RedactedEvent.safeKey(key),
         RedactedEvent.metadata(rawValue),
         reason);
   }

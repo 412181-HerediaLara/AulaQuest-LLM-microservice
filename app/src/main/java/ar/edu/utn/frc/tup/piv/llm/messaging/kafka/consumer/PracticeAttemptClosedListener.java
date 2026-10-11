@@ -228,7 +228,7 @@ public class PracticeAttemptClosedListener {
     if (!TraceContext.isValidRequestId(correlation.requestId())) {
       return "header X-Request-Id ausente, vacío o de más de "
           + TraceContext.MAX_REQUEST_ID_LENGTH
-          + " caracteres";
+          + " caracteres, o con caracteres de control o separadores de línea";
     }
     return null;
   }

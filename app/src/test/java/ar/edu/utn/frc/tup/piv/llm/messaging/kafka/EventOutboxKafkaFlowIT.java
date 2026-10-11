@@ -166,7 +166,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
   @Test
   void malformedEventWithoutEventIdIsRoutedToDeadLetterAndDoesNotBlockNextEvents() {
-    String marker = "noEventId-" + UUID.randomUUID();
+    String marker = UUID.randomUUID().toString();
     testProducer.send(
         new ProducerRecord<>(KafkaTopics.LLM_EVENTS, marker, "{\"" + marker + "\":true}"));
     testProducer.flush();
