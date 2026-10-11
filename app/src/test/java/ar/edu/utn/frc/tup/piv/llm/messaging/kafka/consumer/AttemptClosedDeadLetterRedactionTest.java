@@ -162,15 +162,16 @@ class AttemptClosedDeadLetterRedactionTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {SECRET, "req 1", "req\n1", "req\r1", "req\t1"})
-  void aFreeTextRequestIdIsRejectedWithoutLoggingItsContents(String requestId) {
+  @ValueSource(strings = {"req\n1", "req\r1", "req\t1", "req\u00001", "req\u00851",
+      "req\u20281", "req\u20291"})
+  void controlsInRequestIdAreRejectedWithoutLoggingTheirContents(String requestId) {
     listener.onMessage(
         envelope(eventId.toString(), payload(attemptId.toString())),
         attemptId.toString(),
         Map.of("traceparent", TRACEPARENT, "X-Request-Id", requestId));
 
     Object[] stored = stored();
-    assertThat(String.valueOf(stored[3])).contains("header X-Request-Id", "[A-Za-z0-9._-]");
+    assertThat(String.valueOf(stored[3])).contains("header X-Request-Id", "caracteres de control");
     assertThat(appenders.get(0).list).singleElement().satisfies(event -> {
       assertThat(event.getMDCPropertyMap()).doesNotContainKey("requestId")
           .containsEntry("traceparent", TRACEPARENT);

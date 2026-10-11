@@ -239,7 +239,11 @@ components:
         eventId: { type: string, format: uuid, description: "Repite envelope.eventId." }
         eventType: { type: string, description: "Repite envelope.eventType." }
         traceparent: { type: string, description: "W3C trace context válido." }
-        X-Request-Id: { type: string, description: "Id de correlación obligatorio." }
+        X-Request-Id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "Id de correlación obligatorio de 1 a 200 caracteres, sin alfabeto restringido."
     Envelope:
       type: object
       description: >
@@ -659,6 +663,7 @@ components:
                     - RETRIES_EXHAUSTED
 
 # Historial de versiones
+
 #
 # - **v8.2.0 (2026-10-10):** US #4463 — `ATTEMPT_CLOSED` documenta el contrato acordado con Tema 05: `challengeId`,
 #   `conversationId`, `closeReason` y los campos de turno (`interactionId`, `position`, `role`, `content`, `at`,

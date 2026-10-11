@@ -90,8 +90,8 @@ class KafkaEventProducerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"ana@alumno.edu", "req 1", "req\n1"})
-  void freeTextInTheMdcDoesNotReachTheOutbox(String incoming) {
+  @ValueSource(strings = {"req\n1", "req\r1", "req\t1", "req\u00001", "req\u20281"})
+  void controlsInTheMdcDoNotReachTheOutbox(String incoming) {
     var outbox = mock(EventOutboxRepository.class);
     var producer = new KafkaEventProducer(outbox, environment());
     MDC.put("requestId", incoming);
@@ -104,6 +104,25 @@ class KafkaEventProducerTest {
     }
 
     assertThat(UUID.fromString(requestIdOf(outbox))).isNotNull();
+    assertThat(traceparentOf(outbox))
+        .matches("00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"intento/123", "curso:123", "req 1", "ana@alumno.edu", "petición-1"})
+  void printableCorrelationIsPreservedWhenProducingScores(String incoming) {
+    var outbox = mock(EventOutboxRepository.class);
+    var producer = new KafkaEventProducer(outbox, environment());
+    MDC.put("requestId", incoming);
+    MDC.put("traceparent", PARENT);
+    try {
+      producer.enqueue(
+          KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
+    } finally {
+      MDC.clear();
+    }
+
+    assertThat(requestIdOf(outbox)).isEqualTo(incoming);
     assertThat(traceparentOf(outbox))
         .matches("00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01");
   }

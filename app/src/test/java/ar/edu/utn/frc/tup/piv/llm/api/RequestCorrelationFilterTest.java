@@ -63,8 +63,8 @@ class RequestCorrelationFilterTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"ana@alumno.edu", "req 1", "req\n1", "req/1"})
-  void replacesFreeTextBeforePassingTheRequestToTheApplication(String incoming)
+  @ValueSource(strings = {"req\n1", "req\r1", "req\t1", "req\u00001", "req\u20281"})
+  void replacesControlsBeforePassingTheRequestToTheApplication(String incoming)
       throws ServletException, IOException {
     var request = new MockHttpServletRequest();
     request.addHeader("X-Request-Id", incoming);
@@ -78,6 +78,23 @@ class RequestCorrelationFilterTest {
     assertThat(UUID.fromString(replacement)).isNotNull();
     assertThat(request.getAttribute("X-Request-Id")).isEqualTo(replacement);
     assertThat(duringChain.get()).isEqualTo(replacement);
+    assertThat(MDC.get("requestId")).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"intento/123", "curso:123", "req 1", "ana@alumno.edu", "petición-1"})
+  void preservesPrintableCorrelationWithoutRestrictingItsAlphabet(String incoming)
+      throws ServletException, IOException {
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Request-Id", incoming);
+    var response = new MockHttpServletResponse();
+    AtomicReference<String> duringChain = new AtomicReference<>();
+
+    filter.doFilter(request, response, (req, res) -> duringChain.set(MDC.get("requestId")));
+
+    assertThat(response.getHeader("X-Request-Id")).isEqualTo(incoming);
+    assertThat(request.getAttribute("X-Request-Id")).isEqualTo(incoming);
+    assertThat(duringChain.get()).isEqualTo(incoming);
     assertThat(MDC.get("requestId")).isNull();
   }
 

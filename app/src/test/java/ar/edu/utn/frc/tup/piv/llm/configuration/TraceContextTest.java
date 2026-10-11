@@ -73,15 +73,16 @@ class TraceContextTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"req-1", "ABC_xyz.012-9", "550e8400-e29b-41d4-a716-446655440000"})
-  void aRequestIdPreservesTheAllowedAlphabet(String requestId) {
+  @ValueSource(strings = {"req-1", "ABC_xyz.012-9", "550e8400-e29b-41d4-a716-446655440000",
+      "intento/123", "curso:123", "req 1", " req-1", "req-1 ", "ana@alumno.edu", "petición-1"})
+  void printableRequestIdsDoNotRequireAnAlphabet(String requestId) {
     assertThat(TraceContext.isValidRequestId(requestId)).isTrue();
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "req 1", " req-1", "req-1 ", "ana@alumno.edu", "req/1",
-      "req:1", "req\n1", "req\r1", "req\t1", "req\u00001", "petición-1"})
-  void freeTextAndControlCharactersAreNotRequestIds(String requestId) {
+  @ValueSource(strings = {"", "req\n1", "req\r1", "req\t1", "req\u00001", "req\u007f1",
+      "req\u00851", "req\u009f1", "req\u20281", "req\u20291", "req-1\n"})
+  void controlsAndLineSeparatorsAreNotRequestIds(String requestId) {
     assertThat(TraceContext.isValidRequestId(requestId)).isFalse();
   }
 }

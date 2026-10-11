@@ -23,8 +23,11 @@ de otra contraparte.
    [`moderacion-pendientes-chat-service.md`](moderacion-pendientes-chat-service.md). El tutor en
    streaming (SSE) está propuesto, no fusionado, en
    [`llm-service-tutor-interactions-stream-propuesta.md`](llm-service-tutor-interactions-stream-propuesta.md).
-5. [AsyncAPI actual](llm-service.asyncapi.yaml) (v5.0.1): eventos Kafka que Tema 07 publica y consume, todos en
-   `llm.events` (asignado, todavía no creado en el broker compartido). Su estándar es la skill `contratos-kafka`
+5. [AsyncAPI actual](llm-service.asyncapi.yaml) (v8.2.0): eventos Kafka que Tema 07 publica y consume.
+   `X-Request-Id` conserva el formato de 1-200 caracteres sin un alfabeto restringido.
+   La propuesta de alfabeto global del PR 131 se retiró. La ejecución rechaza controles y
+   separadores de línea para evitar inyección en logs y headers.
+   Su estándar es la skill `contratos-kafka`
    de Notificaciones, resumida en [`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md)
    ([ADR-022](../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)).
 6. [Contratos por equipo](equipos/README.md): explicación completa por contraparte, incluyendo

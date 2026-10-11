@@ -228,6 +228,20 @@ de las secciones 3 y 4.
 
 ## 8. Cómo seguir
 
+### Correlación tras la revisión del PR 131 (2026-10-11)
+
+Se retiró la propuesta de alfabeto global. AsyncAPI conserva la versión 8.2.0 y declara
+`X-Request-Id` de 1-200 caracteres sin patrón de alfabeto. `curso:123`, `intento/123`, espacios
+dentro de un identificador, `@` y letras no ASCII se conservan y permiten encolar el material.
+La ejecución exige un valor no vacío ni en blanco y rechaza controles y separadores de
+línea/párrafo, incluidos CR y LF, antes de reservar o encolar. El dead-letter ordinario conserva
+el cuerpo recibido; no usa la redacción específica del evaluador. No elimina datos personales.
+
+La confirmación de formatos reales y de la higiene de controles con productores/Tema 11 está
+**pendiente**. Un alfabeto más restrictivo requiere acuerdo previo. No cambia el payload ni los
+tópicos. Referencia técnica única:
+[`MessageHeaders` en AsyncAPI](../llm-service.asyncapi.yaml).
+
 1. Tema 02 confirma o corrige los 6 puntos de la sección 6, uno por uno.
 2. Una vez acordado un punto, se actualiza el mismo día el schema ejecutable afectado y este documento deja de listarlo como 🔴.
 3. La creación de `llm.events`, el formato canónico de `timestamp` y la política de evolución se coordinan con Notificaciones.

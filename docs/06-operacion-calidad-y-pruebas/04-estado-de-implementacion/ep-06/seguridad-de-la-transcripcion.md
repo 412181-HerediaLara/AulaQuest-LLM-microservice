@@ -4,6 +4,9 @@
 > #5007 (US #4993), y #5026, #5027, #5028 y #5029 (US #5002), incluida la marca docente.
 > La regresión de seguridad #5008 está implementada y verificada en
 > `feature/evaluador-regresion-seguridad`, commit `a957b988`, pendiente de integración.
+> La revisión del 2026-10-11 retira el alfabeto global de ese commit y conserva una defensa
+> de controles/separadores. Su verificación se registra aparte en
+> [seguimiento del PR 131](../../../registro/2026-10-11-pr-131-correlacion.md).
 > Los estados de Taiga no se actualizaron. La retención automática de #5007 sigue siendo un
 > desvío aceptado; ver [Avisos rechazados](#avisos-rechazados-dead-letter).
 > El límite de reintentos (#5027) está en la sección
@@ -192,18 +195,28 @@ formados; un header mal formado no se copia al log.
 
 ### Identificadores de correlación (#5008)
 
-`TraceContext.isValidRequestId` admite de 1 a 200 caracteres del alfabeto
-`[A-Za-z0-9._-]`: letras ASCII, números, punto, guion bajo y guion. Rechaza espacios,
-caracteres de control y cualquier carácter fuera de ese alfabeto. El patrón es precompilado.
+`TraceContext.isValidRequestId` admite identificadores no vacíos ni en blanco de hasta 200
+caracteres, sin imponer un alfabeto. Conserva símbolos, espacios dentro del valor y letras
+no ASCII: `intento/123`, `curso:123`, `pedido 123` y `petición-1` son válidos.
+Rechaza controles Unicode (`Cc`) y separadores de línea/párrafo (`Zl`, `Zp`), incluidos CR y LF,
+con un patrón precompilado. La finalidad es evitar inyección en logs y headers.
+No garantiza ausencia de datos personales: `nombre.apellido`, correos y números pueden pasar.
 
 - En HTTP, `RequestCorrelationFilter` reemplaza un identificador inválido por UUID y continúa
   la solicitud. El identificador seguro aparece en el contexto y en la respuesta.
 - Al producir eventos, un identificador inválido recibe un reemplazo seguro, conservando el
   `traceparent` válido.
 - En el consumidor de `ATTEMPT_CLOSED`, un identificador inválido se rechaza hacia dead-letter
-  con una razón fija que indica el alfabeto. El valor recibido no se copia a la razón ni al MDC.
+  con una razón fija que indica controles y longitud. El valor recibido no se copia a la razón ni al MDC.
+- En el consumidor de material de cursos, la misma restricción rechaza el evento antes de
+  reservarlo o encolar la ingesta. La razón de `EnvelopeValidation` describe controles y
+  longitud. El dead-letter ordinario conserva el cuerpo del evento como antes.
+- Las filas antiguas del outbox con `request_id` que no cumple el formato se publican usando
+  `eventId` como correlación (ausente, en blanco, demasiado larga o con controles/separadores).
+  Un valor como `intento/123` se conserva. El reemplazo es estable entre reintentos, pero cambia la
+  correlación guardada originalmente; no cambia el payload ni el identificador del evento.
 - La validación de `TraceContext` es compartida dentro de `llm-service`; no es exclusiva del
-  evaluador. Los identificadores que ya cumplen el alfabeto mantienen su comportamiento.
+  evaluador. Los identificadores imprimibles admitidos mantienen su valor de punta a punta.
 
 El filtrado de claves se aplica en `DeadLetterPublisher.sendRedacted`, mediante
 `RedactedEvent.safeKey`; no modifica el envío ordinario `send` de otros consumidores.
@@ -213,9 +226,24 @@ llamadas externas. No se realizó benchmark ni prueba de carga para medir su cos
 Vale para los cuatro casos en que el evaluador rechaza un aviso: JSON mal formado, aviso que no
 cumple el contrato, aviso sin datos de intento válidos, y desafío sin calibración asignada.
 
-**Los otros consumidores no cambian.** La tabla la comparten el material de cursos y la ingesta del
+**La persistencia de los otros consumidores no cambia.** La tabla la comparten el material de cursos y la ingesta del
 RAG, que siguen usando `DeadLetterPublisher.send` y guardando su aviso como antes. El evaluador usa
 un método aparte, `sendRedacted`.
+
+### Seguimiento de la revisión del PR 131 (2026-10-11)
+
+Se retiró la propuesta de alfabeto global y de AsyncAPI 9.0.0. AsyncAPI conserva la versión 8.2.0
+y declara la longitud acordada en `MessageHeaders`, sin `pattern`. No se exige UUID ni un nuevo
+alfabeto a los productores. La higiene de controles es una defensa de ejecución explícita;
+no afirmar compatibilidad absoluta con valores que antes contenían controles o saltos de línea.
+La confirmación de formatos reales y de este detalle con productores/Tema 11 sigue **pendiente**.
+
+`CourseMaterialListenerTest` cubre formatos admitidos y rechazados, incluida la ausencia de
+reserva e ingesta en un rechazo. `RequestIdAsyncApiContractTest` verifica que los formatos
+imprimibles acordados siguen admitidos por esquema y ejecución, incluidos los límites de 200 y
+201 caracteres. Los controles se prueban por separado en correlación, HTTP, Kafka y consumidores.
+El gate de esta revisión se registra por separado del gate histórico del PR en
+[`registro de revisión`](../../../registro/2026-10-11-pr-131-correlacion.md).
 
 **Para qué sirve la huella.** El aviso original lo tiene quien lo emitió. Con el `sha256` y el
 tamaño se puede confirmar con Tema 05 de qué aviso se trata y pedir que lo reenvíen.
@@ -309,11 +337,12 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 
 Además de las pruebas existentes listadas abajo, se ampliaron estos escenarios:
 
-- `TraceContextTest`: alfabeto permitido y rechazo de espacios, controles, correo, barras y
-  caracteres no ASCII, conservando los límites de longitud.
+- `TraceContextTest`: formatos imprimibles admitidos sin alfabeto estricto; rechazo de
+  controles y separadores de línea/párrafo, conservando los límites de longitud.
 - `RequestCorrelationFilterTest`: sustitución por UUID en respuesta, atributo y MDC, y limpieza
   del contexto después de la solicitud.
-- `KafkaEventProducerTest`: reemplazo seguro en outbox y conservación de `traceparent`.
+- `KafkaEventProducerTest`: reemplazo de controles y conservación de identificadores
+  imprimibles y `traceparent` en outbox.
 - `AttemptClosedDeadLetterRedactionTest`: razón fija sin valor recibido, contexto limpio y
   conservación de claves UUID frente al descarte de claves textuales.
 - `EvaluatorTranscriptSecurityTest`: eventos de evaluación completada y diferida sin correo,
