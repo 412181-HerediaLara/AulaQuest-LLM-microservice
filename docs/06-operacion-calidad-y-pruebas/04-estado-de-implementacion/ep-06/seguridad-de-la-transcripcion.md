@@ -1,9 +1,11 @@
 # Evaluador · Seguridad de la transcripción
 
-> Estado al 2026-10-09. Cubre las tareas #5004, #5005 y #5006 (US #4993) y #5026 y #5027 (US #5002),
-> más la detección de señales de la tarea #5028.
-> Quedan fuera y siguen pendientes: #5007 (dead-letter), #5008 (suite de regresión), la marca
-> guardada de #5028 y #5029.
+> Estado al 2026-10-10. Cubre las tareas #5004, #5005, #5006 y la redacción de dead-letter de
+> #5007 (US #4993), y #5026, #5027, #5028 y #5029 (US #5002), incluida la marca docente.
+> La regresión de seguridad #5008 está implementada y verificada en
+> `feature/evaluador-regresion-seguridad`, commit `a957b988`, pendiente de integración.
+> Los estados de Taiga no se actualizaron. La retención automática de #5007 sigue siendo un
+> desvío aceptado; ver [Avisos rechazados](#avisos-rechazados-dead-letter).
 > El límite de reintentos (#5027) está en la sección
 > [Límite de reintentos por intento](#límite-de-reintentos-por-intento).
 > La guarda sobre la respuesta del modelo (#5006) está en la sección
@@ -179,13 +181,34 @@ contenido** (tarea #5007):
   `sizeBytes` y `sha256` del aviso. Nunca el alumno ni la transcripción.
 - Un identificador solo se copia si tiene forma de UUID, y el tipo de evento solo si son
   mayúsculas y guiones bajos. Así no puede colarse texto libre por un campo mal formado.
-- Con un aviso que no es JSON no hay identificadores: quedan la clave del mensaje, el tamaño y la
-  huella.
+- La clave del mensaje (`message_key`) solo se conserva si tiene formato UUID; una clave de texto
+  se guarda como nula. Esto también vale cuando el aviso no es JSON: quedan el tamaño, la huella
+  y, únicamente si es UUID, la clave. Así la clave tampoco sirve para guardar texto del alumno.
 - El motivo es siempre un texto propio. El del JSON mal formado era el mensaje de la librería de
   lectura, que puede citar un tramo del aviso; ahora es el texto fijo «JSON malformado».
 
 Cada rechazo se loguea con el `X-Request-Id` y el `traceparent` del aviso, siempre que vengan bien
 formados; un header mal formado no se copia al log.
+
+### Identificadores de correlación (#5008)
+
+`TraceContext.isValidRequestId` admite de 1 a 200 caracteres del alfabeto
+`[A-Za-z0-9._-]`: letras ASCII, números, punto, guion bajo y guion. Rechaza espacios,
+caracteres de control y cualquier carácter fuera de ese alfabeto. El patrón es precompilado.
+
+- En HTTP, `RequestCorrelationFilter` reemplaza un identificador inválido por UUID y continúa
+  la solicitud. El identificador seguro aparece en el contexto y en la respuesta.
+- Al producir eventos, un identificador inválido recibe un reemplazo seguro, conservando el
+  `traceparent` válido.
+- En el consumidor de `ATTEMPT_CLOSED`, un identificador inválido se rechaza hacia dead-letter
+  con una razón fija que indica el alfabeto. El valor recibido no se copia a la razón ni al MDC.
+- La validación de `TraceContext` es compartida dentro de `llm-service`; no es exclusiva del
+  evaluador. Los identificadores que ya cumplen el alfabeto mantienen su comportamiento.
+
+El filtrado de claves se aplica en `DeadLetterPublisher.sendRedacted`, mediante
+`RedactedEvent.safeKey`; no modifica el envío ordinario `send` de otros consumidores.
+Estos cambios no alteran el puntaje, la rúbrica ni la transcripción original, ni agregan
+llamadas externas. No se realizó benchmark ni prueba de carga para medir su costo.
 
 Vale para los cuatro casos en que el evaluador rechaza un aviso: JSON mal formado, aviso que no
 cumple el contrato, aviso sin datos de intento válidos, y desafío sin calibración asignada.
@@ -281,6 +304,68 @@ Acordadas con el responsable de la épica del evaluador el 2026-10-08.
 | Literales numéricos de 8 a 12 dígitos ocultados dentro de código | Equipo (tarea aparte) | Puede afectar la nota por algo que el alumno no hizo. Requiere revisar el patrón de teléfonos de `TranscriptSanitizer`, que comparten calibración y shadow. |
 
 ## Pruebas
+
+### Regresión de seguridad #5008
+
+Además de las pruebas existentes listadas abajo, se ampliaron estos escenarios:
+
+- `TraceContextTest`: alfabeto permitido y rechazo de espacios, controles, correo, barras y
+  caracteres no ASCII, conservando los límites de longitud.
+- `RequestCorrelationFilterTest`: sustitución por UUID en respuesta, atributo y MDC, y limpieza
+  del contexto después de la solicitud.
+- `KafkaEventProducerTest`: reemplazo seguro en outbox y conservación de `traceparent`.
+- `AttemptClosedDeadLetterRedactionTest`: razón fija sin valor recibido, contexto limpio y
+  conservación de claves UUID frente al descarte de claves textuales.
+- `EvaluatorTranscriptSecurityTest`: eventos de evaluación completada y diferida sin correo,
+  transcripción ni contenido del prompt; una justificación que copia un criterio interno
+  difiere con `INVALID_MODEL_RESPONSE`, sin guardar una evaluación publicada ni filtrar el
+  criterio en `SCORE_DEFERRED`.
+- `DeadLetterRedactionIT`: clave textual nula en PostgreSQL y metadatos de intento/cohorte
+  conservados; la clave UUID y el envío ordinario de otros consumidores siguen funcionando.
+- `EventOutboxKafkaFlowIT`: un aviso sin `eventId` se rechaza sin guardar su cuerpo y el siguiente
+  aviso válido se procesa. Su fixture usa UUID; las claves textuales se prueban por separado.
+- `PracticeAttemptClosedListenerTest`: expectativas ajustadas a la razón fija de rechazo.
+
+No se borraron ni desactivaron pruebas existentes. El primer `verify` detectó un fixture de
+clave prefijada incompatible con el filtrado nuevo; se corrigió y se repitió la suite completa.
+
+### Evidencia del gate — 2026-10-10
+
+Ejecutado desde la raíz con JDK 21 sobre los cambios sin commit que luego quedaron en
+`a957b988`, cuya base es `4aa9a448`. Esta evidencia corresponde al código de #5008; la
+actualización documental posterior no constituye una nueva corrida del gate.
+Se comprobó la presencia de las reglas versionadas de Checkstyle/PMD y sus plugins del POM.
+
+| Comando | Resultado |
+|---|---|
+| `git diff --check` | Limpio |
+| `./mvnw clean compile` | `BUILD SUCCESS` |
+| Prueba focalizada (comando abajo) | 167 tests, sin fallos, errores ni omitidos |
+| `./mvnw verify` completo, sin filtrar | `BUILD SUCCESS`; Checkstyle, PMD y JaCoCo aprobados |
+| `./mvnw jacoco:report` | `BUILD SUCCESS` |
+
+En Windows se utilizó `mvnw.cmd`, con `JAVA_HOME` del proceso apuntando a
+`C:\Users\agosc\.jdks\ms-21.0.11`; no se cambió la configuración global del equipo.
+
+```powershell
+.\mvnw.cmd test '-Dtest=TraceContextTest,RequestCorrelationFilterTest,KafkaEventProducerTest,EventOutboxRelayEnvelopeTest,PracticeAttemptClosedListenerTest,AttemptClosedDeadLetterRedactionTest,EvaluatorTranscriptSecurityTest,AttemptEvaluationServiceTest,JustificationLeakGuardTest' '-Dsurefire.failIfNoSpecifiedTests=false'
+```
+
+- Surefire de `app`: 3438 tests, cero fallos/errores y 11 omitidos.
+- Failsafe de `app`: 520 tests, cero fallos/errores y 2 omitidos, con PostgreSQL y Kafka de
+  Testcontainers. No se usaron bases de producción.
+- Cobertura de `app`: instrucciones 96,17 %, líneas 95,97 %, ramas 85,78 %. El umbral configurado
+  del 90 % corresponde a instrucciones; no todas las métricas alcanzan ese porcentaje.
+- Los omitidos corresponden a pruebas condicionales existentes de migraciones, corpus de
+  moderación y modelo ONNX local. Esos escenarios opcionales no quedaron verificados.
+- Javadoc y `docker compose config` no se ejecutaron para esta entrega: siguen pendientes
+  del checklist adicional de PR. No marcar esos controles como aprobados.
+
+Los logs locales `app/target/evaluador-5008-verify-final.log` y
+`app/target/evaluador-5008-jacoco.log`, y los reportes `app/target/site/jacoco/`, están ignorados
+por Git y se pueden eliminar con `clean`. Esta sección conserva la evidencia resumida versionada.
+
+### Pruebas existentes
 
 - `EvaluationReviewFlagIT`, contra la base real: marcar dos veces el mismo intento deja una sola
   fila; `UPDATE`, `DELETE` y `TRUNCATE` bloqueados; el docente ve la marca en intentos con y sin
