@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
 import { catchError, concatMap, defaultIfEmpty, filter, finalize, forkJoin, from, last, map, of, switchMap, take, tap, timer } from 'rxjs';
 import { CandidateChainComponent } from '../candidate-chain/candidate-chain.component';
 import { FailoverApiService } from '../../core/failover-api.service';
@@ -31,7 +31,11 @@ export class DemoPageComponent {
   readonly tutorialOpen = signal(false);
   readonly tutorialStep = signal(0);
   readonly technicalOpen = signal(false);
+  readonly tourStep = signal(0);
+  readonly tourRect = signal({top: 0, left: 0, width: 0, height: 0});
   readonly selectedScenario = computed(() => this.scenarios.find(item => item.id === this.selectedId()) ?? this.scenarios[0]);
+  readonly winner = computed(() => this.candidates().find(item => item.status === 'SUCCESS'));
+  readonly totalLatency = computed(() => this.recentCalls().reduce((total, call) => total + call.latency_ms, 0));
   readonly result = computed(() => {
     const values = this.candidates();
     if (this.recentCalls().length === 0) { return {title: 'Todavía no hay un resultado.', body: 'Elegí una situación y ejecutá una solicitud real para ver la decisión del Gateway.', technical: 'WAITING_FOR_REQUEST'}; }
@@ -42,7 +46,18 @@ export class DemoPageComponent {
   });
   readonly messages = STATUS_MESSAGES;
   readonly role = candidateRole;
-  readonly tutorial = ['Elegí una situación', 'Esta es la cadena de modelos', 'Ejecutá una solicitud real', 'Seguí el recorrido', 'Leé la bitácora', 'Revisá la evidencia'];
+  readonly tutorial = [
+    {target: 'tour-scenarios', title: 'Elegí una situación', body: 'El fake controla las respuestas; llm-service decide el routing real.'},
+    {target: 'tour-flow', title: 'Cadena A, B y C', body: 'A es el principal. B y C son respaldos usados sólo cuando corresponde.'},
+    {target: 'tour-a', title: 'Modelo principal', body: 'La solicitud siempre empieza por A cuando el Circuit Breaker está cerrado.'},
+    {target: 'tour-backups', title: 'Modelos de respaldo', body: 'B y C se prueban únicamente después de un fallo recuperable.'},
+    {target: 'tour-concepts', title: 'Tiempo y protección', body: 'El deadline es global y el Circuit Breaker evita proveedores inestables.'},
+    {target: 'tour-run', title: 'Ejecutar escenario', body: 'Este botón realiza una solicitud real al llm-service.'},
+    {target: 'tour-narrator', title: 'Narrador en vivo', body: 'Explica en español la decisión real que está tomando el Gateway.'},
+    {target: 'tour-console', title: 'Consola técnica', body: 'Muestra eventos reconciliados, sin prompts ni respuestas.'},
+    {target: 'tour-result', title: 'Resultado final', body: 'Conserva una foto clara del recorrido, la respuesta y el detalle técnico.'},
+  ] as const;
+  readonly currentTour = computed(() => this.tutorial[this.tourStep()]);
 
   constructor() { this.refreshEnvironment(); }
 
@@ -148,8 +163,13 @@ export class DemoPageComponent {
   }
 
   human(call: GatewayCall) { return messageForCall(call); }
-  nextTutorial(): void { this.tutorialStep.update(step => Math.min(step + 1, this.tutorial.length - 1)); }
-  previousTutorial(): void { this.tutorialStep.update(step => Math.max(step - 1, 0)); }
+  openTour(): void { this.tutorialOpen.set(true); this.tourStep.set(0); setTimeout(() => this.positionTour(), 0); }
+  nextTutorial(): void { this.tourStep.update(step => Math.min(step + 1, this.tutorial.length - 1)); setTimeout(() => this.positionTour(), 0); }
+  previousTutorial(): void { this.tourStep.update(step => Math.max(step - 1, 0)); setTimeout(() => this.positionTour(), 0); }
+  closeTour(): void { this.tutorialOpen.set(false); }
+  @HostListener('window:resize') onResize(): void { if (this.tutorialOpen()) { this.positionTour(); } }
+  @HostListener('document:keydown.escape') onEscape(): void { if (this.tutorialOpen()) { this.closeTour(); } }
+  private positionTour(): void { const target = document.getElementById(this.currentTour().target); if (!target) { return; } const rect = target.getBoundingClientRect(); this.tourRect.set({top: rect.top - 6, left: rect.left - 6, width: rect.width + 12, height: rect.height + 12}); }
 
   private resetVisual(): void { this.candidates.set(baseCandidates()); this.timeline.set([]); }
   private fail(message: string): void { this.error.set(message); this.phase.set('La demostración no se pudo completar.'); }
