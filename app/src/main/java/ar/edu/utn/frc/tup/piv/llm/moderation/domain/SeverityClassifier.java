@@ -50,10 +50,25 @@ public class SeverityClassifier {
                                         Map.Entry::getValue))));
   }
 
-  /** Severidad de un resultado. No pensado para extensión.
+  /** Único punto donde la respuesta de un proveedor pasa a veredicto: la usan
+   * el router (producción) y quien reproduce respuestas grabadas (calibrador,
+   * reporte del corpus). No pensado para extensión.
+   * @param result respuesta ya clasificada por el proveedor
+   * @return su veredicto, con la severidad de la política vigente
+   * @throws IllegalArgumentException si result es null */
+  public ProviderVerdict assess(ClassificationResult result) {
+    if (result == null) {
+      throw new IllegalArgumentException("result no puede ser null");
+    }
+    return new ProviderVerdict(
+        severity(result), result.category(), result.score(), result.provider());
+  }
+
+  /** Severidad de un resultado. Solo {@link #assess} la usa: fuera de este
+   * paquete se pide el veredicto, no la severidad suelta.
    * @param result resultado ya clasificado (score normalizado 0..1)
    * @return BAJA, MEDIA o ALTA */
-  public ModerationSeverity severity(ClassificationResult result) {
+  ModerationSeverity severity(ClassificationResult result) {
     if (result == null || !result.flagged()) {
       return ModerationSeverity.BAJA;
     }
@@ -71,15 +86,6 @@ public class SeverityClassifier {
       return ModerationSeverity.MEDIA;
     }
     return ModerationSeverity.BAJA;
-  }
-
-  /** Si el resultado termina en BLOCK: la misma regla de
-   * ModerationDecision.verdict (BAJA publica; MEDIA y ALTA bloquean).
-   * No pensado para extensión.
-   * @param result resultado ya clasificado
-   * @return true si la severidad es MEDIA o ALTA */
-  public boolean blocks(ClassificationResult result) {
-    return severity(result) != ModerationSeverity.BAJA;
   }
 
   /** Umbrales vigentes de un proveedor (los usa el calibrador para comparar).

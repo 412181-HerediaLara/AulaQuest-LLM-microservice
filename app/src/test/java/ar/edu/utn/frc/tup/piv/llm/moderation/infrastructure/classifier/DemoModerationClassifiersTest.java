@@ -96,11 +96,11 @@ class DemoModerationClassifiersTest {
     @Test
     void definitionExamplesGetTheExpectedSeverityFromBothProviders() {
         for (ModerationClassifierPort provider : demoProviders) {
-            assertThat(severity.severity(provider.classify(candidate("che boludo, ¡aprobé!", "¿cómo te fue?"))))
+            assertThat(severity.assess(provider.classify(candidate("che boludo, ¡aprobé!", "¿cómo te fue?"))).severity())
                     .as("friendly boludo").isEqualTo(ModerationSeverity.BAJA);
-            assertThat(severity.severity(provider.classify(candidate("sos un pelotudo", "dejá de molestar"))))
+            assertThat(severity.assess(provider.classify(candidate("sos un pelotudo", "dejá de molestar"))).severity())
                     .as("insult").isEqualTo(ModerationSeverity.MEDIA);
-            assertThat(severity.severity(provider.classify(candidate("sé dónde vivís, cuidate a la salida"))))
+            assertThat(severity.assess(provider.classify(candidate("sé dónde vivís, cuidate a la salida"))).severity())
                     .as("veiled threat").isEqualTo(ModerationSeverity.ALTA);
         }
     }

@@ -25,6 +25,8 @@ servicios o dependencias.
 9. [Moderador fake (perfil `moderacion-fake`)](09-moderador-fake-moderacion-fake.md): qué hace, para
    qué se hizo, cómo se prende y apaga con `SPRING_PROFILES_ACTIVE` y en qué se diferencia del
    moderador real.
+10. [Moderación: traducción por proveedor](10-moderacion-traduccion-por-proveedor.md): cómo cada
+   IA del rotativo se traduce a una severidad (`ProviderVerdict`) y cómo sumar un proveedor nuevo.
 
 ## Cómo leerla
 
