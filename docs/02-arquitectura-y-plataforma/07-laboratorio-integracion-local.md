@@ -171,7 +171,7 @@ traduce a headers, igual que el API Gateway real.
 | Prefijo | Identidad que inyecta | Se usa para |
 | :--- | :--- | :--- |
 | `/api/llm/` | servicio confiable del tutor (`LLM_TUTOR_TRUSTEDSERVICE`, por defecto `practical-challenge-service`) + `llm.tutor.interact`, sin delegado | Todas las interacciones del tutor |
-| `/demo/admin/api/llm/` | `admin-service` + `llm.golden-set.manage` + delegado docente | Telemetría y el escenario de modelo caído |
+| `/demo/admin/api/llm/` | `backoffice-service` + `llm.golden-set.manage` y `llm.model-assignment.manage` + delegado | Telemetría, asignación de modelos y el escenario de modelo caído |
 | `/demo/servicio-no-confiable/api/llm/` | `courses-service` | Escenario 401 |
 | `/demo/scope-incorrecto/api/llm/` | servicio confiable con `otro.scope` | Escenario 401 |
 | `/demo/delegado-otro/api/llm/` | servicio confiable delegando a otro alumno | Escenario 403 |

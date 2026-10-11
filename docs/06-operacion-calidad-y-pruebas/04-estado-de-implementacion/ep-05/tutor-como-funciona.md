@@ -260,6 +260,19 @@ Límites conocidos:
 - **Un material que traiga un ejercicio resuelto llega al modelo.** La Capa 6 lo frena solo si
   coincide con la `expected_solution` de ese desafío o si la respuesta tiene forma de código según
   el `risk_level`.
+- **Con el umbral actual del RAG el tutor recibe material aunque no tenga que ver con la
+  pregunta.** El respaldo lo decide la política vigente del RAG, que hoy está en `min_score = -1`
+  (migración V56, «permisivo hasta calibrar»): todo fragmento recuperado cuenta. Un curso con
+  material cargado le pasa al tutor los tres fragmentos más cercanos sea cual sea la pregunta, y el
+  resultado `empty` de la métrica casi no aparece. La calibración del RAG propone `0.82`
+  ([`calibracion-umbral.md`](../ep-09/calibracion-umbral.md)) y está pendiente de aprobación.
+- **El curso del pedido no se valida contra el alumno.** El tutor confía en el
+  `course_cohort_id` que manda el servicio confiable, igual que antes; con esta capa ese campo
+  además decide qué material del docente sale al proveedor. Tema 05 lo toma del intento guardado
+  y no de lo que manda el alumno, que solo puede enviar el texto del mensaje (revisado en su rama
+  `develop` el 2026-10-11, en lectura). Lo que no se pudo ver es si, al crear el intento, alguien
+  valida que ese alumno pertenezca a ese curso: el curso llega en el pedido de creación. Está
+  consultado a Tema 05.
 - **No hay medición con modelo y embeddings reales.** El plazo de 800 ms no está medido; falta
   comprobar el CA5 (respuesta dentro de los 3 s con las dos capas activas) antes de encenderla.
 - **La calidad de lo recuperado depende del RAG**, que todavía no tiene su medición de calidad.
@@ -505,7 +518,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Encender la Capa 3 | Está conectada y apagada. Falta medir el tiempo con modelo y embeddings reales (CA5 de la US #4369), cargar material de dos cursos en la demo local (#4412) y que el equipo acepte que el material salga al proveedor |
+| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe el umbral de respaldo del RAG (hoy `min_score = -1`; propuesto `0.82`, tarea #3999), porque sin él llega material irrelevante; (2) que Tema 05 confirme quién valida, al crear el intento, que el alumno pertenece al curso (el `course_cohort_id` que nos mandan sale del intento, no del cliente), o agregar esa verificación de nuestro lado; (3) medir el tiempo con modelo y embeddings reales (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |
