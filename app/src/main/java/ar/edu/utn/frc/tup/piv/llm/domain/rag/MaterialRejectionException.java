@@ -18,7 +18,7 @@ public class MaterialRejectionException extends RuntimeException {
   }
 
   /** @return el código canónico del contrato */
-  public String getCode() {
+  public String code() {
     return failureCode;
   }
 }

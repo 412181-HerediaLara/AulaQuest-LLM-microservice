@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -37,13 +39,15 @@ public class CourseMaterialListener {
   /** Grupo consumidor propio (contratos-kafka v2 §9). */
   static final String CONSUMER_GROUP = "tema-07-llm-service-group";
   /** Alta de material a indexar por referencia autorizada. */
-  static final String PUBLISHED = "COURSE_MATERIAL_PUBLISHED";
+  private static final String PUBLISHED = "COURSE_MATERIAL_PUBLISHED";
   /** Baja lógica de un material publicado. */
-  static final String RETIRED = "COURSE_MATERIAL_RETIRED";
+  private static final String RETIRED = "COURSE_MATERIAL_RETIRED";
   /** Motivo auditado del retiro por baja en Cursos. */
   static final String RETIRED_REASON = "Material retirado en Cursos (COURSE_MATERIAL_RETIRED)";
   /** Algoritmo de huella admitido por el contrato. */
-  static final String SHA_256 = "SHA-256";
+  private static final String SHA_256 = "SHA-256";
+  /** Servicio dueño del material, exigido por el contrato §5.2. */
+  private static final String OWNER_SERVICE = "courses-service";
 
   /** Versión mínima admitida del material (contrato §5.2). */
   private static final int MIN_VERSION = 1;
@@ -162,12 +166,16 @@ public class CourseMaterialListener {
     long sizeBytes = payload.path("sizeBytes").asLong(0);
     String mediaType = text(payload, "mediaType");
     String fileName = text(payload, "fileName");
+    JsonNode ownership = payload.path("ownership");
+    String uploadedBy = text(ownership, "uploadedBy");
+    String ownerService = text(ownership, "ownerService");
+    String publishedAt = text(payload, "publishedAt");
 
     String rejection =
         rejectPublished(
             new Published(
                 courseCohortId, materialId, version, bucket, objectKey, objectUri, algorithm,
-                hashValue, sizeBytes, mediaType, fileName));
+                hashValue, sizeBytes, mediaType, fileName, uploadedBy, ownerService, publishedAt));
     if (rejection != null) {
       deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, rawValue, rejection);
       return;
@@ -204,16 +212,32 @@ public class CourseMaterialListener {
                     version));
   }
 
-  /** Valida el descriptor obligatorio de {@code COURSE_MATERIAL_PUBLISHED}.
+  /** Orquesta las validaciones del descriptor de `COURSE_MATERIAL_PUBLISHED`.
    * @param published campos del descriptor ya parseados
    * @return el motivo de rechazo, o {@code null} si el descriptor es válido */
   private static String rejectPublished(Published published) {
+    String identity = rejectIdentity(published);
+    if (identity != null) {
+      return identity;
+    }
+    String object = rejectObject(published);
+    if (object != null) {
+      return object;
+    }
+    return rejectMetadata(published);
+  }
+
+  private static String rejectIdentity(Published published) {
     if (!isUuid(published.courseCohortId()) || !isUuid(published.materialId())) {
       return "COURSE_MATERIAL_PUBLISHED sin courseCohortId o materialId válidos";
     }
     if (published.version() < MIN_VERSION) {
       return "COURSE_MATERIAL_PUBLISHED sin version válida";
     }
+    return null;
+  }
+
+  private static String rejectObject(Published published) {
     if (isBlank(published.bucket())
         || isBlank(published.objectKey())
         || !OBJECT_KEY.matcher(published.objectKey()).matches()) {
@@ -222,6 +246,10 @@ public class CourseMaterialListener {
     if (isBlank(published.objectUri())) {
       return "COURSE_MATERIAL_PUBLISHED sin object.uri";
     }
+    return null;
+  }
+
+  private static String rejectMetadata(Published published) {
     if (!SHA_256.equals(published.algorithm())
         || !SHA_256_HEX.matcher(nullToEmpty(published.hashValue())).matches()) {
       return "COURSE_MATERIAL_PUBLISHED con contentHash.algorithm o value inválidos";
@@ -234,6 +262,12 @@ public class CourseMaterialListener {
     }
     if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {
       return "COURSE_MATERIAL_PUBLISHED sin fileName válido";
+    }
+    if (!isUuid(published.uploadedBy()) || !OWNER_SERVICE.equals(published.ownerService())) {
+      return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
+    }
+    if (!isIsoZ(published.publishedAt())) {
+      return "COURSE_MATERIAL_PUBLISHED sin publishedAt válido";
     }
     return null;
   }
@@ -250,7 +284,10 @@ public class CourseMaterialListener {
       String hashValue,
       long sizeBytes,
       String mediaType,
-      String fileName) { }
+      String fileName,
+      String uploadedBy,
+      String ownerService,
+      String publishedAt) { }
 
   /** @param payload nodo `payload` de un {@code COURSE_MATERIAL_RETIRED}
    * @param correlation headers de correlación del evento
@@ -297,6 +334,17 @@ public class CourseMaterialListener {
 
   private static String nullToEmpty(String value) {
     return value == null ? "" : value;
+  }
+
+  private static boolean isIsoZ(String value) {
+    if (value == null || !value.endsWith("Z")) {
+      return false;
+    }
+    try {
+      return Instant.parse(value) != null;
+    } catch (DateTimeParseException notIso) {
+      return false;
+    }
   }
 
   private static boolean isBlank(String value) {

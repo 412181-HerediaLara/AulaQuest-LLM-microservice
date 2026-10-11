@@ -95,7 +95,10 @@ class RagIngestionJobWorkerTest {
             jobs,
             ingestion,
             new RagIngestionJobWorker.Extractors(
-                urlExtraction, courseContent, objectDownload, videoTranscript, documentExtraction,
+                urlExtraction,
+                new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload),
+                videoTranscript,
+                documentExtraction,
                 mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
             failures,
             new RagMetrics()),

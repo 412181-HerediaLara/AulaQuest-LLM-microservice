@@ -138,8 +138,8 @@ public class RagIngestionJobWorker {
     this.jobs = dependencies.jobs();
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
-    this.courseContent = dependencies.extractors().courseContent();
-    this.objectDownload = dependencies.extractors().objectDownload();
+    this.courseContent = dependencies.extractors().downloads().courseContent();
+    this.objectDownload = dependencies.extractors().downloads().objectDownload();
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documentExtraction();
     this.diagramEnricher =
@@ -157,14 +157,25 @@ public class RagIngestionJobWorker {
     this.backoff = options.backoff();
   }
 
-  // Extractores de texto por tipo de material, según la fuente.
+  /** Extractores por tipo de material.
+   * @param urlExtraction extractor de enlaces (LINK)
+   * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
+   * @param videoTranscript subtítulos del proveedor (VIDEO)
+   * @param documentExtraction extracción de documentos (FILE)
+   * @param diagramDetector detección de diagramas del PDF (FILE) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
-      CourseContentPort courseContent,
-      ObjectDownloadPort objectDownload,
+      Downloads downloads,
       VideoTranscriptPort videoTranscript,
       DocumentExtractionPort documentExtraction,
-      DiagramDetectionPort diagramDetector) { }
+      DiagramDetectionPort diagramDetector) {
+
+    /** Descargas de material.
+     * @param courseContent descarga de transcripciones de Cursos (VIDEO)
+     * @param objectDownload descarga el PDF por URL prefirmada (FILE, T17) */
+    public record Downloads(
+        CourseContentPort courseContent, ObjectDownloadPort objectDownload) { }
+  }
 
   /** Colaboradores de extracción, indexado y reporte de fallos del worker.
    * @param jobs cola interna de trabajos

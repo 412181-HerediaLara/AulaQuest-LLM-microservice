@@ -7,9 +7,9 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
  * tópicos los crea Notificaciones (G02); los grupos no pueden crearlos. */
 public final class KafkaTopics {
 
-  /** Tópico del dominio Evaluación LLM: lo emitido por llm-service
-   * (`SCORE_*`, `MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`) y lo
-   * dirigido a él (`ATTEMPT_CLOSED`). */
+  /** Tópico del dominio Evaluación LLM: lo emitido por llm-service (resultados
+   * de evaluación y de ingesta de material) y lo dirigido a él
+   * (`ATTEMPT_CLOSED`). */
   public static final String LLM_EVENTS = "llm.events";
 
   /** Tópico del dominio Cursos (Tema 02): de ahí entran los eventos de material

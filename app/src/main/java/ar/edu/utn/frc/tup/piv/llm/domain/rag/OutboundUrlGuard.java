@@ -76,6 +76,17 @@ public final class OutboundUrlGuard {
    * @return la URL normalizada
    * @throws IllegalArgumentException si el destino no es una URL admisible */
   public static URI requirePublicHttpUrl(String url, DestinationPolicy policy) {
+    URI uri = requireHttpShape(url);
+    requireResolvableHost(uri.getHost(), policy);
+    return uri;
+  }
+
+  /** Valida la forma de una URL saliente: absoluta, esquema http/https y con
+   * host. Compartida con la allowlist de almacenamiento ({@code OutboundAllowlist}).
+   * @param url URL a validar
+   * @return la URI ya parseada
+   * @throws IllegalArgumentException si no es una URL http/https con host */
+  static URI requireHttpShape(String url) {
     URI uri = parse(url == null ? "" : url.trim());
     if (!uri.isAbsolute()) {
       throw reject("se requiere una URL absoluta con esquema");
@@ -88,7 +99,6 @@ public final class OutboundUrlGuard {
     if (host == null || host.isBlank()) {
       throw reject("la URL no trae un host válido");
     }
-    requireResolvableHost(host, policy);
     return uri;
   }
 

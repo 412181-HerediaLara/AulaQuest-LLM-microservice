@@ -86,7 +86,7 @@ final class RagJobFailureClassifier {
   private static String codeFor(Throwable failure) {
     return switch (failure) {
       case InvalidDocumentSourceException invalid -> RagIngestionJobWorker.INVALID_SOURCE;
-      case MaterialRejectionException rejection -> rejection.getCode();
+      case MaterialRejectionException rejection -> rejection.code();
       case TranscriptNotFoundException missing -> RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE;
       case HtmlExtractionException html ->
           isClientError(html.httpStatus())

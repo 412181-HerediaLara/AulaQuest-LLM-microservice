@@ -19,19 +19,19 @@ public final class DocumentUploadValidator {
   private static final double BYTES_PER_MEGABYTE = 1024.0 * 1024.0;
 
   /** Tipo declarado admitido por el contrato en esta etapa (solo PDF). */
-  static final String PDF_MEDIA_TYPE = "application/pdf";
+  private static final String PDF_MEDIA_TYPE = "application/pdf";
 
   /** Tope efectivo declarado por Cursos (contrato §5.2), en bytes. */
-  static final long MAX_DECLARED_BYTES = 20_971_520L;
+  private static final long MAX_DECLARED_BYTES = 20_971_520L;
 
   /** Código canónico del contrato para un tipo no soportado (T19). */
-  static final String UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE";
+  private static final String UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE";
 
   /** Código canónico del contrato para un tamaño excedido (T19). */
-  static final String SIZE_LIMIT_EXCEEDED = "SIZE_LIMIT_EXCEEDED";
+  private static final String SIZE_LIMIT_EXCEEDED = "SIZE_LIMIT_EXCEEDED";
 
   /** Código canónico del contrato para un archivo inválido (T19). */
-  static final String INVALID_FILE = "INVALID_FILE";
+  private static final String INVALID_FILE = "INVALID_FILE";
 
   /** Tamaño máximo, en bytes, aceptado para una fuente subida. */
   private final long maxUploadBytes;

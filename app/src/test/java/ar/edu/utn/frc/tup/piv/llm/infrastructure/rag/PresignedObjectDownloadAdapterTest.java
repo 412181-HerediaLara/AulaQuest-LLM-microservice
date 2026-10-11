@@ -95,4 +95,11 @@ class PresignedObjectDownloadAdapterTest {
         .isInstanceOf(ObjectDownloadException.class)
         .hasFieldOrPropertyWithValue("status", 400);
   }
+
+  @Test
+  void aNullUrlIsRejected() {
+    assertThatThrownBy(() -> adapter(1024).download(null, null, null))
+        .isInstanceOf(ObjectDownloadException.class)
+        .hasFieldOrPropertyWithValue("status", 400);
+  }
 }
