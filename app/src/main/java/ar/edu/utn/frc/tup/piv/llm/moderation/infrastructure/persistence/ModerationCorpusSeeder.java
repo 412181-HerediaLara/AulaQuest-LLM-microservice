@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -28,6 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * arrancan a la vez no duplican nada. Solo registra cantidades, nunca texto.
  */
 @Component
+@Order(1)
 public class ModerationCorpusSeeder implements ApplicationRunner {
 
     /** Versión del corpus que corresponde a la semilla. */

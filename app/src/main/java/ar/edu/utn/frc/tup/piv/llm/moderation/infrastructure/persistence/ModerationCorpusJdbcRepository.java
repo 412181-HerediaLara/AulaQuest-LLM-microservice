@@ -159,6 +159,18 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     return String.format("c-%03d", next == null ? 1 : next);
   }
 
+  /** Próxima referencia libre del golden. No pensado para extensión.
+   * @return la referencia, por ejemplo g-101 */
+  @Override
+  public String nextGoldenRef() {
+    Integer next = jdbc.queryForObject(
+        "select coalesce(max(substring(case_ref from 3)::int), 0) + 1"
+            + " from llm.moderation_corpus_cases"
+            + " where dataset = 'GOLDEN' and case_ref ~ '^g-[0-9]+$'",
+        Integer.class);
+    return String.format("g-%03d", next == null ? 1 : next);
+  }
+
   /** Guarda un caso nuevo. No pensado para extensión.
    * @param corpusCase caso sin id
    * @return el caso guardado, con id */
