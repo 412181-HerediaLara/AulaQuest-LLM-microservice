@@ -2,9 +2,9 @@
 
 Fecha: 2026-10-11. Alcance: seguimiento de la revisión del PR 131, tarea #5008.
 
-> Estado vigente: el merge de `develop` se aplicó sin conflictos y el gate completo
-> aprobó sobre el resultado combinado. El merge está pendiente de commit humano.
-> La evidencia actual está en «Gate aprobado después del merge», al final.
+> Estado vigente: `develop` (`871dc248`) quedó incorporado en `d9b95745` sin conflictos.
+> El gate completo de la corrección P1 aprobó sobre esa base más los cambios sin commit.
+> La evidencia vigente está en «Resolución del P1 sobre develop 871dc248», al final.
 
 ## Decisión vigente
 
@@ -19,7 +19,8 @@ Esta defensa también restringe valores que antes contenían controles; no se pr
 compatibilidad absoluta. La confirmación de formatos reales y de esta higiene con productores
 y Tema 11 está pendiente. Un alfabeto adicional requiere acuerdo previo.
 
-AsyncAPI conserva la versión 8.2.0 y declara `minLength: 1` y `maxLength: 200`, sin `pattern`.
+AsyncAPI 8.3.1 declara `minLength: 1`, `maxLength: 200` y un patrón que excluye `Cc`, `Zl` y
+`Zp` en cualquier posición. No cambia la lógica Java ni restringe símbolos o letras imprimibles.
 Los motivos de rechazo de ambos consumidores describen controles y longitud sin copiar el
 valor recibido. Las filas antiguas del outbox que tengan correlación ausente, en blanco,
 demasiado larga o con controles usan `eventId`; un valor como `intento/123` se conserva.
@@ -77,7 +78,7 @@ En esa corrida, la rama estaba en `feature/evaluador-regresion-seguridad`, HEAD
 `d9f83a84` más cambios sin commit. `origin/develop` avanzó a `203d477b` durante la
 verificación; actualizar la base y repetir el gate todavía estaban pendientes.
 
-## Gate aprobado después del merge
+## Gate aprobado después del primer merge (histórico)
 
 El usuario guardó los cambios en `91ca2478` y autorizó incorporar `develop` a
 `feature/evaluador-regresion-seguridad`. Se ejecutó `git merge --no-commit --no-ff
@@ -110,3 +111,50 @@ Logs ignorados: `app/target/pr-131-merge-focal.log`,
 El log de compilación limpia quedó en el directorio temporal del usuario como
 `llm-pr131-merge-clean-compile.log`. La actualización de este registro se hizo
 después del gate y no altera código, contratos ni reglas de calidad.
+
+## Resolución del P1 sobre develop 871dc248
+
+El primer merge quedó confirmado en `84e67687` y su registro en `226eecfa`. Después se
+incorporó `develop` (`871dc248`, PR #120) mediante `git merge --no-commit --no-ff develop`.
+No hubo conflictos ni cambios en `AGENTS.md` o `CLAUDE.md`. El usuario confirmó el nuevo
+merge en `d9b95745`; las correcciones P1 permanecen sin commit.
+
+Según la decisión recibida, AsyncAPI pasa de 8.3.0 a 8.3.1 y declara las categorías que
+la ejecución ya rechazaba. No modifica mensajes, payloads, tópicos ni comportamiento.
+`RequestIdAsyncApiContractTest` comprueba formatos imprimibles, 200/201 caracteres y
+todos los controles Cc, Zl y Zp al principio, medio y final. Usa búsqueda del patrón,
+como requiere un schema, para detectar también controles al final del identificador.
+
+El aviso a Tema 05, Cursos y Tema 11 está pendiente antes del despliegue y lo gestiona
+el responsable de la coordinación. No bloquea el merge según la decisión recibida.
+No se modifica `verify.yml`: el gate para este PR a `develop` se acredita con la corrida
+local completa y la revisión. Los avisos rechazados siguen sin un procedimiento acordado
+de detección y reenvío con Tema 05.
+
+Verificación desde la raíz con JDK 21, sobre `d9b95745` más los cambios P1 sin commit:
+
+- Baseline Checkstyle/PMD presente y `git diff --check` aprobado.
+- `./mvnw clean compile`: `BUILD SUCCESS`, ocho módulos.
+- Comando focalizado anterior: 458 casos, sin fallos, errores u omisiones. De ellos,
+  217 corresponden a `RequestIdAsyncApiContractTest`.
+- Patrón leído del YAML comprobado además con `RegExp` de JavaScript: 209 casos
+  aprobados, incluidos controles al final y formatos imprimibles.
+- `./mvnw verify`: `BUILD SUCCESS`, ocho módulos; 3805 unitarias del módulo principal
+  sin fallos ni errores, con 11 omisiones; 540 integraciones sin fallos ni errores,
+  con 2 omisiones. Checkstyle sin infracciones; PMD y el gate de cobertura aprobados.
+  Finalizó el 2026-10-11 a las 04:47:12, hora de Argentina.
+- `./mvnw jacoco:report`: `BUILD SUCCESS`; instrucciones 96,21 %, líneas 96,00 %,
+  ramas 86,00 %. El umbral obligatorio de instrucciones es 90 %.
+- `./mvnw compile javadoc:javadoc`: `BUILD SUCCESS`, ocho módulos; finalizó
+  el 2026-10-11 a las 04:48:42, hora de Argentina.
+
+El log informa que Surefire cerró una JVM de pruebas que no salió dentro de 30 segundos
+después de `System.exit(0)`. Maven terminó con código 0 y `BUILD SUCCESS`; los reportes
+de pruebas registran cero fallos y errores. No se modificaron pruebas ni reglas para
+obtener el resultado.
+
+Logs ignorados: `app/target/pr-131-p1-focal.log`, `pr-131-p1-verify.log` y
+`pr-131-p1-jacoco.log` en el mismo directorio. Compilación limpia:
+`llm-pr131-p1-clean-compile.log` en el directorio temporal del usuario.
+Javadoc: `app/target/pr-131-p1-javadoc.log`. Esta actualización posterior al gate solo
+registra evidencia, sin alterar código, contrato ni reglas de calidad.

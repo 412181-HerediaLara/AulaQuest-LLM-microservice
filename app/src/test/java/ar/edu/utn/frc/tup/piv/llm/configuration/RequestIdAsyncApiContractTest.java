@@ -7,6 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -33,13 +35,17 @@ class RequestIdAsyncApiContractTest {
 
     assertThat(requestIdSchema.get("type")).isEqualTo("string");
     assertThat(((List<?>) headers.get("required")).contains("X-Request-Id")).isTrue();
-    assertThat(requestIdSchema.containsKey("pattern")).isFalse();
-    assertThat(requestId.length() >= minimum && requestId.length() <= maximum).isEqualTo(expected);
+    Pattern pattern = Pattern.compile((String) requestIdSchema.get("pattern"));
+    assertThat(
+            requestId.length() >= minimum
+                && requestId.length() <= maximum
+                && pattern.matcher(requestId).find())
+        .isEqualTo(expected);
     assertThat(TraceContext.isValidRequestId(requestId)).isEqualTo(expected);
   }
 
   static Stream<Arguments> requestIds() {
-    return Stream.of(
+    Stream<Arguments> printable = Stream.of(
         Arguments.of("req.alpha_123-9", true),
         Arguments.of("550e8400-e29b-41d4-a716-446655440000", true),
         Arguments.of("nombre.apellido", true),
@@ -53,6 +59,17 @@ class RequestIdAsyncApiContractTest {
         Arguments.of("ana@alumno.edu", true),
         Arguments.of(" req-1", true),
         Arguments.of("req-1 ", true),
-        Arguments.of("petición-1", true));
+        Arguments.of("petición-1", true),
+        Arguments.of("课程-1", true),
+        Arguments.of("pedido-😀", true));
+    Stream<Arguments> forbidden = IntStream.concat(
+            IntStream.concat(IntStream.rangeClosed(0, 31), IntStream.rangeClosed(127, 159)),
+            IntStream.of(0x2028, 0x2029))
+        .mapToObj(codePoint -> String.valueOf((char) codePoint))
+        .flatMap(control -> Stream.of(
+            Arguments.of(control + "req-1", false),
+            Arguments.of("req" + control + "-1", false),
+            Arguments.of("req-1" + control, false)));
+    return Stream.concat(printable, forbidden);
   }
 }

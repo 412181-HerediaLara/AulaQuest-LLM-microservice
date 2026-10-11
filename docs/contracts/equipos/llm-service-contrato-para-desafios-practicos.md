@@ -354,7 +354,8 @@ Trace Context válido) y `X-Request-Id`. Los dos primeros repiten el envelope pa
 deserializar; los dos últimos preservan la correlación de punta a punta y no van en el `payload`.
 
 **Revisión del PR 131 (2026-10-11):** se retiró el alfabeto estricto y la propuesta de AsyncAPI 9.0.0.
-La versión sigue siendo 8.2.0, con identificadores de 1-200 caracteres sin patrón de alfabeto.
+AsyncAPI 8.3.1 conserva 1-200 caracteres y declara la exclusión de controles (`Cc`) y
+separadores de línea/párrafo (`Zl`, `Zp`), sin imponer un alfabeto de símbolos o letras.
 `intento/123`, `curso:123`, espacios dentro del identificador, `@` y letras no ASCII se aceptan;
 su valor se conserva al evaluar y publicar `SCORE_*`. La ejecución rechaza valores ausentes,
 en blanco, mayores de 200 caracteres y controles/separadores de línea o párrafo, incluidos

@@ -232,8 +232,8 @@ un método aparte, `sendRedacted`.
 
 ### Seguimiento de la revisión del PR 131 (2026-10-11)
 
-Se retiró la propuesta de alfabeto global y de AsyncAPI 9.0.0. AsyncAPI conserva la versión 8.2.0
-y declara la longitud acordada en `MessageHeaders`, sin `pattern`. No se exige UUID ni un nuevo
+Se retiró la propuesta de alfabeto global y de AsyncAPI 9.0.0. AsyncAPI 8.3.1 declara la longitud
+acordada y la exclusión de controles (`Cc`, `Zl`, `Zp`) en `MessageHeaders`. No se exige UUID ni un nuevo
 alfabeto a los productores. La higiene de controles es una defensa de ejecución explícita;
 no afirmar compatibilidad absoluta con valores que antes contenían controles o saltos de línea.
 La confirmación de formatos reales y de este detalle con productores/Tema 11 sigue **pendiente**.
@@ -241,7 +241,9 @@ La confirmación de formatos reales y de este detalle con productores/Tema 11 si
 `CourseMaterialListenerTest` cubre formatos admitidos y rechazados, incluida la ausencia de
 reserva e ingesta en un rechazo. `RequestIdAsyncApiContractTest` verifica que los formatos
 imprimibles acordados siguen admitidos por esquema y ejecución, incluidos los límites de 200 y
-201 caracteres. Los controles se prueban por separado en correlación, HTTP, Kafka y consumidores.
+201 caracteres. También comprueba todos los controles `Cc`, `Zl` y `Zp` al principio, medio y
+final contra el patrón del contrato y la validación Java. Hay cobertura adicional en
+correlación, HTTP, Kafka y consumidores.
 El gate de esta revisión se registra por separado del gate histórico del PR en
 [`registro de revisión`](../../../registro/2026-10-11-pr-131-correlacion.md).
 

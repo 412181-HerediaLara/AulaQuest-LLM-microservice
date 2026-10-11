@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 8.3.0
+  version: 8.3.1
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -244,7 +244,8 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: "Id de correlación obligatorio de 1 a 200 caracteres, sin alfabeto restringido."
+          pattern: '^(?![\s\S]*[\u0000-\u001F\u007F-\u009F\u2028\u2029])[\s\S]+$'
+          description: "Id de correlación obligatorio de 1 a 200 caracteres, sin controles Unicode (Cc) ni separadores de línea o párrafo (Zl, Zp). Se admiten símbolos, espacios y Unicode imprimible."
     Envelope:
       type: object
       description: >
@@ -666,6 +667,10 @@ components:
 
 # Historial de versiones
 
+# - **v8.3.1 (2026-10-11):** PR #131 — `X-Request-Id` declara la exclusión de controles Unicode
+#   (Cc) y separadores de línea/párrafo (Zl, Zp) que ya aplica la ejecución. Conserva 1-200
+#   caracteres y admite símbolos, espacios y Unicode imprimible, sin imponer un alfabeto.
+#
 #
 # - **v8.3.0 (2026-10-10):** US #4463 — llm-service publica `SCORE_NOT_EVALUATED` (pasa de PROPUESTO a
 #   implementado) y lee `outcome` de cada turno de `ATTEMPT_CLOSED`: un turno `unavailable` no se evalúa ni

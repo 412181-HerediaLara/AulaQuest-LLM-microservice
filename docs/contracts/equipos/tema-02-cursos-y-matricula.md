@@ -230,8 +230,8 @@ de las secciones 3 y 4.
 
 ### Correlación tras la revisión del PR 131 (2026-10-11)
 
-Se retiró la propuesta de alfabeto global. AsyncAPI conserva la versión 8.2.0 y declara
-`X-Request-Id` de 1-200 caracteres sin patrón de alfabeto. `curso:123`, `intento/123`, espacios
+Se retiró la propuesta de alfabeto global. AsyncAPI 8.3.1 declara `X-Request-Id` de 1-200
+caracteres y excluye controles (`Cc`) y separadores de línea/párrafo (`Zl`, `Zp`). `curso:123`, `intento/123`, espacios
 dentro de un identificador, `@` y letras no ASCII se conservan y permiten encolar el material.
 La ejecución exige un valor no vacío ni en blanco y rechaza controles y separadores de
 línea/párrafo, incluidos CR y LF, antes de reservar o encolar. El dead-letter ordinario conserva
