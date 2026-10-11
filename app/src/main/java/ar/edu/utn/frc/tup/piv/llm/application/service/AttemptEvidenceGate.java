@@ -39,11 +39,15 @@ final class AttemptEvidenceGate {
   }
 
   /** Resuelve el intento y deja asentado el resultado: escribe, porque publica
-   * el evento sin nota o cierra la fila diferida de un duplicado.
+   * el evento sin nota o cierra la fila diferida de un duplicado. Antes toma un
+   * candado por intento, hasta el commit.
    * @param attempt intento cerrado que se quiere evaluar
    * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
   Admission resolve(ClosedAttempt attempt) {
     var attemptId = attempt.attemptId();
+    // Sin el candado, el listener (cierre reenviado) y el worker (fila diferida)
+    // podrían resolver el mismo intento a la vez y publicar dos resultados.
+    published.lockAttempt(attemptId);
     if (published.findByAttempt(attemptId).isPresent()) {
       LOG.warn("Intento {} ya está puntuado, suprimiendo evento duplicado", attemptId);
       outcomes.recordAlreadyScored(attemptId);

@@ -18,7 +18,8 @@ public class EventOutboxRepository {
   public static final int MAX_PUBLISH_ATTEMPTS = 10;
 
   /** Tipo de evento que la purga conserva: es la única marca de que un intento
-   * ya cerró sin nota, y el contrato promete publicarlo una sola vez. */
+   * ya cerró sin nota, y el contrato promete publicarlo una sola vez. Debe ser
+   * igual al que publica el evaluador: lo fija {@code EventOutboxRetentionIT}. */
   public static final String RETAINED_EVENT_TYPE = "SCORE_NOT_EVALUATED";
 
   /** Acceso JDBC a la tabla `llm.event_outbox`. */

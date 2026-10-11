@@ -77,7 +77,7 @@ public class EvaluationOutcomeRecorder {
         score.attemptId().toString(),
         AttemptEvaluationService.SCORE_CALCULATED,
         score);
-    deferred.markCompleted(score.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, true));
+    closeDeferredRow(score.attemptId(), true);
     metrics.recordScored(start);
   }
 
@@ -93,7 +93,7 @@ public class EvaluationOutcomeRecorder {
         AttemptEvaluationService.SCORE_NOT_EVALUATED,
         new ScoreNotEvaluated(
             attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), reason));
-    deferred.markCompleted(attempt.attemptId()).ifPresent(id -> closeIncidentIfDrained(id, false));
+    closeDeferredRow(attempt.attemptId(), false);
     metrics.recordNotEvaluated(reason);
   }
 
@@ -108,13 +108,21 @@ public class EvaluationOutcomeRecorder {
    * recuperación: el evaluador nunca llegó a responder.
    * @param attemptId intento que ya publicó `SCORE_NOT_EVALUATED` */
   public void recordAlreadyNotEvaluated(UUID attemptId) {
-    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, false));
+    closeDeferredRow(attemptId, false);
   }
 
   /** Cierra la fila diferida de un intento que ya tenía su evaluación.
    * @param attemptId intento ya evaluado */
   public void recordAlreadyScored(UUID attemptId) {
-    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, true));
+    closeDeferredRow(attemptId, true);
+  }
+
+  /** Cierra la fila diferida del intento y, si era la última de su incidente,
+   * el incidente.
+   * @param attemptId intento cuya fila se cierra
+   * @param recovered {@code true} si el cierre se debe a que se evaluó */
+  private void closeDeferredRow(UUID attemptId, boolean recovered) {
+    deferred.markCompleted(attemptId).ifPresent(id -> closeIncidentIfDrained(id, recovered));
   }
 
   /** Deja constancia del saneado de la transcripción que va al proveedor
