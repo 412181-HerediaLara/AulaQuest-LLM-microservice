@@ -201,7 +201,7 @@ alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`
 | `POST .../ai-budget/students/bulk` | Docente activo, `Idempotency-Key` | El mismo monto a varios, todo o nada |
 | `GET /me/ai-budget?course_cohort_id=` | El propio alumno | Lo suyo y solo lo suyo |
 
-Migración `V90__course_ai_budget_and_student_allocation.sql`: `llm.course_ai_budget` (total versionado) y
+Migración `V91__course_ai_budget_and_student_allocation.sql`: `llm.course_ai_budget` (total versionado) y
 `llm.student_ai_allocation` (monto total por alumno), ambas append-only, y el índice
 `ai_call_log_course_user_idx` para sumar lo consumido por alumno y curso. Sin claves foráneas: los cursos y los
 alumnos viven en otros servicios.
@@ -256,7 +256,7 @@ Decisión y riesgos de privacidad:
   rechazadas (401, 403, 422) no dejan auditoría.
 - **Fuera de alcance:** el cruce con los topes de cuota (historias ref 371 y 6765) queda para cuando esas
   historias existan.
-- **Índice:** reutiliza `ai_call_log_course_user_idx` (V90); no agrega migración.
+- **Índice:** reutiliza `ai_call_log_course_user_idx` (V91); no agrega migración.
 
 ## Limitaciones conocidas
 

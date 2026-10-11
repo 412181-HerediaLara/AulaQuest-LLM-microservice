@@ -1,4 +1,4 @@
--- V90__course_ai_budget_and_student_allocation.sql
+-- V91__course_ai_budget_and_student_allocation.sql
 -- Bolsa de dinero de IA por curso-cohorte y reparto del profesor entre sus alumnos (HU J, Fase 1).
 -- Ambas tablas son append-only: la fila mas reciente es la vigente y el historial se conserva.
 -- created_at lo fija la base (no el reloj de la aplicacion). Agrega ademas un indice para leer
