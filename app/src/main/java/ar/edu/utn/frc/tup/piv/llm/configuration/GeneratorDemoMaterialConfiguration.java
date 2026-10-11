@@ -14,6 +14,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
@@ -35,6 +37,10 @@ public class GeneratorDemoMaterialConfiguration {
 
   /** Si es true, toda cohorte ve el material; por defecto solo la del archivo. */
   public static final String ALL_COHORTS_PROPERTY = "llm.generator.demo-material.all-cohorts";
+
+  /** Registro del arranque. */
+  private static final Logger LOG =
+      LoggerFactory.getLogger(GeneratorDemoMaterialConfiguration.class);
 
   /** Lector del JSON del material; solo tiene campos planos, sin módulos extra. */
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -85,7 +91,14 @@ public class GeneratorDemoMaterialConfiguration {
     requireComplete(file, path);
     InMemoryGeneratorMaterialAdapter material = new InMemoryGeneratorMaterialAdapter();
     file.documents().forEach(document -> addDocument(material, file.courseCohortId(), document));
-    return allCohorts ? new SharedAcrossCohorts(material, file.courseCohortId()) : material;
+    if (!allCohorts) {
+      return material;
+    }
+    LOG.warn(
+        "{}=true: toda cohorte ve el material de la cohorte {}; solo para pruebas de integración",
+        ALL_COHORTS_PROPERTY,
+        file.courseCohortId());
+    return new SharedAcrossCohorts(material, file.courseCohortId());
   }
 
   private static void addDocument(
