@@ -35,10 +35,9 @@ public class EventOutboxRepository {
     this.mapper = snakeCasePayloadMapper(mapperParam);
   }
 
-  /** El cable de los eventos viaja en snake_case y el interior sigue en camelCase: el nombre
-   * se decide acá, en la frontera, y no con anotaciones en las capas de aplicación. Solo
-   * renombra propiedades de objetos: las claves de mapas (por ejemplo las dimensiones) y los
-   * valores no cambian.
+  /** El cable va en snake_case y el interior en camelCase: el nombre se decide
+   * acá, en la frontera. Solo renombra propiedades de objetos; las claves de
+   * mapas (las dimensiones) y los valores no cambian.
    * @param base serializador de la aplicación, que no se modifica
    * @return una copia que escribe los nombres de propiedad en snake_case */
   public static ObjectMapper snakeCasePayloadMapper(ObjectMapper base) {
