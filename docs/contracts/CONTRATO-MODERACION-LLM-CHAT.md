@@ -318,9 +318,9 @@ liberó el mensaje).
 
 ```json
 {
-  "eventId": "11112222-3333-4444-5555-666677778888",
-  "eventType": "MODERATION_DECISION_REVERSED",
-  "eventVersion": 1,
+  "event_id": "11112222-3333-4444-5555-666677778888",
+  "event_type": "MODERATION_DECISION_REVERSED",
+  "event_version": 1,
   "timestamp": "2026-10-06T15:20:00Z",
   "producer": "tema-11-chat",
   "payload": {
@@ -335,7 +335,7 @@ liberó el mensaje).
   `RESOLVED`), no el del `PENDING`.
 - **Para qué lo usamos:** solo para medir la **tasa de falsos positivos por proveedor y severidad**
   (métrica). **Nunca cambia ni reabre una decisión nuestra**, y no hay respuesta ni confirmación.
-- Lo deduplicamos por `eventId`. Si el `decision_id` no existe o no es un `BLOCK`, lo descartamos y lo
+- Lo deduplicamos por `event_id`. Si el `decision_id` no existe o no es un `BLOCK`, lo descartamos y lo
   registramos.
 - **No guardamos texto de reversiones.** El set de calibración se sigue armando a mano. Si más adelante
   se quiere calibrar con texto real, hace falta una migración y la aprobación del equipo, y este contrato se
@@ -501,7 +501,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
   se agrega `category` y se suman `MODERATION_DECISION_EXPIRED` y `MODERATION_DECISION_REVERSED`. El valor
   de severidad cambia antes de que exista un consumidor real (`INT-03` pendiente), por eso no rompe a nadie.
   Todas las claves del payload pasan a `snake_case` (`message_id`, `decision_id`, `resolved_at`…) por la
-  convención de §1; tampoco rompe a nadie, por la misma razón. `eventVersion` sigue en `1`.
+  convención de §1; tampoco rompe a nadie, por la misma razón. `event_version` sigue en `1`.
 - **Después de firmar:** solo cambios compatibles (agregar campos opcionales). Un cambio incompatible se
   avisa **por escrito antes** a la otra parte y se coordina; no se hace en forma unilateral.
 - **Cómo se hace cumplir:** el hash del YAML de moderación (Anexo F) lo verifica un test del repositorio de
@@ -568,12 +568,12 @@ INT-05 (punta a punta), INT-06 (circuito humano).
 | `primaryCategory` + `flaggedCategories[]` y `SAFE_EXPRESSION` | `category` única (§6.2). Un falso positivo aclarado es `ALLOW`/`LOW`, sin categoría |
 | `rawText` | `candidate` |
 | `normalizedText`, `matchedTerm`, `matchedCategory` | No se envían. El diccionario es de chat |
-| `channelId`, `courseId`, `senderUserId` | `course_cohort_id`, `sender_id`. No usamos `channelId` |
+| `channelId`, `course_id`, `senderUserId` | `course_cohort_id`, `sender_id`. No usamos `channelId` |
 | `contextWindow[].messageId/senderUserId/text/sentAt` | `context[].position/sender_id/text` (máx. 3, 512 caracteres) |
 | Timeout máximo de 5 s | 2,1 s de corte nuestro y 2,5 s de timeout de chat |
 | "Si falla, queda `PENDING` para revisión docente" | `PENDING` es **retención hasta el veredicto**; solo `EXPIRED` termina en revisión manual |
 | Incidente `chat_moderation_incident`, apelación, `retention_hold` | Son de chat (D-3) |
-| Idempotencia por `messageId` o `eventId` | Por `idempotency_key` (= `message_id`) |
+| Idempotencia por `message_id` o `event_id` | Por `idempotency_key` (= `message_id`) |
 | Preguntas de §7: tópicos, metadatos, E2E | Cerradas en §5, §3.2 y §9 |
 
 ### Anexo B — Qué aclara este contrato sobre las historias de G02

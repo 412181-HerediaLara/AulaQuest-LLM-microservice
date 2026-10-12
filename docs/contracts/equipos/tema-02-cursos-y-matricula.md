@@ -21,7 +21,7 @@
 | Correlación | `traceparent` (W3C Trace Context) y `X-Request-Id` obligatorios en request y response. |
 | Idempotencia | Toda escritura (`POST`) lleva `Idempotency-Key` (UUID). Misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. |
 | Errores | RFC 7807 (`application/problem+json`) con código estable. `404` recurso inexistente o sin autorización visible; `403` autorización explícita denegada; `409` conflicto de estado o idempotencia; `422` entrada inválida. |
-| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, eventVersion, timestamp, producer, payload}` con `eventVersion: 1` obligatorio, JSON plano, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`, todo en inglés (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico: Tema 07 publica en `llm.events` y consume de `courses.events`. Los grupos no crean tópicos: los crea Notificaciones (Tema 11). |
+| Mensajería asíncrona | Envelope de plataforma `{event_id, event_type, event_version, timestamp, producer, payload}` con `event_version: 1` obligatorio, JSON plano, `event_type` en `MAYÚSCULAS_CON_GUION_BAJO`, todo en inglés (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico: Tema 07 publica en `llm.events` y consume de `courses.events`. Los grupos no crean tópicos: los crea Notificaciones (Tema 11). |
 
 ## 2. Qué nos llama Tema 02 (consultando a Tema 07)
 
@@ -37,8 +37,8 @@ Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio.
     {
       "id": "9b1e2c3a-0000-4000-8000-000000000001",
       "state": "PASSED",
-      "rubricVersionId": "9b1e2c3a-0000-4000-8000-000000000010",
-      "goldenSetVersionId": "9b1e2c3a-0000-4000-8000-000000000020",
+      "rubric_version_id": "9b1e2c3a-0000-4000-8000-000000000010",
+      "golden_set_version_id": "9b1e2c3a-0000-4000-8000-000000000020",
       "modelDeploymentId": "9b1e2c3a-0000-4000-8000-000000000030",
       "progress": 100,
       "maeFinal": 3.2,
@@ -61,9 +61,9 @@ caso por caso contra el Golden Set). Errores: `403`.
 
 ```json
 {
-  "courseId": "9b1e2c3a-0000-4000-8000-000000000000",
+  "course_id": "9b1e2c3a-0000-4000-8000-000000000000",
   "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
-  "activatedAt": "2026-09-15T14:00:00Z"
+  "activated_at": "2026-09-15T14:00:00Z"
 }
 ```
 
@@ -79,7 +79,7 @@ activación es una operación separada que invoca Backoffice — ver
 {
   "items": [
     {
-      "challengeId": "9b1e2c3a-0000-4000-8000-000000000100",
+      "challenge_id": "9b1e2c3a-0000-4000-8000-000000000100",
       "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
       "locked": true,
       "lockedAt": "2026-09-15T14:00:05Z"
@@ -100,7 +100,7 @@ recalcula hasta la próxima activación.
   "items": [
     {
       "id": "9b1e2c3a-0000-4000-8000-000000000200",
-      "attemptId": "9b1e2c3a-0000-4000-8000-000000000201",
+      "attempt_id": "9b1e2c3a-0000-4000-8000-000000000201",
       "assignmentId": "9b1e2c3a-0000-4000-8000-000000000100",
       "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
       "state": "QUEUED",
@@ -127,7 +127,7 @@ configuración de modelos vinculada a esa cohorte.
 
 | Campo de respuesta | Obligatorio | Motivo |
 |---|---|---|
-| `courseCohortId` | Sí | Corrobora el ámbito autorizado. |
+| `course_cohort_id` | Sí | Corrobora el ámbito autorizado. |
 | `userId` | Sí | Corrobora el sujeto delegado. |
 | `role` | Sí | Determina si puede administrar recursos pedagógicos. |
 | `membershipStatus` | Sí | Rechaza membresías inactivas, vencidas o removidas. |
@@ -139,12 +139,12 @@ aplica en cada caso, para no convertir una respuesta de autorización en fuga de
 ### 3.2 RQ-CS-02 — Archivo o cierre de cohorte
 
 Tema 07 necesita una señal confiable cuando una cohorte se archiva o se cierra, con al menos
-`courseCohortId`, instante y estado final, para impedir nuevas calibraciones y resolver las
+`course_cohort_id`, instante y estado final, para impedir nuevas calibraciones y resolver las
 evaluaciones pendientes de forma auditable.
 
 🔴 **Sin acordar con Tema 02:** el nombre del evento, la política de pendientes, y si el cierre se
 bloquea o se rechaza cuando hay evaluaciones abiertas. La propuesta técnica de Tema 07 es
-`courses.events` (el tópico del dominio Cursos en `contratos-kafka`) / `eventType: COURSE_ARCHIVED`; Tema 02 documenta su propio evento como
+`courses.events` (el tópico del dominio Cursos en `contratos-kafka`) / `event_type: COURSE_ARCHIVED`; Tema 02 documenta su propio evento como
 `course.lifecycle` / `COURSE_COHORT_ARCHIVED` — **son nombres distintos, hay que unificarlos antes
 de implementar el consumidor.**
 
@@ -161,8 +161,8 @@ esperadas, tests ocultos ni contenido pedagógico sensible.
 | `cursor` (query, solo sync completa) | string | No | Pagina resultados grandes. |
 | `size` (query) | entero 1–100 | No | Tamaño de página. |
 | `updatedSince` (query) | date-time ISO-8601 | No | Sincronización incremental. |
-| `courseCohortId` | UUID | Sí | Identifica la cohorte. |
-| `courseId` | UUID | Sí | Identifica el curso académico. |
+| `course_cohort_id` | UUID | Sí | Identifica la cohorte. |
+| `course_id` | UUID | Sí | Identifica el curso académico. |
 | `courseState` | `ACTIVE` \| `ARCHIVED` | Sí | `ARCHIVED` bloquea nuevas activaciones/evaluaciones. |
 | `catalogVersion` | entero | Sí | Un valor mayor reemplaza la proyección local de esa cohorte. |
 | `challenges[].challengeId` | UUID | Sí | Identifica el desafío. |
@@ -221,17 +221,17 @@ Courses.
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 
 Canal `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el broker
-compartido), envelope de 6 campos con `eventVersion: 1`. Filtren por `eventType`. Message key propuesta:
-`rubricVersionId`.
+compartido), envelope de 6 campos con `event_version: 1`. Filtren por `event_type`. Message key propuesta:
+`rubric_version_id`.
 
-| `eventType` | Efecto en Tema 02 |
+| `event_type` | Efecto en Tema 02 |
 |---|---|
 | `CALIBRATION_APPROVED` | Proyecta que una corrida superó PAR-14. **No** implica que ya esté activada — la activación es una operación separada que invoca Tema 12. |
 | `CALIBRATION_OUT_OF_TOLERANCE` | Proyecta que esa corrida no habilita la cohorte. |
 
 🔴 **El schema ejecutable (`CalibrationResultEvent` en `llm-service.asyncapi.yaml`) hoy es
-`Envelope` + `eventType` únicamente, sin `payload` definido.** Campos candidatos razonables
-(`courseCohortId`, `calibrationRunId`, métricas) no son un contrato cerrado. **No implementar un
+`Envelope` + `event_type` únicamente, sin `payload` definido.** Campos candidatos razonables
+(`course_cohort_id`, `calibrationRunId`, métricas) no son un contrato cerrado. **No implementar un
 consumidor asumiendo esos campos sin confirmar con Tema 02 primero.**
 
 También existe, hacia el tópico ajeno `sistema.notificaciones` (Tema 11), el evento
@@ -264,7 +264,7 @@ de las secciones 3 y 4.
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
 - `COURSE_ARCHIVED`, `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` están declarados como **proposed** en AsyncAPI: no hay listener ni publicador implementado.
-- El envelope exige los seis campos (con `eventVersion: 1`) y `timestamp` ISO-8601 UTC. La implementación consumidora todavía no valida `timestamp` ni `producer`; no se debe interpretar esa brecha como una aceptación contractual de valores ausentes o numéricos.
+- El envelope exige los seis campos (con `event_version: 1`) y `timestamp` ISO-8601 UTC. La implementación consumidora todavía no valida `timestamp` ni `producer`; no se debe interpretar esa brecha como una aceptación contractual de valores ausentes o numéricos.
 - `traceparent` y `X-Request-Id` son correlación obligatoria de plataforma y deben preservarse como headers Kafka. La propagación Kafka→Kafka sigue pendiente de implementación.
 
 ## 8. Cómo seguir

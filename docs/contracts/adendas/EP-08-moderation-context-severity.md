@@ -44,7 +44,7 @@ As written in the 1.2.0 YAML (`H01-02`):
 | `context[].position` | int | ✔ | `-2`, `-1` or `+1`. **`+1` is optional (D-7):** it does not exist yet on the synchronous path; it is only used by the re-moderation queue |
 
 `message_id` left the request in 1.2.0: **`idempotency_key` is chat's message id** and the deferred-verdict
-event carries it as `messageId`. `course_id`, `sender_id` and `sender_role` are **optional fields of the same
+event carries it as `message_id`. `course_id`, `sender_id` and `sender_role` are **optional fields of the same
 draft 1.2.0** (strings up to 255, proposed to chat in `INT-01`): the re-moderation queue needs them to
 partition and audit by course. A client that does not send them keeps working (we store NULL). There is no
 1.2.1: nobody has integrated the draft, and the next version in the plan is 1.3.0 (agenda points 8, 10, 11).
@@ -101,16 +101,16 @@ in `KAFKA_EVENT_STANDARD.md`:
 
 ```json
 {
-  "eventId": "6f1c2b1e-8d3a-4a57-9a61-0c6e2f4b7d10",
-  "eventType": "MODERATION_DECISION_RESOLVED",
+  "event_id": "6f1c2b1e-8d3a-4a57-9a61-0c6e2f4b7d10",
+  "event_type": "MODERATION_DECISION_RESOLVED",
   "timestamp": "2026-10-01T14:03:12Z",
   "producer": "llm-service",
   "payload": {
-    "messageId": "msg-102",
+    "message_id": "msg-102",
     "decision": "BLOCK",
     "severity": "MEDIA",
-    "decisionId": "0b0e4a8e-5d1f-4c1e-9f7a-3a2d6c9e1b44",
-    "resolvedAt": "2026-10-01T14:03:12Z"
+    "decision_id": "0b0e4a8e-5d1f-4c1e-9f7a-3a2d6c9e1b44",
+    "resolved_at": "2026-10-01T14:03:12Z"
   }
 }
 ```
@@ -120,7 +120,7 @@ in `KAFKA_EVENT_STANDARD.md`:
   with the same `idempotency_key` returns this latest row.
 - Payload keys are camelCase, like the rest of `llm-service.asyncapi.yaml` (the synchronous API stays
   snake_case). Documented there as `ModerationDecisionResolvedEvent` (v5.1.0).
-- Topic: `llm.events`, the single topic of our domain (`KAFKA_EVENT_STANDARD.md` §4); Message Key = `messageId`.
+- Topic: `llm.events`, the single topic of our domain (`KAFKA_EVENT_STANDARD.md` §4); Message Key = `message_id`.
   The old `moderation-events` name is retired.
 - **S1:** published in mock mode (`NOTIFICATIONS_ENABLED=false`, `H01-05`). **S2:** real (`INT-03`).
 
@@ -173,7 +173,7 @@ side:
 ## 10. Open points (to close before or during signing)
 
 1. ~~**Message id**~~ — proposed close (pending chat's confirmation): `idempotency_key` **is** chat's message
-   id and the event carries it as `messageId`; `course_id`, `sender_id` and `sender_role` return as optional
+   id and the event carries it as `message_id`; `course_id`, `sender_id` and `sender_role` return as optional
    request fields of the draft 1.2.0 (see section 2).
 2. **Severity values:** the EP-08 plan uses `BAJA`/`MEDIA`/`ALTA`, but `KAFKA_EVENT_STANDARD.md` says
    everything emitted is in English. Agree whether the event (and the API) use `LOW`/`MEDIUM`/`HIGH`.
