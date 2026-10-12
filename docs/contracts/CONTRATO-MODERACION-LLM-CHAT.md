@@ -50,9 +50,9 @@ los eventos. Las únicas excepciones son lo que fija la plataforma: los headers 
 El sobre de 6 campos que publicamos también va en `snake_case` desde el AsyncAPI 9.0.0. Dentro de cada servicio el código puede usar el estilo que
 prefiera; lo que cuenta es el nombre en el cable.
 
-Consecuencias que quedan a la vista: hasta que el resto de los eventos de `llm.events` (puntajes, calibración,
-material) migre en la ronda de proyecto, **el tópico mezcla payloads en `snake_case` (moderación) y en
-`camelCase` (el resto)**. Es una situación transitoria y esperada; cada consumidor ya filtra por `event_type`.
+Consecuencia: desde el AsyncAPI 9.0.0 el outbox serializa **todos** los payloads con `snake_case`, así que el
+tópico `llm.events` ya no mezcla estilos (moderación, puntajes, evaluador, ingesta RAG). Los eventos que llm-service
+consume (`EnvelopeEntrante`) también se leen en `snake_case`, sin aliases. Cada consumidor filtra por `event_type`.
 
 ---
 

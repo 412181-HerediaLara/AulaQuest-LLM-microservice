@@ -707,9 +707,9 @@ components:
 #   **Coordinar el despliegue con practice-service (Tema 05), courses-service (Tema 02) y chat (Tema 11)
 #   antes de mergear.**
 #   En la misma versión se sincroniza la ingesta RAG con Courses: los eventos entrantes implementados
-#   pasan a `COURSE_MATERIAL_PUBLISHED`/`COURSE_MATERIAL_RETIRED`, con payload snake_case y envelope
-#   entrante camelCase; `COURSE_MATERIAL_INGESTION_FAILED` conserva su event_type y pasa a payload
-#   snake_case. Los resultados `MATERIAL_INDEXED` y `MATERIAL_INDEXING_FAILED` no se declaran emitidos.
+#   pasan a `COURSE_MATERIAL_PUBLISHED`/`COURSE_MATERIAL_RETIRED`, con payload y envelope entrante en
+#   snake_case (`EnvelopeEntrante`); `COURSE_MATERIAL_INGESTION_FAILED` conserva su event_type y pasa
+#   a payload snake_case. Los resultados `MATERIAL_INDEXED` y `MATERIAL_INDEXING_FAILED` no se declaran emitidos.
 #
 # - **v8.3.1 (2026-10-11):** PR #131 — `X-Request-Id` declara la exclusión de controles Unicode
 #   (Cc) y separadores de línea/párrafo (Zl, Zp) que ya aplica la ejecución. Conserva 1-200
