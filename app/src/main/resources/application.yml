@@ -384,6 +384,16 @@ llm:
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
     queue:
       call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
+    # EP-08 (MOD-H10a): cada instancia consulta la política activa de la base al arrancar y cada 30 s.
+    # Sin política activa rige lo de severity (arriba); con una, manda la base.
+    policy:
+      refresh-delay-ms: ${LLM_MODERATION_POLICY_REFRESH_DELAY_MS:30000}
+      # MOD-H10b: ritmo al completar las respuestas guardadas de cada proveedor. El safeguard sostiene
+      # ~2 llamadas por minuto con la key gratuita de Groq (ver arriba). Omni no tiene dato: sin ritmo
+      # se completa sin pausas y no se muestra tiempo estimado.
+      completion:
+        calls-per-minute:
+          llama-guard: ${LLM_MODERATION_POLICY_COMPLETION_LLAMA_GUARD_CPM:2}
     # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
       call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}
