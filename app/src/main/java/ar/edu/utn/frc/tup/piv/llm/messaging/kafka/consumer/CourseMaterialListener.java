@@ -163,23 +163,23 @@ public class CourseMaterialListener {
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo, para dead-letter */
   private void enqueue(JsonNode payload, Correlation correlation, String key, String rawValue) {
-    String courseCohortId = text(payload, "courseCohortId");
-    String materialId = text(payload, "materialId");
+    String courseCohortId = text(payload, "course_cohort_id");
+    String materialId = text(payload, "material_id");
     int version = payload.path("version").asInt(0);
     JsonNode object = payload.path("object");
     String bucket = text(object, "bucket");
     String objectKey = text(object, "key");
     String objectUri = text(object, "uri");
-    JsonNode contentHash = payload.path("contentHash");
+    JsonNode contentHash = payload.path("content_hash");
     String algorithm = text(contentHash, "algorithm");
     String hashValue = text(contentHash, "value");
-    long sizeBytes = payload.path("sizeBytes").asLong(0);
-    String mediaType = text(payload, "mediaType");
-    String fileName = text(payload, "fileName");
+    long sizeBytes = payload.path("size_bytes").asLong(0);
+    String mediaType = text(payload, "media_type");
+    String fileName = text(payload, "file_name");
     JsonNode ownership = payload.path("ownership");
-    String uploadedBy = text(ownership, "uploadedBy");
-    String ownerService = text(ownership, "ownerService");
-    String publishedAt = text(payload, "publishedAt");
+    String uploadedBy = text(ownership, "uploaded_by");
+    String ownerService = text(ownership, "owner_service");
+    String publishedAt = text(payload, "published_at");
     String language = text(payload, "language");
 
     String rejection =
@@ -252,7 +252,7 @@ public class CourseMaterialListener {
 
   private static String rejectIdentity(Published published) {
     if (!isUuid(published.courseCohortId()) || !isUuid(published.materialId())) {
-      return "COURSE_MATERIAL_PUBLISHED sin courseCohortId o materialId válidos";
+      return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
     }
     if (published.version() < MIN_VERSION) {
       return "COURSE_MATERIAL_PUBLISHED sin version válida";
@@ -278,22 +278,22 @@ public class CourseMaterialListener {
   private static String rejectMetadata(Published published) {
     if (!SHA_256.equals(published.algorithm())
         || !SHA_256_HEX.matcher(nullToEmpty(published.hashValue())).matches()) {
-      return "COURSE_MATERIAL_PUBLISHED con contentHash.algorithm o value inválidos";
+      return "COURSE_MATERIAL_PUBLISHED con content_hash.algorithm o value inválidos";
     }
     if (published.sizeBytes() < MIN_SIZE_BYTES) {
-      return "COURSE_MATERIAL_PUBLISHED sin sizeBytes válido";
+      return "COURSE_MATERIAL_PUBLISHED sin size_bytes válido";
     }
     if (isBlank(published.mediaType())) {
-      return "COURSE_MATERIAL_PUBLISHED sin mediaType";
+      return "COURSE_MATERIAL_PUBLISHED sin media_type";
     }
     if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {
-      return "COURSE_MATERIAL_PUBLISHED sin fileName válido";
+      return "COURSE_MATERIAL_PUBLISHED sin file_name válido";
     }
     if (!isUuid(published.uploadedBy()) || !OWNER_SERVICE.equals(published.ownerService())) {
       return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
     }
     if (!isIsoZ(published.publishedAt())) {
-      return "COURSE_MATERIAL_PUBLISHED sin publishedAt válido";
+      return "COURSE_MATERIAL_PUBLISHED sin published_at válido";
     }
     return null;
   }
@@ -321,14 +321,14 @@ public class CourseMaterialListener {
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo, para dead-letter */
   private void retire(JsonNode payload, Correlation correlation, String key, String rawValue) {
-    String courseCohortId = text(payload, "courseCohortId");
-    String materialId = text(payload, "materialId");
-    String retiredBy = text(payload, "retiredBy");
+    String courseCohortId = text(payload, "course_cohort_id");
+    String materialId = text(payload, "material_id");
+    String retiredBy = text(payload, "retired_by");
     if (!isUuid(courseCohortId) || !isUuid(materialId) || !isUuid(retiredBy)) {
       deadLetter(
           key,
           rawValue,
-          "COURSE_MATERIAL_RETIRED sin courseCohortId, materialId o retiredBy válidos");
+          "COURSE_MATERIAL_RETIRED sin course_cohort_id, material_id o retired_by válidos");
       return;
     }
     retirement.retireMaterial(
