@@ -1,12 +1,10 @@
 # Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice (Tema 12): pantallas de consumo y costo de IA
 
-> **Estado: PROPUESTO.** Ningún endpoint de este documento está en el
-> [OpenAPI vigente](../llm-service.openapi.yaml): agregarlos es un cambio de contrato que Tema 07
-> aplica solo con aprobación explícita de su equipo. Hasta entonces sirven los ejemplos de
-> [`../examples/consumo-ia/`](../examples/consumo-ia/README.md) para armar y probar sin backend
-> (mismo criterio que la §2.4 de [`tema-12-backoffice-admin.md`](tema-12-backoffice-admin.md)).
-> Cuando un endpoint se publique en el OpenAPI, el schema ejecutable prevalece sobre este texto.
-> Los puntos 🔴/🟡 los confirma Tema 12 (sección 8).
+> **Estado: PUBLICADO en el OpenAPI 3.7.0** (consumo, proveedores, dominios y evolución en 3.6.0; usuarios,
+> bolsa y reparto en 3.7.0). Los endpoints de este documento están en el
+> [OpenAPI vigente](../llm-service.openapi.yaml), que prevalece sobre este texto. Los ejemplos de
+> [`../examples/consumo-ia/`](../examples/consumo-ia/README.md) siguen sirviendo para armar y probar las
+> pantallas sin backend. Los puntos 🔴/🟡 que siguen abiertos los confirma Tema 12 (sección 8).
 
 ## 0. Quién es dueño de qué
 
@@ -31,7 +29,7 @@ editar sus slices ni `app.routes.ts`.
 |---|---|
 | Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. **Opción recomendada: el front llama directo al Gateway, sin pasar por `backoffice-service`.** |
 | Autenticación | Sesión del usuario por el Gateway. El Gateway inyecta `X-User-Id` y `X-User-Roles`; el navegador **nunca** los aporta ni se confían. Endpoints `/admin/**`: rol **ADMIN**. Endpoints `/courses/{id}/ai-budget/**`: docente activo del curso (validado contra Courses). `/me/**`: el propio alumno. 401 sin sesión, 403 sin el rol. |
-| Trazabilidad | `traceparent` y `X-Request-Id` obligatorios en cada request; se devuelven en la respuesta. |
+| Trazabilidad | `traceparent` y `X-Request-Id` en cada request. El servicio devuelve `X-Request-Id`; `traceparent` se acepta y se registra (logs y auditoría) pero **no** se devuelve en la respuesta (comprobado contra el servicio local). |
 | Idempotencia | `Idempotency-Key` (UUID) obligatorio en los `PUT`/`POST` marcados abajo: misma clave + mismo payload → mismo resultado, sin duplicar; misma clave + payload distinto → `409`. |
 | Errores | RFC 7807 (`application/problem+json`): `type` con la forma `urn:tpi:llm:problem:<slug>`, más `title`, `status`, `detail`, `instance` y la extensión `error` (slug en snake_case). `400` cuerpo inválido, `401`, `403`, `404`, `409`, `422`, `503`. |
 | Nombres de cable | `snake_case` en cuerpos, query y extensiones; enums en MAYÚSCULAS; path params como en el resto del contrato. |
@@ -81,7 +79,7 @@ Componentes del UI Kit `@2026-p4-fe/ui` por pantalla: Resumen → `generic-stat`
 `generic-pagination`; estados → `generic-spinner`, `generic-skeleton`, `generic-empty-state`,
 `generic-callout`. Referencia de diseño: `features/courses/pages/cohort-roster-page`.
 
-## 4. Endpoints propuestos
+## 4. Endpoints
 
 Todos con `traceparent` y `X-Request-Id`. `from`, `to`, `include_non_ai` aplican a las lecturas
 de consumo. Ejemplos completos en [`../examples/consumo-ia/`](../examples/consumo-ia/README.md).
@@ -250,13 +248,13 @@ llega por URL o desde el tutor.
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4). | 🔴 Sin verificar |
-| 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. | 🟡 A confirmar |
-| 3 | Ubicación exacta de nuestros archivos dentro de `features/admin/` y nombre de la tarjeta/ícono. | 🟡 A acordar en G5 |
-| 4 | Semántica de `PUT .../funds`: total vigente (propuesto) o incremento. | 🟡 A confirmar con PO |
+| 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4; procedimiento y riesgo en la sección 13). | 🔴 Sin verificar |
+| 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. **Riesgo:** el servicio hoy solo acepta estos endpoints de un servicio con id `backoffice-service` (sección 13). | 🔴 A decidir en G5 |
+| 3 | Ubicación exacta de nuestros archivos dentro de `features/admin/` y nombre de la tarjeta/ícono (sección 12). | 🟡 A acordar en G5 |
+| 4 | Semántica de `PUT .../funds`: total vigente o incremento. | Implementado como total vigente en el OpenAPI 3.6.0; falta la firma de producto |
 | 5 | Lista cerrada de dominios y la etiqueta `unattributed` para llamadas anteriores al registro. | 🟡 A confirmar con PO |
 | 6 | Evento de techo mensual: si Tema 12 lo quiere y qué haría al recibirlo. | 🟡 Opcional |
-| 7 | Publicación de los endpoints en el OpenAPI (aprobación de Tema 07). | 🔴 Pendiente de aprobación |
+| 7 | Publicación de los endpoints en el OpenAPI (aprobación de Tema 07). | ✅ Publicados en el OpenAPI 3.6.0 y 3.7.0 |
 
 ## 9. Brief para el agente de código de Backoffice (copiable)
 
@@ -273,7 +271,10 @@ el build y `admin.routes.spec.ts` fallan. Por eso la etapa 1 usa el placeholder 
 (`loadPlaceholder`) que ya usa el equipo para rutas pendientes, y la etapa 2 cambia solo esa línea.
 
 **Contexto.**
-- Los endpoints son `/api/llm/admin/consumption/**` y están *propuestos* (no en el OpenAPI vigente).
+- Los endpoints son `/api/llm/admin/consumption/**` y están publicados en el OpenAPI 3.7.0 del repo
+  `2026-P4-BE/tpi-llm`; mientras no tengas el backend, trabajá contra los ejemplos de
+  `docs/contracts/examples/consumo-ia/`. Como referencia visual de las pantallas sirve la demo
+  `lab/consumo-ia-demo` de ese repo (`scripts/up.sh local consumo-ia-demo`).
 - Dinero siempre como cadena decimal; nunca `number`.
 - Angular: standalone, signals, `OnPush`, `inject()`, control flow nativo, `@2026-p4-fe/ui`.
 - Convención ya existente en `admin.routes.ts`: cada dueño solo cambia el `loadComponent` de su línea.
@@ -403,8 +404,10 @@ con datos del endpoint (o de los ejemplos de `docs/contracts/examples/consumo-ia
 - **Para:** controlar cuánto cuesta la IA y quién la consume desde un solo lugar
 
 **Notas:** las pantallas, el servicio HTTP y los modelos son de Tema 07; Backoffice solo monta rutas,
-tarjeta, spec y proxy de desarrollo. Se hace en dos etapas: primero con el placeholder compartido y,
-cuando Tema 07 porta sus páginas, se cambia el `loadComponent`. Solo ADMIN (`editGlobalConfig`).
+tarjeta, spec y proxy de desarrollo. Los endpoints están publicados en el OpenAPI 3.7.0. Se hace en dos
+etapas: primero con el placeholder compartido y, cuando Tema 07 porta sus páginas, se cambia el
+`loadComponent`; se prueba con los ejemplos y, cuando esté verificado el Gateway (sección 13), con sesión
+real. Solo ADMIN (`editGlobalConfig`).
 
 **Criterios de aceptación**
 - [ ] **CA1:** `/admin` muestra la tarjeta "Consumo de IA" solo con `editGlobalConfig`.
@@ -428,8 +431,62 @@ cuando Tema 07 porta sus páginas, se cambia el `loadComponent`. Solo ADMIN (`ed
 
 ## 11. Criterios de aceptación del paquete
 
-- [ ] El contrato lista dueños, lista cerrada de cambios, endpoints propuestos con DTO snake_case, autenticación y errores.
+- [ ] El contrato lista dueños, lista cerrada de cambios, endpoints con DTO snake_case, autenticación y errores.
 - [ ] Hay un ejemplo por endpoint, de éxito y de error (403, 409, 422, 503).
 - [ ] El brief es copiable y no pide tocar `tpi-backoffice` ni slices ajenos.
 - [ ] Ningún endpoint figura como vigente mientras no esté en el OpenAPI.
 - [ ] Dinero siempre como cadena decimal en todos los ejemplos.
+
+## 12. Qué se acuerda con Backoffice (tarea G5) y conformidad
+
+Tema 07 propone; Backoffice responde. La tarea queda cerrada cuando esta tabla no tiene filas sin
+respuesta y la conformidad de abajo tiene fecha y persona. Depende de G4 (sección 13).
+
+| # | A acordar | Propuesta de Tema 07 | Respuesta de Backoffice |
+|---|---|---|---|
+| 1 | Ruta base y subrutas (hijas del shell de `/admin`) | `/admin/ai-consumption`, `/providers`, `/domains`, `/timeseries` y `/users` | |
+| 2 | Tarjeta del panel: título, descripción, ícono y tono | «Consumo de IA»; «Dólares por proveedor, dominio y usuario, con evolución y proyección del mes.»; ícono `folder` (provisional); tono `gold`; badge «Consumo IA» | |
+| 3 | Capability de las cinco rutas | `editGlobalConfig`, ya existente; no se agrega ninguna | |
+| 4 | Transporte | Directo al API Gateway (opción recomendada) **o** por `backoffice-service` (opción II, sección 2); depende del riesgo de la sección 13 | |
+| 5 | Ubicación de nuestros archivos | `src/app/features/admin/pages/ai-consumption/` (carpeta de Tema 07) | |
+| 6 | Proxy de desarrollo | `/api/llm` antes del fallback `/api` en `proxy.conf.backoffice-gateway.cjs` (cambio 4 del brief) | |
+| 7 | Entrada del profesor | Ruta `ai-tutor/budget/:courseCohortId` en nuestro módulo; una línea opcional de Tema 02 en su navegación | |
+| 8 | Evento de techo mensual | No vigente; solo si Backoffice lo quiere y se aprueba el AsyncAPI | |
+| 9 | Cuándo llega la carpeta de páginas | Cuando Tema 07 cierre el slice Angular (hoy solo existe la demo HTML `lab/consumo-ia-demo`) | |
+
+**Conformidad de Backoffice (a completar por Backoffice):**
+
+- Fecha: ____________________
+- Persona que conforma: ____________________
+- Preguntas abiertas: ninguna / ____________________
+
+## 13. Verificación del Gateway (tarea G4) y riesgo de identidad
+
+**Qué exige hoy `llm-service`** (leído del código; se probó solo con una identidad simulada por nginx en la demo
+local, no contra el Gateway real): para los endpoints de `/api/llm/admin/consumption/**` y de bolsa/reparto, la
+identidad autenticada debe ser un **servicio** con id `backoffice-service` (`llm.gateway.trusted-service`) y el
+scope `llm.golden-set.manage`, más el rol `ADMIN` en `X-User-Roles` para los endpoints de administración. Los
+headers que la demo inyecta son `X-Principal-Type: service`, `X-Service-Id: backoffice-service`,
+`X-Service-Scopes: llm.golden-set.manage`, `X-Delegated-User: <uuid>` y `X-User-Roles: ADMIN`.
+
+**Riesgo:** contra el servicio local se comprobó que un principal de tipo usuario con `X-User-Roles: ADMIN`
+responde **401**, y que el servicio `backoffice-service` con ADMIN responde 200. Si una sesión de navegador llega
+por el Gateway como principal de tipo usuario, la opción «directo al Gateway» no funciona sin un cambio de
+autorización en `llm-service` (requiere aprobación de Tema 07 y revisión de seguridad) y el camino vigente sería la
+opción II, por `backoffice-service`. Lo que **no** está verificado es qué identidad inyecta el Gateway real para una
+sesión de navegador: podría traducirla a esa identidad de servicio.
+
+**Procedimiento para quien tenga acceso al Gateway** (la tarea mide dos llamadas):
+
+1. Comprobar que `llm-service` figura en `GATEWAY_ALLOWLIST` del entorno (prefijo `/api/llm`).
+2. Con sesión ADMIN: `GET /api/llm/admin/consumption/summary` → debe responder 200.
+3. Con sesión de alumno: la misma llamada → debe responder 403 (`error: forbidden`).
+4. Repetir por el proxy de desarrollo de Backoffice (`proxy.conf.backoffice-gateway.cjs`).
+5. Anotar abajo los resultados reales, incluido un 401 si ocurre.
+
+| Llamada | Esperado | Resultado real | Fecha y persona |
+|---|---|---|---|
+| ADMIN por el Gateway | 200 | | |
+| Alumno por el Gateway | 403 | | |
+| ADMIN por el proxy de desarrollo | 200 | | |
+| `llm-service` en el allowlist | sí | | |
