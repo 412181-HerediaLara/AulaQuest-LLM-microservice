@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -302,7 +303,8 @@ public class RagIngestionJobWorker {
   }
 
   /** Descarga el PDF por la URL prefirmada, valida el descriptor declarado
-   * (tipo y tamaño) y la firma binaria, y extrae texto y páginas. Los jobs
+   * (tipo y tamaño), la huella SHA-256 (#7606) y la firma binaria, y extrae
+   * texto y páginas. Los jobs
    * anteriores al contrato de referencia (sin {@code mediaType}) siguen por el
    * Gateway con su ruta relativa, para no morir al desplegar (T17).
    * @param job trabajo FILE
@@ -314,9 +316,12 @@ public class RagIngestionJobWorker {
     // Rechazo temprano por metadatos declarados, antes de descargar (T19).
     uploadValidator.validatePdfMediaType(job.source().mediaType());
     uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
-    byte[] bytes = objectDownload.download(job.url(), job.traceparent(), job.requestId());
-    uploadValidator.validatePdfSignature(bytes);
-    return extractPdf(bytes);
+    DownloadedObject downloaded =
+        objectDownload.download(job.url(), job.traceparent(), job.requestId());
+    // Antes de extraer: con la huella distinta no se indexa nada.
+    uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());
+    uploadValidator.validatePdfSignature(downloaded.bytes());
+    return extractPdf(downloaded.bytes());
   }
 
   /** Job FILE previo al contrato: ruta relativa del Gateway y validación
