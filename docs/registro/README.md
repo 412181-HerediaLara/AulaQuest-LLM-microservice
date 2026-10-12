@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-12 | [tutor-origen-y-motivo-en-la-respuesta](2026-10-12-tutor-origen-y-motivo-en-la-respuesta.md) | La respuesta del tutor suma `origin` e `incident_reason` (OpenAPI 3.9.0, aditivo) y el motivo `codigo_reemplazado`; acordado con Tema 05 para su US #6405; sin migración |
 | 2026-10-11 | [tutor-aviso-material-fuera-de-plazo](2026-10-11-tutor-aviso-material-fuera-de-plazo.md) | Capa 3 del tutor: aviso en el log cuando la búsqueda de material vence su plazo; se registra la medición con embeddings reales y no se cambia el plazo por defecto |
 | 2026-10-11 | [evaluador-conteo-calibracion](2026-10-11-evaluador-conteo-calibracion.md) | Preparar #7804: sumar QUEUED/RUNNING, deduplicar intentos y mantener la compuerta apagada; tarea pendiente del worker completo |
 | 2026-09-14 | [inicio-docsv2](2026-09-14-inicio-docsv2.md) | Arranque de la documentación V2 |
