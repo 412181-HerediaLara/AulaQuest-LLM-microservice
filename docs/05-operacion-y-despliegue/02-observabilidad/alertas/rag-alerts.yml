@@ -67,3 +67,19 @@ groups:
             Hay al menos un trabajo en estado RUNNING y ninguno terminó ni falló
             en los últimos 30 minutos. Revisar el worker (`RagIngestionJobWorker`)
             y la cola.
+
+      # El detalle por material/version se acota por instancia. Si se alcanza la
+      # capacidad, los agregados siguen contando y este contador deja evidencia
+      # del detalle que no pudo exponerse hasta que venza el TTL de una serie.
+      - alert: RagMaterialMetricDetailSaturated
+        expr: |
+          sum(increase(llm_rag_ingestion_material_detail_omitted_total{reason="capacity"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Detalle de métricas de ingesta saturado"
+          description: >
+            Se alcanzó el límite de pares material/version de esta instancia. Los
+            agregados permanecen disponibles; revisar capacidad y TTL antes de
+            aumentar LLM_RAG_MATERIAL_METRICS_MAX_PAIRS.

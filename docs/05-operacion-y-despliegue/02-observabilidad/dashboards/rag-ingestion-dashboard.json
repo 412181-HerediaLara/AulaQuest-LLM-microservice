@@ -106,6 +106,27 @@
         }
       ],
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Capacidad del detalle por material y versión",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "max(llm_rag_ingestion_material_detail_active)",
+          "legendFormat": "pares activos"
+        },
+        {
+          "expr": "max(llm_rag_ingestion_material_detail_capacity)",
+          "legendFormat": "límite por instancia"
+        },
+        {
+          "expr": "sum(rate(llm_rag_ingestion_material_detail_omitted_total{reason=\"capacity\"}[5m]))",
+          "legendFormat": "detalle omitido/min"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 }
     }
   ],
   "refresh": "30s",
