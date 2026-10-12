@@ -12,9 +12,10 @@
 > sigue en curso». (7) El Anexo A usa los nombres reales. Las notas de versiones anteriores, más abajo,
 > conservan los nombres con que se escribieron.
 >
-> **Próximo cambio, todavía no integrado:** la respuesta del tutor va a sumar dos campos opcionales, `origin`
-> e `incident_reason` (contrato 3.9.0), acordados para la US #6405 de Tema 05. Se agregan a esta guía cuando
-> ese cambio esté integrado.
+> **Contrato 3.9.0, ya integrado (2026-10-12):** la respuesta del tutor trae dos campos opcionales, `origin`
+> e `incident_reason`, acordados para la US #6405 de Tema 05. Dicen de dónde salió el texto y, si hubo una
+> intervención o una caída, por qué. Es un cambio aditivo: un cliente que los ignore sigue funcionando. Están
+> en la sección 5 («Response `200`» y «Origen y motivo») y en el Anexo A.
 
 > **Novedad de la v5 (2026-10-09, US #4424).** Apelación del alumno, corrección del docente y el evento propuesto
 > `SCORE_CORRECTED`: ver el párrafo «Apelación del alumno y corrección del docente» en la sección de la nota.
@@ -289,14 +290,52 @@ Los campos desconocidos se ignoran.
 | `message` | string | Siempre presente. En `completed`, el mensaje del tutor; en `unavailable`, un aviso fijo que pueden mostrar o reemplazar |
 | `state` | `completed` \| `blocked` \| `unavailable` | `blocked` está **reservado** para cuando exista streaming: hoy no se produce, pero manéjenlo para no tener que tocar nada después |
 | `conversacion_id` | UUID | Siempre presente |
+| `origin` | `model` \| `guardrail_input` \| `guardrail_output` \| `unavailable` | Opcional. De dónde salió el texto de `message`. Falta solo al repetir una `Idempotency-Key` completada antes del contrato 3.9.0 |
+| `incident_reason` | string | Opcional. Motivo cuando hubo una intervención o una caída. **Falta en una respuesta normal** |
 
 ```json
 {
   "message": "¿Qué pasa con `n` en cada llamada recursiva? Fijate qué valor tiene justo antes de que se cumpla la condición de corte.",
   "state": "completed",
-  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005"
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "origin": "model"
 }
 ```
+
+#### Origen y motivo
+
+| Situación | `origin` | `incident_reason` |
+|---|---|---|
+| Respuesta del modelo sin intervención | `model` | ausente |
+| Se ocultó solo el código y quedó la explicación | `model` | `codigo_oculto` |
+| Mensaje cortado por el guardarraíl de entrada | `guardrail_input` | `jailbreak` |
+| Mensaje cortado por el clasificador de intención | `guardrail_input` | `intent_asks_solution`, `intent_manipulation`, `intent_off_topic` o `intent_offensive` |
+| Respuesta reemplazada por tener forma de código | `guardrail_output` | `codigo_reemplazado` |
+| Respuesta reemplazada por coincidir con el `expected_solution` | `guardrail_output` | `fuga_solucion` |
+| El modelo no pudo responder | `unavailable` | `provider_unavailable` |
+
+Una respuesta reemplazada por el guardarraíl de salida se ve así:
+
+```json
+{
+  "message": "¿Podrías intentar explicar cómo estructurarías el algoritmo con tus propias palabras antes de que revisemos más detalles?",
+  "state": "completed",
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "origin": "guardrail_output",
+  "incident_reason": "fuga_solucion"
+}
+```
+
+- **`state` no cambia de significado**: una intervención sigue siendo `completed`.
+- **Los errores (`400`, `401`, `403`, `404`, `409`, `422`, `429`) no llevan estos campos.**
+- **Repetir la misma `Idempotency-Key` devuelve los mismos valores**, sin llamar al modelo.
+- **`origin` es una lista cerrada; `incident_reason` no.** Puede sumar motivos: traten uno que no conozcan
+  como una intervención sin clasificar, sin rechazar la respuesta. No agregamos un origen ni un motivo sin
+  avisarles antes.
+- **`codigo_reemplazado` existe desde el 3.9.0.** Antes ese caso se guardaba como `fuga_solucion`. Los
+  mensajes anteriores no se reclasifican.
+- Estos campos dicen qué control actuó. No prueban que la solución no se haya filtrado: la detección es
+  estructural (ver «Guardarraíl de salida»).
 
 ### Errores
 
@@ -864,7 +903,7 @@ fallo.
 Contrato ejecutable de `POST /api/llm/tutor/interactions`, para validar un cliente o generar uno. Es un
 extracto del contrato completo de `llm-service` recortado al tutor; cuando difiera de las secciones 2 y 5,
 avísennos. El número de versión que figura adentro (`2.0.0-proposed`) es el del archivo completo de
-`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.8.0, y para ustedes rige la versión v6 de esta guía.
+`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.9.0, y para ustedes rige la versión v6 de esta guía.
 
 ```yaml
 openapi: 3.1.0
@@ -1042,6 +1081,17 @@ components:
         conversacion_id:
           type: string
           format: uuid
+        origin:
+          type: string
+          enum:
+          - model
+          - guardrail_input
+          - guardrail_output
+          - unavailable
+          description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."
+        incident_reason:
+          type: string
+          description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."
     Problem:
       type: object
       description: RFC 7807. `codigo` (código estable de error) está reservado y hoy

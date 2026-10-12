@@ -108,9 +108,15 @@ desafío, nosotros no lo inferimos.
 {
   "message": "¿Qué pasa con `n` en cada llamada recursiva? Fijate qué valor tiene justo antes de que se cumpla la condición de corte.",
   "state": "completed",
-  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005"
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "origin": "model"
 }
 ```
+
+Desde el contrato 3.9.0 la respuesta trae dos campos opcionales: `origin` (de dónde salió el texto:
+`model`, `guardrail_input`, `guardrail_output` o `unavailable`) e `incident_reason` (el motivo, solo
+cuando hubo una intervención o una caída). La tabla de valores está en la
+[guía del contrato](llm-service-contrato-para-desafios-practicos.md), sección 5.
 
 `state` es el único enum publicado hoy: `completed | blocked | unavailable`. Es más angosto que
 lo que muestran los diagramas de doc 17 (que hablan de streaming y de estados intermedios) —
