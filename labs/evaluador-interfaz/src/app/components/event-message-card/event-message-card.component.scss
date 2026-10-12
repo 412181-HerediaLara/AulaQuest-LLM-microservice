@@ -1,0 +1,60 @@
+.event-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.muted {
+  opacity: 0.75;
+  font-size: 0.85rem;
+}
+
+.score {
+  margin: 0.5rem 0;
+}
+
+.score-big {
+  font-size: 1.6rem;
+}
+
+.dimensions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 7.5rem 1fr 2.5rem;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.2rem 0;
+  }
+}
+
+.bar {
+  display: block;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--tpi-surface-2, rgba(127, 127, 127, 0.25));
+
+  i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--tpi-green, #22c55e);
+  }
+}
+
+.json {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 0.8rem;
+}
+
+summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

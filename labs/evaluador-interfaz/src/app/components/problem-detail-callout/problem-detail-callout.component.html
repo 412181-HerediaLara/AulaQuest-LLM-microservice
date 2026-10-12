@@ -1,0 +1,37 @@
+@if (problem()) {
+  <div class="problem-container" role="alert" aria-live="assertive">
+    <generic-callout [tone]="tone()" [title]="displayTitle()">
+      <div class="content">
+        @if (displayDetail()) {
+          <p class="detail">{{ displayDetail() }}</p>
+        }
+
+        @if (violations().length > 0) {
+          <div class="violations-section">
+            <span class="subheading">Datos a corregir:</span>
+            <ul>
+              @for (v of violations(); track $index) {
+                <li>{{ v }}</li>
+              }
+            </ul>
+          </div>
+        }
+
+        @if (retryAfter(); as retry) {
+          <p class="retry-notice">Podés reintentar en: <strong>{{ retry }}</strong></p>
+        }
+
+        @if (allowRawInspection() && rawJson(); as json) {
+          <details class="raw-details">
+            <summary>Ver Problem Details (RFC 7807)</summary>
+            <pre class="json-code"><code>{{ json }}</code></pre>
+          </details>
+        }
+      </div>
+
+      <div class="callout-actions">
+        <generic-button [variant]="'neutral'" [size]="'sm'" (click)="dismiss.emit()">Cerrar</generic-button>
+      </div>
+    </generic-callout>
+  </div>
+}

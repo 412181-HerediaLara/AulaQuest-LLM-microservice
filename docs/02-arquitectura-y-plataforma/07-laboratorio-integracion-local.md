@@ -208,6 +208,10 @@ llm-service -- /api/courses/** --> courses-mock
   prefijo de ruta (sin prefijo: el servicio de desafíos prácticos; `/demo/admin/`: `admin-service`
   delegando al docente del curso `2222…`). `courses-mock` atiende a llm-service por la red.
 - **Proveedor.** Usa el `fake` de `compose.yaml`: no gasta tokens y el puntaje es determinístico.
+- **Versión Angular (US #7084).** `labs/evaluador-interfaz` reproduce estos mismos flujos con componentes
+  standalone de `@2026-p4-fe/ui`. Con el perfil arriba, `npm start` en esa carpeta la sirve en `http://localhost:4200`
+  con proxy al Gateway de la demo (`:8091`). Su [ficha de uso](../../labs/evaluador-interfaz/README.md) documenta
+  cada componente. Mientras conviven, la página de `:8091` sigue siendo la referencia.
 - **Qué tiene la página.** Cinco escenarios con ✔/✘ (cierre válido, mismo evento repetido, mismo intento
   con otro `eventId`, eventos inválidos, evaluador caído), un formulario para cerrar un intento a mano y
   ver sus eventos, las lecturas de rúbricas, calibración, pendientes y uso del gateway, y la tabla de
@@ -237,7 +241,8 @@ llm-service -- /api/courses/** --> courses-mock
 
 Cada historia del evaluador lleva una tarea «Reflejar el cambio en la demo del evaluador»:
 
-1. Agregar el escenario a `SCENARIOS` en `lab/evaluador-demo/index.html` (o una lectura a `RELATED`).
+1. Agregar el escenario a `SCENARIOS` en `lab/evaluador-demo/index.html` (o una lectura a `RELATED`) y, mientras
+   conviven, también en `labs/evaluador-interfaz` (`scenarios/demo-content.ts` y `ScenarioRunnerService`).
 2. Sumar o actualizar su fila en `STATUS` (de «Falta» a «Parcial» o «Anda»).
 3. Si hay un endpoint nuevo, agregarlo al `location` de `lab/evaluador-demo/default.conf.template` solo si
    necesita una identidad distinta de las dos existentes.
