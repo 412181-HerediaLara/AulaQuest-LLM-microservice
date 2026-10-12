@@ -18,7 +18,10 @@ public enum MaterialIndexingFailureReason {
   /** El archivo no se puede leer: firma, contenido o formato inválidos. */
   INVALID_FILE,
   /** Falla de nuestro lado (embeddings, base o worker): el material puede
-   * estar bien y conviene republicarlo más tarde, no pedir otro archivo. */
+   * estar bien y conviene republicarlo más tarde, no pedir otro archivo.
+   * También absorbe los fallos transitorios del almacenamiento que agotan los
+   * reintentos (503, red): el contrato no tiene un código propio para ellos y
+   * Cursos debe republicar, no pedir otro archivo. */
   EMBEDDING_UNAVAILABLE,
   /** El material no supera el umbral de calidad del RAG. */
   QUALITY_CHECK_FAILED;

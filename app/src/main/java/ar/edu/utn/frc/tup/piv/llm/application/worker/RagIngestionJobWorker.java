@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -26,7 +25,6 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -272,11 +270,10 @@ public class RagIngestionJobWorker {
         return;
       }
       Extraction extracted = extract(job);
-      RagDocument document =
-          extracted.bytes() == null
-              ? ingestion.ingestText(job, extracted.pages())
-              : ingestion.ingestText(job, extracted.pages(), extracted.bytes());
-      if (!failures.completeAndReport(job, document)) {
+      RagMaterialIndexer.Indexed indexed =
+          ingestion.ingestText(job, extracted.pages(), extracted.bytes());
+      RagDocument document = indexed.document();
+      if (!failures.completeAndReport(job, document, indexed.reportedVersion())) {
         // Retirado mientras se indexaba: el listener ya cerró el trabajo.
         LOG.info("Ingesta terminada sobre un trabajo ya cerrado, sin resultado [jobId={}]",
             job.id());
@@ -430,25 +427,4 @@ public class RagIngestionJobWorker {
     LOG.warn("Ingesta a Dead-Letter [jobId={}, reason={}]", job.id(), reason);
     failures.discardAndReport(job, attempts, reason, details);
   }
-
-  /** Payload del evento {@code MATERIAL_INDEXING_FAILED} (contrato de ingesta
-   * por referencia con Tema 02, #7609).
-   * @param materialId identidad del material en Cursos
-   * @param version versión que falló
-   * @param courseCohortId cohorte propietaria
-   * @param failureReason uno de los ocho códigos del contrato, sin URL ni excepción */
-  public record MaterialIndexingFailedPayload(
-      String materialId,
-      int version,
-      UUID courseCohortId,
-      MaterialIndexingFailureReason failureReason) { }
-
-  /** Payload del evento {@code MATERIAL_INDEXED} (contrato de ingesta por
-   * referencia con Tema 02, #7444).
-   * @param materialId identidad del material en Cursos
-   * @param version versión indexada
-   * @param courseCohortId cohorte propietaria
-   * @param chunkCount fragmentos indexados */
-  public record MaterialIndexedPayload(
-      String materialId, int version, UUID courseCohortId, int chunkCount) { }
 }

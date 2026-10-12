@@ -83,7 +83,7 @@ class RagIngestionJobWorkerTest {
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
-    when(failures.completeAndReport(any(), any())).thenReturn(true);
+    when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(true);
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
     worker = newWorker(true);
   }
@@ -179,12 +179,13 @@ class RagIngestionJobWorkerTest {
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
     RagDocument indexed = document();
-    when(ingestion.ingestText(eq(job), anyList())).thenReturn(indexed);
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(indexed, 1));
 
     worker.processNext();
 
-    verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "texto principal")));
-    verify(failures).completeAndReport(job, indexed);
+    verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "texto principal")), null);
+    verify(failures).completeAndReport(job, indexed, 1);
   }
 
   @Test
@@ -193,8 +194,8 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
-    when(ingestion.ingestText(eq(job), anyList())).thenReturn(document());
-    when(failures.completeAndReport(any(), any())).thenReturn(false);
+    when(ingestion.ingestText(eq(job), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+    when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(false);
 
     worker.processNext();
 
@@ -210,7 +211,7 @@ class RagIngestionJobWorkerTest {
     var report =
         new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
             UUID.randomUUID(), cohort, "c1", 1, 1, 1.0, 0.0, 0, 100, false, null);
-    when(ingestion.ingestText(any(), anyList()))
+    when(ingestion.ingestText(any(), anyList(), any()))
         .thenThrow(
             new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
                 report, java.util.List.of("MIN_CHARS_PER_PAGE")));
@@ -229,13 +230,13 @@ class RagIngestionJobWorkerTest {
     when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(pdf));
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
-    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 
     worker.processNext();
 
     verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
     verify(courseContent, never()).downloadDocument(any(), any(), any());
-    verify(failures).completeAndReport(any(), any());
+    verify(failures).completeAndReport(any(), any(), anyInt());
   }
 
   @Test
@@ -252,7 +253,7 @@ class RagIngestionJobWorkerTest {
     verify(failures).discardAndReport(eq(job), eq(1), any(), eq("HASH_MISMATCH"));
     verify(documentExtraction, never()).extractTextWithPages(any());
     verify(ingestion, never()).ingestText(any(), anyList(), any());
-    verify(failures, never()).completeAndReport(any(), any());
+    verify(failures, never()).completeAndReport(any(), any(), anyInt());
   }
 
   @Test
@@ -264,11 +265,11 @@ class RagIngestionJobWorkerTest {
         .thenReturn(new DownloadedObject(pdf, DECLARED_HASH.toUpperCase(java.util.Locale.ROOT)));
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
-    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 
     worker.processNext();
 
-    verify(failures).completeAndReport(any(), any());
+    verify(failures).completeAndReport(any(), any(), anyInt());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
@@ -352,13 +353,13 @@ class RagIngestionJobWorkerTest {
     when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
-    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 
     worker.processNext();
 
     verify(courseContent).downloadDocument("/download", "tp", "req");
     verify(objectDownload, never()).download(any(), any(), any());
-    verify(failures).completeAndReport(any(), any());
+    verify(failures).completeAndReport(any(), any(), anyInt());
   }
 
   @Test
@@ -425,11 +426,11 @@ class RagIngestionJobWorkerTest {
     onlyOneJob(job);
     when(courseContent.downloadTranscript("/transcript", "tp", "req"))
         .thenReturn("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHola mundo");
-    when(ingestion.ingestText(any(), anyList())).thenReturn(document());
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 
     worker.processNext();
 
-    verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "Hola mundo")));
+    verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "Hola mundo")), null);
   }
 
   @Test
@@ -450,7 +451,7 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
-    when(ingestion.ingestText(any(), anyList()))
+    when(ingestion.ingestText(any(), anyList(), any()))
         .thenThrow(new CannotAcquireLockException("deadlock al indexar"));
 
     worker.processNext();
@@ -464,7 +465,7 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
-    when(ingestion.ingestText(any(), anyList()))
+    when(ingestion.ingestText(any(), anyList(), any()))
         .thenThrow(new DataIntegrityViolationException("restricción violada"));
 
     worker.processNext();
@@ -529,7 +530,7 @@ class RagIngestionJobWorkerTest {
   void anEmbeddingTimeoutIsRetriedBecauseItIsSaturacionAndNotABadMaterial() {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
-    when(ingestion.ingestText(any(), anyList()))
+    when(ingestion.ingestText(any(), anyList(), any()))
         .thenThrow(new EmbeddingTimeoutException("el proveedor no responde"));
 
     worker.processNext();
@@ -563,7 +564,7 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
-    when(ingestion.ingestText(eq(job), anyList()))
+    when(ingestion.ingestText(eq(job), anyList(), any()))
         .thenThrow(new RagMaterialIndexer.MaterialRemovedException("c1"));
 
     worker.processNext();
@@ -614,7 +615,7 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
     onlyOneJob(job);
     when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
-    when(ingestion.ingestText(any(), anyList())).thenReturn(document());
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 
     worker.processNext();
 

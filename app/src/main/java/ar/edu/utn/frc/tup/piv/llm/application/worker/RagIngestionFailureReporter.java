@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -74,27 +76,40 @@ public class RagIngestionFailureReporter {
   }
 
   /** Cierra el trabajo como SUCCEEDED y publica {@code MATERIAL_INDEXED}
-   * (#7444). Si el trabajo ya no estaba RUNNING (el material se retiró
-   * mientras se indexaba) no publica nada: un retiro no tiene resultado.
+   * (#7444). Si el material se retiró mientras se indexaba, no publica nada.
    * @param job trabajo indexado
    * @param document versión indexada, o la ya existente si era un reproceso
+   * @param reportedVersion versión a declarar indexada (la decide el indexador)
    * @return {@code true} si cerró el trabajo y encoló el evento */
   @Transactional
-  public boolean completeAndReport(RagIngestionJob job, RagDocument document) {
+  public boolean completeAndReport(
+      RagIngestionJob job, RagDocument document, int reportedVersion) {
     if (!jobs.markSucceeded(job.id(), document.id())) {
       return false;
+    }
+    // Solo los trabajos del contrato de ingesta por referencia (con mediaType)
+    // notifican a Cursos; los previos a la referencia se gestionan por la API.
+    // Es la misma guarda que reportFailed: un resultado de un job legacy no
+    // tiene a quién avisarle.
+    if (job.source().mediaType() == null) {
+      return true;
     }
     withJobCorrelation(
         job,
         () ->
             // Key materialId (contrato con Tema 02): ordena los resultados de un
             // mismo material, que es lo que Cursos reconcilia.
+            // El reportedVersion lo decide el indexador (#7611): cuando el
+            // trabajo quedó superado por una versión activa más nueva, no se
+            // anuncia la versión del job con el chunkCount de esa otra versión.
+            // La publicación repetida de un material ya indexado se deduplica en
+            // #7611.
             eventProducer.enqueue(
                 KafkaTopics.LLM_EVENTS,
                 job.contentId(),
                 RagIngestionJobWorker.MATERIAL_INDEXED,
-                new RagIngestionJobWorker.MaterialIndexedPayload(
-                    job.contentId(), job.version(), job.courseCohortId(),
+                new MaterialIndexedPayload(
+                    job.contentId(), reportedVersion, job.courseCohortId(),
                     document.chunkCount())));
     return true;
   }
@@ -151,7 +166,7 @@ public class RagIngestionFailureReporter {
                 KafkaTopics.LLM_EVENTS,
                 job.contentId(),
                 RagIngestionJobWorker.MATERIAL_INDEXING_FAILED,
-                new RagIngestionJobWorker.MaterialIndexingFailedPayload(
+                new MaterialIndexingFailedPayload(
                     job.contentId(),
                     job.version(),
                     job.courseCohortId(),

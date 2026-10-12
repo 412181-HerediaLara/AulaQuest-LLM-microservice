@@ -60,7 +60,7 @@ class RagIngestionIdempotencyIT extends AbstractIntegrationIT {
 
   private RagDocument ingest(RagIngestionJob job, String text) {
     markRunning(job);
-    return indexer.ingestText(job, List.of(new ExtractedPage(1, text)));
+    return indexer.ingestText(job, List.of(new ExtractedPage(1, text))).document();
   }
 
   private int documents() {
@@ -119,7 +119,7 @@ class RagIngestionIdempotencyIT extends AbstractIntegrationIT {
             pool.submit(
                 () -> {
                   start.await(5, TimeUnit.SECONDS);
-                  return indexer.ingestText(job, List.of(new ExtractedPage(1, v2)));
+                  return indexer.ingestText(job, List.of(new ExtractedPage(1, v2))).document();
                 }));
       }
       start.countDown();

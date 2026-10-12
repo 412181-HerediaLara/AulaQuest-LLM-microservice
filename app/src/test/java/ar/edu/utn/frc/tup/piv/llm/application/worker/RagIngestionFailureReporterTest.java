@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker.MaterialIndexingFailedPayload;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -22,6 +21,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -79,11 +80,11 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void completingTheJobPublishesMaterialIndexedKeyedByMaterial() {
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aReferenceJob();
     RagDocument document = indexed(job, 7);
     when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
 
-    assertThat(reporter.completeAndReport(job, document)).isTrue();
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
 
     ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
     verify(eventProducer)
@@ -94,7 +95,7 @@ class RagIngestionFailureReporterTest {
             payload.capture());
     assertThat(payload.getValue())
         .isEqualTo(
-            new RagIngestionJobWorker.MaterialIndexedPayload(
+            new MaterialIndexedPayload(
                 job.contentId(), job.version(), cohort, 7));
     assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT);
     assertThat(requestIdsSeenByTheOutbox).containsExactly(REQUEST_ID);
@@ -107,7 +108,7 @@ class RagIngestionFailureReporterTest {
     RagDocument document = indexed(job, 3);
     when(jobs.markSucceeded(job.id(), document.id())).thenReturn(false);
 
-    assertThat(reporter.completeAndReport(job, document)).isFalse();
+    assertThat(reporter.completeAndReport(job, document, document.version())).isFalse();
 
     verify(eventProducer, never()).enqueue(any(), any(), any(), any());
   }
@@ -118,6 +119,44 @@ class RagIngestionFailureReporterTest {
         new RagDocument.Metadata("f.pdf", 1, 1, chunks, "p", "FILE", job.version(),
             job.contentId()),
         new RagDocument.Lifecycle(true));
+  }
+
+  @Test
+  void materialIndexedPublishesTheVersionTheIndexerDecidesNotTheDocuments() {
+    // #7611: cuando el job queda superado por una versión activa más nueva, el
+    // indexador decide reportar esa versión (que no es la del documento devuelto
+    // ni, necesariamente, la del job). El reporter publica lo que le pasa el
+    // indexador, no document.version().
+    RagIngestionJob job = aReferenceJob();
+    RagDocument stored = indexed(job, 9);
+    when(jobs.markSucceeded(job.id(), stored.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, stored, job.version() + 1)).isTrue();
+
+    ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXED),
+            payload.capture());
+    assertThat(payload.getValue())
+        .isEqualTo(
+            new MaterialIndexedPayload(
+                job.contentId(), job.version() + 1, cohort, 9));
+  }
+
+  @Test
+  void aSuccessfulLegacyJobPublishesNoResult() {
+    // Simetría con reportFailed: un job previo al contrato (sin mediaType) no
+    // tiene a quién notificar su éxito. El trabajo se cierra igual.
+    RagIngestionJob job = aJob();
+    RagDocument document = indexed(job, 3);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
+
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
   }
 
   @Test
