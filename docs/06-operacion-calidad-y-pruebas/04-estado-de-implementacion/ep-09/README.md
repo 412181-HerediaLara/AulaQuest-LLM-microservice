@@ -33,6 +33,13 @@ recuperados, key inexistente, límite de descarga y allowlist. No valida todaví
 semántica canónica de fallos, eventos terminales ni outbox: esos comportamientos pertenecen a tareas
 separadas y no deben inferirse de esta suite.
 
+El payload de `COURSE_MATERIAL_PUBLISHED` y `COURSE_MATERIAL_RETIRED` usa `snake_case`: por ejemplo,
+`course_cohort_id`, `material_id`, `content_hash`, `size_bytes`, `media_type`, `file_name`,
+`published_at`, `uploaded_by` y `owner_service`. El listener no acepta aliases camelCase. Esta decisión
+abarca el descriptor RAG; el sobre entrante y los headers Kafka conservan por ahora su formato vigente,
+cuya coordinación de plataforma sigue separada. El contrato compartido de esos payloads está en
+[`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml).
+
 ## Qué se portó de `demoLLMSpringAi` y qué no
 
 Mapeo completo en el plan de implementación (`plan.md` de la sesión que hizo este trabajo, no
