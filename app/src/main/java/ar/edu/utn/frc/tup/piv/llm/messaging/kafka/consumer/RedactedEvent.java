@@ -47,7 +47,7 @@ final class RedactedEvent {
     }
     copyUuid(metadata, "attempt_id", envelope.path("payload").path("attempt_id"));
     copyUuid(metadata, "course_cohort_id", envelope.path("payload").path("course_cohort_id"));
-    metadata.put("sizeBytes", bytes.length);
+    metadata.put("size_bytes", bytes.length);
     metadata.put("sha256", sha256(bytes));
     return metadata.toString();
   }

@@ -37,7 +37,7 @@ class RedactedEventTest {
     assertThat(metadata.get("event_type").asText()).isEqualTo("ATTEMPT_CLOSED");
     assertThat(metadata.get("attempt_id").asText()).isEqualTo(attemptId.toString());
     assertThat(metadata.get("course_cohort_id").asText()).isEqualTo(cohortId.toString());
-    assertThat(metadata.get("sizeBytes").asInt())
+    assertThat(metadata.get("size_bytes").asInt())
         .isEqualTo(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
     assertThat(metadata.get("sha256").asText()).hasSize(64);
   }
@@ -56,7 +56,7 @@ class RedactedEventTest {
     assertThat(metadataOf(attemptClosed()).fieldNames())
         .toIterable()
         .containsExactlyInAnyOrder(
-            "event_id", "event_type", "attempt_id", "course_cohort_id", "sizeBytes", "sha256");
+            "event_id", "event_type", "attempt_id", "course_cohort_id", "size_bytes", "sha256");
   }
 
   /** Un identificador mal formado podría traer texto libre: no se copia. */
@@ -68,7 +68,7 @@ class RedactedEventTest {
 
     JsonNode metadata = metadataOf(raw);
 
-    assertThat(metadata.fieldNames()).toIterable().containsExactlyInAnyOrder("sizeBytes", "sha256");
+    assertThat(metadata.fieldNames()).toIterable().containsExactlyInAnyOrder("size_bytes", "sha256");
     assertThat(metadata.toString()).doesNotContain("ana.perez");
   }
 
@@ -79,10 +79,10 @@ class RedactedEventTest {
     JsonNode missing = metadataOf(null);
     JsonNode empty = metadataOf("");
 
-    assertThat(malformed.fieldNames()).toIterable().containsExactlyInAnyOrder("sizeBytes", "sha256");
+    assertThat(malformed.fieldNames()).toIterable().containsExactlyInAnyOrder("size_bytes", "sha256");
     assertThat(malformed.toString()).doesNotContain("ana.perez");
-    assertThat(notAnObject.fieldNames()).toIterable().containsExactlyInAnyOrder("sizeBytes", "sha256");
-    assertThat(missing.get("sizeBytes").asInt()).isZero();
+    assertThat(notAnObject.fieldNames()).toIterable().containsExactlyInAnyOrder("size_bytes", "sha256");
+    assertThat(missing.get("size_bytes").asInt()).isZero();
     assertThat(missing.get("sha256").asText()).isEqualTo(empty.get("sha256").asText());
   }
 

@@ -152,7 +152,7 @@ public class PracticeAttemptClosedListener {
           KafkaTopics.LLM_EVENTS,
           key,
           rawValue,
-          "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
+          "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos");
       return;
     }
     // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se

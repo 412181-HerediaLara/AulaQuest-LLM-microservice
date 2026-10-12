@@ -14,7 +14,9 @@
 #  - Todo el dominio LLM va por un solo topic, llm.events (contratos-kafka): el ATTEMPT_CLOSED entra ahi y
 #    los SCORE_* salen por ahi; se filtra por eventType.
 #  - Los mensajes rechazados no se publican en llm.events.DLT: quedan en la tabla llm.event_dead_letter,
-#    que se lee con psql dentro del contenedor de Postgres (PG_CONTAINER).
+#    que se lee con psql dentro del contenedor de Postgres (PG_CONTAINER). Desde la tarea #5007 los rechazos
+#    del evaluador no guardan el cuerpo (raw_value nulo, solo metadatos en payload); la tabla es compartida
+#    y otros listeners pueden seguir guardandolo. El chequeo busca por courseCohortId y verifica esa regla.
 #  - Cada corrida usa ids nuevos, asi que se puede repetir contra el mismo broker sin contaminarse.
 #  - Cada ATTEMPT_CLOSED lleva los headers obligatorios traceparent (W3C) y X-Request-Id; sin ellos, o con
 #    producer/timestamp fuera de contrato, llm-service lo rechaza a event_dead_letter (casos del bloque 2).
@@ -91,6 +93,22 @@ esperar_scores() {
   return 1
 }
 
+# esperar_rechazos <eventId>...: la fila se escribe de forma asincrona. Reintenta hasta ver todos los
+# eventId rechazados de ESTA cohorte (por campo, no por texto) y deja la lectura en $dlt.
+esperar_rechazos() {
+  local i id faltan
+  for i in 1 2 3 4 5 6 7 8; do
+    dlt=$(psql_llm "select payload::text || ' | ' || reason from llm.event_dead_letter where payload ->> 'courseCohortId' = '$COHORT'")
+    faltan=0
+    for id in "$@"; do
+      echo "$dlt" | grep -q "$id" || faltan=1
+    done
+    [ "$faltan" -eq 0 ] && return 0
+    sleep 3
+  done
+  return 1
+}
+
 TRANSCRIPT='[{"role":"student","content":"No entiendo por que mi recursion no corta"},{"role":"tutor","content":"Que pasa con n en cada llamada?"}]'
 P_OK='{"attemptId":"'$ATTEMPT'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":'$TRANSCRIPT'}'
 P_SIN_ATTEMPT='{"courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":[]}'
@@ -134,10 +152,16 @@ publicar "$EV_SIN_RID" ATTEMPT_CLOSED "$P_OK" 1 "traceparent:$TRACEPARENT"      
 publicar "$EV_PROD" ATTEMPT_CLOSED "$P_OK" 1 "$HEADERS_OK" '"practice-service"'              # producer fuera de formato
 publicar "$EV_TS" ATTEMPT_CLOSED "$P_OK" 1 "$HEADERS_OK" "$PRODUCER" 1790541463              # timestamp numerico
 sleep 15
-n=$(scores | grep -c 'SCORE_CALCULATED')
+# Una lectura vacia (broker lento) no equivale a "cero scores": se reintenta hasta ver el del bloque 1.
+esperar_scores 1
+n=$(echo "$encontrados" | grep -c 'SCORE_CALCULATED')
 [ "$n" -eq 1 ] && ok "2  sigue habiendo un solo score (eventId repetido, otro eventType e invalidos no lo duplican)" || fail "2  hay $n scores y se esperaba 1"
 
-dlt=$(psql_llm "select raw_value || ' | ' || reason from llm.event_dead_letter where raw_value like '%$COHORT%'")
+# Los nueve rechazos tienen que estar en la tabla, por campo (cohorte) y no por texto crudo. Si el writer
+# volviera a guardar solo raw_value, payload quedaria vacio y fallan los nueve casos de abajo.
+esperar_rechazos "$EV_A" "$EV_B" "$EV_C" "$EV_V" "$EV_SIN_TP" "$EV_TP_MAL" "$EV_SIN_RID" "$EV_PROD" "$EV_TS"
+cuerpos=$(psql_llm "select count(*) from llm.event_dead_letter where payload ->> 'courseCohortId' = '$COHORT' and raw_value is not null")
+[ "$cuerpos" = "0" ] && ok "2  la dead-letter del evaluador no guarda el cuerpo del aviso (raw_value nulo)" || fail "2  $cuerpos fila(s) de dead-letter guardan el cuerpo en raw_value"
 for par in "$EV_A:sin attemptId" "$EV_B:attemptId no UUID" "$EV_C:transcript no es array" "$EV_V:sin eventVersion" \
            "$EV_SIN_TP:sin traceparent" "$EV_TP_MAL:traceparent no W3C" "$EV_SIN_RID:sin X-Request-Id" \
            "$EV_PROD:producer fuera de formato" "$EV_TS:timestamp numerico"; do
