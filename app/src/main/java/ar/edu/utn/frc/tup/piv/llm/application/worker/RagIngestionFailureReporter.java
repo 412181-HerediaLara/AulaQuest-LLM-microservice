@@ -3,12 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIngestionFailedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -17,11 +20,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Mueve un trabajo a Dead-Letter y publica
- * {@code COURSE_MATERIAL_INGESTION_FAILED} por el outbox en una sola
- * transacción: separadas, una caída entre el UPDATE y el insert dejaba el
- * material en DLQ sin que Tema 02 se enterara. La transacción es corta a
- * propósito: no envuelve la extracción ni las llamadas al AI Gateway. */
+// Separadas, una caída entre el UPDATE y el insert dejaba el material cerrado
+// sin que Tema 02 se enterara. La transacción es corta a propósito: no envuelve
+// la extracción ni las llamadas al AI Gateway.
+/** Cierra un trabajo y publica su resultado a Tema 02 por el outbox en una
+ * sola transacción: {@code MATERIAL_INDEXING_FAILED} o
+ * {@code MATERIAL_INDEXED} (#7444). */
 @Component
 public class RagIngestionFailureReporter {
   /** Cola interna de trabajos. */
@@ -56,28 +60,79 @@ public class RagIngestionFailureReporter {
    * @param job trabajo a descartar
    * @param attempts intentos consumidos, incluido este
    * @param reason causa legible, conservada solo en {@code last_error}
-   * @param details código estable para el evento, sin URL ni excepción */
+   * @param details código interno estable; el evento lleva su motivo del
+   *     contrato ({@link MaterialIndexingFailureReason}) */
   @Transactional
   public void discardAndReport(
       RagIngestionJob job, int attempts, String reason, String details) {
-    jobs.markDeadLetter(job.id(), attempts, reason);
+    if (!jobs.markDeadLetter(job.id(), attempts, reason)) {
+      // Ya no estaba RUNNING: el material se retiró mientras se procesaba y un
+      // retiro no tiene resultado (#7610). Publicar acá le daría dos a Tema 02.
+      return;
+    }
     metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
     publish(job, details);
   }
 
-  /** Marca un trabajo como FAILED (recuperable) sin publicar
-   * {@code COURSE_MATERIAL_INGESTION_FAILED}: reservado a fallos permanentes.
-   * @param job trabajo a marcar
+  /** Cierra el trabajo como SUCCEEDED y publica {@code MATERIAL_INDEXED}
+   * (#7444). Si el material se retiró mientras se indexaba, no publica nada.
+   * @param job trabajo indexado
+   * @param document versión indexada, o la ya existente si era un reproceso
+   * @param reportedVersion versión a declarar indexada (la decide el indexador)
+   * @return {@code true} si cerró el trabajo y encoló el evento */
+  @Transactional
+  public boolean completeAndReport(
+      RagIngestionJob job, RagDocument document, int reportedVersion) {
+    if (!jobs.markSucceeded(job.id(), document.id())) {
+      return false;
+    }
+    // Solo los trabajos del contrato de ingesta por referencia (con mediaType)
+    // notifican a Cursos; los previos a la referencia se gestionan por la API.
+    // Es la misma guarda que reportFailed: un resultado de un job legacy no
+    // tiene a quién avisarle.
+    if (job.source().mediaType() == null) {
+      return true;
+    }
+    withJobCorrelation(
+        job,
+        () ->
+            // Key materialId (contrato con Tema 02): ordena los resultados de un
+            // mismo material, que es lo que Cursos reconcilia.
+            // El reportedVersion lo decide el indexador (#7611): cuando el
+            // trabajo quedó superado por una versión activa más nueva, no se
+            // anuncia la versión del job con el chunkCount de esa otra versión.
+            // La publicación repetida de un material ya indexado se deduplica en
+            // #7611.
+            eventProducer.enqueue(
+                KafkaTopics.LLM_EVENTS,
+                job.contentId(),
+                RagIngestionJobWorker.MATERIAL_INDEXED,
+                new MaterialIndexedPayload(
+                    job.contentId(), reportedVersion, job.courseCohortId(),
+                    document.chunkCount())));
+    return true;
+  }
+
+  // Un trabajo por referencia no se puede reintentar (markFailed purga la URL
+  // prefirmada y solo Cursos puede republicar): su FAILED es terminal y publica
+  // MATERIAL_INDEXING_FAILED (#7610). Los previos al contrato siguen
+  // reintentables por la API y no publican nada.
+  /** @param job trabajo a marcar como FAILED
    * @param attempts intentos consumidos
    * @param reason causa legible
-   * @param details código estable de fallo, solo para la métrica */
+   * @param details código estable de fallo */
   @Transactional
   public void reportFailed(
       RagIngestionJob job, int attempts, String reason, String details) {
-    jobs.markFailed(job.id(), attempts, reason);
+    if (!jobs.markFailed(job.id(), attempts, reason)) {
+      return;
+    }
     metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(RagJobState.FAILED);
+    if (job.source().mediaType() != null) {
+      publish(job, details);
+    }
   }
 
   /** Recupera los RUNNING huérfanos y notifica los que agotaron sus intentos.
@@ -99,12 +154,31 @@ public class RagIngestionFailureReporter {
     return discarded;
   }
 
-  /** Publica el evento con la correlación del trabajo, no la del hilo. El
-   * worker corre en el scheduler, sin MDC, así que sin esto el outbox abriría una
-   * traza nueva y se perdería el vínculo con el evento que originó la ingesta.
-   * @param job trabajo fallido
+  /** @param job trabajo fallido
    * @param details código estable del tipo de fallo, sin URL ni excepción */
   private void publish(RagIngestionJob job, String details) {
+    withJobCorrelation(
+        job,
+        () ->
+            // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02):
+            // los dos resultados de un material quedan en la misma partición.
+            eventProducer.enqueue(
+                KafkaTopics.LLM_EVENTS,
+                job.contentId(),
+                RagIngestionJobWorker.MATERIAL_INDEXING_FAILED,
+                new MaterialIndexingFailedPayload(
+                    job.contentId(),
+                    job.version(),
+                    job.courseCohortId(),
+                    MaterialIndexingFailureReason.fromDetails(details))));
+  }
+
+  /** Publica con la correlación del trabajo, no la del hilo. El worker corre
+   * en el scheduler, sin MDC, así que sin esto el outbox abriría una traza
+   * nueva y se perdería el vínculo con el evento que originó la ingesta.
+   * @param job trabajo cuyo resultado se publica
+   * @param publication escritura en el outbox */
+  private static void withJobCorrelation(RagIngestionJob job, Runnable publication) {
     String previousRequestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     String previousTraceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     if (job.requestId() != null) {
@@ -114,17 +188,7 @@ public class RagIngestionFailureReporter {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
     }
     try {
-      // course_cohorte_id es la clave de particion obligatoria (AGENTS.md §2):
-      // asi Tema 02 recibe en orden todos los fallos de una cohorte.
-      eventProducer.enqueue(
-          KafkaTopics.LLM_EVENTS,
-          job.courseCohortId().toString(),
-          RagIngestionJobWorker.INGESTION_FAILED,
-          new MaterialIngestionFailedPayload(
-              job.courseCohortId(),
-              job.contentId(),
-              RagIngestionJobWorker.PERMANENT_ERROR,
-              details));
+      publication.run();
     } finally {
       restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequestId);
       restore(TraceContext.TRACEPARENT_MDC_KEY, previousTraceparent);

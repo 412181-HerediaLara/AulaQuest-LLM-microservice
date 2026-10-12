@@ -7,8 +7,13 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,9 +55,24 @@ class PresignedObjectDownloadAdapterTest {
     wireMock.stubFor(
         get(urlEqualTo("/object")).willReturn(aResponse().withStatus(200).withBody(pdf)));
 
-    byte[] body = adapter(1024 * 1024).download(wireMock.baseUrl() + "/object", "tp", "req");
+    DownloadedObject body =
+        adapter(1024 * 1024).download(wireMock.baseUrl() + "/object", "tp", "req");
 
-    assertThat(body).isEqualTo(pdf);
+    assertThat(body.bytes()).isEqualTo(pdf);
+  }
+
+  @Test
+  void theSha256IsComputedWhileReadingTheBody() throws Exception {
+    // Más grande que un bloque de lectura: el digest tiene que cubrir todos.
+    byte[] pdf = ("%PDF-1.7 " + "x".repeat(20_000)).getBytes(StandardCharsets.UTF_8);
+    wireMock.stubFor(
+        get(urlEqualTo("/object")).willReturn(aResponse().withStatus(200).withBody(pdf)));
+
+    DownloadedObject body =
+        adapter(1024 * 1024).download(wireMock.baseUrl() + "/object", null, null);
+
+    assertThat(body.sha256())
+        .isEqualTo(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pdf)));
   }
 
   @Test
@@ -88,9 +108,10 @@ class PresignedObjectDownloadAdapterTest {
   void anEmptyBodyIsRejected() {
     wireMock.stubFor(get(urlEqualTo("/empty")).willReturn(aResponse().withStatus(200)));
 
+    // Vacío es un archivo inválido y permanente (#7607), no un fallo de red.
     assertThatThrownBy(() -> adapter(1024).download(wireMock.baseUrl() + "/empty", null, null))
-        .isInstanceOf(ObjectDownloadException.class)
-        .hasFieldOrPropertyWithValue("status", 0);
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class, e -> assertThat(e.code()).isEqualTo("INVALID_FILE"));
   }
 
   @Test
