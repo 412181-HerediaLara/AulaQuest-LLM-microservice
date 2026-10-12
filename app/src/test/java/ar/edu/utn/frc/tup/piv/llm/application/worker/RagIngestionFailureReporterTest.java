@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker.MaterialIngestionFailedPayload;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -69,6 +70,49 @@ class RagIngestionFailureReporterTest {
   @AfterEach
   void clearMdc() {
     MDC.clear();
+  }
+
+  @Test
+  void completingTheJobPublishesMaterialIndexedKeyedByMaterial() {
+    RagIngestionJob job = aJob();
+    RagDocument document = indexed(job, 7);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document)).isTrue();
+
+    ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXED),
+            payload.capture());
+    assertThat(payload.getValue())
+        .isEqualTo(
+            new RagIngestionJobWorker.MaterialIndexedPayload(
+                job.contentId(), job.version(), cohort, 7));
+    assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT);
+    assertThat(requestIdsSeenByTheOutbox).containsExactly(REQUEST_ID);
+    assertThat(MDC.get(TraceContext.TRACEPARENT_MDC_KEY)).isNull();
+  }
+
+  @Test
+  void aJobThatIsNoLongerRunningPublishesNothing() {
+    RagIngestionJob job = aJob();
+    RagDocument document = indexed(job, 3);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(false);
+
+    assertThat(reporter.completeAndReport(job, document)).isFalse();
+
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  private RagDocument indexed(RagIngestionJob job, int chunks) {
+    return new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("f.pdf", 1, 1, chunks, "p", "FILE", job.version(),
+            job.contentId()),
+        new RagDocument.Lifecycle(true));
   }
 
   @Test

@@ -83,6 +83,7 @@ class RagIngestionJobWorkerTest {
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
+    when(failures.completeAndReport(any(), any())).thenReturn(true);
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
     worker = newWorker(true);
   }
@@ -183,7 +184,22 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "texto principal")));
-    verify(jobs).markSucceeded(job.id(), indexed.id());
+    verify(failures).completeAndReport(job, indexed);
+  }
+
+  @Test
+  void aJobClosedWhileIndexingRecordsNoSuccess() {
+    // Retirado mientras se indexaba: el reporter no cierra el trabajo ni publica.
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(eq(job), anyList())).thenReturn(document());
+    when(failures.completeAndReport(any(), any())).thenReturn(false);
+
+    worker.processNext();
+
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
   }
 
   @Test
@@ -219,7 +235,7 @@ class RagIngestionJobWorkerTest {
 
     verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
     verify(courseContent, never()).downloadDocument(any(), any(), any());
-    verify(jobs).markSucceeded(any(), any());
+    verify(failures).completeAndReport(any(), any());
   }
 
   @Test
@@ -236,7 +252,7 @@ class RagIngestionJobWorkerTest {
     verify(failures).discardAndReport(eq(job), eq(1), any(), eq("HASH_MISMATCH"));
     verify(documentExtraction, never()).extractTextWithPages(any());
     verify(ingestion, never()).ingestText(any(), anyList(), any());
-    verify(jobs, never()).markSucceeded(any(), any());
+    verify(failures, never()).completeAndReport(any(), any());
   }
 
   @Test
@@ -252,7 +268,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).markSucceeded(any(), any());
+    verify(failures).completeAndReport(any(), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
@@ -342,7 +358,7 @@ class RagIngestionJobWorkerTest {
 
     verify(courseContent).downloadDocument("/download", "tp", "req");
     verify(objectDownload, never()).download(any(), any(), any());
-    verify(jobs).markSucceeded(any(), any());
+    verify(failures).completeAndReport(any(), any());
   }
 
   @Test

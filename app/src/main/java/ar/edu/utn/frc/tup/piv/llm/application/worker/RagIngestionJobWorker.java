@@ -44,6 +44,9 @@ public class RagIngestionJobWorker {
   /** eventType de plataforma del fallo permanente, hacia Tema 02. */
   static final String INGESTION_FAILED = "COURSE_MATERIAL_INGESTION_FAILED";
 
+  /** eventType del resultado exitoso de la ingesta, hacia Tema 02 (#7444). */
+  static final String MATERIAL_INDEXED = "MATERIAL_INDEXED";
+
   /** Razón estable informada al emisor del evento. */
   static final String PERMANENT_ERROR = "PERMANENT_ERROR";
 
@@ -129,7 +132,7 @@ public class RagIngestionJobWorker {
   /** Clasifica los fallos del trabajo y resuelve su código estable. */
   private final RagJobFailureClassifier failureClassifier = new RagJobFailureClassifier();
 
-  /** Descarta el trabajo y notifica el fallo a Tema 02 en una transacción. */
+  /** Cierra el trabajo y publica su resultado a Tema 02 en una transacción. */
   private final RagIngestionFailureReporter failures;
 
   /** Métricas de observabilidad RAG (gauge de trabajos en ejecución, #4009). */
@@ -274,7 +277,12 @@ public class RagIngestionJobWorker {
           extracted.bytes() == null
               ? ingestion.ingestText(job, extracted.pages())
               : ingestion.ingestText(job, extracted.pages(), extracted.bytes());
-      jobs.markSucceeded(job.id(), document.id());
+      if (!failures.completeAndReport(job, document)) {
+        // Retirado mientras se indexaba: el listener ya cerró el trabajo.
+        LOG.info("Ingesta terminada sobre un trabajo ya cerrado, sin resultado [jobId={}]",
+            job.id());
+        return;
+      }
       metrics.recordJobStateTransition(RagJobState.SUCCEEDED);
       metrics.recordPagesExtracted(document.pageCount(), job.sourceType().name(), "text");
       metrics.recordChunksCreated(document.chunkCount(), job.sourceType().name());
@@ -435,4 +443,13 @@ public class RagIngestionJobWorker {
    * @param details código estable del tipo de fallo, sin URL ni excepción */
   public record MaterialIngestionFailedPayload(
       UUID courseCohortId, String contentId, String reason, String details) { }
+
+  /** Payload del evento {@code MATERIAL_INDEXED} (contrato de ingesta por
+   * referencia con Tema 02, #7444).
+   * @param materialId identidad del material en Cursos
+   * @param version versión indexada
+   * @param courseCohortId cohorte propietaria
+   * @param chunkCount fragmentos indexados */
+  public record MaterialIndexedPayload(
+      String materialId, int version, UUID courseCohortId, int chunkCount) { }
 }
