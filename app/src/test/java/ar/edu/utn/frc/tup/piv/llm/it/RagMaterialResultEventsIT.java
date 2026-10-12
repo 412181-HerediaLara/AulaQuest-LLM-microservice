@@ -5,8 +5,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -26,6 +30,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,10 +38,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * HU #3964 con Postgres real: el resultado de la ingesta por referencia sale por el outbox hacia
- * Tema 02 (#7444, #7610). Del almacenamiento solo se simula la descarga; la extracción del PDF, el
+ * Tema 02 (#7444, #7610), exactamente uno por material, o ninguno si se retiró. Del almacenamiento solo se simula la descarga; la extracción del PDF, el
  * indexado y el outbox son los reales.
  *
  * <p>Mismas propiedades y beans que {@link RagIngestionRetryFlowIT}, para que reutilicen el
@@ -62,6 +68,8 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
 
   @Autowired private RagIngestionJobRepository jobs;
   @Autowired private RagIngestionJobWorker worker;
+  @Autowired private RagMaterialRetirementService retirement;
+  @Autowired private RagQualityService quality;
 
   @MockitoBean private UrlExtractionPort urlExtraction;
   @MockitoBean private ObjectDownloadPort objectDownload;
@@ -69,6 +77,19 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
 
   private UUID cohortId;
   private String materialId;
+
+  /** El umbral de calidad solo rechaza con {@code llm.rag.quality.enforce=true}
+   * (falso por defecto). Se enciende sobre el bean y no por propiedad para no
+   * abrir otro contexto de Spring. */
+  @BeforeEach
+  void enforceQuality() {
+    ReflectionTestUtils.setField(quality, "enforce", true);
+  }
+
+  @AfterEach
+  void restoreQuality() {
+    ReflectionTestUtils.setField(quality, "enforce", false);
+  }
 
   @BeforeEach
   void freshMaterial() {
@@ -107,6 +128,112 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
     assertThat(String.valueOf(event.get("request_id"))).isEqualTo("req-" + materialId);
     assertThat(String.valueOf(event.get("traceparent"))).contains(TRACE_ID);
     assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Una falla de calidad terminal publica MATERIAL_INDEXING_FAILED QUALITY_CHECK_FAILED")
+  void aTerminalQualityFailurePublishesQualityCheckFailed() throws Exception {
+    byte[] pdf = pdf("Poco texto.", 1);
+    RagIngestionJob job = enqueued(pdf, sha256(pdf));
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+
+    assertThat(jobs.findById(job.id()).orElseThrow().state()).isEqualTo(RagJobState.FAILED);
+    assertThat(outbox("MATERIAL_INDEXED")).isEmpty();
+    List<Map<String, Object>> failed = outbox("MATERIAL_INDEXING_FAILED");
+    assertThat(failed).hasSize(1);
+    assertThat(failed.get(0)).containsEntry("message_key", materialId);
+    assertThat(json.readTree(String.valueOf(failed.get(0).get("payload")))
+            .path("failureReason").asText())
+        .isEqualTo("QUALITY_CHECK_FAILED");
+  }
+
+  @Test
+  @DisplayName("Un material retirado mientras se procesaba no publica ningún resultado")
+  void aMaterialRetiredWhileProcessingPublishesNothing() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob job = enqueued(pdf, sha256(pdf));
+    retiredWhileDownloading(pdf);
+
+    worker.processNext();
+
+    assertThat(jobs.findById(job.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.DEAD_LETTER);
+    assertThat(outbox("MATERIAL_INDEXED")).isEmpty();
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
+  }
+
+  /** Cada final posible del trabajo, con el resultado que tiene que dejar. */
+  private enum Outcome {
+    INDEXED(RagJobState.SUCCEEDED, 1, 0),
+    ACCESS_DENIED(RagJobState.DEAD_LETTER, 0, 1),
+    HASH_MISMATCH(RagJobState.DEAD_LETTER, 0, 1),
+    NOT_FOUND_AFTER_RETRIES(RagJobState.DEAD_LETTER, 0, 1),
+    QUALITY(RagJobState.FAILED, 0, 1),
+    RETIRED(RagJobState.DEAD_LETTER, 0, 0);
+
+    final RagJobState state;
+    final int indexed;
+    final int failed;
+
+    Outcome(RagJobState stateArg, int indexedArg, int failedArg) {
+      this.state = stateArg;
+      this.indexed = indexedArg;
+      this.failed = failedArg;
+    }
+  }
+
+  @Test
+  @DisplayName("Cada estado final deja exactamente un resultado, o ninguno si se retiró")
+  void everyFinalStateLeavesExactlyOneResult() throws Exception {
+    for (Outcome outcome : Outcome.values()) {
+      freshMaterial();
+      org.mockito.Mockito.reset(objectDownload);
+      byte[] pdf = outcome == Outcome.QUALITY ? pdf("Poco texto.", 1) : pdf(LINE, 40);
+      RagIngestionJob job = enqueued(pdf, sha256(pdf));
+      switch (outcome) {
+        case ACCESS_DENIED ->
+            org.mockito.Mockito.doThrow(new ObjectDownloadException("rechazada", 403))
+                .when(objectDownload).download(any(), any(), any());
+        case NOT_FOUND_AFTER_RETRIES ->
+            org.mockito.Mockito.doThrow(new ObjectDownloadException("no existe", 404))
+                .when(objectDownload).download(any(), any(), any());
+        case HASH_MISMATCH ->
+            when(objectDownload.download(any(), any(), any()))
+                .thenReturn(new DownloadedObject(pdf, "0".repeat(64)));
+        case RETIRED -> retiredWhileDownloading(pdf);
+        default ->
+            when(objectDownload.download(any(), any(), any()))
+                .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+      }
+
+      // Hasta cuatro ejecuciones: alcanza para agotar los reintentos del 404.
+      for (int attempt = 0; attempt < 4; attempt++) {
+        worker.processNext();
+        jdbc.update(
+            "update llm.rag_ingestion_jobs set next_attempt_at = now() where id = ?", job.id());
+      }
+
+      assertThat(jobs.findById(job.id()).orElseThrow().state()).as(outcome.name())
+          .isEqualTo(outcome.state);
+      assertThat(outbox("MATERIAL_INDEXED")).as(outcome.name()).hasSize(outcome.indexed);
+      assertThat(outbox("MATERIAL_INDEXING_FAILED")).as(outcome.name())
+          .hasSize(outcome.failed);
+    }
+  }
+
+  /** El almacenamiento devuelve el PDF, pero mientras tanto Cursos retiró el
+   * material por el mismo camino que {@code COURSE_MATERIAL_RETIRED}. */
+  private void retiredWhileDownloading(byte[] pdf) {
+    when(objectDownload.download(any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              retirement.retireMaterial(
+                  cohortId, materialId, RagVersionAuditPort.Actor.system(), "retirado");
+              return new DownloadedObject(pdf, sha256(pdf));
+            });
   }
 
   private RagIngestionJob enqueued(byte[] pdf, String declaredHash) {

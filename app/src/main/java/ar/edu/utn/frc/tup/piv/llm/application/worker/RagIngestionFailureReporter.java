@@ -64,7 +64,11 @@ public class RagIngestionFailureReporter {
   @Transactional
   public void discardAndReport(
       RagIngestionJob job, int attempts, String reason, String details) {
-    jobs.markDeadLetter(job.id(), attempts, reason);
+    if (!jobs.markDeadLetter(job.id(), attempts, reason)) {
+      // Ya no estaba RUNNING: el material se retiró mientras se procesaba y un
+      // retiro no tiene resultado (#7610). Publicar acá le daría dos a Tema 02.
+      return;
+    }
     metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
     publish(job, details);
@@ -96,18 +100,26 @@ public class RagIngestionFailureReporter {
     return true;
   }
 
-  /** Marca un trabajo como FAILED (recuperable) sin publicar
-   * {@code MATERIAL_INDEXING_FAILED}: reservado a fallos permanentes.
+  /** Marca un trabajo como FAILED (recuperable). Un trabajo por referencia no
+   * se puede reintentar ({@code markFailed} purga la URL prefirmada y solo
+   * Cursos puede republicar): su FAILED es terminal y publica
+   * {@code MATERIAL_INDEXING_FAILED} (#7610). Los anteriores al contrato siguen
+   * reintentables por la API y no publican nada.
    * @param job trabajo a marcar
    * @param attempts intentos consumidos
    * @param reason causa legible
-   * @param details código estable de fallo, solo para la métrica */
+   * @param details código estable de fallo */
   @Transactional
   public void reportFailed(
       RagIngestionJob job, int attempts, String reason, String details) {
-    jobs.markFailed(job.id(), attempts, reason);
+    if (!jobs.markFailed(job.id(), attempts, reason)) {
+      return;
+    }
     metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(RagJobState.FAILED);
+    if (job.source().mediaType() != null) {
+      publish(job, details);
+    }
   }
 
   /** Recupera los RUNNING huérfanos y notifica los que agotaron sus intentos.
