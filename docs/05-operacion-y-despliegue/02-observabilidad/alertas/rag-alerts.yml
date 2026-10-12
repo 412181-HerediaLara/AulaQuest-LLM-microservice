@@ -1,4 +1,4 @@
-# Reglas de alerta Prometheus del pipeline RAG (HU #4008, tarea #4010).
+# Reglas de alerta Prometheus del pipeline RAG (HU #4008, tareas #4010/#7618).
 # Las métricas provienen de Micrometer (`RagMetrics`): los `.` se convierten en `_`
 # y los counters/timers agregan el sufijo `_total` / `_seconds`.
 groups:

@@ -1,0 +1,50 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Corre {@code promtool test rules} sobre las reglas de alerta del RAG (HU #4008, tareas 7618/4011)
+ * cuando {@code promtool} está en el PATH, para comprobar que las alertas se **disparan** ante un
+ * fallo con un código canónico nuevo y ante un material sin resultado. Si no está, se omite: la
+ * estructura de las reglas la valida igual {@link RagAlertsRulesTest}.
+ */
+class RagAlertsPromtoolTest {
+
+  @Test
+  void alertRulesFireForANewFailureCodeAndForAMissingResult() throws Exception {
+    Assumptions.assumeTrue(promtoolAvailable(), "promtool no está en el PATH; se omite la prueba");
+    Path script = repoRoot().resolve("scripts").resolve("validate-rag-alerts.sh");
+    Process process = new ProcessBuilder("bash", script.toString()).inheritIO().start();
+    assertThat(process.waitFor()).as("promtool test rules").isZero();
+  }
+
+  private static boolean promtoolAvailable() {
+    try {
+      Process process =
+          new ProcessBuilder("promtool", "--version").redirectErrorStream(true).start();
+      process.getInputStream().readAllBytes();
+      return process.waitFor() == 0;
+    } catch (IOException notAvailable) {
+      return false;
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  private static Path repoRoot() {
+    for (Path directory = Path.of("").toAbsolutePath(); directory != null;
+        directory = directory.getParent()) {
+      if (Files.exists(directory.resolve("scripts").resolve("validate-rag-alerts.sh"))) {
+        return directory;
+      }
+    }
+    throw new IllegalStateException("No se encontró la raíz del repo con el script de alertas");
+  }
+}
