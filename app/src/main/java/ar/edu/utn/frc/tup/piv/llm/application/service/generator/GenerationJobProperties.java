@@ -29,7 +29,10 @@ public class GenerationJobProperties {
 
   /** Pedidos que un docente puede hacer por día en un curso-cohorte. */
   private int dailyLimit = DEFAULT_DAILY_QUOTA;
-  /** Productor de contenido: {@code simulated} (por defecto) o {@code real}. */
+  /**
+   * Productor de contenido: {@code simulated} (por defecto), {@code real} o
+   * {@code demo} (material en memoria y solo el proveedor fake).
+   */
   private String producer = PRODUCER_SIMULATED;
   /** Intentos totales por pedido. */
   private int maxAttempts = DEFAULT_MAX_ATTEMPTS;
