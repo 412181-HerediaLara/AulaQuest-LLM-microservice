@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -95,8 +96,11 @@ public class RagIngestionJobWorker {
   /** Extrae el texto principal de una URL externa (LINK). */
   private final UrlExtractionPort urlExtraction;
 
-  /** Descarga binarios y transcripciones de Cursos por el Gateway (FILE/VIDEO). */
+  /** Descarga binarios y transcripciones de Cursos por el Gateway (VIDEO). */
   private final CourseContentPort courseContent;
+
+  /** Descarga el PDF por la URL prefirmada del almacenamiento (FILE, T17). */
+  private final ObjectDownloadPort objectDownload;
 
   /** Extrae la transcripción de subtítulos de un video (VIDEO). */
   private final VideoTranscriptPort videoTranscript;
@@ -134,7 +138,8 @@ public class RagIngestionJobWorker {
     this.jobs = dependencies.jobs();
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
-    this.courseContent = dependencies.extractors().courseContent();
+    this.courseContent = dependencies.extractors().downloads().courseContent();
+    this.objectDownload = dependencies.extractors().downloads().objectDownload();
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documentExtraction();
     this.diagramEnricher =
@@ -152,18 +157,25 @@ public class RagIngestionJobWorker {
     this.backoff = options.backoff();
   }
 
-  /** Extractores de texto por tipo de material.
+  /** Extractores por tipo de material.
    * @param urlExtraction extractor de enlaces (LINK)
-   * @param courseContent descarga de Cursos (FILE/VIDEO)
+   * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documentExtraction extracción de documentos (FILE)
-   * @param diagramDetector detección de diagramas del PDF (FILE, #3989) */
+   * @param diagramDetector detección de diagramas del PDF (FILE) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
-      CourseContentPort courseContent,
+      Downloads downloads,
       VideoTranscriptPort videoTranscript,
       DocumentExtractionPort documentExtraction,
-      DiagramDetectionPort diagramDetector) { }
+      DiagramDetectionPort diagramDetector) {
+
+    /** Descargas de material.
+     * @param courseContent descarga de transcripciones de Cursos (VIDEO)
+     * @param objectDownload descarga el PDF por URL prefirmada (FILE, T17) */
+    public record Downloads(
+        CourseContentPort courseContent, ObjectDownloadPort objectDownload) { }
+  }
 
   /** Colaboradores de extracción, indexado y reporte de fallos del worker.
    * @param jobs cola interna de trabajos
@@ -289,12 +301,35 @@ public class RagIngestionJobWorker {
     };
   }
 
-  /** Descarga el binario por el Gateway, lo valida y extrae texto y páginas.
+  /** Descarga el PDF por la URL prefirmada, valida el descriptor declarado
+   * (tipo y tamaño) y la firma binaria, y extrae texto y páginas. Los jobs
+   * anteriores al contrato de referencia (sin {@code mediaType}) siguen por el
+   * Gateway con su ruta relativa, para no morir al desplegar (T17).
    * @param job trabajo FILE
    * @return las páginas extraídas y el binario descargado */
   private Extraction extractFile(RagIngestionJob job) {
+    if (job.source().mediaType() == null) {
+      return extractLegacyFile(job);
+    }
+    // Rechazo temprano por metadatos declarados, antes de descargar (T19).
+    uploadValidator.validatePdfMediaType(job.source().mediaType());
+    uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
+    byte[] bytes = objectDownload.download(job.url(), job.traceparent(), job.requestId());
+    uploadValidator.validatePdfSignature(bytes);
+    return extractPdf(bytes);
+  }
+
+  /** Job FILE previo al contrato: ruta relativa del Gateway y validación
+   * multi-formato como antes del deploy.
+   * @param job trabajo FILE legacy
+   * @return las páginas extraídas y el binario descargado */
+  private Extraction extractLegacyFile(RagIngestionJob job) {
     byte[] bytes = courseContent.downloadDocument(job.url(), job.traceparent(), job.requestId());
     uploadValidator.validateContent(bytes, job.contentId());
+    return extractPdf(bytes);
+  }
+
+  private Extraction extractPdf(byte[] bytes) {
     try {
       List<ExtractedPage> pages = documentExtraction.extractTextWithPages(bytes).pages();
       return new Extraction(diagramEnricher.enrich(pages, bytes), bytes);

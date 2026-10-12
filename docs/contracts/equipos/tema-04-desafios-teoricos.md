@@ -84,7 +84,9 @@ son de Tema 07, y la validación queda donde está el dato.
   cursos no sea válido, el server puede correr con `require-membership=false`. En ese modo cualquier
   `PROFESSOR` opera sobre cualquier `courseCohortId` y ve el material de esa cohorte, y courses no se
   consulta. Se vuelve a `true` cuando Identity dé el alta del cliente (historia 8091). Pasar de un modo a
-  otro cambia quién recibe `403`, así que se avisa a Tema 04.
+  otro cambia quién recibe `403`, así que se avisa a Tema 04. Mientras dure la excepción el generador solo
+  corre con el productor simulado: con el productor real y `require-membership=false`, `llm-service` no
+  arranca (cambio operativo de Tema 07, no del contrato HTTP).
 - **Respuestas:**
 
   | Situación | Respuesta |

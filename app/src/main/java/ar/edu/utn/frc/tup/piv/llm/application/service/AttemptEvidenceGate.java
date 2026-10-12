@@ -40,7 +40,7 @@ final class AttemptEvidenceGate {
 
   /** Resuelve el intento y deja asentado el resultado: escribe, porque publica
    * el evento sin nota o cierra la fila diferida de un duplicado. Antes toma un
-   * candado por intento, hasta el commit.
+   * candado por intento, que dura hasta el commit, llamada al modelo incluida.
    * @param attempt intento cerrado que se quiere evaluar
    * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
   Admission resolve(ClosedAttempt attempt) {

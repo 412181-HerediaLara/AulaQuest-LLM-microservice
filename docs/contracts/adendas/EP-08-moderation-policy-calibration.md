@@ -1,15 +1,15 @@
-# Adenda EP-08 · MOD-H10b — Calibrar, previsualizar y examinar la política (contrato 3.8.0)
+# Adenda EP-08 · MOD-H10b — Calibrar, previsualizar y examinar la política (contrato 3.9.0)
 
-> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.8.0), con su controller
+> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.9.0), con su controller
 > (`ModerationPolicyCalibrationController`). La regla de activación está en `PolicyActivationRule`. Decisiones aprobadas por
-> Disca el 2026-10-11 (abajo). Antes de H10b están V95 y las versiones/activaciones de la 3.7.0; el caché de respuestas es V96.
+> Disca el 2026-10-11 (abajo). Antes de H10b están V95 y las versiones/activaciones de la 3.8.0; el caché de respuestas es V96.
 
 Cambio **aditivo** salvo una regla nueva sobre `POST /admin/moderation/policy/activations` (ver "Regla de activación").
 Cuatro operaciones bajo `/admin/moderation/policy`. No toca `/api/llm/**` ni el contrato con chat.
 
 ## Reglas
 
-- **Autorización:** la misma del corpus y de la 3.7.0 (`backoffice-service`, ADMIN, scope `llm.moderation-corpus.manage`).
+- **Autorización:** la misma del corpus y de la 3.8.0 (`backoffice-service`, ADMIN, scope `llm.moderation-corpus.manage`).
 - **Severidad** en el cable: `LOW/MEDIUM/HIGH`. Ningún texto de mensaje en cuerpos ni errores: los casos se nombran por su
   `case_ref`. Ninguna operación acepta texto libre: solo los sets del corpus (`CALIBRATION`, `GOLDEN`). Mensajes de alumnos nunca.
 - **Las respuestas de los proveedores se guardan una sola vez** por (texto que recibió el proveedor, proveedor, modelo,
@@ -34,11 +34,11 @@ Cuatro operaciones bajo `/admin/moderation/policy`. No toca `/api/llm/**` ni el 
 1. `GET /responses` → "faltan 100 llamadas al safeguard, unos 50 min".
 2. `POST /responses/completions` con `confirmed_calls: 100` → 202. `GET /responses` muestra cuánto falta mientras corre.
 3. `POST /calibrations` → tabla por proveedor y política propuesta (umbrales y mapa por categoría del proveedor).
-4. `POST /versions` (3.7.0) con esa propuesta → versión guardada y pareada con el golden.
+4. `POST /versions` (3.8.0) con esa propuesta → versión guardada y pareada con el golden.
 5. `GET /versions/{version}/preview` → diferencia y examen (el examen se guarda por `(policy_hash, golden_version)`).
-6. `POST /activations` (3.7.0) → activa, o vuelve atrás.
+6. `POST /activations` (3.8.0) → activa, o vuelve atrás.
 
-### Regla de activación (cambia `POST /activations` de la 3.7.0)
+### Regla de activación (cambia `POST /activations` de la 3.8.0)
 
 Antes de activar, la versión necesita un examen guardado contra su golden pareado (paso 5).
 - Sin examen: **422** `exam_missing`.
@@ -186,7 +186,7 @@ las que deciden bloquean la activación**, las demás son informativas.
         meets_target: {type: boolean, description: 'true si todos los que deciden bloquean al menos el 90 % y no tienen falsos positivos'}
 ```
 
-Componentes de respuesta (mismo estilo que los de la 3.7.0): `ModerationPolicyResponses` → `ModerationPolicyResponsesStatus`,
+Componentes de respuesta (mismo estilo que los de la 3.8.0): `ModerationPolicyResponses` → `ModerationPolicyResponsesStatus`,
 `ModerationPolicyCalibration` y `ModerationPolicyPreview`.
 
 ## Decisiones tomadas (Disca, 2026-10-11)
