@@ -74,13 +74,13 @@ channels:
     x-topic-status: available
     description: >
       Dominio Cursos (Tema 02). Consumido por llm-service. Key: courseCohortId (ordena
-      los eventos de una cohorte). De acá entran COURSE_MATERIAL_UPLOADED, _UPDATED y
-      _REMOVED, que disparan la ingesta asíncrona de material (archivo, enlace o video).
+      los eventos de una cohorte). De acá entran COURSE_MATERIAL_PUBLISHED y
+      COURSE_MATERIAL_RETIRED: el descriptor de publicación usa payload snake_case y la URL
+      prefirmada autorizada para la ingesta asíncrona.
     messages:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
-      materialUploaded: { $ref: '#/components/messages/CourseMaterialUploaded' }
-      materialUpdated: { $ref: '#/components/messages/CourseMaterialUpdated' }
-      materialRemoved: { $ref: '#/components/messages/CourseMaterialRemoved' }
+      materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
+      materialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
   administration.events:
     address: administration.events
     x-topic-status: available
@@ -96,10 +96,16 @@ operations:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: proposed
-  consumeCourseMaterial:
+  consumeCourseMaterialPublished:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: implemented
+    x-message-key: course_cohort_id
+  consumeCourseMaterialRetired:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -173,7 +179,7 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
-    x-message-key: courseCohortId
+    x-message-key: course_cohort_id
 components:
   messages:
     AttemptClosed:
@@ -218,15 +224,12 @@ components:
     ModerationDecisionExpired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ModerationDecisionExpiredEvent' }
-    CourseMaterialUploaded:
+    CourseMaterialPublished:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
-      payload: { $ref: '#/components/schemas/CourseMaterialEvent' }
-    CourseMaterialUpdated:
+      payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
+    CourseMaterialRetired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
-      payload: { $ref: '#/components/schemas/CourseMaterialEvent' }
-    CourseMaterialRemoved:
-      headers: { $ref: '#/components/schemas/MessageHeaders' }
-      payload: { $ref: '#/components/schemas/CourseMaterialRemovedEvent' }
+      payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
     MaterialIngestionFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MaterialIngestionFailedEvent' }
@@ -599,65 +602,69 @@ components:
                 message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
                 decision_id: { type: string, format: uuid, description: 'decision_id de la fila PENDING que quedó sin resolver.' }
                 expired_at: { type: string, format: date-time }
-    CourseMaterialEvent:
+    CourseMaterialObject:
+      type: object
+      required: [bucket, key, uri]
+      properties:
+        bucket: { type: string, const: course-materials }
+        key: { type: string, pattern: '^cohorts/[^/]+/.+' }
+        uri: { type: string, format: uri, description: "URL prefirmada de lectura autorizada." }
+    CourseMaterialContentHash:
+      type: object
+      required: [algorithm, value]
+      properties:
+        algorithm: { type: string, const: SHA-256 }
+        value: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+    CourseMaterialOwnership:
+      type: object
+      required: [uploaded_by, owner_service]
+      properties:
+        uploaded_by: { type: string, format: uuid }
+        owner_service: { type: string, const: courses-service }
+    CourseMaterialPublishedEvent:
       description: >
-        PROVISORIO — contrato de entrada propuesto por Tema 02 (courses.events). Un tipo
-        de material nuevo (FILE, LINK o VIDEO) o su nueva versión. `type=FILE` trae
-        `downloadUrl`; `type=LINK`/`VIDEO` traen `url`; un VIDEO puede traer `transcriptUrl`.
-        El `type` mapea a SourceType; `version` mayor reemplaza el índice anterior.
-        `downloadUrl` y `transcriptUrl` son rutas RELATIVAS al API Gateway bajo el
-        prefijo de contenido `/api/courses/` (ej. `/api/courses/contents/{id}/download`):
-        se consumen con el token de servicio M2M, así que llm-service rechaza de
-        forma permanente cualquier valor absoluto (`https://otro-host/x`),
-        protocolo-relativo (`//otro-host/x`), con `..` o con escapes codificados
-        (`%2e`, `%2f`, `%5c`), y cualquier ruta fuera de ese prefijo para que el token
-        de servicio no alcance endpoints que no son de contenido.
-        `url` de LINK/VIDEO sí es absoluta, pero debe ser http/https pública.
+        Material PDF publicado por Courses. El envelope entrante permanece camelCase durante la
+        transición de plataforma; el payload de RAG usa snake_case sin aliases.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
-            eventType: { type: string, enum: [COURSE_MATERIAL_UPLOADED, COURSE_MATERIAL_UPDATED] }
+            eventType: { const: COURSE_MATERIAL_PUBLISHED }
             payload:
               type: object
-              required: [courseCohortId, contentId, type, version]
+              required:
+                [material_id, version, object, content_hash, size_bytes, media_type, file_name,
+                 course_cohort_id, ownership, published_at]
               properties:
-                courseCohortId: { type: string, format: uuid }
-                contentId: { type: string }
-                type: { type: string, enum: [FILE, LINK, VIDEO] }
-                title: { type: string }
-                filename: { type: string }
-                contentType: { type: string }
-                size: { type: integer }
-                downloadUrl:
-                  type: string
-                  pattern: '^/[^/].*'
-                  description: >
-                    Ruta RELATIVA al Gateway (FILE). Sin esquema, sin host y sin `..`.
-                url:
-                  type: string
-                  description: >
-                    URL externa (LINK) o del video (VIDEO). Debe ser http/https que
-                    resuelva a una dirección pública: loopback, redes privadas,
-                    link-local y 100.64.0.0/10 se rechazan como error permanente.
-                transcriptUrl:
-                  type: string
-                  pattern: '^/[^/].*'
-                  description: Ruta RELATIVA al Gateway (VIDEO), con las mismas reglas que `downloadUrl`.
+                material_id: { type: string, format: uuid }
                 version: { type: integer, minimum: 1 }
-    CourseMaterialRemovedEvent:
-      description: "PROVISORIO — baja lógica de un material (courses.events). Deja de participar de la búsqueda."
+                object: { $ref: '#/components/schemas/CourseMaterialObject' }
+                content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520 }
+                media_type: { type: string, const: application/pdf }
+                file_name: { type: string, pattern: '^[^/\\]+$' }
+                course_cohort_id: { type: string, format: uuid }
+                unit: { type: string, description: "Sección opcional del material." }
+                topic: { type: string, description: "Tema opcional del material." }
+                language: { type: string, pattern: '^[a-z]{2}$', default: es }
+                ownership: { $ref: '#/components/schemas/CourseMaterialOwnership' }
+                published_at: { type: string, format: date-time, pattern: 'Z$' }
+    CourseMaterialRetiredEvent:
+      description: "Baja lógica de un material publicado; el archivo no debe eliminarse antes del evento."
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
-            eventType: { const: COURSE_MATERIAL_REMOVED }
+            eventType: { const: COURSE_MATERIAL_RETIRED }
             payload:
               type: object
-              required: [courseCohortId, contentId]
+              required: [material_id, version, course_cohort_id, retired_by, retired_at]
               properties:
-                courseCohortId: { type: string, format: uuid }
-                contentId: { type: string }
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid }
+                retired_by: { type: string, format: uuid }
+                retired_at: { type: string, format: date-time, pattern: 'Z$' }
     MaterialIngestionFailedEvent:
       description: >
         Emitido por llm-service cuando la ingesta de un material falla de forma permanente
@@ -666,7 +673,7 @@ components:
         hasta cuatro ejecuciones (US #4446) y solo el agotamiento del reintento es permanente.
         `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
         excepción, que se quedan solo en la columna interna `last_error` de la cola.
-        La message key es `courseCohortId`: es la clave de partición obligatoria de plataforma
+        La message key es `course_cohort_id`: es la clave de partición obligatoria de plataforma
         (AGENTS.md §2), de modo que todos los fallos de una cohorte llegan en orden.
       allOf:
         - $ref: '#/components/schemas/Envelope'
@@ -675,10 +682,10 @@ components:
             event_type: { const: COURSE_MATERIAL_INGESTION_FAILED }
             payload:
               type: object
-              required: [courseCohortId, contentId, reason, details]
+              required: [course_cohort_id, content_id, reason, details]
               properties:
-                courseCohortId: { type: string, format: uuid }
-                contentId: { type: string }
+                course_cohort_id: { type: string, format: uuid }
+                content_id: { type: string }
                 reason: { type: string, const: PERMANENT_ERROR }
                 details:
                   type: string
@@ -704,6 +711,10 @@ components:
 #   en otra ronda. El sobre de los eventos que llm-service consume (`EnvelopeEntrante`) sigue en
 #   camelCase hasta que el consumidor migre. **Coordinar el despliegue con practice-service (Tema 05),
 #   courses-service (Tema 02) y chat (Tema 11) antes de mergear.**
+#   En la misma versión se sincroniza la ingesta RAG con Courses: los eventos entrantes implementados
+#   pasan a `COURSE_MATERIAL_PUBLISHED`/`COURSE_MATERIAL_RETIRED`, con payload snake_case y envelope
+#   entrante camelCase; `COURSE_MATERIAL_INGESTION_FAILED` conserva su event_type y pasa a payload
+#   snake_case. Los resultados `MATERIAL_INDEXED` y `MATERIAL_INDEXING_FAILED` no se declaran emitidos.
 #
 # - **v8.3.1 (2026-10-11):** PR #131 — `X-Request-Id` declara la exclusión de controles Unicode
 #   (Cc) y separadores de línea/párrafo (Zl, Zp) que ya aplica la ejecución. Conserva 1-200

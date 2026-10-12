@@ -16,6 +16,7 @@ import org.yaml.snakeyaml.Yaml;
 class CourseMaterialIngestionAsyncApiContractTest {
 
   private static final Path CONTRACT = findContract();
+  private static final Path PRIMARY_CONTRACT = findPrimaryContract();
 
   @Test
   void canonicalMaterialPayloadsDeclareSnakeCaseProperties() throws IOException {
@@ -56,6 +57,23 @@ class CourseMaterialIngestionAsyncApiContractTest {
     assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("proposed");
   }
 
+  @Test
+  void primaryAsyncApiUsesTheCanonicalRagEventsAndWireNames() throws IOException {
+    Map<?, ?> document = readContract(PRIMARY_CONTRACT);
+    Map<?, ?> operations = map(document.get("operations"));
+
+    assertThat(operationStatus(operations, "consumeCourseMaterialPublished")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "consumeCourseMaterialRetired")).isEqualTo("implemented");
+    assertThat(propertyNames(payloadProperties(document, "CourseMaterialPublishedEvent")))
+        .contains("material_id", "content_hash", "size_bytes", "course_cohort_id")
+        .doesNotContain("materialId", "contentHash", "sizeBytes", "courseCohortId");
+    assertThat(propertyNames(payloadProperties(document, "MaterialIngestionFailedEvent")))
+        .containsExactlyInAnyOrder("course_cohort_id", "content_id", "reason", "details");
+    assertThat(propertyNames(schemaProperties(document, "EnvelopeEntrante")))
+        .contains("eventId", "eventType", "eventVersion")
+        .doesNotContain("event_id", "event_type", "event_version");
+  }
+
   private static Path findContract() {
     for (Path directory = Path.of("").toAbsolutePath(); directory != null; directory = directory.getParent()) {
       Path candidate =
@@ -71,9 +89,24 @@ class CourseMaterialIngestionAsyncApiContractTest {
     throw new IllegalStateException("No se encontró el contrato AsyncAPI de ingesta Courses–LLM");
   }
 
+  private static Path findPrimaryContract() {
+    for (Path directory = Path.of("").toAbsolutePath(); directory != null; directory = directory.getParent()) {
+      Path candidate = directory.resolve("docs").resolve("contracts").resolve("llm-service.asyncapi.yaml");
+      if (Files.exists(candidate)) {
+        return candidate;
+      }
+    }
+    throw new IllegalStateException("No se encontró el AsyncAPI principal de llm-service");
+  }
+
   @SuppressWarnings("unchecked")
   private static Map<?, ?> readContract() throws IOException {
-    return (Map<String, Object>) new Yaml().load(Files.readString(CONTRACT));
+    return readContract(CONTRACT);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<?, ?> readContract(Path path) throws IOException {
+    return (Map<String, Object>) new Yaml().load(Files.readString(path));
   }
 
   private static String operationStatus(Map<?, ?> operations, String operation) {
