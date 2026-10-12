@@ -27,7 +27,7 @@ class RagAlertsRulesTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void declaresTheThreeRequiredRulesOverTheRealMetrics() throws IOException {
+  void declaresTheRequiredRulesOverTheRealMetrics() throws IOException {
     Map<String, Object> document = load(repoRoot().resolve(ALERTS));
     List<Map<String, Object>> groups = (List<Map<String, Object>>) document.get("groups");
     assertThat(groups).hasSize(1);
@@ -44,7 +44,8 @@ class RagAlertsRulesTest {
 
     assertThat(expressions)
         .containsKeys(
-            "RagHighIngestionFailureRate", "RagRetrievalHighLatency", "RagWorkerStalled");
+            "RagHighIngestionFailureRate", "RagRetrievalHighLatency", "RagWorkerStalled",
+            "RagMaterialMetricDetailSaturated");
 
     assertThat(expressions.get("RagHighIngestionFailureRate"))
         .contains(
@@ -59,6 +60,10 @@ class RagAlertsRulesTest {
             prometheusName(RagMetrics.INGESTION_RUNNING) + " > 0",
             "increase(" + prometheusName(RagMetrics.INGESTION_JOBS) + "_total",
             "or vector(0)");
+    assertThat(expressions.get("RagMaterialMetricDetailSaturated"))
+        .contains(
+            "increase(" + prometheusName(RagMetrics.MATERIAL_DETAIL_OMITTED) + "_total",
+            "reason=\"capacity\"");
   }
 
   @SuppressWarnings("unchecked")

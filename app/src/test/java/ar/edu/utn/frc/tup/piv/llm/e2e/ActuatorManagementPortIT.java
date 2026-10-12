@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,6 +48,7 @@ class ActuatorManagementPortIT {
   @LocalManagementPort private int managementPort;
 
   @Autowired private TestRestTemplate restTemplate;
+  @Autowired private RagMetrics metrics;
 
   @Test
   void prometheusScrapeOnSeparateManagementPortIsNotBlocked() {
@@ -55,5 +58,20 @@ class ActuatorManagementPortIT {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).contains("# HELP");
+  }
+
+  @Test
+  void prometheusScrapeIncludesBoundedMaterialVersionDetail() {
+    metrics.recordPagesExtracted(
+        new RagMaterialMetricContext("material-http", 7), 1, "file", "text");
+
+    String scrape =
+        restTemplate.getForObject(
+            "http://localhost:" + managementPort + "/actuator/prometheus", String.class);
+
+    assertThat(scrape)
+        .contains("llm_rag_ingestion_material_pages_total")
+        .contains("materialId=\"material-http\"")
+        .contains("version=\"7\"");
   }
 }

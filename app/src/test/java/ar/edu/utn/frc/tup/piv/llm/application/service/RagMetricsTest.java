@@ -7,7 +7,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -136,5 +139,80 @@ class RagMetricsTest {
         .contains("llm_rag_ingestion_jobs_total")
         .contains("state=\"succeeded\"")
         .contains("llm_rag_ingestion_ocr_truncated_total");
+  }
+
+  @Test
+  void recordsDetailWithoutChangingTheAggregatedMetric() {
+    RagMaterialMetricContext context = new RagMaterialMetricContext("material-17", 3);
+
+    metrics.recordPagesExtracted(context, 4, "file", "text");
+
+    assertThat(registry.find("llm.rag.ingestion.pages").counter().count()).isEqualTo(4.0);
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-17").tag("version", "3").counter().count())
+        .isEqualTo(4.0);
+  }
+
+  @Test
+  void rejectsNewDetailPairsAtCapacityButKeepsAggregateMetrics() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-10-12T00:00:00Z"));
+    RagMetrics limitedMetrics = new RagMetrics(registry, clock, 1, Duration.ofHours(24));
+
+    limitedMetrics.recordPagesExtracted(new RagMaterialMetricContext("material-1", 1), 2, "file", "text");
+    limitedMetrics.recordPagesExtracted(new RagMaterialMetricContext("material-2", 1), 3, "file", "text");
+
+    assertThat(registry.find("llm.rag.ingestion.pages").counter().count()).isEqualTo(5.0);
+    assertThat(registry.find("llm.rag.ingestion.material.pages").meters()).hasSize(1);
+    assertThat(registry.find("llm.rag.ingestion.material.detail.omitted")
+        .tag("reason", "capacity").counter().count()).isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.ingestion.material.detail.active").gauge().value()).isEqualTo(1.0);
+  }
+
+  @Test
+  void removesOnlyInactiveDetailMetersAfterTheConfiguredTtl() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-10-12T00:00:00Z"));
+    RagMetrics expiringMetrics = new RagMetrics(registry, clock, 2, Duration.ofHours(24));
+    RagMaterialMetricContext stale = new RagMaterialMetricContext("material-stale", 1);
+    RagMaterialMetricContext active = new RagMaterialMetricContext("material-active", 1);
+    expiringMetrics.recordPagesExtracted(stale, 1, "file", "text");
+    clock.advance(Duration.ofHours(23));
+    expiringMetrics.recordPagesExtracted(active, 1, "file", "text");
+    clock.advance(Duration.ofHours(2));
+
+    expiringMetrics.removeExpiredMaterialMetrics();
+
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-stale").meters()).isEmpty();
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-active").meters()).hasSize(1);
+    assertThat(registry.find("llm.rag.ingestion.material.detail.expired").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  private static final class MutableClock extends Clock {
+    private Instant instant;
+
+    MutableClock(Instant instantParam) {
+      this.instant = instantParam;
+    }
+
+    void advance(Duration duration) {
+      instant = instant.plus(duration);
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneId.of("UTC");
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return instant;
+    }
   }
 }
