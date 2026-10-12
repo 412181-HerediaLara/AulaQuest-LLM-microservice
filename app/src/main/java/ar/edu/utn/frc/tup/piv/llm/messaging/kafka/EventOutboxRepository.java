@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -24,14 +25,24 @@ public class EventOutboxRepository {
 
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
-  /** Usado para serializar el payload del evento a JSON. */
+  /** Serializa el payload del evento a JSON con los nombres del cable en snake_case. */
   private final ObjectMapper mapper;
 
   /** @param jdbcParam acceso JDBC a usar
    * @param mapperParam serializador JSON a usar */
   public EventOutboxRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
     this.jdbc = jdbcParam;
-    this.mapper = mapperParam;
+    this.mapper = snakeCasePayloadMapper(mapperParam);
+  }
+
+  /** El cable de los eventos viaja en snake_case y el interior sigue en camelCase: el nombre
+   * se decide acá, en la frontera, y no con anotaciones en las capas de aplicación. Solo
+   * renombra propiedades de objetos: las claves de mapas (por ejemplo las dimensiones) y los
+   * valores no cambian.
+   * @param base serializador de la aplicación, que no se modifica
+   * @return una copia que escribe los nombres de propiedad en snake_case */
+  public static ObjectMapper snakeCasePayloadMapper(ObjectMapper base) {
+    return base.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
   }
 
   /** Inserta la fila del outbox. Debe llamarse dentro de la misma transacción.

@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.model;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Map;
 import java.util.UUID;
 
@@ -15,9 +14,9 @@ public record ScoreCorrectedEvent(
    * @param courseCohortId cohorte del intento
    * @param learnerId alumno del intento */
   public record Identity(
-      @JsonProperty("attempt_id") UUID attemptId,
-      @JsonProperty("course_cohort_id") UUID courseCohortId,
-      @JsonProperty("learner_id") UUID learnerId) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId) { }
 
   /** @param correctionId corrección que originó el evento
    * @param rubricVersionId versión de rúbrica de la evaluación
@@ -26,9 +25,9 @@ public record ScoreCorrectedEvent(
    * @param dimensions puntaje por dimensión después de la corrección
    * @param origin motivo de la revisión */
   public record Details(
-      @JsonProperty("correction_id") UUID correctionId,
-      @JsonProperty("rubric_version_id") UUID rubricVersionId,
-      @JsonProperty("previous_score") int previousScore,
+      UUID correctionId,
+      UUID rubricVersionId,
+      int previousScore,
       int score,
       Map<String, Integer> dimensions,
       String origin) { }

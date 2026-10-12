@@ -22,7 +22,8 @@ import org.junit.jupiter.api.Test;
 /** Guards the JSON wire names emitted by all SCORE and evaluator outbox payloads. */
 class ScorePayloadWireFormatTest {
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  /** El mismo serializador con el que el outbox escribe el payload. */
+  private final ObjectMapper mapper = EventOutboxRepository.snakeCasePayloadMapper(new ObjectMapper());
   private final UUID attemptId = UUID.randomUUID();
   private final UUID courseCohortId = UUID.randomUUID();
   private final UUID learnerId = UUID.randomUUID();

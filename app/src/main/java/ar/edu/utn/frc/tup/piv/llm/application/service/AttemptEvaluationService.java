@@ -17,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -120,9 +119,9 @@ public class AttemptEvaluationService {
    * @param courseCohortId cohorte del intento
    * @param learnerId alumno evaluado */
   public record AttemptIdentity(
-      @JsonProperty("attempt_id") UUID attemptId,
-      @JsonProperty("course_cohort_id") UUID courseCohortId,
-      @JsonProperty("learner_id") UUID learnerId) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId) { }
 
   /** @param rubricVersionId versión de rúbrica aplicada
    * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
@@ -131,8 +130,8 @@ public class AttemptEvaluationService {
    * @param justifications justificación breve por dimensión (US #4423)
    * @param evaluator proveedor y modelo evaluadores */
   public record ScoreDetails(
-      @JsonProperty("rubric_version_id") UUID rubricVersionId,
-      @JsonProperty("rubric_kind") RubricKind rubricKind,
+      UUID rubricVersionId,
+      RubricKind rubricKind,
       int score,
       Map<String, Integer> dimensions,
       Map<String, String> justifications,
@@ -196,20 +195,20 @@ public class AttemptEvaluationService {
    * @param reason motivo del diferimiento (ver constantes `*_UNAVAILABLE`)
    * @param retryFrom momento sugerido para reintentar */
   public record ScoreDeferred(
-      @JsonProperty("attempt_id") UUID attemptId,
-      @JsonProperty("course_cohort_id") UUID courseCohortId,
-      @JsonProperty("learner_id") UUID learnerId,
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
       String reason,
-      @JsonProperty("retry_from") String retryFrom) { }
+      String retryFrom) { }
 
   /** @param attemptId intento que cerró sin nota
    * @param courseCohortId curso/cohorte del intento
    * @param learnerId alumno que hizo el intento
    * @param reason {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
   public record ScoreNotEvaluated(
-      @JsonProperty("attempt_id") UUID attemptId,
-      @JsonProperty("course_cohort_id") UUID courseCohortId,
-      @JsonProperty("learner_id") UUID learnerId,
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
       String reason) { }
 
   /** @param rubricVersionId versión de rúbrica configurada a usar
