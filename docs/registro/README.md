@@ -11,6 +11,7 @@ Product Owner.
 | Fecha | Registro | Qué decidió |
 |---|---|---|
 | 2026-10-12 | [generador-productor-demo](2026-10-12-generador-productor-demo.md) | Tercer productor `demo` del generador: material de prueba y modelo fake para que Tema 04 pruebe la conexión; sin migraciones ni contratos |
+| 2026-10-11 | [tutor-aviso-material-fuera-de-plazo](2026-10-11-tutor-aviso-material-fuera-de-plazo.md) | Capa 3 del tutor: aviso en el log cuando la búsqueda de material vence su plazo; se registra la medición con embeddings reales y no se cambia el plazo por defecto |
 | 2026-10-11 | [evaluador-conteo-calibracion](2026-10-11-evaluador-conteo-calibracion.md) | Preparar #7804: sumar QUEUED/RUNNING, deduplicar intentos y mantener la compuerta apagada; tarea pendiente del worker completo |
 | 2026-09-14 | [inicio-docsv2](2026-09-14-inicio-docsv2.md) | Arranque de la documentación V2 |
 | 2026-09-15 | [consolidacion-repeticiones](2026-09-15-consolidacion-repeticiones.md) | Consolidación de documentos repetidos |
