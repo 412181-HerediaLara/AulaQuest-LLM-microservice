@@ -29,6 +29,9 @@ servicios o dependencias.
    IA del rotativo se traduce a una severidad (`ProviderVerdict`) y cómo sumar un proveedor nuevo.
 11. [Moderación: corpus editable por el ADMIN](11-moderacion-corpus-editable.md): diseño de MOD-H09
    (tablas, versiones, auditoría, reglas y scope). Borrador para aprobación.
+13. [Moderación: guion de la demo del panel](13-moderacion-guion-demo-panel.md): cómo mostrar en unos
+   20 minutos el panel de IAs, el chat simulado y las pestañas Corpus y Política (editar el corpus,
+   calibrar, activar y volver atrás), y qué se verificó.
 
 ## Cómo leerla
 

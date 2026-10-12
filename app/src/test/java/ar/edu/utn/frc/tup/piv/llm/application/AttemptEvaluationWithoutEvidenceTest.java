@@ -9,6 +9,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
@@ -46,6 +49,9 @@ import org.mockito.ArgumentCaptor;
 /** Un intento sin evidencia evaluable cierra con `SCORE_NOT_EVALUATED`, sin
  * llamar al modelo, sin nota y una sola vez (acuerdo con Tema 05, US #4463). */
 class AttemptEvaluationWithoutEvidenceTest {
+  /** Sin skills: el prompt queda igual que antes de la US #7638. */
+  private static final EvaluatorSkillDirectives NO_SKILLS =
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
   private static final String NOT_EVALUATED = "SCORE_NOT_EVALUATED";
 
   private final ObjectMapper mapper = new ObjectMapper();
@@ -67,7 +73,7 @@ class AttemptEvaluationWithoutEvidenceTest {
           mock(EvaluationAvailabilityService.class));
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
-          rubrics,
+          new PromptSources(rubrics, NO_SKILLS),
           models,
           published,
           mapper,

@@ -70,9 +70,9 @@ class CourseMaterialListenerTest {
   }
 
   private String envelope(String eventType, String payload) {
-    return "{\"eventId\":\"" + UUID.randomUUID() + "\","
-        + "\"eventType\":\"" + eventType + "\","
-        + "\"eventVersion\":1,"
+    return "{\"event_id\":\"" + UUID.randomUUID() + "\","
+        + "\"event_type\":\"" + eventType + "\","
+        + "\"event_version\":1,"
         + "\"timestamp\":\"2026-09-30T11:00:00Z\","
         + "\"producer\":\"tema-02-courses-service\","
         + "\"payload\":" + payload + "}";
@@ -284,6 +284,27 @@ class CourseMaterialListenerTest {
 
     listener.onMessage(body, cohort.toString(), headers());
 
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aCamelCasePublishedPayloadIsRejectedInsteadOfBeingAcceptedAsCompatibility() {
+    UUID cohort = UUID.randomUUID();
+    String camelCase =
+        publishedPayload(cohort, UUID.randomUUID())
+            .replace("material_id", "materialId")
+            .replace("content_hash", "contentHash")
+            .replace("size_bytes", "sizeBytes")
+            .replace("media_type", "mediaType")
+            .replace("file_name", "fileName")
+            .replace("course_cohort_id", "courseCohortId")
+            .replace("uploaded_by", "uploadedBy")
+            .replace("owner_service", "ownerService")
+            .replace("published_at", "publishedAt");
+
+    listener.onMessage(envelope("COURSE_MATERIAL_PUBLISHED", camelCase), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
     verify(materialIngestion, never()).enqueue(any(), any());
   }
 
@@ -514,8 +535,8 @@ class CourseMaterialListenerTest {
   @Test
   void anInvalidEnvelopeGoesToDeadLetter() {
     String body =
-        "{\"eventId\":\"not-a-uuid\",\"eventType\":\"COURSE_MATERIAL_PUBLISHED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-09-30T11:00:00Z\","
+        "{\"event_id\":\"not-a-uuid\",\"event_type\":\"COURSE_MATERIAL_PUBLISHED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-09-30T11:00:00Z\","
             + "\"producer\":\"tema-02-courses-service\",\"payload\":{}}";
 
     listener.onMessage(body, "k", headers());

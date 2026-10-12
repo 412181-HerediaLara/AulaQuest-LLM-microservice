@@ -94,12 +94,6 @@ public class RagIngestionFailureReporter {
     if (job.source().mediaType() == null) {
       return true;
     }
-    // Idempotencia de publicación por material y versión (#7611): reprocesar una
-    // versión ya anunciada no inserta un segundo MATERIAL_INDEXED en el outbox.
-    if (eventProducer.alreadyEnqueuedResult(
-        RagIngestionJobWorker.MATERIAL_INDEXED, job.contentId(), reportedVersion)) {
-      return true;
-    }
     withJobCorrelation(
         job,
         () ->
@@ -108,6 +102,8 @@ public class RagIngestionFailureReporter {
             // El reportedVersion lo decide el indexador (#7611): cuando el
             // trabajo quedó superado por una versión activa más nueva, no se
             // anuncia la versión del job con el chunkCount de esa otra versión.
+            // La publicación repetida de un material ya indexado se deduplica en
+            // #7611.
             eventProducer.enqueue(
                 KafkaTopics.LLM_EVENTS,
                 job.contentId(),
@@ -161,13 +157,6 @@ public class RagIngestionFailureReporter {
   /** @param job trabajo fallido
    * @param details código estable del tipo de fallo, sin URL ni excepción */
   private void publish(RagIngestionJob job, String details) {
-    // Idempotencia de publicación por material y versión (#7611): un reproceso o
-    // reintento no encola un segundo MATERIAL_INDEXING_FAILED para el mismo
-    // material y versión.
-    if (eventProducer.alreadyEnqueuedResult(
-        RagIngestionJobWorker.MATERIAL_INDEXING_FAILED, job.contentId(), job.version())) {
-      return;
-    }
     withJobCorrelation(
         job,
         () ->

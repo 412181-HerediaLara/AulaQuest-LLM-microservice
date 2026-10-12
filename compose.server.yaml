@@ -96,10 +96,19 @@ services:
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
       LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:?falta LLM_COURSES_SERVICE_TOKEN en .env (token M2M de la plataforma)}"
       # Generador de evaluaciones (EP-11). Apagado por defecto: sin el flag no existen sus endpoints.
-      # Encendido exige LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG); producer=simulated no genera preguntas.
+      # Encendido exige un material: LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG) o, en modo
+      # prueba, LLM_GENERATOR_DEMO_MATERIAL_PATH. Productor (LLM_GENERATOR_JOBS_PRODUCER): simulated no genera
+      # preguntas; demo las arma con el modelo fake sobre material de prueba (exige perfil dev y fake
+      # habilitado, y MATERIAL_SOURCE vacío); real usa el modelo asignado y exige REQUIRE_MEMBERSHIP=true.
       LLM_GENERATOR_JOBS_ENABLED: "${LLM_GENERATOR_JOBS_ENABLED:-false}"
       LLM_GENERATOR_MATERIAL_SOURCE: "${LLM_GENERATOR_MATERIAL_SOURCE:-}"
       LLM_GENERATOR_JOBS_PRODUCER: "${LLM_GENERATOR_JOBS_PRODUCER:-simulated}"
+      # Modo prueba (producer=demo): material en memoria. PATH es la ruta dentro del contenedor
+      # (/etc/llm/generator-material.json, la del server) y FILE el archivo del host que se monta ahí en solo lectura.
+      # Sin FILE se monta /dev/null y el servicio arranca como siempre.
+      LLM_GENERATOR_DEMO_MATERIAL_PATH: "${LLM_GENERATOR_DEMO_MATERIAL_PATH:-}"
+      LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS: "${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:-false}"
+      LLM_GENERATOR_JOBS_DAILY_QUOTA: "${LLM_GENERATOR_JOBS_DAILY_QUOTA:-3}"
       # true: el docente debe serlo de la cohorte según courses. false solo mientras el token de servicio falle.
       LLM_GENERATOR_REQUIRE_MEMBERSHIP: "${LLM_GENERATOR_REQUIRE_MEMBERSHIP:-true}"
       # JWKS a través del API Gateway (nunca a users-service directo)
@@ -112,6 +121,8 @@ services:
       EUREKA_INSTANCE_INSTANCE_ID: "llm-service:${SERVER_PORT:-8086}"
     volumes:
       - ./resolv.conf:/etc/resolv.conf:ro
+      # Material del modo prueba del generador; por defecto /dev/null (no se usa).
+      - ${LLM_GENERATOR_DEMO_MATERIAL_FILE:-/dev/null}:/etc/llm/generator-material.json:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:${MANAGEMENT_PORT:-8087}/actuator/health | grep -q UP"]
       interval: 10s

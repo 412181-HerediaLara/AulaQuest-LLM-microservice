@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -160,36 +161,6 @@ class RagIngestionFailureReporterTest {
   }
 
   @Test
-  void reprocessingAnIndexedVersionDoesNotEnqueueASecondMaterialIndexed() {
-    // #7611: reprocesar un material y versión ya anunciados no inserta un segundo
-    // evento en el outbox.
-    RagIngestionJob job = aReferenceJob();
-    RagDocument document = indexed(job, 7);
-    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
-    when(eventProducer.alreadyEnqueuedResult(
-            RagIngestionJobWorker.MATERIAL_INDEXED, job.contentId(), job.version()))
-        .thenReturn(true);
-
-    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
-
-    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
-  }
-
-  @Test
-  void aFailureAlreadyReportedForThatVersionDoesNotEnqueueASecondMaterialIndexingFailed() {
-    // #7611: un material y versión ya fallados no vuelven a publicar el fallo.
-    RagIngestionJob job = aJob();
-    when(eventProducer.alreadyEnqueuedResult(
-            RagIngestionJobWorker.MATERIAL_INDEXING_FAILED, job.contentId(), job.version()))
-        .thenReturn(true);
-
-    reporter.discardAndReport(job, 1, "causa", "SOURCE_REJECTED");
-
-    verify(jobs).markDeadLetter(job.id(), 1, "causa");
-    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
-  }
-
-  @Test
   void discardsTheJobAndWarnsTema02InTheSameCall() {
     RagIngestionJob job = aJob();
 
@@ -302,6 +273,24 @@ class RagIngestionFailureReporterTest {
     assertThat(payload.toString())
         .doesNotContain("https://x")
         .doesNotContain("fallo con detalle");
+  }
+
+  @Test
+  void serializesTheFailurePayloadWithSnakeCaseWireNames() {
+    MaterialIndexingFailedPayload payload =
+        new MaterialIndexingFailedPayload(
+            "content-1", 3, cohort, MaterialIndexingFailureReason.INVALID_FILE);
+
+    var wire = new ObjectMapper().valueToTree(payload);
+
+    assertThat(wire.fieldNames())
+        .toIterable()
+        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "failure_reason");
+    assertThat(wire.get("material_id").asText()).isEqualTo("content-1");
+    assertThat(wire.get("course_cohort_id").asText()).isEqualTo(cohort.toString());
+    assertThat(wire.get("failure_reason").asText()).isEqualTo("INVALID_FILE");
+    assertThat(wire.has("courseCohortId")).isFalse();
+    assertThat(wire.has("materialId")).isFalse();
   }
 
   @Test

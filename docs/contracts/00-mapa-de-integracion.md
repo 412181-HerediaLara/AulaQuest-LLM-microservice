@@ -16,10 +16,10 @@ Los schemas exactos vivirán en `contracts/`. Este documento no los duplica.
   `traceparent` + `X-Request-Id`.
 - Cada escritura HTTP requiere `Idempotency-Key` UUID y responde errores RFC 7807.
 - Kafka sigue `contratos-kafka` de Notificaciones, resumido en [`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md):
-  envelope `eventId`, `eventType` (`MAYÚSCULAS_CON_GUION_BAJO`), `eventVersion` (exactamente `1`), `timestamp`,
+  envelope `event_id`, `event_type` (`MAYÚSCULAS_CON_GUION_BAJO`), `event_version` (exactamente `1`), `timestamp`,
   `producer` (`tema-07-llm-service`) y `payload`, en JSON plano; bus `event-bus:29092`; un dominio = un tópico
-  (el nuestro, `llm.events`, filtrando por `eventType`), creado por Notificaciones; key = id del agregado;
-  correlación en headers; entrega at-least-once, deduplicación por `eventId` y outbox.
+  (el nuestro, `llm.events`, filtrando por `event_type`), creado por Notificaciones; key = id del agregado;
+  correlación en headers; entrega at-least-once, deduplicación por `event_id` y outbox.
 - Los datos de un servicio pertenecen a su dueño. Tema 07 no escribe en bases ajenas ni inventa
   respuestas para reemplazar otro microservicio.
 
@@ -44,7 +44,7 @@ Los schemas exactos vivirán en `contracts/`. Este documento no los duplica.
 **Dueño:** `practice-service`.
 
 Tema 07 necesita conocer que una práctica quedó publicada y disponible para alumnos. Ese hecho
-permite asociar a su `challengeId` la calibración activa vigente en ese instante. Se solicita el
+permite asociar a su `challenge_id` la calibración activa vigente en ese instante. Se solicita el
 evento propuesto `PRACTICE_PUBLISHED`; el nombre final lo confirma el dueño. Ver el detalle en
 [requisitos a otros micros](requisitos-a-otros-micros.md).
 
@@ -53,8 +53,8 @@ evento propuesto `PRACTICE_PUBLISHED`; el nombre final lo confirma el dueño. Ve
 **Dueño:** `practice-service`.
 
 Antes del cierre, Tema 07 debe recibir `ATTEMPT_STARTED` para inmovilizar la calibración en el
-primer intento. Luego `ATTEMPT_CLOSED` debe declarar como mínimo `attemptId`, `challengeId`,
-`courseCohortId`, `learnerId` y la información necesaria para evaluar el uso del tutor. Si falta
+primer intento. Luego `ATTEMPT_CLOSED` debe declarar como mínimo `attempt_id`, `challenge_id`,
+`course_cohort_id`, `learner_id` y la información necesaria para evaluar el uso del tutor. Si falta
 un campo obligatorio, el consumidor rechaza el evento y debe alertar/direccionarlo a DLQ según la
 política de plataforma.
 

@@ -167,9 +167,9 @@ public class EventOutboxRelay {
   static String envelopeJson(EventOutboxRepository.OutboxRow row, ObjectMapper mapper) {
     try {
       ObjectNode envelope = mapper.createObjectNode();
-      envelope.put("eventId", row.eventId().toString());
-      envelope.put("eventType", row.eventType());
-      envelope.put("eventVersion", EventEnvelope.CURRENT_VERSION);
+      envelope.put("event_id", row.eventId().toString());
+      envelope.put("event_type", row.eventType());
+      envelope.put("event_version", EventEnvelope.CURRENT_VERSION);
       envelope.put("timestamp", row.occurredAt().toInstant().toString());
       envelope.put("producer", row.producer());
       envelope.set("payload", mapper.readTree(row.payloadJson()));

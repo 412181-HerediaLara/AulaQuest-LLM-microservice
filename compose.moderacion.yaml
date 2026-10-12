@@ -4,8 +4,8 @@ services:
   #   scripts/up.sh moderacion            (or: docker compose -f compose.yaml -f compose.moderacion.yaml up --build)
   #
   # llm-service runs with the `demo` profile (fake providers, no API keys) and only the lab gateway
-  # publishes a port (8080), as on the real platform. The /moderacion screen lives in the workbench
-  # (Doc-Tpi-Programacion, llm-service/llm-workbench) and talks to http://localhost:8080.
+  # publishes a port (8080), as on the real platform. The screen (console, Corpus and Policy tabs) is the lab
+  # labs/moderacion-demo (`npm start` there) and talks to http://localhost:8080.
   llm-service:
     environment:
       # "default" stays on: some beans (e.g. the tutor's FakeChallengeStatusAdapter) only exist in it.

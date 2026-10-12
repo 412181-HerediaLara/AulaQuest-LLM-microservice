@@ -13,7 +13,10 @@ public record ScoreCorrectedEvent(
   /** @param attemptId intento corregido
    * @param courseCohortId cohorte del intento
    * @param learnerId alumno del intento */
-  public record Identity(UUID attemptId, UUID courseCohortId, UUID learnerId) { }
+  public record Identity(
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId) { }
 
   /** @param correctionId corrección que originó el evento
    * @param rubricVersionId versión de rúbrica de la evaluación

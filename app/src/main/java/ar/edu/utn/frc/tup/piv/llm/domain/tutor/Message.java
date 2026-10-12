@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.tutor;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -29,12 +30,24 @@ public record Message(
 
   /** Motivo de incidente: detección de intento de manipulación. */
   public static final String INCIDENTE_JAILBREAK = "jailbreak";
-  /** Motivo de incidente: detección de fuga de solución. */
+  /** Motivo de incidente: la respuesta coincidía con la solución de referencia. */
   public static final String INCIDENTE_FUGA_SOLUCION = "fuga_solucion";
+  /** Motivo de incidente: la respuesta tenía forma de código y se reemplazó toda. */
+  public static final String INCIDENTE_CODIGO_REEMPLAZADO = "codigo_reemplazado";
   /** Motivo de incidente: proveedor no disponible. */
   public static final String INCIDENTE_PROVEEDOR_NO_DISPONIBLE = "provider_unavailable";
   /** Motivo de incidente: código ocultado en respuesta de salida. */
   public static final String INCIDENTE_CODIGO_OCULTO = "codigo_oculto";
+
+  /** @param reason motivo por el que actuó el guardarraíl de salida
+   * @return el motivo de incidente que se guarda con el mensaje */
+  public static String incidenteDeSalida(OutputAntiLeakGuard.Reason reason) {
+    return switch (reason) {
+      case SOLUTION -> INCIDENTE_FUGA_SOLUCION;
+      case CODE -> INCIDENTE_CODIGO_REEMPLAZADO;
+      case CODE_HIDDEN -> INCIDENTE_CODIGO_OCULTO;
+    };
+  }
 
   /** @param id id
    * @param conversationId conversación

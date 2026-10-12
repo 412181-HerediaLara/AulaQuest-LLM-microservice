@@ -102,7 +102,9 @@ llm:
     jobs:
       enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
       # EP-11·H03-T0a: productor de contenido. `simulated` (por defecto) deja todo igual que la H01;
-      # `real` genera el borrador con el modelo y lo guarda (la demo usa real).
+      # `real` genera el borrador con el modelo y lo guarda (la demo usa real). `demo` es el modo prueba:
+      # mismo flujo que real, pero solo con el proveedor fake y material en memoria
+      # (llm.generator.demo-material.path); exige perfil dev/test y llm.provider.fake.enabled=true.
       producer: ${LLM_GENERATOR_JOBS_PRODUCER:simulated}
       # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
       # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
@@ -210,6 +212,14 @@ llm:
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
     output-guard:
       min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
+    # US #7638: las directivas de las skills activas del curso entran en el prompt de sistema del
+    # evaluador de intentos. Apagado hasta decidir el encendido: cambia la nota. Topes en code points:
+    # max-chars-per-skill mide la instrucción; max-total-chars, la sección entera (encabezado y
+    # nombres incluidos). Una directiva que no entra se omite entera (WARN con la clave).
+    skills:
+      enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
+      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
+      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
   agent:
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
@@ -382,6 +392,16 @@ llm:
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
     queue:
       call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
+    # EP-08 (MOD-H10a): cada instancia consulta la política activa de la base al arrancar y cada 30 s.
+    # Sin política activa rige lo de severity (arriba); con una, manda la base.
+    policy:
+      refresh-delay-ms: ${LLM_MODERATION_POLICY_REFRESH_DELAY_MS:30000}
+      # MOD-H10b: ritmo al completar las respuestas guardadas de cada proveedor. El safeguard sostiene
+      # ~2 llamadas por minuto con la key gratuita de Groq (ver arriba). Omni no tiene dato: sin ritmo
+      # se completa sin pausas y no se muestra tiempo estimado.
+      completion:
+        calls-per-minute:
+          llama-guard: ${LLM_MODERATION_POLICY_COMPLETION_LLAMA_GUARD_CPM:2}
     # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
       call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}

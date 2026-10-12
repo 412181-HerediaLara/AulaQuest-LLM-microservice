@@ -22,7 +22,7 @@ public class ModerationDecisionHistoryQuery {
   /** Consulta del historial, la más nueva primero. */
   private static final String RECENT_SQL =
       """
-      SELECT id, message_id, decision, severity, classifier_used, latency_ms, supersedes_id, created_at
+      SELECT id, message_id, decision, severity, category, classifier_used, latency_ms, supersedes_id, created_at
       FROM llm.moderation_decisions
       ORDER BY created_at DESC, (supersedes_id IS NOT NULL) DESC, id
       LIMIT ?
@@ -49,6 +49,7 @@ public class ModerationDecisionHistoryQuery {
                 new Verdict(
                     rs.getString("decision"),
                     rs.getString("severity"),
+                    rs.getString("category"),
                     rs.getString("classifier_used"),
                     rs.getLong("latency_ms")),
                 rs.getObject("supersedes_id", UUID.class),
@@ -58,11 +59,13 @@ public class ModerationDecisionHistoryQuery {
 
   /** @param decision ALLOW, BLOCK o PENDING
    * @param severity BAJA/MEDIA/ALTA, o null
+   * @param category categoría pública del bloqueo, o null
    * @param classifierUsed proveedor que decidió
    * @param latencyMs latencia, en ms */
   public record Verdict(
       String decision,
       String severity,
+      String category,
       String classifierUsed,
       long latencyMs) { }
 

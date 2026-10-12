@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker.RetryPolicy;
 import java.time.Duration;
 import java.util.UUID;
@@ -32,6 +34,15 @@ public class AttemptEvaluationServiceConfig {
         Duration.ofMinutes(retryAfterMinutes),
         modularRubricsEnabled,
         minLeakChars);
+  }
+
+  /** @param rubrics repositorio de rúbricas
+   * @param skills directivas de las skills activas del curso
+   * @return de dónde sale el prompt de sistema del evaluador */
+  @Bean
+  public PromptSources attemptEvaluationPromptSources(
+      RubricVersionRepository rubrics, EvaluatorSkillDirectives skills) {
+    return new PromptSources(rubrics, skills);
   }
 
   /** @param batchSize intentos diferidos que toma cada pasada del worker

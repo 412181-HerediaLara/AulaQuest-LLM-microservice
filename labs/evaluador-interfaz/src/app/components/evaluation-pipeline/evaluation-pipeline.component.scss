@@ -1,0 +1,46 @@
+.pipeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 2rem 1fr;
+    gap: 0.75rem;
+    padding: 0.6rem;
+    border-radius: 8px;
+    transition: background-color 0.3s;
+  }
+
+  li.flash {
+    background: var(--tpi-surface-2, rgba(234, 179, 8, 0.2));
+  }
+}
+
+.num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  font-weight: 700;
+  border: 1px solid currentColor;
+}
+
+.step-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.step-desc {
+  margin: 0.3rem 0;
+  line-height: 1.4;
+}
+
+.ref {
+  font-size: 0.78rem;
+  opacity: 0.75;
+  word-break: break-word;
+}
