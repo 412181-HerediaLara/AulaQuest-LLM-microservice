@@ -70,8 +70,8 @@ class CourseMaterialIngestionAsyncApiContractTest {
     assertThat(propertyNames(payloadProperties(document, "MaterialIngestionFailedEvent")))
         .containsExactlyInAnyOrder("course_cohort_id", "content_id", "reason", "details");
     assertThat(propertyNames(schemaProperties(document, "EnvelopeEntrante")))
-        .contains("eventId", "eventType", "eventVersion")
-        .doesNotContain("event_id", "event_type", "event_version");
+        .contains("event_id", "event_type", "event_version")
+        .doesNotContain("eventId", "eventType", "eventVersion");
   }
 
   private static Path findContract() {

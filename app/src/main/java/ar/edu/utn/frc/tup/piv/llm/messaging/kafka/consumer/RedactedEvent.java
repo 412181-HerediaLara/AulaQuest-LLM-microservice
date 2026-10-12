@@ -40,13 +40,13 @@ final class RedactedEvent {
     byte[] bytes = raw.getBytes(StandardCharsets.UTF_8);
     ObjectNode metadata = MAPPER.createObjectNode();
     JsonNode envelope = parse(raw);
-    copyUuid(metadata, "eventId", envelope.path("eventId"));
-    JsonNode eventType = envelope.path("eventType");
+    copyUuid(metadata, "event_id", envelope.path("event_id"));
+    JsonNode eventType = envelope.path("event_type");
     if (eventType.isTextual() && EVENT_TYPE.matcher(eventType.asText()).matches()) {
-      metadata.put("eventType", eventType.asText());
+      metadata.put("event_type", eventType.asText());
     }
-    copyUuid(metadata, "attemptId", envelope.path("payload").path("attemptId"));
-    copyUuid(metadata, "courseCohortId", envelope.path("payload").path("courseCohortId"));
+    copyUuid(metadata, "attempt_id", envelope.path("payload").path("attempt_id"));
+    copyUuid(metadata, "course_cohort_id", envelope.path("payload").path("course_cohort_id"));
     metadata.put("sizeBytes", bytes.length);
     metadata.put("sha256", sha256(bytes));
     return metadata.toString();

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.S
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -307,11 +308,17 @@ public class EvaluationOutcomeRecorder {
    * @param attemptCount reintentos hechos
    * @param occurredAt momento en que se agotaron */
   public record RetryExhausted(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, int attemptCount, String occurredAt) { }
+      @JsonProperty("attempt_id") UUID attemptId,
+      @JsonProperty("course_cohort_id") UUID courseCohortId,
+      @JsonProperty("learner_id") UUID learnerId,
+      @JsonProperty("attempt_count") int attemptCount,
+      @JsonProperty("occurred_at") String occurredAt) { }
 
   /** @param incidentId incidente resuelto
    * @param occurredAt momento de la recuperación */
-  public record EvaluatorRecovered(UUID incidentId, String occurredAt) { }
+  public record EvaluatorRecovered(
+      @JsonProperty("incident_id") UUID incidentId,
+      @JsonProperty("occurred_at") String occurredAt) { }
 
   /** @param incidentId incidente de evaluador caído
    * @param deploymentId despliegue afectado, si se conoce
@@ -320,10 +327,10 @@ public class EvaluationOutcomeRecorder {
    * @param courseCohortId cohorte del intento que abrió el incidente
    * @param affectedAttemptCount diferidas abiertas del incidente */
   public record EvaluatorUnavailable(
-      UUID incidentId,
-      UUID deploymentId,
-      String reasonCode,
-      String occurredAt,
-      UUID courseCohortId,
-      int affectedAttemptCount) { }
+      @JsonProperty("incident_id") UUID incidentId,
+      @JsonProperty("deployment_id") UUID deploymentId,
+      @JsonProperty("reason_code") String reasonCode,
+      @JsonProperty("occurred_at") String occurredAt,
+      @JsonProperty("course_cohort_id") UUID courseCohortId,
+      @JsonProperty("affected_attempt_count") int affectedAttemptCount) { }
 }

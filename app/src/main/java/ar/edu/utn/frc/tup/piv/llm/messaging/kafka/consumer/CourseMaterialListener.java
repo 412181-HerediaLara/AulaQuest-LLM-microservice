@@ -123,7 +123,7 @@ public class CourseMaterialListener {
       return;
     }
 
-    String eventType = envelope.path("eventType").asText(null);
+    String eventType = envelope.path("event_type").asText(null);
     if (!isMaterialEvent(eventType)) {
       LOG.warn(
           "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);

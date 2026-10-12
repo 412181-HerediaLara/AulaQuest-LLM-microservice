@@ -142,7 +142,7 @@ class AppealJsonTest {
   }
 
   @Test
-  void theEventPayloadIsFlatCamelCaseAndHasNoReason() throws Exception {
+  void theEventPayloadIsFlatSnakeCaseAndHasNoReason() throws Exception {
     var event = new ScoreCorrectedEvent(
         new ScoreCorrectedEvent.Identity(attempt, UUID.randomUUID(), learner),
         new ScoreCorrectedEvent.Details(
@@ -152,8 +152,8 @@ class AppealJsonTest {
 
     assertThat(json.fieldNames()).toIterable()
         .containsExactlyInAnyOrder(
-            "attemptId", "courseCohortId", "learnerId", "correctionId", "rubricVersionId",
-            "previousScore", "score", "dimensions", "origin");
+            "attempt_id", "course_cohort_id", "learner_id", "correction_id", "rubric_version_id",
+            "previous_score", "score", "dimensions", "origin");
     assertThat(json.toString()).doesNotContain("reason");
   }
 

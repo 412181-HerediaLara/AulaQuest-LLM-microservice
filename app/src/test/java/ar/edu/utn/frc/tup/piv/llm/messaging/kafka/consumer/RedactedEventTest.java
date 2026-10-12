@@ -17,8 +17,8 @@ class RedactedEventTest {
   private final UUID learnerId = UUID.randomUUID();
 
   private String attemptClosed() {
-    return "{\"eventId\":\"" + eventId + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"payload\":{"
-        + "\"attemptId\":\"" + attemptId + "\",\"courseCohortId\":\"" + cohortId + "\","
+    return "{\"event_id\":\"" + eventId + "\",\"event_type\":\"ATTEMPT_CLOSED\",\"payload\":{"
+        + "\"attempt_id\":\"" + attemptId + "\",\"course_cohort_id\":\"" + cohortId + "\","
         + "\"learnerId\":\"" + learnerId + "\","
         + "\"transcript\":[{\"role\":\"student\",\"content\":\"" + SECRET + "\"}]}}";
   }
@@ -33,10 +33,10 @@ class RedactedEventTest {
 
     JsonNode metadata = metadataOf(raw);
 
-    assertThat(metadata.get("eventId").asText()).isEqualTo(eventId.toString());
-    assertThat(metadata.get("eventType").asText()).isEqualTo("ATTEMPT_CLOSED");
-    assertThat(metadata.get("attemptId").asText()).isEqualTo(attemptId.toString());
-    assertThat(metadata.get("courseCohortId").asText()).isEqualTo(cohortId.toString());
+    assertThat(metadata.get("event_id").asText()).isEqualTo(eventId.toString());
+    assertThat(metadata.get("event_type").asText()).isEqualTo("ATTEMPT_CLOSED");
+    assertThat(metadata.get("attempt_id").asText()).isEqualTo(attemptId.toString());
+    assertThat(metadata.get("course_cohort_id").asText()).isEqualTo(cohortId.toString());
     assertThat(metadata.get("sizeBytes").asInt())
         .isEqualTo(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
     assertThat(metadata.get("sha256").asText()).hasSize(64);
@@ -56,7 +56,7 @@ class RedactedEventTest {
     assertThat(metadataOf(attemptClosed()).fieldNames())
         .toIterable()
         .containsExactlyInAnyOrder(
-            "eventId", "eventType", "attemptId", "courseCohortId", "sizeBytes", "sha256");
+            "event_id", "event_type", "attempt_id", "course_cohort_id", "sizeBytes", "sha256");
   }
 
   /** Un identificador mal formado podría traer texto libre: no se copia. */
