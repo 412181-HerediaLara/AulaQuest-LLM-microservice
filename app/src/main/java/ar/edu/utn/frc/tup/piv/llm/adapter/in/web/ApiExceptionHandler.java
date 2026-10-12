@@ -317,6 +317,7 @@ public final class ApiExceptionHandler {
     };
     ProblemDetail p = problem(status, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, exception.code());
+    exception.extras().forEach(p::setProperty);
     return p;
   }
 
