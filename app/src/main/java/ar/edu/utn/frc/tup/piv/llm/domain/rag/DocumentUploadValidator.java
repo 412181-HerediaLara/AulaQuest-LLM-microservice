@@ -18,8 +18,11 @@ public final class DocumentUploadValidator {
   /** Factor de conversión de bytes a megabytes usado en los mensajes. */
   private static final double BYTES_PER_MEGABYTE = 1024.0 * 1024.0;
 
-  /** Tipo declarado admitido por el contrato en esta etapa (solo PDF). */
-  private static final String PDF_MEDIA_TYPE = "application/pdf";
+  /** Tipo declarado admitido por el contrato de ingesta con Tema 02 (solo PDF). */
+  public static final String PDF_MEDIA_TYPE = "application/pdf";
+
+  /** Máximo de {@code size_bytes} del contrato de ingesta (20 MB). */
+  public static final long MATERIAL_CONTRACT_MAX_BYTES = 20_971_520L;
 
   /** Código canónico del contrato para un tipo no soportado (T19). */
   private static final String UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE";

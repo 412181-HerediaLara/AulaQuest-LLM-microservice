@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -290,11 +291,12 @@ public class CourseMaterialListener {
         || !SHA_256_HEX.matcher(nullToEmpty(published.hashValue())).matches()) {
       return "COURSE_MATERIAL_PUBLISHED con content_hash.algorithm o value inválidos";
     }
-    if (published.sizeBytes() < MIN_SIZE_BYTES) {
-      return "COURSE_MATERIAL_PUBLISHED sin size_bytes válido";
+    if (published.sizeBytes() < MIN_SIZE_BYTES
+        || published.sizeBytes() > DocumentUploadValidator.MATERIAL_CONTRACT_MAX_BYTES) {
+      return "COURSE_MATERIAL_PUBLISHED con size_bytes fuera del rango del contrato";
     }
-    if (isBlank(published.mediaType())) {
-      return "COURSE_MATERIAL_PUBLISHED sin media_type";
+    if (!DocumentUploadValidator.PDF_MEDIA_TYPE.equals(published.mediaType())) {
+      return "COURSE_MATERIAL_PUBLISHED con media_type distinto de application/pdf";
     }
     if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {
       return "COURSE_MATERIAL_PUBLISHED sin file_name válido";

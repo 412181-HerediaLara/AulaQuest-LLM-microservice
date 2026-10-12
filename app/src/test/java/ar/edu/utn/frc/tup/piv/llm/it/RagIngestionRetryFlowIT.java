@@ -27,7 +27,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -39,12 +38,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * <p>El extractor es un mock porque lo que se prueba es la máquina de estados de la cola y la
  * outbox, no el HTTP de salida. El broker ya lo cubre {@code EventOutboxKafkaFlowIT}.
  */
-@SpringBootTest(
-    properties = {
-      // El worker se dispara a mano: el scheduler no debe robarle el job al test.
-      "llm.rag.worker-delay-ms=3600000",
-      "llm.rag.worker-initial-delay-ms=3600000"
-    })
 class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
 
   /** Traceparent W3C del material que encoló el trabajo (versión-traceid-parentid-flags).

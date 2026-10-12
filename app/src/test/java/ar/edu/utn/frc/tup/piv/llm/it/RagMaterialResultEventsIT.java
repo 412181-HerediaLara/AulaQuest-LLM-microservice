@@ -35,7 +35,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -48,12 +47,6 @@ import org.springframework.test.util.ReflectionTestUtils;
  * <p>Mismas propiedades y beans que {@link RagIngestionRetryFlowIT}, para que reutilicen el
  * contexto de Spring: cada contexto extra abre su propio pool de Postgres.
  */
-@SpringBootTest(
-    properties = {
-      // El worker se dispara a mano: el scheduler no debe robarle el job al test.
-      "llm.rag.worker-delay-ms=3600000",
-      "llm.rag.worker-initial-delay-ms=3600000"
-    })
 @DisplayName("RAG · #3964 — Eventos de resultado de la ingesta por referencia")
 class RagMaterialResultEventsIT extends AbstractIntegrationIT {
 

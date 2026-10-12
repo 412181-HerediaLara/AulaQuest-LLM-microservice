@@ -354,6 +354,52 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aPublishedMaterialWithSizeBytesOverTheContractLimitGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    // El contrato de ingesta con Cursos admite size_bytes <= 20 MB (20971520).
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"size_bytes\":2048", "\"size_bytes\":20971521"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithSizeBytesAtTheContractLimitIsEnqueued() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"size_bytes\":2048", "\"size_bytes\":20971520"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), argThat(source -> source.sizeBytes() == 20971520L));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void aPublishedMaterialWithANonPdfMediaTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"application/pdf\"", "\"application/msword\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
   void aPublishedMaterialWithACohortThatIsNotAUuidGoesToDeadLetter() {
     String body =
         envelope(
