@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -60,6 +61,10 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   @Autowired private RagIngestionJobWorker worker;
 
   @MockitoBean private UrlExtractionPort urlExtraction;
+  /** Sin uso acá: iguala los beans simulados con {@link RagMaterialResultEventsIT}
+   *  para que compartan el contexto de Spring. Otro contexto abre otro pool y la
+   *  suite completa agota las conexiones de Postgres. */
+  @MockitoBean private ObjectDownloadPort objectDownload;
   /** Espía, no mock: el outbox real escribe en la transacción del reporter y lo que
    *  se quiere probar es que un fallo suyo la revierte entera. */
   @MockitoSpyBean private KafkaEventProducer eventProducer;
