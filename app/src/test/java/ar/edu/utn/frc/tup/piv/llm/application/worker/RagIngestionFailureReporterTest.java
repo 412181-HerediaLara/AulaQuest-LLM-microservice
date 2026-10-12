@@ -14,17 +14,22 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIngestionFailedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +59,8 @@ class RagIngestionFailureReporterTest {
     jobs = mock(RagIngestionJobRepository.class);
     eventProducer = mock(KafkaEventProducer.class);
     reporter = new RagIngestionFailureReporter(jobs, eventProducer);
+    when(jobs.markDeadLetter(any(), anyInt(), any())).thenReturn(true);
+    when(jobs.markFailed(any(), anyInt(), any())).thenReturn(true);
     traceparentsSeenByTheOutbox = new ArrayList<>();
     requestIdsSeenByTheOutbox = new ArrayList<>();
     // El productor real de 4 argumentos lee el MDC para la correlación: es lo que
@@ -73,6 +80,87 @@ class RagIngestionFailureReporterTest {
   }
 
   @Test
+  void completingTheJobPublishesMaterialIndexedKeyedByMaterial() {
+    RagIngestionJob job = aReferenceJob();
+    RagDocument document = indexed(job, 7);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
+
+    ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXED),
+            payload.capture());
+    assertThat(payload.getValue())
+        .isEqualTo(
+            new MaterialIndexedPayload(
+                job.contentId(), job.version(), cohort, 7));
+    assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT);
+    assertThat(requestIdsSeenByTheOutbox).containsExactly(REQUEST_ID);
+    assertThat(MDC.get(TraceContext.TRACEPARENT_MDC_KEY)).isNull();
+  }
+
+  @Test
+  void aJobThatIsNoLongerRunningPublishesNothing() {
+    RagIngestionJob job = aJob();
+    RagDocument document = indexed(job, 3);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(false);
+
+    assertThat(reporter.completeAndReport(job, document, document.version())).isFalse();
+
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  private RagDocument indexed(RagIngestionJob job, int chunks) {
+    return new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("f.pdf", 1, 1, chunks, "p", "FILE", job.version(),
+            job.contentId()),
+        new RagDocument.Lifecycle(true));
+  }
+
+  @Test
+  void materialIndexedPublishesTheVersionTheIndexerDecidesNotTheDocuments() {
+    // #7611: cuando el job queda superado por una versión activa más nueva, el
+    // indexador decide reportar esa versión (que no es la del documento devuelto
+    // ni, necesariamente, la del job). El reporter publica lo que le pasa el
+    // indexador, no document.version().
+    RagIngestionJob job = aReferenceJob();
+    RagDocument stored = indexed(job, 9);
+    when(jobs.markSucceeded(job.id(), stored.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, stored, job.version() + 1)).isTrue();
+
+    ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXED),
+            payload.capture());
+    assertThat(payload.getValue())
+        .isEqualTo(
+            new MaterialIndexedPayload(
+                job.contentId(), job.version() + 1, cohort, 9));
+  }
+
+  @Test
+  void aSuccessfulLegacyJobPublishesNoResult() {
+    // Simetría con reportFailed: un job previo al contrato (sin mediaType) no
+    // tiene a quién notificar su éxito. El trabajo se cierra igual.
+    RagIngestionJob job = aJob();
+    RagDocument document = indexed(job, 3);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
+
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
   void discardsTheJobAndWarnsTema02InTheSameCall() {
     RagIngestionJob job = aJob();
 
@@ -82,8 +170,8 @@ class RagIngestionFailureReporterTest {
     verify(eventProducer)
         .enqueue(
             eq(KafkaTopics.LLM_EVENTS),
-            eq(cohort.toString()),
-            eq(RagIngestionJobWorker.INGESTION_FAILED),
+            eq(job.contentId()),
+            eq("MATERIAL_INDEXING_FAILED"),
             any());
   }
 
@@ -94,17 +182,80 @@ class RagIngestionFailureReporterTest {
     reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
 
     verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
-    // COURSE_MATERIAL_INGESTION_FAILED es exclusivo de los fallos permanentes
-    // (reason PERMANENT_ERROR); un FAILED recuperable no rompe el contrato (B1 PR #81).
+    // MATERIAL_INDEXING_FAILED es exclusivo de los fallos permanentes; un FAILED
+    // recuperable no rompe el contrato (B1 PR #81).
     verify(eventProducer, never()).enqueue(any(), any(), any(), any());
   }
 
   @Test
-  void publishesTheCohortAsPartitionKeySoOneCohortsFailuresStayOrdered() {
-    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+  void aQualityFailureOfAReferenceJobIsTerminalAndPublishesQualityCheckFailed() {
+    // #7610: markFailed purga la URL prefirmada, así que el job por referencia no
+    // se puede reintentar y Tema 02 tiene que enterarse.
+    RagIngestionJob job = aReferenceJob();
+
+    reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
+
+    verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED),
+            any());
+    assertThat(capturedPayload().failureReason())
+        .isEqualTo(MaterialIndexingFailureReason.QUALITY_CHECK_FAILED);
+  }
+
+  @Test
+  void aJobRetiredWhileProcessingPublishesNoResult() {
+    // #7610: el retiro ya cerró el trabajo; ni el fallo ni la calidad publican.
+    RagIngestionJob job = aReferenceJob();
+    when(jobs.markDeadLetter(any(), anyInt(), any())).thenReturn(false);
+    when(jobs.markFailed(any(), anyInt(), any())).thenReturn(false);
+
+    reporter.discardAndReport(job, 1, "OBJECT_ACCESS_DENIED", "OBJECT_ACCESS_DENIED");
+    reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
+
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
+  void publishesTheMaterialAsKeySoBothResultsOfAMaterialStayOrdered() {
+    // #7609: la key pasa de courseCohortId a materialId, como MATERIAL_INDEXED.
+    RagIngestionJob job = aJob();
+
+    reporter.discardAndReport(job, 1, "causa", "PROCESSING_ERROR");
 
     verify(eventProducer)
-        .enqueue(eq(KafkaTopics.LLM_EVENTS), eq(cohort.toString()), any(), any());
+        .enqueue(eq(KafkaTopics.LLM_EVENTS), eq(job.contentId()), any(), any());
+  }
+
+  @Test
+  void everyInternalCodeIsPublishedAsOneOfTheEightContractCodes() {
+    Map<String, MaterialIndexingFailureReason> expected = new LinkedHashMap<>();
+    expected.put("OBJECT_NOT_FOUND", MaterialIndexingFailureReason.OBJECT_NOT_FOUND);
+    expected.put("OBJECT_ACCESS_DENIED", MaterialIndexingFailureReason.OBJECT_ACCESS_DENIED);
+    expected.put("HASH_MISMATCH", MaterialIndexingFailureReason.HASH_MISMATCH);
+    expected.put("SIZE_LIMIT_EXCEEDED", MaterialIndexingFailureReason.SIZE_LIMIT_EXCEEDED);
+    expected.put("UNSUPPORTED_MEDIA_TYPE", MaterialIndexingFailureReason.UNSUPPORTED_MEDIA_TYPE);
+    expected.put("INVALID_FILE", MaterialIndexingFailureReason.INVALID_FILE);
+    expected.put("QUALITY_BELOW_THRESHOLD", MaterialIndexingFailureReason.QUALITY_CHECK_FAILED);
+    expected.put("RETRIES_EXHAUSTED", MaterialIndexingFailureReason.EMBEDDING_UNAVAILABLE);
+    expected.put("PROCESSING_ERROR", MaterialIndexingFailureReason.EMBEDDING_UNAVAILABLE);
+    expected.put("INVALID_SOURCE", MaterialIndexingFailureReason.INVALID_FILE);
+    expected.put("TRANSCRIPT_UNAVAILABLE", MaterialIndexingFailureReason.INVALID_FILE);
+    expected.put("VIDEO_DISABLED", MaterialIndexingFailureReason.INVALID_FILE);
+    expected.put("SOURCE_REJECTED", MaterialIndexingFailureReason.OBJECT_ACCESS_DENIED);
+    expected.put("GATEWAY_REJECTED", MaterialIndexingFailureReason.OBJECT_ACCESS_DENIED);
+    expected.put("SOURCE_UNREACHABLE", MaterialIndexingFailureReason.OBJECT_NOT_FOUND);
+    expected.put("GATEWAY_UNREACHABLE", MaterialIndexingFailureReason.OBJECT_NOT_FOUND);
+
+    for (Map.Entry<String, MaterialIndexingFailureReason> code : expected.entrySet()) {
+      org.mockito.Mockito.clearInvocations(eventProducer);
+      reporter.discardAndReport(aJob(), 1, "causa", code.getKey());
+      assertThat(capturedPayload().failureReason()).as(code.getKey()).isEqualTo(code.getValue());
+    }
+    assertThat(expected.values()).containsAll(List.of(MaterialIndexingFailureReason.values()));
   }
 
   @Test
@@ -114,30 +265,32 @@ class RagIngestionFailureReporterTest {
     reporter.discardAndReport(
         job, 1, "https://x fallo con detalle", "TRANSCRIPT_UNAVAILABLE");
 
-    MaterialIngestionFailedPayload payload = capturedPayload();
+    MaterialIndexingFailedPayload payload = capturedPayload();
+    assertThat(payload.materialId()).isEqualTo(job.contentId());
+    assertThat(payload.version()).isEqualTo(job.version());
     assertThat(payload.courseCohortId()).isEqualTo(cohort);
-    assertThat(payload.contentId()).isEqualTo(job.contentId());
-    assertThat(payload.reason()).isEqualTo(RagIngestionJobWorker.PERMANENT_ERROR);
-    assertThat(payload.details()).isEqualTo("TRANSCRIPT_UNAVAILABLE");
-    assertThat(payload.details())
+    assertThat(payload.failureReason()).isEqualTo(MaterialIndexingFailureReason.INVALID_FILE);
+    assertThat(payload.toString())
         .doesNotContain("https://x")
         .doesNotContain("fallo con detalle");
   }
 
   @Test
-  void serializesTheLegacyFailurePayloadWithSnakeCaseWireNames() {
-    MaterialIngestionFailedPayload payload =
-        new MaterialIngestionFailedPayload(cohort, "content-1", "PERMANENT_ERROR", "PROCESSING_ERROR");
+  void serializesTheFailurePayloadWithSnakeCaseWireNames() {
+    MaterialIndexingFailedPayload payload =
+        new MaterialIndexingFailedPayload(
+            "content-1", 3, cohort, MaterialIndexingFailureReason.INVALID_FILE);
 
     var wire = new ObjectMapper().valueToTree(payload);
 
     assertThat(wire.fieldNames())
         .toIterable()
-        .containsExactlyInAnyOrder("course_cohort_id", "content_id", "reason", "details");
+        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "failure_reason");
+    assertThat(wire.get("material_id").asText()).isEqualTo("content-1");
     assertThat(wire.get("course_cohort_id").asText()).isEqualTo(cohort.toString());
-    assertThat(wire.get("content_id").asText()).isEqualTo("content-1");
+    assertThat(wire.get("failure_reason").asText()).isEqualTo("INVALID_FILE");
     assertThat(wire.has("courseCohortId")).isFalse();
-    assertThat(wire.has("contentId")).isFalse();
+    assertThat(wire.has("materialId")).isFalse();
   }
 
   @Test
@@ -183,8 +336,8 @@ class RagIngestionFailureReporterTest {
     verify(eventProducer, times(2))
         .enqueue(
             eq(KafkaTopics.LLM_EVENTS),
-            eq(cohort.toString()),
-            eq(RagIngestionJobWorker.INGESTION_FAILED),
+            any(),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED),
             any());
     assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT, null);
   }
@@ -208,9 +361,10 @@ class RagIngestionFailureReporterTest {
     reporter.recoverAndReport(
         OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, RagIngestionJobWorker.PROCESSING_ERROR);
 
-    // El material puede estar bien: avisar "reintentos agotados" induciría a
-    // Tema 02 a pedir al docente que re-suba un archivo correcto.
-    assertThat(capturedPayload().details()).isEqualTo(RagIngestionJobWorker.PROCESSING_ERROR);
+    // El material puede estar bien: un motivo del archivo induciría a Tema 02 a
+    // pedir al docente que re-suba un archivo correcto.
+    assertThat(capturedPayload().failureReason())
+        .isEqualTo(MaterialIndexingFailureReason.EMBEDDING_UNAVAILABLE);
   }
 
   @Test
@@ -248,14 +402,26 @@ class RagIngestionFailureReporterTest {
     verify(eventProducer, times(1)).enqueue(any(), any(), any(), any());
   }
 
-  private MaterialIngestionFailedPayload capturedPayload() {
+  private MaterialIndexingFailedPayload capturedPayload() {
     ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
     verify(eventProducer).enqueue(any(), any(), any(), captor.capture());
-    return (MaterialIngestionFailedPayload) captor.getValue();
+    return (MaterialIndexingFailedPayload) captor.getValue();
   }
 
   private RagIngestionJob aJob() {
     return aJobWith(new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID));
+  }
+
+  /** @return un trabajo FILE del contrato de ingesta por referencia */
+  private RagIngestionJob aReferenceJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            UUID.randomUUID().toString(), SourceType.FILE, null, null, 2,
+            new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID),
+            "course-materials/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf", 10L,
+            null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
   private RagIngestionJob aJobWithoutCorrelation() {

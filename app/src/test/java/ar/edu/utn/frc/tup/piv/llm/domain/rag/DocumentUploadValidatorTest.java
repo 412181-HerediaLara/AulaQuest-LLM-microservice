@@ -141,4 +141,20 @@ class DocumentUploadValidatorTest {
             MaterialRejectionException.class,
             e -> assertThat(e.code()).isEqualTo("INVALID_FILE"));
   }
+
+  @Test
+  void validateContentHashRejectsADifferentOrMissingDeclaredHash() {
+    String hash = "ab".repeat(32);
+    assertThatCode(() -> validator.validateContentHash(hash, hash)).doesNotThrowAnyException();
+    assertThatCode(() -> validator.validateContentHash(hash.toUpperCase(java.util.Locale.ROOT), hash))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> validator.validateContentHash(hash, "cd".repeat(32)))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("HASH_MISMATCH"));
+    assertThatThrownBy(() -> validator.validateContentHash(null, hash))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class,
+            e -> assertThat(e.code()).isEqualTo("HASH_MISMATCH"));
+  }
 }

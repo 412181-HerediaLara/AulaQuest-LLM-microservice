@@ -60,7 +60,10 @@ public class FakeFunctionDefaultsSeed implements ApplicationRunner {
     seedIfMissing(ModelFunction.EVALUATOR, FakeProviderAdapter.EVALUATOR_MODEL_ID);
   }
 
-  private void seedIfMissing(ModelFunction function, String modelId) {
+  /** Asigna el modelo fake a la función solo si no tiene ninguna asignación.
+   * @param function función a sembrar.
+   * @param modelId modelo fake que se le asigna. */
+  void seedIfMissing(ModelFunction function, String modelId) {
     if (configs.find(function).isPresent()) {
       return;
     }

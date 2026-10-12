@@ -86,7 +86,7 @@ class RagVersioningRegressionIT extends AbstractIntegrationIT {
 
   private RagDocument ingest(UUID owner, String contentId, int version, String text) {
     RagIngestionJob job = job(owner, contentId, version);
-    RagDocument document = indexer.ingestText(job, List.of(new ExtractedPage(1, text)));
+    RagDocument document = indexer.ingestText(job, List.of(new ExtractedPage(1, text))).document();
     jobQueue.markSucceeded(job.id(), document.id());
     return document;
   }
@@ -133,7 +133,8 @@ class RagVersioningRegressionIT extends AbstractIntegrationIT {
                   start.await(5, TimeUnit.SECONDS);
                   try {
                     return indexer.ingestText(
-                        job, List.of(new ExtractedPage(1, TEXT + " v" + job.version())));
+                            job, List.of(new ExtractedPage(1, TEXT + " v" + job.version())))
+                        .document();
                   } catch (RuntimeException failure) {
                     return failure;
                   }

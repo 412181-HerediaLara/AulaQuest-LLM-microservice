@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -114,6 +115,12 @@ public class RagMaterialIndexer {
     }
   }
 
+  /** Resultado de indexar un material (#7444/#7611).
+   * @param document documento que quedó indexado, que puede ser de una versión
+   *     ya existente si el trabajo reutilizó contenido o quedó superado
+   * @param reportedVersion versión a reportar a Cursos */
+  public record Indexed(RagDocument document, int reportedVersion) { }
+
   /** @param stores almacenes y post-proceso donde se indexa
    * @param embeddingsParam vectorización de chunks
    * @param chunkerParam segmentador de texto
@@ -142,18 +149,18 @@ public class RagMaterialIndexer {
 
   /** @param job trabajo de ingesta reclamado
    * @param pages páginas del material, en orden
-   * @return el documento indexado */
-  public RagDocument ingestText(RagIngestionJob job, List<ExtractedPage> pages) {
+   * @return el documento indexado y la versión a reportar */
+  public Indexed ingestText(RagIngestionJob job, List<ExtractedPage> pages) {
     return ingestText(job, pages, null);
   }
 
-  /** Indexa el texto de un trabajo; si ya hay una versión no retirada con el
-   * mismo hash, la devuelve sin registrar la nueva (CA2, Tarea #4605).
+  /** Indexa el texto; reutiliza una versión con el mismo hash sin registrar la
+   * nueva (#4605) y devuelve la versión a reportar a Cursos (#7444/#7611).
    * @param job trabajo de ingesta reclamado
    * @param pages páginas del material, en orden
    * @param bytes contenido crudo del PDF, o {@code null} sin archivo
-   * @return el documento indexado, o la versión ya indexada con el mismo hash */
-  public RagDocument ingestText(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
+   * @return el documento indexado y la versión a reportar */
+  public Indexed ingestText(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
     UUID courseCohortId = job.courseCohortId();
     String contentId = job.contentId();
     int version = job.version();
@@ -165,8 +172,11 @@ public class RagMaterialIndexer {
     }
     Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
     if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
-      // Evento fuera de orden o reentrega: la versión activa ya es igual o más nueva.
-      return documents.findActiveByContent(courseCohortId, contentId).get(0);
+      // Evento fuera de orden o reentrega: la versión activa ya es igual o más
+      // nueva, así que el job quedó superado. Se reporta la versión activa (la
+      // que sí está indexada), no la del job.
+      RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
+      return new Indexed(active, active.version());
     }
 
     // Tarea #4605 (CA2): si el mismo contenido ya fue indexado, no se vuelve a
@@ -184,7 +194,9 @@ public class RagMaterialIndexer {
           courseCohortId,
           contentId,
           contentHash);
-      return alreadyIndexed.get();
+      // Contenido idéntico: la versión del job queda servida por la huella ya
+      // existente, así que se reporta la del job, que es la que Cursos espera.
+      return new Indexed(alreadyIndexed.get(), version);
     }
 
     String fileName = materialName(job.source(), contentId);
@@ -231,6 +243,8 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
+          // #7608: si otro proceso del mismo material ya escribió, se aborta.
+          documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
           documents.saveMaterial(toWrite, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
@@ -252,14 +266,17 @@ public class RagMaterialIndexer {
    * vectorizaba (índice de V75), rehace la escritura con los mismos embeddings.
    * @param write escritura transaccional de la versión
    * @param document versión a escribir
-   * @return la versión escrita, pasiva si perdió la carrera, o la activa más nueva */
-  private RagDocument writeOrYield(
+   * @return la versión escrita con la versión a reportar a Cursos */
+  private Indexed writeOrYield(
       Function<RagDocument, RagDocument> write, RagDocument document) {
     UUID courseCohortId = document.courseCohortId();
     String contentId = document.contentId();
     int version = document.version();
     try {
-      return write.apply(document);
+      // Escritura nueva o reutilización por huella idéntica: en ambos casos el
+      // contenido del job queda indexado y se reporta su versión.
+      return new Indexed(
+          MaterialAlreadyIndexedException.orExisting(() -> write.apply(document)), version);
     } catch (DuplicateKeyException collision) {
       if (!RagDocumentRepository.isOneActiveVersionCollision(collision)) {
         throw collision;
@@ -275,11 +292,14 @@ public class RagMaterialIndexer {
       if (documents.activeVersion(courseCohortId, contentId)
           .filter(active -> active >= version)
           .isPresent()) {
-        return documents.findActiveByContent(courseCohortId, contentId).get(0);
+        RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
+        return new Indexed(active, active.version());
       }
-      return write.apply(
+      RagDocument passive =
           new RagDocument(
-              document.identity(), document.metadata(), new RagDocument.Lifecycle(false)));
+              document.identity(), document.metadata(), new RagDocument.Lifecycle(false));
+      return new Indexed(
+          MaterialAlreadyIndexedException.orExisting(() -> write.apply(passive)), version);
     }
   }
 

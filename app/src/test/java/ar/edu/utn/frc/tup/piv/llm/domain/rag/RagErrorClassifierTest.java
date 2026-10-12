@@ -28,6 +28,15 @@ class RagErrorClassifierTest {
   }
 
   @Test
+  void aMissingObjectIsTransientButADeniedOneIsNot() {
+    // #7607: el 404 del almacenamiento se reintenta; 400/403 son permanentes.
+    assertThat(classifier.isTransient(new ObjectDownloadException("x", 404))).isTrue();
+    assertThat(classifier.isTransient(new ObjectDownloadException("x", 403))).isFalse();
+    assertThat(classifier.isTransient(new ObjectDownloadException("x", 400))).isFalse();
+    assertThat(classifier.isTransient(new ObjectDownloadException("x", 503))).isTrue();
+  }
+
+  @Test
   void httpServerAndNetworkErrorsAreTransient() {
     assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 500))).isTrue();
     assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 0))).isTrue();

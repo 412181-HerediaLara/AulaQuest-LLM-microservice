@@ -50,6 +50,8 @@ public enum RagFailureReason {
               "SOURCE_REJECTED",
               "GATEWAY_UNREACHABLE",
               "GATEWAY_REJECTED",
+              "OBJECT_NOT_FOUND",
+              "OBJECT_ACCESS_DENIED",
               "RETRIES_EXHAUSTED" -> DOWNLOAD_ERROR;
       case "QUALITY_BELOW_THRESHOLD" -> QUALITY_BELOW_THRESHOLD;
       case "DATABASE_ERROR" -> STORAGE_ERROR;

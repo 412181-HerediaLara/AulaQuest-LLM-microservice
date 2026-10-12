@@ -1,0 +1,29 @@
+.exchanges {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.exchange {
+  margin-top: 0.5rem;
+}
+
+.line {
+  word-break: break-all;
+}
+
+.muted {
+  opacity: 0.75;
+}
+
+.json {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 0.78rem;
+}
+
+summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
