@@ -1,8 +1,8 @@
-# Adenda EP-08 · MOD-H10b — Calibrar, previsualizar y examinar la política (contrato 3.9.0)
+# Adenda EP-08 · MOD-H10b — Calibrar, previsualizar y examinar la política (contrato 3.8.0)
 
-> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.9.0), con su controller
+> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.8.0), con su controller
 > (`ModerationPolicyCalibrationController`). La regla de activación está en `PolicyActivationRule`. Decisiones aprobadas por
-> Disca el 2026-10-11 (abajo). Antes de H10b están V95 y las versiones/activaciones de la 3.8.0; el caché de respuestas es V96.
+> Disca el 2026-10-11 (abajo). Antes de H10b están V95 y las versiones/activaciones (misma versión 3.8.0 del contrato); el caché de respuestas es V96.
 
 Cambio **aditivo** salvo una regla nueva sobre `POST /admin/moderation/policy/activations` (ver "Regla de activación").
 Cuatro operaciones bajo `/admin/moderation/policy`. No toca `/api/llm/**` ni el contrato con chat.
