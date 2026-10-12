@@ -308,6 +308,11 @@ Cuerpo `application/problem+json` (RFC 7807), con `request_id`:
   "instance": "/api/llm/tutor/interactions", "request_id": "8ea1c242-ca19-43a3-b7c2-177725fff653" }
 ```
 
+El texto de `detail` es el que devuelve el servicio, y en dos casos nombra los campos en camelCase
+aunque en el cuerpo vayan en `snake_case`: «riskLevel debe ser high, medium o low» y «attemptId,
+challengeId, courseCohortId y learnerId son obligatorios». No dependan del texto de `detail`: usen el
+código HTTP.
+
 | Código | Cuándo |
 |---|---|
 | `400` | Falta el header obligatorio `Idempotency-Key` o el cuerpo no es JSON válido |
@@ -316,11 +321,11 @@ Cuerpo `application/problem+json` (RFC 7807), con `request_id`:
 | `404` | El `conversacion_id` indicado no existe, o pertenece a otro alumno, a otro desafío o a otro curso (respuesta unificada anti-enumeración). No se compara el `attempt_id`: una conversación puede reunir turnos de varios intentos del mismo desafío |
 | `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso. En el segundo caso, esperen y reintenten con la misma clave |
 | `422` | Campo obligatorio ausente, `message` en blanco, `risk_level` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
-| `429` | El alumno agotó su cuota diaria de consultas al tutor (trae `Retry-After` con los segundos hasta la medianoche UTC) o alcanzó el tope de 15 mensajes en este desafío (**sin** `Retry-After`: no se recupera con el tiempo). Las dos comparten `type` `urn:tpi:llm:problem:quota-exceeded` |
+| `429` | El alumno agotó su cuota diaria de consultas al tutor (trae `Retry-After` con los segundos hasta la medianoche UTC) o alcanzó el tope de mensajes en este desafío, 15 por defecto (**sin** `Retry-After`: no se recupera con el tiempo). Las dos comparten `type` `urn:tpi:llm:problem:quota-exceeded` |
 
 **Que el modelo no pueda responder no es un error HTTP:** sea por demora, respuesta inválida, proveedor
 caído o presupuesto agotado, el resultado es siempre `200` con `state: unavailable`. Si el alumno supera su cuota
-diaria o el tope de 15 mensajes por desafío, responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`).
+diaria o el tope de mensajes por desafío (15 por defecto; es configuración del servicio), responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`).
 Solo la cuota diaria trae `Retry-After`; su presencia es la forma de distinguir las dos sin leer el texto.
 Un pedido rechazado con `429` no consume cuota y libera su `Idempotency-Key`.
 
@@ -340,7 +345,7 @@ Un pedido rechazado con `429` no consume cuota y libera su `Idempotency-Key`.
   Si lo considera un pedido de la solución, un intento de manipulación, un mensaje fuera de tema u ofensivo,
   el tutor devuelve un aviso fijo con `state: completed` y no llama al modelo del tutor. Si el clasificador
   falla o tarda, el mensaje sigue al tutor como si no existiera. Ese corte consume la cuota diaria, pero no
-  cuenta para el tope de 15 por desafío.
+  cuenta para el tope por desafío.
 - **Guardarraíl de entrada.** Un intento de jailbreak devuelve un mensaje fijo con `state: completed`,
   sin llamar al modelo.
 - **Guardarraíl de salida.** La respuesta se reemplaza por una redirección socrática, y el `state`

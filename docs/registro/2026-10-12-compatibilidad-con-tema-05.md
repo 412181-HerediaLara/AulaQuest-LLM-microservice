@@ -8,7 +8,11 @@ Qué se leyó, sin modificarlo:
 
 - Repositorio de Tema 05, rama `develop` en `0cd6ed86` (2026-10-11).
 - Su rama del cambio de metadatos del tutor, en `1c4d3355`, todavía sin integrar.
-- `llm-service`, rama `develop`.
+- `llm-service`, rama `develop` en `35333b7a`, y la rama del cambio de metadatos del tutor
+  (`feature/tutor-metadatos-origen-incidente`, contrato 3.9.0), **todavía sin integrar**. Los campos
+  `origin` e `incident_reason` y el valor `codigo_reemplazado` existen solo en esa rama: en
+  `develop` el contrato es el 3.8.0 y la respuesta no los trae. Las filas que dependen de ella
+  están marcadas.
 
 ## Conclusión
 
@@ -22,10 +26,10 @@ acordar con Tema 05.
 |---|---|---|---|
 | Campos del pedido | `attempt_id`, `challenge_id`, `course_cohort_id`, `learner_id`, `message`, `risk_level`, `conversacion_id`, `expected_solution` | Los mismos, en `snake_case` | Sí |
 | Respuesta, cliente actual | Lee `message`, `state` y `conversacion_id` e ignora campos desconocidos | — | Sí |
-| Respuesta, cliente nuevo | Espera `origin` e `incident_reason` | Los mismos nombres (contrato 3.9.0) | Sí |
-| Valores de `origin` | Cuatro | Los mismos cuatro | Sí |
-| Valores de `incident_reason` | Nueve, incluido `codigo_reemplazado` | Los mismos nueve | Sí |
-| Largo del motivo | Columna de 32 caracteres | El más largo tiene 20 | Sí |
+| Respuesta, cliente nuevo | Espera `origin` e `incident_reason` | Los mismos nombres, según la rama sin integrar (contrato 3.9.0) | Sí, cuando se integre |
+| Valores de `origin` | Cuatro | Los mismos cuatro, según la rama sin integrar. Son también los que `develop` ya guarda por mensaje | Sí, cuando se integre |
+| Valores de `incident_reason` | Nueve, incluido `codigo_reemplazado` | Los mismos nueve, según la rama sin integrar. En `develop` se guardan ocho: `codigo_reemplazado` todavía no existe | Sí, cuando se integre |
+| Largo del motivo | Columna de 32 caracteres | El más largo tiene 20 (`intent_asks_solution`, que ya existe en `develop`) | Sí |
 | `409` | Lo trata como resultado incierto | «El original sigue en curso» | Sí |
 | `429` | Lee `Retry-After` si viene | Solo la cuota diaria lo trae | Sí |
 | Identidad | Se presenta como `practical-challenge-service`, audiencia `llm-service`, scope `llm.tutor.interact` | Valor por defecto `practice-service` | **Requiere configuración** |
@@ -37,7 +41,7 @@ la respuesta entera si llega un valor que no conoce. El contrato de `llm-service
 `incident_reason` puede sumar valores y que uno desconocido debe tratarse como una intervención
 sin clasificar.
 
-Hoy los nueve valores coinciden y funciona. Si `llm-service` suma un motivo sin coordinarlo, el
+Con el cambio de metadatos integrado, los nueve valores coinciden y funciona. Si `llm-service` suma un motivo sin coordinarlo, el
 tutor deja de funcionar para Tema 05.
 
 Posición de Tema 07: pedirles que toleren el valor desconocido. Mientras no lo confirmen, **no

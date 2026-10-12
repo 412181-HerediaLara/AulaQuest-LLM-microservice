@@ -101,7 +101,7 @@ valores**: eso corresponde a Backoffice y a Plataforma.
 | Diaria | 60 | Alumno | En memoria, por instancia | 00:00 UTC |
 | Por intento | No existe | — | — | — |
 
-| Caso | Consume la diaria | Cuenta para el tope de 15 |
+| Caso | Consume la diaria | Cuenta para el tope por desafío |
 |---|---|---|
 | Corte del guardarraíl de entrada | No | No |
 | Corte del clasificador de intención | Sí | No |
