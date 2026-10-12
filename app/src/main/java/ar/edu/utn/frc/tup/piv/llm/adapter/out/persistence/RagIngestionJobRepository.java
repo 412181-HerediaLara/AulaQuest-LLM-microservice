@@ -290,6 +290,77 @@ public class RagIngestionJobRepository {
         .findFirst();
   }
 
+  /** Observa resultados terminales sin alterar estados.
+   * @param windowStart inicio de la ventana @param terminalBefore límite de gracia
+   * @return totales y resultados ausentes */
+  public ResultObservation observeMaterialResults(
+      OffsetDateTime windowStart, OffsetDateTime terminalBefore) {
+    ResultTotals totals = jdbc.queryForObject(
+        "select count(*) as results, count(*) filter (where state in ('FAILED', 'DEAD_LETTER'))"
+            + " as failures from llm.rag_ingestion_jobs where media_type is not null"
+            + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
+            + " and (last_error is null or last_error not in (?, ?))"
+            + " and updated_at >= ? and updated_at < ?",
+        (rs, rowNum) -> new ResultTotals(rs.getLong("results"), rs.getLong("failures")),
+        MATERIAL_REMOVED, COURSE_RETIRED, windowStart, terminalBefore);
+    List<MissingMaterialResult> missing = jdbc.query(
+        "select id, course_cohort_id, content_id, version, state, request_id, traceparent, updated_at"
+            + " from llm.rag_ingestion_jobs j where media_type is not null"
+            + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
+            + " and (last_error is null or last_error not in (?, ?))"
+            + " and updated_at >= ? and updated_at < ?"
+            + " and not exists (select 1 from llm.event_outbox e where e.message_key = j.content_id"
+            + " and e.event_type in ('MATERIAL_INDEXED', 'MATERIAL_INDEXING_FAILED')"
+            + " and (e.payload ->> 'version') = j.version::text)"
+            + " and not exists (select 1 from llm.event_outbox newer where newer.message_key = j.content_id"
+            + " and newer.event_type = 'MATERIAL_INDEXED' and newer.occurred_at >= j.created_at"
+            + " and (newer.payload ->> 'version')::integer > j.version)",
+        (rs, rowNum) -> new MissingMaterialResult(
+            rs.getObject("id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getString("content_id"),
+            rs.getInt("version"),
+            RagJobState.valueOf(rs.getString("state")),
+            rs.getString("request_id"),
+            rs.getString("traceparent"),
+            rs.getObject("updated_at", OffsetDateTime.class)),
+        MATERIAL_REMOVED, COURSE_RETIRED, windowStart, terminalBefore);
+    ResultTotals safeTotals = totals == null ? new ResultTotals(0, 0) : totals;
+    return new ResultObservation(safeTotals.results(), safeTotals.failures(), missing);
+  }
+
+  /**
+   * Datos agregados y evidencia individual que usa el monitor de ingesta.
+   *
+   * @param results trabajos terminales observados
+   * @param failures trabajos terminales fallidos
+   * @param missing trabajos sin resultado persistido
+   */
+  public record ResultObservation(long results, long failures, List<MissingMaterialResult> missing) { }
+
+  /** Trabajo terminal sin resultado en outbox.
+   * @param jobId trabajo @param courseCohortId cohorte
+   * @param materialId material @param version versión
+   * @param state estado @param requestId solicitud
+   * @param traceparent traza @param completedAt finalización */
+  public record MissingMaterialResult(
+      UUID jobId,
+      UUID courseCohortId,
+      String materialId,
+      int version,
+      RagJobState state,
+      String requestId,
+      String traceparent,
+      OffsetDateTime completedAt) { }
+
+  /**
+   * Totales de resultados por referencia en la ventana observada.
+   *
+   * @param results trabajos terminales observados
+   * @param failures trabajos terminales fallidos
+   */
+  private record ResultTotals(long results, long failures) { }
+
   /** Descarta los trabajos abiertos de un material dado de baja (también
    * los RUNNING: {@link #isRunning(UUID)} aborta su indexación).
    * @param courseCohortId cohorte propietaria

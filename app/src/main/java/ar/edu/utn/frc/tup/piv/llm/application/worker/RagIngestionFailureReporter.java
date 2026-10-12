@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
@@ -70,8 +71,9 @@ public class RagIngestionFailureReporter {
       // retiro no tiene resultado (#7610). Publicar acá le daría dos a Tema 02.
       return;
     }
-    metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
-    metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
+    RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
+    metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
+    metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER);
     publish(job, details);
   }
 
@@ -96,7 +98,7 @@ public class RagIngestionFailureReporter {
     }
     withJobCorrelation(
         job,
-        () ->
+        () -> {
             // Key materialId (contrato con Tema 02): ordena los resultados de un
             // mismo material, que es lo que Cursos reconcilia.
             // El reportedVersion lo decide el indexador (#7611): cuando el
@@ -110,7 +112,9 @@ public class RagIngestionFailureReporter {
                 RagIngestionJobWorker.MATERIAL_INDEXED,
                 new MaterialIndexedPayload(
                     job.contentId(), reportedVersion, job.courseCohortId(),
-                    document.chunkCount())));
+                    document.chunkCount()));
+            metrics.recordMaterialResult("indexed", null);
+        });
     return true;
   }
 
@@ -128,8 +132,9 @@ public class RagIngestionFailureReporter {
     if (!jobs.markFailed(job.id(), attempts, reason)) {
       return;
     }
-    metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
-    metrics.recordJobStateTransition(RagJobState.FAILED);
+    RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
+    metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
+    metrics.recordJobStateTransition(context, RagJobState.FAILED);
     if (job.source().mediaType() != null) {
       publish(job, details);
     }
@@ -147,8 +152,9 @@ public class RagIngestionFailureReporter {
     List<RagIngestionJob> discarded =
         jobs.recoverStaleRunning(staleBefore, maxAttempts, retryDelay);
     for (RagIngestionJob job : discarded) {
-      metrics.recordIngestionFailure(job.sourceType().name(), RagFailureReason.fromDetails(details));
-      metrics.recordJobStateTransition(RagJobState.DEAD_LETTER);
+      RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
+      metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
+      metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER);
       publish(job, details);
     }
     return discarded;
@@ -159,7 +165,7 @@ public class RagIngestionFailureReporter {
   private void publish(RagIngestionJob job, String details) {
     withJobCorrelation(
         job,
-        () ->
+        () -> {
             // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02):
             // los dos resultados de un material quedan en la misma partición.
             eventProducer.enqueue(
@@ -170,7 +176,10 @@ public class RagIngestionFailureReporter {
                     job.contentId(),
                     job.version(),
                     job.courseCohortId(),
-                    MaterialIndexingFailureReason.fromDetails(details))));
+                    MaterialIndexingFailureReason.fromDetails(details)));
+            metrics.recordMaterialResult(
+                "failed", MaterialIndexingFailureReason.fromDetails(details).name());
+        });
   }
 
   /** Publica con la correlación del trabajo, no la del hilo. El worker corre

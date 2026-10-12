@@ -185,6 +185,21 @@ public class EventOutboxRepository {
     return stuck == null ? 0 : stuck;
   }
 
+  /**
+   * Cuenta resultados de material persistidos pero pendientes de Kafka.
+   *
+   * @param olderThan instante que separa el retraso operativo del reciente
+   * @return cantidad de resultados aún pendientes de publicación
+   */
+  public long countUnpublishedMaterialResults(OffsetDateTime olderThan) {
+    Long pending = jdbc.queryForObject(
+        "select count(*) from llm.event_outbox where published_at is null and created_at < ?"
+            + " and event_type in ('MATERIAL_INDEXED', 'MATERIAL_INDEXING_FAILED')",
+        Long.class,
+        Timestamp.from(olderThan.toInstant()));
+    return pending == null ? 0L : pending;
+  }
+
   private String toJson(Object payload) {
     try {
       return mapper.writeValueAsString(payload);

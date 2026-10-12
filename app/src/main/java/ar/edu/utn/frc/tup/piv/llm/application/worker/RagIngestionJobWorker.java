@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
@@ -249,8 +250,10 @@ public class RagIngestionJobWorker {
     metrics.markJobRunning();
     long start = System.nanoTime();
     LOG.info(
-        "Ingesta RAG [jobId={}, type={}, requestId={}, traceparent={}]",
+        "Ingesta RAG [jobId={}, materialId={}, version={}, type={}, requestId={}, traceparent={}]",
         job.id(),
+        job.contentId(),
+        job.version(),
         job.sourceType(),
         job.requestId(),
         job.traceparent());
@@ -279,17 +282,20 @@ public class RagIngestionJobWorker {
             job.id());
         return;
       }
-      metrics.recordJobStateTransition(RagJobState.SUCCEEDED);
-      metrics.recordPagesExtracted(document.pageCount(), job.sourceType().name(), "text");
-      metrics.recordChunksCreated(document.chunkCount(), job.sourceType().name());
+      RagMaterialMetricContext metricContext = RagMaterialMetricContext.from(job).orElse(null);
+      metrics.recordJobStateTransition(metricContext, RagJobState.SUCCEEDED);
+      metrics.recordPagesExtracted(
+          metricContext, document.pageCount(), job.sourceType().name(), "text");
+      metrics.recordChunksCreated(metricContext, document.chunkCount(), job.sourceType().name());
       metrics.recordIngestionDuration(
-          Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
+          metricContext, Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
       if (!document.active()) {
         // Shadow Indexing: la versión nueva quedó pendiente de activación manual.
         metrics.recordUnactivatedIndexAlert();
       }
     } catch (RuntimeException failure) {
       metrics.recordIngestionDuration(
+          RagMaterialMetricContext.from(job).orElse(null),
           Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "failure");
       handleFailure(job, failure);
     } finally {
@@ -398,7 +404,8 @@ public class RagIngestionJobWorker {
           attempts,
           errorCode);
       jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
-      metrics.recordJobStateTransition(RagJobState.QUEUED);
+      metrics.recordJobStateTransition(
+          RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
     } else {
       discardPermanently(
           job,

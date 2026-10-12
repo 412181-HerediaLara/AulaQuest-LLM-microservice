@@ -67,3 +67,67 @@ groups:
             Hay al menos un trabajo en estado RUNNING y ninguno terminó ni falló
             en los últimos 30 minutos. Revisar el worker (`RagIngestionJobWorker`)
             y la cola.
+
+      # El detalle por material/version se acota por instancia. Si se alcanza la
+      # capacidad, los agregados siguen contando y este contador deja evidencia
+      # del detalle que no pudo exponerse hasta que venza el TTL de una serie.
+      - alert: RagMaterialMetricDetailSaturated
+        expr: |
+          sum(increase(llm_rag_ingestion_material_detail_omitted_total{reason="capacity"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Detalle de métricas de ingesta saturado"
+          description: >
+            Se alcanzó el límite de pares material/version de esta instancia. Los
+            agregados permanecen disponibles; revisar capacidad y TTL antes de
+            aumentar LLM_RAG_MATERIAL_METRICS_MAX_PAIRS.
+
+      - alert: RagMaterialIndexingFailed
+        expr: |
+          sum by (failure_reason) (
+            increase(llm_rag_ingestion_material_results_total{outcome="failed"}[5m])
+          ) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Material con falla terminal de indexación"
+          description: >
+            Se publicó MATERIAL_INDEXING_FAILED con el código canónico
+            {{ $labels.failure_reason }}. Usar materialId, versión y correlación
+            del outbox y de los logs para identificar el material afectado.
+
+      - alert: RagMaterialResultMissing
+        expr: llm_rag_ingestion_observation_missing_results > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Material terminal sin resultado de ingesta"
+          description: >
+            Un material por referencia quedó terminal y no tiene MATERIAL_INDEXED
+            ni MATERIAL_INDEXING_FAILED en el outbox después del período de gracia.
+
+      - alert: RagMaterialResultOutboxDelayed
+        expr: llm_rag_ingestion_observation_outbox_delayed > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Resultados de ingesta demorados en el outbox"
+          description: >
+            El resultado está persistido y no se considera ausente, pero el relay
+            Kafka todavía no lo publicó dentro del plazo configurado.
+
+      - alert: RagIngestionObservationUnhealthy
+        expr: llm_rag_ingestion_observation_health == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Monitor de resultados de ingesta no saludable"
+          description: >
+            El monitor no pudo consultar trabajos terminales y el outbox; revisar
+            conectividad y consultas de la base propia de llm-service.
