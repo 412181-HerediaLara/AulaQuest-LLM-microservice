@@ -6,12 +6,14 @@ prueba en el servidor ni contra el servicio real de Tema 05.
 
 Qué se leyó, sin modificarlo:
 
-- Repositorio de Tema 05, rama `develop` en `0cd6ed86` (2026-10-11).
+- Repositorio de Tema 05, rama `develop`. La primera lectura fue en `0cd6ed86` (2026-10-11) y se
+  repitió en `7097874c` (2026-10-12), después de que pasaran sus eventos a `snake_case`.
 - Su rama del cambio de metadatos del tutor, en `1c4d3355`, todavía sin integrar.
 - `llm-service`, rama `develop`. La revisión se hizo sobre `35333b7a` más la rama del cambio de
   metadatos del tutor, que en ese momento no estaba integrada. Ese cambio entró a `develop` el
   2026-10-12 (`59e6364b`, contrato 3.9.0): `origin`, `incident_reason` y el valor
-  `codigo_reemplazado` ya son parte del contrato vigente, y este registro los describe así.
+  `codigo_reemplazado` ya son parte del contrato vigente, y este registro los describe así. La
+  parte del evaluador se volvió a leer sobre `98a4b8b7`, con el AsyncAPI 9.0.0.
 
 ## Conclusión
 
@@ -50,18 +52,34 @@ agregar un motivo nuevo sin avisarles antes**.
 
 | Punto | Coincide |
 |---|---|
-| Sobre del evento: `eventId`, `eventType`, `eventVersion` en 1, `timestamp`, `producer` | Sí. Su `producer` es `tema-05-practice-service`, que pasa la validación |
+| Sobre del evento: `event_id`, `event_type`, `event_version` en 1, `timestamp`, `producer` | Sí. Su `producer` es `tema-05-practice-service`, que pasa la validación |
 | Cabeceras `traceparent` y `X-Request-Id` | Sí: su publicador las envía y `llm-service` las exige |
-| `ATTEMPT_CLOSED`: `attemptId`, `courseCohortId`, `learnerId` y `transcript` con `role` y `content` | Sí. `challengeId` es opcional para `llm-service` |
+| `ATTEMPT_CLOSED`: `attempt_id`, `course_cohort_id`, `learner_id` y `transcript` con `role` y `content` | Sí. `challenge_id` es opcional para `llm-service` |
 | Eventos que consumen: `SCORE_CALCULATED`, `SCORE_DEFERRED`, `SCORE_DEFERRED_RETRY_EXHAUSTED`, `SCORE_NOT_EVALUATED` | Sí, los cuatro existen |
-| `SCORE_CALCULATED`: `score`, `dimensions`, `evaluator` con `provider` y `model`, `rubricVersionId`, `rubricKind`, `justifications` de 1 a 280 caracteres | Sí, **con la rúbrica institucional** |
+| `SCORE_CALCULATED`: `score`, `dimensions`, `evaluator` con `provider` y `model`, `rubric_version_id`, `rubric_kind`, `justifications` de 1 a 280 caracteres | Sí, **con la rúbrica institucional** |
+| `SCORE_DEFERRED` con `reason` y `retry_from`; `SCORE_DEFERRED_RETRY_EXHAUSTED` con `attempt_count` y `occurred_at` | Sí |
 | Motivos de diferido y de no evaluado | Sí |
 
-Los eventos usan camelCase en los dos lados: es el contrato de eventos vigente y no se cambió.
+Los eventos van en `snake_case` en los dos lados. **El formato cambió durante esta revisión, y
+conviene dejarlo escrito porque la conclusión dependió del momento:**
+
+| Momento | `llm-service` | Tema 05 | ¿Compatibles? |
+|---|---|---|---|
+| Primera lectura (2026-10-11) | camelCase, AsyncAPI 8 | camelCase (`0cd6ed86`) | Sí |
+| `llm-service` en `98a4b8b7` contra Tema 05 en `0cd6ed86` | `snake_case`, AsyncAPI 9.0.0 | camelCase | **No**, en ninguna de las dos direcciones |
+| Las dos ramas `develop` al 2026-10-12 | `snake_case`, AsyncAPI 9.0.0 | `snake_case` (`7097874c`) | Sí |
+
+El listener de `llm-service` lee solo los nombres en `snake_case`: no acepta los dos formatos. El
+consumidor de Tema 05 tampoco. **Las dos partes tienen que desplegarse con la misma versión del
+formato**: una instancia anterior de cualquiera de los dos rechaza los eventos de la otra. Es un
+requisito de despliegue, no de código.
+
+Los nombres de los headers del mensaje (`eventId`, `eventType`, `traceparent`, `X-Request-Id`) no
+cambiaron.
 
 ### Riesgo: rúbrica modular
 
-Su consumidor rechaza una nota cuyo `rubricKind` no sea `DEFAULT_INSTITUTIONAL`, y exige que
+Su consumidor rechaza una nota cuyo `rubric_kind` no sea `DEFAULT_INSTITUTIONAL`, y exige que
 `dimensions` tenga exactamente `autonomy`, `clarity`, `progression`, `compliance` y `efficiency`.
 `llm-service` puede emitir `MODULAR_CUSTOM` con otras dimensiones cuando un curso usa una rúbrica
 modular.

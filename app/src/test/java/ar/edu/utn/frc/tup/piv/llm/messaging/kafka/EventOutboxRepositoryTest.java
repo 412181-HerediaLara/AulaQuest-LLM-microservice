@@ -52,6 +52,27 @@ class EventOutboxRepositoryTest {
   }
 
   @Test
+  void insertWritesTheNamesOfAnObjectPayloadInSnakeCaseAndLeavesTheMapKeysAlone() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    UUID attemptId = UUID.randomUUID();
+    var payload =
+        new ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred(
+            attemptId, UUID.randomUUID(), UUID.randomUUID(), "MODEL_UNAVAILABLE", "2026-10-12T00:00:00Z");
+    var envelope =
+        new EventEnvelope<>(
+            UUID.randomUUID(), "SCORE_DEFERRED", OffsetDateTime.parse("2026-10-12T00:00:00Z"), "p", payload);
+
+    repository.insert(envelope, KafkaTopics.LLM_EVENTS, attemptId.toString(), "req-1", "tp-1");
+
+    var json = ArgumentCaptor.forClass(Object.class);
+    verify(jdbc).update(anyString(), eq(envelope.eventId()), any(), any(), any(), any(), any(), json.capture(), any(), any());
+    assertThat(json.getValue().toString())
+        .contains("\"attempt_id\"", "\"course_cohort_id\"", "\"learner_id\"", "\"retry_from\"")
+        .doesNotContain("attemptId", "courseCohortId", "retryFrom");
+  }
+
+  @Test
   @SuppressWarnings("unchecked")
   void findUnpublishedFiltersRowsExceedingMaxPublishAttempts() {
     var jdbc = mock(JdbcTemplate.class);
@@ -123,6 +144,9 @@ class EventOutboxRepositoryTest {
   void insertFailsWhenThePayloadCannotBeSerialized() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
     var failing = mock(ObjectMapper.class);
+    // El repositorio deriva su propio serializador con copy(): el doble tiene que devolver el mismo.
+    when(failing.copy()).thenReturn(failing);
+    when(failing.setPropertyNamingStrategy(any())).thenReturn(failing);
     doThrow(new JsonProcessingException("boom") {}).when(failing).writeValueAsString(any());
     var repository = new EventOutboxRepository(jdbc, failing);
     var envelope =

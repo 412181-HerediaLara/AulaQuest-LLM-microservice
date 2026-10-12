@@ -150,8 +150,8 @@ public class RagDocumentRepository {
     jdbc.update(
         "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
             + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
-            + " source_url, content_id, version, content_hash, object_ref) values (?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " source_url, content_id, version, content_hash, object_ref, unit, topic) values (?, ?, ?, ?, ?, ?,"
+            + " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         document.id(),
         document.courseCohortId(),
         document.fileName(),
@@ -166,7 +166,9 @@ public class RagDocumentRepository {
         source.contentId(),
         source.version(),
         contentHash,
-        source.objectRef());
+        source.objectRef(),
+        source.unit(),
+        source.topic());
     return document;
   }
 

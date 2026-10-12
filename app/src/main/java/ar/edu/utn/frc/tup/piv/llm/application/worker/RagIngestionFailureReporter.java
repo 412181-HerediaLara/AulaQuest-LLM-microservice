@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIngestionFailedPayload;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -119,7 +120,7 @@ public class RagIngestionFailureReporter {
           KafkaTopics.LLM_EVENTS,
           job.courseCohortId().toString(),
           RagIngestionJobWorker.INGESTION_FAILED,
-          new RagIngestionJobWorker.MaterialIngestionFailedPayload(
+          new MaterialIngestionFailedPayload(
               job.courseCohortId(),
               job.contentId(),
               RagIngestionJobWorker.PERMANENT_ERROR,

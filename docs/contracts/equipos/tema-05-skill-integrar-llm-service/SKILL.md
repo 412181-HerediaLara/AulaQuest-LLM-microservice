@@ -29,14 +29,14 @@ description: Integra practice-service (Tema 05, Desafíos Prácticos) con llm-se
 | Cliente del tutor | `POST /api/llm/tutor/interactions` por el Gateway; una `Idempotency-Key` **nueva por cada mensaje**; timeout de cliente de 30 s | Secciones 2 y 5, Anexo A |
 | Manejo de respuestas | `completed`: mostrar el mensaje. `unavailable`: pantalla de "tutor no disponible", y para reintentar usar una clave nueva. `blocked`: hoy no llega, pero hay que manejarlo (por ejemplo, tratarlo como no disponible hasta que se defina otra cosa) | Sección 5 |
 | Manejo de errores | `401` scope o servicio incorrecto; `403` falta la identidad delegada; `409` misma clave con la primera solicitud aún en curso; `422` cuerpo inválido o clave reutilizada con otro cuerpo. Cualquier otro `4xx`/`5xx`, tratarlo como fallo | Sección 5 |
-| Publicador de `ATTEMPT_CLOSED` | En `llm.events`, key `attemptId`; envelope de **seis campos** (`eventId`, `eventType`, `eventVersion`, `timestamp`, `producer`, `payload`) con **`eventVersion: 1`**, JSON plano (`StringSerializer`), `producer` con formato `tema-XX-service-name`; `timestamp` obligatorio como texto ISO-8601 UTC (configurar el serializador si fuera necesario); headers obligatorios `eventId`, `eventType`, `traceparent` W3C y `X-Request-Id`; `eventId` único y **el mismo si se reintenta el envío**; `transcript` completo con `{role, content}`; conviene guardarlo primero en la base y publicarlo después (*outbox*) | Sección 6, Anexo B |
-| Consumidor de `llm.events` | `group-id` propio y estable (`tema-XX-service-group`); el tópico mezcla varios `eventType` (incluido su propio `ATTEMPT_CLOSED`), así que leer el cuerpo como texto/`JsonNode` y **filtrar por `eventType`** (`SCORE_CALCULATED`, `SCORE_DEFERRED`), descartando el resto (no mandamos `__TypeId__`); deduplicar por `eventId`; si hay varios para un `attemptId`, quedarse con el más reciente; **reenviar el score a Tema 03** por el mecanismo que acuerden | Sección 6 ("Cómo funciona y cómo conectarse") |
+| Publicador de `ATTEMPT_CLOSED` | En `llm.events`, key `attempt_id`; envelope de **seis campos** (`event_id`, `event_type`, `event_version`, `timestamp`, `producer`, `payload`) con **`event_version: 1`**, JSON plano (`StringSerializer`), `producer` con formato `tema-XX-service-name`; `timestamp` obligatorio como texto ISO-8601 UTC (configurar el serializador si fuera necesario); headers obligatorios `eventId`, `eventType`, `traceparent` W3C y `X-Request-Id`; `eventId` único y **el mismo si se reintenta el envío**; `transcript` completo con `{role, content}`; conviene guardarlo primero en la base y publicarlo después (*outbox*) | Sección 6, Anexo B |
+| Consumidor de `llm.events` | `group-id` propio y estable (`tema-XX-service-group`); el tópico mezcla varios `event_type` (incluido su propio `ATTEMPT_CLOSED`), así que leer el cuerpo como texto/`JsonNode` y **filtrar por `event_type`** (`SCORE_CALCULATED`, `SCORE_DEFERRED`), descartando el resto (no mandamos `__TypeId__`); deduplicar por `event_id`; si hay varios para un `attempt_id`, quedarse con el más reciente; **reenviar el score a Tema 03** por el mecanismo que acuerden | Sección 6 ("Cómo funciona y cómo conectarse") |
 
 ## Reglas que no se negocian
 
 - **Siempre por el Gateway**, nunca al servicio directo (solo en pruebas locales, sección 11 de la guía).
 - **No mandes ni confíes en headers `X-*`**: los agrega el Gateway.
-- **No loguees** tokens, `clientSecret` ni `expectedSolution`. `expectedSolution` (la solución esperada del
+- **No loguees** tokens, `clientSecret` ni `expected_solution`. `expected_solution` (la solución esperada del
   desafío, opcional) no se persiste en ningún lado.
 - **Ignorá los campos desconocidos** en respuestas y eventos: pueden agregarse campos sin romper.
 - **El score no se espera en la misma llamada**: llega después por Kafka.
@@ -48,16 +48,16 @@ alumno: se valida la **forma**, no el contenido.
 
 | Caso | Resultado esperado |
 |---|---|
-| Mensaje normal | `200`, `state: completed`, `conversacionId` presente |
+| Mensaje normal | `200`, `state: completed`, `conversacion_id` presente |
 | Misma `Idempotency-Key` y mismo cuerpo | `200`, respuesta idéntica |
 | Misma clave con otro cuerpo | `422` |
 | Sin el scope correcto | `401` |
 | Sin identidad delegada | `403` |
-| `riskLevel` inválido o campo obligatorio ausente | `422` |
+| `risk_level` inválido o campo obligatorio ausente | `422` |
 | `state: unavailable` | El bot no lo produce: pedirle al equipo de `llm-service` que fuerce el fallo |
-| `ATTEMPT_CLOSED` válido | Llega un `SCORE_CALCULATED` en `llm.events`, con el `attemptId` como key y `eventVersion: 1` |
-| El mismo `eventId` publicado dos veces | Un solo score |
-| `ATTEMPT_CLOSED` sin `attemptId`, con `transcript` que no es un array o sin `eventVersion: 1` | No genera score; queda en la tabla `event_dead_letter` de `llm-service` (no publicamos en `llm.events.DLT`) |
+| `ATTEMPT_CLOSED` válido | Llega un `SCORE_CALCULATED` en `llm.events`, con el `attempt_id` como key y `event_version: 1` |
+| El mismo `event_id` publicado dos veces | Un solo score |
+| `ATTEMPT_CLOSED` sin `attempt_id`, con `transcript` que no es un array o sin `event_version: 1` | No genera score; queda en la tabla `event_dead_letter` de `llm-service` (no publicamos en `llm.events.DLT`) |
 
 ## Al terminar, informá
 

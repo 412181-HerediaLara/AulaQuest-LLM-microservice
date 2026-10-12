@@ -54,3 +54,4 @@ Product Owner.
 | 2026-10-10 | [recorrido-demo-consumo-ia](2026-10-10-recorrido-demo-consumo-ia.md) | Recorrido de la demo de consumo de IA contra el servicio real: éxito, 403 y 5xx, con evidencia |
 | 2026-10-11 | [g03-evaluador-us-5037](2026-10-11-g03-evaluador-us-5037.md) | Tarea #5037: cambiar las skills activas de un curso expira su calibración vigente (`SKILLS_CHANGED`), sin migración ni cambio de contrato; el catálogo y el prompt de producción quedan fuera |
 | 2026-10-11 | [pr-131-correlacion](2026-10-11-pr-131-correlacion.md) | Se retira el alfabeto global, se preserva la correlación imprimible y se rechazan controles; AsyncAPI 8.2.0 conserva la longitud acordada |
+| 2026-10-11 | [g03-evaluador-us-7638](2026-10-11-g03-evaluador-us-7638.md) | Las skills activas del curso entran en el prompt del evaluador de intentos, detrás de un interruptor apagado |
