@@ -260,6 +260,27 @@ Límites conocidos:
 - **Un material que traiga un ejercicio resuelto llega al modelo.** La Capa 6 lo frena solo si
   coincide con la `expected_solution` de ese desafío o si la respuesta tiene forma de código según
   el `risk_level`.
+- **Con el umbral actual del RAG el tutor recibe material aunque no tenga que ver con la
+  pregunta.** El respaldo lo decide la política vigente del RAG, que hoy está en `min_score = -1`
+  (migración V56, «permisivo hasta calibrar»): todo fragmento recuperado cuenta. Un curso con
+  material cargado le pasa al tutor los tres fragmentos más cercanos sea cual sea la pregunta, y el
+  resultado `empty` de la métrica casi no aparece. La calibración del RAG propone `0.82`
+  ([`calibracion-umbral.md`](../ep-09/calibracion-umbral.md)) y está pendiente de aprobación.
+- **`llm-service` no valida el curso del pedido contra el alumno: lo hace la plataforma antes.**
+  El tutor confía en el `course_cohort_id` que manda el servicio confiable, igual que antes; con
+  esta capa ese campo además decide qué material del docente sale al proveedor. La cadena es:
+  - Tema 05 lo toma del intento guardado, no de lo que manda el alumno, que solo puede enviar el
+    texto del mensaje (revisado en su rama `develop` el 2026-10-11, en lectura).
+  - Al crear el intento, según confirmó Tema 05 el 2026-10-11: Motor toma al alumno de la sesión
+    autenticada y, antes de abrir un intento, consulta la elegibilidad en Roadmap, que verifica
+    la matrícula activa en la cohorte. Sin matrícula rechaza (`not_enrolled`); si esa consulta
+    falla responde `503`. Recién después Motor le pide a Tema 05 crear el intento con ese alumno
+    y esa cohorte.
+
+  Límite que queda: la matrícula se comprueba al abrir el intento, con una copia local mantenida
+  por eventos de Cursos, y no se vuelve a comprobar en cada mensaje. Un alumno dado de baja con un
+  intento abierto sigue recibiendo material de ese curso hasta que el intento se cierre. Esta
+  cadena es de otros servicios: acá no se verificó en su código, salvo la parte de Tema 05.
 - **No hay medición con modelo y embeddings reales.** El plazo de 800 ms no está medido; falta
   comprobar el CA5 (respuesta dentro de los 3 s con las dos capas activas) antes de encenderla.
 - **La calidad de lo recuperado depende del RAG**, que todavía no tiene su medición de calidad.
@@ -505,7 +526,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Encender la Capa 3 | Está conectada y apagada. Falta medir el tiempo con modelo y embeddings reales (CA5 de la US #4369), cargar material de dos cursos en la demo local (#4412) y que el equipo acepte que el material salga al proveedor |
+| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe el umbral de respaldo del RAG (hoy `min_score = -1`; propuesto `0.82`, tarea #3999), porque sin él llega material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) medir el tiempo con modelo y embeddings reales (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |
