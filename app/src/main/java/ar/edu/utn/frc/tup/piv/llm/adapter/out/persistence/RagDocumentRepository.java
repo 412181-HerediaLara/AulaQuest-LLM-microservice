@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -249,6 +250,19 @@ public class RagDocumentRepository {
             contentHash)
         .stream()
         .findFirst();
+  }
+
+  /** Serializa, hasta el fin de la transacción, las escrituras de un mismo
+   * material de la cohorte (#7608). La comprobación por hash corre antes de
+   * vectorizar y sin lock: dos procesos del mismo material la pasan a la vez, y
+   * sin este candado los dos guardarían sus fragmentos.
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material */
+  public void lockMaterial(UUID courseCohortId, String contentId) {
+    jdbc.query(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        (RowCallbackHandler) rs -> { },
+        "llm:rag-material:" + courseCohortId + ":" + contentId);
   }
 
   /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en
