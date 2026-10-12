@@ -18,13 +18,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Cierra un trabajo y publica su resultado hacia Tema 02 por el outbox en
- * una sola transacción: Dead-Letter con
- * {@code MATERIAL_INDEXING_FAILED}, o SUCCEEDED con
- * {@code MATERIAL_INDEXED} (#7444). Separadas, una caída entre el UPDATE y el
- * insert dejaba el material cerrado sin que Tema 02 se enterara. La
- * transacción es corta a propósito: no envuelve la extracción ni las llamadas
- * al AI Gateway. */
+// Separadas, una caída entre el UPDATE y el insert dejaba el material cerrado
+// sin que Tema 02 se enterara. La transacción es corta a propósito: no envuelve
+// la extracción ni las llamadas al AI Gateway.
+/** Cierra un trabajo y publica su resultado a Tema 02 por el outbox en una
+ * sola transacción: {@code MATERIAL_INDEXING_FAILED} o
+ * {@code MATERIAL_INDEXED} (#7444). */
 @Component
 public class RagIngestionFailureReporter {
   /** Cola interna de trabajos. */
@@ -100,12 +99,11 @@ public class RagIngestionFailureReporter {
     return true;
   }
 
-  /** Marca un trabajo como FAILED (recuperable). Un trabajo por referencia no
-   * se puede reintentar ({@code markFailed} purga la URL prefirmada y solo
-   * Cursos puede republicar): su FAILED es terminal y publica
-   * {@code MATERIAL_INDEXING_FAILED} (#7610). Los anteriores al contrato siguen
-   * reintentables por la API y no publican nada.
-   * @param job trabajo a marcar
+  // Un trabajo por referencia no se puede reintentar (markFailed purga la URL
+  // prefirmada y solo Cursos puede republicar): su FAILED es terminal y publica
+  // MATERIAL_INDEXING_FAILED (#7610). Los previos al contrato siguen
+  // reintentables por la API y no publican nada.
+  /** @param job trabajo a marcar como FAILED
    * @param attempts intentos consumidos
    * @param reason causa legible
    * @param details código estable de fallo */
