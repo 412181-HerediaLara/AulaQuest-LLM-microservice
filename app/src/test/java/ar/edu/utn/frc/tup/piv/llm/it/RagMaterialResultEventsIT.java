@@ -121,10 +121,10 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
     assertThat(event).containsEntry("topic", "llm.events");
     assertThat(event).containsEntry("message_key", materialId);
     JsonNode payload = json.readTree(String.valueOf(event.get("payload")));
-    assertThat(payload.path("materialId").asText()).isEqualTo(materialId);
+    assertThat(payload.path("material_id").asText()).isEqualTo(materialId);
     assertThat(payload.path("version").asInt()).isEqualTo(1);
-    assertThat(payload.path("courseCohortId").asText()).isEqualTo(cohortId.toString());
-    assertThat(payload.path("chunkCount").asInt()).isPositive().isEqualTo(chunkCount);
+    assertThat(payload.path("course_cohort_id").asText()).isEqualTo(cohortId.toString());
+    assertThat(payload.path("chunk_count").asInt()).isPositive().isEqualTo(chunkCount);
     assertThat(String.valueOf(event.get("request_id"))).isEqualTo("req-" + materialId);
     assertThat(String.valueOf(event.get("traceparent"))).contains(TRACE_ID);
     assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
@@ -146,7 +146,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
     assertThat(failed).hasSize(1);
     assertThat(failed.get(0)).containsEntry("message_key", materialId);
     assertThat(json.readTree(String.valueOf(failed.get(0).get("payload")))
-            .path("failureReason").asText())
+            .path("failure_reason").asText())
         .isEqualTo("QUALITY_CHECK_FAILED");
   }
 

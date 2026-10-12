@@ -79,7 +79,8 @@ class RagMaterialIndexerTest {
     when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
-    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes);
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes)
+        .document();
 
     assertThat(result).isSameAs(alreadyIndexed);
     verify(documents, never()).saveMaterial(any(), any(), any());
@@ -98,11 +99,54 @@ class RagMaterialIndexerTest {
     when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
-    RagDocument result = indexer.ingestText(job, pages);
+    RagDocument result = indexer.ingestText(job, pages).document();
 
     assertThat(result).isSameAs(alreadyIndexed);
     verify(documents, never()).saveMaterial(any(), any(), any());
     verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
+  @Test
+  void reusingIdenticalContentReportsTheJobsVersionNotTheStoredOne() {
+    // #7611: Cursos republica v2 con el mismo contenido que la v1 ya indexada. El
+    // evento debe declarar v2 (la versión que Cursos espera), no la v1 guardada.
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "material web"));
+    String hash = sha256("material web".getBytes(StandardCharsets.UTF_8));
+    RagDocument storedV1 = existing(job, 5);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty());
+    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+        .thenReturn(Optional.of(storedV1));
+
+    RagMaterialIndexer.Indexed result = indexer.ingestText(job, pages, null);
+
+    assertThat(result.document()).isSameAs(storedV1);
+    assertThat(result.reportedVersion()).isEqualTo(2);
+  }
+
+  @Test
+  void aJobSupersededByANewerActiveVersionReportsTheActiveVersion() {
+    // #7611: el job v1 llega cuando la v2 ya está activa: la v1 no se indexa y el
+    // evento declara la v2 (lo que sí está indexado), no la v1 del job.
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    RagDocument activeV2 =
+        new RagDocument(
+            new RagDocument.Identity(
+                UUID.randomUUID(), job.courseCohortId(), OffsetDateTime.now()),
+            new RagDocument.Metadata("m.pdf", 10, 1, 4, "preview", "LINK", 2, job.contentId()),
+            new RagDocument.Lifecycle(true));
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.of(2));
+    when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
+        .thenReturn(List.of(activeV2));
+
+    RagMaterialIndexer.Indexed result =
+        indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")), null);
+
+    assertThat(result.document()).isSameAs(activeV2);
+    assertThat(result.reportedVersion()).isEqualTo(2);
+    verify(documents, never()).saveMaterial(any(), any(), any());
   }
 
   private void stubFullIngestion(RagIngestionJob job, boolean replacing) {
@@ -133,7 +177,7 @@ class RagMaterialIndexerTest {
         List.of(new ExtractedPage(1, "contenido suficientemente largo del material nuevo"));
     stubFullIngestion(job, true);
 
-    RagDocument result = indexer.ingestText(job, pages);
+    RagDocument result = indexer.ingestText(job, pages).document();
 
     assertThat(result.active()).isFalse();
     org.mockito.ArgumentCaptor<RagDocument> saved =
@@ -152,7 +196,7 @@ class RagMaterialIndexerTest {
         List.of(new ExtractedPage(1, "contenido suficientemente largo del primer material"));
     stubFullIngestion(job, false);
 
-    RagDocument result = indexer.ingestText(job, pages);
+    RagDocument result = indexer.ingestText(job, pages).document();
 
     assertThat(result.active()).isTrue();
     verify(documents).saveMaterial(any(), any(), any());
@@ -216,7 +260,8 @@ class RagMaterialIndexerTest {
     when(jobs.isRunning(job.id())).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION).thenReturn(null);
 
-    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")));
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")))
+        .document();
 
     assertThat(result.active()).isFalse();
     assertThat(result.version()).isEqualTo(2);
@@ -236,7 +281,8 @@ class RagMaterialIndexerTest {
     when(jobs.isRunning(job.id())).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION);
 
-    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")));
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")))
+        .document();
 
     assertThat(result).isSameAs(winner);
     verify(documents, times(1)).saveMaterial(any(), any(), any());
