@@ -120,7 +120,10 @@ public class AttemptEvaluationService {
    * @param attemptId intento evaluado
    * @param courseCohortId cohorte del intento
    * @param learnerId alumno evaluado */
-  public record AttemptIdentity(UUID attemptId, UUID courseCohortId, UUID learnerId) { }
+  public record AttemptIdentity(
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId) { }
 
   /** @param rubricVersionId versión de rúbrica aplicada
    * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
@@ -194,14 +197,21 @@ public class AttemptEvaluationService {
    * @param reason motivo del diferimiento (ver constantes `*_UNAVAILABLE`)
    * @param retryFrom momento sugerido para reintentar */
   public record ScoreDeferred(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason, String retryFrom) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
+      String reason,
+      String retryFrom) { }
 
   /** @param attemptId intento que cerró sin nota
    * @param courseCohortId curso/cohorte del intento
    * @param learnerId alumno que hizo el intento
    * @param reason {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
   public record ScoreNotEvaluated(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
+      String reason) { }
 
   /** @param rubricVersionId versión de rúbrica configurada a usar
    * @param timeout timeout de invocación al modelo evaluador

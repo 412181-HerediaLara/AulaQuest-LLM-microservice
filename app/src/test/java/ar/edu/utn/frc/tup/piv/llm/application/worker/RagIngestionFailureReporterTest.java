@@ -13,13 +13,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker.MaterialIngestionFailedPayload;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIngestionFailedPayload;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -121,6 +122,22 @@ class RagIngestionFailureReporterTest {
     assertThat(payload.details())
         .doesNotContain("https://x")
         .doesNotContain("fallo con detalle");
+  }
+
+  @Test
+  void serializesTheLegacyFailurePayloadWithSnakeCaseWireNames() {
+    MaterialIngestionFailedPayload payload =
+        new MaterialIngestionFailedPayload(cohort, "content-1", "PERMANENT_ERROR", "PROCESSING_ERROR");
+
+    var wire = new ObjectMapper().valueToTree(payload);
+
+    assertThat(wire.fieldNames())
+        .toIterable()
+        .containsExactlyInAnyOrder("course_cohort_id", "content_id", "reason", "details");
+    assertThat(wire.get("course_cohort_id").asText()).isEqualTo(cohort.toString());
+    assertThat(wire.get("content_id").asText()).isEqualTo("content-1");
+    assertThat(wire.has("courseCohortId")).isFalse();
+    assertThat(wire.has("contentId")).isFalse();
   }
 
   @Test
