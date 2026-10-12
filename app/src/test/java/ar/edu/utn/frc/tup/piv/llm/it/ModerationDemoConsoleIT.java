@@ -141,6 +141,10 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         JsonNode pending = rows.stream().filter(r -> r.get("decision").asText().equals("PENDING")).findFirst().orElseThrow();
         JsonNode resolved = rows.stream().filter(r -> r.get("decision").asText().equals("BLOCK")).findFirst().orElseThrow();
         assertThat(resolved.get("severity").asText()).isEqualTo("MEDIUM");
+        // H13a / CA2 — the history carries the public category of the block, and nothing for the PENDING row.
+        assertThat(resolved.get("category").asText())
+                .isIn("OFFENSIVE", "HARASSMENT", "THREAT", "SEXUAL", "VIOLENCE", "SELF_HARM", "OTHER");
+        assertThat(pending.get("category").isNull()).isTrue();
         assertThat(resolved.get("supersedes_id").asText()).isEqualTo(pending.get("id").asText());
         assertThat(pending.get("severity").isNull()).isTrue();
         assertThat(rows.toString()).doesNotContain(INSULT).doesNotContain("dejá de molestar");

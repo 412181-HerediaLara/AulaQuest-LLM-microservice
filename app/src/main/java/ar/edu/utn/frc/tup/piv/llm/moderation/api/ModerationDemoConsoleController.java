@@ -168,6 +168,7 @@ public class ModerationDemoConsoleController {
           new DecisionVerdict(
               verdict.decision(),
               ModerationSeverity.toWire(verdict.severity()),
+              verdict.category(),
               verdict.classifierUsed(),
               verdict.latencyMs()),
           row.supersedesId(),
@@ -177,12 +178,14 @@ public class ModerationDemoConsoleController {
 
   /** @param decision ALLOW, BLOCK o PENDING
    * @param severity LOW/MEDIUM/HIGH (el cable), o null
+   * @param category categoría pública del bloqueo, o null
    * @param classifierUsed proveedor que decidió
    * @param latencyMs latencia, en ms */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record DecisionVerdict(
       @JsonProperty("decision") String decision,
       @JsonProperty("severity") String severity,
+      @JsonProperty("category") String category,
       @JsonProperty("classifier_used") String classifierUsed,
       @JsonProperty("latency_ms") long latencyMs) { }
 }
