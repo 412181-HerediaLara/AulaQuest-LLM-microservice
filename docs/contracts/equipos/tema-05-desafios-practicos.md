@@ -82,16 +82,16 @@ sequenceDiagram
 
 ```json
 {
-  "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
-  "challengeId": "b1e2c3d4-0002-4a00-8000-000000000002",
-  "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
+  "attempt_id": "b1e2c3d4-0001-4a00-8000-000000000001",
+  "challenge_id": "b1e2c3d4-0002-4a00-8000-000000000002",
+  "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+  "learner_id": "b1e2c3d4-0004-4a00-8000-000000000004",
   "message": "No entiendo por qué mi recursión no corta en el caso base",
-  "riskLevel": "medium"
+  "risk_level": "medium"
 }
 ```
 
-Header obligatorio: `Idempotency-Key` (UUID). `riskLevel` es el único campo que hoy decide el
+Header obligatorio: `Idempotency-Key` (UUID). `risk_level` es el único campo que hoy decide el
 comportamiento del guardarraíl (`high | medium | low`) — lo fija Tema 05 según el tipo de
 desafío, nosotros no lo inferimos.
 
@@ -108,7 +108,7 @@ desafío, nosotros no lo inferimos.
 {
   "message": "¿Qué pasa con `n` en cada llamada recursiva? Fijate qué valor tiene justo antes de que se cumpla la condición de corte.",
   "state": "completed",
-  "conversacionId": "b1e2c3d4-0005-4a00-8000-000000000005"
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005"
 }
 ```
 
@@ -270,7 +270,7 @@ redeploy) el contrato que ustedes consumen es el mismo.
 | `state` | Siempre `completed`. El bot no produce `unavailable` ni `blocked` |
 | Idempotencia | Real: reintento con la misma `Idempotency-Key` devuelve la misma respuesta |
 | Guardarraíl de entrada | Real: un intento de jailbreak devuelve un mensaje fijo, `completed`, sin invocar al modelo |
-| Guardarraíl de salida | Real, pero solo con `riskLevel` `high`/`medium`: detecta bloques de código de más de 8 líneas y, si mandan `expectedSolution`, su coincidencia literal |
+| Guardarraíl de salida | Real, pero solo con `risk_level` `high`/`medium`: revisa la forma de código de la respuesta. La coincidencia con `expected_solution`, por texto o por estructura, se revisa en cualquier `risk_level` |
 | Auditoría | Real: una fila por interacción |
 | Autenticación | Real: servicio confiable `practice-service` + scope `llm.tutor.interact` |
 

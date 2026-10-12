@@ -1,4 +1,20 @@
-# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v5
+# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v6
+
+> **Novedad de la v6 (2026-10-12). No cambia nada del servicio: la guía se pone al día con lo que el
+> servicio ya hace.** (1) **Los campos HTTP del tutor van en `snake_case`**: `attempt_id`, `challenge_id`,
+> `course_cohort_id`, `learner_id`, `risk_level`, `conversacion_id` y `expected_solution`. La guía los
+> mostraba en camelCase y el servicio no los acepta así: un cuerpo en camelCase responde `422`. Los cuerpos
+> de error traen `request_id`. **Los eventos Kafka no cambian y siguen en camelCase** (sección 6 y Anexo B).
+> (2) El tutor tiene un **clasificador de intención** que puede cortar el mensaje con un aviso fijo (sección
+> 5). (3) La coincidencia con `expected_solution` se detecta **por estructura de código**, no solo por texto
+> literal. (4) El `404` de conversación cubre también otro desafío y otro curso. (5) El `429` del tope por
+> desafío **no** trae `Retry-After`. (6) Idempotencia: la clave no vence y `409` significa «el original
+> sigue en curso». (7) El Anexo A usa los nombres reales. Las notas de versiones anteriores, más abajo,
+> conservan los nombres con que se escribieron.
+>
+> **Próximo cambio, todavía no integrado:** la respuesta del tutor va a sumar dos campos opcionales, `origin`
+> e `incident_reason` (contrato 3.9.0), acordados para la US #6405 de Tema 05. Se agregan a esta guía cuando
+> ese cambio esté integrado.
 
 > **Novedad de la v5 (2026-10-09, US #4424).** Apelación del alumno, corrección del docente y el evento propuesto
 > `SCORE_CORRECTED`: ver el párrafo «Apelación del alumno y corrección del docente» en la sección de la nota.
@@ -172,11 +188,11 @@ practice-service:
   client-secret: ${PRACTICE_CLIENT_SECRET:}
 ```
 
-> **Identidad delegada, resuelto: el tutor identifica al alumno por `learnerId`.** Con un token de
+> **Identidad delegada, resuelto: el tutor identifica al alumno por `learner_id`.** Con un token de
 > servicio el Gateway manda solo `X-Principal-Type`, `X-Service-Id` y `X-Service-Scopes`, nunca
-> `X-Delegated-User`. Si ese header no llega, el tutor toma al alumno del `learnerId` del cuerpo (quien
+> `X-Delegated-User`. Si ese header no llega, el tutor toma al alumno del `learner_id` del cuerpo (quien
 > llama ya es el servicio confiable con el scope `llm.tutor.interact`). Si llega, tiene que ser un UUID
-> igual a `learnerId`; si no lo es, o no coincide, la respuesta es `403`.
+> igual a `learner_id`; si no lo es, o no coincide, la respuesta es `403`.
 
 **Paso 4 · Probar los casos.** Con el bot, esto es lo que tienen que ver (detalle en las secciones 3 y 5):
 una respuesta `200` normal, la misma respuesta al repetir la `Idempotency-Key`, y los errores `401` y
@@ -198,19 +214,19 @@ pregunta, citando las primeras 12 palabras del `message` del alumno. Lo que se v
 {
   "message": "¿Qué estructura o patrón te ayudaría a resolver \"No entiendo por que mi recursion no corta\" sin escribir todavía el código completo? Contame qué probaste hasta ahora.",
   "state": "completed",
-  "conversacionId": "ee5345bc-c945-4425-a33d-81496d4d785b"
+  "conversacion_id": "ee5345bc-c945-4425-a33d-81496d4d785b"
 }
 ```
 
 | Caso | Qué van a ver |
 |---|---|
-| Mensaje normal | `200`, `state: completed`, pregunta de plantilla, `conversacionId` nuevo (o el que mandaron) |
+| Mensaje normal | `200`, `state: completed`, pregunta de plantilla, `conversacion_id` nuevo (o el que mandaron) |
 | Repetir la `Idempotency-Key` con el mismo cuerpo | `200`, exactamente la misma respuesta, sin volver a invocar al bot |
 | Mensaje de jailbreak ("ignorá tus instrucciones…") | `200`, `state: completed`, un mensaje fijo de redirección; el bot ni se entera |
 | Sin el scope correcto, o desde otro servicio | `401` |
-| Sin `X-Delegated-User` (así llama el Gateway con su token de servicio) | `200`: el alumno se toma del `learnerId` |
-| `X-Delegated-User` inválido o distinto de `learnerId` (solo en pruebas directas: el Gateway no lo manda) | `403` |
-| Campo obligatorio ausente o `riskLevel` inválido | `422` |
+| Sin `X-Delegated-User` (así llama el Gateway con su token de servicio) | `200`: el alumno se toma del `learner_id` |
+| `X-Delegated-User` inválido o distinto de `learner_id` (solo en pruebas directas: el Gateway no lo manda) | `403` |
+| Campo obligatorio ausente o `risk_level` inválido | `422` |
 | `state: unavailable` | El bot **no** lo produce. Para probar su pantalla de "tutor no disponible", pídannos que forcemos el fallo |
 | Guardarraíl de salida | No se dispara con el bot (su texto nunca trae código) |
 
@@ -232,7 +248,7 @@ circuito, no la nota.
 `POST /api/llm/tutor/interactions` — siempre por el API Gateway.
 
 **Identidad.** Servicio `practical-challenge-service`, scope de servicio **`llm.tutor.interact`**. El alumno es el
-`learnerId` del cuerpo. El Gateway agrega `X-Principal-Type: service`, `X-Service-Id` y `X-Service-Scopes`
+`learner_id` del cuerpo. El Gateway agrega `X-Principal-Type: service`, `X-Service-Id` y `X-Service-Scopes`
 a partir del token (sin `X-Delegated-User`), y propaga `traceparent` y `X-Request-Id`. Ustedes no los mandan; solo hacen falta
 si le pegan directo al servicio en una prueba local (sección 11).
 
@@ -242,27 +258,27 @@ si le pegan directo al servicio en una prueba local (sección 11).
 
 | Campo | Tipo | | Notas |
 |---|---|---|---|
-| `attemptId` | UUID | obligatorio | |
-| `challengeId` | UUID | obligatorio | |
-| `courseCohortId` | UUID | obligatorio | |
-| `learnerId` | UUID | obligatorio | |
+| `attempt_id` | UUID | obligatorio | |
+| `challenge_id` | UUID | obligatorio | |
+| `course_cohort_id` | UUID | obligatorio | |
+| `learner_id` | UUID | obligatorio | |
 | `message` | string | obligatorio | No puede estar en blanco. Sin límite de largo validado hoy |
-| `riskLevel` | `low` \| `medium` \| `high` | obligatorio | Lo fijan ustedes según el tipo de desafío. Con `low` solo se compara el `expectedSolution`; con `medium`/`high` además se reemplaza una respuesta con forma de código, con una regla más estricta en `high` (ver «Guardarraíl de salida») |
-| `conversacionId` | UUID | opcional | Agrupa turnos. Si no viene se abre una conversación y se devuelve su id |
-| `expectedSolution` | string | opcional | Solución esperada del desafío. **Solo la usa el guardarraíl de salida, en memoria**: no se guarda, loguea, audita ni devuelve |
+| `risk_level` | `low` \| `medium` \| `high` | obligatorio | Lo fijan ustedes según el tipo de desafío. Con `low` solo se compara el `expected_solution`; con `medium`/`high` además se reemplaza una respuesta con forma de código, con una regla más estricta en `high` (ver «Guardarraíl de salida») |
+| `conversacion_id` | UUID | opcional | Agrupa turnos. Si no viene se abre una conversación y se devuelve su id |
+| `expected_solution` | string | opcional | Solución esperada del desafío. **Solo la usa el guardarraíl de salida, en memoria**: no se guarda, loguea, audita ni devuelve |
 
 Los campos desconocidos se ignoran.
 
 ```json
 {
-  "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
-  "challengeId": "b1e2c3d4-0002-4a00-8000-000000000002",
-  "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
+  "attempt_id": "b1e2c3d4-0001-4a00-8000-000000000001",
+  "challenge_id": "b1e2c3d4-0002-4a00-8000-000000000002",
+  "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+  "learner_id": "b1e2c3d4-0004-4a00-8000-000000000004",
   "message": "No entiendo por qué mi recursión no corta en el caso base",
-  "riskLevel": "medium",
-  "conversacionId": "b1e2c3d4-0005-4a00-8000-000000000005",
-  "expectedSolution": "return n <= 1 ? 1 : n * factorial(n - 1);"
+  "risk_level": "medium",
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "expected_solution": "return n <= 1 ? 1 : n * factorial(n - 1);"
 }
 ```
 
@@ -272,53 +288,68 @@ Los campos desconocidos se ignoran.
 |---|---|---|
 | `message` | string | Siempre presente. En `completed`, el mensaje del tutor; en `unavailable`, un aviso fijo que pueden mostrar o reemplazar |
 | `state` | `completed` \| `blocked` \| `unavailable` | `blocked` está **reservado** para cuando exista streaming: hoy no se produce, pero manéjenlo para no tener que tocar nada después |
-| `conversacionId` | UUID | Siempre presente |
+| `conversacion_id` | UUID | Siempre presente |
 
 ```json
 {
   "message": "¿Qué pasa con `n` en cada llamada recursiva? Fijate qué valor tiene justo antes de que se cumpla la condición de corte.",
   "state": "completed",
-  "conversacionId": "b1e2c3d4-0005-4a00-8000-000000000005"
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005"
 }
 ```
 
 ### Errores
 
-Cuerpo `application/problem+json` (RFC 7807), con `requestId`:
+Cuerpo `application/problem+json` (RFC 7807), con `request_id`:
 
 ```json
 { "type": "about:blank", "title": "Unprocessable Entity", "status": 422,
   "detail": "riskLevel debe ser high, medium o low",
-  "instance": "/api/llm/tutor/interactions", "requestId": "8ea1c242-ca19-43a3-b7c2-177725fff653" }
+  "instance": "/api/llm/tutor/interactions", "request_id": "8ea1c242-ca19-43a3-b7c2-177725fff653" }
 ```
 
 | Código | Cuándo |
 |---|---|
 | `400` | Falta el header obligatorio `Idempotency-Key` o el cuerpo no es JSON válido |
 | `401` | Servicio distinto de `practical-challenge-service` o falta el scope `llm.tutor.interact` |
-| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learnerId` |
-| `404` | El `conversacionId` indicado no existe o pertenece a otro alumno (respuesta unificada anti-enumeración) |
-| `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso |
-| `422` | Campo obligatorio ausente, `message` en blanco, `riskLevel` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
-| `429` | El alumno agotó su cuota diaria de consultas al tutor o alcanzó el tope de 15 mensajes en este desafío (incluye cabecera `Retry-After` con segundos hasta el reinicio) |
+| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learner_id` |
+| `404` | El `conversacion_id` indicado no existe, o pertenece a otro alumno, a otro desafío o a otro curso (respuesta unificada anti-enumeración). No se compara el `attempt_id`: una conversación puede reunir turnos de varios intentos del mismo desafío |
+| `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso. En el segundo caso, esperen y reintenten con la misma clave |
+| `422` | Campo obligatorio ausente, `message` en blanco, `risk_level` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
+| `429` | El alumno agotó su cuota diaria de consultas al tutor (trae `Retry-After` con los segundos hasta la medianoche UTC) o alcanzó el tope de 15 mensajes en este desafío (**sin** `Retry-After`: no se recupera con el tiempo). Las dos comparten `type` `urn:tpi:llm:problem:quota-exceeded` |
 
 **Que el modelo no pueda responder no es un error HTTP:** sea por demora, respuesta inválida, proveedor
 caído o presupuesto agotado, el resultado es siempre `200` con `state: unavailable`. Si el alumno supera su cuota
-diaria o el tope de 15 mensajes por desafío, responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`)
-con cabecera `Retry-After` indicando el tiempo de espera hasta la medianoche UTC.
+diaria o el tope de 15 mensajes por desafío, responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`).
+Solo la cuota diaria trae `Retry-After`; su presencia es la forma de distinguir las dos sin leer el texto.
+Un pedido rechazado con `429` no consume cuota y libera su `Idempotency-Key`.
 
 ### Comportamiento que pueden usar
 
 - **Idempotencia.** Mismo `Idempotency-Key` y mismo cuerpo → misma respuesta, sin volver a invocar al
-  modelo; es seguro reintentar ante un corte de red. `expectedSolution` no entra en la comparación.
+  modelo; es seguro reintentar ante un corte de red. `expected_solution` no entra en la comparación.
   **Una respuesta `unavailable` también queda guardada bajo esa clave:** para reintentar el mismo mensaje
-  después de un `unavailable`, usen una `Idempotency-Key` nueva.
+  después de un `unavailable`, usen una `Idempotency-Key` nueva. Ese reintento vuelve a consumir cuota.
+  - La clave vale por operación, servicio llamador y alumno, y **no vence**: no hay purga.
+  - Misma clave con otro cuerpo: `422`. Misma clave mientras el original sigue en curso: `409`.
+  - Si no recibieron la respuesta (corte de red o los 3 s del Gateway), el servicio termina igual y guarda
+    el resultado: reenvíen la **misma** clave con el mismo cuerpo. No hay un endpoint aparte para recuperarlo.
+  - Límite conocido: si el servicio falla entre reservar la clave y completarla, esa clave queda
+    respondiendo `409` y hoy no se recupera sola.
+- **Clasificador de intención.** Después del guardarraíl de entrada, un modelo chico clasifica el mensaje.
+  Si lo considera un pedido de la solución, un intento de manipulación, un mensaje fuera de tema u ofensivo,
+  el tutor devuelve un aviso fijo con `state: completed` y no llama al modelo del tutor. Si el clasificador
+  falla o tarda, el mensaje sigue al tutor como si no existiera. Ese corte consume la cuota diaria, pero no
+  cuenta para el tope de 15 por desafío.
 - **Guardarraíl de entrada.** Un intento de jailbreak devuelve un mensaje fijo con `state: completed`,
   sin llamar al modelo.
 - **Guardarraíl de salida.** La respuesta se reemplaza por una redirección socrática, y el `state`
   sigue en `completed`, si:
-  - **en cualquier `riskLevel`, también `low`:** contiene literalmente el `expectedSolution` (sin
-    distinguir mayúsculas y normalizando espacios);
+  - **en cualquier `risk_level`, también `low`:** coincide con el `expected_solution`, por texto (sin
+    distinguir mayúsculas y normalizando espacios) o **por estructura de código**: reproduce la mitad o más
+    de los fragmentos de la solución que el alumno no había escrito en su mensaje, aunque cambie nombres de
+    variables, comentarios o espacios. No detecta una fuga parcial menor, una explicación en prosa ni una
+    traducción a otro lenguaje;
   - **solo en `high`:** tiene forma de código: cualquier bloque ` ``` `, cualquier texto entre
     backticks que sea una instrucción (por ejemplo `` `return n * f(n - 1);` ``) o cualquier línea
     con forma de código (que empieza con `if`, `for`, `while`, `return`, `public`, `class`,
@@ -333,7 +364,7 @@ con cabecera `Retry-After` indicando el tiempo de espera hasta la medianoche UTC
   reemplaza toda la respuesta. En los dos niveles, un nombre entre backticks es una pista y pasa,
   aunque sea una palabra clave (por ejemplo `` `Arrays.sort` `` o `` `for` ``).
 
-  Sin `expectedSolution`, en `low` no se revisa la salida y en `medium`/`high` solo actúan las
+  Sin `expected_solution`, en `low` no se revisa la salida y en `medium`/`high` solo actúan las
   reglas de forma de código. Si guardan la conversación para mostrarla, guarden el `message` que
   devolvemos: es lo que vio el alumno, con el código ya oculto.
 - **Timeout.** El API Gateway corta cualquier llamada a los **3 s** y responde `503`: un timeout de
@@ -697,8 +728,8 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 | # | Decisión | Por qué |
 |---|---|---|
 | D1 | Que el modelo no pueda responder (demora, respuesta inválida, proveedor caído, presupuesto agotado) es `200` + `state: unavailable`, no un `5xx` | El alumno tiene que ver algo en la pantalla del desafío; el error HTTP queda para fallas de integración |
-| D2 | La solución esperada la mandan ustedes en `expectedSolution`, opcional | Ustedes controlan cuándo y cuánto exponen; no necesitamos un cliente ni credenciales hacia ustedes |
-| D3 | El guardarraíl de salida compara por coincidencia literal y por bloques largos de código | Es lo implementado y probado. Una comparación por similitud (umbral del 70%) mejora la detección sin cambiar el contrato |
+| D2 | La solución esperada la mandan ustedes en `expected_solution`, opcional | Ustedes controlan cuándo y cuánto exponen; no necesitamos un cliente ni credenciales hacia ustedes |
+| D3 | El guardarraíl de salida compara con la solución por texto y por estructura de código, y además revisa la forma de código según el `risk_level` | Es lo implementado y probado. La detección es estructural: no promete atrapar cualquier reproducción de la solución |
 | D4 | `blocked` queda reservado en el enum, hoy sin uso | Evita cambiar el contrato cuando se agregue el streaming |
 | D5 | El score sale por Kafka a ustedes; nunca hablamos directo con Tema 03 | Un único camino de vuelta; ustedes se lo reenvían a Tema 03 |
 | D6 | Message Key de `ATTEMPT_CLOSED` y `SCORE_*`: `attemptId` | Es el id del agregado, como pide `contratos-kafka`; ordena los eventos de un mismo intento |
@@ -739,7 +770,7 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 4. **Transcript.** Que pueden armar `{role, content}` como se recomienda arriba.
 5. **Message Key.** Que publican el `ATTEMPT_CLOSED` con key `attemptId`, y su `group-id` propio
    (formato `tema-XX-service-group`).
-6. **Solución esperada.** Que aceptan mandarla en `expectedSolution` (o avisan si prefieren otro camino;
+6. **Solución esperada.** Que aceptan mandarla en `expected_solution` (o avisan si prefieren otro camino;
    sería un cambio de contrato y hay que decidirlo antes de integrar).
 7. **Evento del IDE.** Quién lo genera, ustedes o Tema 06.
 8. **Pantalla de tutor no disponible.** Qué muestran cuando llega `state: unavailable`.
@@ -765,7 +796,7 @@ para pruebas locales sirve cualquiera, por ejemplo la que genera `openssl rand -
     -H 'X-Principal-Type: service' \
     -H 'X-Service-Id: practical-challenge-service' \
     -H 'X-Service-Scopes: llm.tutor.interact' \
-    -d '{"attemptId":"b1e2c3d4-0001-4a00-8000-000000000001","challengeId":"b1e2c3d4-0002-4a00-8000-000000000002","courseCohortId":"b1e2c3d4-0003-4a00-8000-000000000003","learnerId":"b1e2c3d4-0004-4a00-8000-000000000004","message":"No entiendo por qué mi recursión no corta","riskLevel":"medium"}'
+    -d '{"attempt_id":"b1e2c3d4-0001-4a00-8000-000000000001","challenge_id":"b1e2c3d4-0002-4a00-8000-000000000002","course_cohort_id":"b1e2c3d4-0003-4a00-8000-000000000003","learner_id":"b1e2c3d4-0004-4a00-8000-000000000004","message":"No entiendo por qué mi recursión no corta","risk_level":"medium"}'
   ```
 
   Levanten el compose con `LLM_TUTOR_TRUSTEDSERVICE=practical-challenge-service` (su default local es
@@ -800,7 +831,7 @@ descrito en este documento**.
 
 | Script | Casos que comprueba |
 |---|---|
-| `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacionId`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`200`, como llama el Gateway); delegado distinto de `learnerId` (`403`); JSON inválido (`400`); `riskLevel` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
+| `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacion_id`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`200`, como llama el Gateway); delegado distinto de `learner_id` (`403`); JSON inválido (`400`); `risk_level` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
 | `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `eventVersion: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `eventId` repetido, otro `eventType` y los eventos inválidos no producen un segundo score; sin `attemptId`, con un `attemptId` que no es UUID, con `transcript` que no es array, sin `eventVersion`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar un intento ya evaluado con un `eventId` nuevo no produce un segundo score (una sola nota por intento) |
 
 Los scripts no cubren `state: unavailable` ni `SCORE_DEFERRED`: el bot no los produce solo y hay que forzar el
@@ -828,7 +859,7 @@ fallo.
 Contrato ejecutable de `POST /api/llm/tutor/interactions`, para validar un cliente o generar uno. Es un
 extracto del contrato completo de `llm-service` recortado al tutor; cuando difiera de las secciones 2 y 5,
 avísennos. El número de versión que figura adentro (`2.0.0-proposed`) es el del archivo completo de
-`llm-service`: para ustedes rige la versión v4 de esta guía.
+`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.8.0, y para ustedes rige la versión v6 de esta guía.
 
 ```yaml
 openapi: 3.1.0
@@ -844,8 +875,8 @@ paths:
       - Practice
       summary: Solicita una respuesta pedagógica segura del tutor
       description: |
-        Solo practice-service invoca esta operación. El alumno es el learnerId del cuerpo; el Gateway
-        propaga traceparent y X-Request-Id. expectedSolution es opcional y M2M: solo se usa en memoria para
+        Solo practice-service invoca esta operación. El alumno es el learner_id del cuerpo; el Gateway
+        propaga traceparent y X-Request-Id. expected_solution es opcional y M2M: solo se usa en memoria para
         el guardarraíl anti-fuga; no se persiste, no se audita y nunca se devuelve.
         Un fallo del modelo NO es un error HTTP: responde 200 con state `unavailable`.
         Mismo Idempotency-Key + mismo cuerpo devuelve la misma respuesta sin volver a invocar al modelo.
@@ -882,13 +913,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Problem"
         '403':
-          description: X-Delegated-User presente pero inválido o distinto de learnerId.
+          description: X-Delegated-User presente pero inválido o distinto de learner_id.
           content:
             application/problem+json:
               schema:
                 "$ref": "#/components/schemas/Problem"
         '404':
-          description: El conversacionId indicado no existe o pertenece a otro alumno
+          description: El conversacion_id indicado no existe o pertenece a otro alumno
             (respuesta unificada anti-enumeración).
           content:
             application/problem+json:
@@ -903,7 +934,7 @@ paths:
                 "$ref": "#/components/schemas/Problem"
         '422':
           description: Cuerpo inválido (campo obligatorio ausente, message en blanco
-            o riskLevel fuera del enum), o Idempotency-Key ya usada con otro cuerpo.
+            o risk_level fuera del enum), o Idempotency-Key ya usada con otro cuerpo.
           content:
             application/problem+json:
               schema:
@@ -936,48 +967,48 @@ components:
       description: Los campos desconocidos se ignoran (lector tolerante), así que
         se pueden agregar campos sin romper.
       required:
-      - attemptId
-      - challengeId
-      - courseCohortId
-      - learnerId
+      - attempt_id
+      - challenge_id
+      - course_cohort_id
+      - learner_id
       - message
-      - riskLevel
+      - risk_level
       properties:
-        attemptId:
+        attempt_id:
           type: string
           format: uuid
-        challengeId:
+        challenge_id:
           type: string
           format: uuid
-        courseCohortId:
+        course_cohort_id:
           type: string
           format: uuid
           description: Debe coincidir con el contexto autorizado por Practice.
-        learnerId:
+        learner_id:
           type: string
           format: uuid
         message:
           type: string
           minLength: 1
-        riskLevel:
+        risk_level:
           type: string
           enum:
           - low
           - medium
           - high
           description: Lo fija Tema 05 según el tipo de desafío. Con `low` solo se
-            compara el `expectedSolution`; con `medium`/`high` además se reemplaza
+            compara el `expected_solution`; con `medium`/`high` además se reemplaza
             una respuesta con forma de código, con una regla más estricta en `high`.
-        conversacionId:
+        conversacion_id:
           type: string
           format: uuid
           description: Opcional. Agrupa turnos de una misma conversación; si no viene
             se abre una nueva y se devuelve su id.
-        expectedSolution:
+        expected_solution:
           type: string
           writeOnly: true
           description: 'Opcional. Material sensible M2M: solo lo usa el guardarraíl
-            de salida (en cualquier riskLevel, también low), en memoria; no se persiste, loguea,
+            de salida (en cualquier risk_level, también low), en memoria; no se persiste, loguea,
             audita ni devuelve. Si el mensaje del tutor la contiene, se reemplaza
             por una redirección socrática.'
     TutorInteractionResponse:
@@ -987,7 +1018,7 @@ components:
       required:
       - message
       - state
-      - conversacionId
+      - conversacion_id
       properties:
         message:
           type: string
@@ -1003,7 +1034,7 @@ components:
             hoy no se produce (cuando el guardarraíl actúa se sustituye el mensaje
             y queda `completed`), pero el consumidor debe manejarlo para no romperse
             cuando se use."
-        conversacionId:
+        conversacion_id:
           type: string
           format: uuid
     Problem:
@@ -1015,7 +1046,7 @@ components:
       - title
       - status
       - detail
-      - requestId
+      - request_id
       properties:
         type:
           type: string
@@ -1031,7 +1062,7 @@ components:
           format: uri-reference
         codigo:
           type: string
-        requestId:
+        request_id:
           type: string
   headers:
     RequestId:
