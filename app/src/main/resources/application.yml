@@ -66,6 +66,9 @@ llm:
     # El registro se escribe en un hilo propio con cola acotada; false lo escribe en el mismo hilo.
     async-persist: ${LLM_CONSUMPTION_ASYNC_PERSIST:true}
     queue-capacity: ${LLM_CONSUMPTION_QUEUE_CAPACITY:1000}
+    # GET /admin/consumption/users muestra UUID de alumnos y profesores: queda apagado (404) hasta
+    # firmar docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md.
+    user-view-enabled: ${LLM_CONSUMPTION_USER_VIEW_ENABLED:false}
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
@@ -88,6 +91,8 @@ llm:
     # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
     demo-material:
       path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
+      # true: toda cohorte ve este material (pruebas de integración). Por defecto solo la del archivo.
+      all-cohorts: ${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:false}
     # EP-11 (historia 5362): `rag` lee documentos y fragmentos de las tablas del RAG, solo lectura.
     # Vacío por defecto: no se registra el bean y todo queda como hoy.
     material:
@@ -384,6 +389,16 @@ llm:
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
     queue:
       call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
+    # EP-08 (MOD-H10a): cada instancia consulta la política activa de la base al arrancar y cada 30 s.
+    # Sin política activa rige lo de severity (arriba); con una, manda la base.
+    policy:
+      refresh-delay-ms: ${LLM_MODERATION_POLICY_REFRESH_DELAY_MS:30000}
+      # MOD-H10b: ritmo al completar las respuestas guardadas de cada proveedor. El safeguard sostiene
+      # ~2 llamadas por minuto con la key gratuita de Groq (ver arriba). Omni no tiene dato: sin ritmo
+      # se completa sin pausas y no se muestra tiempo estimado.
+      completion:
+        calls-per-minute:
+          llama-guard: ${LLM_MODERATION_POLICY_COMPLETION_LLAMA_GUARD_CPM:2}
     # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
       call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}
