@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassifierInput;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -17,6 +19,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -190,6 +193,14 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
   @Override
   public String providerId() {
     return PROVIDER;
+  }
+
+  /** Modelo y huella de la política y los parámetros (MOD-H10b). No pensado
+   * para extensión.
+   * @return con qué responde este safeguard */
+  @Override
+  public Optional<ProviderConfig> config() {
+    return Optional.of(new ProviderConfig(PROVIDER, model, fingerprint(model)));
   }
 
   /** @param verdict JSON crudo: {"violation": 0|1, "category": "..."}
