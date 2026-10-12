@@ -76,6 +76,17 @@ public class RagIngestionJobWorker {
    * la plataforma no consiguió procesarlo dentro del presupuesto de intentos. */
   static final String RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED";
 
+  /** details del evento cuando el objeto no existe en el almacenamiento,
+   * después de agotar los reintentos (#7607). */
+  static final String OBJECT_NOT_FOUND = "OBJECT_NOT_FOUND";
+
+  /** details del evento cuando la URL prefirmada venció, su firma es
+   * inválida o el destino no se admite (#7607). */
+  static final String OBJECT_ACCESS_DENIED = "OBJECT_ACCESS_DENIED";
+
+  /** details del evento cuando el objeto descargado supera el tope. */
+  static final String SIZE_LIMIT_EXCEEDED = "SIZE_LIMIT_EXCEEDED";
+
   /** details del evento cuando el material no supera el umbral de calidad. */
   static final String QUALITY_BELOW_THRESHOLD = "QUALITY_BELOW_THRESHOLD";
 
@@ -393,7 +404,9 @@ public class RagIngestionJobWorker {
           job,
           attempts,
           errorCode,
-          transientFailure ? RETRIES_EXHAUSTED : RagJobFailureClassifier.stableDetails(failure));
+          transientFailure
+              ? RagJobFailureClassifier.exhaustedDetails(failure)
+              : RagJobFailureClassifier.stableDetails(failure));
     }
   }
 
