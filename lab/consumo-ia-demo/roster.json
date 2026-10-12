@@ -1,0 +1,140 @@
+{
+  "_note": "Padron sintetico que simula al de Tema 02 (Courses). Solo datos de demo: ninguno es real.",
+  "courses": [
+    {
+      "id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Programación IV · Comisión A (con IA)",
+      "ai_enabled": true
+    },
+    {
+      "id": "c0a80102-0000-4000-8000-000000000002",
+      "name": "Programación IV · Comisión B (sin IA)",
+      "ai_enabled": false
+    }
+  ],
+  "professors": [
+    {
+      "id": "dfd04f84-61b2-4b8b-869d-7086f3016b91",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Profesora Elena Vidal",
+      "email": "elena.vidal@demo.utn.test"
+    },
+    {
+      "id": "2f3e00bb-4868-49ba-87bf-364e437ef003",
+      "course_cohort_id": "c0a80102-0000-4000-8000-000000000002",
+      "name": "Profesor Hugo Paz",
+      "email": "hugo.paz@demo.utn.test"
+    }
+  ],
+  "admin": {
+    "id": "027087c0-2d34-4a52-8815-b6a93f958b2b",
+    "name": "Administración de la plataforma"
+  },
+  "students": [
+    {
+      "id": "3a421786-5163-4478-8525-ed26d7887bfe",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Lucía García",
+      "legajo": "41201",
+      "email": "lucia.garcia1@demo.utn.test"
+    },
+    {
+      "id": "0b7141de-7239-477b-8693-f51d5a73536f",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Martín García",
+      "legajo": "41202",
+      "email": "martin.garcia2@demo.utn.test"
+    },
+    {
+      "id": "0a282cbe-1a87-4794-82c1-1cd786365ae2",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Sofía García",
+      "legajo": "41203",
+      "email": "sofia.garcia3@demo.utn.test"
+    },
+    {
+      "id": "8b73f9d4-f2c5-4f6b-8388-6af19d61c97a",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Tomás Fernández",
+      "legajo": "41204",
+      "email": "tomas.fernandez4@demo.utn.test"
+    },
+    {
+      "id": "130e0989-3a03-4c3e-8bc2-d08fcd1af72a",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Valentina Rodríguez",
+      "legajo": "41205",
+      "email": "valentina.rodriguez5@demo.utn.test"
+    },
+    {
+      "id": "60ce748e-6f5d-46d2-8a97-37296794aa3d",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Joaquín Martínez",
+      "legajo": "41206",
+      "email": "joaquin.martinez6@demo.utn.test"
+    },
+    {
+      "id": "0011eaa7-967c-439a-8fb3-8c3d54f45e45",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Camila Gómez",
+      "legajo": "41207",
+      "email": "camila.gomez7@demo.utn.test"
+    },
+    {
+      "id": "4f8ae491-215b-4d33-88dc-e8769efdf799",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Benjamín Díaz",
+      "legajo": "41208",
+      "email": "benjamin.diaz8@demo.utn.test"
+    },
+    {
+      "id": "a64a03b4-9334-40cb-8138-d2121669d7dd",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Julieta Romero",
+      "legajo": "41209",
+      "email": "julieta.romero9@demo.utn.test"
+    },
+    {
+      "id": "f5f04d73-238c-4b92-889a-63e945723e88",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Nicolás Acosta",
+      "legajo": "41210",
+      "email": "nicolas.acosta10@demo.utn.test"
+    },
+    {
+      "id": "dc6a09f0-c39a-4ba9-81b4-0e724c3e68f4",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Agustina Herrera",
+      "legajo": "41211",
+      "email": "agustina.herrera11@demo.utn.test"
+    },
+    {
+      "id": "9d2b2452-a5ca-4b75-8def-be10c0c21460",
+      "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+      "name": "Franco Silva",
+      "legajo": "41212",
+      "email": "franco.silva12@demo.utn.test"
+    },
+    {
+      "id": "5666ebf5-22ac-4cc4-87ed-ccc0e893e01d",
+      "course_cohort_id": "c0a80102-0000-4000-8000-000000000002",
+      "name": "Ana Suárez",
+      "legajo": "42301",
+      "email": "ana.suarez1@demo.utn.test"
+    },
+    {
+      "id": "6213e58b-82bb-4a88-8821-d4f1ac39d29e",
+      "course_cohort_id": "c0a80102-0000-4000-8000-000000000002",
+      "name": "Bruno Molina",
+      "legajo": "42302",
+      "email": "bruno.molina2@demo.utn.test"
+    },
+    {
+      "id": "af6d995a-b09e-4c84-8141-13059ea7a838",
+      "course_cohort_id": "c0a80102-0000-4000-8000-000000000002",
+      "name": "Clara Ortiz",
+      "legajo": "42303",
+      "email": "clara.ortiz3@demo.utn.test"
+    }
+  ]
+}
