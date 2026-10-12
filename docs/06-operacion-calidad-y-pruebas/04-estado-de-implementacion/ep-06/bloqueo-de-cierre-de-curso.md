@@ -1,6 +1,7 @@
 # Evaluador · Bloqueo de cierre de curso con evaluaciones pendientes
 
-> Estado al 2026-10-10. Cubre las tareas #5017, #5019 y #5020 de la US #4996.
+> Estado al 2026-10-11. Cubre las tareas #5017, #5019 y #5020 de la US #4996 y
+> prepara el conteo de calibración de #7804, sin activar la compuerta ni cerrar esa tarea.
 > Queda pendiente la #5018: el acuerdo escrito con el servicio de cursos y su implementación
 > del bloqueo de cierre. El endpoint de consulta existe; su habilitación para Cursos sigue pendiente.
 
@@ -9,8 +10,11 @@
 1. Tema 05 emite `ATTEMPT_CLOSED` al terminar un intento.
 2. El evaluador procesa la conversación y publica el resultado; si no puede evaluar, difiere
    y reintenta según el límite configurado.
-3. Al agotar los reintentos, el intento queda pendiente. Para reprocesarlo, Tema 05 debe reenviar
-   `ATTEMPT_CLOSED` con un `eventId` nuevo; cambiar solamente la configuración no lo reinicia.
+3. Al agotar los reintentos, el intento queda pendiente y **hoy no hay un camino acordado para
+   reprocesarlo**. `llm-service` lo volvería a evaluar si recibiera otro `ATTEMPT_CLOSED` del
+   mismo intento con un `eventId` nuevo, pero Tema 05 no tiene ese reenvío: admite un solo
+   `ATTEMPT_CLOSED` por intento y no vuelve a publicar uno ya enviado (revisado en su rama
+   `develop` el 2026-10-11). Cambiar solamente la configuración tampoco lo reinicia.
 4. Está pendiente que Cursos consulte los pendientes y aplique el bloqueo antes de cerrar.
    Hasta implementarlo, podría cerrar la cohorte aunque falten resultados. `llm-service` no
    aplica por sí mismo ese bloqueo.
@@ -19,7 +23,11 @@ Esto no bloquea la regresión de seguridad #5008 ni agrega llamadas a Cursos en 
 Supone que las integraciones existentes siguen funcionando: la consulta de membresía utilizada
 para autorización docente es una dependencia distinta del nuevo control de cierre.
 La implementación del bloqueo en Cursos está pendiente; las pruebas locales solo verifican el conteo.
-La inclusión de la cola de calibración (#7804) sigue pendiente; no se incorpora en esta entrega.
+El conteo incluye la cola de calibración (#7804), pero su activación sigue pendiente:
+la compuerta permanece apagada y el worker aún no evalúa ni completa esas filas.
+Además, la compuerta solo encola intentos que traen el desafío, y el `ATTEMPT_CLOSED` que
+Tema 05 publica por defecto todavía no lo incluye: mientras no activen su formato ampliado,
+esa cola queda vacía y el conteo coincide con el de diferidos.
 
 ## Qué hace
 
@@ -46,8 +54,8 @@ cola de calibración para el docente.
 
 ## Qué cuenta como pendiente
 
-Todo intento del curso que está en `llm.deferred_evaluations` con estado distinto de `COMPLETED` y
-que no tiene evaluación publicada:
+Se cuentan intentos únicos sin evaluación publicada de dos colas. Para diferidos se conserva
+el criterio existente: `llm.deferred_evaluations` con estado distinto de `COMPLETED`:
 
 | Estado | ¿Cuenta? | Por qué |
 |---|---|---|
@@ -56,11 +64,19 @@ que no tiene evaluación publicada:
 | `RETRY_EXHAUSTED` | Sí | Ya no se resuelve solo: necesita que alguien lo reprocese. |
 | `COMPLETED` | No | Tiene nota. |
 
-Es el mismo criterio que usa el listado docente de evaluaciones. Las dos consultas comparten el
-mismo predicado en el código (`TeacherEvaluationQueryAdapter.UNSCORED_DEFERRED`), así que el número
-del bloqueo no puede desalinearse de lo que el docente ve en pantalla. Hay un test que lo compara.
+La parte de diferidos comparte el predicado del listado docente
+(`TeacherEvaluationQueryAdapter.UNSCORED_DEFERRED`). El total puede ser mayor que ese listado
+porque también incluye la cola de calibración, visible en el endpoint docente de pendientes.
 
-La consulta cuenta **todo lo que no está completado**, en lugar de nombrar los tres estados. Es a
+Para calibración se incluyen `llm.pending_evaluations` en `QUEUED` y `RUNNING`; se excluyen
+`COMPLETED`, `FAILED` y los intentos que ya tienen evaluación publicada. El curso/cohorte se
+obtiene de `challenge_calibration_assignments.course_id`.
+
+Un intento presente en ambas colas cuenta una sola vez: `COUNT(DISTINCT attempt_id)` sobre
+la unión. `oldest_pending_at` es la fecha más antigua entre las filas incluidas, usando
+`created_at` para diferidos y `queued_at` para calibración. Con cero pendientes no se devuelve fecha.
+
+Para diferidos, la consulta cuenta **todo lo que no está completado**, en lugar de nombrar los tres estados. Es a
 propósito: si alguna vez se agrega un estado nuevo, ese intento cuenta como pendiente y el curso no
 se cierra. Para algo que existe para bloquear, es preferible equivocarse hacia ese lado.
 
@@ -125,15 +141,22 @@ Acordadas con el responsable de la épica el 2026-10-09.
 - **Durante una caída del evaluador, ningún curso afectado se puede cerrar** hasta que se resuelvan
   los intentos diferidos. Es el comportamiento buscado.
 - **Un intento que agotó sus reintentos bloquea el curso hasta que alguien lo reprocese.** No se
-  resuelve solo.
+  resuelve solo, y hoy no existe un mecanismo para reprocesarlo: ver el punto 3 del flujo.
 - **Los avisos que terminan en la dead-letter no se cuentan.** Un `ATTEMPT_CLOSED` rechazado nunca
   llega a la cola de diferidos: ni el que vino mal formado ni el que se rechazó por otro motivo
   aunque trajera el curso válido (por ejemplo, un desafío sin calibración asignada). Ese intento
   no tiene nota y el bloqueo no lo ve. Cuando la dead-letter guarde el curso en sus metadatos
   (tarea #5007), ese segundo caso se podría contar.
-- **Todavía no suma la cola de calibración** (`llm.pending_evaluations`). Hoy no se llena: la
-  compuerta está apagada y `ATTEMPT_CLOSED` no trae el desafío. Se suma cuando la US #4463 la
-  active. No cambia el contrato.
+- **La compuerta de calibración sigue apagada.** Se prepara la lectura de esa cola, sin
+  habilitar el encolado ni modificar el worker. El worker actual solo pasa filas a `RUNNING`;
+  todavía no las evalúa ni completa.
+- **Una fila de calibración en `RUNNING` cuenta, y hoy no sale nunca de ese estado.** Se cuenta
+  porque el intento sigue sin nota. Cuando el worker evalúe y cierre esas filas, van a pasar a
+  `COMPLETED` o `FAILED`, que no cuentan. Hasta entonces, con la compuerta encendida, una fila
+  en `RUNNING` dejaría el curso con un pendiente permanente. Por eso #7804 no debe cerrarse ni
+  la compuerta activarse hasta que ese flujo esté completo.
+- **La lectura no limpia las colas.** Publicar una nota excluye el intento del conteo aunque
+  quede una fila antigua; no modifica sus estados ni sustituye el trabajo pendiente del worker.
 
 ## Pendientes
 
@@ -143,6 +166,8 @@ Acordadas con el responsable de la épica el 2026-10-09.
 | Nombre del servicio llamador | Servicio de cursos | Sin valor inventado: se configura cuando lo confirmen. |
 | Habilitar el scope `llm.evaluation.pending.read` | Equipo del API Gateway | Igual que `llm.evaluation.read`. |
 | Ajustar el texto de la US sobre la «ventana» | Product Owner | La evidencia es la descripción del pull request. |
+| Cómo se reprocesa un intento que agotó sus reintentos | Tema 05 y equipo del evaluador | Sin acuerdo. Tema 05 no reenvía `ATTEMPT_CLOSED`; hace falta definir quién lo dispara y por qué vía. |
+| Que la cola de calibración reciba intentos | Tema 05 | Depende de que activen el `ATTEMPT_CLOSED` con el desafío. |
 
 ## Pruebas
 
@@ -155,4 +180,9 @@ Acordadas con el responsable de la épica el 2026-10-09.
 - `CoursePendingEvaluationCountIT`, contra la base real: curso con pendientes en los tres estados,
   curso sin pendientes, intento con nota que no bloquea, bloqueo que se levanta al publicarse,
   aislamiento entre cursos, coincidencia con el listado docente, usuario delegado opcional y
-  llamadores no autorizados.
+  llamadores no autorizados. Para #7804 agrega `QUEUED`/`RUNNING` de calibración, estados
+  finales excluidos, aislamiento por la asignación del desafío, deduplicación entre colas,
+  fecha más antigua y exclusión por nota publicada sin modificar las filas originales.
+
+El registro y la evidencia de la preparación están en
+[`conteo de calibración #7804`](../../../registro/2026-10-11-evaluador-conteo-calibracion.md).
