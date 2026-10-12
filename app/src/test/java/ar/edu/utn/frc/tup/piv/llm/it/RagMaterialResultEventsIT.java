@@ -106,7 +106,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
     assertThat(payload.path("chunkCount").asInt()).isPositive().isEqualTo(chunkCount);
     assertThat(String.valueOf(event.get("request_id"))).isEqualTo("req-" + materialId);
     assertThat(String.valueOf(event.get("traceparent"))).contains(TRACE_ID);
-    assertThat(outbox("COURSE_MATERIAL_INGESTION_FAILED")).isEmpty();
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
   }
 
   private RagIngestionJob enqueued(byte[] pdf, String declaredHash) {
