@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -130,6 +131,11 @@ class RagIngestionJobWorkerTest {
 
   /** @return un trabajo FILE con el descriptor de referencia del contrato */
   private RagIngestionJob fileJob(String url, int version) {
+    return fileJob(url, version, 0);
+  }
+
+  /** @return un trabajo FILE de referencia que ya consumió {@code attempts} intentos */
+  private RagIngestionJob fileJob(String url, int version, int attempts) {
     return new RagIngestionJob(
         new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
         new RagIngestionJob.Source(
@@ -137,7 +143,7 @@ class RagIngestionJobWorkerTest {
             new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/f.pdf", DECLARED_HASH, "application/pdf", "f.pdf",
             1024L, null, null, null),
-        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+        new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
   }
 
   /** Huella declarada en el descriptor de {@link #fileJob}. */
@@ -248,6 +254,78 @@ class RagIngestionJobWorkerTest {
 
     verify(jobs).markSucceeded(any(), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aMissingObjectIsRetriedWithTheBackoffAndEndsAsObjectNotFound() {
+    // 404 / NoSuchKey: transitorio con 30 s, 2 min y 5 min (reloj fijo, sin
+    // sleeps); el cuarto intento agota y va a Dead-Letter con OBJECT_NOT_FOUND.
+    when(objectDownload.download(any(), any(), any()))
+        .thenThrow(new ObjectDownloadException("El almacenamiento rechazó la descarga", 404));
+    List<Duration> waits = List.of(Duration.ofSeconds(30), Duration.ofMinutes(2),
+        Duration.ofMinutes(5));
+    for (int attempts = 0; attempts < waits.size(); attempts++) {
+      org.mockito.Mockito.clearInvocations(jobs);
+      RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1, attempts);
+      onlyOneJob(job);
+
+      worker.processNext();
+
+      assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plus(waits.get(attempts)));
+    }
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+
+    RagIngestionJob last = fileJob("https://storage/obj?sig=1", 1, 3);
+    onlyOneJob(last);
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(last), eq(4), any(), eq("OBJECT_NOT_FOUND"));
+  }
+
+  @Test
+  void anExpiredOrBadlySignedUrlIsAccessDeniedWithoutRetries() {
+    for (int status : new int[] {403, 400}) {
+      org.mockito.Mockito.clearInvocations(jobs, failures);
+      RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+      onlyOneJob(job);
+      org.mockito.Mockito.doThrow(
+              new ObjectDownloadException("El almacenamiento rechazó la descarga", status))
+          .when(objectDownload).download(any(), any(), any());
+
+      worker.processNext();
+
+      verify(failures).discardAndReport(eq(job), eq(1), any(), eq("OBJECT_ACCESS_DENIED"));
+      verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    }
+  }
+
+  @Test
+  void aStorageServerErrorIsStillRetried() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    when(objectDownload.download(any(), any(), any()))
+        .thenThrow(new ObjectDownloadException("El almacenamiento rechazó la descarga", 503));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void downloadFailuresMapToTheContractCodes() {
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 404)))
+        .isEqualTo("OBJECT_NOT_FOUND");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 403)))
+        .isEqualTo("OBJECT_ACCESS_DENIED");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 302)))
+        .isEqualTo("OBJECT_ACCESS_DENIED");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 413)))
+        .isEqualTo("SIZE_LIMIT_EXCEEDED");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 0)))
+        .isEqualTo(RagIngestionJobWorker.SOURCE_UNREACHABLE);
+    assertThat(RagJobFailureClassifier.exhaustedDetails(new ObjectDownloadException("x", 503)))
+        .isEqualTo(RagIngestionJobWorker.RETRIES_EXHAUSTED);
   }
 
   @Test

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundAllowlist;
@@ -129,7 +130,9 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
       MessageDigest sha256 = sha256();
       byte[] bytes = readWithinDeadline(new DigestInputStream(body, sha256));
       if (bytes.length == 0) {
-        throw new ObjectDownloadException("El objeto descargado está vacío", 0);
+        // Un objeto vacío no se arregla reintentando: es un archivo inválido
+        // (#7607). Con status 0 se clasificaba como fallo de red y se reintentaba.
+        throw new MaterialRejectionException("INVALID_FILE", "El objeto descargado está vacío");
       }
       return new DownloadedObject(bytes, HexFormat.of().formatHex(sha256.digest()));
     } catch (IOException readFailure) {
