@@ -181,13 +181,16 @@ public class RagIngestionJobRepository {
 
   /** Marca un trabajo como indexado exitosamente.
    * @param id trabajo a cerrar.
-   * @param documentId documento indexado. */
-  public void markSucceeded(UUID id, UUID documentId) {
-    jdbc.update(
+   * @param documentId documento indexado.
+   * @return {@code false} si el trabajo ya no estaba RUNNING (retirado o
+   *     cerrado por otro proceso) */
+  public boolean markSucceeded(UUID id, UUID documentId) {
+    return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, url = null,"
             + " updated_at = now() where id = ? and state = 'RUNNING'",
         documentId,
-        id);
+        id)
+        > 0;
   }
 
   /** Manda un trabajo a la Dead-Letter Queue sin más reintentos (CA4) y lo deja
