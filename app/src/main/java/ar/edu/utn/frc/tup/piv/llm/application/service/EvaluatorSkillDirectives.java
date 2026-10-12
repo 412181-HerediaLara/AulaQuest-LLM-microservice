@@ -18,8 +18,9 @@ import org.springframework.stereotype.Component;
 public class EvaluatorSkillDirectives {
   /** Encabezado de la sección de directivas dentro del prompt de sistema. */
   static final String HEADING = "\nPAUTAS DEL CURSO PARA ESTA EVALUACIÓN:\n";
-  /** Caracteres de control, saltos de línea incluidos. */
-  private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
+  /** Control y formato Unicode, más los separadores de línea y párrafo:
+   * \p{Cntrl} solo cubre ASCII y deja pasar U+0085, U+2028 y U+2029. */
+  private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}\\p{Cf}]");
   /** Logger para las directivas omitidas y los fallos de lectura. */
   private static final Logger LOG = LoggerFactory.getLogger(EvaluatorSkillDirectives.class);
 
