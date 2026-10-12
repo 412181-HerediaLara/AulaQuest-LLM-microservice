@@ -1,4 +1,23 @@
-# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v5
+# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v6
+
+> **Novedad de la v6 (2026-10-12). No cambia nada del servicio: la guía se pone al día con lo que el
+> servicio ya hace.** (1) **Los campos HTTP del tutor van en `snake_case`**: `attempt_id`, `challenge_id`,
+> `course_cohort_id`, `learner_id`, `risk_level`, `conversacion_id` y `expected_solution`. La guía los
+> mostraba en camelCase y el servicio no los acepta así: un cuerpo en camelCase responde `422`. Los cuerpos
+> de error traen `request_id`. **Los eventos Kafka también van en `snake_case`** desde el AsyncAPI 9.0.0
+> (`event_id`, `event_type`, `event_version`, `attempt_id`, `course_cohort_id`, `learner_id`…): sección 6 y
+> Anexo B. Los nombres de los headers del mensaje, `eventId` y `eventType`, no cambian.
+> (2) El tutor tiene un **clasificador de intención** que puede cortar el mensaje con un aviso fijo (sección
+> 5). (3) La coincidencia con `expected_solution` se detecta **por estructura de código**, no solo por texto
+> literal. (4) El `404` de conversación cubre también otro desafío y otro curso. (5) El `429` del tope por
+> desafío **no** trae `Retry-After`. (6) Idempotencia: la clave no vence y `409` significa «el original
+> sigue en curso». (7) El Anexo A usa los nombres reales. Las notas de versiones anteriores, más abajo,
+> conservan los nombres con que se escribieron.
+>
+> **Contrato 3.9.0, ya integrado (2026-10-12):** la respuesta del tutor trae dos campos opcionales, `origin`
+> e `incident_reason`, acordados para la US #6405 de Tema 05. Dicen de dónde salió el texto y, si hubo una
+> intervención o una caída, por qué. Es un cambio aditivo: un cliente que los ignore sigue funcionando. Están
+> en la sección 5 («Response `200`» y «Origen y motivo») y en el Anexo A.
 
 > **Novedad de la v5 (2026-10-09, US #4424).** Apelación del alumno, corrección del docente y el evento propuesto
 > `SCORE_CORRECTED`: ver el párrafo «Apelación del alumno y corrección del docente» en la sección de la nota.
@@ -273,14 +292,52 @@ Los campos desconocidos se ignoran.
 | `message` | string | Siempre presente. En `completed`, el mensaje del tutor; en `unavailable`, un aviso fijo que pueden mostrar o reemplazar |
 | `state` | `completed` \| `blocked` \| `unavailable` | `blocked` está **reservado** para cuando exista streaming: hoy no se produce, pero manéjenlo para no tener que tocar nada después |
 | `conversacion_id` | UUID | Siempre presente |
+| `origin` | `model` \| `guardrail_input` \| `guardrail_output` \| `unavailable` | Opcional. De dónde salió el texto de `message`. Falta solo al repetir una `Idempotency-Key` completada antes del contrato 3.9.0 |
+| `incident_reason` | string | Opcional. Motivo cuando hubo una intervención o una caída. **Falta en una respuesta normal** |
 
 ```json
 {
   "message": "¿Qué pasa con `n` en cada llamada recursiva? Fijate qué valor tiene justo antes de que se cumpla la condición de corte.",
   "state": "completed",
-  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005"
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "origin": "model"
 }
 ```
+
+#### Origen y motivo
+
+| Situación | `origin` | `incident_reason` |
+|---|---|---|
+| Respuesta del modelo sin intervención | `model` | ausente |
+| Se ocultó solo el código y quedó la explicación | `model` | `codigo_oculto` |
+| Mensaje cortado por el guardarraíl de entrada | `guardrail_input` | `jailbreak` |
+| Mensaje cortado por el clasificador de intención | `guardrail_input` | `intent_asks_solution`, `intent_manipulation`, `intent_off_topic` o `intent_offensive` |
+| Respuesta reemplazada por tener forma de código | `guardrail_output` | `codigo_reemplazado` |
+| Respuesta reemplazada por coincidir con el `expected_solution` | `guardrail_output` | `fuga_solucion` |
+| El modelo no pudo responder | `unavailable` | `provider_unavailable` |
+
+Una respuesta reemplazada por el guardarraíl de salida se ve así:
+
+```json
+{
+  "message": "¿Podrías intentar explicar cómo estructurarías el algoritmo con tus propias palabras antes de que revisemos más detalles?",
+  "state": "completed",
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "origin": "guardrail_output",
+  "incident_reason": "fuga_solucion"
+}
+```
+
+- **`state` no cambia de significado**: una intervención sigue siendo `completed`.
+- **Los errores (`400`, `401`, `403`, `404`, `409`, `422`, `429`) no llevan estos campos.**
+- **Repetir la misma `Idempotency-Key` devuelve los mismos valores**, sin llamar al modelo.
+- **`origin` es una lista cerrada; `incident_reason` no.** Puede sumar motivos: traten uno que no conozcan
+  como una intervención sin clasificar, sin rechazar la respuesta. No agregamos un origen ni un motivo sin
+  avisarles antes.
+- **`codigo_reemplazado` existe desde el 3.9.0.** Antes ese caso se guardaba como `fuga_solucion`. Los
+  mensajes anteriores no se reclasifican.
+- Estos campos dicen qué control actuó. No prueban que la solución no se haya filtrado: la detección es
+  estructural (ver «Guardarraíl de salida»).
 
 ### Errores
 
@@ -288,37 +345,57 @@ Cuerpo `application/problem+json` (RFC 7807), con `request_id`:
 
 ```json
 { "type": "about:blank", "title": "Unprocessable Entity", "status": 422,
-  "detail": "risk_level debe ser high, medium o low",
+  "detail": "riskLevel debe ser high, medium o low",
   "instance": "/api/llm/tutor/interactions", "request_id": "8ea1c242-ca19-43a3-b7c2-177725fff653" }
 ```
+
+El texto de `detail` es el que devuelve el servicio, y en dos casos nombra los campos en camelCase
+aunque en el cuerpo vayan en `snake_case`: «riskLevel debe ser high, medium o low» y «attemptId,
+challengeId, courseCohortId y learnerId son obligatorios». No dependan del texto de `detail`: usen el
+código HTTP.
 
 | Código | Cuándo |
 |---|---|
 | `400` | Falta el header obligatorio `Idempotency-Key` o el cuerpo no es JSON válido |
 | `401` | Servicio distinto de `practical-challenge-service` o falta el scope `llm.tutor.interact` |
 | `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learner_id` |
-| `404` | El `conversacion_id` indicado no existe o pertenece a otro alumno (respuesta unificada anti-enumeración) |
-| `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso |
+| `404` | El `conversacion_id` indicado no existe, o pertenece a otro alumno, a otro desafío o a otro curso (respuesta unificada anti-enumeración). No se compara el `attempt_id`: una conversación puede reunir turnos de varios intentos del mismo desafío |
+| `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso. En el segundo caso, esperen y reintenten con la misma clave |
 | `422` | Campo obligatorio ausente, `message` en blanco, `risk_level` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
-| `429` | El alumno agotó su cuota diaria de consultas al tutor o alcanzó el tope de 15 mensajes en este desafío (incluye cabecera `Retry-After` con segundos hasta el reinicio) |
+| `429` | El alumno agotó su cuota diaria de consultas al tutor (trae `Retry-After` con los segundos hasta la medianoche UTC) o alcanzó el tope de mensajes en este desafío, 15 por defecto (**sin** `Retry-After`: no se recupera con el tiempo). Las dos comparten `type` `urn:tpi:llm:problem:quota-exceeded` |
 
 **Que el modelo no pueda responder no es un error HTTP:** sea por demora, respuesta inválida, proveedor
 caído o presupuesto agotado, el resultado es siempre `200` con `state: unavailable`. Si el alumno supera su cuota
-diaria o el tope de 15 mensajes por desafío, responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`)
-con cabecera `Retry-After` indicando el tiempo de espera hasta la medianoche UTC.
+diaria o el tope de mensajes por desafío (15 por defecto; es configuración del servicio), responde `429 Too Many Requests` en formato RFC 7807 (`ProblemDetail`).
+Solo la cuota diaria trae `Retry-After`; su presencia es la forma de distinguir las dos sin leer el texto.
+Un pedido rechazado con `429` no consume cuota y libera su `Idempotency-Key`.
 
 ### Comportamiento que pueden usar
 
 - **Idempotencia.** Mismo `Idempotency-Key` y mismo cuerpo → misma respuesta, sin volver a invocar al
   modelo; es seguro reintentar ante un corte de red. `expected_solution` no entra en la comparación.
   **Una respuesta `unavailable` también queda guardada bajo esa clave:** para reintentar el mismo mensaje
-  después de un `unavailable`, usen una `Idempotency-Key` nueva.
+  después de un `unavailable`, usen una `Idempotency-Key` nueva. Ese reintento vuelve a consumir cuota.
+  - La clave vale por operación, servicio llamador y alumno, y **no vence**: no hay purga.
+  - Misma clave con otro cuerpo: `422`. Misma clave mientras el original sigue en curso: `409`.
+  - Si no recibieron la respuesta (corte de red o los 3 s del Gateway), el servicio termina igual y guarda
+    el resultado: reenvíen la **misma** clave con el mismo cuerpo. No hay un endpoint aparte para recuperarlo.
+  - Límite conocido: si el servicio falla entre reservar la clave y completarla, esa clave queda
+    respondiendo `409` y hoy no se recupera sola.
+- **Clasificador de intención.** Después del guardarraíl de entrada, un modelo chico clasifica el mensaje.
+  Si lo considera un pedido de la solución, un intento de manipulación, un mensaje fuera de tema u ofensivo,
+  el tutor devuelve un aviso fijo con `state: completed` y no llama al modelo del tutor. Si el clasificador
+  falla o tarda, el mensaje sigue al tutor como si no existiera. Ese corte consume la cuota diaria, pero no
+  cuenta para el tope por desafío.
 - **Guardarraíl de entrada.** Un intento de jailbreak devuelve un mensaje fijo con `state: completed`,
   sin llamar al modelo.
 - **Guardarraíl de salida.** La respuesta se reemplaza por una redirección socrática, y el `state`
   sigue en `completed`, si:
-  - **en cualquier `risk_level`, también `low`:** contiene literalmente el `expected_solution` (sin
-    distinguir mayúsculas y normalizando espacios);
+  - **en cualquier `risk_level`, también `low`:** coincide con el `expected_solution`, por texto (sin
+    distinguir mayúsculas y normalizando espacios) o **por estructura de código**: reproduce la mitad o más
+    de los fragmentos de la solución que el alumno no había escrito en su mensaje, aunque cambie nombres de
+    variables, comentarios o espacios. No detecta una fuga parcial menor, una explicación en prosa ni una
+    traducción a otro lenguaje;
   - **solo en `high`:** tiene forma de código: cualquier bloque ` ``` `, cualquier texto entre
     backticks que sea una instrucción (por ejemplo `` `return n * f(n - 1);` ``) o cualquier línea
     con forma de código (que empieza con `if`, `for`, `while`, `return`, `public`, `class`,
@@ -604,7 +681,7 @@ El flujo completo de un intento:
 2. Nosotros lo leemos, lo evaluamos y dejamos el resultado en una tabla propia (patrón *outbox*).
 3. Un proceso nuestro revisa esa tabla **cada 2 segundos** y **publica** el score en `llm.events`.
 4. Ustedes lo **leen** de `llm.events`, se quedan solo con `SCORE_CALCULATED` / `SCORE_DEFERRED` y lo
-   relacionan con el intento por `payload.attemptId`.
+   relacionan con el intento por `payload.attempt_id`.
 
 No hay una respuesta directa al `ATTEMPT_CLOSED`: el resultado se espera en `llm.events`. Con el
 bot llega en unos segundos; con el modelo real, según cuánto tarde el modelo.
@@ -698,7 +775,7 @@ Cada decisión se puede cambiar sin tocar el contrato salvo donde se indica.
 |---|---|---|
 | D1 | Que el modelo no pueda responder (demora, respuesta inválida, proveedor caído, presupuesto agotado) es `200` + `state: unavailable`, no un `5xx` | El alumno tiene que ver algo en la pantalla del desafío; el error HTTP queda para fallas de integración |
 | D2 | La solución esperada la mandan ustedes en `expected_solution`, opcional | Ustedes controlan cuándo y cuánto exponen; no necesitamos un cliente ni credenciales hacia ustedes |
-| D3 | El guardarraíl de salida compara por coincidencia literal y por bloques largos de código | Es lo implementado y probado. Una comparación por similitud (umbral del 70%) mejora la detección sin cambiar el contrato |
+| D3 | El guardarraíl de salida compara con la solución por texto y por estructura de código, y además revisa la forma de código según el `risk_level` | Es lo implementado y probado. La detección es estructural: no promete atrapar cualquier reproducción de la solución |
 | D4 | `blocked` queda reservado en el enum, hoy sin uso | Evita cambiar el contrato cuando se agregue el streaming |
 | D5 | El score sale por Kafka a ustedes; nunca hablamos directo con Tema 03 | Un único camino de vuelta; ustedes se lo reenvían a Tema 03 |
 | D6 | Message Key de `ATTEMPT_CLOSED` y `SCORE_*`: `attempt_id` | Es el id del agregado, como pide `contratos-kafka`; ordena los eventos de un mismo intento |
@@ -828,7 +905,7 @@ fallo.
 Contrato ejecutable de `POST /api/llm/tutor/interactions`, para validar un cliente o generar uno. Es un
 extracto del contrato completo de `llm-service` recortado al tutor; cuando difiera de las secciones 2 y 5,
 avísennos. El número de versión que figura adentro (`2.0.0-proposed`) es el del archivo completo de
-`llm-service`: para ustedes rige la versión v4 de esta guía.
+`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.9.0, y para ustedes rige la versión v6 de esta guía.
 
 ```yaml
 openapi: 3.1.0
@@ -1006,6 +1083,17 @@ components:
         conversacion_id:
           type: string
           format: uuid
+        origin:
+          type: string
+          enum:
+          - model
+          - guardrail_input
+          - guardrail_output
+          - unavailable
+          description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."
+        incident_reason:
+          type: string
+          description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."
     Problem:
       type: object
       description: RFC 7807. `codigo` (código estable de error) está reservado y hoy
