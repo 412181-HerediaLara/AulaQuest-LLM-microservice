@@ -79,16 +79,16 @@ class CourseMaterialListenerTest {
   }
 
   private String publishedPayload(UUID cohort, UUID materialId) {
-    return "{\"materialId\":\"" + materialId + "\",\"version\":1,"
+    return "{\"material_id\":\"" + materialId + "\",\"version\":1,"
         + "\"object\":{\"bucket\":\"course-materials\","
         + "\"key\":\"cohorts/" + cohort + "/apunte.pdf\","
         + "\"uri\":\"https://storage.internal/apunte.pdf?sig=1\"},"
-        + "\"contentHash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
-        + "\"sizeBytes\":2048,\"mediaType\":\"application/pdf\",\"fileName\":\"apunte.pdf\","
-        + "\"courseCohortId\":\"" + cohort + "\","
-        + "\"ownership\":{\"uploadedBy\":\"" + UUID.randomUUID() + "\","
-        + "\"ownerService\":\"courses-service\"},"
-        + "\"publishedAt\":\"2026-10-06T18:46:30Z\"}";
+        + "\"content_hash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
+        + "\"size_bytes\":2048,\"media_type\":\"application/pdf\",\"file_name\":\"apunte.pdf\","
+        + "\"course_cohort_id\":\"" + cohort + "\","
+        + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+        + "\"owner_service\":\"courses-service\"},"
+        + "\"published_at\":\"2026-10-06T18:46:30Z\"}";
   }
 
   @Test
@@ -131,10 +131,10 @@ class CourseMaterialListenerTest {
     String body =
         envelope(
             "COURSE_MATERIAL_RETIRED",
-            "{\"materialId\":\"" + materialId + "\",\"version\":1,"
-                + "\"courseCohortId\":\"" + cohort + "\","
-                + "\"retiredBy\":\"" + retiredBy + "\","
-                + "\"retiredAt\":\"2026-10-06T19:00:00Z\"}");
+            "{\"material_id\":\"" + materialId + "\",\"version\":1,"
+                + "\"course_cohort_id\":\"" + cohort + "\","
+                + "\"retired_by\":\"" + retiredBy + "\","
+                + "\"retired_at\":\"2026-10-06T19:00:00Z\"}");
 
     listener.onMessage(body, cohort.toString(), headers());
 
@@ -288,6 +288,27 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aCamelCasePublishedPayloadIsRejectedInsteadOfBeingAcceptedAsCompatibility() {
+    UUID cohort = UUID.randomUUID();
+    String camelCase =
+        publishedPayload(cohort, UUID.randomUUID())
+            .replace("material_id", "materialId")
+            .replace("content_hash", "contentHash")
+            .replace("size_bytes", "sizeBytes")
+            .replace("media_type", "mediaType")
+            .replace("file_name", "fileName")
+            .replace("course_cohort_id", "courseCohortId")
+            .replace("uploaded_by", "uploadedBy")
+            .replace("owner_service", "ownerService")
+            .replace("published_at", "publishedAt");
+
+    listener.onMessage(envelope("COURSE_MATERIAL_PUBLISHED", camelCase), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
   void anAlreadyPendingMaterialIsLoggedAndNotRequeued() {
     UUID cohort = UUID.randomUUID();
     when(materialIngestion.enqueue(eq(cohort), any())).thenReturn(Optional.empty());
@@ -306,10 +327,10 @@ class CourseMaterialListenerTest {
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
-            "{\"materialId\":\"" + UUID.randomUUID() + "\",\"version\":1,"
-                + "\"contentHash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
-                + "\"sizeBytes\":2048,\"mediaType\":\"application/pdf\",\"fileName\":\"f.pdf\","
-                + "\"courseCohortId\":\"" + cohort + "\"}");
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+                + "\"content_hash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
+                + "\"size_bytes\":2048,\"media_type\":\"application/pdf\",\"file_name\":\"f.pdf\","
+                + "\"course_cohort_id\":\"" + cohort + "\"}");
 
     listener.onMessage(body, cohort.toString(), headers());
 
@@ -337,12 +358,12 @@ class CourseMaterialListenerTest {
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
-            "{\"materialId\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
                 + "\"object\":{\"bucket\":\"course-materials\",\"key\":\"cohorts/x/f.pdf\","
                 + "\"uri\":\"https://storage/f.pdf\"},"
-                + "\"contentHash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
-                + "\"sizeBytes\":2048,\"mediaType\":\"application/pdf\",\"fileName\":\"f.pdf\","
-                + "\"courseCohortId\":\"no-es-uuid\"}");
+                + "\"content_hash\":{\"algorithm\":\"SHA-256\",\"value\":\"" + HASH + "\"},"
+                + "\"size_bytes\":2048,\"media_type\":\"application/pdf\",\"file_name\":\"f.pdf\","
+                + "\"course_cohort_id\":\"no-es-uuid\"}");
 
     listener.onMessage(body, "k", headers());
 
@@ -367,8 +388,8 @@ class CourseMaterialListenerTest {
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
                 .replace(
-                    "\"publishedAt\":\"2026-10-06T18:46:30Z\"",
-                    "\"publishedAt\":\"2026-10-06T18:46:30Z\",\"language\":\"ESP\""));
+                    "\"published_at\":\"2026-10-06T18:46:30Z\"",
+                    "\"published_at\":\"2026-10-06T18:46:30Z\",\"language\":\"ESP\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
@@ -384,8 +405,8 @@ class CourseMaterialListenerTest {
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
                 .replace(
-                    "\"publishedAt\":\"2026-10-06T18:46:30Z\"",
-                    "\"publishedAt\":\"2026-10-06T18:46:30Z\",\"language\":\"es\""));
+                    "\"published_at\":\"2026-10-06T18:46:30Z\"",
+                    "\"published_at\":\"2026-10-06T18:46:30Z\",\"language\":\"es\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
@@ -414,7 +435,7 @@ class CourseMaterialListenerTest {
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
-                .replace("\"ownerService\":\"courses-service\"", "\"ownerService\":\"otro\""));
+                .replace("\"owner_service\":\"courses-service\"", "\"owner_service\":\"otro\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 

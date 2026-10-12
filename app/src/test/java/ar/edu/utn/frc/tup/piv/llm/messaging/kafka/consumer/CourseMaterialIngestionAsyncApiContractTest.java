@@ -1,0 +1,107 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+/** Keeps the Courses-to-LLM wire names aligned with the canonical ingestion listener. */
+class CourseMaterialIngestionAsyncApiContractTest {
+
+  private static final Path CONTRACT = findContract();
+
+  @Test
+  void canonicalMaterialPayloadsDeclareSnakeCaseProperties() throws IOException {
+    Map<?, ?> document = readContract();
+
+    assertThat(propertyNames(payloadProperties(document, "CourseMaterialPublishedEvent")))
+        .contains(
+            "material_id",
+            "content_hash",
+            "size_bytes",
+            "media_type",
+            "file_name",
+            "course_cohort_id",
+            "published_at")
+        .doesNotContain(
+            "materialId",
+            "contentHash",
+            "sizeBytes",
+            "mediaType",
+            "fileName",
+            "courseCohortId",
+            "publishedAt");
+    assertThat(propertyNames(payloadProperties(document, "CourseMaterialRetiredEvent")))
+        .contains("material_id", "course_cohort_id", "retired_by", "retired_at")
+        .doesNotContain("materialId", "courseCohortId", "retiredBy", "retiredAt");
+    assertThat(propertyNames(schemaProperties(document, "Ownership")))
+        .containsExactlyInAnyOrder("uploaded_by", "owner_service")
+        .doesNotContain("uploadedBy", "ownerService");
+  }
+
+  @Test
+  void canonicalConsumersAreImplementedWhileTerminalResultsRemainProposed() throws IOException {
+    Map<?, ?> operations = map(readContract().get("operations"));
+
+    assertThat(operationStatus(operations, "consumeCourseMaterialPublished")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "consumeCourseMaterialRetired")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "publishMaterialIndexed")).isEqualTo("proposed");
+    assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("proposed");
+  }
+
+  private static Path findContract() {
+    for (Path directory = Path.of("").toAbsolutePath(); directory != null; directory = directory.getParent()) {
+      Path candidate =
+          directory
+              .resolve("docs")
+              .resolve("contracts")
+              .resolve("equipos")
+              .resolve("llm-service-courses-service-material-ingestion.asyncapi.yaml");
+      if (Files.exists(candidate)) {
+        return candidate;
+      }
+    }
+    throw new IllegalStateException("No se encontró el contrato AsyncAPI de ingesta Courses–LLM");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<?, ?> readContract() throws IOException {
+    return (Map<String, Object>) new Yaml().load(Files.readString(CONTRACT));
+  }
+
+  private static String operationStatus(Map<?, ?> operations, String operation) {
+    return (String) map(operations.get(operation)).get("x-implementation-status");
+  }
+
+  private static Map<?, ?> payloadProperties(Map<?, ?> document, String schemaName) {
+    Map<?, ?> schema = schema(document, schemaName);
+    List<?> allOf = (List<?>) schema.get("allOf");
+    Map<?, ?> properties = map(map(allOf.get(1)).get("properties"));
+    return map(map(properties.get("payload")).get("properties"));
+  }
+
+  private static Map<?, ?> schemaProperties(Map<?, ?> document, String schemaName) {
+    return map(schema(document, schemaName).get("properties"));
+  }
+
+  private static Map<?, ?> schema(Map<?, ?> document, String schemaName) {
+    Map<?, ?> schemas = map(map(document.get("components")).get("schemas"));
+    return map(schemas.get(schemaName));
+  }
+
+  private static Set<String> propertyNames(Map<?, ?> properties) {
+    return properties.keySet().stream().map(String.class::cast).collect(Collectors.toSet());
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<?, ?> map(Object value) {
+    return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+  }
+}
