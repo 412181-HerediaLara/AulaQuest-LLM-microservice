@@ -19,16 +19,16 @@ class DeadLetterRedactionIT extends AbstractIntegrationIT {
   private final UUID cohortId = UUID.randomUUID();
 
   private String attemptClosed() {
-    return "{\"eventId\":\"" + UUID.randomUUID() + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"payload\":{"
-        + "\"attemptId\":\"" + attemptId + "\",\"courseCohortId\":\"" + cohortId + "\","
-        + "\"learnerId\":\"" + UUID.randomUUID() + "\","
+    return "{\"event_id\":\"" + UUID.randomUUID() + "\",\"event_type\":\"ATTEMPT_CLOSED\",\"payload\":{"
+        + "\"attempt_id\":\"" + attemptId + "\",\"course_cohort_id\":\"" + cohortId + "\","
+        + "\"learner_id\":\"" + UUID.randomUUID() + "\","
         + "\"transcript\":[{\"role\":\"student\",\"content\":\"" + SECRET + "\"}]}}";
   }
 
   private Map<String, Object> row(String key) {
     return jdbc.queryForMap(
         "select source_topic, message_key, raw_value, payload::text as payload, reason,"
-            + " payload ->> 'attemptId' as attempt, payload ->> 'courseCohortId' as cohort"
+            + " payload ->> 'attempt_id' as attempt, payload ->> 'course_cohort_id' as cohort"
             + " from llm.event_dead_letter where message_key = ?",
         key);
   }
@@ -37,7 +37,7 @@ class DeadLetterRedactionIT extends AbstractIntegrationIT {
   void aRedactedEventStoresNoContentInAnyColumn() {
     String key = attemptId.toString();
 
-    deadLetter.sendRedacted(KafkaTopics.LLM_EVENTS, key, attemptClosed(), "Evento sin eventId");
+    deadLetter.sendRedacted(KafkaTopics.LLM_EVENTS, key, attemptClosed(), "Evento sin event_id");
 
     Map<String, Object> row = row(key);
     assertThat(row.get("raw_value")).isNull();
@@ -53,7 +53,7 @@ class DeadLetterRedactionIT extends AbstractIntegrationIT {
 
     Map<String, Object> row = jdbc.queryForMap(
         "select message_key, raw_value, payload::text as payload from llm.event_dead_letter"
-            + " where payload ->> 'attemptId' = ?", attemptId.toString());
+            + " where payload ->> 'attempt_id' = ?", attemptId.toString());
     assertThat(row.get("message_key")).isNull();
     assertThat(row.get("raw_value")).isNull();
     assertThat(String.valueOf(row.get("payload"))).contains(attemptId.toString(), cohortId.toString())

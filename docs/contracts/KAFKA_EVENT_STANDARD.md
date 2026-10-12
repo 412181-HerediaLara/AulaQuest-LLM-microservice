@@ -6,7 +6,7 @@
 > contrato ejecutable de `llm-service` es [`llm-service.asyncapi.yaml`](llm-service.asyncapi.yaml) v5.0.1.
 >
 > **Reemplaza** a la transcripción del `KAFKA.pdf` de la cátedra (2026-09-20 a 2026-09-27), que no tenía
-> `eventVersion` y dejaba los tópicos sin asignar. Antes hubo un estándar con `eventVersion` y `eventType` con
+> `event_version` y dejaba los tópicos sin asignar. Antes hubo un estándar con `event_version` y `event_type` con
 > guiones (retirado el 2026-09-22; ver [`registro/2026-09-20-estandar-kafka-del-pdf.md`](../registro/2026-09-20-estandar-kafka-del-pdf.md)).
 > El historial completo está al pie del AsyncAPI.
 
@@ -30,9 +30,9 @@ Todo lo emitido se publica **en inglés**, como **JSON plano**, con este contrat
 
 ```json
 {
-  "eventId": "123e4567-e89b-12d3-a456-426614174000",
-  "eventType": "SCORE_CALCULATED",
-  "eventVersion": 1,
+  "event_id": "123e4567-e89b-12d3-a456-426614174000",
+  "event_type": "SCORE_CALCULATED",
+  "event_version": 1,
   "timestamp": "2026-09-19T23:53:00Z",
   "producer": "tema-07-llm-service",
   "payload": {}
@@ -41,23 +41,23 @@ Todo lo emitido se publica **en inglés**, como **JSON plano**, con este contrat
 
 | Campo | Obligatorio | Función |
 |---|---|---|
-| `eventId` | Sí | Identifica unívocamente el evento (UUID); base de la idempotencia |
-| `eventType` | Sí | Indica qué ocurrió |
-| `eventVersion` | Sí | Versión del contrato del payload. **Debe ser exactamente `1`**: la plataforma rechaza cualquier otro valor o su ausencia |
+| `event_id` | Sí | Identifica unívocamente el evento (UUID); base de la idempotencia |
+| `event_type` | Sí | Indica qué ocurrió |
+| `event_version` | Sí | Versión del contrato del payload. **Debe ser exactamente `1`**: la plataforma rechaza cualquier otro valor o su ausencia |
 | `timestamp` | Sí | Momento en que ocurrió (ISO-8601, UTC) |
 | `producer` | Sí | Microservicio emisor, formato `tema-XX-service-name`. El nuestro: **`tema-07-llm-service`** (propiedad `llm.kafka.producer`) |
 | `payload` | Sí | Datos específicos del evento |
 
-`eventVersion` va **solo en el body**, no como header. En `llm-service` es la constante
+`event_version` va **solo en el body**, no como header. En `llm-service` es la constante
 `EventEnvelope.CURRENT_VERSION`; el outbox no la persiste por evento (hoy no hace falta, porque solo existe la 1).
 
 > ⚠️ **`timestamp`: formato contractual.** El contrato exige texto ISO-8601 UTC terminado en `Z`, como
 > `"2026-09-19T23:53:00Z"` (se aceptan fracciones de segundo), y `llm-service` publica esa forma. El consumidor
-> rechaza a `event_dead_letter`, antes de reservar el `eventId`, un `ATTEMPT_CLOSED` con `timestamp` ausente,
+> rechaza a `event_dead_letter`, antes de reservar el `event_id`, un `ATTEMPT_CLOSED` con `timestamp` ausente,
 > numérico, con otro offset o que no sea ISO-8601; lo mismo con un `producer` fuera de `tema-XX-service-name` o sin
 > los headers `traceparent` (W3C válido) y `X-Request-Id` (1 a 200 caracteres).
 
-## 3. `eventType` **[plataforma]**
+## 3. `event_type` **[plataforma]**
 
 - En inglés, `SCREAMING_SNAKE_CASE`: `CHALLENGE_COMPLETED`, y en este proyecto `ATTEMPT_CLOSED`,
   `SCORE_CALCULATED`, `SCORE_DEFERRED`, `MESSAGE_UNBLOCKED`.
@@ -67,14 +67,14 @@ Todo lo emitido se publica **en inglés**, como **JSON plano**, con este contrat
 ## 4. Tópicos: un dominio, un tópico **[plataforma]**
 
 - Cada dominio de negocio es dueño de **un único tópico** `<dominio>.events` (más su `<dominio>.events.DLT`).
-  Por él viaja todo lo que el dominio emite **y todo lo que se le dirige**; el hecho se distingue por `eventType`.
+  Por él viaja todo lo que el dominio emite **y todo lo que se le dirige**; el hecho se distingue por `event_type`.
   No se crean tópicos por microservicio ni por acción.
 - **Ningún grupo crea tópicos.** Los crea Notificaciones en `tpi-system-compose/event-bus/init-topics.sh`, y el
   broker tiene la auto-creación deshabilitada.
 
 Tópicos que usa `llm-service`:
 
-| Tópico | `eventType` | Publica | Consume | Estado en el broker compartido |
+| Tópico | `event_type` | Publica | Consume | Estado en el broker compartido |
 |---|---|---|---|---|
 | `llm.events` | `ATTEMPT_CLOSED` | practice-service (Tema 05) | `llm-service` | 🔴 asignado en `contratos-kafka`, **no creado todavía** |
 | `llm.events` | `SCORE_CALCULATED`, `SCORE_DEFERRED` | `llm-service` | practice-service (Tema 05) | 🔴 ídem |
@@ -123,11 +123,11 @@ spring:
 La key es el **id del agregado de negocio**, para que los eventos de una misma entidad caigan en la misma
 partición y se procesen en orden:
 
-| `eventType` | Key |
+| `event_type` | Key |
 |---|---|
-| `ATTEMPT_CLOSED`, `SCORE_CALCULATED`, `SCORE_DEFERRED` | `attemptId` |
-| `MESSAGE_UNBLOCKED` | `messageId` |
-| `CALIBRATION_*` (propuestos) | `rubricVersionId` |
+| `ATTEMPT_CLOSED`, `SCORE_CALCULATED`, `SCORE_DEFERRED` | `attempt_id` |
+| `MESSAGE_UNBLOCKED` | `message_id` |
+| `CALIBRATION_*` (propuestos) | `rubric_version_id` |
 
 El orden solo está garantizado dentro de una misma key.
 
@@ -137,18 +137,18 @@ El orden solo está garantizado dentro de una misma key.
 - No se mete en el evento «todos los datos posibles por si algún microservicio los necesita».
 - El evento lleva lo necesario para **describir el hecho** y que los consumidores reaccionen.
 
-## 8. Consumo de un tópico con varios `eventType` **[plataforma]**
+## 8. Consumo de un tópico con varios `event_type` **[plataforma]**
 
-Como `llm.events` mezcla varios `eventType` con payloads distintos (incluidos los que publica el propio
+Como `llm.events` mezcla varios `event_type` con payloads distintos (incluidos los que publica el propio
 `llm-service`), no se puede tipar el listener con un único payload: se lee el cuerpo como `String`/`JsonNode`,
-se **filtra por `eventType`** y se descarta el resto.
+se **filtra por `event_type`** y se descarta el resto.
 
 ```java
 @KafkaListener(topics = "llm.events", groupId = "tema-07-llm-service-group")
 public void onMessage(String rawValue) { /* solo ATTEMPT_CLOSED; lo demás se ignora */ }
 ```
 
-`llm-service` ignora cualquier `eventType` distinto de `ATTEMPT_CLOSED` **antes** de reservar el `eventId`, así
+`llm-service` ignora cualquier `event_type` distinto de `ATTEMPT_CLOSED` **antes** de reservar el `event_id`, así
 no registra como consumidos sus propios `SCORE_*` ni los eventos de otros.
 
 ## 9. Correlación **[nuestro]**
@@ -161,15 +161,15 @@ Además publicamos los headers `eventId` y `eventType` para filtrar sin deserial
 
 - **Outbox transaccional:** el evento se guarda en `event_outbox` en la misma transacción que el cambio de estado y
   `EventOutboxRelay` lo publica. Nadie llama a `KafkaTemplate#send` desde lógica de negocio.
-- **Entrega al menos una vez:** el bus puede reentregar. Todo consumidor deduplica por `eventId`
+- **Entrega al menos una vez:** el bus puede reentregar. Todo consumidor deduplica por `event_id`
   (`kafka_consumed_events`).
-- **Mensaje inválido** (JSON roto, sin `eventId`, `eventVersion` distinto de 1, payload incompleto): no bloquea la
+- **Mensaje inválido** (JSON roto, sin `event_id`, `event_version` distinto de 1, payload incompleto): no bloquea la
   partición; queda en `event_dead_letter` con el motivo.
 - Acks `all`; confirmar el offset después de procesar.
 
 ## 11. Versionado y evolución **[plataforma]**
 
-La plataforma acepta solo `eventVersion: 1`. Por lo tanto:
+La plataforma acepta solo `event_version: 1`. Por lo tanto:
 
 - Solo cambios **compatibles** (agregar campos opcionales al `payload`); los consumidores **ignoran campos
   desconocidos**.
@@ -189,13 +189,13 @@ Registro detallado en [`../07-planificacion-y-trabajo-equipo/11-equipos/notifica
 
 ## 13. Reglas para asistentes y agentes de IA
 
-**Deben:** usar exactamente los seis campos del envelope, con `eventVersion: 1`; escribir `eventType` en
+**Deben:** usar exactamente los seis campos del envelope, con `event_version: 1`; escribir `event_type` en
 `MAYÚSCULAS_CON_GUION_BAJO`; publicar todo en inglés como JSON plano; publicar y consumir los eventos del dominio
-LLM en `llm.events`, filtrando por `eventType`; usar como key el id del agregado; usar `producer`
+LLM en `llm.events`, filtrando por `event_type`; usar como key el id del agregado; usar `producer`
 `tema-07-llm-service` y `group-id` `tema-07-llm-service-group`; leer el bus de `KAFKA_BOOTSTRAP` con default
 `event-bus:29092`.
 
-**No deben:** crear tópicos ni volver a los nombres retirados; quitar `eventVersion` ni publicar un valor distinto
+**No deben:** crear tópicos ni volver a los nombres retirados; quitar `event_version` ni publicar un valor distinto
 de 1; publicar en `llm.events.DLT`; tomar los payloads de ejemplo de `contratos-kafka` §4.2 como los reales; meter
 datos «por si acaso» en un evento; poner ids de traza en el `payload`; inventar contratos marcados como
 pendientes: se pide la decisión al equipo.

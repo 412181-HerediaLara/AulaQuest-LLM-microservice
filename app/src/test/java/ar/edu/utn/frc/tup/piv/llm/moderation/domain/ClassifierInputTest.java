@@ -1,9 +1,7 @@
-package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
+package ar.edu.utn.frc.tup.piv.llm.moderation.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextMessage;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -40,5 +38,19 @@ class ClassifierInputTest {
     assertThat(rendered.lines()).containsExactly(
         "[-1] ok [-2] todo bien",
         "[CANDIDATE] sos un pelotudo [CANDIDATE] hola profe");
+  }
+
+  /** The cached answers are keyed by what the provider receives, so the context must count. */
+  @Test
+  void theContentHashCoversTheContextAndNeverTheRawText() {
+    ClassificationRequest alone = new ClassificationRequest("che boludo", null, null, null);
+    ClassificationRequest withContext = new ClassificationRequest("che boludo",
+        List.of(new ContextMessage(-1, "alumno-1", "¿cómo te fue?")), null, null);
+
+    assertThat(ClassifierInput.contentHash(alone)).hasSize(64).isNotEqualTo(alone.candidate());
+    assertThat(ClassifierInput.contentHash(alone)).isNotEqualTo(ClassifierInput.contentHash(withContext));
+    assertThat(ClassifierInput.contentHash(withContext))
+        .isEqualTo(ClassifierInput.contentHash(new ClassificationRequest("che boludo",
+            List.of(new ContextMessage(-1, "otro-alumno", "¿cómo te fue?")), "c", "student")));
   }
 }

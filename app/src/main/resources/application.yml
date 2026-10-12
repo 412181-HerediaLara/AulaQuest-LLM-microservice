@@ -66,6 +66,9 @@ llm:
     # El registro se escribe en un hilo propio con cola acotada; false lo escribe en el mismo hilo.
     async-persist: ${LLM_CONSUMPTION_ASYNC_PERSIST:true}
     queue-capacity: ${LLM_CONSUMPTION_QUEUE_CAPACITY:1000}
+    # GET /admin/consumption/users muestra UUID de alumnos y profesores: queda apagado (404) hasta
+    # firmar docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md.
+    user-view-enabled: ${LLM_CONSUMPTION_USER_VIEW_ENABLED:false}
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
@@ -88,6 +91,8 @@ llm:
     # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
     demo-material:
       path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
+      # true: toda cohorte ve este material (pruebas de integración). Por defecto solo la del archivo.
+      all-cohorts: ${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:false}
     # EP-11 (historia 5362): `rag` lee documentos y fragmentos de las tablas del RAG, solo lectura.
     # Vacío por defecto: no se registra el bean y todo queda como hoy.
     material:
@@ -205,6 +210,14 @@ llm:
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
     output-guard:
       min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
+    # US #7638: las directivas de las skills activas del curso entran en el prompt de sistema del
+    # evaluador de intentos. Apagado hasta decidir el encendido: cambia la nota. Topes en code points:
+    # max-chars-per-skill mide la instrucción; max-total-chars, la sección entera (encabezado y
+    # nombres incluidos). Una directiva que no entra se omite entera (WARN con la clave).
+    skills:
+      enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
+      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
+      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
   agent:
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
@@ -238,6 +251,12 @@ llm:
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
+    # Capa 3 (#4398): busca material del curso del pedido mientras corre el clasificador y lo
+    # agrega al prompt. Apagada, el tutor se comporta como antes. Nunca lo frena: sin material
+    # que respalde, con error o pasado timeout-ms, responde sin material.
+    retrieval:
+      enabled: ${LLM_TUTOR_RETRIEVAL_ENABLED:false}
+      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:800}
     # Capa 4: clasifica la intención del mensaje antes de llamar al modelo del tutor. Usa la
     # función "moderator" del AI Gateway; mientras esa función no tenga modelo asignado, o si
     # falla o tarda más que timeout-ms, el mensaje pasa al tutor como si la capa no existiera.
@@ -371,6 +390,16 @@ llm:
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
     queue:
       call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
+    # EP-08 (MOD-H10a): cada instancia consulta la política activa de la base al arrancar y cada 30 s.
+    # Sin política activa rige lo de severity (arriba); con una, manda la base.
+    policy:
+      refresh-delay-ms: ${LLM_MODERATION_POLICY_REFRESH_DELAY_MS:30000}
+      # MOD-H10b: ritmo al completar las respuestas guardadas de cada proveedor. El safeguard sostiene
+      # ~2 llamadas por minuto con la key gratuita de Groq (ver arriba). Omni no tiene dato: sin ritmo
+      # se completa sin pausas y no se muestra tiempo estimado.
+      completion:
+        calls-per-minute:
+          llama-guard: ${LLM_MODERATION_POLICY_COMPLETION_LLAMA_GUARD_CPM:2}
     # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
     resilience:
       call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}

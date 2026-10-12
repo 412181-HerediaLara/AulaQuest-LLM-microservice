@@ -126,7 +126,7 @@ public class PracticeAttemptClosedListener {
       return;
     }
 
-    String eventType = envelope.path("eventType").asText(null);
+    String eventType = envelope.path("event_type").asText(null);
     if (eventType != null && !ATTEMPT_CLOSED.equals(eventType)) {
       LOG.debug("Evento de otro tipo ignorado [eventType={}]", eventType);
       return;
@@ -152,7 +152,7 @@ public class PracticeAttemptClosedListener {
           KafkaTopics.LLM_EVENTS,
           key,
           rawValue,
-          "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
+          "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos");
       return;
     }
     // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
@@ -209,12 +209,12 @@ public class PracticeAttemptClosedListener {
    * @return el motivo de rechazo a dead-letter, o null si cumple el contrato */
   private static String rejection(JsonNode envelope, UUID eventId, Correlation correlation) {
     if (eventId == null) {
-      return hasText(envelope.get("eventId"))
-          ? "eventId no es un UUID válido"
-          : "Evento sin eventId";
+      return hasText(envelope.get("event_id"))
+          ? "event_id no es un UUID válido"
+          : "Evento sin event_id";
     }
     if (!hasValidEventVersion(envelope)) {
-      return "eventVersion ausente o distinto de 1";
+      return "event_version ausente o distinto de 1";
     }
     if (!hasValidTimestamp(envelope)) {
       return "timestamp ausente o no es texto ISO-8601 UTC";
@@ -236,7 +236,7 @@ public class PracticeAttemptClosedListener {
   /** @param envelope envelope del evento recibido
    * @return el eventId, o null si falta o no es un UUID */
   private static UUID eventId(JsonNode envelope) {
-    JsonNode node = envelope.get("eventId");
+    JsonNode node = envelope.get("event_id");
     if (!hasText(node)) {
       return null;
     }
@@ -278,7 +278,7 @@ public class PracticeAttemptClosedListener {
   /** @param envelope envelope del evento recibido
    * @return true si {@code eventVersion} es el entero JSON vigente (1) */
   private static boolean hasValidEventVersion(JsonNode envelope) {
-    JsonNode version = envelope.path("eventVersion");
+    JsonNode version = envelope.path("event_version");
     return version.isIntegralNumber() && version.asLong() == EventEnvelope.CURRENT_VERSION;
   }
 
@@ -291,10 +291,10 @@ public class PracticeAttemptClosedListener {
         return null;
       }
       return new ClosedAttempt(
-          uuid(payload, "attemptId"),
-          uuid(payload, "courseCohortId"),
-          uuid(payload, "learnerId"),
-          uuidOrNull(payload, "challengeId"),
+          uuid(payload, "attempt_id"),
+          uuid(payload, "course_cohort_id"),
+          uuid(payload, "learner_id"),
+          uuidOrNull(payload, "challenge_id"),
           transcript);
     } catch (IllegalArgumentException notUuid) {
       return null;

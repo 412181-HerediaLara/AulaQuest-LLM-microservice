@@ -16,7 +16,7 @@ public class PendingEvaluationCountService {
   /** Deja constancia de cada consulta. */
   private static final Logger LOG = LoggerFactory.getLogger(PendingEvaluationCountService.class);
 
-  /** Conteo sobre la cola de intentos diferidos. */
+  /** Conteo de intentos diferidos y pendientes de calibración, sin duplicados. */
   private final PendingEvaluationCountPort pending;
 
   /** @param pendingParam conteo de intentos sin nota */

@@ -376,15 +376,17 @@ estos se renombraron en el origen y se fijan con pruebas de claves exactas:
 - **Nombres de schemas, `operationId` y `$ref`** del OpenAPI: idénticos.
 - **Clientes salientes a terceros** (Groq, OpenAI, Anthropic, Gemini, YouTube) y **prompts al LLM**.
 
-## 8. Eventos Kafka — solo moderación migrada
+## 8. Eventos Kafka — moderación y sobre migrados
 
 Esta ronda fue solo HTTP. Los **payloads de los eventos de moderación** (`MODERATION_DECISION_RESOLVED`,
 `MODERATION_DECISION_EXPIRED`) pasaron a `snake_case` en el contrato 3.0.0 de moderación
-(`message_id`, `decision_id`, `resolved_at`, `expired_at`), por regla de proyecto. Siguen en `camelCase`
-el sobre de 6 campos (`eventId`, `eventVersion`…), los headers y el resto de los eventos de `llm.events`, la
-cola/outbox (`event_outbox`, `EventOutboxRelay`, `KafkaEventProducer`) y el `POST` saliente a
+(`message_id`, `decision_id`, `resolved_at`, `expired_at`), por regla de proyecto. Desde el AsyncAPI 9.0.0 el **sobre de 6 campos que publica llm-service** también va en `snake_case`
+(`event_id`, `event_type`, `event_version`, `timestamp`, `producer`, `payload`; contratos-kafka v8). Los valores de
+`event_type` siguen en MAYÚSCULAS y `event_version` en 1. Siguen en `camelCase` los headers del mensaje
+(`eventId`, `eventType`), el payload del resto de los eventos de `llm.events`, el sobre y el payload de los
+eventos que llm-service consume (hasta que el consumidor migre, en otra rama) y el `POST` saliente a
 `notifications-service` (`ModerationNotificationClient`), hasta una ronda futura. Detalle en
-`docs/contracts/llm-service.asyncapi.yaml` (8.0.0).
+`docs/contracts/llm-service.asyncapi.yaml` (9.0.0).
 
 ## 9. Cómo se mantiene
 
