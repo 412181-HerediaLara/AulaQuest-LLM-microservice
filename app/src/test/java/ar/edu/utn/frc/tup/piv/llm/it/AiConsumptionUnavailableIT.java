@@ -42,6 +42,7 @@ class AiConsumptionUnavailableIT extends AbstractIntegrationIT {
     when(queries.latency(any(), any())).thenThrow(failure);
     when(queries.timeseries(any())).thenThrow(failure);
     when(queries.consumedByProvider(anyBoolean())).thenThrow(failure);
+    when(queries.users(any())).thenThrow(failure);
     jdbc.update("delete from llm.ai_provider_funds");
   }
 
@@ -76,7 +77,13 @@ class AiConsumptionUnavailableIT extends AbstractIntegrationIT {
   @DisplayName("Las lecturas responden 503 RFC 7807 sin detalles internos")
   void readsAnswer503WithoutInternals() throws Exception {
     for (String path :
-        List.of("/summary", "/providers", "/domains", "/domains/tutor", "/timeseries?granularity=day")) {
+        List.of(
+            "/summary",
+            "/providers",
+            "/domains",
+            "/domains/tutor",
+            "/timeseries?granularity=day",
+            "/users?role=STUDENT")) {
       var response = mvc.perform(admin(get(BASE + path))).andReturn().getResponse();
 
       assertUnavailable(response, BASE + path.replaceFirst("[?].*", ""));

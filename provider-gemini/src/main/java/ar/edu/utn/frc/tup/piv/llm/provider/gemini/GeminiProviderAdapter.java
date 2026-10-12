@@ -2,11 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.provider.gemini;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
@@ -15,6 +18,8 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.exception.AuthenticationException;
 import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.exception.InternalServerException;
@@ -23,6 +28,7 @@ import dev.langchain4j.exception.ModelNotFoundException;
 import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.exception.TimeoutException;
 import dev.langchain4j.exception.UnresolvedModelServerException;
+import dev.langchain4j.model.googleai.GoogleAiEmbeddingModel;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -42,6 +48,13 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, true, true);
+  /** Dimensiones con las que se piden los embeddings: 768 (producto @768 de
+   * ADR-023) para encajar con la columna `vector(768)` sin migrar.
+   * `gemini-embedding-001` es 3072 nativo y admite este truncado. */
+  private static final int EMBEDDING_DIMENSIONS = 768;
+  /** Tope de transporte de una llamada de embeddings, como el de OpenAI: sin
+   * él, el SDK deja el hilo esperando aunque el gateway ya haya cortado. */
+  private static final int EMBEDDING_TIMEOUT_SECONDS = 30;
   /** Timeout de conexión para todas las llamadas HTTP al proveedor. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */
@@ -137,6 +150,45 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       throw ProviderFailureNormalizer.normalize(
           "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
     }
+  }
+
+  @Override
+  public ProviderEmbeddings embed(
+      ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
+    validate(credential);
+    if (request.texts().isEmpty()) {
+      return new ProviderEmbeddings(List.of(), 0);
+    }
+    try {
+      var model =
+          GoogleAiEmbeddingModel.builder()
+              .apiKey(credential.secret(API_KEY_FIELD))
+              .modelName(request.modelId())
+              .outputDimensionality(EMBEDDING_DIMENSIONS)
+              .taskType(taskType(request.inputType()))
+              .timeout(Duration.ofSeconds(EMBEDDING_TIMEOUT_SECONDS))
+              .logRequests(false)
+              .logResponses(false)
+              .build();
+      var segments = request.texts().stream().map(TextSegment::from).toList();
+      var response = model.embedAll(segments);
+      List<float[]> vectors =
+          response.content() == null
+              ? List.of()
+              : response.content().stream().map(Embedding::vector).toList();
+      var usage = response.tokenUsage();
+      int tokens = usage == null || usage.inputTokenCount() == null ? 0 : usage.inputTokenCount();
+      return new ProviderEmbeddings(vectors, tokens);
+    } catch (Exception exception) {
+      throw ProviderFailureNormalizer.normalize(
+          "Gemini no pudo vectorizar", exception, GeminiProviderAdapter::sdkSignal);
+    }
+  }
+
+  private static GoogleAiEmbeddingModel.TaskType taskType(EmbeddingInputType inputType) {
+    return inputType == EmbeddingInputType.QUERY
+        ? GoogleAiEmbeddingModel.TaskType.RETRIEVAL_QUERY
+        : GoogleAiEmbeddingModel.TaskType.RETRIEVAL_DOCUMENT;
   }
 
   private static ProviderFailure sdkSignal(Throwable cause) {

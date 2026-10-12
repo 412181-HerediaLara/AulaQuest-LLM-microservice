@@ -1,10 +1,32 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.6.0
+  version: 3.7.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.7.0 (aditivo)
+
+    Fase 1 de consumo y costo de IA, HU E: consumo y dinero por profesor y por alumno. `GET /admin/consumption/users`,
+    solo ADMIN, paginado (`size` hasta 100), filtrable por `role` (obligatorio), `course_cohort_id` e `include_non_ai`.
+    Devuelve solo UUID y cifras (asignado, consumido, restante, llamadas y tokens) y la bolsa de cada curso de la
+    página; nunca nombres (los resuelve el front con Identidad), contenido ni el dominio de cada llamada. El rol no se
+    guarda: se deduce del uso por curso. Es una excepción acotada a la regla de que el panel agregado no muestra
+    alumnos, y cada consulta queda auditada (quién, cuándo y con qué filtros, nunca el resultado).
+
+    Fase 1 de consumo y costo de IA, HU J: bolsa de dinero de IA por curso y su reparto entre los alumnos.
+    `PUT /admin/courses/{course_cohort_id}/ai-budget` (el ADMIN fija el total, versionado y auditado),
+    `GET /courses/{course_cohort_id}/ai-budget` y `GET .../ai-budget/students` (docente activo del curso),
+    `PUT .../ai-budget/students/{student_id}` y `POST .../ai-budget/students/bulk` (el docente reparte; llevan
+    `Idempotency-Key`; el masivo es atómico) y `GET /me/ai-budget` (el propio alumno). El reparto es informativo
+    en esta fase: un alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`). Importes
+    como cadena decimal en USD con hasta 4 decimales. La suma asignada nunca supera el total (409
+    `budget_exceeded` con `available_usd`) y nada se asigna por debajo de lo ya consumido (422 `invalid_amount`
+    con `minimum_usd`). Cada asignación guarda su origen (`ADMIN_POOL`, `PROFESSOR_ASSIGNMENT`), autor, motivo y
+    clave de idempotencia. Los orígenes `MARKET_PRIZE` y `MARKET_AUCTION` (premios o subastas de Market) están
+    previstos para un contrato futuro entre servicios y no existen todavía. Cambio aditivo en un schema
+    existente: `ConsumptionProblem` suma `available_usd`, `minimum_usd` y el valor `budget_exceeded`.
 
     ## Cambios de la 3.6.0 (aditivo)
 
@@ -1677,6 +1699,130 @@ paths:
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/courses/{course_cohort_id}/ai-budget:
+    put:
+      tags: [AI consumption]
+      summary: Fix the total AI money of a course (versioned)
+      description: |-
+        Solo ADMIN. Cada total distinto agrega una versión; repetir el vigente no. El total no puede quedar por
+        debajo de lo ya asignado a los alumnos (422 `invalid_amount` con `minimum_usd`). El motivo es obligatorio.
+      operationId: fixCourseAiBudget
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudgetInput'}}}}
+      responses:
+        '200': {description: Bolsa vigente del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget:
+    get:
+      tags: [AI consumption]
+      summary: Total, assigned and available AI money of a course
+      description: |-
+        Docente activo del curso, validado contra Courses. Un curso sin bolsa devuelve total 0.0000 y versión 0.
+        `consumed_usd` respeta `include_non_ai`.
+      operationId: getCourseAiBudget
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Bolsa del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students:
+    get:
+      tags: [AI consumption]
+      summary: Assigned, consumed and remaining AI money per student
+      description: |-
+        Docente activo del curso. Lista solo a los alumnos con dinero asignado; el resto del padrón lo completa quien
+        consulta con la lista de Courses. Solo UUID de alumnos, sin nombres.
+      operationId: listCourseStudentAiBudgets
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Alumnos con dinero asignado, content: {application/json: {schema: {$ref: '#/components/schemas/StudentBudgetList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}:
+    put:
+      tags: [AI consumption]
+      summary: Assign AI money to one student
+      description: |-
+        Docente activo del curso. `allocated_usd` es el monto total asignado al alumno (valor absoluto), no un
+        incremento: reasignar reemplaza el anterior. Idempotente por `Idempotency-Key`: misma clave y mismo cuerpo
+        devuelve la respuesta original; misma clave con otro cuerpo, 409. El destinatario debe ser alumno activo del
+        curso (403 si no). Con Courses caído responde 503 y no cambia nada.
+      operationId: assignCourseStudentAiBudget
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAllocationInput'}}}}
+      responses:
+        '200': {description: Lo del alumno y la bolsa resultante, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssignment'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: 'La suma superaría el total (`budget_exceeded`, con `available_usd`) o `Idempotency-Key` reutilizada con otro contenido (`idempotency_conflict`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {description: 'Monto inválido (`invalid_amount`: negativo, más de 4 decimales o menor a lo consumido, con `minimum_usd`) o parámetro inválido (`invalid_parameter`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/bulk:
+    post:
+      tags: [AI consumption]
+      summary: Assign the same AI money to several students at once
+      description: |-
+        Docente activo del curso. Una sola operación atómica: o se aplican todos los alumnos o ninguno. Hasta 500
+        alumnos por pedido; los repetidos cuentan una vez. Si un destinatario no es alumno activo del curso el pedido
+        completo responde 403. Idempotente por `Idempotency-Key`.
+      operationId: assignCourseStudentsAiBudgetBulk
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BulkAllocationInput'}}}}
+      responses:
+        '200': {description: Lo de cada alumno y la bolsa resultante, content: {application/json: {schema: {$ref: '#/components/schemas/BulkAssignment'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: 'La suma superaría el total (`budget_exceeded`, con `available_usd`) o `Idempotency-Key` reutilizada con otro contenido (`idempotency_conflict`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {description: 'Monto inválido (`invalid_amount`, con `minimum_usd` si es menor a lo consumido) o parámetro inválido (`invalid_parameter`, por ejemplo `student_ids` vacío)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /me/ai-budget:
+    get:
+      tags: [AI consumption]
+      summary: The student's own assigned and consumed AI money in a course
+      description: |-
+        El propio alumno, que debe ser alumno activo del curso (403 si no). Devuelve su consumo real, sin filtrar por
+        `include_non_ai`. Solo lo suyo: nunca datos de otros alumnos.
+      operationId: getMyAiBudget
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Lo asignado y consumido por el alumno, content: {application/json: {schema: {$ref: '#/components/schemas/MyBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/users:
+    get:
+      tags: [AI consumption]
+      summary: Consumption and money per professor or per student (ADMIN only)
+      description: |-
+        Una fila por usuario y curso, de mayor a menor consumo. El rol se deduce por curso: con dinero asignado es
+        alumno; con llamadas del generador, profesor; con llamadas del tutor, agente, evaluador, desafío personalizado o
+        corrector de abiertas, alumno. Un usuario con solo llamadas de RAG, moderación, plataforma o sin atribuir no
+        aparece en ninguna pestaña. Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
+        (quién, cuándo y con qué filtros, nunca el resultado) y, si no se puede auditar, no se devuelven datos. Nunca
+        devuelve nombres, contenido ni el dominio de cada llamada.
+      operationId: listAiConsumptionUsers
+      parameters:
+        - {name: role, in: query, required: true, schema: {type: string, enum: [PROFESSOR, STUDENT]}}
+        - {name: course_cohort_id, in: query, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: Una página de usuarios con la bolsa de cada curso, content: {application/json: {schema: {$ref: '#/components/schemas/UserConsumptionList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {description: 'La vista no está habilitada (llm.consumption.user-view-enabled, apagada por defecto hasta firmar la decisión de privacidad)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -1709,6 +1855,8 @@ components:
     IncludeNonAi: {name: include_non_ai, in: query, description: 'Si suma el consumo de cursos con la IA desactivada.', schema: {type: boolean, default: false}}
     ProviderKey: {name: provider_key, in: path, required: true, schema: {type: string, maxLength: 64}}
     ConsumptionDomain: {name: domain, in: path, required: true, schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
+    BudgetCourseId: {name: course_cohort_id, in: path, required: true, schema: {type: string, format: uuid}}
+    StudentId: {name: student_id, in: path, required: true, schema: {type: string, format: uuid}}
   requestBodies:
     RubricInput: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricInput'}}}}
     GoldenSetInput: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}, copy_from_base_version_id: {type: string, format: uuid}}}}}}
@@ -2665,9 +2813,11 @@ components:
         status: {type: integer}
         detail: {type: string}
         instance: {type: string}
-        error: {type: string, enum: [unauthorized, forbidden, not_found, invalid_parameter, invalid_amount, idempotency_conflict, dependency_unavailable]}
+        error: {type: string, enum: [unauthorized, forbidden, not_found, invalid_parameter, invalid_amount, idempotency_conflict, budget_exceeded, dependency_unavailable]}
         parameter: {type: string, description: 'Solo en invalid_parameter: nombre del parámetro o header'}
         retry_after: {type: integer, description: 'Solo en dependency_unavailable: segundos sugeridos'}
+        available_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Solo en budget_exceeded: dinero que todavía se puede asignar'}
+        minimum_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Solo en invalid_amount por monto insuficiente: menor monto que se habría aceptado'}
     ConsumptionUnauthorized:
       type: object
       required: [type, title, status, detail, instance]
@@ -2781,3 +2931,111 @@ components:
             type: object
             required: [period_start, period_end, cost_usd, calls, tokens_in, tokens_out, is_partial]
             properties: {period_start: {type: string, format: date}, period_end: {type: string, format: date}, cost_usd: {$ref: '#/components/schemas/UsdAmount'}, calls: {type: integer}, tokens_in: {type: integer}, tokens_out: {type: integer}, is_partial: {type: boolean}}
+    CoursePoolAmounts:
+      type: object
+      required: [total_usd, allocated_usd, available_usd]
+      properties: {total_usd: {$ref: '#/components/schemas/UsdAmount'}, allocated_usd: {$ref: '#/components/schemas/UsdAmount'}, available_usd: {$ref: '#/components/schemas/UsdAmount'}}
+    CourseBudget:
+      type: object
+      required: [course_cohort_id, total_usd, allocated_usd, available_usd, consumed_usd, version, enforcement]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        total_usd: {$ref: '#/components/schemas/UsdAmount'}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount'}
+        available_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        version: {type: integer, minimum: 0, description: 'Versión del total; 0 si nunca se fijó'}
+        enforcement: {type: string, const: INFORMATIVE, description: 'Fase 1: se muestra lo que gasta cada alumno, no se corta el uso'}
+        updated_by: {type: string, format: uuid, description: 'Administrador que fijó el total vigente; ausente sin bolsa'}
+        updated_at: {type: string, format: date-time, description: 'Ausente sin bolsa'}
+    CourseBudgetInput:
+      type: object
+      required: [total_usd, reason]
+      properties:
+        total_usd: {type: string, description: 'Cadena decimal >= 0, hasta 4 decimales y 8 enteros', example: '10.0000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    StudentBudget:
+      type: object
+      required: [student_id, allocated_usd, consumed_usd, remaining_usd, minimum_usd]
+      properties:
+        student_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
+        minimum_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Menor monto que se le puede asignar: lo ya consumido'}
+    StudentBudgetList:
+      type: object
+      required: [course_cohort_id, include_non_ai, items]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        include_non_ai: {type: boolean}
+        items: {type: array, items: {$ref: '#/components/schemas/StudentBudget'}}
+    StudentAssignment:
+      allOf:
+        - {$ref: '#/components/schemas/StudentBudget'}
+        - type: object
+          required: [course_pool]
+          properties: {course_pool: {$ref: '#/components/schemas/CoursePoolAmounts'}}
+    StudentAllocationInput:
+      type: object
+      required: [allocated_usd]
+      properties:
+        allocated_usd: {type: string, description: 'Monto total asignado al alumno, cadena decimal con hasta 4 decimales', example: '0.10'}
+        reason: {type: string, maxLength: 500}
+    BulkAllocationInput:
+      type: object
+      required: [student_ids, allocated_usd]
+      properties:
+        student_ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, format: uuid}}
+        allocated_usd: {type: string, description: 'Monto total asignado a cada alumno, cadena decimal con hasta 4 decimales', example: '1.00'}
+        reason: {type: string, maxLength: 500}
+    BulkAssignment:
+      type: object
+      required: [items, course_pool]
+      properties:
+        items: {type: array, description: 'Un ítem por alumno, en el orden recibido', items: {$ref: '#/components/schemas/StudentBudget'}}
+        course_pool: {$ref: '#/components/schemas/CoursePoolAmounts'}
+    MyBudget:
+      type: object
+      required: [course_cohort_id, allocated_usd, consumed_usd, remaining_usd, enforcement]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
+        enforcement: {type: string, const: INFORMATIVE}
+    UserConsumptionItem:
+      type: object
+      required: [user_id, course_cohort_id, allocated_usd, consumed_usd, remaining_usd, calls, tokens]
+      properties:
+        user_id: {type: string, format: uuid, description: 'Solo el identificador: el nombre lo resuelve el front con Identidad'}
+        course_cohort_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Total asignado al alumno; 0.0000 para un profesor'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Asignado menos consumido (puede ser negativo); 0.0000 para un profesor'}
+        calls: {type: integer, minimum: 0}
+        tokens: {type: integer, minimum: 0, description: 'Tokens de entrada y salida'}
+    CoursePoolItem:
+      allOf:
+        - {$ref: '#/components/schemas/CoursePoolAmounts'}
+        - type: object
+          required: [course_cohort_id]
+          properties: {course_cohort_id: {type: string, format: uuid}}
+    PageInfo:
+      type: object
+      required: [number, size, total_items, total_pages]
+      properties:
+        number: {type: integer, minimum: 0, description: 'Número de página, desde cero'}
+        size: {type: integer, minimum: 1}
+        total_items: {type: integer, minimum: 0}
+        total_pages: {type: integer, minimum: 0}
+    UserConsumptionList:
+      type: object
+      required: [role, include_non_ai, estimated, items, course_pools, page]
+      properties:
+        role: {type: string, enum: [PROFESSOR, STUDENT]}
+        include_non_ai: {type: boolean}
+        estimated: {type: boolean, const: true}
+        items: {type: array, items: {$ref: '#/components/schemas/UserConsumptionItem'}}
+        course_pools: {type: array, description: 'Bolsa de cada curso que aparece en la página', items: {$ref: '#/components/schemas/CoursePoolItem'}}
+        page: {$ref: '#/components/schemas/PageInfo'}

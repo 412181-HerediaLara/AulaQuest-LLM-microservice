@@ -6,10 +6,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
+import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /** Lecturas agregadas del registro de llamadas de IA.
  * Todas aplican el filtro comun y resuelven la agregacion en la base. */
@@ -42,4 +47,19 @@ public interface AiConsumptionQueryPort {
    * @return el consumo acumulado de cada proveedor que tuvo llamadas, por
    *     clave de proveedor; no depende de un rango de fechas */
   List<ProviderUsage> consumedByProvider(boolean includeNonAi);
+
+  /** @param courseCohortId curso-cohorte
+   * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
+   * @return el costo exacto acumulado de cada usuario del curso */
+  Map<UUID, BigDecimal> consumedByUser(UUID courseCohortId, boolean includeNonAi);
+
+  /** @param courseCohortId curso-cohorte
+   * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
+   * @return el costo exacto acumulado de todo el curso */
+  BigDecimal consumedInCourse(UUID courseCohortId, boolean includeNonAi);
+
+  /** @param query rol, curso opcional y pagina
+   * @return una pagina de consumo por usuario y curso, de mayor a menor
+   *     consumo, con el total de filas de la consulta */
+  UserConsumptionPage users(UserQuery query);
 }

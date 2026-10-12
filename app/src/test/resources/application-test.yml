@@ -22,6 +22,10 @@ llm:
   evaluation:
     pending:
       trusted-service: courses-service
+  # La vista por usuario sale apagada en produccion hasta firmar la decision de privacidad; los ITs
+  # la prueban encendida.
+  consumption:
+    user-view-enabled: true
   courses:
     base-url: http://localhost:4300
     service-token: integration-test-token

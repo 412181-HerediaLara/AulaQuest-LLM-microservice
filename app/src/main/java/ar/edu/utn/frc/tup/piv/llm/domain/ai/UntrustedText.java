@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 /** Separación estructural (capa 2, `docs/05-seguridad.md`): todo texto que no
@@ -17,6 +18,8 @@ public final class UntrustedText {
   public static final String TURN_TAG = "turno";
   /** Etiqueta que envuelve la transcripción que califica el evaluador. */
   public static final String TRANSCRIPT_TAG = "transcripcion";
+  /** Etiqueta que envuelve el material del curso que recibe el tutor. */
+  public static final String MATERIAL_TAG = "material_curso";
 
   /** Coincide con la apertura o cierre de cualquiera de nuestras propias
    * etiquetas. */
@@ -30,6 +33,8 @@ public final class UntrustedText {
               + TURN_TAG
               + "|"
               + TRANSCRIPT_TAG
+              + "|"
+              + MATERIAL_TAG
               + ")\\b)",
           Pattern.CASE_INSENSITIVE);
 
@@ -58,6 +63,18 @@ public final class UntrustedText {
    * @return el texto envuelto en {@link #TRANSCRIPT_TAG}, ya neutralizado */
   public static String transcript(String text) {
     return "<" + TRANSCRIPT_TAG + ">\n" + neutralize(text) + "\n</" + TRANSCRIPT_TAG + ">";
+  }
+
+  /** Material del curso recuperado para el tutor. Lo sube un docente, pero es
+   * texto que no controlamos: no puede cerrar el bloque ni abrir otro.
+   * @param fragments fragmentos del material, en orden de relevancia
+   * @return los fragmentos envueltos en {@link #MATERIAL_TAG}, ya neutralizados */
+  public static String courseMaterial(List<String> fragments) {
+    StringBuilder out = new StringBuilder("<").append(MATERIAL_TAG).append(">\n");
+    for (String fragment : fragments) {
+      out.append(neutralize(fragment)).append("\n---\n");
+    }
+    return out.append("</").append(MATERIAL_TAG).append('>').toString();
   }
 
   /** Un turno previo. `rol` viene de la base ("alumno"/"tutor"); cualquier otro

@@ -33,6 +33,9 @@ Todo lo de esta página (endpoints, trabajo y cola) existe solo con `llm.generat
 quedaría pendiente para siempre. Encendido exige un bean `GeneratorMaterialPort`: el RAG real con
 `LLM_GENERATOR_MATERIAL_SOURCE=rag` (historia ref 5362, solo lectura sobre `rag_documents` y `rag_chunks`)
 o el material en memoria de la demo; sin uno de los dos la aplicación no arranca.
+El material de la demo se carga del archivo de `LLM_GENERATOR_DEMO_MATERIAL_PATH` y solo lo ve la cohorte
+que el archivo declara. Con `LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS=true` (apagado por defecto) lo ve
+cualquier cohorte; es solo para pruebas de integración y deja un `WARN` al arrancar.
 
 **Quién puede llamar.** El docente que llega al Gateway como usuario (`X-Principal-Type: user`, `X-User-Id`
 y un rol docente como `PROFESSOR`). Un usuario autenticado sin rol docente (alumno, gestor, solo lectura)
@@ -50,6 +53,12 @@ el usuario con rol `PROFESSOR` no se consulta contra cursos y puede operar sobre
 para el server mientras el token de servicio contra cursos no sea válido (historia 8091); se vuelve a `true`
 cuando Identity dé el alta del cliente. La regla es solo del generador
 (`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireTeacher`.
+
+**Límite de la excepción:** el productor real (`LLM_GENERATOR_JOBS_PRODUCER=real`, el que gasta modelo) **no
+arranca** con `LLM_GENERATOR_REQUIRE_MEMBERSHIP=false`: el contexto falla al iniciar con un mensaje que lo
+explica (`RealProducerMembershipGuardConfiguration`). Sin el control por cohorte, cualquier `PROFESSOR`
+consumiría modelo sobre cualquier cohorte. Con la excepción vigente solo corre el productor simulado; para
+generar con modelo real hay que volver antes a `true`.
 
 ## Qué resuelve
 
