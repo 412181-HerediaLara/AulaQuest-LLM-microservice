@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
@@ -19,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Cierra un trabajo y publica su resultado hacia Tema 02 por el outbox en
  * una sola transacción: Dead-Letter con
- * {@code COURSE_MATERIAL_INGESTION_FAILED}, o SUCCEEDED con
+ * {@code MATERIAL_INDEXING_FAILED}, o SUCCEEDED con
  * {@code MATERIAL_INDEXED} (#7444). Separadas, una caída entre el UPDATE y el
  * insert dejaba el material cerrado sin que Tema 02 se enterara. La
  * transacción es corta a propósito: no envuelve la extracción ni las llamadas
@@ -58,7 +59,8 @@ public class RagIngestionFailureReporter {
    * @param job trabajo a descartar
    * @param attempts intentos consumidos, incluido este
    * @param reason causa legible, conservada solo en {@code last_error}
-   * @param details código estable para el evento, sin URL ni excepción */
+   * @param details código interno estable; el evento lleva su motivo del
+   *     contrato ({@link MaterialIndexingFailureReason}) */
   @Transactional
   public void discardAndReport(
       RagIngestionJob job, int attempts, String reason, String details) {
@@ -95,7 +97,7 @@ public class RagIngestionFailureReporter {
   }
 
   /** Marca un trabajo como FAILED (recuperable) sin publicar
-   * {@code COURSE_MATERIAL_INGESTION_FAILED}: reservado a fallos permanentes.
+   * {@code MATERIAL_INDEXING_FAILED}: reservado a fallos permanentes.
    * @param job trabajo a marcar
    * @param attempts intentos consumidos
    * @param reason causa legible
@@ -133,17 +135,17 @@ public class RagIngestionFailureReporter {
     withJobCorrelation(
         job,
         () ->
-            // course_cohorte_id es la clave de particion obligatoria (AGENTS.md §2):
-            // asi Tema 02 recibe en orden todos los fallos de una cohorte.
+            // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02):
+            // los dos resultados de un material quedan en la misma partición.
             eventProducer.enqueue(
                 KafkaTopics.LLM_EVENTS,
-                job.courseCohortId().toString(),
-                RagIngestionJobWorker.INGESTION_FAILED,
-                new RagIngestionJobWorker.MaterialIngestionFailedPayload(
-                    job.courseCohortId(),
+                job.contentId(),
+                RagIngestionJobWorker.MATERIAL_INDEXING_FAILED,
+                new RagIngestionJobWorker.MaterialIndexingFailedPayload(
                     job.contentId(),
-                    RagIngestionJobWorker.PERMANENT_ERROR,
-                    details)));
+                    job.version(),
+                    job.courseCohortId(),
+                    MaterialIndexingFailureReason.fromDetails(details))));
   }
 
   /** Publica con la correlación del trabajo, no la del hilo. El worker corre

@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -35,20 +36,18 @@ import org.springframework.stereotype.Component;
 /** Worker de ingesta asíncrona de material del curso (HU 4477). Reclama
  * trabajos y, según el tipo, descarga y extrae el texto. Un fallo transitorio
  * se reprograma; uno permanente va a DLQ y emite
- * {@code COURSE_MATERIAL_INGESTION_FAILED}. */
+ * {@code MATERIAL_INDEXING_FAILED}; uno exitoso emite {@code MATERIAL_INDEXED}. */
 @Component
 public class RagIngestionJobWorker {
   /** Logger de esta clase. */
   private static final Logger LOG = LoggerFactory.getLogger(RagIngestionJobWorker.class);
 
-  /** eventType de plataforma del fallo permanente, hacia Tema 02. */
-  static final String INGESTION_FAILED = "COURSE_MATERIAL_INGESTION_FAILED";
+  /** eventType del fallo permanente, hacia Tema 02. Antes era
+   * {@code COURSE_MATERIAL_INGESTION_FAILED} (#7609). */
+  static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
 
   /** eventType del resultado exitoso de la ingesta, hacia Tema 02 (#7444). */
   static final String MATERIAL_INDEXED = "MATERIAL_INDEXED";
-
-  /** Razón estable informada al emisor del evento. */
-  static final String PERMANENT_ERROR = "PERMANENT_ERROR";
 
   /** details del evento cuando el material no es una fuente indexable. */
   static final String INVALID_SOURCE = "INVALID_SOURCE";
@@ -379,7 +378,7 @@ public class RagIngestionJobWorker {
   private void handleFailure(RagIngestionJob job, RuntimeException failure) {
     if (failure instanceof RagMaterialIndexer.MaterialRemovedException) {
       // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No se
-      // reintenta ni se emite evento: un INGESTION_FAILED por un material
+      // reintenta ni se emite evento: un INDEXING_FAILED por un material
       // deliberadamente retirado sería ruido para Tema 02.
       LOG.info("Ingesta abortada, el material fue dado de baja [jobId={}]", job.id());
       return;
@@ -389,8 +388,8 @@ public class RagIngestionJobWorker {
     if (RagJobFailureClassifier.isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
       // terminal. Queda en FAILED para que se corrija y se reintente. No se
-      // publica COURSE_MATERIAL_INGESTION_FAILED: ese evento es exclusivo de los
-      // fallos permanentes (reason PERMANENT_ERROR) y este es reintentable; la
+      // publica MATERIAL_INDEXING_FAILED: ese evento es exclusivo de los
+      // fallos permanentes y este es reintentable; la
       // cohorte lo consulta por GET /rag/jobs y lo reintenta por la API.
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
@@ -436,13 +435,17 @@ public class RagIngestionJobWorker {
     failures.discardAndReport(job, attempts, reason, details);
   }
 
-  /** Payload del evento {@code COURSE_MATERIAL_INGESTION_FAILED} (contrato Tema 02).
+  /** Payload del evento {@code MATERIAL_INDEXING_FAILED} (contrato de ingesta
+   * por referencia con Tema 02, #7609).
+   * @param materialId identidad del material en Cursos
+   * @param version versión que falló
    * @param courseCohortId cohorte propietaria
-   * @param contentId identidad del material
-   * @param reason código estable del fallo
-   * @param details código estable del tipo de fallo, sin URL ni excepción */
-  public record MaterialIngestionFailedPayload(
-      UUID courseCohortId, String contentId, String reason, String details) { }
+   * @param failureReason uno de los ocho códigos del contrato, sin URL ni excepción */
+  public record MaterialIndexingFailedPayload(
+      String materialId,
+      int version,
+      UUID courseCohortId,
+      MaterialIndexingFailureReason failureReason) { }
 
   /** Payload del evento {@code MATERIAL_INDEXED} (contrato de ingesta por
    * referencia con Tema 02, #7444).
