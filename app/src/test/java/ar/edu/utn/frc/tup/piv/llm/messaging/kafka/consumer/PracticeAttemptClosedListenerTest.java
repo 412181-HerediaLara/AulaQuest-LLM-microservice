@@ -165,11 +165,11 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"courseCohortId", "learnerId"})
+  @ValueSource(strings = {"course_cohort_id", "learner_id"})
   void anAttemptClosedWithoutCourseOrLearnerIsRejectedWithoutCallingTheModelOrLeakingTheTranscript(
       String missingField) {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    String value = "courseCohortId".equals(missingField) ? cohortId.toString() : learnerId.toString();
+    String value = "course_cohort_id".equals(missingField) ? cohortId.toString() : learnerId.toString();
     String payload =
         validPayload()
             .replace("\"" + missingField + "\":\"" + value + "\",", "")
