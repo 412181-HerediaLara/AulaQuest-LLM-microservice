@@ -468,9 +468,9 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             throw new IllegalStateException("The event is not JSON", e);
         }
         assertThat(header(record, "eventType")).isEqualTo(eventType);
-        assertThat(envelope.path("eventType").asText()).isEqualTo(eventType);
-        assertThat(envelope.path("eventId").asText()).isNotBlank().isEqualTo(header(record, "eventId"));
-        assertThat(envelope.path("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.path("event_type").asText()).isEqualTo(eventType);
+        assertThat(envelope.path("event_id").asText()).isNotBlank().isEqualTo(header(record, "eventId"));
+        assertThat(envelope.path("event_version").asInt()).isEqualTo(1);
         assertThat(envelope.path("producer").asText()).isNotBlank();
         assertThat(envelope.path("timestamp").asText()).isNotBlank();
         assertThat(header(record, IdentityHeaders.TRACEPARENT)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");

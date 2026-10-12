@@ -238,8 +238,14 @@ curl -s -X PUT "$LLM/model-assignments/moderator" \
    - Si la función `moderator` no tiene un modelo real, el caso del mensaje fuera de tema sale
      como `AVISO`: el clasificador deja pasar todo.
    - No cubre la nota del evaluador, la cuota agotada ni que el material del curso entre al prompt.
-   - **No se ejecutó contra un servicio real**: se verificó su sintaxis y el aviso cuando no llega
-     al servicio. La primera corrida en el servidor es su prueba.
+   - **Se ejecutó en local, en modo directo, con el bot y con el modelo real** (2026-10-12, sobre
+     `develop` en `59e6364b`). Con el bot: 0 fallos y 1 aviso, el del clasificador. Con
+     `gpt-oss-120b` en el tutor y `gpt-oss-20b` en `moderator`: 0 fallos y 0 avisos, respuesta en
+     1,46 s, y el clasificador cortó el mensaje fuera de tema y el pedido de la solución.
+   - **No se ejecutó en el servidor ni por el API Gateway.** Los tiempos son locales.
+   - **Con solo cargar la clave en el entorno no alcanza.** En esa prueba, con `GROQ_API_KEY`
+     presente en el contenedor el tutor siguió respondiendo con el bot hasta completar los pasos 1
+     a 5. Si el caso 1 muestra «¿Qué estructura o patrón te ayudaría a resolver…», responde el bot.
 
 Para una medición más completa, repetir la de [`medicion-modelo-real.md`](medicion-modelo-real.md)
 y la de la sección «Capa 4» de [`tutor-como-funciona.md`](tutor-como-funciona.md). **A verificar en

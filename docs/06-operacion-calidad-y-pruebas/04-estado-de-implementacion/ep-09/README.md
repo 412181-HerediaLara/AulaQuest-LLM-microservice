@@ -19,6 +19,27 @@
 | [Calidad del RAG: reporte de la última corrida](reporte-benchmark.md) · [calibración del umbral](calibracion-umbral.md) | `RagBenchmarkService`, `RagBenchmarkReport`, `RagQualityCalibrationIT` (HU #3999) | 🟡 | Corpus sintético a validar con la cátedra; el umbral propuesto (0.82) espera aprobación, el default sigue en `-1` |
 | [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
 
+## Actualización de la ingesta por referencia (2026-10-11)
+
+La fila histórica de ingesta anterior describe el camino legacy que recibe un PDF y conserva sus bytes
+en PostgreSQL. Desde la integración de la US #3964 existe además el camino por referencia autorizada:
+el listener recibe el descriptor canónico de Courses, persiste el trabajo y el worker descarga el objeto
+mediante una URL GET prefirmada con `PresignedObjectDownloadAdapter`, sujeto a una allowlist de destinos.
+El camino legacy por Gateway continúa por compatibilidad.
+
+La cobertura de infraestructura de #7614 ejecuta Garage v2.3.0 real con Testcontainers, sin depender del
+Garage persistente de Compose. Verifica bucket, autenticación S3, PDF real, URL prefirmada, bytes
+recuperados, key inexistente, límite de descarga y allowlist. No valida todavía comparación de hash,
+semántica canónica de fallos, eventos terminales ni outbox: esos comportamientos pertenecen a tareas
+separadas y no deben inferirse de esta suite.
+
+El payload de `COURSE_MATERIAL_PUBLISHED` y `COURSE_MATERIAL_RETIRED` usa `snake_case`: por ejemplo,
+`course_cohort_id`, `material_id`, `content_hash`, `size_bytes`, `media_type`, `file_name`,
+`published_at`, `uploaded_by` y `owner_service`. El listener no acepta aliases camelCase. Esta decisión
+abarca el descriptor RAG; el sobre entrante y los headers Kafka conservan por ahora su formato vigente,
+cuya coordinación de plataforma sigue separada. El contrato compartido de esos payloads está en
+[`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml).
+
 ## Qué se portó de `demoLLMSpringAi` y qué no
 
 Mapeo completo en el plan de implementación (`plan.md` de la sesión que hizo este trabajo, no

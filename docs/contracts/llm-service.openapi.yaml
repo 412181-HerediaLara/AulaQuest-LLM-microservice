@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.8.0
+  version: 3.9.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.9.0 (aditivo)
+
+    Tutor: la respuesta de `POST /tutor/interactions` suma dos campos opcionales, `origin` e `incident_reason`, con los mismos valores que ya se guardan por mensaje (`origen` y `motivo_incidente`). Un consumidor que los ignore sigue funcionando. Una respuesta repetida con una `Idempotency-Key` completada antes de esta versión no los trae. Motivo nuevo `codigo_reemplazado`: separa el reemplazo de la respuesta por tener forma de código de `fuga_solucion`, que queda para la coincidencia con la solución de referencia; los mensajes ya guardados no se reclasifican. Sin migración.
 
     ## Cambios de la 3.8.0 (aditivo, con una regla nueva en `POST /admin/moderation/policy/activations`)
 
@@ -2544,6 +2548,8 @@ components:
         message: {type: string}
         state: {type: string, enum: [completed, blocked, unavailable], description: "completed: respuesta normal, incluso cuando el guardarraíl anti-fuga reemplazó el texto (el state no cambia); blocked: reservado para la futura variante con streaming, hoy no se produce; unavailable: el modelo no pudo responder (degradación, no error del alumno)."}
         conversacion_id: {type: string, format: uuid}
+        origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
+        incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
     CreateConversationRequest:
       type: object
       required: [course_cohort_id, challenge_id, titulo]
@@ -2607,7 +2613,7 @@ components:
         modelo: {type: string, description: Identificador del modelo que generó la respuesta}
         prompt_version: {type: string, description: Versión de la plantilla de prompt}
         latencia_ms: {type: integer, format: int64, description: Tiempo de respuesta del modelo en milisegundos}
-        motivo_incidente: {type: string, description: Motivo de incidente o bloqueo (jailbreak, fuga_solucion, codigo_oculto, provider_unavailable)}
+        motivo_incidente: {type: string, description: "Motivo de incidente o bloqueo: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive, codigo_reemplazado, fuga_solucion, codigo_oculto o provider_unavailable. Desde la 3.9.0, codigo_reemplazado separa el reemplazo por forma de código de fuga_solucion, que queda para la coincidencia con la solución de referencia; los mensajes anteriores no se reclasifican."}
     CreateGenerationRequest:
       type: object
       required: [kind, total_questions, type_percent, difficulty_percent, documents]

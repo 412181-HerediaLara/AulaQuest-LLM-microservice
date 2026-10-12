@@ -24,7 +24,7 @@
 | Idempotencia | Toda escritura que el OpenAPI declara con `Idempotency-Key` (UUID) la exige: misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. Las asignaciones de modelo exigen el header por compatibilidad administrativa, pero todavía no implementan replay ni deduplicación persistente. |
 | Errores | RFC 7807. `404` recurso inexistente, `409` conflicto de estado/idempotencia (p. ej. preview vencido), `422` entrada inválida. |
 | Secretos | Credenciales de proveedor son `writeOnly` en el request y vienen enmascaradas en toda respuesta; nunca se filtran en eventos ni en logs. |
-| Mensajería asíncrona | Envelope de plataforma `{eventId, eventType, eventVersion, timestamp, producer, payload}` con `eventVersion: 1` obligatorio, JSON plano, `eventType` en `MAYÚSCULAS_CON_GUION_BAJO` (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico. |
+| Mensajería asíncrona | Envelope de plataforma `{event_id, event_type, event_version, timestamp, producer, payload}` con `event_version: 1` obligatorio, JSON plano, `event_type` en `MAYÚSCULAS_CON_GUION_BAJO` (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico. |
 
 ### 1.1 Rol ADMIN delegado (acotado) y responsabilidad de Back Office
 
@@ -87,7 +87,7 @@ Respuesta: `RubricVersion` (agrega `id`, `familyId`, `version`, `state`: `DRAFT|
 
 | Operación | Request mínimo | Response |
 |---|---|---|
-| `POST /courses/{courseId}/calibrations` | `rubricVersionId`, `goldenSetVersionId`. | `202 CalibrationRun`. |
+| `POST /courses/{courseId}/calibrations` | `rubric_version_id`, `golden_set_version_id`. | `202 CalibrationRun`. |
 | `GET /courses/{courseId}/calibrations/{runId}` | Path. | `CalibrationRun` con estado y métricas. |
 | `GET /courses/{courseId}/calibrations/stability-groups` | Path. | Grupos de estabilidad. |
 | `POST /courses/{courseId}/calibrations/{runId}/activate-preview` | Path, `Idempotency-Key`. | `200 ActivationPreview` o `409`. |
@@ -99,7 +99,7 @@ Respuesta: `RubricVersion` (agrega `id`, `familyId`, `version`, `state`: `DRAFT|
 **Ejemplo — crear una corrida:**
 
 ```json
-{ "rubricVersionId": "9b1e2c3a-0000-4000-8000-000000000010", "goldenSetVersionId": "9b1e2c3a-0000-4000-8000-000000000020" }
+{ "rubric_version_id": "9b1e2c3a-0000-4000-8000-000000000010", "golden_set_version_id": "9b1e2c3a-0000-4000-8000-000000000020" }
 ```
 
 Respuesta `202`: `CalibrationRun` con `state: QUEUED`, `progress: 0`.
@@ -128,7 +128,7 @@ incompatible con el estado actual devuelve `409`.
 **Ejemplo — registrar una credencial** (`secrets` es `writeOnly`, nunca vuelve en la respuesta):
 
 ```json
-{ "providerKey": "groq", "displayName": "Groq producción", "configuration": { "baseUrl": "https://api.groq.com/openai/v1" }, "secrets": { "apiKey": "gsk_..." } }
+{ "provider_key": "groq", "display_name": "Groq producción", "configuration": { "baseUrl": "https://api.groq.com/openai/v1" }, "secrets": { "apiKey": "gsk_..." } }
 ```
 
 ### 2.4 Skills y calibración jerárquica — propuesto, no ejecutable todavía
@@ -141,28 +141,28 @@ no desincronizarlo.
 ## 3. Qué le pedimos a Tema 12 (eventos que Tema 07 consume)
 
 Canal `administration.events` (el tópico del dominio Administración de Tema 12 en `contratos-kafka`; ya
-existe en el broker). Tema 07 filtra por `eventType`.
+existe en el broker). Tema 07 filtra por `event_type`.
 
-| `eventType` | Efecto en Tema 07 |
+| `event_type` | Efecto en Tema 07 |
 |---|---|
 | `MODEL_CHANGED` | Dispara recalibración automática (RF-IA-32). |
 
-🔴 **El schema ejecutable (`ModelChangedEvent`) hoy es `Envelope` + `eventType` únicamente, sin
+🔴 **El schema ejecutable (`ModelChangedEvent`) hoy es `Envelope` + `event_type` únicamente, sin
 `payload` definido.** Si el cambio de modelo dispara recalibración a nivel plataforma o por curso
 es una decisión pendiente de Tema 12, no una suposición que ya esté en el schema.
 
 ## 4. Qué le damos a Tema 12 (eventos que Tema 07 publica)
 
 Todo sale por `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el
-broker compartido). Filtren por `eventType`. Message key de los `CALIBRATION_*`: `rubricVersionId`.
+broker compartido). Filtren por `event_type`. Message key de los `CALIBRATION_*`: `rubric_version_id`.
 
-| `eventType` | Canal | Efecto en Tema 12 |
+| `event_type` | Canal | Efecto en Tema 12 |
 |---|---|---|
 | `CALIBRATION_APPROVED` | `llm.events` | Proyectar una corrida aprobada. |
 | `CALIBRATION_OUT_OF_TOLERANCE` | `llm.events` | Proyectar que esa corrida no habilita la cohorte. |
 | `JAILBREAK_INCIDENT_DETECTED` | `llm.events` | Abrir incidente administrativo (consumidores: Tema 12 + equipo de seguridad). |
 
-🔴 **`CalibrationResultEvent` y `JailbreakIncidentEvent` hoy son `Envelope` + `eventType`
+🔴 **`CalibrationResultEvent` y `JailbreakIncidentEvent` hoy son `Envelope` + `event_type`
 únicamente — ninguno de los dos tiene `payload` definido todavía.** Cuando se defina, ese payload
 no debe contener soluciones esperadas, transcripciones, Markdown ni secretos. **Sin estos
 endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta a punta.**
@@ -192,7 +192,7 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los seis campos del envelope (con `eventVersion: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
+`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
 
 ## 8. Cómo seguir
 

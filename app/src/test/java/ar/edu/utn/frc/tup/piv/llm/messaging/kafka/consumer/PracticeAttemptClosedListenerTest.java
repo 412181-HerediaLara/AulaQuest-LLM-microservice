@@ -132,7 +132,7 @@ class PracticeAttemptClosedListenerTest {
   @Test
   void otherEventTypesOnTheSameTopicAreIgnoredWithoutReservingOrDeadLettering() {
     receive(attemptClosed("SCORE_CALCULATED", "{}"));
-    listener.onMessage("{\"eventType\":\"MESSAGE_UNBLOCKED\"}", "key", Map.of());
+    listener.onMessage("{\"event_type\":\"MESSAGE_UNBLOCKED\"}", "key", Map.of());
 
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
@@ -165,11 +165,11 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"courseCohortId", "learnerId"})
+  @ValueSource(strings = {"course_cohort_id", "learner_id"})
   void anAttemptClosedWithoutCourseOrLearnerIsRejectedWithoutCallingTheModelOrLeakingTheTranscript(
       String missingField) {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    String value = "courseCohortId".equals(missingField) ? cohortId.toString() : learnerId.toString();
+    String value = "course_cohort_id".equals(missingField) ? cohortId.toString() : learnerId.toString();
     String payload =
         validPayload()
             .replace("\"" + missingField + "\":\"" + value + "\",", "")
@@ -192,9 +192,9 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()).replace(eventId.toString(), "no-uuid"));
 
     verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
-        eq("Evento sin eventId"));
+        eq("Evento sin event_id"));
     verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
-        eq("eventId no es un UUID válido"));
+        eq("event_id no es un UUID válido"));
     verify(deadLetter, times(3))
         .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
@@ -209,7 +209,7 @@ class PracticeAttemptClosedListenerTest {
     receive(envelope("2", TIMESTAMP, PRODUCER));
     receive(envelope("1.5", TIMESTAMP, PRODUCER));
 
-    assertRejectedWithoutReserving(5, "eventVersion ausente o distinto de 1");
+    assertRejectedWithoutReserving(5, "event_version ausente o distinto de 1");
   }
 
   @ParameterizedTest
@@ -333,12 +333,12 @@ class PracticeAttemptClosedListenerTest {
 
   private String envelope(
       String eventType, String eventVersion, String timestamp, String producer, String payload) {
-    return "{\"eventId\":\""
+    return "{\"event_id\":\""
         + eventId
-        + "\",\"eventType\":\""
+        + "\",\"event_type\":\""
         + eventType
         + "\","
-        + field("eventVersion", eventVersion)
+        + field("event_version", eventVersion)
         + field("timestamp", timestamp)
         + field("producer", producer)
         + "\"payload\":"
@@ -351,13 +351,13 @@ class PracticeAttemptClosedListenerTest {
   }
 
   private String validPayload() {
-    return "{\"attemptId\":\""
+    return "{\"attempt_id\":\""
         + attemptId
-        + "\",\"courseCohortId\":\""
+        + "\",\"course_cohort_id\":\""
         + cohortId
-        + "\",\"learnerId\":\""
+        + "\",\"learner_id\":\""
         + learnerId
-        + "\",\"challengeId\":\""
+        + "\",\"challenge_id\":\""
         + challengeId
         + "\",\"transcript\":[{\"role\":\"student\"}]}";
   }
@@ -366,11 +366,11 @@ class PracticeAttemptClosedListenerTest {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
     // availability returns false by default (Mockito) → evaluate directly
     String payloadWithoutChallengeId =
-        "{\"attemptId\":\""
+        "{\"attempt_id\":\""
             + attemptId
-            + "\",\"courseCohortId\":\""
+            + "\",\"course_cohort_id\":\""
             + cohortId
-            + "\",\"learnerId\":\""
+            + "\",\"learner_id\":\""
             + learnerId
             + "\",\"transcript\":[{\"role\":\"student\"}]}";
 
@@ -385,22 +385,22 @@ class PracticeAttemptClosedListenerTest {
   void theExtendedPayloadAgreedWithTema05IsAcceptedAndEvaluatedLikeTheOldOne() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
     String extended =
-        "{\"attemptId\":\""
+        "{\"attempt_id\":\""
             + attemptId
-            + "\",\"courseCohortId\":\""
+            + "\",\"course_cohort_id\":\""
             + cohortId
-            + "\",\"learnerId\":\""
+            + "\",\"learner_id\":\""
             + learnerId
-            + "\",\"challengeId\":\""
+            + "\",\"challenge_id\":\""
             + challengeId
-            + "\",\"conversationId\":null,\"closeReason\":\"SUBMITTED\",\"transcript\":["
-            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000001\",\"position\":0,"
+            + "\",\"conversation_id\":null,\"close_reason\":\"SUBMITTED\",\"transcript\":["
+            + "{\"interaction_id\":\"c0000000-0000-4000-8000-000000000001\",\"position\":0,"
             + "\"role\":\"student\",\"content\":\"No entiendo mi recursion\","
             + "\"at\":\"2026-10-10T15:01:00Z\",\"outcome\":\"completed\"},"
-            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000001\",\"position\":1,"
+            + "{\"interaction_id\":\"c0000000-0000-4000-8000-000000000001\",\"position\":1,"
             + "\"role\":\"tutor\",\"content\":\"Que pasa con n?\","
             + "\"at\":\"2026-10-10T15:01:03Z\",\"outcome\":\"completed\"},"
-            + "{\"interactionId\":\"c0000000-0000-4000-8000-000000000002\",\"position\":2,"
+            + "{\"interaction_id\":\"c0000000-0000-4000-8000-000000000002\",\"position\":2,"
             + "\"role\":\"student\",\"content\":\"Y si el caso base falla?\","
             + "\"at\":\"2026-10-10T15:03:00Z\",\"outcome\":\"unavailable\"}]}";
 

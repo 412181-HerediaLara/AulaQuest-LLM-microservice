@@ -48,9 +48,9 @@ cohorts/{courseCohortId}/materials/{materialId}/v{version}/{fileName}         �
 - **B-7 sigue abierta** ([02 — Decisiones](../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)):
   Tema 07 recomienda el **template** (el material se reutiliza entre cohortes), con `cohorts/…` solo para
   material propio de una cohorte. El primer segmento de la key depende de esa decisión.
-- `materialId` y `version` son los del payload de la adenda (§2): la key sale de los mismos datos que
+- `material_id` y `version` son los del payload de la adenda (§2): la key sale de los mismos datos que
   viajan en el evento o en el pedido.
-- `fileName` es el nombre original (para mostrarlo en las citas) y no forma parte de la identidad.
+- `file_name` es el nombre original (para mostrarlo en las citas) y no forma parte de la identidad.
 - Cada versión es una **key nueva**: nunca se sobrescribe la key de una versión ya publicada (a confirmar).
   Además el bucket tiene **versionado activado**, así que la referencia puede fijar el `versionId` exacto.
 
@@ -58,7 +58,7 @@ cohorts/{courseCohortId}/materials/{materialId}/v{version}/{fileName}         �
 
 | Situación | Qué detecta Tema 07 | Qué hace |
 |---|---|---|
-| Lectura normal | SHA-256 de lo descargado = `contentHash` del payload (en el lab también va como metadata `X-Amz-Meta-Content-Sha256`) | Indexa. |
+| Lectura normal | SHA-256 de lo descargado = `content_hash` del payload (en el lab también va como metadata `X-Amz-Meta-Content-Sha256`) | Indexa. |
 | El objeto **cambió** después de publicado (otro contenido en la misma key) | El hash no coincide | No indexa: `HASH_MISMATCH` (adenda §3). Si se pidió un `versionId`, se lee esa versión y el cambio no afecta. |
 | El objeto **se borró** antes de indexar | `NoSuchKey` / `NoSuchVersion` | No indexa: `OBJECT_NOT_FOUND`. |
 | El objeto se borró **después** de indexar | No se relee | Los fragmentos ya indexados siguen hasta que llegue el retiro explícito (`COURSE_MATERIAL_RETIRED`, adenda §6). Para auditar el origen, Tema 02 no debería borrar versiones referenciadas antes del retiro (a confirmar: política de retención). |
@@ -83,7 +83,7 @@ cohorts/{courseCohortId}/materials/{materialId}/v{version}/{fileName}         �
 1. **B-7:** ¿template o cohorte? Define el primer segmento de la key. (a confirmar)
 2. Nombre del bucket (`courses-material` es de ejemplo). (a confirmar)
 3. Convención de keys de §4 y "una versión = una key nueva, nunca sobrescribir". (a confirmar)
-4. Que el `contentHash` (SHA-256) viaje en el payload y, si pueden, también como metadata del objeto. (a confirmar)
+4. Que el `content_hash` (SHA-256) viaje en el payload y, si pueden, también como metadata del objeto. (a confirmar)
 5. No borrar versiones referenciadas antes de emitir el retiro. (a confirmar)
 6. Cómo nos pasan la referencia: bucket+key(+versionId) con credencial de solo lectura (esta propuesta) o
    URI prefirmada (adenda P-2). (a confirmar)
