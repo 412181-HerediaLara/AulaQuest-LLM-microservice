@@ -123,7 +123,7 @@ public class CourseMaterialListener {
       return;
     }
 
-    String eventType = envelope.path("eventType").asText(null);
+    String eventType = envelope.path("event_type").asText(null);
     if (!isMaterialEvent(eventType)) {
       LOG.warn(
           "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
@@ -252,7 +252,7 @@ public class CourseMaterialListener {
 
   private static String rejectIdentity(Published published) {
     if (!isUuid(published.courseCohortId()) || !isUuid(published.materialId())) {
-      return "COURSE_MATERIAL_PUBLISHED sin courseCohortId o materialId válidos";
+      return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
     }
     if (published.version() < MIN_VERSION) {
       return "COURSE_MATERIAL_PUBLISHED sin version válida";
@@ -278,22 +278,22 @@ public class CourseMaterialListener {
   private static String rejectMetadata(Published published) {
     if (!SHA_256.equals(published.algorithm())
         || !SHA_256_HEX.matcher(nullToEmpty(published.hashValue())).matches()) {
-      return "COURSE_MATERIAL_PUBLISHED con contentHash.algorithm o value inválidos";
+      return "COURSE_MATERIAL_PUBLISHED con content_hash.algorithm o value inválidos";
     }
     if (published.sizeBytes() < MIN_SIZE_BYTES) {
-      return "COURSE_MATERIAL_PUBLISHED sin sizeBytes válido";
+      return "COURSE_MATERIAL_PUBLISHED sin size_bytes válido";
     }
     if (isBlank(published.mediaType())) {
-      return "COURSE_MATERIAL_PUBLISHED sin mediaType";
+      return "COURSE_MATERIAL_PUBLISHED sin media_type";
     }
     if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {
-      return "COURSE_MATERIAL_PUBLISHED sin fileName válido";
+      return "COURSE_MATERIAL_PUBLISHED sin file_name válido";
     }
     if (!isUuid(published.uploadedBy()) || !OWNER_SERVICE.equals(published.ownerService())) {
       return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
     }
     if (!isIsoZ(published.publishedAt())) {
-      return "COURSE_MATERIAL_PUBLISHED sin publishedAt válido";
+      return "COURSE_MATERIAL_PUBLISHED sin published_at válido";
     }
     return null;
   }
@@ -328,7 +328,7 @@ public class CourseMaterialListener {
       deadLetter(
           key,
           rawValue,
-          "COURSE_MATERIAL_RETIRED sin courseCohortId, materialId o retiredBy válidos");
+          "COURSE_MATERIAL_RETIRED sin course_cohort_id, material_id o retired_by válidos");
       return;
     }
     retirement.retireMaterial(

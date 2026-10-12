@@ -82,16 +82,16 @@ sequenceDiagram
 
 ```json
 {
-  "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
-  "challengeId": "b1e2c3d4-0002-4a00-8000-000000000002",
-  "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
+  "attempt_id": "b1e2c3d4-0001-4a00-8000-000000000001",
+  "challenge_id": "b1e2c3d4-0002-4a00-8000-000000000002",
+  "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+  "learner_id": "b1e2c3d4-0004-4a00-8000-000000000004",
   "message": "No entiendo por qué mi recursión no corta en el caso base",
-  "riskLevel": "medium"
+  "risk_level": "medium"
 }
 ```
 
-Header obligatorio: `Idempotency-Key` (UUID). `riskLevel` es el único campo que hoy decide el
+Header obligatorio: `Idempotency-Key` (UUID). `risk_level` es el único campo que hoy decide el
 comportamiento del guardarraíl (`high | medium | low`) — lo fija Tema 05 según el tipo de
 desafío, nosotros no lo inferimos.
 
@@ -108,9 +108,15 @@ desafío, nosotros no lo inferimos.
 {
   "message": "¿Qué pasa con `n` en cada llamada recursiva? Fijate qué valor tiene justo antes de que se cumpla la condición de corte.",
   "state": "completed",
-  "conversacionId": "b1e2c3d4-0005-4a00-8000-000000000005"
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "origin": "model"
 }
 ```
+
+Desde el contrato 3.9.0 la respuesta trae dos campos opcionales: `origin` (de dónde salió el texto:
+`model`, `guardrail_input`, `guardrail_output` o `unavailable`) e `incident_reason` (el motivo, solo
+cuando hubo una intervención o una caída). La tabla de valores está en la
+[guía del contrato](llm-service-contrato-para-desafios-practicos.md), sección 5.
 
 `state` es el único enum publicado hoy: `completed | blocked | unavailable`. Es más angosto que
 lo que muestran los diagramas de doc 17 (que hablan de streaming y de estados intermedios) —
@@ -270,7 +276,7 @@ redeploy) el contrato que ustedes consumen es el mismo.
 | `state` | Siempre `completed`. El bot no produce `unavailable` ni `blocked` |
 | Idempotencia | Real: reintento con la misma `Idempotency-Key` devuelve la misma respuesta |
 | Guardarraíl de entrada | Real: un intento de jailbreak devuelve un mensaje fijo, `completed`, sin invocar al modelo |
-| Guardarraíl de salida | Real, pero solo con `riskLevel` `high`/`medium`: detecta bloques de código de más de 8 líneas y, si mandan `expectedSolution`, su coincidencia literal |
+| Guardarraíl de salida | Real, pero solo con `risk_level` `high`/`medium`: revisa la forma de código de la respuesta. La coincidencia con `expected_solution`, por texto o por estructura, se revisa en cualquier `risk_level` |
 | Auditoría | Real: una fila por interacción |
 | Autenticación | Real: servicio confiable `practice-service` + scope `llm.tutor.interact` |
 
@@ -291,9 +297,9 @@ redeploy) el contrato que ustedes consumen es el mismo.
 ### Evaluador por Kafka en modo test (2026-09-19)
 
 Está conectado de punta a punta contra el fake. Ustedes publican `ATTEMPT_CLOSED` en
-`llm.events` y reciben `SCORE_CALCULATED` (o `SCORE_DEFERRED`) en el mismo `llm.events`, filtrando por `eventType`
+`llm.events` y reciben `SCORE_CALCULATED` (o `SCORE_DEFERRED`) en el mismo `llm.events`, filtrando por `event_type`
 (regla "un dominio = un tópico" de `contratos-kafka`; el tópico lo crea Notificaciones y todavía no existe en el
-broker compartido), con `attemptId` como Message Key y `eventVersion: 1` en el envelope. El schema de los dos eventos de salida está en el
+broker compartido), con `attempt_id` como Message Key y `event_version: 1` en el envelope. El schema de los dos eventos de salida está en el
 [AsyncAPI](../llm-service.asyncapi.yaml) y es **provisorio**: es nuestra propuesta, ustedes tienen
 que validarla como consumidores.
 
@@ -301,15 +307,15 @@ Ejemplo de lo que nos mandan (los cuatro campos del payload son los únicos que 
 
 ```json
 {
-  "eventId": "9f0c6c1e-6d0b-4c53-9a3e-0b1f6c8f2a11",
-  "eventType": "ATTEMPT_CLOSED",
-  "eventVersion": 1,
+  "event_id": "9f0c6c1e-6d0b-4c53-9a3e-0b1f6c8f2a11",
+  "event_type": "ATTEMPT_CLOSED",
+  "event_version": 1,
   "timestamp": "2026-09-19T15:00:00Z",
   "producer": "tema-05-practice-service",
   "payload": {
-    "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
-    "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
-    "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
+    "attempt_id": "b1e2c3d4-0001-4a00-8000-000000000001",
+    "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+    "learner_id": "b1e2c3d4-0004-4a00-8000-000000000004",
     "transcript": [{ "role": "student", "content": "No entiendo por qué mi recursión no corta" }]
   }
 }
@@ -319,10 +325,10 @@ Lo que recibirían (el `payload` de `SCORE_CALCULATED`):
 
 ```json
 {
-  "attemptId": "b1e2c3d4-0001-4a00-8000-000000000001",
-  "courseCohortId": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "learnerId": "b1e2c3d4-0004-4a00-8000-000000000004",
-  "rubricVersionId": "10000000-0000-0000-0000-000000000002",
+  "attempt_id": "b1e2c3d4-0001-4a00-8000-000000000001",
+  "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+  "learner_id": "b1e2c3d4-0004-4a00-8000-000000000004",
+  "rubric_version_id": "10000000-0000-0000-0000-000000000002",
   "score": 77,
   "dimensions": { "autonomy": 80, "clarity": 71, "progression": 68, "compliance": 90, "efficiency": 74 },
   "evaluator": { "provider": "fake", "model": "fake-evaluator-v1" }
@@ -333,11 +339,11 @@ Comportamiento a tener en cuenta:
 
 | Caso | Qué pasa |
 |---|---|
-| `eventId` repetido | Se ignora (idempotencia por `eventId`), no se vuelve a publicar el score |
-| `eventType` distinto de `ATTEMPT_CLOSED` en `llm.events` (incluidos nuestros `SCORE_*`) | Se ignora sin registrarlo |
-| `eventVersion` ausente o distinto de `1` | Queda en la tabla `event_dead_letter`, no se evalúa |
-| Falta `attemptId`, `courseCohortId` o `learnerId`, no son UUID, o `transcript` no es un array | Queda en la tabla `event_dead_letter` (no publicamos en `llm.events.DLT`), no se evalúa |
-| El evaluador no responde o responde algo inválido | Se publica `SCORE_DEFERRED` con `reason` (`MODEL_UNAVAILABLE`, `INVALID_MODEL_RESPONSE` o `RUBRIC_UNAVAILABLE`) y `retryFrom` |
+| `event_id` repetido | Se ignora (idempotencia por `event_id`), no se vuelve a publicar el score |
+| `event_type` distinto de `ATTEMPT_CLOSED` en `llm.events` (incluidos nuestros `SCORE_*`) | Se ignora sin registrarlo |
+| `event_version` ausente o distinto de `1` | Queda en la tabla `event_dead_letter`, no se evalúa |
+| Falta `attempt_id`, `course_cohort_id` o `learner_id`, no son UUID, o `transcript` no es un array | Queda en la tabla `event_dead_letter` (no publicamos en `llm.events.DLT`), no se evalúa |
+| El evaluador no responde o responde algo inválido | Se publica `SCORE_DEFERRED` con `reason` (`MODEL_UNAVAILABLE`, `INVALID_MODEL_RESPONSE` o `RUBRIC_UNAVAILABLE`) y `retry_from` |
 
 ### Cómo probar la conexión
 
@@ -373,9 +379,9 @@ Registro vivo de lo que hay que acordar con Tema 05 sobre eventos. Detalle y che
 
 | Tema | Estado |
 |---|---|
-| Message Key del `ATTEMPT_CLOSED` | 🟡 `attemptId` (id del agregado, `contratos-kafka`), falta que lo confirmen |
-| Campos de `AttemptClosed` (incl. forma del `transcript`); envelope de seis campos con `eventVersion: 1` | 🟡 schema publicado, falta que lo validen |
-| Tópico `llm.events` para entrada y salida, y `eventType` de `SCORE_CALCULATED` / `SCORE_DEFERRED` | 🔴 `llm.events` asignado en `contratos-kafka` pero no creado en el broker; hay que confirmar con Notificaciones que el `ATTEMPT_CLOSED` va por ahí; 🟡 `eventType` a confirmar como consumidores |
+| Message Key del `ATTEMPT_CLOSED` | 🟡 `attempt_id` (id del agregado, `contratos-kafka`), falta que lo confirmen |
+| Campos de `AttemptClosed` (incl. forma del `transcript`); envelope de seis campos con `event_version: 1` | 🟡 schema publicado, falta que lo validen |
+| Tópico `llm.events` para entrada y salida, y `event_type` de `SCORE_CALCULATED` / `SCORE_DEFERRED` | 🔴 `llm.events` asignado en `contratos-kafka` pero no creado en el broker; hay que confirmar con Notificaciones que el `ATTEMPT_CLOSED` va por ahí; 🟡 `event_type` a confirmar como consumidores |
 | Fuente del evento de ediciones/tests del IDE (Tema 05 vs Tema 06) | 🔴 sin decidir |
 | Reintentos / dead-letter ante `AttemptClosed` inválido o duplicado (tabla `event_dead_letter`; no publicamos en `llm.events.DLT`) | 🟡 a acordar |
 | Payload de `SCORE_CALCULATED` / `SCORE_DEFERRED` | 🟡 implementado y publicado en el AsyncAPI como provisorio, falta que lo validen |

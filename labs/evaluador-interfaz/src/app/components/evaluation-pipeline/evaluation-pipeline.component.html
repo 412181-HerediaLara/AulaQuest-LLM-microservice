@@ -1,0 +1,17 @@
+<ol class="pipeline">
+  @for (step of steps(); track step.id; let i = $index) {
+    <li [id]="'step-' + step.id" [class.flash]="highlighted() === step.id" [attr.aria-current]="highlighted() === step.id ? 'step' : null">
+      <span class="num" aria-hidden="true">{{ i + 1 }}</span>
+      <div>
+        <div class="step-title">
+          <strong>{{ step.title }}</strong>
+          @for (tag of step.tags; track tag.text) {
+            <generic-badge [tone]="tag.tone" [text]="tag.text" />
+          }
+        </div>
+        <p class="step-desc">{{ step.description }}</p>
+        <code class="ref">{{ step.reference }}</code>
+      </div>
+    </li>
+  }
+</ol>

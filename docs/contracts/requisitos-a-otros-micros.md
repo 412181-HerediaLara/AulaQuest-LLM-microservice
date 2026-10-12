@@ -34,7 +34,7 @@ sequenceDiagram
     participant L as llm-service
 
     P->>K: PRACTICE_PUBLISHED
-    K->>L: asignar calibración activa a challengeId
+    K->>L: asignar calibración activa a challenge_id
     P->>K: ATTEMPT_STARTED
     K->>L: inmovilizar calibración del primer intento
     P->>K: ATTEMPT_CLOSED
@@ -44,18 +44,18 @@ sequenceDiagram
 ## Reglas aplicables a los tres eventos
 
 - `contratos-kafka` de Notificaciones ([`KAFKA_EVENT_STANDARD.md`](KAFKA_EVENT_STANDARD.md)): envelope de seis
-  campos, `eventId` UUID, `eventType`, `eventVersion` (exactamente `1`), `timestamp`, `producer`
+  campos, `event_id` UUID, `event_type`, `event_version` (exactamente `1`), `timestamp`, `producer`
   (`tema-XX-service-name`) y `payload`, en JSON plano. Todo en inglés.
 - Tópico: **`llm.events`** para los tres eventos (un dominio = un tópico: lo que se dirige al dominio LLM entra
-  por su tópico). Lo crea Notificaciones y todavía no existe en el broker compartido. Los `eventType` van en
+  por su tópico). Lo crea Notificaciones y todavía no existe en el broker compartido. Los `event_type` van en
   `MAYÚSCULAS_CON_GUION_BAJO`.
 - `traceparent` y `X-Request-Id` viajan en headers Kafka, nunca dentro del `payload`.
-- Key de partición = id del agregado: `challengeId` para `PRACTICE_PUBLISHED` y `attemptId` para
+- Key de partición = id del agregado: `challenge_id` para `PRACTICE_PUBLISHED` y `attempt_id` para
   `ATTEMPT_STARTED` y `ATTEMPT_CLOSED` (preserva el orden entre inicio y cierre de un mismo intento).
-- Kafka entrega al menos una vez. Tema 07 deduplica por `eventId`; `practice-service` puede
+- Kafka entrega al menos una vez. Tema 07 deduplica por `event_id`; `practice-service` puede
   reenviar sin provocar una segunda asignación, bloqueo o evaluación.
 - Un evento inválido no se procesa parcialmente: se rechaza y queda en la tabla `event_dead_letter` de
-  `llm-service` (no hay tópico `.dlt`: los grupos no pueden crear tópicos), con su `eventId` y `X-Request-Id`.
+  `llm-service` (no hay tópico `.dlt`: los grupos no pueden crear tópicos), con su `event_id` y `X-Request-Id`.
 
 ## RQ-PS-01 — Práctica publicada
 
@@ -65,14 +65,14 @@ sequenceDiagram
 publica por cada edición de borrador ni por una visualización.
 
 **Qué hace Tema 07 al recibirlo:** consulta la calibración activa de la cohorte y crea la
-asignación `challengeId → calibrationRunId`. Si no hay calibración activa, registra que la práctica
+asignación `challenge_id → calibrationRunId`. Si no hay calibración activa, registra que la práctica
 no tiene evaluación disponible; no bloquea ni altera la publicación de la práctica.
 
 | Campo en `payload` | Tipo | Obligatorio | Motivo |
 |---|---|---:|---|
-| `challengeId` | UUID | Sí | Identifica la práctica/desafío al que se asigna la calibración. |
-| `courseCohortId` | UUID | Sí | Ubica la práctica en la cohorte cuya calibración aplica. |
-| `publishedAt` | date-time | Sí | Audita cuándo quedó disponible. |
+| `challenge_id` | UUID | Sí | Identifica la práctica/desafío al que se asigna la calibración. |
+| `course_cohort_id` | UUID | Sí | Ubica la práctica en la cohorte cuya calibración aplica. |
+| `published_at` | date-time | Sí | Audita cuándo quedó disponible. |
 | `publicationVersion` | entero o string inmutable | Sí | Distingue una publicación nueva de una retransmisión o edición posterior. |
 
 **No necesitamos en este evento:** solución esperada, entrega del alumno, transcripción ni score.
@@ -84,17 +84,17 @@ no tiene evaluación disponible; no bloquea ni altera la publicación de la prá
 **Cuándo publicarlo:** exactamente al crear o iniciar el primer intento real del alumno. No se
 repite para reintentos de guardado dentro del mismo intento.
 
-**Qué hace Tema 07 al recibirlo:** inmoviliza la calibración ya asignada a `challengeId`. Una
+**Qué hace Tema 07 al recibirlo:** inmoviliza la calibración ya asignada a `challenge_id`. Una
 recalibración posterior podrá aplicarse a prácticas sin intentos, pero no modifica la regla usada
 por este intento ni por la práctica ya bloqueada.
 
 | Campo en `payload` | Tipo | Obligatorio | Motivo |
 |---|---|---:|---|
-| `attemptId` | UUID | Sí | Identifica el primer intento que bloqueó la asignación. |
-| `challengeId` | UUID | Sí | Encuentra la asignación de calibración a inmovilizar. |
-| `courseCohortId` | UUID | Sí | Verifica que práctica e intento pertenecen a la misma cohorte. |
-| `learnerId` | UUID | Sí | Trazabilidad de la evaluación posterior; no se usa en Golden Set. |
-| `startedAt` | date-time | Sí | Auditoría y resolución de eventos fuera de orden. |
+| `attempt_id` | UUID | Sí | Identifica el primer intento que bloqueó la asignación. |
+| `challenge_id` | UUID | Sí | Encuentra la asignación de calibración a inmovilizar. |
+| `course_cohort_id` | UUID | Sí | Verifica que práctica e intento pertenecen a la misma cohorte. |
+| `learner_id` | UUID | Sí | Trazabilidad de la evaluación posterior; no se usa en Golden Set. |
+| `started_at` | date-time | Sí | Auditoría y resolución de eventos fuera de orden. |
 
 ## RQ-PS-03 — Intento cerrado
 
@@ -109,10 +109,10 @@ uso del tutor y posteriormente publica `SCORE_CALCULATED` o
 
 | Campo en `payload` | Tipo | Obligatorio | Motivo |
 |---|---|---:|---|
-| `attemptId` | UUID | Sí | Idempotencia y vínculo con el resultado emitido. |
-| `challengeId` | UUID | Sí | Recupera asignación y calibración inmovilizada. |
-| `courseCohortId` | UUID | Sí | Aísla la evaluación por cohorte. |
-| `learnerId` | UUID | Sí | Vínculo académico y trazabilidad restringida. |
+| `attempt_id` | UUID | Sí | Idempotencia y vínculo con el resultado emitido. |
+| `challenge_id` | UUID | Sí | Recupera asignación y calibración inmovilizada. |
+| `course_cohort_id` | UUID | Sí | Aísla la evaluación por cohorte. |
+| `learner_id` | UUID | Sí | Vínculo académico y trazabilidad restringida. |
 | `closedAt` | date-time | Sí | Orden, auditoría y SLA. |
 | `tutorTranscript` | arreglo de mensajes ordenados | Sí | Evidencia completa para evaluar el uso pedagógico del tutor. |
 | `challengeContext` | objeto | Sí | Contexto mínimo del desafío para interpretar la conversación. |
@@ -129,10 +129,10 @@ documento solo fija qué información debe poder aportar Practice.
 
 | Dato | Obligatorio | Tratamiento en Tema 07 |
 |---|---:|---|
-| `attemptId`, `challengeId`, `courseCohortId` | Sí | Contexto y trazabilidad de la interacción. |
+| `attempt_id`, `challenge_id`, `course_cohort_id` | Sí | Contexto y trazabilidad de la interacción. |
 | Mensaje actual del alumno | Sí | Entrada a la respuesta pedagógica. |
 | Nivel de riesgo o contexto pedagógico permitido | Sí | Aplica la política del tutor. |
-| `expectedSolution` | Sí cuando exista solución | Solo memoria del guardarraíl anti-fuga; no prompt, log, persistencia, respuesta ni evento. |
+| `expected_solution` | Sí cuando exista solución | Solo memoria del guardarraíl anti-fuga; no prompt, log, persistencia, respuesta ni evento. |
 
 El contrato M2M no debe transportar secretos del proveedor ni suplantar la identidad del alumno.
 La identidad delegada llega en headers inyectados por Gateway y se rige por sus reglas de borde.
@@ -149,7 +149,7 @@ o configuración de modelos vinculada a una cohorte.
 
 | Dato de respuesta mínimo | Obligatorio | Motivo |
 |---|---:|---|
-| `courseCohortId` | Sí | Corrobora el ámbito autorizado. |
+| `course_cohort_id` | Sí | Corrobora el ámbito autorizado. |
 | `userId` | Sí | Corrobora el sujeto delegado. |
 | `role` | Sí | Determina si puede administrar recursos pedagógicos. |
 | `membershipStatus` | Sí | Rechaza membresías inactivas, vencidas o removidas. |
@@ -161,7 +161,7 @@ confirmar la semántica final para no convertir una respuesta de autorización e
 ### RQ-CS-02 — Archivo o cierre de cohorte
 
 Tema 07 necesita una señal confiable si una cohorte se archiva o se cierra. Debe identificar al
-menos `courseCohortId`, instante y estado final para impedir nuevas calibraciones y tratar las
+menos `course_cohort_id`, instante y estado final para impedir nuevas calibraciones y tratar las
 evaluaciones pendientes de manera auditable. El nombre del evento, su política de pendientes y si
 el cierre se bloquea o se rechaza son decisiones pendientes de `courses-service`.
 
@@ -180,8 +180,8 @@ soluciones esperadas, tests ocultos, transcripciones ni contenido pedagógico se
 | `cursor` (query, solo en la sincronización completa) | string | No | Pagina resultados grandes. |
 | `size` (query) | entero 1–100 | No | Tamaño de página. |
 | `updatedSince` (query) | date-time ISO-8601 | No | Sincronización incremental. |
-| `courseCohortId` | UUID | Sí | Identifica la cohorte. |
-| `courseId` | UUID | Sí | Identifica el curso académico. |
+| `course_cohort_id` | UUID | Sí | Identifica la cohorte. |
+| `course_id` | UUID | Sí | Identifica el curso académico. |
 | `courseState` | `ACTIVE` \| `ARCHIVED` | Sí | `ARCHIVED` bloquea nuevas activaciones/evaluaciones en Tema 07. |
 | `catalogVersion` | entero | Sí | Un valor mayor reemplaza la proyección local de esa cohorte. |
 | `challenges[].challengeId` | UUID | Sí | Identifica el desafío. |
@@ -208,12 +208,12 @@ asumiendo que ya está acordado.
 
 ## Confirmaciones necesarias de los responsables
 
-1. ¿`challengeId` identifica de forma estable la práctica publicada y se conserva entre eventos?
+1. ¿`challenge_id` identifica de forma estable la práctica publicada y se conserva entre eventos?
 2. ¿Cuál es el estado exacto que equivale a “publicada y disponible para recibir intentos”?
 3. ¿Existe `intento_iniciado`? Si no, ¿qué evento confiable ocurre antes de que un intento pueda
    quedar cerrado?
 4. ¿Qué formato normalizado usa `tutorTranscript` y qué límite de tamaño admite Kafka?
-5. ¿La práctica puede cambiar de cohorte o republicarse? Si sí, ¿cómo se distingue una versión de otra, si la plataforma solo acepta `eventVersion: 1`?
+5. ¿La práctica puede cambiar de cohorte o republicarse? Si sí, ¿cómo se distingue una versión de otra, si la plataforma solo acepta `event_version: 1`?
 6. ¿Qué retención y reintento rigen para estos tres eventos? (`llm-service` no publica en `llm.events.DLT`: los rechazos quedan en `event_dead_letter`.)
 7. Courses: ¿cuál es el endpoint, scope y semántica definitiva para validar membresía docente?
 8. Courses: ¿qué evento representa archivo/cierre de cohorte y cómo deben resolverse los

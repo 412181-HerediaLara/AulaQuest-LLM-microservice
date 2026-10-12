@@ -188,11 +188,11 @@
   </p>
   <div class="two">
     <div class="card">
-      <label for="f-attempt">attemptId</label>
+      <label for="f-attempt">attempt_id</label>
       <input id="f-attempt" readonly>
-      <label for="f-cohort">courseCohortId</label>
+      <label for="f-cohort">course_cohort_id</label>
       <input id="f-cohort">
-      <label for="f-learner">learnerId</label>
+      <label for="f-learner">learner_id</label>
       <input id="f-learner">
       <label for="f-transcript">transcript (JSON)</label>
       <textarea id="f-transcript" spellcheck="false"></textarea>
@@ -268,10 +268,10 @@ const PROFILES = {
 /* ---------- Pipeline ---------- */
 const PIPELINE = [
   { id: "entrada", title: "Tema 05 publica ATTEMPT_CLOSED", tags: [["", "Kafka"]],
-    desc: "Evento con envelope {eventId, eventType, eventVersion 1, timestamp, producer, payload} y los headers traceparent y X-Request-Id. El payload trae attemptId, courseCohortId, learnerId y la transcripción completa.",
+    desc: "Evento con envelope {event_id, event_type, event_version 1, timestamp, producer, payload} y los headers traceparent y X-Request-Id. El payload trae attempt_id, course_cohort_id, learner_id y la transcripción completa.",
     ref: "docs/contracts/llm-service.asyncapi.yaml · topic llm.events" },
   { id: "validacion", title: "Validación y deduplicación", tags: [["sec", "seguridad"], ["stop", "puede cortar"]],
-    desc: "El listener ignora otros eventType y manda a dead-letter lo mal formado (sin attemptId, attemptId que no es UUID, transcripción que no es lista, sin eventVersion, sin traceparent W3C, sin X-Request-Id, producer o timestamp fuera de formato). Un eventId ya procesado se descarta.",
+    desc: "El listener ignora otros event_type y manda a dead-letter lo mal formado (sin attempt_id, attempt_id que no es UUID, transcripción que no es lista, sin event_version, sin traceparent W3C, sin X-Request-Id, producer o timestamp fuera de formato). Un event_id ya procesado se descarta.",
     ref: "messaging/kafka/consumer/PracticeAttemptClosedListener · DeadLetterPublisher · KafkaConsumedEventsRepository" },
   { id: "evidencia", title: "Evidencia evaluable", tags: [["", "sin llamar al modelo"], ["stop", "puede cortar"]],
     desc: "Si la transcripción llega vacía, o solo trae preguntas que quedaron sin ayuda (outcome unavailable), no hay nada que evaluar: no se llama al modelo y se publica SCORE_NOT_EVALUATED, sin nota y una sola vez por intento. Las preguntas sin ayuda no se le muestran al modelo ni se penalizan.",
@@ -280,28 +280,28 @@ const PIPELINE = [
     desc: "Se lee la rúbrica con sus pesos y criterios por dimensión (autonomía, claridad, progresión, cumplimiento, eficiencia). Hoy sale de la configuración del servicio, no de la rúbrica activa del curso-cohorte.",
     ref: "application/service/AttemptEvaluationService · RubricVersionRepository" },
   { id: "modelo", title: "Evaluación con el modelo (AI Gateway)", tags: [["sec", "seguridad"], ["stop", "puede diferir"]],
-    desc: "Se invoca la función EVALUATOR por el AI Gateway con un timeout. Si el modelo no responde o responde algo que no es el JSON esperado, no hay puntaje: se publica SCORE_DEFERRED con el motivo y un retryFrom.",
+    desc: "Se invoca la función EVALUATOR por el AI Gateway con un timeout. Si el modelo no responde o responde algo que no es el JSON esperado, no hay puntaje: se publica SCORE_DEFERRED con el motivo y un retry_from.",
     ref: "application/service/AttemptEvaluationService · EvaluatorPrompt · ModelInvocationService" },
   { id: "puntaje", title: "Puntaje total", tags: [["", "determinístico"]],
     desc: "El modelo devuelve las 5 dimensiones 0-100; el total lo calcula el código con los pesos de la rúbrica (deben sumar 100) y redondeo HALF_UP. El modelo no calcula el total.",
     ref: "domain/evaluation/AttemptScore" },
   { id: "salida", title: "Publicación por outbox", tags: [["", "Kafka"]],
-    desc: "SCORE_CALCULATED (o SCORE_DEFERRED o SCORE_NOT_EVALUATED) sale por la tabla outbox hacia llm.events, con key = attemptId, el mismo X-Request-Id y un traceparent hijo del recibido.",
+    desc: "SCORE_CALCULATED (o SCORE_DEFERRED o SCORE_NOT_EVALUATED) sale por la tabla outbox hacia llm.events, con key = attempt_id, el mismo X-Request-Id y un traceparent hijo del recibido.",
     ref: "messaging/kafka/KafkaEventProducer · EventOutboxRelay" }
 ];
 
 /* ---------- Estado y pendientes (una fila por funcionalidad; se actualiza con cada cambio del evaluador) ---------- */
 const STATUS = [
-  ["anda", "Consumir ATTEMPT_CLOSED con validación de envelope y headers", "Envelope, eventVersion 1, producer y timestamp con formato, traceparent W3C y X-Request-Id obligatorios. Lo inválido va a dead-letter y no produce puntaje.", "PracticeAttemptClosedListener · escenarios 1 y 4"],
-  ["anda", "No procesar dos veces el mismo evento", "El mismo eventId se ignora.", "KafkaConsumedEventsRepository · escenario 2"],
+  ["anda", "Consumir ATTEMPT_CLOSED con validación de envelope y headers", "Envelope, event_version 1, producer y timestamp con formato, traceparent W3C y X-Request-Id obligatorios. Lo inválido va a dead-letter y no produce puntaje.", "PracticeAttemptClosedListener · escenarios 1 y 4"],
+  ["anda", "No procesar dos veces el mismo evento", "El mismo event_id se ignora.", "KafkaConsumedEventsRepository · escenario 2"],
   ["anda", "Puntaje en 5 dimensiones con total ponderado por el código", "El modelo evalúa las dimensiones; el total sale de los pesos de la rúbrica.", "AttemptScore · escenario 1"],
-  ["anda", "Publicar SCORE_CALCULATED con correlación", "key = attemptId, mismo X-Request-Id, traceparent hijo, evaluador (proveedor y modelo).", "KafkaEventProducer · escenario 1"],
+  ["anda", "Publicar SCORE_CALCULATED con correlación", "key = attempt_id, mismo X-Request-Id, traceparent hijo, evaluador (proveedor y modelo).", "KafkaEventProducer · escenario 1"],
   ["anda", "Degradar a SCORE_DEFERRED cuando el modelo falla", "Modelo caído o respuesta que no es el JSON esperado: no se pierde el intento, se avisa con el motivo.", "AttemptEvaluationService · escenario 5"],
-  ["anda", "Una evaluación por intento", "Un segundo ATTEMPT_CLOSED del mismo intento con otro eventId no genera otro puntaje (escenario 3): la tabla de evaluaciones es append-only y única por intento.", "PublishedEvaluationRepository · escenario 3"],
+  ["anda", "Una evaluación por intento", "Un segundo ATTEMPT_CLOSED del mismo intento con otro event_id no genera otro puntaje (escenario 3): la tabla de evaluaciones es append-only y única por intento.", "PublishedEvaluationRepository · escenario 3"],
   ["anda", "Intento sin evidencia: SCORE_NOT_EVALUATED", "Chat vacío o solo preguntas sin ayuda (outcome unavailable): no se llama al modelo ni se da nota; sale una sola vez por intento. Las preguntas sin ayuda no se penalizan.", "AttemptEvaluationService · EvaluableTranscript · escenarios 6 a 8"],
   ["parcial", "Rúbrica del intento", "Se usa una rúbrica fija por configuración (llm.evaluation.rubric-version-id), no la activa del curso-cohorte.", "AttemptEvaluationService"],
   ["parcial", "Dead-letter", "Se guarda en la tabla llm.event_dead_letter; no se publica en un tópico .DLT ni hay endpoint para verla, por eso esta demo no puede mostrarla.", "DeadLetterPublisher"],
-  ["anda", "Reintento de los diferidos", "SCORE_DEFERRED se publica con retryFrom y un worker propio reintenta con espera creciente. Al agotar los reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED.", "DeferredEvaluationRetryWorker"],
+  ["anda", "Reintento de los diferidos", "SCORE_DEFERRED se publica con retry_from y un worker propio reintenta con espera creciente. Al agotar los reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED.", "DeferredEvaluationRetryWorker"],
   ["anda", "Guardar el puntaje y consultarlo", "La evaluación se guarda sin poder editarse. El alumno la consulta por intento y el docente tiene listado y detalle por curso.", "PublishedEvaluationRepository · lectura del alumno y del docente"],
   ["anda", "Justificación y confianza por dimensión", "El evento trae una justificación breve por dimensión; la confianza se guarda y la ve el docente, no el alumno.", "ExplainedEvaluatorPrompt"],
   ["anda", "Apelación del alumno y corrección docente", "El alumno apela y el docente corrige con un motivo: se agrega un registro y la evaluación original no cambia. SCORE_CORRECTED sale apagado hasta el OK de Tema 05.", "evaluation_appeals · evaluation_corrections (V79, V80)"],
@@ -362,14 +362,14 @@ function attemptClosed(o = {}) {
   const cohort = o.cohort ?? COHORT;
   const learner = o.learner ?? LEARNER;
   const traceId = hex(16), parentId = hex(8);
-  const payload = o.payload ?? { attemptId, courseCohortId: cohort, learnerId: learner, transcript: o.transcript ?? DEFAULT_TRANSCRIPT };
-  const envelope = { eventId: o.eventId ?? uuid(), eventType: o.eventType ?? "ATTEMPT_CLOSED", eventVersion: 1,
+  const payload = o.payload ?? { attempt_id: attemptId, course_cohort_id: cohort, learner_id: learner, transcript: o.transcript ?? DEFAULT_TRANSCRIPT };
+  const envelope = { event_id: o.eventId ?? uuid(), event_type: o.eventType ?? "ATTEMPT_CLOSED", event_version: 1,
     timestamp: isoSeconds(), producer: PRODUCER, payload };
-  if (o.noVersion) delete envelope.eventVersion;
+  if (o.noVersion) delete envelope.event_version;
   const headers = {};
   if (!o.noTraceparent) headers.traceparent = o.traceparent ?? "00-" + traceId + "-" + parentId + "-01";
   if (!o.noRequestId) headers["X-Request-Id"] = "req-" + attemptId;
-  return { attemptId, cohort, eventId: envelope.eventId, traceId, parentId, headers, envelope };
+  return { attemptId, cohort, eventId: envelope.event_id, traceId, parentId, headers, envelope };
 }
 
 /* key (opcional) es la clave del mensaje Kafka: dos mensajes con la misma clave van a la misma partición
@@ -380,7 +380,7 @@ const publish = (ev, key) => call("/publish", { profile: "kafka", method: "POST"
 function parseEvent(e) {
   let env = null;
   try { env = JSON.parse(e.value); } catch { /* valor que no es JSON */ }
-  return Object.assign({}, e, { env, type: (e.headers && e.headers.eventType) || (env && env.eventType) || "?" });
+  return Object.assign({}, e, { env, type: (e.headers && e.headers.eventType) || (env && env.event_type) || "?" });
 }
 
 async function eventsFor(q) {
@@ -526,7 +526,7 @@ async function ensureBase(force = false) {
 const SCENARIOS = [
   { id: "valido", group: "Funcional", title: "Cierre válido → SCORE_CALCULATED",
     desc: "Tema 05 publica el cierre de un intento con su transcripción. El evaluador puntúa las cinco dimensiones y publica el resultado con la misma correlación.",
-    expect: "SCORE_CALCULATED con 5 dimensiones 0-100, total, key = attemptId y trazabilidad", step: "salida",
+    expect: "SCORE_CALCULATED con 5 dimensiones 0-100, total, key = attempt_id y trazabilidad", step: "salida",
     async run() {
       const b = await ensureBase(true);
       const s = b.score, p = s && s.env && s.env.payload || {};
@@ -536,18 +536,18 @@ const SCENARIOS = [
       return { calls, main: b.pub, checks: [
         isStatus(b.pub, 200),
         check("llegó SCORE_CALCULATED" + (s ? " (" + (b.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), s),
-        check("key = attemptId", s && s.key === b.ev.attemptId),
-        check("eventVersion 1 y producer " + SERVICE_PRODUCER, s && s.env.eventVersion === 1 && s.env.producer === SERVICE_PRODUCER),
+        check("key = attempt_id", s && s.key === b.ev.attemptId),
+        check("event_version 1 y producer " + SERVICE_PRODUCER, s && s.env.event_version === 1 && s.env.producer === SERVICE_PRODUCER),
         check("las 5 dimensiones son enteros de 0 a 100", DIMENSIONS.every(d => Number.isInteger(dims[d]) && dims[d] >= 0 && dims[d] <= 100)),
         check("puntaje total entero de 0 a 100", Number.isInteger(p.score) && p.score >= 0 && p.score <= 100),
         check("evaluador: proveedor fake", p.evaluator && p.evaluator.provider === "fake"),
-        check("lleva rubricVersionId", !!p.rubricVersionId),
+        check("lleva rubric_version_id", !!p.rubric_version_id),
         check("mismo X-Request-Id que el cierre", s && s.headers["X-Request-Id"] === b.ev.headers["X-Request-Id"]),
         check("traceparent hijo: mismo trace-id y parent-id nuevo", tp.split("-")[1] === b.ev.traceId && tp.split("-")[2] !== b.ev.parentId)
       ], detail: s };
     } },
-  { id: "duplicado", group: "Idempotencia", title: "Mismo eventId repetido → no se duplica",
-    desc: "Se vuelve a publicar exactamente el mismo evento (mismo eventId), como en un reintento de Kafka, y detrás un intento testigo. Cuando el testigo ya fue evaluado, no debe haber aparecido otro puntaje del intento original.",
+  { id: "duplicado", group: "Idempotencia", title: "Mismo event_id repetido → no se duplica",
+    desc: "Se vuelve a publicar exactamente el mismo evento (mismo event_id), como en un reintento de Kafka, y detrás un intento testigo. Cuando el testigo ya fue evaluado, no debe haber aparecido otro puntaje del intento original.",
     expect: "La cantidad de SCORE_CALCULATED del intento no cambia", step: "validacion",
     async run() {
       const b = await ensureBase();
@@ -563,8 +563,8 @@ const SCENARIOS = [
       return { calls: [prev.r, again, wit.pub, wit.r, now.r].filter(Boolean), main: again, checks: [isStatus(again, 200), isComplete(prev), wit.check, isComplete(now),
         check("no aparece otro SCORE_CALCULATED (había " + before + ", hay " + after + ")", after === before)] };
     } },
-  { id: "mismo-intento", group: "Idempotencia", title: "Mismo intento, eventId nuevo → no se duplica",
-    desc: "Se publica el cierre del mismo intento con un eventId distinto, y detrás un intento testigo. Hay una sola evaluación por intento: cuando el testigo ya fue evaluado, no debe haber otro puntaje del intento original.",
+  { id: "mismo-intento", group: "Idempotencia", title: "Mismo intento, event_id nuevo → no se duplica",
+    desc: "Se publica el cierre del mismo intento con un event_id distinto, y detrás un intento testigo. Hay una sola evaluación por intento: cuando el testigo ya fue evaluado, no debe haber otro puntaje del intento original.",
     expect: "La cantidad de SCORE_CALCULATED del intento no cambia", step: "validacion",
     async run() {
       const b = await ensureBase();
@@ -581,15 +581,15 @@ const SCENARIOS = [
         check("no aparece otro SCORE_CALCULATED (había " + before + ", hay " + after + ")", after === before)] };
     } },
   { id: "invalidos", group: "Validación", title: "Eventos inválidos → sin puntaje",
-    desc: "Se publican siete eventos que el listener debe rechazar o ignorar: sin attemptId, attemptId que no es UUID, transcripción que no es lista, sin traceparent, sin X-Request-Id, sin eventVersion y otro eventType.",
+    desc: "Se publican siete eventos que el listener debe rechazar o ignorar: sin attempt_id, attempt_id que no es UUID, transcripción que no es lista, sin traceparent, sin X-Request-Id, sin event_version y otro event_type.",
     expect: "Ningún SCORE_* para esa cohorte, con el evaluador ya al día (su paso por dead-letter no se comprueba acá)", step: "validacion",
     async run() {
       const cohort = uuid();
       const base = { cohort };
       const variants = [
-        attemptClosed({ ...base, payload: { courseCohortId: cohort, learnerId: LEARNER, transcript: [] } }),
-        attemptClosed({ ...base, payload: { attemptId: "abc", courseCohortId: cohort, learnerId: LEARNER, transcript: [] } }),
-        attemptClosed({ ...base, payload: { attemptId: uuid(), courseCohortId: cohort, learnerId: LEARNER, transcript: "hola" } }),
+        attemptClosed({ ...base, payload: { course_cohort_id: cohort, learner_id: LEARNER, transcript: [] } }),
+        attemptClosed({ ...base, payload: { attempt_id: "abc", course_cohort_id: cohort, learner_id: LEARNER, transcript: [] } }),
+        attemptClosed({ ...base, payload: { attempt_id: uuid(), course_cohort_id: cohort, learner_id: LEARNER, transcript: "hola" } }),
         attemptClosed({ ...base, noTraceparent: true }),
         attemptClosed({ ...base, noRequestId: true }),
         attemptClosed({ ...base, noVersion: true }),
@@ -607,9 +607,9 @@ const SCENARIOS = [
       const scores = list.filter(e => e.type.startsWith("SCORE_"));
       // Se coteja por eventId, no por cantidad: siete mensajes con uno repetido y otro faltante no cuentan.
       const sent = variants.map(v => v.eventId);
-      const seen = new Set(list.map(e => e.env && e.env.eventId));
+      const seen = new Set(list.map(e => e.env && e.env.event_id));
       const found = sent.filter(id => seen.has(id)).length;
-      const extra = list.filter(e => !e.type.startsWith("SCORE_") && !sent.includes(e.env && e.env.eventId)).length;
+      const extra = list.filter(e => !e.type.startsWith("SCORE_") && !sent.includes(e.env && e.env.event_id)).length;
       return { calls, main: calls[0], checks: [
         check("los " + variants.length + " se publicaron (HTTP 200)", calls.slice(0, variants.length).every(c => c.status === 200)),
         check("los " + variants.length + " eventId publicados están en llm.events (hay " + found + (extra ? ", y " + extra + " mensajes de más" : "") + ")", found === variants.length && extra === 0),
@@ -620,7 +620,7 @@ const SCENARIOS = [
     } },
   { id: "caido", group: "Resiliencia", title: "Evaluador caído → SCORE_DEFERRED",
     desc: "Se asigna por un momento al evaluador el modelo fake “fake-evaluator-invalid” (responde texto que no es JSON), se cierra un intento y se restaura la asignación original. Cambia datos de la base local.",
-    expect: "SCORE_DEFERRED con motivo INVALID_MODEL_RESPONSE y retryFrom · asignación restaurada", step: "modelo", mutates: true,
+    expect: "SCORE_DEFERRED con motivo INVALID_MODEL_RESPONSE y retry_from · asignación restaurada", step: "modelo", mutates: true,
     async run() {
       const calls = [];
       const push = r => (calls.push(r), r);
@@ -662,7 +662,7 @@ const SCENARIOS = [
       return { calls, main: pub, checks: [isStatus(pub, 200),
         check("llegó SCORE_DEFERRED (y no un puntaje)", d),
         check("motivo INVALID_MODEL_RESPONSE (llegó " + (p.reason || "—") + ")", p.reason === "INVALID_MODEL_RESPONSE"),
-        check("trae retryFrom", !!p.retryFrom),
+        check("trae retry_from", !!p.retry_from),
         check("mismo X-Request-Id que el cierre", d && d.headers["X-Request-Id"] === ev.headers["X-Request-Id"]),
         check("asignación original restaurada", after.json && after.json.model_deployment_id === original)], detail: d };
     } },
@@ -678,7 +678,7 @@ const SCENARIOS = [
       return { calls: [pub, w.last.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200),
         check("llegó SCORE_NOT_EVALUATED" + (n ? " (" + (w.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), n),
         check("motivo NO_CHAT (llegó " + (p.reason || "—") + ")", p.reason === "NO_CHAT"),
-        check("key = attemptId", n && n.key === ev.attemptId),
+        check("key = attempt_id", n && n.key === ev.attemptId),
         check("sin nota: no lleva score ni dimensions", n && p.score === undefined && p.dimensions === undefined),
         check("no hay SCORE_CALCULATED del intento", scoresOf(w.last.list || []).length === 0),
         check("mismo X-Request-Id que el cierre", n && n.headers["X-Request-Id"] === ev.headers["X-Request-Id"])], detail: n };
@@ -688,8 +688,8 @@ const SCENARIOS = [
     expect: "SCORE_NOT_EVALUATED con reason NO_USABLE_TUTOR_RESPONSE y ningún SCORE_CALCULATED", step: "evidencia",
     async run() {
       const ev = attemptClosed({ transcript: [
-        { interactionId: uuid(), position: 0, role: "student", content: "¿Me ayudás con la recursión?", at: isoSeconds(), outcome: "unavailable" },
-        { interactionId: uuid(), position: 1, role: "student", content: "¿Hay alguien ahí?", at: isoSeconds(), outcome: "unavailable" }] });
+        { interaction_id: uuid(), position: 0, role: "student", content: "¿Me ayudás con la recursión?", at: isoSeconds(), outcome: "unavailable" },
+        { interaction_id: uuid(), position: 1, role: "student", content: "¿Hay alguien ahí?", at: isoSeconds(), outcome: "unavailable" }] });
       const pub = await publish(ev, ev.attemptId);
       const w = pub.status === 200 ? await waitFor(ev.attemptId, l => notEvaluatedOf(l)[0] || scoresOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
       const n = w.hit && w.hit.type === "SCORE_NOT_EVALUATED" ? w.hit : null;
@@ -844,7 +844,7 @@ function renderEvents(list) {
       body.push(el("div", {}, el("span", { class: "score-big" }, p.score), el("span", { class: "muted" }, " / 100 · " + (p.evaluator ? p.evaluator.provider + " · " + p.evaluator.model : ""))));
       DIMENSIONS.forEach(d => body.push(el("div", { class: "dim" }, DIM_LABELS[d], el("div", { class: "bar" }, el("i", { style: "width:" + (p.dimensions ? p.dimensions[d] : 0) + "%" })), (p.dimensions ? p.dimensions[d] : "—"))));
     } else if (e.type === "SCORE_DEFERRED") {
-      body.push(el("div", {}, "motivo ", el("b", {}, p.reason || "—"), " · reintentar desde ", el("b", {}, p.retryFrom || "—")));
+      body.push(el("div", {}, "motivo ", el("b", {}, p.reason || "—"), " · reintentar desde ", el("b", {}, p.retry_from || "—")));
     } else if (e.type === "SCORE_NOT_EVALUATED") {
       body.push(el("div", {}, "sin nota · motivo ", el("b", {}, p.reason || "—")));
     } else if (e.type === "ATTEMPT_CLOSED") {

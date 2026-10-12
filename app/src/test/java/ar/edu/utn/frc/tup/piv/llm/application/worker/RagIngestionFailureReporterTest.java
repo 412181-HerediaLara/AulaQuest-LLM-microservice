@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -272,6 +273,24 @@ class RagIngestionFailureReporterTest {
     assertThat(payload.toString())
         .doesNotContain("https://x")
         .doesNotContain("fallo con detalle");
+  }
+
+  @Test
+  void serializesTheFailurePayloadWithSnakeCaseWireNames() {
+    MaterialIndexingFailedPayload payload =
+        new MaterialIndexingFailedPayload(
+            "content-1", 3, cohort, MaterialIndexingFailureReason.INVALID_FILE);
+
+    var wire = new ObjectMapper().valueToTree(payload);
+
+    assertThat(wire.fieldNames())
+        .toIterable()
+        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "failure_reason");
+    assertThat(wire.get("material_id").asText()).isEqualTo("content-1");
+    assertThat(wire.get("course_cohort_id").asText()).isEqualTo(cohort.toString());
+    assertThat(wire.get("failure_reason").asText()).isEqualTo("INVALID_FILE");
+    assertThat(wire.has("courseCohortId")).isFalse();
+    assertThat(wire.has("materialId")).isFalse();
   }
 
   @Test

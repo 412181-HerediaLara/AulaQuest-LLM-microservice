@@ -30,7 +30,7 @@ public class RagIngestionJobRepository {
   private static final String COLUMNS =
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
-          + " object_ref, content_hash, media_type, size_bytes, file_name";
+          + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic";
 
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
@@ -82,8 +82,8 @@ public class RagIngestionJobRepository {
         jdbc.update(
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
                 + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
-                + " media_type, size_bytes, file_name)"
-                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " media_type, size_bytes, file_name, unit, topic)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING'))",
             id,
@@ -100,6 +100,8 @@ public class RagIngestionJobRepository {
             source.mediaType(),
             source.sizeBytes(),
             source.fileName(),
+            source.unit(),
+            source.topic(),
             courseCohortId,
             source.contentId(),
             source.version());
@@ -373,8 +375,8 @@ public class RagIngestionJobRepository {
             rs.getString("media_type"),
             rs.getString("file_name"),
             rs.getObject("size_bytes", Long.class),
-            null,
-            null,
+            rs.getString("unit"),
+            rs.getString("topic"),
             null),
         new RagIngestionJob.Progress(
             RagJobState.valueOf(rs.getString("state")),

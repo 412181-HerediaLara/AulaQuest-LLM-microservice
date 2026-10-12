@@ -41,18 +41,18 @@ contrato y aplica por igual a `llm-service` y a chat/notificaciones. Cada equipo
 |---|---|---|
 | Cuerpo HTTP (pedido, respuesta y `problem+json`) | `snake_case` | `idempotency_key`, `decision_id`, `request_id` |
 | Payload de eventos Kafka | `snake_case` | `message_id`, `decision_id`, `resolved_at` |
-| Sobre de eventos Kafka (6 campos) | `camelCase`: lo fija la plataforma y **no se renombra** | `eventId`, `eventVersion` |
+| Sobre de eventos Kafka (6 campos) | `snake_case` (contratos-kafka v8, AsyncAPI 9.0.0) | `event_id`, `event_version` |
 | Valores de enum | `MAYÚSCULAS` | `ALLOW`, `LOW`, `SELF_HARM` |
 | Headers y path params | no cambian | `X-Request-Id`, `traceparent`, `{message_id}` |
 
 La regla: **todo lo que cruza entre equipos viaja en `snake_case`**, tanto el cuerpo HTTP como el payload de
-los eventos. Las únicas excepciones son lo que fija la plataforma: el sobre de
-6 campos, los headers y los valores de enum. Dentro de cada servicio el código puede usar el estilo que
+los eventos. Las únicas excepciones son lo que fija la plataforma: los headers y los valores de enum.
+El sobre de 6 campos que publicamos también va en `snake_case` desde el AsyncAPI 9.0.0. Dentro de cada servicio el código puede usar el estilo que
 prefiera; lo que cuenta es el nombre en el cable.
 
-Consecuencias que quedan a la vista: hasta que el resto de los eventos de `llm.events` (puntajes, calibración,
-material) migre en la ronda de proyecto, **el tópico mezcla payloads en `snake_case` (moderación) y en
-`camelCase` (el resto)**. Es una situación transitoria y esperada; cada consumidor ya filtra por `eventType`.
+Consecuencia: desde el AsyncAPI 9.0.0 el outbox serializa **todos** los payloads con `snake_case`, así que el
+tópico `llm.events` ya no mezcla estilos (moderación, puntajes, evaluador, ingesta RAG). Los eventos que llm-service
+consume (`EnvelopeEntrante`) también se leen en `snake_case`, sin aliases. Cada consumidor filtra por `event_type`.
 
 ---
 
@@ -249,13 +249,13 @@ con tope de 24 h.
 ### 5.1 Reglas comunes
 
 - Tópico del dominio: **`llm.events`** (existe en el broker desde 2026-09-28). Clave: `message_id`.
-- Sobre de plataforma, **6 campos obligatorios**: `eventId`, `eventType`, `eventVersion` (**exactamente `1`**),
+- Sobre de plataforma, **6 campos obligatorios**: `event_id`, `event_type`, `event_version` (**exactamente `1`**),
   `timestamp` (ISO-8601 UTC terminado en `Z`), `producer`, `payload`. JSON plano, `StringSerializer`.
-- `eventType` en `MAYÚSCULAS_CON_GUION_BAJO`. Payloads en `snake_case` (§1). Los 6 campos del sobre se quedan como están.
+- El valor de `event_type` va en `MAYÚSCULAS_CON_GUION_BAJO`. Sobre y payloads en `snake_case` (§1).
 - `traceparent` y `X-Request-Id` viajan como **headers del mensaje**, nunca en el `payload`.
-  Publicamos además los headers `eventId` y `eventType`.
-- **Entrega al menos una vez**: el consumidor **deduplica por `eventId`**.
-- El consumidor **filtra por `eventType` y descarta el resto**: el tópico mezcla eventos de varios dominios.
+  Publicamos además los headers `eventId` y `eventType` (los headers conservan su nombre).
+- **Entrega al menos una vez**: el consumidor **deduplica por `event_id`**.
+- El consumidor **filtra por `event_type` y descarta el resto**: el tópico mezcla eventos de varios dominios.
   **Ignora los campos que no conoce** (así se agregan campos opcionales sin romper).
 - Mensaje inválido: no bloquea la partición. En `llm-service` queda en la tabla `event_dead_letter`; no
   publicamos en `.DLT`.
@@ -268,9 +268,9 @@ con tope de 24 h.
 
 ```json
 {
-  "eventId": "6f1c2b1e-8d3a-4a57-9a61-0c6e2f4b7d10",
-  "eventType": "MODERATION_DECISION_RESOLVED",
-  "eventVersion": 1,
+  "event_id": "6f1c2b1e-8d3a-4a57-9a61-0c6e2f4b7d10",
+  "event_type": "MODERATION_DECISION_RESOLVED",
+  "event_version": 1,
   "timestamp": "2026-10-06T14:03:12Z",
   "producer": "tema-07-llm-service",
   "payload": {
@@ -293,9 +293,9 @@ con tope de 24 h.
 
 ```json
 {
-  "eventId": "2c1a7e55-3b9f-4d0a-8e6c-1f5b7a9d3c20",
-  "eventType": "MODERATION_DECISION_EXPIRED",
-  "eventVersion": 1,
+  "event_id": "2c1a7e55-3b9f-4d0a-8e6c-1f5b7a9d3c20",
+  "event_type": "MODERATION_DECISION_EXPIRED",
+  "event_version": 1,
   "timestamp": "2026-10-07T14:03:12Z",
   "producer": "tema-07-llm-service",
   "payload": {
@@ -310,14 +310,17 @@ con tope de 24 h.
 
 ### 5.3 Evento que emite chat (`producer`: `tema-11-chat`, tópico `chat.events`)
 
+> El sobre de este evento sigue en `camelCase` en el ejemplo hasta que el consumidor de llm-service migre
+> a `snake_case` (rama aparte, coordinada con chat).
+
 **`MODERATION_DECISION_REVERSED`** — un docente o ADMIN revirtió un bloqueo nuestro (aceptó una apelación o
 liberó el mensaje).
 
 ```json
 {
-  "eventId": "11112222-3333-4444-5555-666677778888",
-  "eventType": "MODERATION_DECISION_REVERSED",
-  "eventVersion": 1,
+  "event_id": "11112222-3333-4444-5555-666677778888",
+  "event_type": "MODERATION_DECISION_REVERSED",
+  "event_version": 1,
   "timestamp": "2026-10-06T15:20:00Z",
   "producer": "tema-11-chat",
   "payload": {
@@ -332,7 +335,7 @@ liberó el mensaje).
   `RESOLVED`), no el del `PENDING`.
 - **Para qué lo usamos:** solo para medir la **tasa de falsos positivos por proveedor y severidad**
   (métrica). **Nunca cambia ni reabre una decisión nuestra**, y no hay respuesta ni confirmación.
-- Lo deduplicamos por `eventId`. Si el `decision_id` no existe o no es un `BLOCK`, lo descartamos y lo
+- Lo deduplicamos por `event_id`. Si el `decision_id` no existe o no es un `BLOCK`, lo descartamos y lo
   registramos.
 - **No guardamos texto de reversiones.** El set de calibración se sigue armando a mano. Si más adelante
   se quiere calibrar con texto real, hace falta una migración y la aprobación del equipo, y este contrato se
@@ -439,7 +442,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 | `llm-service` caído o `5xx` o `429` en el Gateway | Chat lo trata como `PENDING` y reintenta (§4.3). El chat **no se cae**, porque los no-candidatos no nos usan | chat |
 | Timeout de chat antes de que guardemos algo | Reintento con la misma clave. No hay duplicados: es idempotente | chat |
 | Kafka caído al resolver un `PENDING` | La decisión queda guardada y el evento sale por el outbox cuando vuelve (al menos una vez) | `llm-service` |
-| Evento duplicado | Se descarta por `eventId` | chat |
+| Evento duplicado | Se descarta por `event_id` | chat |
 | El evento llega antes que la respuesta HTTP | Válido: chat persistió antes de llamar y el evento es autoritativo | chat |
 | Mensaje editado | Mensaje nuevo, `message_id` nuevo (§3.2) | chat |
 | La misma clave con otro texto | `422`; no se hereda el veredicto del texto anterior | chat (bug) |
@@ -498,7 +501,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
   se agrega `category` y se suman `MODERATION_DECISION_EXPIRED` y `MODERATION_DECISION_REVERSED`. El valor
   de severidad cambia antes de que exista un consumidor real (`INT-03` pendiente), por eso no rompe a nadie.
   Todas las claves del payload pasan a `snake_case` (`message_id`, `decision_id`, `resolved_at`…) por la
-  convención de §1; tampoco rompe a nadie, por la misma razón. `eventVersion` sigue en `1`.
+  convención de §1; tampoco rompe a nadie, por la misma razón. `event_version` sigue en `1`.
 - **Después de firmar:** solo cambios compatibles (agregar campos opcionales). Un cambio incompatible se
   avisa **por escrito antes** a la otra parte y se coordina; no se hace en forma unilateral.
 - **Cómo se hace cumplir:** el hash del YAML de moderación (Anexo F) lo verifica un test del repositorio de
@@ -565,12 +568,12 @@ INT-05 (punta a punta), INT-06 (circuito humano).
 | `primaryCategory` + `flaggedCategories[]` y `SAFE_EXPRESSION` | `category` única (§6.2). Un falso positivo aclarado es `ALLOW`/`LOW`, sin categoría |
 | `rawText` | `candidate` |
 | `normalizedText`, `matchedTerm`, `matchedCategory` | No se envían. El diccionario es de chat |
-| `channelId`, `courseId`, `senderUserId` | `course_cohort_id`, `sender_id`. No usamos `channelId` |
+| `channelId`, `course_id`, `senderUserId` | `course_cohort_id`, `sender_id`. No usamos `channelId` |
 | `contextWindow[].messageId/senderUserId/text/sentAt` | `context[].position/sender_id/text` (máx. 3, 512 caracteres) |
 | Timeout máximo de 5 s | 2,1 s de corte nuestro y 2,5 s de timeout de chat |
 | "Si falla, queda `PENDING` para revisión docente" | `PENDING` es **retención hasta el veredicto**; solo `EXPIRED` termina en revisión manual |
 | Incidente `chat_moderation_incident`, apelación, `retention_hold` | Son de chat (D-3) |
-| Idempotencia por `messageId` o `eventId` | Por `idempotency_key` (= `message_id`) |
+| Idempotencia por `message_id` o `event_id` | Por `idempotency_key` (= `message_id`) |
 | Preguntas de §7: tópicos, metadatos, E2E | Cerradas en §5, §3.2 y §9 |
 
 ### Anexo B — Qué aclara este contrato sobre las historias de G02

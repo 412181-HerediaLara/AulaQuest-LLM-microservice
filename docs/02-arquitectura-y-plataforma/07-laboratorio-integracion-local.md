@@ -81,6 +81,28 @@ El PDF semilla y la cuenta de solo lectura anteriores se retiraron deliberadamen
 activo en tests, scripts ni runtime y no son un requisito de #7446. La carga/descarga real de objetos se
 verifica con credenciales de bootstrap; los escenarios de integración de ingesta quedan en #7614.
 
+### Suite aislada Garage/Testcontainers (#7614)
+
+`ObjectStorageGarageIT` no usa el servicio `garage` de Compose: inicia su propio
+`dxflrs/garage:v2.3.0` efímero mediante Testcontainers, con volumen de datos descartable, bucket
+`course-materials`, región `garage`, credenciales exclusivamente de prueba y un puerto S3 dinámico.
+Por eso requiere un Docker Engine disponible, pero no levantar el laboratorio ni publicar puertos fijos.
+
+La suite sube un PDF de fixture, genera una URL GET prefirmada con AWS SDK v2 y comprueba tanto la
+descarga S3 directa como la realizada por `PresignedObjectDownloadAdapter`. La URL se firma y consume
+sin alterar host, puerto ni query; la allowlist del test admite exactamente el `host:puerto` dinámico del
+contenedor. También cubre key inexistente (`404`), límite de bytes (`413`) y rechazo previo por allowlist.
+
+Desde la raíz del repositorio, ejecutar sólo esta integración con:
+
+```bash
+./mvnw -pl app test-compile failsafe:integration-test failsafe:verify \
+  -Dit.test=ObjectStorageGarageIT
+```
+
+En CI forma parte de `./mvnw verify` cuando Docker está disponible. Las credenciales, objetos y puertos
+de esta suite no son configuración del runtime ni sustituyen el Garage persistente del laboratorio.
+
 ## Escenarios de prueba (UUIDs mágicos)
 
 Para probar cómo reacciona la interfaz y el backend a distintas respuestas del servicio de cursos
@@ -208,6 +230,10 @@ llm-service -- /api/courses/** --> courses-mock
   prefijo de ruta (sin prefijo: el servicio de desafíos prácticos; `/demo/admin/`: `admin-service`
   delegando al docente del curso `2222…`). `courses-mock` atiende a llm-service por la red.
 - **Proveedor.** Usa el `fake` de `compose.yaml`: no gasta tokens y el puntaje es determinístico.
+- **Versión Angular (US #7084).** `labs/evaluador-interfaz` reproduce estos mismos flujos con componentes
+  standalone de `@2026-p4-fe/ui`. Con el perfil arriba, `npm start` en esa carpeta la sirve en `http://localhost:4200`
+  con proxy al Gateway de la demo (`:8091`). Su [ficha de uso](../../labs/evaluador-interfaz/README.md) documenta
+  cada componente. Mientras conviven, la página de `:8091` sigue siendo la referencia.
 - **Qué tiene la página.** Cinco escenarios con ✔/✘ (cierre válido, mismo evento repetido, mismo intento
   con otro `eventId`, eventos inválidos, evaluador caído), un formulario para cerrar un intento a mano y
   ver sus eventos, las lecturas de rúbricas, calibración, pendientes y uso del gateway, y la tabla de
@@ -237,7 +263,8 @@ llm-service -- /api/courses/** --> courses-mock
 
 Cada historia del evaluador lleva una tarea «Reflejar el cambio en la demo del evaluador»:
 
-1. Agregar el escenario a `SCENARIOS` en `lab/evaluador-demo/index.html` (o una lectura a `RELATED`).
+1. Agregar el escenario a `SCENARIOS` en `lab/evaluador-demo/index.html` (o una lectura a `RELATED`) y, mientras
+   conviven, también en `labs/evaluador-interfaz` (`scenarios/demo-content.ts` y `ScenarioRunnerService`).
 2. Sumar o actualizar su fila en `STATUS` (de «Falta» a «Parcial» o «Anda»).
 3. Si hay un endpoint nuevo, agregarlo al `location` de `lab/evaluador-demo/default.conf.template` solo si
    necesita una identidad distinta de las dos existentes.

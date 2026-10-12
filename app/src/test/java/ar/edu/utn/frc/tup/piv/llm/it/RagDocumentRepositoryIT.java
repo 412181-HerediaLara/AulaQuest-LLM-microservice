@@ -19,11 +19,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Integración real (Postgres + Flyway) del repositorio JDBC de fuentes RAG (EP-09). */
 class RagDocumentRepositoryIT extends AbstractIntegrationIT {
   @Autowired RagDocumentRepository repository;
   @Autowired PgVectorStoreAdapter vectorStore;
+  @Autowired JdbcTemplate jdbc;
 
   private RagDocument document(UUID cohort, String fileName, boolean active) {
     return new RagDocument(
@@ -181,6 +183,58 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     assertThat(row.get("source_url")).isEqualTo("course-materials/cohorts/x/f.pdf");
     assertThat(row.get("source_url")).isNotEqualTo(source.url());
     assertThat(row.get("object_ref")).isEqualTo("course-materials/cohorts/x/f.pdf");
+  }
+
+  /** T33: los chunks no duplican metadata pedagógica; la consultan por JOIN con su documento. */
+  @Test
+  void materialUnitAndTopicAreAvailableFromChunksThroughTheDocumentJoin() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "vectores.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-unit-topic",
+            SourceType.FILE,
+            "https://storage.internal/vectores.pdf?sig=secreto",
+            null,
+            1,
+            null,
+            "course-materials/cohorts/x/vectores.pdf",
+            "a".repeat(64),
+            "application/pdf",
+            "vectores.pdf",
+            2048L,
+            "Unidad 1",
+            "Vectores",
+            "es");
+    repository.saveMaterial(document, source, "a".repeat(64));
+    vectorStore.indexChunks(
+        document.id(),
+        List.of(
+            DocumentChunk.nuevo(
+                cohort, document.id(), document.fileName(), 1, 0, "Un vector tiene magnitud.")),
+        null);
+
+    Map<String, Object> metadata =
+        jdbc.queryForMap(
+            "select d.unit, d.topic from llm.rag_chunks c join llm.rag_documents d"
+                + " on d.id = c.document_id where c.document_id = ?",
+            document.id());
+
+    assertThat(metadata).containsEntry("unit", "Unidad 1").containsEntry("topic", "Vectores");
+  }
+
+  @Test
+  void legacyMaterialKeepsNullUnitAndTopic() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "legacy.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-legacy", SourceType.FILE, "https://storage.internal/legacy.pdf", null, 1, null);
+    repository.saveMaterial(document, source, null);
+
+    Map<String, Object> metadata =
+        jdbc.queryForMap("select unit, topic from llm.rag_documents where id = ?", document.id());
+    assertThat(metadata).containsEntry("unit", null).containsEntry("topic", null);
   }
 
   /** El retiro lógico conserva los chunks para auditoría (no hay DELETE en cascada): solo dejan de
