@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ReloadableSeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
 import java.util.HashMap;
@@ -51,10 +52,11 @@ public class ModerationSeverityProperties {
     this.categories = categoriesParam != null ? categoriesParam : new HashMap<>();
   }
 
-  /** No pensado para extensión.
-   * @return clasificador de severidad con la configuración vigente */
+  /** Arranca con la política de este archivo (la inicial); activar otra la
+   * reemplaza sin reiniciar (MOD-H10a). No pensado para extensión.
+   * @return clasificador de severidad recargable */
   @Bean
-  public SeverityClassifier classifier() {
-    return new SeverityClassifier(providers, categories);
+  public ReloadableSeverityClassifier classifier() {
+    return new ReloadableSeverityClassifier(new SeverityClassifier(providers, categories));
   }
 }

@@ -31,11 +31,11 @@ public class TutorMaterialLookup {
   static final int MAX_FRAGMENTS = 3;
   /** Caracteres de cada fragmento que entran al prompt, como máximo. */
   static final int MAX_FRAGMENT_CHARS = 1200;
-  /** Logger de las búsquedas que no devolvieron material por una falla. */
+  /** Logger de las búsquedas que fallaron o no llegaron a tiempo. */
   private static final Logger LOG = LoggerFactory.getLogger(TutorMaterialLookup.class);
   /** Búsqueda que no se hizo: no hay nada que esperar. */
   private static final Pending NOTHING =
-      new Pending(CompletableFuture.completedFuture(Result.SKIPPED), 0L);
+      new Pending(CompletableFuture.completedFuture(Result.SKIPPED), 0L, null, 0L);
 
   /** Recuperación por cohorte con la política de respaldo vigente. */
   private final TutorRagContextPort rag;
@@ -87,7 +87,9 @@ public class TutorMaterialLookup {
     return new Pending(
         CompletableFuture.supplyAsync(
             () -> search(courseCohortId, question, attribution, logContext), executor),
-        deadline);
+        deadline,
+        courseCohortId,
+        timeout.toMillis());
   }
 
   // Corre en otro hilo: la atribución y la correlación del log no se heredan.
@@ -171,8 +173,11 @@ public class TutorMaterialLookup {
 
   /** Una búsqueda lanzada.
    * @param future resultado en curso
-   * @param deadlineNanos instante límite, en la escala de {@link System#nanoTime} */
-  public record Pending(CompletableFuture<Result> future, long deadlineNanos) {
+   * @param deadlineNanos instante límite, en la escala de {@link System#nanoTime}
+   * @param courseCohortId curso de la búsqueda, para el aviso de fuera de plazo
+   * @param timeoutMs plazo configurado, para el aviso de fuera de plazo */
+  public record Pending(
+      CompletableFuture<Result> future, long deadlineNanos, UUID courseCohortId, long timeoutMs) {
     /** Espera la búsqueda y descuenta esa espera del plazo del modelo.
      * @param modelBudget plazo del modelo antes de esperar
      * @return el resultado y el plazo que le queda al modelo, nunca en cero */
@@ -194,6 +199,11 @@ public class TutorMaterialLookup {
       try {
         return future.get(left, TimeUnit.NANOSECONDS);
       } catch (TimeoutException late) {
+        // Sin el mensaje del alumno: solo lo que hace falta para ajustar el plazo.
+        LOG.warn(
+            "Búsqueda de material del tutor fuera de plazo [curso={}, plazo_ms={}]",
+            courseCohortId,
+            timeoutMs);
         return Result.TIMED_OUT;
       } catch (ExecutionException failed) {
         return Result.FAILED;
