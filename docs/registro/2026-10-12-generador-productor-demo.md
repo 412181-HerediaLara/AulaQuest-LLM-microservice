@@ -1,7 +1,6 @@
 # Generador — productor `demo` para que Tema 04 pruebe la conexión
 
-Fecha: 2026-10-12. Estado: implementado en `feature/generador-productor-demo`, gate local en la sección
-«Evidencia»; sin desplegar.
+Fecha: 2026-10-12. Estado: implementado en `feature/generador-productor-demo`; evidencia al final.
 
 ## Decisión y motivo
 
@@ -23,10 +22,26 @@ preguntas de un modelo falso.
 - `compose.server.yaml`, `.env.example` y `application.yml`: variables y comentarios del modo prueba.
 - Sin migraciones, sin cambios de OpenAPI/AsyncAPI, sin dependencias nuevas.
 
-## Riesgo de despliegue (pendiente de decisión)
+## Riesgo de despliegue (revisado contra el server)
 
-El proveedor fake solo existe con el perfil `dev`/`test`. Ese perfil también habilita `FakeEmbeddingAdapter`,
-apaga `EmbeddingPortProductionGuard` (que impide arrancar con embeddings falsos) y activa
-`RagSupportLabDefaultsSeed` (baja el umbral del RAG a -1 si nadie lo editó). Antes de desplegar `demo` hay que
-confirmar que el server ya corre con `dev` y que la función `embedding` tiene un proveedor real asignado, o
-decidir habilitar el proveedor fake sin exigir `dev`. No se desplegó nada.
+El proveedor fake solo existe con el perfil `dev`/`test`, y ese perfil también habilita `FakeEmbeddingAdapter`,
+apaga `EmbeddingPortProductionGuard` y activa `RagSupportLabDefaultsSeed`. El server de integración ya corre con
+`dev` y fake (lectura del 2026-10-12), así que `demo` no agrega ese riesgo: solo asigna `fake-generator` a la
+función `generator`, que hoy no tiene fila, y no toca las filas de `tutor` ni `evaluator`. El umbral del RAG ya
+estaba en -1. Aparte de este cambio, `embedding` no tiene asignación en el server: conviene vigilarlo.
+
+## Evidencia
+
+Sobre `develop` al 2026-10-12 (merge incluido), desde la raíz:
+
+| Comando | Resultado |
+|---|---|
+| `git diff --check origin/develop...HEAD` | sin hallazgos |
+| `./mvnw clean compile` | OK |
+| `./mvnw verify` | OK: 4177 tests y 783 ITs sin fallos; Checkstyle 0; PMD limpio; cobertura cumplida |
+| `./mvnw jacoco:report` | OK |
+| `GenerationDemoProducerIT` | 5 tests: cableado solo-fake, recorrido completo, 400, 401 y 403 |
+
+Recorrido local con `docker compose` y `producer=demo`: documentos 200 (3), pedido 202, `READY`, borrador de
+10 preguntas sin fallidas, edición 200, regeneración 200, aprobación 200, sin documentos 400, sin
+`Idempotency-Key` 400, sin identidad 401, STUDENT 403.
