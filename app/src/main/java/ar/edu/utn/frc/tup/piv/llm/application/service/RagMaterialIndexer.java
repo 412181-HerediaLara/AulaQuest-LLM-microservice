@@ -231,6 +231,17 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
+          // #7608: con el candado tomado se repite la búsqueda por hash. Si otro
+          // proceso del mismo material ya escribió, se devuelve lo suyo y no se
+          // guardan fragmentos duplicados.
+          documents.lockMaterial(courseCohortId, contentId);
+          Optional<RagDocument> writtenMeanwhile =
+              contentHash == null
+                  ? Optional.empty()
+                  : documents.findByContentAndHash(courseCohortId, contentId, contentHash);
+          if (writtenMeanwhile.isPresent()) {
+            return writtenMeanwhile.get();
+          }
           documents.saveMaterial(toWrite, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
