@@ -1,7 +1,5 @@
-package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
+package ar.edu.utn.frc.tup.piv.llm.moderation.domain;
 
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextMessage;
 import java.util.Comparator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -9,13 +7,21 @@ import java.util.stream.Stream;
 /** Texto que se manda al clasificador: cada mensaje con su posición, para que
  * juzgue el candidato y no lo bloquee por un insulto de otro. No manda los ids
  * de los emisores (minimización). Ej.: [-1] llegué / [CANDIDATE] che boludo. */
-final class ClassifierInput {
+public final class ClassifierInput {
 
   private ClassifierInput() { }
 
+  /** Clave de las respuestas guardadas (MOD-H10b): el texto exacto que recibe
+   * el proveedor, así un cambio de formato invalida lo guardado.
+   * @param request candidato y contexto
+   * @return SHA-256 en hexadecimal de {@link #render}, nunca el texto */
+  public static String contentHash(ClassificationRequest request) {
+    return ContentHash.sha256(render(request));
+  }
+
   /** @param request candidato y contexto
    * @return una línea por mensaje, en orden, con el candidato marcado */
-  static String render(ClassificationRequest request) {
+  public static String render(ClassificationRequest request) {
     Stream<String> before =
         request.context().stream()
             .filter(m -> m.position() < 0)

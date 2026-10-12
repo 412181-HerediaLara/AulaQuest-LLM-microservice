@@ -164,6 +164,27 @@ class PracticeAttemptClosedListenerTest {
         .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"courseCohortId", "learnerId"})
+  void anAttemptClosedWithoutCourseOrLearnerIsRejectedWithoutCallingTheModelOrLeakingTheTranscript(
+      String missingField) {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    String value = "courseCohortId".equals(missingField) ? cohortId.toString() : learnerId.toString();
+    String payload =
+        validPayload()
+            .replace("\"" + missingField + "\":\"" + value + "\",", "")
+            .replace("[{\"role\":\"student\"}]", "[{\"content\":\"texto-secreto-del-alumno\"}]");
+
+    receive(attemptClosed("ATTEMPT_CLOSED", payload));
+
+    var reason = ArgumentCaptor.forClass(String.class);
+    verify(deadLetter)
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
+    assertThat(reason.getValue()).doesNotContain("texto-secreto-del-alumno");
+    verify(evaluation, never()).evaluate(any());
+    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
+  }
+
   @Test
   void malformedEventsStillGoToDeadLetterBeforeReservingAnything() {
     receive("no es json {");

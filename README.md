@@ -46,6 +46,7 @@ misma instancia en Eureka).
 | `groq` | Overlay: usa el proveedor Groq real en vez del adaptador `fake` — combinable | `scripts/up.sh workbench groq` |
 | `tutor-demo` | + página de demo del tutor en `http://localhost:8090`: cómo funciona, escenarios de seguridad en vivo y pendientes ([guía](docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md#demo-del-tutor)) | `scripts/up.sh local tutor-demo` |
 | `evaluador-demo` | + página de demo del evaluador en `http://localhost:8091`: cierra un intento por Kafka y muestra el puntaje o el diferido, más lo que falta ([guía](docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md#demo-del-evaluador)) | `scripts/up.sh local evaluador-demo` |
+| `consumo-ia-demo` | + página de demo del consumo y costo de IA en `http://localhost:8093`, con datos sembrados: resumen, proveedores, dominios, evolución, usuarios y reparto del profesor ([guía](docs/02-arquitectura-y-plataforma/07-laboratorio-integracion-local.md#demo-del-consumo-y-costo-de-ia)) | `scripts/up.sh local consumo-ia-demo` |
 | `mesh` | Deploy en la mesh Tailscale, build local, se une a la plataforma real de la cátedra | `scripts/up.sh mesh` |
 | `server` | Igual que `mesh`, pero con la imagen ya publicada (para correr en un servidor) | `scripts/up.sh server` |
 | `shadow` | Segunda instancia aislada para recibir tráfico espejado sin efectos reales | `scripts/up.sh shadow` |

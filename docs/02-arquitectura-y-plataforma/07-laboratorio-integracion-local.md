@@ -193,7 +193,7 @@ traduce a headers, igual que el API Gateway real.
 | Prefijo | Identidad que inyecta | Se usa para |
 | :--- | :--- | :--- |
 | `/api/llm/` | servicio confiable del tutor (`LLM_TUTOR_TRUSTEDSERVICE`, por defecto `practical-challenge-service`) + `llm.tutor.interact`, sin delegado | Todas las interacciones del tutor |
-| `/demo/admin/api/llm/` | `admin-service` + `llm.golden-set.manage` + delegado docente | Telemetría y el escenario de modelo caído |
+| `/demo/admin/api/llm/` | `backoffice-service` + `llm.golden-set.manage` y `llm.model-assignment.manage` + delegado | Telemetría, asignación de modelos y el escenario de modelo caído |
 | `/demo/servicio-no-confiable/api/llm/` | `courses-service` | Escenario 401 |
 | `/demo/scope-incorrecto/api/llm/` | servicio confiable con `otro.scope` | Escenario 401 |
 | `/demo/delegado-otro/api/llm/` | servicio confiable delegando a otro alumno | Escenario 403 |
@@ -264,3 +264,52 @@ Cada historia del evaluador lleva una tarea «Reflejar el cambio en la demo del 
 3. Si hay un endpoint nuevo, agregarlo al `location` de `lab/evaluador-demo/default.conf.template` solo si
    necesita una identidad distinta de las dos existentes.
 4. Anotar la evidencia en una entrada de [`registro/`](../registro/README.md).
+
+## Demo del consumo y costo de IA
+
+Una página para recorrer las pantallas de consumo de IA contra el `llm-service` real y con datos
+sintéticos sembrados: resumen, proveedores, dominios, evolución y usuarios (ADMIN) y el reparto de
+dinero del profesor. Sirve para validar contrato, cifras y diseño antes de la versión Angular.
+
+```bash
+bash scripts/up.sh local consumo-ia-demo     # http://localhost:8093
+bash scripts/down.sh local consumo-ia-demo   # agrega -- --volumes para volver a sembrar de cero
+```
+
+El primer arranque construye `llm-service` (varios minutos); los siguientes tardan entre uno y un minuto y medio.
+`llm-service` sigue sin publicar puertos: solo se llega por el borde de la demo, que escucha en loopback.
+
+| Pieza | Archivo | Rol |
+| :--- | :--- | :--- |
+| Página | [`lab/consumo-ia-demo/index.html`](../../lab/consumo-ia-demo/index.html) | HTML estático sin build: seis vistas con estados cargando, vacío y error (con Reintentar) |
+| Borde | [`lab/consumo-ia-demo/default.conf.template`](../../lab/consumo-ia-demo/default.conf.template) | nginx que sirve la página y reenvía `/api/llm/**` sobrescribiendo siempre la identidad |
+| Compose | [`compose.consumo-ia-demo.yaml`](../../compose.consumo-ia-demo.yaml) | `consumo-ia-demo` (puerto 8093), `consumo-ia-seed` (psql de un solo uso) y `courses-mock` |
+| Sembrado | [`lab/consumo-ia-demo/seed.sql`](../../lab/consumo-ia-demo/seed.sql) | Solo `INSERT` en las tablas V82, V88 y V91; no es una migración e idempotente |
+| Padrón | [`lab/consumo-ia-demo/roster.json`](../../lab/consumo-ia-demo/roster.json) | Nombres, legajos y correos sintéticos que simulan el padrón de Tema 02 |
+| Mock de Courses | [`lab/consumo-ia-demo/courses-expectations.json`](../../lab/consumo-ia-demo/courses-expectations.json) | Docente y alumnos de las dos comisiones para validar la membresía |
+
+El navegador nunca manda identidad: cada identidad es un prefijo de ruta que el borde traduce a headers,
+con el servicio confiable de la API administrativa (`backoffice-service`) y el scope `llm.golden-set.manage`.
+
+| Prefijo | Identidad que inyecta | Se usa para |
+| :--- | :--- | :--- |
+| `/api/llm/` | `X-User-Roles: ADMIN` | Las vistas de administración |
+| `/demo/sin-admin/api/llm/` | `X-User-Roles: PROFESSOR` | Ver el 403 de las vistas de administración (selector «Identidad») |
+| `/demo/profesor/api/llm/` | docente de la comisión A, sin rol ADMIN | La vista del profesor |
+
+**Qué siembra.** Tres meses de consumo (el actual y los dos anteriores) con todos los dominios, dos
+proveedores, errores y latencias; la comisión A (con IA), la B (sin IA) y consumo sin curso; fondos de dos
+proveedores; la bolsa de la comisión A y el reparto del profesor a ocho alumnos. Los tres alumnos García y
+uno más quedan sin asignación para repartir desde cero.
+
+**Cifra de control.** El sembrado termina con un `NOTICE` con el costo del mes en curso que ve el ADMIN por
+defecto: **5,0225 USD en 166 llamadas**. Debe coincidir con el «Costo del mes» del Resumen; la «Suma de la serie»
+de Evolución puede diferir en el último decimal porque el servicio redondea cada punto. Con «Incluir cursos sin IA»
+el Resumen sube a 6,2868 USD (206 llamadas).
+
+**Cómo se prueba cada caso.** El 403: elegir «Sin rol ADMIN». El servicio caído: `docker stop llm-service`
+y recargar la vista (aparece el error con Reintentar). El 409 de bolsa y el 422 de mínimo: asignar al
+profesor un monto excesivo o menor a lo consumido. El 409 de idempotencia: marcar «Reusar la Idempotency-Key
+anterior» y repetir una carga con otro monto. El 422 de rango: poner un «Desde» de más de 12 meses atrás.
+
+Evidencia del recorrido: [registro](../registro/2026-10-10-recorrido-demo-consumo-ia.md).

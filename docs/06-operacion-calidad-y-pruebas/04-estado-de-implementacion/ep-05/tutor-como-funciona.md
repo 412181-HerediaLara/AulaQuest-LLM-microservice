@@ -123,6 +123,36 @@ flowchart TD
     `unavailable` o `rate_limited`) y, si saltó un guardarraíl, un corte en `llm.tutor.guardrails` (ver
     «Métricas» más abajo). Una repetición por la misma `Idempotency-Key` no se vuelve a contar.
 
+### Origen y motivo en la respuesta
+
+Desde el contrato 3.9.0 la respuesta de `POST /tutor/interactions` dice de dónde salió el texto y,
+si hubo una intervención o una caída, por qué. Son los mismos valores que se guardan con el
+mensaje del tutor (`origen` y `motivo_incidente`), acordados con Tema 05 para su US #6405.
+
+| Situación | `origin` | `incident_reason` |
+|---|---|---|
+| Respuesta del modelo sin intervención | `model` | ausente |
+| Se ocultó solo el código y quedó la explicación | `model` | `codigo_oculto` |
+| Mensaje cortado por la Capa 1 | `guardrail_input` | `jailbreak` |
+| Mensaje cortado por la Capa 4 | `guardrail_input` | `intent_asks_solution`, `intent_manipulation`, `intent_off_topic` o `intent_offensive` |
+| Respuesta reemplazada por tener forma de código | `guardrail_output` | `codigo_reemplazado` |
+| Respuesta reemplazada por coincidir con la solución de referencia | `guardrail_output` | `fuga_solucion` |
+| El modelo no pudo responder | `unavailable` | `provider_unavailable` |
+
+- **Los dos campos son opcionales.** `incident_reason` falta en una respuesta normal. Los dos
+  faltan cuando se repite una `Idempotency-Key` completada antes de este cambio: la respuesta
+  guardada se devuelve tal cual estaba.
+- **`state` no cambia de significado.** Una intervención sigue respondiendo `completed`.
+- **La repetición con la misma clave devuelve los mismos valores**, sin llamar al modelo.
+- **Los errores (`404`, `409`, `422`, `429`) no llevan estos campos.**
+- **`incident_reason` no es una lista cerrada en el contrato**: puede sumar valores. Un cliente
+  debe tratar uno desconocido como una intervención sin clasificar.
+- **`codigo_reemplazado` es nuevo.** Antes ese caso se guardaba como `fuga_solucion`, igual que
+  la coincidencia con la solución. Los mensajes ya guardados no se reclasifican: un
+  `fuga_solucion` anterior a este cambio puede ser cualquiera de los dos.
+- **Límite:** estos campos describen qué control actuó, no prueban que la solución no se haya
+  filtrado. La detección de la Capa 6 es estructural (ver «Capa 6»).
+
 ### Métricas
 
 Se ven en `/actuator/prometheus`. Las etiquetas tienen valores cerrados: nunca llevan el alumno ni
@@ -133,6 +163,7 @@ el texto del mensaje o de la respuesta.
 | `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder), `rate_limited` (se superó la cuota diaria o el tope por desafío, HTTP 429) |
 | `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `intent`/`asks_solution`, `intent`/`manipulation`, `intent`/`off_topic` e `intent`/`offensive` (Capa 4); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
 | `llm.tutor.intents` | `intent` | Mensajes que pasaron por el clasificador (Capa 4): `legitimate`, `asks_solution`, `manipulation`, `off_topic`, `offensive` o `unclassified` (el clasificador falló, tardó de más o respondió algo ilegible y el mensaje siguió al tutor). No se cuenta nada si la capa está apagada |
+| `llm.tutor.retrievals` | `result` | Búsquedas de material del curso (Capa 3): `used` (entró material al prompt), `empty` (sin material que respalde), `timeout` o `failed`. Con la capa apagada no se cuenta nada |
 | `llm.tutor.intent.failures` | `reason` | Por qué el clasificador corrió y no decidió: `timeout`, `unreadable`, `budget`, `unavailable` o `error` (ver «Capa 4») |
 
 `blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
@@ -166,7 +197,7 @@ Ninguna capa alcanza sola; cada una frena lo que las otras no ven.
 |---|---|---|---|
 | 1 | Filtros determinísticos | ✅ Hecha | `domain/ai/InputGuard.isSuspicious` |
 | 2 | Separación estructural | ✅ Hecha | `domain/ai/UntrustedText` + `prompts/tutor/*-v1.txt` |
-| 3 | Perímetro por retrieval | 🔴 No en el tutor | Existe en el RAG, no conectado al tutor |
+| 3 | Perímetro por retrieval | 🟡 Conectada, apagada por defecto | `application/service/TutorMaterialLookup` + `TutorPrompts`, `prompts/tutor/*-v2.txt`. Consume `TutorRagContextPort` del RAG |
 | 4 | Clasificador de intención | ✅ Hecha (se activa al asignar un modelo a `moderator`) | `application/service/TutorIntentClassifier` + `TutorIntentGate`, `domain/ai/TutorIntent`. Definición: [`clasificador-de-intencion.md`](clasificador-de-intencion.md) |
 | 5 | Minimización de contexto | ✅ Hecha | Diseño de `TutorInteractionService` |
 | 6 | Guardarraíl de salida | 🟡 Parcial | `domain/ai/OutputAntiLeakGuard` |
@@ -220,12 +251,91 @@ caso es agregar una línea.
 
 El historial también se neutraliza porque incluye respuestas del modelo, que la Capa 1 no revisa.
 
-### Capa 3 — Perímetro por retrieval 🔴
+### Capa 3 — Perímetro por retrieval 🟡
 
-Que el tutor solo pueda hablar del material del curso porque el servidor filtra los fragmentos por
-curso, no porque se lo pidamos al modelo. Hoy el tutor no usa retrieval: su prompt lleva el id del
-desafío, el historial y la pregunta. El RAG (`RagChatService`) sí filtra por `courseCohortId`, pero
-es otro endpoint. Está en el backlog S5 ("Orquestación tutor").
+Desde la tarea #4398 el tutor puede recibir material del curso del pedido. **Está apagada por
+defecto** (`llm.tutor.retrieval.enabled`, variable `LLM_TUTOR_RETRIEVAL_ENABLED`): apagada, el
+tutor se comporta exactamente como antes y su prompt es el mismo (`v1`).
+
+Cómo funciona encendida:
+
+- **El curso lo fija el servidor.** La búsqueda usa el `course_cohort_id` del pedido y el filtro
+  por cohorte del RAG (`TutorRagContextPort`, con la política de respaldo vigente). Al modelo no
+  se le pide que filtre nada: un fragmento de otro curso no puede entrar al prompt.
+- **Corre en paralelo con la Capa 4.** Las dos necesitan solo el mensaje del alumno, así que la
+  búsqueda no le suma tiempo al turno. Si la Capa 4 corta el mensaje, no se la espera.
+- **Tiene su propio plazo** (`llm.tutor.retrieval.timeout-ms`, 800 ms), contado desde que se
+  lanza. Lo que el tutor espere por el material después de la Capa 4 se descuenta del plazo del
+  modelo, para no pasar los 3 s del Gateway.
+- **Nunca frena al tutor.** Sin material que respalde la pregunta, con error o fuera de plazo, el
+  tutor responde sin material, con el prompt de siempre.
+- **El fuera de plazo deja un aviso en el log**, además de la métrica `llm.tutor.retrievals` con
+  `result=timeout`: `Búsqueda de material del tutor fuera de plazo [curso=…, plazo_ms=…]`, en
+  nivel `WARN`. Lleva el curso y el plazo configurado, nunca el mensaje del alumno. Sale cada vez
+  que vence el plazo: como la búsqueda no terminó, no se sabe si había material.
+- **El material entra como dato.** Va dentro de `<material_curso>`, neutralizado igual que el
+  mensaje del alumno, y el prompt de sistema `v2` aclara que no son instrucciones y que no debe
+  copiarlo ni reproducir código que traiga.
+- **Entran como mucho 3 fragmentos**, de hasta 1200 caracteres cada uno.
+- **Sin citas.** La respuesta al alumno no cambia de formato: el contrato con Tema 05 es el mismo.
+- **Queda registrado** qué prompt se usó: el mensaje del tutor guarda `prompt_version` `v2` cuando
+  llevó material y `v1` cuando no.
+
+Decisión tomada (2026-10-11): **si no hay material que respalde, el tutor responde igual.** La
+historia habla de «limitar al tutor al material del curso»; se eligió no dejar sin tutor a un
+curso que no tiene material cargado. El perímetro vale para el material que entra al prompt, no
+para lo que el modelo puede decir. Es un desvío respecto de la lectura literal del CA1 de la US
+#4369.
+
+Límites conocidos:
+
+- **El material del docente sale hacia el proveedor del modelo** cuando la capa está encendida.
+  Antes al tutor no le llegaba ningún material del curso.
+- **Un material que traiga un ejercicio resuelto llega al modelo.** La Capa 6 lo frena solo si
+  coincide con la `expected_solution` de ese desafío o si la respuesta tiene forma de código según
+  el `risk_level`.
+- **Con el umbral actual del RAG el tutor recibe material aunque no tenga que ver con la
+  pregunta.** El respaldo lo decide la política vigente del RAG, que hoy está en `min_score = -1`
+  (migración V56, «permisivo hasta calibrar»): todo fragmento recuperado cuenta. Un curso con
+  material cargado le pasa al tutor los tres fragmentos más cercanos sea cual sea la pregunta, y el
+  resultado `empty` de la métrica casi no aparece. La calibración del RAG propone `0.82`
+  ([`calibracion-umbral.md`](../ep-09/calibracion-umbral.md)) y está pendiente de aprobación.
+- **`llm-service` no valida el curso del pedido contra el alumno: lo hace la plataforma antes.**
+  El tutor confía en el `course_cohort_id` que manda el servicio confiable, igual que antes; con
+  esta capa ese campo además decide qué material del docente sale al proveedor. La cadena es:
+  - Tema 05 lo toma del intento guardado, no de lo que manda el alumno, que solo puede enviar el
+    texto del mensaje (revisado en su rama `develop` el 2026-10-11, en lectura).
+  - Al crear el intento, según confirmó Tema 05 el 2026-10-11: Motor toma al alumno de la sesión
+    autenticada y, antes de abrir un intento, consulta la elegibilidad en Roadmap, que verifica
+    la matrícula activa en la cohorte. Sin matrícula rechaza (`not_enrolled`); si esa consulta
+    falla responde `503`. Recién después Motor le pide a Tema 05 crear el intento con ese alumno
+    y esa cohorte.
+
+  Límite que queda: la matrícula se comprueba al abrir el intento, con una copia local mantenida
+  por eventos de Cursos, y no se vuelve a comprobar en cada mensaje. Un alumno dado de baja con un
+  intento abierto sigue recibiendo material de ese curso hasta que el intento se cierre. Esta
+  cadena es de otros servicios: acá no se verificó en su código, salvo la parte de Tema 05.
+- **El plazo de 800 ms es corto para embeddings reales.** Medición local del equipo del RAG,
+  informada el 2026-10-12, con `gemini-embedding-001`, una cohorte con material y 30 pedidos por
+  configuración. No se repitió para este documento.
+
+  | `LLM_TUTOR_RETRIEVAL_TIMEOUT_MS` | Turnos con material |
+  |---|---|
+  | 800 (valor por defecto) | 12 de 30 (40 %) |
+  | 1200 | 30 de 30 |
+  | 1500 | 30 de 30 |
+  | 2000 | 30 de 30 |
+
+  El embedding de la consulta tiene dos velocidades: cerca de 0,40 s (28 de 60 muestras) y entre
+  1,08 y 1,22 s (32 de 60). El plazo de 800 ms cae entre las dos. El valor propuesto es 1500 ms:
+  1200 queda 20 ms por debajo del máximo observado (1,22 s). **No se cambió el valor por defecto**, porque la
+  medición usó el modelo de prueba del tutor, que responde al instante. Con 1500 ms al modelo le
+  queda como mínimo 1 s, y en más de la mitad de los turnos cerca de 1,3 s. Falta repetirla con el
+  modelo real asignado y comprobar el CA5 (respuesta dentro de los 3 s con las dos capas activas)
+  y que no aparezcan respuestas `unavailable`.
+- **La calidad de lo recuperado depende del RAG**, que todavía no tiene su medición de calidad.
+- **Una búsqueda que se pasa de plazo sigue corriendo de fondo** hasta su propio límite; su
+  resultado se descarta.
 
 ### Capa 4 — Clasificador de intención ✅
 
@@ -409,7 +519,7 @@ mitad o más del resto. Así, citarle al alumno su propio código no es una fuga
 la solución, como en un desafío de encontrar el bug), pero devolverle el código corregido o completar lo
 que no escribió sí lo es. Si el alumno ya escribió toda la solución, no hay nada que filtrar.
 
-En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta (`output_solution` u `output_code`), el origen es `guardrail_output` y `motivo_incidente = fuga_solucion`. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
+En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta, el origen es `guardrail_output` y el motivo depende de la causa: `fuga_solucion` si coincidía con la solución de referencia (`output_solution`) y `codigo_reemplazado` si fue por tener forma de código (`output_code`). Hasta el contrato 3.8.0 los dos casos se guardaban como `fuga_solucion`; los mensajes anteriores no se reclasifican. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 
@@ -457,8 +567,8 @@ delegado). Ninguno valida el estado del desafío.
 
 *Nota sobre almacenamiento y auditoría (G03 / V53):*
 - **Persistencia durable**: se conserva en PostgreSQL (`llm.conversations` y `llm.messages`) por **5 años sin purga automática** para evidencia académica. No se utiliza Redis para conversaciones (Redis se limita a colas de brokers transitorios).
-- **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
-- **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion`; el texto original del modelo jamás se guarda ni se entrega.
+- **Orígenes y auditoría**: cada mensaje registra `origen` (`model`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `intent_*`, `codigo_reemplazado`, `fuga_solucion`, `codigo_oculto`, `provider_unavailable`). Desde el contrato 3.9.0 la respuesta de `POST /tutor/interactions` devuelve esos dos datos como `origin` e `incident_reason` (ver «Origen y motivo en la respuesta»).
+- **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion` o `codigo_reemplazado`; el texto original del modelo jamás se guarda ni se entrega.
 - **Esta copia no es la que evalúa el evaluador**: la conversación que se evalúa llega en el campo `transcript` del evento `ATTEMPT_CLOSED`, que publica Tema 05 cuando se cierra el intento, y es la copia que guarda Tema 05. El evaluador no lee `llm.messages`. Tema 05 publica el evento porque es el único que sabe cuándo se cierra el intento, y su copia es lo que el alumno vio en pantalla. Cambiar a que mande solo el `conversationId` es una decisión abierta: ver [`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).
 - **Ventana de prompt optimizada**: para armar el prompt se leen solo los turnos necesarios con `findRecentByConversationId`, y se descartan avisos de guardarraíles e indisponibilidad para no contaminar el contexto del modelo ni la evaluación shadow.
 
@@ -466,7 +576,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Capa 3 | Ver sección 3 |
+| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe el umbral de respaldo del RAG (hoy `min_score = -1`; propuesto `0.82`, tarea #3999), porque sin él llega material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |

@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consumo y costo de IA · demo contra el servicio real</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --text: #1b2330; --muted: #566074; --border: #d5dae3;
+    --primary: #0b5cad; --primary-text: #ffffff; --ok: #1a6b3a; --ok-bg: #e4f4ea;
+    --warn: #8a5a00; --warn-bg: #fff2d6; --danger: #a31f2d; --danger-bg: #fde8ea;
+    --info: #0b4a8a; --info-bg: #e6f0fb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header.top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 20px; }
+  header.top h1 { margin: 0 0 8px; font-size: 1.15rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 6px; }
+  .bar label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+  nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 20px 0; background: var(--surface); border-bottom: 1px solid var(--border); }
+  nav.tabs button { border: 1px solid transparent; border-bottom: 0; background: transparent; padding: 8px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font: inherit; color: var(--muted); }
+  nav.tabs button[aria-current="page"] { background: var(--bg); border-color: var(--border); color: var(--text); font-weight: 600; }
+  main { padding: 18px 20px 40px; max-width: 1100px; margin: 0 auto; }
+  h2 { margin: 0 0 4px; font-size: 1.2rem; }
+  p.lead { margin: 0 0 14px; color: var(--muted); }
+  button, select, input { font: inherit; }
+  button.btn { border: 1px solid var(--border); background: var(--surface); padding: 6px 12px; border-radius: 6px; cursor: pointer; color: var(--text); }
+  button.btn.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+  button.btn:disabled { opacity: .55; cursor: not-allowed; }
+  input[type=text], input[type=date], select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+  :focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .78rem; border: 1px solid currentColor; white-space: nowrap; }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); }
+  .badge.warn { color: var(--warn); background: var(--warn-bg); }
+  .badge.danger { color: var(--danger); background: var(--danger-bg); }
+  .badge.info { color: var(--info); background: var(--info-bg); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .card .k { color: var(--muted); font-size: .85rem; }
+  .card .v { font-size: 1.35rem; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .card .s { color: var(--muted); font-size: .82rem; margin-top: 2px; }
+  .meter { height: 10px; background: #e6e9ef; border-radius: 6px; overflow: hidden; margin-top: 8px; }
+  .meter > span { display: block; height: 100%; background: var(--primary); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 14px; }
+  caption { text-align: left; padding: 8px 10px; font-weight: 600; background: var(--surface); }
+  th, td { padding: 7px 10px; border-top: 1px solid var(--border); text-align: left; vertical-align: middle; }
+  th { background: #eef1f6; font-size: .82rem; color: var(--muted); border-top: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .callout { border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid; }
+  .callout.info { background: var(--info-bg); color: var(--info); border-color: var(--info); }
+  .callout.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+  .callout.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+  .callout.danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+  .callout strong { display: block; }
+  .callout dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: .88rem; }
+  .callout dt { font-weight: 600; } .callout dd { margin: 0; word-break: break-all; }
+  .callout .actions { margin-top: 8px; display: flex; gap: 8px; }
+  form.inline { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+  form.inline label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: .85rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  .bars .b { display: grid; grid-template-columns: 170px 1fr 120px; gap: 10px; align-items: center; padding: 4px 0; }
+  .bars .track { background: #e6e9ef; height: 14px; border-radius: 4px; overflow: hidden; }
+  .bars .track > span { display: block; height: 100%; background: var(--primary); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .muted { color: var(--muted); }
+  .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; }
+  details.log { margin-top: 22px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+  details.log summary { cursor: pointer; font-weight: 600; }
+  pre.resp { background: #0f1722; color: #dbe5f3; padding: 10px 12px; border-radius: 8px; overflow: auto; max-height: 260px; font-size: .8rem; }
+  @media (max-width: 640px) { .bars .b { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Consumo y costo de IA <span class="badge info">Contra llm-service real · datos sembrados</span></h1>
+  <div class="bar">
+    <label>Identidad que inyecta el borde
+      <select id="identity">
+        <option value="admin">Administrador (rol ADMIN)</option>
+        <option value="sin-admin">Sin rol ADMIN (se espera 403)</option>
+      </select>
+    </label>
+    <label>Desde <input type="date" id="from" min="2000-01-01" max="2100-12-31"></label>
+    <label>Hasta <input type="date" id="to" min="2000-01-01" max="2100-12-31"></label>
+    <label><input type="checkbox" id="includeNonAi"> Incluir cursos sin IA (<code>include_non_ai</code>)</label>
+    <label><input type="checkbox" id="reuseKey"> Reusar la Idempotency-Key anterior</label>
+  </div>
+  <div class="bar">
+    <span class="badge warn">Estimado: puede diferir de la factura</span>
+    <span class="badge ok">Informativo: no se corta el uso</span>
+    <span class="muted" id="identityNote"></span>
+  </div>
+</header>
+<nav class="tabs" id="tabs" aria-label="Vistas"></nav>
+<main>
+  <div id="banner" role="alert" aria-live="assertive"></div>
+  <div id="view" aria-live="polite"></div>
+  <details class="log" id="logBox">
+    <summary>Pedidos realizados (<span id="logCount">0</span>)</summary>
+    <p class="muted">Cada pedido lleva <code>X-Request-Id</code> y <code>traceparent</code>. El navegador no manda
+      identidad: la inyecta el borde nginx según el prefijo de la ruta.</p>
+    <table><thead><tr><th>Hora</th><th>Pedido</th><th>Estado</th><th>X-Request-Id</th><th>Idempotency-Key</th></tr></thead>
+      <tbody id="logBody"></tbody></table>
+  </details>
+</main>
+
+<script>
+'use strict';
+
+// ---------------------------------------------------------------- helpers
+const $ = (sel) => document.querySelector(sel);
+
+// append y replaceChildren convierten null en el texto "null": se descartan los vacíos y se aplanan arreglos.
+for (const method of ['append', 'replaceChildren']) {
+  const original = Element.prototype[method];
+  Element.prototype[method] = function (...nodes) {
+    return original.apply(this, nodes.flat().filter((n) => n !== null && n !== undefined && n !== false));
+  };
+}
+
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+function uuid() {
+  return crypto.randomUUID ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+function hex(n) { return Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join(''); }
+function traceparent() { return '00-' + hex(16) + '-' + hex(8) + '-01'; }
+const short = (id) => (id || '').slice(0, 8) + '…';
+const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+// Dinero: siempre cadena decimal. La aritmética usa BigInt en diezmilésimas (4 decimales), nunca number.
+const MONEY_RE = /^\d+([.,]\d{1,4})?$/;
+function toUnits(str) {
+  const s = String(str).trim();
+  if (!MONEY_RE.test(s)) return null;
+  const [i, f = ''] = s.replace(',', '.').split('.');
+  return BigInt(i) * 10000n + BigInt((f + '0000').slice(0, 4));
+}
+function unitsToString(u) { return (u / 10000n) + '.' + String(u % 10000n).padStart(4, '0'); }
+function inputString(u) { // al menos 2 decimales, sin ceros de más
+  let f = String(u % 10000n).padStart(4, '0').replace(/0+$/, '');
+  if (f.length < 2) f = f.padEnd(2, '0');
+  return (u / 10000n) + '.' + f;
+}
+// Presentación: a partir de la cadena del contrato, sin pasar por number.
+function fmt(str) {
+  if (str === null || str === undefined) return '—';
+  const [i, f] = String(str).split('.');
+  return 'USD ' + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (f !== undefined ? ',' + f : '');
+}
+// Campo de monto con paso de 0,01: las flechas del teclado suman o restan una centésima (enteros, sin number).
+function stepInput(input) {
+  input.title = 'Flechas arriba y abajo: ±0,01';
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+    ev.preventDefault();
+    const cur = toUnits(input.value) ?? 0n;
+    const next = ev.key === 'ArrowUp' ? cur + 100n : cur - 100n;
+    input.value = inputString(next < 0n ? 0n : next);
+  });
+  return input;
+}
+const pct = (s) => String(s).replace('.', ',') + ' %';
+const int = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+// Solo para dibujar: la conversión a number es válida acá, no se muestra ni se opera.
+const draw = (s) => Number.parseFloat(s) || 0;
+const sumUnits = (list) => list.reduce((acc, s) => acc + (toUnits(s) ?? 0n), 0n);
+
+// ---------------------------------------------------------------- estado global
+const COURSE_A = 'c0a80101-0000-4000-8000-000000000001';
+let roster = { courses: [], professors: [], students: [], admin: null };
+let current = null;
+let lastIdem = null;
+let flash = null; // mensaje de éxito que sobrevive a la recarga de la vista
+
+const nameOf = (id) => {
+  const p = [...roster.students, ...roster.professors].find((x) => x.id === id);
+  return p ? p.name : null;
+};
+const courseName = (id) => { const c = roster.courses.find((x) => x.id === id); return c ? c.name : short(id); };
+
+// ---------------------------------------------------------------- cliente HTTP
+class ApiError extends Error {
+  constructor(problem, status, requestId) {
+    super(problem ? problem.title : 'Error de red');
+    this.problem = problem; this.status = status; this.requestId = requestId;
+  }
+}
+
+const logRows = [];
+function logRequest(row) {
+  logRows.unshift(row);
+  if (logRows.length > 40) logRows.pop();
+  $('#logCount').textContent = String(logRows.length);
+  $('#logBody').replaceChildren(...logRows.map((r) => h('tr', {},
+    h('td', {}, r.time), h('td', { class: 'mono' }, r.method + ' ' + r.url), h('td', {}, String(r.status)),
+    h('td', { class: 'mono' }, r.requestId), h('td', { class: 'mono' }, r.idem || '—'))));
+}
+
+// profile: 'admin' (la identidad del selector) o 'profesor' (docente de la comisión A).
+async function api(method, path, { query = {}, body = null, idempotent = false, profile = 'admin' } = {}) {
+  const q = { ...query };
+  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => [k, String(v)])).toString();
+  let prefix = '';
+  if (profile === 'profesor') prefix = '/demo/profesor';
+  else if ($('#identity').value === 'sin-admin') prefix = '/demo/sin-admin';
+  const url = prefix + '/api/llm' + path + (qs ? '?' + qs : '');
+  const requestId = uuid();
+  let idem = null;
+  if (idempotent) { idem = ($('#reuseKey').checked && lastIdem) ? lastIdem : uuid(); lastIdem = idem; }
+  const headers = { Accept: 'application/json', 'X-Request-Id': requestId, traceparent: traceparent() };
+  if (idem) headers['Idempotency-Key'] = idem;
+  if (body !== null) headers['Content-Type'] = 'application/json';
+  const entry = { time: new Date().toLocaleTimeString('es-AR'), method, url, requestId, idem };
+  let res;
+  try {
+    res = await fetch(url, { method, headers, body: body === null ? undefined : JSON.stringify(body) });
+  } catch (e) {
+    logRequest({ ...entry, status: 'sin respuesta' });
+    throw new ApiError(null, 0, requestId);
+  }
+  const echoed = res.headers.get('X-Request-Id') || requestId;
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+  logRequest({ ...entry, status: res.status });
+  if (!res.ok) {
+    const isProblem = json && typeof json === 'object' && json.status !== undefined;
+    throw new ApiError(isProblem ? json : null, res.status, echoed);
+  }
+  return { status: res.status, body: json, requestBody: body, requestId: echoed, idem };
+}
+
+const range = () => ({ from: $('#from').value, to: $('#to').value });
+const nonAi = () => ({ include_non_ai: $('#includeNonAi').checked });
+
+// ---------------------------------------------------------------- piezas de UI
+function showError(err, retry) {
+  const el = $('#banner');
+  if (!err) { el.replaceChildren(); return; }
+  const actions = h('div', { class: 'actions' },
+    retry ? h('button', { class: 'btn primary', type: 'button', onclick: retry }, 'Reintentar') : null,
+    h('button', { class: 'btn', type: 'button', onclick: () => showError(null) }, 'Cerrar'));
+  if (!err.problem) {
+    const detail = err.status
+      ? 'El servicio respondió HTTP ' + err.status + ' sin ProblemDetail (¿servicio caído o reiniciándose?).'
+      : 'No hubo respuesta del servicio (red o servicio caído).';
+    el.replaceChildren(h('div', { class: 'callout danger' },
+      h('strong', {}, 'No se pudo completar el pedido'), detail + ' La pantalla sigue operativa.',
+      h('dl', {}, h('dt', {}, 'X-Request-Id'), h('dd', {}, err.requestId || '—')), actions));
+    return;
+  }
+  const p = err.problem;
+  const extras = ['available_usd', 'minimum_usd'].filter((k) => p[k] !== undefined).map((k) => [k, fmt(p[k])]);
+  if (p.parameter !== undefined) extras.push(['parameter', p.parameter]);
+  if (p.retry_after !== undefined) extras.push(['retry_after', p.retry_after + ' s']);
+  const dl = [['status', String(p.status)], ['error', p.error], ['type', p.type], ['instance', p.instance], ...extras, ['X-Request-Id', err.requestId]];
+  el.replaceChildren(h('div', { class: 'callout danger' }, h('strong', {}, p.title || 'Error'), p.detail || '',
+    h('dl', {}, dl.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v === undefined ? '—' : v)])), actions));
+}
+
+// Ejecuta una operación; ante un error muestra el banner (con Reintentar si es una lectura) y devuelve null.
+async function guarded(fn, { retry = true } = {}) {
+  showError(null);
+  try { return await fn(); } catch (e) {
+    if (e instanceof ApiError) showError(e, retry ? () => show(current) : null);
+    else { console.error(e); showError(new ApiError(null, 0, '—'), retry ? () => show(current) : null); }
+    return null;
+  }
+}
+
+const card = (k, v, s, extra) => h('div', { class: 'card' }, h('div', { class: 'k' }, k), h('div', { class: 'v money' }, v), s ? h('div', { class: 's' }, s) : null, extra);
+const th = (t, num) => h('th', { scope: 'col', class: num ? 'num' : null }, t);
+const td = (v, num) => h('td', { class: num ? 'num money' : null }, v);
+const note = (kind, title, text) => h('div', { class: 'callout ' + kind }, h('strong', {}, title), text);
+const periodNote = (d) => d && d.period ? h('p', { class: 'muted' }, 'Período: ' + d.period.from + ' a ' + d.period.to + ' (UTC)') : null;
+const empty = (what) => note('info', 'Sin datos', what);
+const meter = (value, label) => h('div', { class: 'meter', role: 'img', 'aria-label': label }, h('span', { style: 'width:' + Math.max(0, Math.min(100, value)) + '%' }));
+const COLORS = ['#0b5cad', '#c2410c', '#2f855a', '#7c3aed', '#b7791f', '#0e7490', '#be185d', '#4b5563', '#65a30d'];
+
+function responseBox(title, res) {
+  return h('div', { class: 'callout ok' }, h('strong', {}, title), 'Respuesta ' + res.status + '.',
+    h('dl', {}, h('dt', {}, 'X-Request-Id'), h('dd', {}, res.requestId), res.idem ? [h('dt', {}, 'Idempotency-Key'), h('dd', {}, res.idem)] : null),
+    res.requestBody ? [h('p', { class: 'muted' }, 'Pedido enviado:'), h('pre', { class: 'resp' }, JSON.stringify(res.requestBody, null, 2))] : null,
+    res.body ? [h('p', { class: 'muted' }, 'Respuesta:'), h('pre', { class: 'resp' }, JSON.stringify(res.body, null, 2))] : null);
+}
+
+// ---------------------------------------------------------------- vistas
+const VIEWS = {
+  resumen: { label: 'Resumen', render: async (root) => {
+    const r = await guarded(() => api('GET', '/admin/consumption/summary', { query: { ...range(), ...nonAi() } }));
+    if (!r) return;
+    const m = r.body.month, b = r.body.balance;
+    const used = Number.parseFloat(m.ceiling_used_pct) || 0;
+    const level = used >= 90 ? ['danger', 'Crítico (90 % o más del techo)'] : used >= 70 ? ['warn', 'Atención (70 % o más del techo)'] : ['ok', 'Normal (menos del 70 % del techo)'];
+    root.append(
+      h('h2', {}, 'Resumen del mes ' + m.month), periodNote(r.body),
+      h('p', { class: 'lead' }, 'Costo del mes frente al techo, proyección lineal al cierre y saldo total de los proveedores.'),
+      h('div', { class: 'grid' },
+        card('Costo del mes', fmt(m.cost_usd), int(m.calls) + ' llamadas' + (m.is_partial ? ' · mes en curso (parcial)' : '')),
+        card('Techo mensual', fmt(m.ceiling_usd), 'Tokens: ' + int(m.tokens_in) + ' entrada / ' + int(m.tokens_out) + ' salida'),
+        card('Uso del techo', pct(m.ceiling_used_pct), null, [meter(used, 'Uso del techo ' + pct(m.ceiling_used_pct)), h('div', { class: 's' }, h('span', { class: 'badge ' + level[0] }, level[1]))]),
+        card('Proyección de cierre', fmt(m.projected_close_usd), 'Estimación lineal')),
+      h('h2', {}, 'Saldo total de proveedores'),
+      h('div', { class: 'grid' }, card('Aportado', fmt(b.funded_usd)), card('Consumido', fmt(b.consumed_usd)), card('Restante', fmt(b.remaining_usd))),
+      Number(m.calls) === 0 ? empty('No hay llamadas registradas en el mes. Con la demo sembrada deberían verse cifras; revisá que el sembrado haya corrido.') : null,
+      note('info', 'Importes estimados', 'Se calculan con los tokens de la respuesta del proveedor y la tabla de precios; pueden diferir de la factura.'));
+  } },
+
+  proveedores: { label: 'Proveedores', render: async (root) => {
+    const r = await guarded(() => api('GET', '/admin/consumption/providers', { query: nonAi() }));
+    if (!r) return;
+    const formBox = h('div', {});
+    const respBox = h('div', {});
+    if (flash) { respBox.append(flash); flash = null; }
+    const items = r.body.items || [];
+    const rows = items.map((p) => {
+      const used = draw(p.funded_usd) ? draw(p.consumed_usd) / draw(p.funded_usd) * 100 : 0;
+      return h('tr', {},
+        h('td', {}, h('strong', {}, p.display_name), p.display_name === p.provider_key ? null : h('div', { class: 'muted mono' }, p.provider_key)),
+        td(fmt(p.funded_usd), true), td(fmt(p.consumed_usd), true), td(fmt(p.remaining_usd), true),
+        h('td', { style: 'min-width:150px' }, meter(used, 'Consumido ' + Math.round(used) + ' % de lo aportado'), h('span', { class: 'muted' }, Math.round(used) + ' % consumido')),
+        h('td', {}, p.live_status === 'LIVE'
+          ? [h('span', { class: 'badge ok' }, 'LIVE · consultado en vivo'), p.live_credit ? h('div', { class: 'muted money' }, 'Crédito: ' + fmt(p.live_credit.remaining_usd)) : null]
+          : h('span', { class: 'badge warn' }, 'DECLARED_ONLY · saldo declarado')),
+        h('td', {}, p.last_funds_update ? h('span', {}, p.last_funds_update.at.slice(0, 10), h('div', { class: 'muted mono' }, 'por ' + short(p.last_funds_update.by))) : '—'),
+        h('td', {}, h('button', { class: 'btn', type: 'button', onclick: () => openFunds(p) }, 'Cargar fondos')));
+    });
+    function openFunds(p) {
+      const amount = stepInput(h('input', { type: 'text', inputmode: 'decimal', id: 'fAmount', required: true, value: p.funded_usd }));
+      const reason = h('input', { type: 'text', id: 'fReason', required: true, maxlength: '200', size: '30' });
+      const msg = h('div', { class: 'muted', role: 'status' });
+      formBox.replaceChildren(h('form', { class: 'inline', onsubmit: async (ev) => {
+        ev.preventDefault();
+        const u = toUnits(amount.value);
+        if (u === null) { msg.textContent = 'Monto inválido: número positivo con hasta 4 decimales.'; return; }
+        if (!reason.value.trim()) { msg.textContent = 'El motivo es obligatorio.'; return; }
+        msg.textContent = '';
+        const res = await guarded(() => api('PUT', '/admin/consumption/providers/' + p.provider_key + '/funds',
+          { body: { amount_usd: unitsToString(u), reason: reason.value.trim() }, idempotent: true }), { retry: false });
+        if (res) { flash = responseBox('Fondos de ' + p.display_name + ' registrados', res); show(current); }
+      } },
+        h('label', {}, 'Total aportado vigente (USD) · no es un incremento', amount),
+        h('label', {}, 'Motivo (obligatorio)', reason),
+        h('button', { class: 'btn primary', type: 'submit' }, 'Registrar'),
+        h('button', { class: 'btn', type: 'button', onclick: () => formBox.replaceChildren() }, 'Cancelar'), msg));
+      amount.focus();
+    }
+    root.append(h('h2', {}, 'Proveedores'),
+      h('p', { class: 'lead' }, 'Aportado, consumido y restante por proveedor. Los proveedores sin uso no se listan; el saldo es el declarado (sin consulta en vivo).'),
+      items.length ? h('table', {}, h('caption', {}, 'Saldo por proveedor'), h('thead', {}, h('tr', {}, th('Proveedor'), th('Aportado', 1), th('Consumido', 1), th('Restante', 1), th('Uso'), th('Estado del saldo'), th('Última carga'), th('Acción'))), h('tbody', {}, rows))
+        : empty('Ningún proveedor tiene uso registrado.'),
+      formBox, respBox);
+  } },
+
+  dominios: { label: 'Dominios', render: async (root) => {
+    const r = await guarded(() => api('GET', '/admin/consumption/domains', { query: { ...range(), ...nonAi() } }));
+    if (!r) return;
+    const items = r.body.items || [];
+    const detail = h('div', {});
+    const max = Math.max(...items.map((i) => draw(i.cost_usd)), 0.0001);
+    const total = items.reduce((a, i) => a + draw(i.cost_usd), 0) || 1;
+    const bars = items.map((i, n) => h('div', { class: 'b' },
+      h('button', { class: 'btn', type: 'button', onclick: () => openDetail(i.domain) }, i.domain),
+      h('div', { class: 'track', role: 'img', 'aria-label': i.domain + ' ' + fmt(i.cost_usd) }, h('span', { style: 'width:' + (draw(i.cost_usd) / max * 100) + '%;background:' + COLORS[n % COLORS.length] })),
+      h('span', { class: 'money' }, fmt(i.cost_usd) + ' · ' + Math.round(draw(i.cost_usd) / total * 100) + ' %')));
+    const donut = (() => {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 42 42'); svg.setAttribute('width', '180'); svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', 'Participación de cada dominio en el costo');
+      let offset = 25; // arranca arriba
+      items.forEach((i, n) => {
+        const share = draw(i.cost_usd) / total * 100;
+        const c = document.createElementNS(svg.namespaceURI, 'circle');
+        c.setAttribute('cx', 21); c.setAttribute('cy', 21); c.setAttribute('r', 15.9155); c.setAttribute('fill', 'none');
+        c.setAttribute('stroke', COLORS[n % COLORS.length]); c.setAttribute('stroke-width', 6);
+        c.setAttribute('stroke-dasharray', share + ' ' + (100 - share)); c.setAttribute('stroke-dashoffset', offset);
+        svg.append(c); offset -= share;
+      });
+      return svg;
+    })();
+    async function openDetail(domain) {
+      const d = await guarded(() => api('GET', '/admin/consumption/domains/' + domain, { query: { ...range(), ...nonAi() } }), { retry: false });
+      if (!d) return;
+      const x = d.body;
+      detail.replaceChildren(h('h2', {}, 'Detalle de «' + x.domain + '»'),
+        h('div', { class: 'grid' }, card('Costo', fmt(x.cost_usd), int(x.calls) + ' llamadas'), card('Promedio por llamada', fmt(x.avg_cost_per_call_usd)),
+          card('Errores', int(x.errors), 'Tasa: ' + pct(x.error_rate_pct)), card('Latencia', 'p50 ' + x.latency_ms.p50 + ' ms', 'p95 ' + x.latency_ms.p95 + ' ms')),
+        (x.models || []).length ? h('table', {}, h('caption', {}, 'Modelos'), h('thead', {}, h('tr', {}, th('Proveedor'), th('Modelo'), th('Llamadas', 1), th('Costo', 1), th('Errores', 1))),
+          h('tbody', {}, x.models.map((mo) => h('tr', {}, td(mo.provider_key), td(mo.model), td(int(mo.calls), true), td(fmt(mo.cost_usd), true), td(int(mo.errors), true))))) : empty('Sin llamadas en el período.'));
+      detail.scrollIntoView({ block: 'nearest' });
+    }
+    root.append(h('h2', {}, 'Consumo por dominio'), periodNote(r.body),
+      h('p', { class: 'lead' }, 'Ranking por costo descendente. Elegí un dominio para ver modelos, latencia y errores. «unattributed» agrupa llamadas sin dominio informado.'),
+      ...(items.length ? [
+        h('div', { class: 'card', style: 'display:flex;flex-wrap:wrap;gap:20px;align-items:center' }, donut, h('div', { class: 'legend', style: 'flex-direction:column' },
+          items.map((i, n) => h('span', {}, h('i', { style: 'background:' + COLORS[n % COLORS.length] }), i.domain)))),
+        h('div', { class: 'card bars', style: 'margin-top:12px' }, bars),
+        h('table', {}, h('caption', {}, 'Detalle numérico'), h('thead', {}, h('tr', {}, th('Dominio'), th('Llamadas', 1), th('Tokens in', 1), th('Tokens out', 1), th('Costo', 1), th('Prom./llamada', 1), th('Errores', 1), th('Tasa', 1))),
+          h('tbody', {}, items.map((i) => h('tr', {}, td(i.domain), td(int(i.calls), true), td(int(i.tokens_in), true), td(int(i.tokens_out), true), td(fmt(i.cost_usd), true), td(fmt(i.avg_cost_per_call_usd), true), td(int(i.errors), true), td(pct(i.error_rate_pct), true)))))]
+        : [empty('No hay consumo por dominio en el período.')]),
+      detail);
+  } },
+
+  evolucion: { label: 'Evolución', render: async (root) => {
+    const gran = h('select', { id: 'gran', 'aria-label': 'Granularidad' }, ['day', 'week', 'month'].map((g) => h('option', { value: g }, { day: 'Día', week: 'Semana', month: 'Mes' }[g])));
+    gran.value = 'week';
+    const dom = h('select', { id: 'dom', 'aria-label': 'Dominio' }, h('option', { value: '' }, 'Todos los dominios'),
+      ['tutor', 'agent', 'personalized_challenge', 'evaluator', 'rag', 'moderation', 'generator', 'open_answer_grader', 'platform'].map((d) => h('option', { value: d }, d)));
+    const out = h('div', {});
+    async function load() {
+      out.setAttribute('aria-busy', 'true'); out.replaceChildren(h('p', { role: 'status' }, 'Cargando…'));
+      const r = await guarded(() => api('GET', '/admin/consumption/timeseries', { query: { granularity: gran.value, domain: dom.value, ...range(), ...nonAi() } }), { retry: false });
+      out.removeAttribute('aria-busy');
+      if (!r) { out.replaceChildren(h('button', { class: 'btn primary', type: 'button', onclick: load }, 'Reintentar')); return; }
+      const pts = r.body.points || [];
+      if (!pts.length) { out.replaceChildren(empty('No hay puntos en el rango pedido.')); return; }
+      const max = Math.max(...pts.map((p) => draw(p.cost_usd)), 0.0001);
+      const W = 700, H = 200, step = (W - 40) / pts.length, bw = Math.max(4, Math.min(70, step - 8));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + (H + 40)); svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', 'Costo por período, ' + pts.length + ' puntos');
+      pts.forEach((p, i) => {
+        const x = 20 + i * step + (step - bw) / 2, bh = draw(p.cost_usd) / max * H;
+        const rect = document.createElementNS(svg.namespaceURI, 'rect');
+        rect.setAttribute('x', x); rect.setAttribute('y', H - bh + 10); rect.setAttribute('width', bw); rect.setAttribute('height', Math.max(bh, 1));
+        rect.setAttribute('fill', p.is_partial ? '#7aa7d9' : '#0b5cad');
+        if (p.is_partial) { rect.setAttribute('stroke', '#0b5cad'); rect.setAttribute('stroke-dasharray', '4 3'); }
+        svg.append(rect);
+        if (pts.length <= 16 || i % Math.ceil(pts.length / 16) === 0) {
+          const t = document.createElementNS(svg.namespaceURI, 'text');
+          t.setAttribute('x', x + bw / 2); t.setAttribute('y', H + 28); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '10'); t.setAttribute('fill', '#566074');
+          t.textContent = p.period_start.slice(5) + (p.is_partial ? '*' : '');
+          svg.append(t);
+        }
+      });
+      const total = unitsToString(sumUnits(pts.map((p) => p.cost_usd)));
+      const allZero = sumUnits(pts.map((p) => p.cost_usd)) === 0n;
+      out.replaceChildren(
+        allZero ? empty('No hay consumo en el rango pedido: todos los puntos están en cero.') : null,
+        h('p', { class: 'muted' }, 'Zona horaria: ' + r.body.timezone + ' · dominio: ' + (r.body.domain || 'todos') + '. * = período parcial (en curso).'),
+        h('div', { class: 'card' }, svg),
+        h('p', {}, h('strong', {}, 'Suma de la serie: '), h('span', { class: 'money' }, fmt(total)), ' (' + pts.length + ' puntos). ', h('span', { class: 'muted' }, 'Cada punto se redondea a 4 decimales: con muchos puntos la suma puede diferir del total en el último decimal.')),
+        h('table', {}, h('caption', {}, 'Puntos'), h('thead', {}, h('tr', {}, th('Desde'), th('Hasta'), th('Costo', 1), th('Llamadas', 1), th('Tokens in', 1), th('Tokens out', 1), th('Estado'))),
+          h('tbody', {}, pts.map((p) => h('tr', {}, td(p.period_start), td(p.period_end), td(fmt(p.cost_usd), true), td(int(p.calls), true), td(int(p.tokens_in), true), td(int(p.tokens_out), true),
+            td(p.is_partial ? h('span', { class: 'badge warn' }, 'parcial') : h('span', { class: 'badge ok' }, 'cerrado')))))));
+    }
+    gran.addEventListener('change', load); dom.addEventListener('change', load);
+    root.append(h('h2', {}, 'Evolución del consumo'),
+      h('p', { class: 'lead' }, 'Día, semana (ISO, lunes a domingo) o mes en UTC, sin huecos. Rango máximo: 12 meses (con Desde y Hasta se prueba el 422). La granularidad se envía siempre.'),
+      h('div', { class: 'row' }, h('label', {}, 'Granularidad ', gran), h('label', {}, 'Dominio ', dom)), out);
+    await load();
+  } },
+
+  usuarios: { label: 'Usuarios', render: async (root) => {
+    const st = { role: 'STUDENT', course: '', page: 0, size: 5, search: '' };
+    const tabs = h('div', { class: 'row', role: 'group', 'aria-label': 'Rol' });
+    const courseSel = h('select', { 'aria-label': 'Curso' }, h('option', { value: '' }, 'Todos los cursos'), roster.courses.map((c) => h('option', { value: c.id }, c.name)));
+    const sizeSel = h('select', { 'aria-label': 'Filas por página' }, [5, 10, 20].map((n) => h('option', { value: n }, n + ' por página')));
+    const search = h('input', { type: 'text', 'aria-label': 'Buscar en la página por nombre o identificador', placeholder: 'Buscar en la página' });
+    const out = h('div', {}); const admin = h('div', {}); const resp = h('div', {});
+    if (flash) { resp.append(flash); flash = null; }
+    function setTabs() {
+      tabs.replaceChildren(...['STUDENT', 'PROFESSOR'].map((rl) => h('button', { class: 'btn' + (rl === st.role ? ' primary' : ''), type: 'button', 'aria-pressed': String(rl === st.role),
+        onclick: () => { st.role = rl; st.page = 0; setTabs(); load(); } }, rl === 'STUDENT' ? 'Alumnos' : 'Profesores')));
+    }
+    async function load() {
+      out.setAttribute('aria-busy', 'true'); out.replaceChildren(h('p', { role: 'status' }, 'Cargando…'));
+      const r = await guarded(() => api('GET', '/admin/consumption/users', { query: { role: st.role, course_cohort_id: st.course, page: st.page, size: st.size, ...nonAi() } }), { retry: false });
+      out.removeAttribute('aria-busy');
+      if (!r) { out.replaceChildren(h('button', { class: 'btn primary', type: 'button', onclick: load }, 'Reintentar')); return; }
+      const b = r.body; const term = norm(st.search);
+      const items = b.items.filter((u) => !term || norm(nameOf(u.user_id)).includes(term) || u.user_id.includes(term));
+      const pg = b.page;
+      out.replaceChildren(
+        h('p', { class: 'muted' }, 'El servicio guarda solo UUID; los nombres salen del padrón simulado de la demo. Cada consulta queda auditada (quién, cuándo, filtros; nunca el resultado).'),
+        (b.course_pools || []).length ? h('div', { class: 'grid' }, b.course_pools.map((c) => card('Bolsa · ' + courseName(c.course_cohort_id), fmt(c.total_usd), 'Asignado ' + fmt(c.allocated_usd) + ' · disponible ' + fmt(c.available_usd)))) : null,
+        items.length ? h('table', {}, h('caption', {}, st.role === 'STUDENT' ? 'Alumnos' : 'Profesores'),
+          h('thead', {}, h('tr', {}, th('Usuario'), th('Curso'), th('Asignado', 1), th('Consumido', 1), th('Restante', 1), th('Llamadas', 1), th('Tokens', 1))),
+          h('tbody', {}, items.map((u) => h('tr', {}, h('td', { title: u.user_id }, nameOf(u.user_id) || '(sin nombre en el padrón)', h('div', { class: 'muted mono' }, short(u.user_id))),
+            h('td', {}, courseName(u.course_cohort_id)), td(fmt(u.allocated_usd), true), td(fmt(u.consumed_usd), true), td(fmt(u.remaining_usd), true), td(int(u.calls), true), td(int(u.tokens), true)))))
+          : empty(b.items.length ? 'Ningún usuario de esta página coincide con la búsqueda.' : 'No hay usuarios con consumo o dinero asignado para este filtro.'),
+        pg ? h('div', { class: 'row' },
+          h('button', { class: 'btn', type: 'button', disabled: pg.number <= 0, onclick: () => { st.page = pg.number - 1; load(); } }, '← Anterior'),
+          h('span', { class: 'muted', role: 'status' }, 'Página ' + (pg.number + 1) + ' de ' + Math.max(pg.total_pages, 1) + ' · ' + pg.total_items + ' elementos'),
+          h('button', { class: 'btn', type: 'button', disabled: pg.number + 1 >= pg.total_pages, onclick: () => { st.page = pg.number + 1; load(); } }, 'Siguiente →')) : null,
+        st.role === 'PROFESSOR' ? note('info', 'Profesores', 'Asignado y restante se muestran en cero: el profesor reparte, no recibe dinero. El rol se deduce de las llamadas del curso.') : null);
+    }
+    function courseForm() {
+      const cs = h('select', { 'aria-label': 'Curso a configurar' }, roster.courses.map((c) => h('option', { value: c.id }, c.name)));
+      const totalIn = stepInput(h('input', { type: 'text', inputmode: 'decimal', required: true, value: '' }));
+      const reason = h('input', { type: 'text', required: true, maxlength: '200', size: '30' });
+      const msg = h('div', { class: 'muted', role: 'status' });
+      admin.replaceChildren(h('h2', {}, 'Fijar el total del curso (solo ADMIN)'),
+        h('form', { class: 'inline', onsubmit: async (ev) => {
+          ev.preventDefault();
+          const u = toUnits(totalIn.value);
+          if (u === null) { msg.textContent = 'Monto inválido: número positivo con hasta 4 decimales.'; return; }
+          if (!reason.value.trim()) { msg.textContent = 'El motivo es obligatorio para el ADMIN.'; return; }
+          msg.textContent = '';
+          const res = await guarded(() => api('PUT', '/admin/courses/' + cs.value + '/ai-budget', { body: { total_usd: unitsToString(u), reason: reason.value.trim() }, idempotent: true }), { retry: false });
+          if (res) { flash = responseBox('Total del curso fijado', res); show(current); }
+        } }, h('label', {}, 'Curso', cs), h('label', {}, 'Total de USD del curso', totalIn), h('label', {}, 'Motivo (obligatorio)', reason),
+          h('button', { class: 'btn primary', type: 'submit' }, 'Fijar total'), msg));
+    }
+    courseSel.addEventListener('change', () => { st.course = courseSel.value; st.page = 0; load(); });
+    sizeSel.addEventListener('change', () => { st.size = Number(sizeSel.value); st.page = 0; load(); });
+    search.addEventListener('input', () => { st.search = search.value; load(); });
+    root.append(h('h2', {}, 'Consumo por usuario'),
+      h('p', { class: 'lead' }, 'Profesores y alumnos: asignado, consumido y restante. Solo ADMIN; separado del panel agregado.'),
+      tabs, h('div', { class: 'row' }, h('label', {}, 'Curso ', courseSel), h('label', {}, 'Tamaño ', sizeSel), h('label', {}, 'Búsqueda ', search)),
+      out, admin, resp);
+    setTabs(); courseForm(); await load();
+  } },
+
+  profesor: { label: 'Profesor', render: async (root) => {
+    const bud = await guarded(() => api('GET', '/courses/' + COURSE_A + '/ai-budget', { profile: 'profesor', query: nonAi() }));
+    if (!bud) return;
+    const st = await guarded(() => api('GET', '/courses/' + COURSE_A + '/ai-budget/students', { profile: 'profesor', query: nonAi() }));
+    if (!st) return;
+    const b = bud.body;
+    const byId = new Map(st.body.items.map((s) => [s.student_id, s]));
+    const people = roster.students.filter((s) => s.course_cohort_id === COURSE_A).map((s) => ({ ...s }));
+    for (const s of st.body.items) if (!people.some((p) => p.id === s.student_id)) people.push({ id: s.student_id, name: '(sin nombre en el padrón)', legajo: '', email: '' });
+    const used = draw(b.total_usd) ? draw(b.allocated_usd) / draw(b.total_usd) * 100 : 0;
+    const search = h('input', { type: 'text', 'aria-label': 'Buscar alumno por nombre, legajo o correo', placeholder: 'Buscar por nombre, legajo o correo', size: '34' });
+    const bulkAmt = stepInput(h('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Monto para los seleccionados', size: '8', value: '0.10' }));
+    const bulkMsg = h('span', { class: 'muted', role: 'status' }); const resp = h('div', {});
+    if (flash) { resp.append(flash); flash = null; }
+    const tbody = h('tbody', {}); const checks = new Map();
+    const selectAll = h('input', { type: 'checkbox', 'aria-label': 'Seleccionar todos los visibles', onchange: () => { for (const [, c] of checks) if (!c.closest('tr').hidden) c.checked = selectAll.checked; } });
+    const count = h('span', { class: 'muted', role: 'status' });
+
+    function rowFor(p) {
+      const s = byId.get(p.id) || { allocated_usd: '0.0000', consumed_usd: '0.0000', remaining_usd: '0.0000' };
+      const amt = stepInput(h('input', { type: 'text', inputmode: 'decimal', size: '8', 'aria-label': 'Monto total asignado a ' + p.name, value: s.allocated_usd }));
+      const msg = h('div', { class: 'muted', role: 'status' });
+      const bump = (units) => {
+        const cur = toUnits(amt.value);
+        const next = (cur === null ? toUnits(s.allocated_usd) : cur) + units;
+        amt.value = inputString(next < 0n ? 0n : next);
+      };
+      const chk = h('input', { type: 'checkbox', 'aria-label': 'Seleccionar ' + p.name }); checks.set(p.id, chk);
+      return h('tr', { 'data-search': norm([p.name, p.legajo, p.email, p.id].join(' ')) },
+        h('td', {}, chk), h('td', {}, h('strong', {}, p.name), h('div', { class: 'muted' }, (p.legajo ? 'Legajo ' + p.legajo + ' · ' : '') + (p.email || '')), h('div', { class: 'muted mono', title: p.id }, short(p.id))),
+        td(fmt(s.consumed_usd), true), td(fmt(s.allocated_usd), true), td(fmt(s.remaining_usd), true),
+        h('td', {}, h('div', { class: 'row', style: 'margin:0' }, amt,
+          h('button', { class: 'btn', type: 'button', 'aria-label': 'Restar 0,01', onclick: () => bump(-100n) }, '−0,01'),
+          h('button', { class: 'btn', type: 'button', 'aria-label': 'Sumar 0,01', onclick: () => bump(100n) }, '+0,01'),
+          h('button', { class: 'btn', type: 'button', onclick: () => bump(1000n) }, '+0,10'),
+          h('button', { class: 'btn', type: 'button', onclick: () => bump(5000n) }, '+0,50'),
+          h('button', { class: 'btn', type: 'button', onclick: () => bump(10000n) }, '+1'),
+          h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+            const u = toUnits(amt.value);
+            if (u === null) { msg.textContent = 'Monto inválido: hasta 4 decimales, sin negativos.'; return; }
+            msg.textContent = '';
+            const res = await guarded(() => api('PUT', '/courses/' + COURSE_A + '/ai-budget/students/' + p.id, { profile: 'profesor', body: { allocated_usd: unitsToString(u) }, idempotent: true }), { retry: false });
+            if (res) { flash = responseBox('Asignación a ' + p.name, res); show(current); }
+          } }, 'Asignar')), msg));
+    }
+    people.forEach((p) => tbody.append(rowFor(p)));
+    function applySearch() {
+      const t = norm(search.value.trim()); let n = 0;
+      for (const tr of tbody.children) { const hide = !!t && !tr.dataset.search.includes(t); tr.hidden = hide; if (!hide) n++; }
+      count.textContent = n + ' de ' + people.length + ' alumnos';
+    }
+    search.addEventListener('input', applySearch); applySearch();
+
+    root.append(h('h2', {}, 'Repartir dinero de IA'),
+      h('p', { class: 'lead' }, courseName(COURSE_A) + ' · versión ' + b.version + '. El monto de cada alumno es el total asignado (valor absoluto), no un incremento. Los botones (−0,01, +0,01, +0,10, +0,50 y +1) y las flechas del teclado ajustan el valor del campo.'),
+      note('info', 'Fase 1 informativa', 'Un alumno que gasta todo se muestra, pero no se corta el uso (enforcement: ' + b.enforcement + ').'),
+      h('div', { class: 'grid' },
+        card('Total del curso', fmt(b.total_usd), 'Fijado por el ADMIN'),
+        card('Asignado', fmt(b.allocated_usd), null, [meter(used, 'Asignado ' + Math.round(used) + ' % del total'), h('div', { class: 's' }, Math.round(used) + ' % del total')]),
+        card('Disponible', fmt(b.available_usd), 'Consumido por el curso: ' + fmt(b.consumed_usd))),
+      h('div', { class: 'row' }, h('label', {}, 'Buscar ', search), count),
+      h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Mismo monto total a los seleccionados:'), bulkAmt,
+        h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          const u = toUnits(bulkAmt.value); const ids = [...checks].filter(([, c]) => c.checked && !c.closest('tr').hidden).map(([id]) => id);
+          if (u === null) { bulkMsg.textContent = 'Monto inválido.'; return; }
+          if (!ids.length) { bulkMsg.textContent = 'Seleccioná al menos un alumno.'; return; }
+          bulkMsg.textContent = '';
+          const res = await guarded(() => api('POST', '/courses/' + COURSE_A + '/ai-budget/students/bulk', { profile: 'profesor', body: { student_ids: ids, allocated_usd: unitsToString(u) }, idempotent: true }), { retry: false });
+          if (res) { flash = responseBox('Asignación masiva a ' + ids.length + ' alumnos (todo o nada)', res); show(current); }
+        } }, 'Asignar a seleccionados'), bulkMsg),
+      h('table', {}, h('caption', {}, 'Alumnos de la comisión'),
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, selectAll), th('Alumno'), th('Consumido', 1), th('Asignado', 1), th('Restante', 1), th('Nuevo total asignado y acciones'))), tbody),
+      resp);
+  } },
+};
+
+// ---------------------------------------------------------------- navegación
+async function show(name) {
+  if (!VIEWS[name]) name = 'resumen';
+  current = name;
+  if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
+  $('#tabs').querySelectorAll('button').forEach((b) => { if (b.dataset.view === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  showError(null);
+  $('#view').replaceChildren(h('p', { role: 'status' }, 'Cargando…'));
+  const shell = h('section', {});
+  try { await VIEWS[name].render(shell); } catch (e) { console.error(e); showError(new ApiError(null, 0, '—'), () => show(name)); }
+  if (!shell.childElementCount) shell.append(note('warn', 'No se pudo mostrar esta vista', 'Revisá el aviso de arriba y usá Reintentar cuando el problema se resuelva.'));
+  if (current === name) $('#view').replaceChildren(shell);
+}
+
+function updateIdentityNote() {
+  $('#identityNote').textContent = $('#identity').value === 'admin'
+    ? 'El borde inyecta X-User-Roles: ADMIN en las vistas de administración; la vista del profesor usa siempre la identidad del docente.'
+    : 'El borde inyecta un usuario sin rol ADMIN: las vistas de administración deben responder 403.';
+}
+
+async function boot() {
+  try { roster = await (await fetch('/roster.json')).json(); } catch (e) { console.error(e); }
+  $('#tabs').append(...Object.entries(VIEWS).map(([k, v]) => h('button', { type: 'button', 'data-view': k, onclick: () => show(k) }, v.label)));
+  for (const id of ['#identity', '#from', '#to', '#includeNonAi']) $(id).addEventListener('change', () => { updateIdentityNote(); show(current); });
+  window.addEventListener('hashchange', () => { const n = location.hash.slice(1); if (n !== current) show(n); });
+  updateIdentityNote();
+  show(location.hash.slice(1) || 'resumen');
+}
+boot();
+</script>
+</body>
+</html>
