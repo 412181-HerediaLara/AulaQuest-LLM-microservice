@@ -218,6 +218,35 @@ curl -s -X PUT "$LLM/model-assignments/moderator" \
 | `llm_tutor_intents_total{intent="unclassified"}` | Si es casi todo, el clasificador no funciona |
 | `llm_tutor_intent_failures_total{reason=…}` | Dice por qué no decidió: `timeout`, `budget`, `unavailable`, `error` |
 
+5. **Todo junto, con un script.** `scripts/smoke-tutor-desplegado.sh` recorre el tutor ya
+   desplegado: respuesta del modelo y su tiempo, idempotencia, continuación de una conversación,
+   los guardarraíles (manipulación, mensaje fuera de tema y pedido de la solución con riesgo alto),
+   la validación del pedido y la identidad. Marca cada caso como `OK`, `FALLO`, `AVISO` o `INFO`.
+
+   ```bash
+   # Directo al servicio, desde la red interna
+   BASE_URL=http://llm-service:8084 bash scripts/smoke-tutor-desplegado.sh
+
+   # Por el API Gateway: pide el token de servicio sin mostrarlo
+   VIA_GATEWAY=1 BASE_URL=http://<gateway>:8080 bash scripts/smoke-tutor-desplegado.sh
+   ```
+
+   - **No es de solo lectura.** Crea conversaciones de prueba y hace unas 6 consultas al proveedor.
+     Usa un alumno y un desafío nuevos en cada corrida, para no chocar con las cuotas.
+   - Sirve con el modelo real: no espera los textos del bot. `scripts/probar-bot-tutor.sh` sigue
+     siendo solo para el bot.
+   - Si la función `moderator` no tiene un modelo real, el caso del mensaje fuera de tema sale
+     como `AVISO`: el clasificador deja pasar todo.
+   - No cubre la nota del evaluador, la cuota agotada ni que el material del curso entre al prompt.
+   - **Se ejecutó en local, en modo directo, con el bot y con el modelo real** (2026-10-12, sobre
+     `develop` en `59e6364b`). Con el bot: 0 fallos y 1 aviso, el del clasificador. Con
+     `gpt-oss-120b` en el tutor y `gpt-oss-20b` en `moderator`: 0 fallos y 0 avisos, respuesta en
+     1,46 s, y el clasificador cortó el mensaje fuera de tema y el pedido de la solución.
+   - **No se ejecutó en el servidor ni por el API Gateway.** Los tiempos son locales.
+   - **Con solo cargar la clave en el entorno no alcanza.** En esa prueba, con `GROQ_API_KEY`
+     presente en el contenedor el tutor siguió respondiendo con el bot hasta completar los pasos 1
+     a 5. Si el caso 1 muestra «¿Qué estructura o patrón te ayudaría a resolver…», responde el bot.
+
 Para una medición más completa, repetir la de [`medicion-modelo-real.md`](medicion-modelo-real.md)
 y la de la sección «Capa 4» de [`tutor-como-funciona.md`](tutor-como-funciona.md). **A verificar en
 el servidor:** los tiempos; los medidos son locales.
