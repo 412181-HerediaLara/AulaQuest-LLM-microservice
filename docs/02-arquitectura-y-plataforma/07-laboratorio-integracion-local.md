@@ -81,6 +81,28 @@ El PDF semilla y la cuenta de solo lectura anteriores se retiraron deliberadamen
 activo en tests, scripts ni runtime y no son un requisito de #7446. La carga/descarga real de objetos se
 verifica con credenciales de bootstrap; los escenarios de integración de ingesta quedan en #7614.
 
+### Suite aislada Garage/Testcontainers (#7614)
+
+`ObjectStorageGarageIT` no usa el servicio `garage` de Compose: inicia su propio
+`dxflrs/garage:v2.3.0` efímero mediante Testcontainers, con volumen de datos descartable, bucket
+`course-materials`, región `garage`, credenciales exclusivamente de prueba y un puerto S3 dinámico.
+Por eso requiere un Docker Engine disponible, pero no levantar el laboratorio ni publicar puertos fijos.
+
+La suite sube un PDF de fixture, genera una URL GET prefirmada con AWS SDK v2 y comprueba tanto la
+descarga S3 directa como la realizada por `PresignedObjectDownloadAdapter`. La URL se firma y consume
+sin alterar host, puerto ni query; la allowlist del test admite exactamente el `host:puerto` dinámico del
+contenedor. También cubre key inexistente (`404`), límite de bytes (`413`) y rechazo previo por allowlist.
+
+Desde la raíz del repositorio, ejecutar sólo esta integración con:
+
+```bash
+./mvnw -pl app test-compile failsafe:integration-test failsafe:verify \
+  -Dit.test=ObjectStorageGarageIT
+```
+
+En CI forma parte de `./mvnw verify` cuando Docker está disponible. Las credenciales, objetos y puertos
+de esta suite no son configuración del runtime ni sustituyen el Garage persistente del laboratorio.
+
 ## Escenarios de prueba (UUIDs mágicos)
 
 Para probar cómo reacciona la interfaz y el backend a distintas respuestas del servicio de cursos
