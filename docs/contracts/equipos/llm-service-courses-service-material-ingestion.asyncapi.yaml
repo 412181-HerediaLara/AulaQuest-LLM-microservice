@@ -10,7 +10,7 @@ info:
     Tema 02 y consumidos por Tema 07) y `llm.events` (MATERIAL_INDEXED / MATERIAL_INDEXING_FAILED,
     publicados por Tema 07 y consumidos por Tema 02).
 
-    Envelope de plataforma de seis campos con eventVersion = 1, JSON plano, eventType en
+    Envelope de plataforma de seis campos con event_version = 1, JSON plano, event_type en
     MAYÚSCULAS_CON_GUION_BAJO; los payloads de RAG usan snake_case. traceparent y X-Request-Id viajan
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
@@ -40,7 +40,7 @@ channels:
     address: courses.events
     x-topic-status: available
     description: >
-      Dominio Cursos (Tema 02). courses-service publica; llm-service consume filtrando por eventType.
+      Dominio Cursos (Tema 02). courses-service publica; llm-service consume filtrando por event_type.
       Message key = course_cohort_id.
     messages:
       courseMaterialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
@@ -50,7 +50,7 @@ channels:
     x-topic-status: available
     description: >
       Dominio Evaluación LLM (Tema 07). llm-service publica el resultado de la ingesta;
-      courses-service consume filtrando por eventType. Message key = material_id.
+      courses-service consume filtrando por event_type. Message key = material_id.
     messages:
       materialIndexed: { $ref: '#/components/messages/MaterialIndexed' }
       materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
@@ -97,27 +97,27 @@ components:
     MessageHeaders:
       type: object
       description: >
-        Headers del mensaje Kafka (no forman parte del envelope JSON). eventVersion va solo en el
+        Headers del mensaje Kafka (no forman parte del envelope JSON). event_version va solo en el
         envelope, no como header. La correlación nunca viaja en el payload.
       required: [eventId, eventType, traceparent, X-Request-Id]
       properties:
-        eventId: { type: string, format: uuid, description: "Repite envelope.eventId." }
-        eventType: { type: string, description: "Repite envelope.eventType." }
+        eventId: { type: string, format: uuid, description: "Repite envelope.event_id." }
+        eventType: { type: string, description: "Repite envelope.event_type." }
         traceparent: { type: string, description: "W3C trace context válido: 00-<32 hex>-<16 hex>-<2 hex>." }
         X-Request-Id: { type: string, minLength: 1, maxLength: 200, description: "Id de correlación obligatorio." }
     Envelope:
       type: object
       description: >
         Envelope común de plataforma: exactamente estos seis campos, todos obligatorios.
-      required: [eventId, eventType, eventVersion, timestamp, producer, payload]
+      required: [event_id, event_type, event_version, timestamp, producer, payload]
       additionalProperties: false
       properties:
-        eventId: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
-        eventType:
+        event_id: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
+        event_type:
           type: string
           pattern: '^[A-Z0-9_]+$'
           description: "Hecho ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO."
-        eventVersion: { type: integer, const: 1, description: "La plataforma acepta solo 1." }
+        event_version: { type: integer, const: 1, description: "La plataforma acepta solo 1." }
         timestamp: { type: string, format: date-time, pattern: 'Z$', description: "ISO-8601 UTC terminado en Z." }
         producer:
           type: string
@@ -158,7 +158,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: COURSE_MATERIAL_PUBLISHED }
+            event_type: { const: COURSE_MATERIAL_PUBLISHED }
             payload:
               type: object
               required:
@@ -195,7 +195,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: COURSE_MATERIAL_RETIRED }
+            event_type: { const: COURSE_MATERIAL_RETIRED }
             payload:
               type: object
               required: [material_id, version, course_cohort_id, retired_by, retired_at]
@@ -211,7 +211,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: MATERIAL_INDEXED }
+            event_type: { const: MATERIAL_INDEXED }
             payload:
               type: object
               required: [material_id, version, course_cohort_id, chunk_count]
@@ -228,7 +228,7 @@ components:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            eventType: { const: MATERIAL_INDEXING_FAILED }
+            event_type: { const: MATERIAL_INDEXING_FAILED }
             payload:
               type: object
               required: [material_id, version, course_cohort_id, failure_reason]

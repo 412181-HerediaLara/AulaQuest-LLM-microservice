@@ -94,26 +94,18 @@ Nothing beyond the `/decisions` request itself — the synchronous integration i
 
 ## What Tema 07 gives Tema 11 (Kafka)
 
-**`MESSAGE_UNBLOCKED`** on topic **`llm.events`** (assigned by contratos-kafka, not yet created on the shared broker), key **`message_id`** — published when a teacher reverses a block (`resolution: REVERSED`). `llm.events` mixes several event types (scores, closed attempts): **filter by `event_type`**, discard the rest, and use your own consumer group (`tema-11-...-group`). The `MESSAGE_UNBLOCKED` example in contratos-kafka §4.2 is illustrative; this is the real one:
-```json
-{
-  "event_id": "a1b2c3d4-0000-4000-8000-000000000001",
-  "event_type": "MESSAGE_UNBLOCKED",
-  "event_version": 1,
-  "timestamp": "2026-09-18T20:51:03Z",
-  "producer": "tema-07-llm-service",
-  "payload": {
-    "message_id": "msg-002", "incident_id": "eee5cf4d-2903-42dd-bcc8-fead34b06450",
-    "course_id": "curso-42", "user_id": "alumno-1", "resolved_by": "doc-1",
-    "resolution": "REVERSED", "resolution_reason": "Los enlaces eran material de la catedra, falso positivo."
-  }
-}
-```
-Every message also carries the mandatory headers `eventId`, `eventType`, `traceparent` (W3C) and `X-Request-Id`. Tema 07 also attempts a complementary HTTP notice: `POST` through the Gateway to `/api/notifications/v1/moderation-events` (an **assumed** route, best effort, runs mock/log-only with `NOTIFICATIONS_ENABLED=false`) — that notice goes to `notification-service`, not to Tema 11 directly, mentioned only for full picture. **On reversing a block, Tema 11 is the one who must publish/show the message in the chat** — Tema 07 only signals it happened, it does not reinsert the message.
+**Proposed, not implemented:** `MESSAGE_UNBLOCKED`. There is no producer for this event in the
+current `llm-service` codebase, so neither a Kafka topic/key nor a payload example in this document
+is an active contract. The former example is historical only and must not be used for integration.
+Tema 11 and Tema 07 must first decide whether a reversal is notified through Kafka or an approved
+HTTP callback, then agree the owning service, schema and rollout before an executable contract is
+published. Tema 07 never reinserts a chat message itself.
 
 ## Critical blockers
 
-None from external infrastructure (unlike Tema 02's Golden Set). The only real blocker is data: until Tema 11 sends a real `sender_id` (see open point C1), incidents have no real owner and appeals cannot be validated against their legitimate owner. On the Kafka side, `llm.events` must be created on the shared broker by the notifications team before `MESSAGE_UNBLOCKED` flows there.
+The decision for `MESSAGE_UNBLOCKED` (Kafka versus an approved HTTP callback) is unresolved; no
+integration must depend on it. Independently, until Tema 11 sends a real `sender_id` (see C1),
+incidents have no real owner and appeals cannot be validated against their legitimate owner.
 
 ## Open points to confirm with Tema 11
 
@@ -129,4 +121,7 @@ Out of scope for Tema 11: the 30/90-day retention periods are a product/security
 
 ## Reasoning
 
-A 2026-09-26 Kafka audit confirmed `MESSAGE_UNBLOCKED` is implemented; since contratos-kafka assigned one topic per domain, it is published on `llm.events` keyed by `message_id`, with the six-field envelope (`event_version: 1`) and the mandatory `eventId`, `eventType`, `traceparent` (W3C) and `X-Request-Id` headers. The audit found a correlation-propagation gap in the Kafka-to-Kafka flow; it must be fixed in code and tests, not relaxed in the contract. Next steps: Tema 11 confirms or corrects C1-C6 one by one, starting with C1 (real `sender_id`), which blocks appeals from making sense; once a point is agreed, `llm-service-v1-moderacion.openapi.yaml` and the pendientes tracker in the Tema 07 repo are updated the same day and this document stops listing it as open. The attached `tema-11-chat.md` is the Spanish source of this contract.
+An older audit entry asserted that `MESSAGE_UNBLOCKED` was implemented. A source review found no
+producer, so that assertion is superseded by the proposal status above. The remaining agreed
+synchronous moderation API is unaffected. Tema 11 must resolve C1-C6, including C5, before a
+notification contract is made executable.
