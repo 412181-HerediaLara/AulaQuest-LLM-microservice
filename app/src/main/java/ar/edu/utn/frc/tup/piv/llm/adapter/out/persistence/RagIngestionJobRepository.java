@@ -193,14 +193,13 @@ public class RagIngestionJobRepository {
         > 0;
   }
 
-  /** Manda un trabajo a la Dead-Letter Queue sin más reintentos (CA4) y lo deja
-   * registrado en {@code event_dead_letter} (CA2). Transaccional para que el
-   * estado terminal y su traza no puedan divergir, aunque el UPDATE no matchee.
+  // Transaccional para que el estado terminal y su traza en event_dead_letter
+  // (CA2) no puedan divergir, aunque el UPDATE no matchee.
+  /** Manda un trabajo a la Dead-Letter Queue sin más reintentos (CA4).
    * @param id trabajo a descartar.
    * @param attempts intentos consumidos hasta el fallo.
    * @param reason causa legible del descarte.
-   * @return {@code false} si el trabajo ya no estaba RUNNING (retirado o
-   *     cerrado por otro proceso) */
+   * @return {@code false} si ya no estaba RUNNING (retirado o cerrado) */
   @Transactional
   public boolean markDeadLetter(UUID id, int attempts, String reason) {
     int updated =
@@ -217,9 +216,9 @@ public class RagIngestionJobRepository {
     return updated > 0;
   }
 
-  /** Marca un trabajo como FAILED pero recuperable (HU #3989, tarea 3996). En
-   * los de referencia (FILE) purga la URL prefirmada (secreto que vence en 30
-   * min): reintentar exige republicar.
+  // En los de referencia (FILE) purga la URL prefirmada, un secreto que vence
+  // en 30 min: reintentarlos exige que Cursos republique.
+  /** Marca un trabajo como FAILED pero recuperable (HU #3989, tarea 3996).
    * @param id trabajo a marcar
    * @param attempts intentos consumidos hasta el fallo
    * @param reason causa legible del fallo

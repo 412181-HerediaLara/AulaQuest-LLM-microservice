@@ -320,11 +320,9 @@ public class RagIngestionJobWorker {
     };
   }
 
-  /** Descarga el PDF por la URL prefirmada, valida el descriptor declarado
-   * (tipo y tamaño), la huella SHA-256 (#7606) y la firma binaria, y extrae
-   * texto y páginas. Los jobs
-   * anteriores al contrato de referencia (sin {@code mediaType}) siguen por el
-   * Gateway con su ruta relativa, para no morir al desplegar (T17).
+  /** Descarga por URL prefirmada, valida tipo, tamaño, SHA-256 (#7606) y
+   * firma, y extrae. Los jobs sin {@code mediaType}, previos al contrato,
+   * siguen por el Gateway para no morir al desplegar (T17).
    * @param job trabajo FILE
    * @return las páginas extraídas y el binario descargado */
   private Extraction extractFile(RagIngestionJob job) {

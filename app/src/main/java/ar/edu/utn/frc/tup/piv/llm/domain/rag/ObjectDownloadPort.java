@@ -10,6 +10,6 @@ public interface ObjectDownloadPort {
    * @param traceparent contexto de traza a propagar, o {@code null}
    * @param requestId identificador de correlación a propagar
    * @return los bytes del documento y su SHA-256, calculado al leerlos
-   * @throws ObjectDownloadException si la descarga falla, se rechaza o supera el tope */
+   * @throws ObjectDownloadException si la descarga falla o supera el tope */
   DownloadedObject download(String presignedUrl, String traceparent, String requestId);
 }

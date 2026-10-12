@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
@@ -252,17 +253,26 @@ public class RagDocumentRepository {
         .findFirst();
   }
 
-  /** Serializa, hasta el fin de la transacción, las escrituras de un mismo
-   * material de la cohorte (#7608). La comprobación por hash corre antes de
-   * vectorizar y sin lock: dos procesos del mismo material la pasan a la vez, y
-   * sin este candado los dos guardarían sus fragmentos.
+  // La búsqueda por hash del indexador corre antes de vectorizar y sin lock:
+  // dos procesos del mismo material la pasan a la vez y, sin este candado, los
+  // dos guardarían sus fragmentos.
+  /** Toma el candado del material hasta el fin de la transacción y repite la
+   * búsqueda por hash (#7608).
    * @param courseCohortId cohorte propietaria
-   * @param contentId identidad del material */
-  public void lockMaterial(UUID courseCohortId, String contentId) {
+   * @param contentId identidad del material
+   * @param contentHash SHA-256 del contenido, o {@code null}
+   * @throws MaterialAlreadyIndexedException si ya hay una versión con ese hash */
+  public void lockAndRequireNotIndexed(
+      UUID courseCohortId, String contentId, String contentHash) {
     jdbc.query(
         "select pg_advisory_xact_lock(hashtextextended(?, 0))",
         (RowCallbackHandler) rs -> { },
         "llm:rag-material:" + courseCohortId + ":" + contentId);
+    findByContentAndHash(courseCohortId, contentId, contentHash)
+        .ifPresent(
+            existing -> {
+              throw new MaterialAlreadyIndexedException(existing);
+            });
   }
 
   /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en

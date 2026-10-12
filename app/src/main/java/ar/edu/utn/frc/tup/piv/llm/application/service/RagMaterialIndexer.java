@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -231,17 +232,8 @@ public class RagMaterialIndexer {
           if (!ingestionJobs.isRunning(job.id())) {
             throw new MaterialRemovedException(contentId);
           }
-          // #7608: con el candado tomado se repite la búsqueda por hash. Si otro
-          // proceso del mismo material ya escribió, se devuelve lo suyo y no se
-          // guardan fragmentos duplicados.
-          documents.lockMaterial(courseCohortId, contentId);
-          Optional<RagDocument> writtenMeanwhile =
-              contentHash == null
-                  ? Optional.empty()
-                  : documents.findByContentAndHash(courseCohortId, contentId, contentHash);
-          if (writtenMeanwhile.isPresent()) {
-            return writtenMeanwhile.get();
-          }
+          // #7608: si otro proceso del mismo material ya escribió, se aborta.
+          documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
           documents.saveMaterial(toWrite, job.source(), contentHash);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
@@ -270,7 +262,7 @@ public class RagMaterialIndexer {
     String contentId = document.contentId();
     int version = document.version();
     try {
-      return write.apply(document);
+      return MaterialAlreadyIndexedException.orExisting(() -> write.apply(document));
     } catch (DuplicateKeyException collision) {
       if (!RagDocumentRepository.isOneActiveVersionCollision(collision)) {
         throw collision;
@@ -288,9 +280,10 @@ public class RagMaterialIndexer {
           .isPresent()) {
         return documents.findActiveByContent(courseCohortId, contentId).get(0);
       }
-      return write.apply(
+      RagDocument passive =
           new RagDocument(
-              document.identity(), document.metadata(), new RagDocument.Lifecycle(false)));
+              document.identity(), document.metadata(), new RagDocument.Lifecycle(false));
+      return MaterialAlreadyIndexedException.orExisting(() -> write.apply(passive));
     }
   }
 
