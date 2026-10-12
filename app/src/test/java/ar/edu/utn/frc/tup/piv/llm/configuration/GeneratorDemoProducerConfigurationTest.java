@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
-import ar.edu.utn.frc.tup.piv.llm.configuration.GeneratorDemoProducerConfiguration.DemoProducerGuard;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RealProducerMembershipGuardConfiguration.RealProducerMembershipGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
@@ -48,7 +47,6 @@ class GeneratorDemoProducerConfigurationTest {
         .run(
             context -> {
               assertThat(context).hasNotFailed();
-              assertThat(context).hasSingleBean(DemoProducerGuard.class);
               assertThat(context).hasSingleBean(FakeOnlyQuestionModel.class);
               assertThat(context).doesNotHaveBean(RealProducerMembershipGuard.class);
             });
@@ -65,18 +63,24 @@ class GeneratorDemoProducerConfigurationTest {
   void failsWithAClearMessageWhenThereIsNoMaterial() {
     runner
         .withPropertyValues(JOBS, DEMO, FAKE, DEV)
-        .run(
-            context ->
-                assertFailureMentions(context, "producer=demo", "demo-material.path"));
+        .run(context -> assertFailureMentions(context, "producer=demo", "demo-material.path"));
   }
 
   @Test
   void failsWithAClearMessageWhenRagAndDemoMaterialAreBothRegistered() {
     withMaterial(runner, "demoMaterial", "ragMaterial")
         .withPropertyValues(JOBS, DEMO, FAKE, DEV)
-        .run(
-            context ->
-                assertFailureMentions(context, "producer=demo", "material.source"));
+        .run(context -> assertFailureMentions(context, "producer=demo", "material.source"));
+  }
+
+  @Test
+  void theMaterialMessageComesBeforeAnyBeanThatInjectsASingleMaterial() {
+    // Con dos materiales, un bean que pide uno solo fallaría con un error genérico de Spring si el
+    // chequeo corriera después de crearlo.
+    withMaterial(runner, "demoMaterial", "ragMaterial")
+        .withBean(SingleMaterialConsumer.class)
+        .withPropertyValues(JOBS, DEMO, FAKE, DEV)
+        .run(context -> assertFailureMentions(context, "producer=demo", "material.source"));
   }
 
   @Test
@@ -97,13 +101,13 @@ class GeneratorDemoProducerConfigurationTest {
   void doesNotApplyToTheRealOrSimulatedProducersNorWithJobsOff() {
     withMaterial(runner, "demoMaterial")
         .withPropertyValues(JOBS, "llm.generator.jobs.producer=simulated", MEMBERSHIP_OFF)
-        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(DemoProducerGuard.class));
+        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(FakeOnlyQuestionModel.class));
     withMaterial(runner, "demoMaterial")
         .withPropertyValues(JOBS, "llm.generator.jobs.producer=real")
-        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(DemoProducerGuard.class));
+        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(FakeOnlyQuestionModel.class));
     withMaterial(runner, "demoMaterial")
         .withPropertyValues(DEMO, FAKE, DEV)
-        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(DemoProducerGuard.class));
+        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(FakeOnlyQuestionModel.class));
   }
 
   @Test
@@ -116,10 +120,21 @@ class GeneratorDemoProducerConfigurationTest {
   private static void assertFailureMentions(
       AssertableApplicationContext context, String first, String second) {
     assertThat(context).hasFailed();
-    assertThat(context.getStartupFailure())
-        .rootCause()
+    // Un BeanFactoryPostProcessor falla sin envoltorio; los beans, con una cadena de causas.
+    Throwable root = context.getStartupFailure();
+    while (root.getCause() != null) {
+      root = root.getCause();
+    }
+    assertThat(root)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(first)
         .hasMessageContaining(second);
+  }
+
+  /** Bean de prueba que, como los servicios reales, inyecta un único material. */
+  static final class SingleMaterialConsumer {
+    SingleMaterialConsumer(GeneratorMaterialPort material) {
+      assertThat(material).isNotNull();
+    }
   }
 }

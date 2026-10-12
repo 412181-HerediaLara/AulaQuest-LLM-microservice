@@ -22,6 +22,14 @@ preguntas de un modelo falso.
 - `compose.server.yaml`, `.env.example` y `application.yml`: variables y comentarios del modo prueba.
 - Sin migraciones, sin cambios de OpenAPI/AsyncAPI, sin dependencias nuevas.
 
+## Montaje del material en el server
+
+El compose del server está editado a mano y monta `./generator-material.json` directamente en
+`/etc/llm/generator-material.json`. El `compose.server.yaml` del repo usa `${LLM_GENERATOR_DEMO_MATERIAL_FILE:-/dev/null}`
+en la misma ruta: si algún día se reemplaza el compose del server por el del repo, hay que sumar
+`LLM_GENERATOR_DEMO_MATERIAL_FILE=./generator-material.json` al `.env`; sin eso `demo` arranca con `/dev/null` y
+falla con «el material de la demo no existe».
+
 ## Riesgo de despliegue (revisado contra el server)
 
 El proveedor fake solo existe con el perfil `dev`/`test`, y ese perfil también habilita `FakeEmbeddingAdapter`,

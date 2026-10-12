@@ -8,10 +8,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
-import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,39 +55,37 @@ public class GeneratorDemoProducerConfiguration {
   }
 
   /**
-   * Verifica al arrancar lo que el productor demo necesita, con mensaje claro.
-   * @param material puertos de material registrados
+   * Verifica al arrancar lo que el productor demo necesita. Corre antes de
+   * crear ningún bean, así su mensaje sale primero y no un error genérico de
+   * inyección cuando hay dos materiales.
    * @param environment entorno con perfiles y propiedades
-   * @return marca de que las precondiciones se verificaron
+   * @return verificación de las precondiciones sobre las definiciones de beans
    */
   @Bean
-  DemoProducerGuard demoProducerGuard(
-      ObjectProvider<GeneratorMaterialPort> material, Environment environment) {
-    List<GeneratorMaterialPort> ports = material.stream().toList();
-    if (ports.isEmpty()) {
-      throw new IllegalStateException(
-          "llm.generator.jobs.producer=demo exige material en memoria: definí"
-              + " llm.generator.demo-material.path");
-    }
-    if (ports.size() > MAX_MATERIAL_PORTS) {
-      throw new IllegalStateException(
-          "llm.generator.jobs.producer=demo no admite el material del RAG: dejá"
-              + " llm.generator.material.source vacío y usá solo"
-              + " llm.generator.demo-material.path");
-    }
-    boolean fakeEnabled =
-        environment.getProperty("llm.provider.fake.enabled", Boolean.class, false);
-    if (!fakeEnabled || !environment.acceptsProfiles(Profiles.of("dev", "test"))) {
-      throw new IllegalStateException(
-          "llm.generator.jobs.producer=demo exige el proveedor fake: perfil dev (o test) y"
-              + " llm.provider.fake.enabled=true");
-    }
-    LOG.warn(
-        "llm.generator.jobs.producer=demo: material de prueba y modelo falso,"
-            + " el contenido no es real");
-    return new DemoProducerGuard();
+  static BeanFactoryPostProcessor demoProducerGuard(Environment environment) {
+    return beanFactory -> {
+      int ports = beanFactory.getBeanNamesForType(GeneratorMaterialPort.class, true, false).length;
+      if (ports == 0) {
+        throw new IllegalStateException(
+            "llm.generator.jobs.producer=demo exige material en memoria: definí"
+                + " llm.generator.demo-material.path");
+      }
+      if (ports > MAX_MATERIAL_PORTS) {
+        throw new IllegalStateException(
+            "llm.generator.jobs.producer=demo no admite el material del RAG: dejá"
+                + " llm.generator.material.source vacío y usá solo"
+                + " llm.generator.demo-material.path");
+      }
+      boolean fakeEnabled =
+          environment.getProperty("llm.provider.fake.enabled", Boolean.class, false);
+      if (!fakeEnabled || !environment.acceptsProfiles(Profiles.of("dev", "test"))) {
+        throw new IllegalStateException(
+            "llm.generator.jobs.producer=demo exige el proveedor fake: perfil dev (o test) y"
+                + " llm.provider.fake.enabled=true");
+      }
+      LOG.warn(
+          "llm.generator.jobs.producer=demo: material de prueba y modelo falso,"
+              + " el contenido no es real");
+    };
   }
-
-  /** Marca de que el productor demo arrancó con sus precondiciones cumplidas. */
-  record DemoProducerGuard() { }
 }
