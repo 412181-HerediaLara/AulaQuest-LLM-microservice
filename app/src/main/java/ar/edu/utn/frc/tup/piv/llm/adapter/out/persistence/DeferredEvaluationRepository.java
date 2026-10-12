@@ -106,6 +106,78 @@ public class DeferredEvaluationRepository {
         maxRetries);
   }
 
+  /** Estaciona un intento que espera algo externo (la bolsa del curso): queda
+   * {@code DEFERRED} pero sin próxima fecha, así que ningún claim lo toma. Si
+   * lo estaba reintentando, el reintento que el claim contó no se le cobra.
+   * @param attempt intento con su transcripción
+   * @param reason motivo con el que espera */
+  public void park(DeferredAttempt attempt, String reason) {
+    jdbc.update(
+        """
+        insert into llm.deferred_evaluations (
+          attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
+          last_reason, next_retry_at, incident_id, max_retries
+        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, null, null, ?)
+        on conflict (attempt_id) do update set
+          transcript = excluded.transcript,
+          challenge_id = coalesce(excluded.challenge_id, deferred_evaluations.challenge_id),
+          retry_count = case
+            when deferred_evaluations.state = 'RUNNING'
+              then greatest(deferred_evaluations.retry_count - 1, 0)
+            when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED') then 0
+            else deferred_evaluations.retry_count
+          end,
+          max_retries = case
+            when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED')
+              then excluded.max_retries
+            else deferred_evaluations.max_retries
+          end,
+          state = 'DEFERRED',
+          last_reason = excluded.last_reason,
+          next_retry_at = null,
+          updated_at = now()
+        """,
+        attempt.attemptId(),
+        attempt.courseCohortId(),
+        attempt.learnerId(),
+        attempt.challengeId(),
+        toJson(attempt.transcript()),
+        reason,
+        maxRetries);
+  }
+
+  /** @param reason motivo con el que esperan los intentos estacionados
+   * @param limit máximo de cursos a devolver
+   * @return cursos con intentos estacionados por ese motivo */
+  public List<UUID> parkedCohorts(String reason, int limit) {
+    return jdbc.queryForList(
+        """
+        select distinct course_cohort_id from llm.deferred_evaluations
+        where state = 'DEFERRED' and next_retry_at is null and last_reason = ?
+        limit ?
+        """,
+        UUID.class,
+        reason,
+        limit);
+  }
+
+  /** Devuelve a la cola los intentos estacionados de un curso: quedan
+   * vencidos ahora y el claim los toma por orden de llegada.
+   * @param courseCohortId curso cuya espera terminó
+   * @param reason motivo con el que esperaban
+   * @return intentos despertados */
+  public int wakeParked(UUID courseCohortId, String reason) {
+    return jdbc.update(
+        """
+        update llm.deferred_evaluations
+        set next_retry_at = now(), updated_at = now()
+        where course_cohort_id = ? and state = 'DEFERRED'
+          and next_retry_at is null and last_reason = ?
+        """,
+        courseCohortId,
+        reason);
+  }
+
   /** Toma hasta {@code limit} filas vencidas y las pasa a {@code RUNNING}.
    * {@code SKIP LOCKED} evita que dos workers tomen la misma fila; el mismo
    * {@code UPDATE} cuenta el reintento y fija {@code last_attempt_at}.
@@ -118,7 +190,7 @@ public class DeferredEvaluationRepository {
           select attempt_id
           from llm.deferred_evaluations
           where state = 'DEFERRED' and next_retry_at <= now() and retry_count < max_retries
-          order by next_retry_at
+          order by next_retry_at, created_at
           limit ?
           for update skip locked
         )

@@ -111,6 +111,27 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
+  void aRetryThatWaitsForTheCourseBudgetIsNeitherAFailureNorAnAnnouncement() {
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.BUDGET_PENDING);
+
+    worker.retryDue();
+
+    verify(deferred, never()).recordRetryFailure(any(), any(), any());
+    verify(recorder, never()).recordRetryExhausted(any());
+  }
+
+  @Test
+  void theAttemptsWaitingForTheBudgetAreResumedBeforeTheDueRetriesAreClaimed() {
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
+
+    worker.retryDue();
+
+    var order = org.mockito.Mockito.inOrder(recorder, deferred);
+    order.verify(recorder).resumeBudgetParked(policy.batchSize());
+    order.verify(deferred).claimDueRetries(policy.batchSize());
+  }
+
+  @Test
   void aRetryWhoseChallengeHasNoCalibrationCountsAsAFailedRetryAndKeepsTheRow() {
     when(evaluation.retry(any())).thenThrow(new CalibrationNotAssignedException(challengeId));
 

@@ -80,6 +80,8 @@ public class DeferredEvaluationRetryWorker {
       initialDelayString = "${llm.evaluation.deferred-retry.initial-delay-ms:60000}")
   public void retryDue() {
     transactions.executeWithoutResult(status -> releaseStale());
+    // Vuelven a la cola los que esperaban una bolsa que ya tiene saldo.
+    transactions.executeWithoutResult(status -> recorder.resumeBudgetParked(policy.batchSize()));
     List<DeferredEvaluationEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize()));
     if (due != null) {

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -15,13 +16,34 @@ public class EvaluationAvailabilityService {
    * {@code PendingEvaluationWorker} sea capaz de evaluar las filas encoladas. */
   private final boolean gateEnabled;
 
+  /** Compuerta de la bolsa del curso (US #7901), apagada por defecto. */
+  private final CourseBudgetGate budget;
+
   /** @param s persistencia del estado de calibración y de la cola
-   * @param gateEnabledParam activa la compuerta; {@code false} por defecto */
+   * @param gateEnabledParam activa la compuerta; {@code false} por defecto
+   * @param budgetParam compuerta de la bolsa del curso */
+  @Autowired
   public EvaluationAvailabilityService(
       CalibrationWorkflowService.CalibrationWorkflowStore s,
-      @Value("${llm.evaluations.calibration-gate-enabled:false}") boolean gateEnabledParam) {
+      @Value("${llm.evaluations.calibration-gate-enabled:false}") boolean gateEnabledParam,
+      CourseBudgetGate budgetParam) {
     store = s;
     gateEnabled = gateEnabledParam;
+    budget = budgetParam;
+  }
+
+  /** Sin compuerta de bolsa: solo la de calibración.
+   * @param s persistencia del estado de calibración y de la cola
+   * @param gateEnabledParam activa la compuerta; {@code false} por defecto */
+  public EvaluationAvailabilityService(
+      CalibrationWorkflowService.CalibrationWorkflowStore s, boolean gateEnabledParam) {
+    this(s, gateEnabledParam, CourseBudgetGate.disabled());
+  }
+
+  /** @param courseCohortId curso/cohorte del intento
+   * @return {@code true} si su bolsa se gastó y el intento tiene que esperar */
+  public boolean budgetExhausted(UUID courseCohortId) {
+    return budget.exhausted(courseCohortId);
   }
 
   /** Encola si no hay calibración activa. Falso si la compuerta está apagada.

@@ -1,0 +1,243 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** US #7901: con la bolsa del curso gastada el evaluador no invoca al modelo, deja el intento
+ * esperando sin avisar una caída y lo evalúa una sola vez al reponerse, contra la base real. */
+class CourseBudgetDeferralIT extends AbstractIntegrationIT {
+  private static final String REASON = "COURSE_BUDGET_EXHAUSTED";
+
+  @Autowired private AttemptEvaluationService evaluation;
+  @Autowired private DeferredEvaluationRetryWorker worker;
+  @Autowired private DeferredEvaluationRepository deferred;
+  @Autowired private CourseBudgetGate gate;
+  @Autowired private PlatformTransactionManager transactionManager;
+
+  private final UUID course = UUID.randomUUID();
+
+  @BeforeEach
+  void cleanTheQueueAndTurnTheCutOn() {
+    jdbc.update("DELETE FROM llm.event_outbox");
+    jdbc.update("DELETE FROM llm.deferred_evaluations");
+    jdbc.update("DELETE FROM llm.evaluator_incidents");
+    ReflectionTestUtils.setField(gate, "enabled", true);
+  }
+
+  @AfterEach
+  void turnTheCutOff() {
+    ReflectionTestUtils.setField(gate, "enabled", false);
+  }
+
+  @Test
+  void anAttemptOfACourseWithoutBudgetLeftWaitsAndTheModelIsNotCalled() {
+    spentBudget(course);
+    ClosedAttempt attempt = attemptOf(course);
+
+    EvaluationOutcome outcome = evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.BUDGET_PENDING);
+    var row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
+    assertThat(row.state()).isEqualTo("DEFERRED");
+    assertThat(row.lastReason()).isEqualTo(REASON);
+    assertThat(row.retryCount()).isZero();
+    assertThat(row.attempt().transcript()).as("el intento no se pierde").isEqualTo(attempt.transcript());
+    assertThat(nextRetryAt(attempt)).as("estacionado: ningún claim lo toma").isNull();
+    assertThat(outbox("SCORE_DEFERRED", attempt)).as("no es una caída del evaluador").isZero();
+    assertThat(outbox("SCORE_CALCULATED", attempt)).isZero();
+    assertThat(count("SELECT count(*) FROM llm.evaluator_incidents")).isZero();
+    assertThat(published(attempt)).isZero();
+    assertThat(evaluatorCalls(course)).as("no se invocó al modelo").isZero();
+  }
+
+  @Test
+  void theTeacherSeesTheWaitingAttemptWithItsReasonAndNothingOfTheAnswer() throws Exception {
+    spentBudget(course);
+    ClosedAttempt attempt = attemptOf(course);
+    evaluate(attempt);
+
+    JsonNode list =
+        body(
+            mvc.perform(asTeacher(get("/api/llm/courses/{c}/evaluations", course), course))
+                .andExpect(status().isOk()));
+
+    JsonNode item = list.get("items").get(0);
+    assertThat(item.get("attempt_id").asText()).isEqualTo(attempt.attemptId().toString());
+    assertThat(item.get("state").asText()).isEqualTo("DEFERRED");
+    assertThat(item.get("last_reason").asText()).isEqualTo(REASON);
+    assertThat(item.has("transcript")).isFalse();
+    assertThat(list.toString()).doesNotContain("recursion");
+  }
+
+  @Test
+  void whenTheBudgetIsReplenishedTheWaitingAttemptsAreEvaluatedOnceInArrivalOrder() {
+    spentBudget(course);
+    ClosedAttempt first = attemptOf(course);
+    ClosedAttempt second = attemptOf(course);
+    evaluate(first);
+    evaluate(second);
+    fixTotal(course, 2, "5.0000");
+
+    worker.retryDue();
+    worker.retryDue();
+
+    for (ClosedAttempt attempt : new ClosedAttempt[] {first, second}) {
+      assertThat(deferred.findByAttemptId(attempt.attemptId()).orElseThrow().state())
+          .isEqualTo("COMPLETED");
+      assertThat(published(attempt)).as("sin duplicar la evaluación").isEqualTo(1);
+      assertThat(outbox("SCORE_CALCULATED", attempt)).isEqualTo(1);
+      assertThat(outbox("SCORE_DEFERRED", attempt)).isZero();
+    }
+    assertThat(publishedAt(first)).isBeforeOrEqualTo(publishedAt(second));
+  }
+
+  @Test
+  void aWaitingAttemptStaysParkedWhileTheBudgetIsSpentAndNeverConsumesRetries() {
+    spentBudget(course);
+    ClosedAttempt attempt = attemptOf(course);
+    evaluate(attempt);
+
+    worker.retryDue();
+    // Otro proceso lo despierta justo antes de que alguien gaste lo que quedaba.
+    deferred.wakeParked(course, REASON);
+    worker.retryDue();
+    worker.retryDue();
+
+    var row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
+    assertThat(row.state()).isEqualTo("DEFERRED");
+    assertThat(row.lastReason()).isEqualTo(REASON);
+    assertThat(row.retryCount()).as("esperar la bolsa no cuenta como reintento").isZero();
+    assertThat(nextRetryAt(attempt)).isNull();
+    assertThat(published(attempt)).isZero();
+  }
+
+  @Test
+  void withTheSwitchOffASpentBudgetDoesNotCutTheEvaluation() {
+    ReflectionTestUtils.setField(gate, "enabled", false);
+    spentBudget(course);
+    ClosedAttempt attempt = attemptOf(course);
+
+    EvaluationOutcome outcome = evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(published(attempt)).isEqualTo(1);
+    assertThat(deferred.findByAttemptId(attempt.attemptId())).isEmpty();
+  }
+
+  @Test
+  void aCourseWithoutAFixedTotalIsNeverCut() {
+    ClosedAttempt attempt = attemptOf(course);
+
+    EvaluationOutcome outcome = evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(published(attempt)).isEqualTo(1);
+  }
+
+  @Test
+  void aCourseWithBudgetLeftIsEvaluatedAsBefore() {
+    fixTotal(course, 1, "5.0000");
+    ClosedAttempt attempt = attemptOf(course);
+
+    EvaluationOutcome outcome = evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(published(attempt)).isEqualTo(1);
+    assertThat(outbox("SCORE_CALCULATED", attempt)).isEqualTo(1);
+  }
+
+  private EvaluationOutcome evaluate(ClosedAttempt attempt) {
+    return new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+  }
+
+  private ClosedAttempt attemptOf(UUID courseId) {
+    ArrayNode transcript = json.createArrayNode();
+    transcript.addObject().put("role", "user").put("content", "el alumno pregunta por recursion");
+    return new ClosedAttempt(
+        UUID.randomUUID(), courseId, UUID.randomUUID(), UUID.randomUUID(), transcript);
+  }
+
+  /** Total de USD 0,0100 y un gasto registrado de USD 0,0100 en el curso. */
+  private void spentBudget(UUID courseId) {
+    fixTotal(courseId, 1, "0.0100");
+    jdbc.update(
+        "INSERT INTO llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+            + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
+            + " latency_ms, outcome, attempts) VALUES (?, 'TUTOR', 'fake', 'fake', 'tutor',"
+            + " ?, true, 10, 10, ?, 5, 'OK', 1)",
+        java.sql.Timestamp.from(Instant.now()),
+        courseId,
+        new BigDecimal("0.01000000"));
+  }
+
+  private void fixTotal(UUID courseId, int version, String totalUsd) {
+    jdbc.update(
+        "INSERT INTO llm.course_ai_budget (course_cohort_id, version, total_usd, reason,"
+            + " created_by) VALUES (?, ?, ?, 'prueba', ?)",
+        courseId,
+        version,
+        new BigDecimal(totalUsd),
+        TEACHER);
+  }
+
+  private java.sql.Timestamp nextRetryAt(ClosedAttempt attempt) {
+    return jdbc.queryForObject(
+        "SELECT next_retry_at FROM llm.deferred_evaluations WHERE attempt_id = ?",
+        java.sql.Timestamp.class,
+        attempt.attemptId());
+  }
+
+  private Instant publishedAt(ClosedAttempt attempt) {
+    return jdbc.queryForObject(
+            "SELECT created_at FROM llm.published_evaluations WHERE attempt_id = ?",
+            java.sql.Timestamp.class,
+            attempt.attemptId())
+        .toInstant();
+  }
+
+  private int evaluatorCalls(UUID courseId) {
+    return count(
+        "SELECT count(*) FROM llm.ai_call_log WHERE course_cohort_id = '"
+            + courseId
+            + "' AND domain = 'evaluator'");
+  }
+
+  private int outbox(String eventType, ClosedAttempt attempt) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM llm.event_outbox WHERE event_type = ? AND message_key = ?",
+        Integer.class,
+        eventType,
+        attempt.attemptId().toString());
+  }
+
+  private int published(ClosedAttempt attempt) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM llm.published_evaluations WHERE attempt_id = ?",
+        Integer.class,
+        attempt.attemptId());
+  }
+
+  private int count(String sql) {
+    return jdbc.queryForObject(sql, Integer.class);
+  }
+}
