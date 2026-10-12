@@ -19,20 +19,21 @@
 
 ## 1. Preparación
 
-Necesitás Docker y dos repos: `tpi-llm` (el servicio) y `Doc-Tpi-Programacion` (la pantalla, carpeta
-`llm-service/llm-workbench`). El servicio tiene que incluir las dos ramas de la demo (MOD-H13a y MOD-H13b).
+Necesitás Docker y Node. Todo vive en este repo: el servicio y la pantalla, que es el lab
+[`labs/moderacion-demo`](../../labs/moderacion-demo/README.md).
 
 ```bash
-# En tpi-llm: servicio con perfil demo + gateway de laboratorio en :8080
+# En la raíz del repo: servicio con perfil demo + gateway de laboratorio en :8080
 scripts/up.sh moderacion -- -d
 ```
 
 ```bash
-# En llm-service/llm-workbench: la pantalla apuntando al gateway
-npm run start:local
+# En labs/moderacion-demo: la pantalla apuntando al gateway
+npm ci
+npm start
 ```
 
-Abrí `http://localhost:4200/moderacion`. Hay tres pestañas: **Consola**, **Corpus** y **Política**.
+Abrí `http://localhost:4200`. Hay tres pestañas: **Consola**, **Corpus** y **Política**.
 
 **Antes de empezar, dejá el estado limpio** (todas las IAs arriba): en la pestaña Consola apretá **Levantar
 todos** y confirmá que ambos breakers dicen `CLOSED` y que la cola dice `0`.
