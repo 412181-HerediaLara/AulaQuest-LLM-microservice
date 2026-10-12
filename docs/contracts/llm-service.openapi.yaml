@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.7.0
+  version: 3.8.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.8.0 (aditivo, con una regla nueva en `POST /admin/moderation/policy/activations`)
+
+    MOD-H10b: calibrar, previsualizar y examinar la política de moderación bajo `/admin/moderation/policy`. `GET /responses` muestra, por proveedor habilitado, cuántas respuestas hay guardadas, cuántas llamadas faltan (en total y por set), la antigüedad, el ritmo y el tiempo estimado (solo si el ritmo está configurado) y si hay una corrida. `POST /responses/completions` confirma (`confirmed_calls` tiene que ser lo que faltaba cuando el ADMIN lo vio) y completa en segundo plano respetando el ritmo del proveedor: responde 202 sin esperar y se detiene ante un 429 o un proveedor caído, conservando lo guardado. `POST /calibrations` calibra con las respuestas guardadas del set `CALIBRATION` sin llamar a ningún proveedor: 409 `responses_missing` si falta alguna (nunca calibra con datos parciales). `GET /versions/{version}/preview` devuelve la diferencia con la política vigente y el examen contra el golden pareado (se guarda por política completa y golden); los casos que fallan se nombran por `case_ref`, sin texto. Ninguna operación acepta texto libre: solo los sets del corpus. **Regla nueva:** `POST /activations` exige que la versión tenga un examen guardado de cada proveedor que decide (con ruteo `PRIORITY` decide el primero; con `ROUND_ROBIN`, todos): sin examen, 422 `exam_missing`; con un examen por debajo del 90 % de lo que debe bloquearse o con algún falso positivo, 422 `exam_not_met`, salvo que el pedido traiga `exception_reason`, que queda registrada. Errores `application/problem+json` con la extensión `error` (`provider_not_enabled`, `nothing_to_complete`, `missing_calls_changed` con `missing_calls`, `completion_in_progress`, `responses_missing` con `missing` por proveedor, `exam_missing`, `exam_not_met`). Mismo scope que el corpus (`llm.moderation-corpus.manage`). No cambia `/api/llm/**` ni el contrato con chat.
 
     ## Cambios de la 3.7.0 (aditivo)
 
@@ -581,11 +585,44 @@ paths:
       operationId: activateModerationPolicyVersion
       summary: Activa una versión de política o vuelve atrás
       description: |-
-        Activar una versión menor que la vigente queda como `ROLLBACK`. 409 si la vigente ya no es `expected_active_version`, si esa versión ya rige o si la `Idempotency-Key` se usó para otra versión. Con la misma clave y la misma versión devuelve la activación ya hecha (también 201). 404 si la versión no existe.
+        Activar una versión menor que la vigente queda como `ROLLBACK`. 409 si la vigente ya no es `expected_active_version`, si esa versión ya rige o si la `Idempotency-Key` se usó para otra versión. Con la misma clave y la misma versión devuelve la activación ya hecha (también 201). 404 si la versión no existe. Desde la 3.8.0 la versión necesita un examen guardado de cada proveedor que decide: sin examen 422 `exam_missing` (no hay excepción que valga); con un examen que no llega al 90 % o con falsos positivos 422 `exam_not_met`, salvo que traiga `exception_reason`.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyActivationInput'}}}}
       responses: {'201': {$ref: '#/components/responses/ModerationPolicyActivationWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/responses:
+    get:
+      operationId: getModerationPolicyResponses
+      summary: Estado de las respuestas guardadas de los proveedores (ADMIN)
+      description: Por proveedor habilitado, en el orden del ruteo. `running` indica si alguna instancia está completando (sale de un candado de la base); `stopped_reason` solo lo conoce la instancia que corrió.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyResponses'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/responses/completions:
+    post:
+      operationId: completeModerationPolicyResponses
+      summary: Confirma y completa en segundo plano las respuestas que faltan
+      description: |-
+        `confirmed_calls` tiene que ser la cantidad que faltaba cuando el ADMIN la vio (`GET /responses`); si cambió, 409 `missing_calls_changed` con `missing_calls`. Responde 202 sin esperar: respeta el ritmo del proveedor y se detiene ante un 429 o un proveedor caído (lo guardado hasta ahí queda). 409 `completion_in_progress` si ya hay una corrida para ese proveedor; 422 `nothing_to_complete` si no falta nada y 422 `provider_not_enabled` si el proveedor no está habilitado. Solo acepta los sets del corpus, nunca texto libre.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyCompletionInput'}}}}
+      responses: {'202': {$ref: '#/components/responses/ModerationPolicyResponses'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/calibrations:
+    post:
+      operationId: calibrateModerationPolicy
+      summary: Calibra la política con las respuestas guardadas del set de calibración
+      description: |-
+        No llama a ningún proveedor y solo mira el set `CALIBRATION`. 409 `responses_missing` (con `missing` por proveedor) si falta alguna respuesta: nunca calibra con datos parciales. 422 `provider_not_enabled` si no hay proveedores habilitados. Devuelve, por proveedor, lo recomendado y cómo bloquea con eso. No guarda nada: la propuesta se guarda con `POST /versions`.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyCalibration'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/versions/{version}/preview:
+    get:
+      operationId: previewModerationPolicyVersion
+      summary: Diferencia con la política vigente y examen contra el golden pareado
+      description: |-
+        El examen se calcula con lo guardado y el de los proveedores que deciden se guarda por política completa y golden. 409 `responses_missing` si falta alguna respuesta de un proveedor que decide; un proveedor que no decide solo figura si tiene todas las respuestas. 422 `provider_not_enabled` si ningún proveedor decide y se puede examinar. Los casos que fallan se nombran por `case_ref`, sin texto.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: version, in: path, required: true, schema: {type: integer, minimum: 1}}]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyPreview'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/model-adapters:
     get:
       summary: List Model Adapters
@@ -1793,6 +1830,9 @@ components:
     ModerationPolicyVersionWritten: {description: Versión guardada (no activa), content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyVersion'}}}}
     ModerationPolicyActivations: {description: Registro de activaciones, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationPolicyActivation'}}}}}}}
     ModerationPolicyActivationWritten: {description: Activación registrada, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyActivation'}}}}
+    ModerationPolicyResponses: {description: Estado de las respuestas guardadas de cada proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyResponsesStatus'}}}}
+    ModerationPolicyCalibration: {description: Lo recomendado por proveedor con las respuestas guardadas, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyCalibration'}}}}
+    ModerationPolicyPreview: {description: Diferencia y examen de una versión, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyPreview'}}}}
     ModerationCorpusCaseWritten: {description: Caso resultante y versión del corpus tras el cambio, content: {application/json: {schema: {type: object, required: [case, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, corpus_version: {type: integer}}}}}}
     ModerationCorpusSuggestions: {description: Sugerencias del buscador, content: {application/json: {schema: {type: object, required: [cases, categories], properties: {cases: {type: array, maxItems: 10, items: {type: object, required: [id, case_ref, dataset, category, snippet], properties: {id: {type: string, format: uuid}, case_ref: {type: string}, dataset: {type: string, enum: [CALIBRATION, GOLDEN]}, category: {type: string}, snippet: {type: string, maxLength: 120}}}}, categories: {type: array, maxItems: 10, items: {type: string}}}}}}}
     ModerationCorpusCategories: {description: Categorías del corpus, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {type: object, required: [category, severity, protected, calibration_cases, golden_cases], properties: {category: {type: string}, severity: {type: string, enum: [LOW, MEDIUM, HIGH]}, protected: {type: boolean}, calibration_cases: {type: integer}, golden_cases: {type: integer}}}}}}}}}
@@ -2209,6 +2249,85 @@ components:
         reason: {type: string}
         exception_reason: {type: string}
         created_at: {type: string, format: date-time}
+    ModerationPolicyCompletionInput:
+      type: object
+      required: [provider, dataset, confirmed_calls]
+      properties:
+        provider: {type: string, description: 'Id del proveedor, tal como figura en `GET /responses`'}
+        dataset: {type: string, enum: [CALIBRATION, GOLDEN, ALL]}
+        confirmed_calls: {type: integer, minimum: 1, description: 'Las llamadas que el ADMIN vio que faltaban'}
+    ModerationPolicyResponsesStatus:
+      type: object
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required: [provider, model, stored, missing_calls, missing_by_dataset, running]
+            properties:
+              provider: {type: string}
+              model: {type: string}
+              stored: {type: integer, description: 'Respuestas guardadas de los textos del corpus para la configuración vigente'}
+              missing_calls: {type: integer, description: 'Llamadas que faltan; un texto repetido cuenta una vez'}
+              missing_by_dataset: {type: object, properties: {CALIBRATION: {type: integer}, GOLDEN: {type: integer}}}
+              oldest_response_at: {type: string, format: date-time, description: 'Ausente si no hay ninguna guardada'}
+              calls_per_minute: {type: number, description: 'Ritmo con el que se estima el tiempo; ausente si no está configurado'}
+              estimated_minutes: {type: number, description: 'Ausente si no hay ritmo o no falta nada'}
+              running: {type: boolean}
+              stopped_reason: {type: string, enum: [RATE_LIMITED, PROVIDER_DOWN], description: 'Por qué se detuvo la última corrida de esta instancia'}
+    ModerationPolicyCalibration:
+      type: object
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required: [provider, decides_by, thresholds, tally, matches_active]
+            properties:
+              provider: {type: string}
+              decides_by: {type: string, enum: [SCORE, CATEGORY]}
+              thresholds: {type: object, properties: {media: {type: number}, alta: {type: number}}, description: 'Recomendados (si decide por score) o vigentes (si decide por categoría)'}
+              provider_categories: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}, description: 'Solo si decide por categoría'}
+              tally:
+                type: object
+                required: [blocked, blocking, false_positives]
+                properties: {blocked: {type: integer}, blocking: {type: integer}, false_positives: {type: integer}}
+              matches_active: {type: boolean, description: 'true si la política vigente ya es la recomendada'}
+    ModerationPolicyPreview:
+      type: object
+      required: [version, golden_version, diff, exams, meets_target]
+      properties:
+        version: {type: integer}
+        golden_version: {type: integer}
+        active_version: {type: integer, description: 'Ausente si rige el application.yml'}
+        diff:
+          type: array
+          description: 'Qué cambia contra la política vigente; vacío si rige el application.yml'
+          items:
+            type: object
+            required: [kind, key]
+            properties:
+              kind: {type: string, enum: [THRESHOLD, PROVIDER_CATEGORY, CORPUS_CATEGORY]}
+              key: {type: string, description: 'Ej. `omni-moderation.media` o `llama-guard.INSULT`'}
+              from: {type: string, description: 'Ausente si la clave es nueva'}
+              to: {type: string, description: 'Ausente si la clave sale'}
+        exams:
+          type: array
+          items:
+            type: object
+            required: [provider, decides, cases, blocking, blocked, severity_hits, false_positives, missed_blocks]
+            properties:
+              provider: {type: string}
+              decides: {type: boolean, description: 'Solo los que deciden bloquean la activación'}
+              cases: {type: integer}
+              blocking: {type: integer}
+              blocked: {type: integer}
+              severity_hits: {type: integer}
+              false_positives: {type: array, items: {type: string}, description: '`case_ref` de los casos BAJA que se bloquearon'}
+              missed_blocks: {type: array, items: {type: string}, description: '`case_ref` de los casos a bloquear que no se bloquearon'}
+        meets_target: {type: boolean, description: 'true si todos los que deciden bloquean al menos el 90 % y no tienen falsos positivos'}
     ModerationCorpusCaseInput:
       type: object
       required: [candidate, category, expected_severity, expected_block, reason]

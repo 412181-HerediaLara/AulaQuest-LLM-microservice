@@ -1,8 +1,8 @@
-# Adenda EP-08 · MOD-H10b — Calibrar, previsualizar y examinar la política (contrato 3.8.0, BORRADOR)
+# Adenda EP-08 · MOD-H10b — Calibrar, previsualizar y examinar la política (contrato 3.8.0)
 
-> **Estado: BORRADOR, sin aprobar.** No está en `llm-service.openapi.yaml` ni tiene controller. Hay que decidir las
-> preguntas del final antes de integrarlo. Ya existen la migración V96 y el repositorio del caché de respuestas
-> (`ModerationProviderResponsePort`) en la rama `feature/EP08-H10-politica-activa`; V95 y las versiones/activaciones son de la 3.7.0.
+> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.8.0), con su controller
+> (`ModerationPolicyCalibrationController`). La regla de activación está en `PolicyActivationRule`. Decisiones aprobadas por
+> Disca el 2026-10-11 (abajo). Antes de H10b están V95 y las versiones/activaciones de la 3.7.0; el caché de respuestas es V96.
 
 Cambio **aditivo** salvo una regla nueva sobre `POST /admin/moderation/policy/activations` (ver "Regla de activación").
 Cuatro operaciones bajo `/admin/moderation/policy`. No toca `/api/llm/**` ni el contrato con chat.
@@ -189,17 +189,29 @@ las que deciden bloquean la activación**, las demás son informativas.
 Componentes de respuesta (mismo estilo que los de la 3.7.0): `ModerationPolicyResponses` → `ModerationPolicyResponsesStatus`,
 `ModerationPolicyCalibration` y `ModerationPolicyPreview`.
 
-## Decisiones pendientes
+## Decisiones tomadas (Disca, 2026-10-11)
 
-1. **¿Estas cuatro operaciones?** Son una por pantalla del panel: estado, completar, calibrar y vista previa.
-2. **Qué proveedores bloquean la activación.** A) Solo los que deciden (el primero en `PRIORITY`); omni queda informativo.
-   B) Todos los habilitados. Con B la excepción motivada sería lo normal, porque el `application.yml` dice que omni no llega a
-   los objetivos con ningún umbral.
-3. **¿La primera activación también exige examen?** A) Sí, igual que las demás. B) No, solo desde la segunda.
-4. **Ritmo (`calls_per_minute`).** El `application.yml` dice que el safeguard sostiene ~2 por minuto con la key gratuita. Para
-   omni no hay un dato en el repo: hace falta el valor real, o la propiedad queda sin valor y el tiempo estimado no se muestra
-   para ese proveedor.
-5. **Dónde se guarda el examen.** En `moderation_exam_results` (V86), una fila por proveedor que decide y con su propio id, atada a
-   `(policy_hash, golden_version)`. No se agrega ninguna tabla.
-6. **Estado de la corrida.** Está en memoria de la instancia que corre; `missing_calls` y `running` salen de la base (candado de
-   Postgres), así que son fiables desde cualquier instancia. `stopped_reason` solo lo ve la instancia que corrió.
+1. **Cuatro operaciones**, una por pantalla del panel: estado, completar, calibrar y vista previa.
+2. **Bloquean la activación solo los proveedores que deciden** (el primero en `PRIORITY`); omni queda informativo.
+3. **La primera activación también exige examen**, igual que las demás.
+4. **Ritmo (`calls_per_minute`):** el `application.yml` trae `llama-guard: 2` (lo que dice el comentario de la key gratuita
+   de Groq). Para omni no hay dato en el repo, así que no tiene ritmo: se completa sin pausas y no muestra tiempo estimado.
+   Se puede cargar con `llm.moderation.policy.completion.calls-per-minute.omni-moderation`.
+5. **El examen se guarda en `moderation_exam_results`** (V86), una fila por proveedor que decide. No se agrega ninguna tabla.
+6. **Estado de la corrida:** `missing_calls` y `running` salen de la base (candado de Postgres) y valen desde cualquier
+   instancia; `stopped_reason` solo lo ve la instancia que corrió.
+
+## Cómo quedó implementado (cosas a tener presente)
+
+- **El examen se ata a la política completa, no solo al mapa del corpus.** `moderation_exam_results.policy_hash` guarda
+  `PolicyRecord.examHash()` (mapa del corpus, umbrales y categorías por proveedor), no `policy_hash` de la versión. Con solo el
+  mapa del corpus, dos versiones con los mismos ejemplos y otros umbrales compartirían examen, y el examen de una habilitaría
+  a la otra. Dos versiones con el mismo contenido sí comparten examen. No hay cambio de esquema.
+- **Un proveedor que no decide** solo figura en el examen si tiene todas las respuestas guardadas; si le faltan, se omite (no
+  da 409). Solo las respuestas que faltan a un proveedor que decide dan 409 `responses_missing`.
+- **Sin proveedores que decidan** (ninguno habilitado, o el primero del ruteo no se puede examinar, por ejemplo uno falso)
+  no se puede previsualizar (422 `provider_not_enabled`) ni activar (422 `exam_missing`).
+- **Un 429** se reconoce porque el mensaje de la excepción del cliente HTTP empieza con `429`; cualquier otra falla se informa
+  como `PROVIDER_DOWN`. El mensaje nunca se registra: puede traer texto del proveedor.
+- **Sobre `omni-moderation-latest`:** el proveedor puede cambiar lo que hay detrás de ese nombre sin avisar y el caché seguiría
+  devolviendo respuestas viejas; `oldest_response_at` muestra su antigüedad. Un "volver a pedir" manual queda para más adelante.
