@@ -205,6 +205,13 @@ llm:
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
     output-guard:
       min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
+    # US #7638: las directivas de las skills activas del curso entran en el prompt de sistema del
+    # evaluador de intentos. Apagado hasta decidir el encendido: cambia la nota. Una directiva que
+    # supera el tope por skill, o que no entra en el tope total, se omite entera (WARN con la clave).
+    skills:
+      enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
+      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
+      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
   agent:
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme

@@ -28,9 +28,14 @@ final class EvaluatorOutputGuard {
    * nombra la dimensión y el largo del tramo: nunca el texto.
    * @param justifications justificación por clave de dimensión
    * @param dimensions dimensiones de la rúbrica con que se evaluó
+   * @param skillInstructions directivas de skills que entraron en el prompt
    * @throws IllegalStateException si hay una fuga */
-  void requireNoLeak(Map<String, String> justifications, List<EffectiveDimension> dimensions) {
+  void requireNoLeak(
+      Map<String, String> justifications,
+      List<EffectiveDimension> dimensions,
+      List<String> skillInstructions) {
     List<String> sensitive = sensitiveTexts(dimensions);
+    sensitive.addAll(skillInstructions);
     for (Map.Entry<String, String> entry : justifications.entrySet()) {
       if (guard.leaks(entry.getValue(), sensitive)) {
         outcomes.recordJustificationLeak();

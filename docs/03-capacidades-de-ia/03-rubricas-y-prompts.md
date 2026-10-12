@@ -191,6 +191,17 @@ cambia la nota.
   </transcripcion>
 ```
 
+### Skills activas del curso (US #7638)
+
+Con `llm.evaluation.skills.enabled=true`, la evaluación de intentos reales suma al prompt de sistema,
+entre la rúbrica y la instrucción de formato, una sección `PAUTAS DEL CURSO PARA ESTA EVALUACIÓN` con la
+`system_instruction` de cada skill activa del curso (`EvaluatorSkillDirectives`), ordenadas por clave. El
+`tool_type` no se envía. Una directiva de más de `max-chars-per-skill` (500), o que no entra en
+`max-total-chars` (2000), se omite entera y queda un `WARN` con su clave. Si no se pueden leer las skills,
+se evalúa sin ellas. Las justificaciones que copian una directiva cuentan como fuga, igual que la rúbrica.
+Apagado (el valor por defecto), sin skills activas o sin curso, el prompt es idéntico al de antes. El prompt
+efectivo se guarda con cada evaluación, así que queda registrado con qué skills se puntuó.
+
 ### Los tres detalles que importan
 
 **1. La evidencia objetiva va antes de la transcripción.** No le pidas al modelo que adivine si el
