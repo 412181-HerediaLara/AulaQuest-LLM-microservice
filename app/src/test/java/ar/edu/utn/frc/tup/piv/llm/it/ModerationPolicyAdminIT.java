@@ -6,11 +6,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationGoldenPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationProvidersPort;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -21,6 +25,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * demás IT, así que activarla no les cambia ninguna severidad. */
 class ModerationPolicyAdminIT extends AbstractIntegrationIT {
   private static final String BASE = "/api/llm/admin/moderation/policy";
+
+  @Autowired private ModerationPolicyPort policies;
+  @Autowired private ModerationGoldenPort golden;
+  @Autowired private ModerationProvidersPort providers;
 
   private static MockHttpServletRequestBuilder withScope(
       MockHttpServletRequestBuilder request, String scope, String role) {
@@ -64,7 +72,14 @@ class ModerationPolicyAdminIT extends AbstractIntegrationIT {
     return mvc.perform(admin(post(BASE + "/versions")).content(json.writeValueAsString(body)));
   }
 
+  /** Guarda una versión por HTTP; con examen aprobado, que es lo que exige la activación. */
   private int savedVersion() throws Exception {
+    int version = savedWithoutExam();
+    PolicyExams.passing(golden, providers, policies.find(version).orElseThrow());
+    return version;
+  }
+
+  private int savedWithoutExam() throws Exception {
     String created = createVersion(versionBody("versión de prueba del IT"))
         .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
     return json.readTree(created).path("version").asInt();
@@ -220,5 +235,33 @@ class ModerationPolicyAdminIT extends AbstractIntegrationIT {
     activate(other, version, key)
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.error").value("idempotency_key_reused"));
+  }
+
+  @Test
+  void activatingNeedsAnExamAndABadOneNeedsAnExceptionReason() throws Exception {
+    int unexamined = savedWithoutExam();
+    activate(unexamined, activeVersion(), newKey())
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.error").value("exam_missing"));
+
+    int weak = savedWithoutExam();
+    PolicyExams.failing(golden, providers, policies.find(weak).orElseThrow());
+    activate(weak, activeVersion(), newKey())
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.error").value("exam_not_met"));
+
+    Map<String, Object> excepted = new HashMap<>();
+    excepted.put("version", weak);
+    excepted.put("reason", "activación con excepción del IT");
+    excepted.put("exception_reason", "el safeguard no llega con este corpus");
+    Integer before = activeVersion();
+    if (before != null) {
+      excepted.put("expected_active_version", before);
+    }
+    mvc.perform(admin(post(BASE + "/activations")).header("Idempotency-Key", newKey())
+            .content(json.writeValueAsString(excepted)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.exception_reason").value("el safeguard no llega con este corpus"));
+    assertThat(activeVersion()).isEqualTo(weak);
   }
 }

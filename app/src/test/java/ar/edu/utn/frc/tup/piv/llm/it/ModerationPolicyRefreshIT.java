@@ -10,10 +10,13 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ChangeContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.CreatePolicyCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRecord;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ReloadableSeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationGoldenPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationProvidersPort;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -31,13 +34,17 @@ class ModerationPolicyRefreshIT extends AbstractIntegrationIT {
 
   @Autowired private ModerationPolicyService service;
   @Autowired private ModerationPolicyPort port;
+  @Autowired private ModerationGoldenPort golden;
+  @Autowired private ModerationProvidersPort providers;
 
   private int savedWith(double media, double alta) {
-    return service.createFromCorpus(new CreatePolicyCommand(
+    PolicyRecord record = service.createFromCorpus(new CreatePolicyCommand(
         Map.of("omni-moderation", new SeverityThresholds(media, alta)),
         Map.of(),
         Map.of("insult", "INSULT"),
-        ADMIN)).version();
+        ADMIN));
+    PolicyExams.passing(golden, providers, record);
+    return record.version();
   }
 
   @Test

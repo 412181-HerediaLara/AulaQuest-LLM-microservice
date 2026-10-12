@@ -38,18 +38,23 @@ public class ModerationPolicyService {
   private final ModerationGoldenPort golden;
   /** Casos del corpus, de donde sale la política. */
   private final ModerationCorpusPort corpus;
+  /** Regla de activación: examen guardado y piso. */
+  private final PolicyActivationRule rule;
   /** Deriva el golden pareado con la política. */
   private final ModerationGoldenService goldenService;
 
   /** @param policiesParam versiones y activaciones
    * @param goldenParam versiones del golden
    * @param corpusParam casos del corpus
-   * @param goldenServiceParam golden versionado */
+   * @param goldenServiceParam golden versionado
+   * @param ruleParam regla de activación */
   public ModerationPolicyService(
       ModerationPolicyPort policiesParam,
       ModerationGoldenPort goldenParam,
       ModerationCorpusPort corpusParam,
-      ModerationGoldenService goldenServiceParam) {
+      ModerationGoldenService goldenServiceParam,
+      PolicyActivationRule ruleParam) {
+    this.rule = ruleParam;
     this.policies = policiesParam;
     this.golden = goldenParam;
     this.corpus = corpusParam;
@@ -114,12 +119,12 @@ public class ModerationPolicyService {
     if (repeated.isPresent()) {
       return repeated.get();
     }
-    if (policies.find(command.version()).isEmpty()) {
-      throw new PolicyRuleViolation(PolicyRuleViolation.Kind.NOT_FOUND,
-          "policy_version_not_found", "No existe esa versión de política");
-    }
+    PolicyRecord target = policies.find(command.version()).orElseThrow(() ->
+        new PolicyRuleViolation(PolicyRuleViolation.Kind.NOT_FOUND,
+            "policy_version_not_found", "No existe esa versión de política"));
     Integer current = policies.activeVersion().orElse(null);
     requireExpected(command, current);
+    rule.require(target, command.exceptionReason());
     PolicyActivation.Action action = current != null && command.version() < current
         ? PolicyActivation.Action.ROLLBACK : PolicyActivation.Action.ACTIVATE;
     return policies.activate(

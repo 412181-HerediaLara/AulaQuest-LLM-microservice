@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ActivePolicyReloader;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.CompletionRates;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationSeverityCalibrationService;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ReloadableSeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ActivePolicyPort;
 import org.springframework.context.annotation.Bean;
@@ -28,5 +29,14 @@ public class ModerationPolicyConfig {
   @Bean
   public CompletionRates completionRates(ModerationCompletionProperties properties) {
     return new CompletionRates(properties.getCallsPerMinute());
+  }
+
+  /** No pensado para extensión.
+   * @param policy política vigente, con la que se compara lo que se calibra
+   * @return el calibrador de la severidad de moderación */
+  @Bean
+  public ModerationSeverityCalibrationService severityCalibration(
+      ReloadableSeverityClassifier policy) {
+    return new ModerationSeverityCalibrationService(policy);
   }
 }

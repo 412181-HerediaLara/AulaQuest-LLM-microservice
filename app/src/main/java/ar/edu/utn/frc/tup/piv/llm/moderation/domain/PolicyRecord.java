@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /** Una versión de política tal como se guarda (MOD-H10a). Inmutable.
@@ -37,5 +38,22 @@ public record PolicyRecord(PolicyVersion policy, Corpus corpus, Origin origin, I
   /** @return número de versión */
   public int version() {
     return (int) policy.version();
+  }
+
+  /** Con qué se ata el examen de esta versión (MOD-H10b): el mapa del corpus,
+   * los umbrales y las categorías de cada proveedor. Solo el mapa del corpus no
+   * alcanza: dos versiones con los mismos ejemplos y otros umbrales darían
+   * resultados distintos y no pueden compartir examen.
+   * @return SHA-256 en hexadecimal; el mismo contenido da el mismo hash */
+  public String examHash() {
+    StringBuilder canonical = new StringBuilder(corpus.hash());
+    new TreeMap<>(policy.thresholds()).forEach((provider, t) ->
+        canonical.append('|').append(provider).append('=').append(t.media()).append('/')
+            .append(t.alta()));
+    new TreeMap<>(policy.categories()).forEach((provider, byCategory) ->
+        new TreeMap<>(byCategory).forEach((category, severity) ->
+            canonical.append('|').append(provider).append('.').append(category).append('=')
+                .append(severity)));
+    return Digests.sha256(canonical.toString());
   }
 }

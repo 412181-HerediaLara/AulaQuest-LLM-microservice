@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyActivation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRecord;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRuleViolation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationGoldenPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationProvidersPort;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,6 +33,8 @@ class ModerationPolicyServiceIT extends AbstractIntegrationIT {
   private static final UUID ADMIN = UUID.fromString("22222222-2222-2222-2222-222222222222");
 
   @Autowired private ModerationPolicyService service;
+  @Autowired private ModerationGoldenPort golden;
+  @Autowired private ModerationProvidersPort providers;
 
   @BeforeEach
   void aGoldenVersionToPairWith() {
@@ -56,8 +60,11 @@ class ModerationPolicyServiceIT extends AbstractIntegrationIT {
         change);
   }
 
+  /** Guarda una versión con un examen aprobado: lo que exige la activación. */
   private int saved(double alta) {
-    return service.save(draft(alta, by("nueva"))).version();
+    PolicyRecord record = service.save(draft(alta, by("nueva")));
+    PolicyExams.passing(golden, providers, record);
+    return record.version();
   }
 
   private Integer active() {
@@ -198,6 +205,50 @@ class ModerationPolicyServiceIT extends AbstractIntegrationIT {
     } finally {
       pool.shutdownNow();
     }
+  }
+
+  @Test
+  void aVersionWithoutAnExamCannotBeActivatedAndAnExceptionDoesNotReplaceIt() {
+    PolicyRecord unexamined = service.save(draft(0.931, by("sin examen")));
+
+    assertThat(violationOf(() -> service.activate(activation(unexamined.version(), active(), null))))
+        .isEqualTo("INVALID:exam_missing");
+    assertThat(violationOf(() -> service.activate(new ActivatePolicyCommand(unexamined.version(),
+        active(), by("sin examen"), "lo pidió la cátedra", null))))
+        .isEqualTo("INVALID:exam_missing");
+  }
+
+  @Test
+  void anExamBelowTheTargetBlocksTheActivationUnlessThereIsAnExceptionReason() {
+    PolicyRecord weak = service.save(draft(0.932, by("examen flojo")));
+    PolicyExams.failing(golden, providers, weak);
+
+    assertThat(violationOf(() -> service.activate(activation(weak.version(), active(), null))))
+        .isEqualTo("INVALID:exam_not_met");
+    assertThat(violationOf(() -> service.activate(new ActivatePolicyCommand(weak.version(),
+        active(), by("examen flojo"), "   ", null))))
+        .isEqualTo("INVALID:exam_not_met");
+
+    PolicyActivation excepted = service.activate(new ActivatePolicyCommand(weak.version(),
+        active(), by("examen flojo"), "el safeguard no llega con este corpus", null));
+
+    assertThat(excepted.provenance().exceptionReason())
+        .isEqualTo("el safeguard no llega con este corpus");
+    assertThat(active()).isEqualTo(weak.version());
+  }
+
+  @Test
+  void theExamBelongsToTheWholePolicyNotOnlyToTheCorpusMap() {
+    PolicyRecord examined = service.save(draft(0.941, by("con examen")));
+    PolicyExams.passing(golden, providers, examined);
+    PolicyRecord otherThresholds = service.save(draft(0.942, by("otros umbrales")));
+
+    assertThat(otherThresholds.corpus().hash()).isEqualTo(examined.corpus().hash());
+    assertThat(otherThresholds.examHash()).isNotEqualTo(examined.examHash());
+    assertThat(violationOf(() -> service.activate(
+        activation(otherThresholds.version(), active(), null))))
+        .isEqualTo("INVALID:exam_missing");
+    service.activate(activation(examined.version(), active(), null));
   }
 
   private Callable<String> racer(CountDownLatch go, ActivatePolicyCommand command) {
