@@ -23,7 +23,7 @@ public interface ModerationClassifierPort {
 
   /** Con qué responde este proveedor (MOD-H10b): sus respuestas solo se
    * guardan y se reutilizan si es el mismo modelo y la misma configuración.
-   * Los falsos y los grabados no la tienen: no se guardan sus respuestas.
+   * Los grabados no la tienen; los falsos del perfil demo declaran una simulada.
    * @return modelo y huella de configuración, o vacío si no es cacheable */
   default Optional<ProviderConfig> config() {
     return Optional.empty();
