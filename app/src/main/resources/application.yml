@@ -66,6 +66,9 @@ llm:
     # El registro se escribe en un hilo propio con cola acotada; false lo escribe en el mismo hilo.
     async-persist: ${LLM_CONSUMPTION_ASYNC_PERSIST:true}
     queue-capacity: ${LLM_CONSUMPTION_QUEUE_CAPACITY:1000}
+    # GET /admin/consumption/users muestra UUID de alumnos y profesores: queda apagado (404) hasta
+    # firmar docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md.
+    user-view-enabled: ${LLM_CONSUMPTION_USER_VIEW_ENABLED:false}
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
@@ -88,6 +91,8 @@ llm:
     # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
     demo-material:
       path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
+      # true: toda cohorte ve este material (pruebas de integración). Por defecto solo la del archivo.
+      all-cohorts: ${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:false}
     # EP-11 (historia 5362): `rag` lee documentos y fragmentos de las tablas del RAG, solo lectura.
     # Vacío por defecto: no se registra el bean y todo queda como hoy.
     material:
