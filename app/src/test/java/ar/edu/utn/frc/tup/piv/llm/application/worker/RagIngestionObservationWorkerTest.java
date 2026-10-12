@@ -36,7 +36,12 @@ class RagIngestionObservationWorkerTest {
     when(outbox.countUnpublishedMaterialResults(any())).thenReturn(3L);
 
     new RagIngestionObservationWorker(
-        jobs, outbox, metrics, clock, Duration.ofHours(24), Duration.ofMinutes(5), Duration.ofMinutes(5))
+            jobs,
+            outbox,
+            metrics,
+            clock,
+            new RagIngestionObservationWorker.Windows(
+                Duration.ofHours(24), Duration.ofMinutes(5), Duration.ofMinutes(5)))
         .observe();
 
     verify(metrics).recordIngestionObservation(7, 2, 1, 3, true);

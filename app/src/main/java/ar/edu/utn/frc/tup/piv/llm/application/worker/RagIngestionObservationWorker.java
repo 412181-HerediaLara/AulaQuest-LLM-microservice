@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -48,26 +47,34 @@ public class RagIngestionObservationWorker {
   /** Trabajos ya registrados mientras persista la misma ausencia. */
   private final Set<UUID> alreadyReportedMissing = new HashSet<>();
 
-  /** Construye el monitor de resultados terminales.
-   * @param jobs trabajos @param outbox evidencia
-   * @param metrics métricas @param clock tiempo
-   * @param lookback ventana @param resultGrace gracia
+  /** Ventanas de tiempo configurables del monitor.
+   * @param lookback ventana de observación
+   * @param resultGrace gracia para el resultado terminal
    * @param outboxDelay umbral del relay */
+  public record Windows(Duration lookback, Duration resultGrace, Duration outboxDelay) { }
+
+  /** Construye el monitor de resultados terminales.
+   * @param jobsParam trabajos
+   * @param outboxParam evidencia persistida
+   * @param metricsParam métricas
+   * @param clockParam tiempo
+   * @param windowsParam ventanas de observación */
   public RagIngestionObservationWorker(
-      RagIngestionJobRepository jobs,
-      EventOutboxRepository outbox,
-      RagMetrics metrics,
-      Clock clock,
-      @Value("${llm.rag.observability.observation.lookback:PT24H}") Duration lookback,
-      @Value("${llm.rag.observability.observation.result-grace:PT5M}") Duration resultGrace,
-      @Value("${llm.rag.observability.observation.outbox-delay:PT5M}") Duration outboxDelay) {
-    this.jobs = jobs;
-    this.outbox = outbox;
-    this.metrics = metrics;
-    this.clock = clock;
-    this.lookback = validOrDefault(lookback, Duration.ofHours(DEFAULT_LOOKBACK_HOURS));
-    this.resultGrace = validOrDefault(resultGrace, Duration.ofMinutes(DEFAULT_RESULT_GRACE_MINUTES));
-    this.outboxDelay = validOrDefault(outboxDelay, Duration.ofMinutes(DEFAULT_OUTBOX_DELAY_MINUTES));
+      RagIngestionJobRepository jobsParam,
+      EventOutboxRepository outboxParam,
+      RagMetrics metricsParam,
+      Clock clockParam,
+      Windows windowsParam) {
+    this.jobs = jobsParam;
+    this.outbox = outboxParam;
+    this.metrics = metricsParam;
+    this.clock = clockParam;
+    this.lookback =
+        validOrDefault(windowsParam.lookback(), Duration.ofHours(DEFAULT_LOOKBACK_HOURS));
+    this.resultGrace =
+        validOrDefault(windowsParam.resultGrace(), Duration.ofMinutes(DEFAULT_RESULT_GRACE_MINUTES));
+    this.outboxDelay =
+        validOrDefault(windowsParam.outboxDelay(), Duration.ofMinutes(DEFAULT_OUTBOX_DELAY_MINUTES));
   }
 
   /** Ejecuta una observación agregada y deja en log la evidencia de cada ausencia. */

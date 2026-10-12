@@ -291,7 +291,8 @@ public class RagIngestionJobRepository {
   }
 
   /** Observa resultados terminales sin alterar estados.
-   * @param windowStart inicio de la ventana @param terminalBefore límite de gracia
+   * @param windowStart inicio de la ventana
+   * @param terminalBefore límite de gracia
    * @return totales y resultados ausentes */
   public ResultObservation observeMaterialResults(
       OffsetDateTime windowStart, OffsetDateTime terminalBefore) {
@@ -338,11 +339,7 @@ public class RagIngestionJobRepository {
    */
   public record ResultObservation(long results, long failures, List<MissingMaterialResult> missing) { }
 
-  /** Trabajo terminal sin resultado en outbox.
-   * @param jobId trabajo @param courseCohortId cohorte
-   * @param materialId material @param version versión
-   * @param state estado @param requestId solicitud
-   * @param traceparent traza @param completedAt finalización */
+  // Trabajo terminal sin resultado en outbox, con la identidad del material.
   public record MissingMaterialResult(
       UUID jobId,
       UUID courseCohortId,

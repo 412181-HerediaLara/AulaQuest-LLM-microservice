@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -88,6 +89,27 @@ class RagMetricsTest {
     assertThat(registry.find("llm.rag.ingestion.observation.outbox.delayed").gauge().value())
         .isEqualTo(3.0);
     assertThat(registry.find("llm.rag.ingestion.observation.health").gauge().value()).isEqualTo(1.0);
+  }
+
+  @Test
+  void materialResultFailureSeriesCoverTheEightCanonicalCodes() {
+    // El contrato con Cursos cierra failure_reason a ocho códigos canónicos; la
+    // métrica que consume la alerta RagMaterialIndexingFailed debe exponerlos todos.
+    assertThat(MaterialIndexingFailureReason.values()).hasSize(8);
+    for (MaterialIndexingFailureReason code : MaterialIndexingFailureReason.values()) {
+      metrics.recordMaterialResult("failed", code.name());
+    }
+    for (MaterialIndexingFailureReason code : MaterialIndexingFailureReason.values()) {
+      assertThat(
+              registry
+                  .find("llm.rag.ingestion.material.results")
+                  .tag("outcome", "failed")
+                  .tag("failure_reason", code.name())
+                  .counter()
+                  .count())
+          .as("serie para el código %s", code.name())
+          .isEqualTo(1.0);
+    }
   }
 
   @Test

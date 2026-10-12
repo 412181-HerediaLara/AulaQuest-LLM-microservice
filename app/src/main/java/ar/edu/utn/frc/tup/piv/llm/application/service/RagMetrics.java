@@ -384,8 +384,10 @@ public final class RagMetrics {
   }
 
   /** Actualiza gauges del monitor sin etiquetas de material.
-   * @param results terminales @param failures fallos
-   * @param missingResults ausentes @param delayedOutboxResults retrasados
+   * @param results terminales
+   * @param failures fallos
+   * @param missingResults ausentes
+   * @param delayedOutboxResults retrasados
    * @param healthy salud de la consulta */
   public void recordIngestionObservation(
       long results, long failures, long missingResults, long delayedOutboxResults, boolean healthy) {
