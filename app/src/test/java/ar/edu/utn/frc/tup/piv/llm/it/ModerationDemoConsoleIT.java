@@ -114,6 +114,11 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         assertThat(state.get("providers")).extracting(p -> p.get("provider").asText())
                 .containsExactly("omni-moderation", "llama-guard");
         assertThat(state.get("providers")).allSatisfy(p -> assertThat(p.get("breaker").asText()).isEqualTo("CLOSED"));
+        // H13a / CA1 — routing as the router uses it: mode and each provider's place in the order.
+        assertThat(state.get("routing_mode").asText()).isEqualTo("ROUND_ROBIN"); // application-demo.yml
+        for (JsonNode p : state.get("providers")) {
+            assertThat(p.get("position").asInt()).isEqualTo("llama-guard".equals(p.get("provider").asText()) ? 1 : 2);
+        }
     }
 
     // Sc. 2 / CA3 / CA5 — all providers down: PENDING and queued; back up: the queue resolves it and the history

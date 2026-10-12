@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.DemoModerationClassifiers.DemoProviderState;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoutingProperties;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationDecisionHistoryQuery;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -42,23 +43,28 @@ public class ModerationDemoConsoleController {
   private final ModerationRemoderationQueuePort queue;
   /** Consulta del historial de decisiones sin texto. */
   private final ModerationDecisionHistoryQuery history;
+  /** Modo, orden y timeout por proveedor, tal como los usa el router. */
+  private final ModerationRoutingProperties routing;
 
   /** @param authorizationParam validador de scope M2M
    * @param providersParam estado de los proveedores falsos
    * @param resilienceParam resiliencia por proveedor
    * @param queueParam cola de re-moderación
-   * @param historyParam consulta del historial de decisiones */
+   * @param historyParam consulta del historial de decisiones
+   * @param routingParam modo, orden y timeouts del ruteo */
   public ModerationDemoConsoleController(
       ModerationGatewayAuthorization authorizationParam,
       DemoProviderState providersParam,
       ModerationProviderResilience resilienceParam,
       ModerationRemoderationQueuePort queueParam,
-      ModerationDecisionHistoryQuery historyParam) {
+      ModerationDecisionHistoryQuery historyParam,
+      ModerationRoutingProperties routingParam) {
     this.authorization = authorizationParam;
     this.providers = providersParam;
     this.resilience = resilienceParam;
     this.queue = queueParam;
     this.history = historyParam;
+    this.routing = routingParam;
   }
 
   /** Panel del Round Robin (CA4) más los trabajos esperando en la cola (CA3). No
@@ -100,9 +106,14 @@ public class ModerationDemoConsoleController {
             .map(
                 p ->
                     new ProviderState(
-                        p, providers.isDown(p), providers.calls(p), resilience.stateOf(p).name()))
+                        p,
+                        providers.isDown(p),
+                        providers.calls(p),
+                        resilience.stateOf(p).name(),
+                        routing.getOrder().indexOf(p) + 1,
+                        routing.getCallTimeoutMs().get(p)))
             .toList();
-    return new ConsoleState(queue.pendingCount(), panel);
+    return new ConsoleState(queue.pendingCount(), routing.getMode().name(), panel);
   }
 
   /** @param enabled si la caída simulada se prende
@@ -113,17 +124,24 @@ public class ModerationDemoConsoleController {
   /** @param provider id del proveedor
    * @param down si su caída simulada está prendida
    * @param calls llamadas que le llegaron
-   * @param breaker estado de su circuit breaker */
+   * @param breaker estado de su circuit breaker
+   * @param position lugar en el orden de ruteo (1 es el primero), o 0 si no figura
+   * @param timeoutMs timeout propio en ms, o null si usa el general */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record ProviderState(
       @JsonProperty("provider") String provider,
       @JsonProperty("down") boolean down,
       @JsonProperty("calls") long calls,
-      @JsonProperty("breaker") String breaker) { }
+      @JsonProperty("breaker") String breaker,
+      @JsonProperty("position") int position,
+      @JsonProperty("timeout_ms") Long timeoutMs) { }
 
   /** @param queuePending trabajos esperando en la cola de re-moderación
+   * @param routingMode PRIORITY o ROUND_ROBIN
    * @param providers estado de cada proveedor */
   public record ConsoleState(
       @JsonProperty("queue_pending") long queuePending,
+      @JsonProperty("routing_mode") String routingMode,
       @JsonProperty("providers") List<ProviderState> providers) { }
 
   /** Fila del historial tal como sale al cable: no expone el tipo de persistencia.
