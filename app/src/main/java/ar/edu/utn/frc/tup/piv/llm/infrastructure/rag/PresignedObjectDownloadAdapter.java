@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundAllowlist;
@@ -10,8 +12,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,11 +92,11 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
   /** @param presignedUrl URL prefirmada de lectura
    * @param traceparent contexto de traza a propagar, o {@code null}
    * @param requestId identificador de correlación a propagar
-   * @return los bytes del documento
+   * @return los bytes del documento y su SHA-256
    * @throws ObjectDownloadException si el destino no se admite, la descarga
    *     falla o el cuerpo supera el tope */
   @Override
-  public byte[] download(String presignedUrl, String traceparent, String requestId) {
+  public DownloadedObject download(String presignedUrl, String traceparent, String requestId) {
     URI uri;
     try {
       uri = OutboundAllowlist.require(presignedUrl, allowedHosts);
@@ -120,14 +126,27 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
         throw new ObjectDownloadException(
             "El almacenamiento rechazó la descarga", response.statusCode());
       }
-      byte[] bytes = readWithinDeadline(body);
+      // El SHA-256 se acumula bloque a bloque mientras se lee (#7606).
+      MessageDigest sha256 = sha256();
+      byte[] bytes = readWithinDeadline(new DigestInputStream(body, sha256));
       if (bytes.length == 0) {
-        throw new ObjectDownloadException("El objeto descargado está vacío", 0);
+        // Un objeto vacío no se arregla reintentando: es un archivo inválido
+        // (#7607). Con status 0 se clasificaba como fallo de red y se reintentaba.
+        throw new MaterialRejectionException("INVALID_FILE", "El objeto descargado está vacío");
       }
-      return bytes;
+      return new DownloadedObject(bytes, HexFormat.of().formatHex(sha256.digest()));
     } catch (IOException readFailure) {
       throw new ObjectDownloadException(
           "No se pudo leer el objeto descargado", 0, readFailure);
+    }
+  }
+
+  /** @return un digest SHA-256 nuevo */
+  private static MessageDigest sha256() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException missing) {
+      throw new IllegalStateException(missing);
     }
   }
 

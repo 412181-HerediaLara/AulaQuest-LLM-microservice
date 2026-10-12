@@ -141,6 +141,22 @@ class DemoModerationClassifiersTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("gemini");
     }
 
+    /**
+     * H13b: the Policy tab can only complete, calibrate and exam providers that declare a config. The fakes declare a
+     * simulated one, so their stored answers can never be mistaken for (or reused as) a real provider's.
+     */
+    @Test
+    void demoProvidersDeclareASimulatedConfigSoTheirAnswersStayApartFromRealOnes() {
+        for (ModerationClassifierPort provider : demoProviders) {
+            assertThat(provider.config()).hasValueSatisfying(config -> {
+                assertThat(config.provider()).isEqualTo(provider.providerId());
+                assertThat(config.model()).isEqualTo(DemoModerationClassifiers.SIMULATED_MODEL);
+                assertThat(config.fingerprint()).isEqualTo(DemoModerationClassifiers.SIMULATED_FINGERPRINT);
+            });
+        }
+        assertThat(DemoModerationClassifiers.SIMULATED_MODEL).startsWith("demo");
+    }
+
     /** The breaker keys and the verdicts carry the real provider ids, so the Round Robin panel is the real one. */
     @Test
     void demoProvidersKeepTheRealProviderIds() {

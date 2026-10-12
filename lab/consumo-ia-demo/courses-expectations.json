@@ -1,0 +1,461 @@
+[
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/dfd04f84-61b2-4b8b-869d-7086f3016b91",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "dfd04f84-61b2-4b8b-869d-7086f3016b91",
+          "role": "TEACHER",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80102-0000-4000-8000-000000000002/members/2f3e00bb-4868-49ba-87bf-364e437ef003",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "2f3e00bb-4868-49ba-87bf-364e437ef003",
+          "role": "TEACHER",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/3a421786-5163-4478-8525-ed26d7887bfe",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "3a421786-5163-4478-8525-ed26d7887bfe",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/0b7141de-7239-477b-8693-f51d5a73536f",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "0b7141de-7239-477b-8693-f51d5a73536f",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/0a282cbe-1a87-4794-82c1-1cd786365ae2",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "0a282cbe-1a87-4794-82c1-1cd786365ae2",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/8b73f9d4-f2c5-4f6b-8388-6af19d61c97a",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "8b73f9d4-f2c5-4f6b-8388-6af19d61c97a",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/130e0989-3a03-4c3e-8bc2-d08fcd1af72a",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "130e0989-3a03-4c3e-8bc2-d08fcd1af72a",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/60ce748e-6f5d-46d2-8a97-37296794aa3d",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "60ce748e-6f5d-46d2-8a97-37296794aa3d",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/0011eaa7-967c-439a-8fb3-8c3d54f45e45",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "0011eaa7-967c-439a-8fb3-8c3d54f45e45",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/4f8ae491-215b-4d33-88dc-e8769efdf799",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "4f8ae491-215b-4d33-88dc-e8769efdf799",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/a64a03b4-9334-40cb-8138-d2121669d7dd",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "a64a03b4-9334-40cb-8138-d2121669d7dd",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/f5f04d73-238c-4b92-889a-63e945723e88",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "f5f04d73-238c-4b92-889a-63e945723e88",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/dc6a09f0-c39a-4ba9-81b4-0e724c3e68f4",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "dc6a09f0-c39a-4ba9-81b4-0e724c3e68f4",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80101-0000-4000-8000-000000000001/members/9d2b2452-a5ca-4b75-8def-be10c0c21460",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "9d2b2452-a5ca-4b75-8def-be10c0c21460",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80102-0000-4000-8000-000000000002/members/5666ebf5-22ac-4cc4-87ed-ccc0e893e01d",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "5666ebf5-22ac-4cc4-87ed-ccc0e893e01d",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80102-0000-4000-8000-000000000002/members/6213e58b-82bb-4a88-8821-d4f1ac39d29e",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "6213e58b-82bb-4a88-8821-d4f1ac39d29e",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/courses/c0a80102-0000-4000-8000-000000000002/members/af6d995a-b09e-4c84-8141-13059ea7a838",
+      "headers": {
+        "authorization": [
+          "Bearer local-gateway-m2m-token"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "type": "JSON",
+        "json": {
+          "userId": "af6d995a-b09e-4c84-8141-13059ea7a838",
+          "role": "STUDENT",
+          "status": "ACTIVE"
+        }
+      }
+    }
+  }
+]

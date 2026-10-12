@@ -30,12 +30,28 @@ public final class DocumentUploadValidator {
   /** Código canónico del contrato para un archivo inválido (T19). */
   private static final String INVALID_FILE = "INVALID_FILE";
 
+  /** Código canónico del contrato para una huella que no coincide (#7606). */
+  private static final String HASH_MISMATCH = "HASH_MISMATCH";
+
   /** Tamaño máximo, en bytes, aceptado para una fuente subida. */
   private final long maxUploadBytes;
 
   /** @param maxUploadBytesParam tamaño máximo, en bytes */
   public DocumentUploadValidator(long maxUploadBytesParam) {
     this.maxUploadBytes = maxUploadBytesParam;
+  }
+
+  /** Compara la huella de lo descargado con la que declaró Cursos (#7606).
+   * Si difieren, el objeto cambió o se corrompió después de publicarse: no se
+   * indexa y el fallo es permanente.
+   * @param declared SHA-256 hexadecimal de {@code contentHash.value}
+   * @param downloaded SHA-256 hexadecimal de los bytes descargados
+   * @throws MaterialRejectionException con {@code HASH_MISMATCH} */
+  public void validateContentHash(String declared, String downloaded) {
+    if (declared == null || !declared.equalsIgnoreCase(downloaded)) {
+      throw new MaterialRejectionException(
+          HASH_MISMATCH, "El SHA-256 del material descargado no coincide con el declarado");
+    }
   }
 
   /** Valida el tamaño declarado antes de leer el archivo entero en memoria.

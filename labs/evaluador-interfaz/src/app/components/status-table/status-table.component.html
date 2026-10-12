@@ -1,0 +1,23 @@
+<div class="table-wrap">
+  <table>
+    <caption class="sr-only">Estado de cada funcionalidad del evaluador</caption>
+    <thead>
+      <tr>
+        <th scope="col">Estado</th>
+        <th scope="col">Funcionalidad</th>
+        <th scope="col">Detalle</th>
+        <th scope="col">Dónde</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.feature) {
+        <tr>
+          <td><generic-badge [tone]="look(row).tone" [text]="look(row).text" /></td>
+          <td><strong>{{ row.feature }}</strong></td>
+          <td>{{ row.detail }}</td>
+          <td><code>{{ row.where }}</code></td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

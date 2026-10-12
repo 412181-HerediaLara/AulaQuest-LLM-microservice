@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
@@ -10,6 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -150,8 +152,8 @@ public class RagDocumentRepository {
     jdbc.update(
         "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
             + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
-            + " source_url, content_id, version, content_hash, object_ref) values (?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " source_url, content_id, version, content_hash, object_ref, unit, topic) values (?, ?, ?, ?, ?, ?,"
+            + " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         document.id(),
         document.courseCohortId(),
         document.fileName(),
@@ -166,7 +168,9 @@ public class RagDocumentRepository {
         source.contentId(),
         source.version(),
         contentHash,
-        source.objectRef());
+        source.objectRef(),
+        source.unit(),
+        source.topic());
     return document;
   }
 
@@ -249,6 +253,28 @@ public class RagDocumentRepository {
             contentHash)
         .stream()
         .findFirst();
+  }
+
+  // La búsqueda por hash del indexador corre antes de vectorizar y sin lock:
+  // dos procesos del mismo material la pasan a la vez y, sin este candado, los
+  // dos guardarían sus fragmentos.
+  /** Toma el candado del material hasta el fin de la transacción y repite la
+   * búsqueda por hash (#7608).
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @param contentHash SHA-256 del contenido, o {@code null}
+   * @throws MaterialAlreadyIndexedException si ya hay una versión con ese hash */
+  public void lockAndRequireNotIndexed(
+      UUID courseCohortId, String contentId, String contentHash) {
+    jdbc.query(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        (RowCallbackHandler) rs -> { },
+        "llm:rag-material:" + courseCohortId + ":" + contentId);
+    findByContentAndHash(courseCohortId, contentId, contentHash)
+        .ifPresent(
+            existing -> {
+              throw new MaterialAlreadyIndexedException(existing);
+            });
   }
 
   /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en

@@ -1,0 +1,5 @@
+<div class="health" role="status" aria-live="polite">
+  @for (check of checks(); track check.label) {
+    <generic-badge [tone]="toneOf(check)" [text]="textOf(check)" />
+  }
+</div>

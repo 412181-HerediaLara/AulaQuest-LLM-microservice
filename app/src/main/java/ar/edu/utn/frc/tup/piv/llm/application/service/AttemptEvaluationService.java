@@ -86,6 +86,8 @@ public class AttemptEvaluationService {
   private final EvaluatorOutputGuard outputGuard;
   /** Cierra sin nota lo que no tiene evidencia y descarta lo ya resuelto. */
   private final AttemptEvidenceGate evidence;
+  /** Directivas de las skills activas del curso (US #7638). */
+  private final EvaluatorSkillDirectives skillDirectives;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -118,7 +120,10 @@ public class AttemptEvaluationService {
    * @param attemptId intento evaluado
    * @param courseCohortId cohorte del intento
    * @param learnerId alumno evaluado */
-  public record AttemptIdentity(UUID attemptId, UUID courseCohortId, UUID learnerId) { }
+  public record AttemptIdentity(
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId) { }
 
   /** @param rubricVersionId versión de rúbrica aplicada
    * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
@@ -192,14 +197,21 @@ public class AttemptEvaluationService {
    * @param reason motivo del diferimiento (ver constantes `*_UNAVAILABLE`)
    * @param retryFrom momento sugerido para reintentar */
   public record ScoreDeferred(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason, String retryFrom) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
+      String reason,
+      String retryFrom) { }
 
   /** @param attemptId intento que cerró sin nota
    * @param courseCohortId curso/cohorte del intento
    * @param learnerId alumno que hizo el intento
    * @param reason {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
   public record ScoreNotEvaluated(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
+      String reason) { }
 
   /** @param rubricVersionId versión de rúbrica configurada a usar
    * @param timeout timeout de invocación al modelo evaluador
@@ -214,20 +226,27 @@ public class AttemptEvaluationService {
       boolean modularRubricsEnabled,
       int minLeakChars) { }
 
-  /** @param rubricsParam repositorio de rúbricas
+  /** De dónde sale el prompt de sistema: la rúbrica configurada y las skills
+   * activas del curso del intento.
+   * @param rubrics repositorio de rúbricas
+   * @param skills directivas de las skills activas del curso */
+  public record PromptSources(RubricVersionRepository rubrics, EvaluatorSkillDirectives skills) { }
+
+  /** @param sources rúbricas y directivas de skills del prompt
    * @param modelsParam invocación al modelo evaluador
    * @param publishedParam evaluaciones publicadas, append-only
    * @param mapperParam mapper Jackson para prompt/respuesta
    * @param config versión de rúbrica, timeout y tiempo de reintento
    * @param outcomesParam publicación del resultado, cola e incidentes */
   public AttemptEvaluationService(
-      RubricVersionRepository rubricsParam,
+      PromptSources sources,
       ModelInvocationService modelsParam,
       PublishedEvaluationRepository publishedParam,
       ObjectMapper mapperParam,
       EvaluationConfig config,
       EvaluationOutcomeRecorder outcomesParam) {
-    this.rubrics = rubricsParam;
+    this.rubrics = sources.rubrics();
+    this.skillDirectives = sources.skills();
     this.models = modelsParam;
     this.published = publishedParam;
     this.mapper = mapperParam;
@@ -290,9 +309,14 @@ public class AttemptEvaluationService {
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
-      var rubric = ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions());
+      // Las skills activas del curso se suman al prompt de sistema; sin skills,
+      // o con el interruptor apagado, el prompt queda igual.
+      var directives = skillDirectives.resolve(attempt.courseCohortId());
+      var rubric =
+          ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions(), directives.section());
       var result = invokeModel(attempt, rubric, usable);
-      publishScore(attempt, evaluationFrom(result, rubric, effectiveRubric), effectiveRubric, start);
+      var evaluation = evaluationFrom(result, rubric, effectiveRubric, directives.instructions());
+      publishScore(attempt, evaluation, effectiveRubric, start);
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
       LOG.warn("Intento {} diferido [reason={}]", attempt.attemptId(), deferral.reason);
@@ -380,12 +404,16 @@ public class AttemptEvaluationService {
   }
 
   private ModelEvaluation evaluationFrom(
-      ModelInvocationResult result, EvaluatorPrompt.Rendered rubric, EffectiveRubric effective) {
+      ModelInvocationResult result,
+      EvaluatorPrompt.Rendered rubric,
+      EffectiveRubric effective,
+      List<String> skillInstructions) {
     try {
       var explained = ExplainedEvaluatorPrompt.parse(mapper.readTree(result.text()), rubric.keys());
       // Las justificaciones salen en el evento y las ve el alumno: si copian la
-      // rúbrica o el prompt, la respuesta no se acepta y el intento se difiere.
-      outputGuard.requireNoLeak(explained.justifications(), effective.dimensions());
+      // rúbrica, el prompt o las skills, la respuesta no se acepta y se difiere.
+      outputGuard.requireNoLeak(
+          explained.justifications(), effective.dimensions(), skillInstructions);
       return new ModelEvaluation(
           result,
           explained,

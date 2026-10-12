@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassifierInput;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiResponse;
@@ -10,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationRes
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -111,6 +114,16 @@ public class OpenAiModerationAdapter implements ModerationClassifierPort {
   @Override
   public String providerId() {
     return PROVIDER;
+  }
+
+  /** El modelo configurado hace de huella: con un nombre como
+   * {@code omni-moderation-latest} el proveedor puede cambiar lo que hay
+   * detrás sin avisar, por eso cada respuesta guardada lleva su fecha. No
+   * pensado para extensión.
+   * @return con qué responde omni */
+  @Override
+  public Optional<ProviderConfig> config() {
+    return Optional.of(new ProviderConfig(PROVIDER, model, model));
   }
 
   /** @param scores score por categoría

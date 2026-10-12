@@ -114,6 +114,11 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         assertThat(state.get("providers")).extracting(p -> p.get("provider").asText())
                 .containsExactly("omni-moderation", "llama-guard");
         assertThat(state.get("providers")).allSatisfy(p -> assertThat(p.get("breaker").asText()).isEqualTo("CLOSED"));
+        // H13a / CA1 — routing as the router uses it: mode and each provider's place in the order.
+        assertThat(state.get("routing_mode").asText()).isEqualTo("ROUND_ROBIN"); // application-demo.yml
+        for (JsonNode p : state.get("providers")) {
+            assertThat(p.get("position").asInt()).isEqualTo("llama-guard".equals(p.get("provider").asText()) ? 1 : 2);
+        }
     }
 
     // Sc. 2 / CA3 / CA5 — all providers down: PENDING and queued; back up: the queue resolves it and the history
@@ -136,6 +141,10 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         JsonNode pending = rows.stream().filter(r -> r.get("decision").asText().equals("PENDING")).findFirst().orElseThrow();
         JsonNode resolved = rows.stream().filter(r -> r.get("decision").asText().equals("BLOCK")).findFirst().orElseThrow();
         assertThat(resolved.get("severity").asText()).isEqualTo("MEDIUM");
+        // H13a / CA2 — the history carries the public category of the block, and nothing for the PENDING row.
+        assertThat(resolved.get("category").asText())
+                .isIn("OFFENSIVE", "HARASSMENT", "THREAT", "SEXUAL", "VIOLENCE", "SELF_HARM", "OTHER");
+        assertThat(pending.get("category").isNull()).isTrue();
         assertThat(resolved.get("supersedes_id").asText()).isEqualTo(pending.get("id").asText());
         assertThat(pending.get("severity").isNull()).isTrue();
         assertThat(rows.toString()).doesNotContain(INSULT).doesNotContain("dejá de molestar");
@@ -162,6 +171,63 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
         assertThat(providers.isDown("omni-moderation")).isFalse();
+    }
+
+    /** Back Office identity for the corpus and policy routes: trusted service, ADMIN role and the corpus scope. */
+    private static MockHttpServletRequestBuilder corpusAdmin(MockHttpServletRequestBuilder request) {
+        return request
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "backoffice-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, "llm.moderation-corpus.manage")
+                .header(IdentityHeaders.DELEGATED_USER, UUID.randomUUID().toString())
+                .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .contentType(MediaType.APPLICATION_JSON);
+    }
+
+    private JsonNode adminCall(MockHttpServletRequestBuilder request) throws Exception {
+        return body(mvc.perform(corpusAdmin(request)));
+    }
+
+    // H13b — the Policy tab needs providers that can be completed, calibrated and examined. The simulated ones
+    // declare a config, so the whole flow runs with no quota: status, confirmed completion, then calibration.
+    @Test
+    void theSimulatedProvidersCanBeCompletedAndCalibratedWithoutAnyQuota() throws Exception {
+        String policy = "/api/llm/admin/moderation/policy";
+        JsonNode status = adminCall(get(policy + "/responses"));
+        assertThat(status.get("providers")).extracting(p -> p.get("provider").asText())
+                .containsExactlyInAnyOrder("omni-moderation", "llama-guard");
+        assertThat(status.get("providers")).allSatisfy(p -> assertThat(p.get("model").asText()).isEqualTo("demo-simulado"));
+
+        for (JsonNode provider : status.get("providers")) {
+            int missing = provider.get("missing_calls").asInt();
+            if (missing > 0) {
+                mvc.perform(corpusAdmin(post(policy + "/responses/completions"))
+                                .content("{ \"provider\": \"%s\", \"dataset\": \"ALL\", \"confirmed_calls\": %d }"
+                                        .formatted(provider.get("provider").asText(), missing)))
+                        .andExpect(status().isAccepted());
+            }
+        }
+        awaitNothingMissing(policy);
+
+        JsonNode calibration = adminCall(post(policy + "/calibrations"));
+        assertThat(calibration.get("providers")).hasSize(2);
+        assertThat(calibration.get("providers")).allSatisfy(p -> assertThat(p.get("tally").get("blocking").asInt()).isPositive());
+    }
+
+    /** The completion runs in the background: waits until no provider is running and none lacks an answer. */
+    private void awaitNothingMissing(String policy) throws Exception {
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (System.currentTimeMillis() < deadline) {
+            boolean done = true;
+            for (JsonNode provider : adminCall(get(policy + "/responses")).get("providers")) {
+                done &= provider.get("missing_calls").asInt() == 0 && !provider.get("running").asBoolean();
+            }
+            if (done) {
+                return;
+            }
+            Thread.sleep(200);
+        }
+        throw new AssertionError("the simulated providers did not finish completing their answers in 20 s");
     }
 
     /** No identity, or chat's identity without the {@code moderation:decide} scope: nothing is read or changed. */

@@ -25,12 +25,12 @@ final class EnvelopeValidation {
    * @return el motivo de rechazo a dead-letter, o null si cumple el contrato */
   static String rejection(JsonNode envelope, UUID eventId, String traceparent, String requestId) {
     if (eventId == null) {
-      return hasText(envelope.get("eventId"))
-          ? "eventId no es un UUID válido"
-          : "Evento sin eventId";
+      return hasText(envelope.get("event_id"))
+          ? "event_id no es un UUID válido"
+          : "Evento sin event_id";
     }
     if (!hasValidEventVersion(envelope)) {
-      return "eventVersion ausente o distinto de 1";
+      return "event_version ausente o distinto de 1";
     }
     if (!hasValidTimestamp(envelope)) {
       return "timestamp ausente o no es texto ISO-8601 UTC";
@@ -52,7 +52,7 @@ final class EnvelopeValidation {
   /** @param envelope envelope del evento
    * @return el eventId, o null si falta o no es un UUID */
   static UUID eventId(JsonNode envelope) {
-    JsonNode node = envelope.get("eventId");
+    JsonNode node = envelope.get("event_id");
     if (!hasText(node)) {
       return null;
     }
@@ -91,7 +91,7 @@ final class EnvelopeValidation {
   }
 
   private static boolean hasValidEventVersion(JsonNode envelope) {
-    JsonNode version = envelope.path("eventVersion");
+    JsonNode version = envelope.path("event_version");
     return version.isIntegralNumber() && version.asLong() == EventEnvelope.CURRENT_VERSION;
   }
 }

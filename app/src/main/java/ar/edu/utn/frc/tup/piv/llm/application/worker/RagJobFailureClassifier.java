@@ -18,6 +18,10 @@ final class RagJobFailureClassifier {
   private static final int HTTP_CLIENT_ERROR_MIN = 400;
   /** Límite superior de la familia 4xx. */
   private static final int HTTP_CLIENT_ERROR_MAX = 500;
+  /** Objeto inexistente en el almacenamiento (404 / NoSuchKey). */
+  private static final int HTTP_NOT_FOUND = 404;
+  /** Cuerpo descargado por encima del tope. */
+  private static final int HTTP_PAYLOAD_TOO_LARGE = 413;
 
   /** Clasificador de fallos del dominio. */
   private final RagErrorClassifier classifier;
@@ -70,6 +74,20 @@ final class RagJobFailureClassifier {
     return RagIngestionJobWorker.PROCESSING_ERROR;
   }
 
+  /** @param failure fallo transitorio que agotó los reintentos
+   * @return el código del fallo cuando lo identifica (un 404 que nunca
+   *     apareció es {@code OBJECT_NOT_FOUND}, #7607); si no,
+   *     {@code RETRIES_EXHAUSTED} */
+  static String exhaustedDetails(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof ObjectDownloadException download
+          && download.httpStatus() == HTTP_NOT_FOUND) {
+        return RagIngestionJobWorker.OBJECT_NOT_FOUND;
+      }
+    }
+    return RagIngestionJobWorker.RETRIES_EXHAUSTED;
+  }
+
   /** @param failure fallo capturado al procesar el trabajo
    * @return {@code true} si es un rechazo por calidad, recuperable */
   static boolean isQualityFailure(RuntimeException failure) {
@@ -96,12 +114,27 @@ final class RagJobFailureClassifier {
           isClientError(content.httpStatus())
               ? RagIngestionJobWorker.GATEWAY_REJECTED
               : RagIngestionJobWorker.GATEWAY_UNREACHABLE;
-      case ObjectDownloadException download ->
-          isClientError(download.httpStatus())
-              ? RagIngestionJobWorker.SOURCE_REJECTED
-              : RagIngestionJobWorker.SOURCE_UNREACHABLE;
+      case ObjectDownloadException download -> downloadCode(download.httpStatus());
       default -> null;
     };
+  }
+
+  /** Códigos del contrato de ingesta por referencia para la descarga (#7607).
+   * @param httpStatus status observado, o {@code 0} sin respuesta
+   * @return el código estable del fallo */
+  private static String downloadCode(int httpStatus) {
+    if (httpStatus == HTTP_NOT_FOUND) {
+      return RagIngestionJobWorker.OBJECT_NOT_FOUND;
+    }
+    if (httpStatus == HTTP_PAYLOAD_TOO_LARGE) {
+      return RagIngestionJobWorker.SIZE_LIMIT_EXCEEDED;
+    }
+    // Vencida, firma inválida, destino fuera de la allowlist o redirect: el
+    // objeto no es accesible con esta URL y Cursos debe republicar otra.
+    if (httpStatus > 0 && httpStatus < HTTP_CLIENT_ERROR_MAX) {
+      return RagIngestionJobWorker.OBJECT_ACCESS_DENIED;
+    }
+    return RagIngestionJobWorker.SOURCE_UNREACHABLE;
   }
 
   /** @param httpStatus status HTTP observado

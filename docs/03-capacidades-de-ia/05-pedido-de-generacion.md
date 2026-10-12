@@ -16,7 +16,7 @@ borrador.
 
 | Pieza | Hoy | Cuándo pasa a lo real |
 |---|---|---|
-| Contenido generado | Conviven por `llm.generator.jobs.producer`: `SimulatedDraftProducer` (`simulated`, por defecto; no llama al modelo ni guarda preguntas) y el real `QuestionDraftProducer` (`real`; usa `QuestionGenerationService` y el AI Gateway y guarda el borrador versión 1) | Ya está: la H03 trajo el productor real y la migración de borradores (tarea ref 4631) |
+| Contenido generado | Conviven por `llm.generator.jobs.producer`: `SimulatedDraftProducer` (`simulated`, por defecto; no llama al modelo ni guarda preguntas) y el real `QuestionDraftProducer` (`real`; usa `QuestionGenerationService` y el AI Gateway y guarda el borrador versión 1) y el modo prueba `demo`, que reutiliza ese mismo flujo pero solo con el proveedor `fake` (ver «Modo prueba») | Ya está: la H03 trajo el productor real y la migración de borradores (tarea ref 4631) |
 | Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial`; la demo lo carga de `lab/generador-demo/material.json` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
 | Modelo que genera | En la demo, el modelo `fake-generator` de `provider-fake`, que recorre el AI Gateway real | El modelo real que se asigne a la función `generator` con `PUT /api/llm/model-assignments/generator` |
 | Servicio de cursos (¿es docente del curso?) | En las pruebas de integración, un stub HTTP; en la demo local, el `courses-mock` del laboratorio | El servicio de cursos real por el API Gateway (no cambia el código: ya usa `CourseAuthorization`) |
@@ -33,6 +33,9 @@ Todo lo de esta página (endpoints, trabajo y cola) existe solo con `llm.generat
 quedaría pendiente para siempre. Encendido exige un bean `GeneratorMaterialPort`: el RAG real con
 `LLM_GENERATOR_MATERIAL_SOURCE=rag` (historia ref 5362, solo lectura sobre `rag_documents` y `rag_chunks`)
 o el material en memoria de la demo; sin uno de los dos la aplicación no arranca.
+El material de la demo se carga del archivo de `LLM_GENERATOR_DEMO_MATERIAL_PATH` y solo lo ve la cohorte
+que el archivo declara. Con `LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS=true` (apagado por defecto) lo ve
+cualquier cohorte; es solo para pruebas de integración y deja un `WARN` al arrancar.
 
 **Quién puede llamar.** El docente que llega al Gateway como usuario (`X-Principal-Type: user`, `X-User-Id`
 y un rol docente como `PROFESSOR`). Un usuario autenticado sin rol docente (alumno, gestor, solo lectura)
@@ -50,6 +53,36 @@ el usuario con rol `PROFESSOR` no se consulta contra cursos y puede operar sobre
 para el server mientras el token de servicio contra cursos no sea válido (historia 8091); se vuelve a `true`
 cuando Identity dé el alta del cliente. La regla es solo del generador
 (`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireTeacher`.
+
+**Límite de la excepción:** el productor real (`LLM_GENERATOR_JOBS_PRODUCER=real`, el que gasta modelo) **no
+arranca** con `LLM_GENERATOR_REQUIRE_MEMBERSHIP=false`: el contexto falla al iniciar con un mensaje que lo
+explica (`RealProducerMembershipGuardConfiguration`). Sin el control por cohorte, cualquier `PROFESSOR`
+consumiría modelo sobre cualquier cohorte. Con la excepción vigente corre el productor simulado o el `demo`
+(que no gasta modelo); para generar con modelo real hay que volver antes a `true`.
+
+## Modo prueba (productor `demo`)
+
+Sirve para que un equipo consumidor (Tema 04) pruebe la conexión real con `llm-service` por el Gateway sin
+RAG cargado ni modelo real. Se enciende con `LLM_GENERATOR_JOBS_PRODUCER=demo`.
+
+- **Qué hace:** reutiliza `QuestionDraftProducer`, `QuestionGenerationService` y el AI Gateway. El material sale
+  de un JSON en memoria (`LLM_GENERATOR_DEMO_MATERIAL_PATH`, el de `lab/generador-demo`) y el modelo es
+  `fake-generator`, que arma cada pregunta desde su fragmento sin llamar a ningún proveedor.
+- **Solo fake por diseño:** `FakeOnlyQuestionModel` rechaza cualquier proveedor que no sea `fake` en la
+  función `generator`, antes de llamar al Gateway. Con `demo` el servicio siembra `fake-generator` en `generator`
+  si no hay asignación y nunca pisa una existente.
+- **Arranque:** exige material en memoria (y no `LLM_GENERATOR_MATERIAL_SOURCE=rag`), perfil `dev` o `test`
+  y `LLM_PROVIDER_FAKE_ENABLED=true`; si falta algo, falla con un mensaje que lo explica. A diferencia de `real`,
+  arranca con `LLM_GENERATOR_REQUIRE_MEMBERSHIP=false`, porque no consume modelo.
+- **Qué ve Tema 04:** los tres documentos de prueba para cualquier cohorte
+  (`LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS=true`), pedido `202`, estado `READY`, borrador con preguntas, edición,
+  dictamen, regeneración (hasta 3 por pregunta), aprobación y nueva versión.
+- **Límites:** el contenido no es real ni pedagógico; rige el cupo diario del docente
+  (`LLM_GENERATOR_JOBS_DAILY_QUOTA`); no se toca el RAG ni se gasta ningún modelo.
+- **Cómo reportar un fallo:** con el `X-Request-Id` de la llamada que falló.
+- **Cómo se pasa a lo real:** cargar el RAG y `LLM_GENERATOR_MATERIAL_SOURCE=rag`, quitar la ruta demo, volver
+  a `LLM_GENERATOR_REQUIRE_MEMBERSHIP=true` (alta en Identity, historia 8091) y recién entonces
+  `LLM_GENERATOR_JOBS_PRODUCER=real` con un modelo real asignado a `generator`.
 
 ## Qué resuelve
 

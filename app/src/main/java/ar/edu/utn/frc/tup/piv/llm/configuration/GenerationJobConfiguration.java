@@ -5,11 +5,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.FragmentSelectionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GeneratorProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.service.generator.ModelBackedProducer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionGenerationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionJsonReader;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DailyQuota;
@@ -105,9 +107,9 @@ public class GenerationJobConfiguration {
 
   /** @param material puerto de lectura del material
    * @param validator validador del pedido
-   * @return selección de un fragmento por lugar, solo con el productor real */
+   * @return selección de un fragmento por lugar, con el productor real o demo */
   @Bean
-  @ConditionalOnProperty(prefix = JOBS_PREFIX, name = PRODUCER_PROPERTY, havingValue = PRODUCER_REAL)
+  @ModelBackedProducer
   FragmentSelectionService fragmentSelectionService(
       GeneratorMaterialPort material, GenerationRequestValidator validator) {
     return new FragmentSelectionService(material, validator);
@@ -117,12 +119,12 @@ public class GenerationJobConfiguration {
    * @param model puerto del modelo de la función generador
    * @param reader lector del JSON de cada pregunta
    * @param validator validador del pedido
-   * @return generación de las preguntas del borrador, solo con el productor real */
+   * @return generación de las preguntas del borrador, con el productor real o demo */
   @Bean
-  @ConditionalOnProperty(prefix = JOBS_PREFIX, name = PRODUCER_PROPERTY, havingValue = PRODUCER_REAL)
+  @ModelBackedProducer
   QuestionGenerationService questionGenerationService(
       FragmentSelectionService selection,
-      GatewayQuestionModel model,
+      QuestionModelPort model,
       QuestionJsonReader reader,
       GenerationRequestValidator validator) {
     return new QuestionGenerationService(selection, model, reader, validator);

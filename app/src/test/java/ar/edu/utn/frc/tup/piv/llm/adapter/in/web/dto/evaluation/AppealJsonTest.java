@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationDetail;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationState;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -142,18 +143,21 @@ class AppealJsonTest {
   }
 
   @Test
-  void theEventPayloadIsFlatCamelCaseAndHasNoReason() throws Exception {
+  void theEventPayloadIsFlatSnakeCaseAndHasNoReason() throws Exception {
     var event = new ScoreCorrectedEvent(
         new ScoreCorrectedEvent.Identity(attempt, UUID.randomUUID(), learner),
         new ScoreCorrectedEvent.Details(
             UUID.randomUUID(), UUID.randomUUID(), 70, 85, Map.of("clarity", 85), "APPEAL"));
 
-    JsonNode json = json(event);
+    // El evento no pasa por el serializador HTTP: sale por el outbox, que decide el nombre del cable.
+    JsonNode json =
+        mapper.readTree(
+            EventOutboxRepository.snakeCasePayloadMapper(new ObjectMapper()).writeValueAsString(event));
 
     assertThat(json.fieldNames()).toIterable()
         .containsExactlyInAnyOrder(
-            "attemptId", "courseCohortId", "learnerId", "correctionId", "rubricVersionId",
-            "previousScore", "score", "dimensions", "origin");
+            "attempt_id", "course_cohort_id", "learner_id", "correction_id", "rubric_version_id",
+            "previous_score", "score", "dimensions", "origin");
     assertThat(json.toString()).doesNotContain("reason");
   }
 

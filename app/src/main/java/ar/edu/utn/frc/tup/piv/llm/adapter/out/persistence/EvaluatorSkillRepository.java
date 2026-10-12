@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -93,6 +94,35 @@ order by s.skill_key
    * @return las claves de las skills activas del curso. */
   public List<String> findActiveSkillKeysByCourse(UUID courseId) {
     return findActiveByCourse(courseId).stream().map(EvaluatorSkill::skillKey).toList();
+  }
+
+  /** Guarda la versión del conjunto de skills con la que corre una corrida.
+   * @param runId corrida de calibración.
+   * @param version huella del conjunto de skills activas del curso. */
+  public void saveRunSkillsVersion(UUID runId, String version) {
+    jdbc.update("update llm.calibration_runs set skills_version = ? where id = ?", version, runId);
+  }
+
+  /** Lee la versión de skills con la que corrió una corrida.
+   * @param runId corrida de calibración.
+   * @return la versión, o vacío si no se registró. */
+  public Optional<String> findRunSkillsVersion(UUID runId) {
+    List<String> found =
+        jdbc.query(
+            "select skills_version from llm.calibration_runs where id = ?",
+            (rs, row) -> rs.getString("skills_version"),
+            runId);
+    return found.isEmpty() ? Optional.empty() : Optional.ofNullable(found.get(0));
+  }
+
+  /** Toma un lock de transacción sobre las skills del curso, para que dos
+   * cambios del mismo curso no se mezclen. La clave lleva prefijo para no
+   * chocar con otros locks. Se libera al cerrar la transacción.
+   * @param courseId curso cuyas skills se van a cambiar. */
+  public void lockCourse(UUID courseId) {
+    jdbc.queryForList(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        "llm:evaluator-skills:" + courseId);
   }
 
   /** Reemplaza el estado de activación de todas las skills del catálogo para el

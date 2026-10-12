@@ -3,11 +3,13 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
@@ -27,6 +29,21 @@ public class DemoModerationClassifiers {
 
   /** Logger del arranque. */
   private static final Logger LOG = LoggerFactory.getLogger(DemoModerationClassifiers.class);
+
+  /** Modelo con el que "responden" los falsos: así sus respuestas guardadas no se
+   * mezclan nunca con las de un proveedor real. */
+  static final String SIMULATED_MODEL = "demo-simulado";
+
+  /** Huella de las frases grabadas: hay que subirla si cambian, o se reutilizan
+   * respuestas guardadas con las frases viejas. */
+  static final String SIMULATED_FINGERPRINT = "demo-simulado-v1";
+
+  /** @param provider id del proveedor falso
+   * @return su configuración simulada: con ella cuenta como proveedor habilitado
+   *     para completar, calibrar y examinar sin gastar cuota */
+  static Optional<ProviderConfig> simulated(String provider) {
+    return Optional.of(new ProviderConfig(provider, SIMULATED_MODEL, SIMULATED_FINGERPRINT));
+  }
 
   /** Severidad de cada frase grabada; se revisan en orden. */
   enum Canned {
@@ -182,6 +199,11 @@ public class DemoModerationClassifiers {
     }
 
     @Override
+    public Optional<ProviderConfig> config() {
+      return simulated(providerId());
+    }
+
+    @Override
     public ClassificationResult classify(ClassificationRequest request) {
       state.called(providerId());
       Canned canned = Canned.of(request.candidate());
@@ -207,6 +229,11 @@ public class DemoModerationClassifiers {
     @Override
     public String providerId() {
       return GroqSafeguardAdapter.PROVIDER;
+    }
+
+    @Override
+    public Optional<ProviderConfig> config() {
+      return simulated(providerId());
     }
 
     @Override
