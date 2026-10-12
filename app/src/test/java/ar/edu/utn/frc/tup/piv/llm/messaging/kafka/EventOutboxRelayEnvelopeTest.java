@@ -24,11 +24,11 @@ class EventOutboxRelayEnvelopeTest {
     assertThat(body.fieldNames())
         .toIterable()
         .containsExactlyInAnyOrder(
-            "eventId", "eventType", "eventVersion", "timestamp", "producer", "payload");
-    assertThat(body.get("eventId").asText()).isEqualTo(eventId.toString());
-    assertThat(body.get("eventType").asText()).isEqualTo("SCORE_CALCULATED");
-    assertThat(body.get("eventVersion").isInt()).as("eventVersion es un entero").isTrue();
-    assertThat(body.get("eventVersion").asInt()).isEqualTo(EventEnvelope.CURRENT_VERSION);
+            "event_id", "event_type", "event_version", "timestamp", "producer", "payload");
+    assertThat(body.get("event_id").asText()).isEqualTo(eventId.toString());
+    assertThat(body.get("event_type").asText()).isEqualTo("SCORE_CALCULATED");
+    assertThat(body.get("event_version").isInt()).as("event_version es un entero").isTrue();
+    assertThat(body.get("event_version").asInt()).isEqualTo(EventEnvelope.CURRENT_VERSION);
     assertThat(body.get("timestamp").asText()).isEqualTo("2026-09-19T15:00:00Z");
     assertThat(body.get("producer").asText()).isEqualTo("tema-07-llm-service");
   }

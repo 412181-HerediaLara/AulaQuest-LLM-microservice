@@ -181,7 +181,7 @@ contenido** (tarea #5007):
 
 - `raw_value` queda nulo.
 - En `payload` van solo metadatos: `eventId`, `eventType`, `attemptId`, `courseCohortId`,
-  `sizeBytes` y `sha256` del aviso. Nunca el alumno ni la transcripción.
+  `size_bytes` y `sha256` del aviso. Nunca el alumno ni la transcripción.
 - Un identificador solo se copia si tiene forma de UUID, y el tipo de evento solo si son
   mayúsculas y guiones bajos. Así no puede colarse texto libre por un campo mal formado.
 - La clave del mensaje (`message_key`) solo se conserva si tiene formato UUID; una clave de texto

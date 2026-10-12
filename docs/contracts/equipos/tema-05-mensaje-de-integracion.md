@@ -24,7 +24,7 @@ llm-service ya está funcionando en la plataforma. Probamos su integración de p
 - `llm.events` y `llm.events.DLT` ya existen en el broker compartido, con 3 particiones cada uno. Escuchamos `llm.events` con el grupo `tema-07-llm-service-group`.
 - Una prueba en el broker real devolvió `SCORE_CALCULATED` en unos 4 segundos, con el mismo `X-Request-Id` y el mismo trace-id.
 - Respondemos con el bot de prueba (fase 1 de la guía). El tutor contesta con una pregunta de plantilla (`fake-socratic-v1`) y el evaluador da notas arbitrarias entre 55 y 95 (`fake-evaluator-v1`). La forma de las respuestas y de los eventos es la real: cuando pasemos al modelo real, ustedes no cambian nada.
-- Aceptamos su identidad de plataforma (`practical-challenge-service`) y ya no exigimos `X-Delegated-User`. Al alumno lo tomamos del `learnerId` del body, porque con un token de servicio el Gateway no manda ese header.
+- Aceptamos su identidad de plataforma (`practical-challenge-service`) y ya no exigimos `X-Delegated-User`. Al alumno lo tomamos del `learner_id` del body, porque con un token de servicio el Gateway no manda ese header.
 
 **Lo que necesitamos de ustedes (solo configuración)**
 
@@ -37,7 +37,7 @@ llm-service ya está funcionando en la plataforma. Probamos su integración de p
 
 **Sus dos pedidos**
 
-Estamos evaluando los dos: mandar `conversationId` en vez del transcript en el `ATTEMPT_CLOSED`, y mandar el contexto del desafío solo en el primer mensaje. Cambian el contrato, así que les avisamos antes de cualquier cambio. Mientras tanto, sigan con el contrato actual.
+Estamos evaluando los dos: mandar `conversation_id` en vez del transcript en el `ATTEMPT_CLOSED`, y mandar el contexto del desafío solo en el primer mensaje. Cambian el contrato, así que les avisamos antes de cualquier cambio. Mientras tanto, sigan con el contrato actual.
 
 **A tener en cuenta**
 
@@ -46,7 +46,7 @@ Estamos evaluando los dos: mandar `conversationId` en vez del transcript en el `
 
 **Recomendado (no bloquea la integración)**
 
-4. Reevaluar después de un `SCORE_DEFERRED`: ya no hace falta, desde la US #369 reintentamos solos. Reenviar el `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado.
+4. Reevaluar después de un `SCORE_DEFERRED`: ya no hace falta, desde la US #369 reintentamos solos. Reenviar el `ATTEMPT_CLOSED` con un `event_id` nuevo sigue aceptado.
 5. Filas del outbox en `FAILED`: después de 10 fallos (unos 20 minutos) nada las vuelve a intentar.
 6. Scores inválidos: hoy se confirman y se descartan con un WARN. Deberían ir a `llm.events.DLT`.
 7. Transacción larga en el tutor: `TutorMessageService.sendMessage` hace la llamada HTTP con la fila del intento bloqueada.
@@ -54,9 +54,9 @@ Estamos evaluando los dos: mandar `conversationId` en vez del transcript en el `
 
 **Detalles menores**
 
-- `riskLevel` es uno solo para todo el servicio (`medium`). La guía pide fijarlo según el tipo de desafío.
-- `expectedSolution` no se manda. Es opcional, pero sin él el guardarraíl no puede detectar que el tutor filtre la solución.
-- Los intentos anteriores a la migración V10 tienen `courseCohortId` vacío o un `learnerId` que no es UUID: los rechazamos a nuestra tabla de dead-letter.
+- `risk_level` es uno solo para todo el servicio (`medium`). La guía pide fijarlo según el tipo de desafío.
+- `expected_solution` no se manda. Es opcional, pero sin él el guardarraíl no puede detectar que el tutor filtre la solución.
+- Los intentos anteriores a la migración V10 tienen `course_cohort_id` vacío o un `learner_id` que no es UUID: los rechazamos a nuestra tabla de dead-letter.
 - Su `.skill-hub/` tiene copias viejas. Bajen del Skill Hub `building-the-practice-service-tutor-client-and-score-consumer` v8 (trae la guía v4), `llm-service-http-contract` v8 y `llm-service-kafka-contract` v13.
 - En `llm.events` hay mensajes de prueba nuestros. Casi todos tienen el producer `tema-07-llm-smoke-test`, pero hay dos `ATTEMPT_CLOSED` del 28/09 con el producer `tema-05-practice-service` (intentos `52794fa2-0c98-49fb-8d40-a1eee2377083` y `eb4e9c64-44cb-4ec9-963c-97ee2d4fbb96`): son nuestros, no de ustedes. Su consumidor descarta los scores correspondientes porque los intentos no existen.
 
