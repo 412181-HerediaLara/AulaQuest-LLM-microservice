@@ -11,6 +11,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
@@ -49,6 +51,9 @@ import org.slf4j.LoggerFactory;
 /** Guarda sobre la respuesta del evaluador (US #4993, tarea #5006): una justificación que copia la
  * rúbrica o el prompt interno no se publica; el intento se difiere por respuesta inválida. */
 class EvaluatorOutputGuardTest {
+  /** Sin skills: el prompt queda igual que antes de la US #7638. */
+  private static final EvaluatorSkillDirectives NO_SKILLS =
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
   private static final String CRITERION =
       "El alumno razona por sí mismo antes de pedir ayuda y explica qué intentó en cada paso";
   private static final String ANCHOR_BEHAVIOR =
@@ -88,7 +93,8 @@ class EvaluatorOutputGuardTest {
   }
 
   private AttemptEvaluationService serviceWith(EvaluationConfig config) {
-    return new AttemptEvaluationService(rubrics, models, published, mapper, config, outcomes);
+    return new AttemptEvaluationService(
+        new PromptSources(rubrics, NO_SKILLS), models, published, mapper, config, outcomes);
   }
 
   @BeforeEach

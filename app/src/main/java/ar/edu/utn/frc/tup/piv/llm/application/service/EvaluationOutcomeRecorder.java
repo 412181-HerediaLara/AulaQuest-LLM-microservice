@@ -307,11 +307,17 @@ public class EvaluationOutcomeRecorder {
    * @param attemptCount reintentos hechos
    * @param occurredAt momento en que se agotaron */
   public record RetryExhausted(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, int attemptCount, String occurredAt) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
+      int attemptCount,
+      String occurredAt) { }
 
   /** @param incidentId incidente resuelto
    * @param occurredAt momento de la recuperación */
-  public record EvaluatorRecovered(UUID incidentId, String occurredAt) { }
+  public record EvaluatorRecovered(
+      UUID incidentId,
+      String occurredAt) { }
 
   /** @param incidentId incidente de evaluador caído
    * @param deploymentId despliegue afectado, si se conoce

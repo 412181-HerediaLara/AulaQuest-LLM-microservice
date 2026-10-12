@@ -11,6 +11,10 @@ Product Owner.
 | Fecha | Registro | Qué decidió |
 |---|---|---|
 | 2026-10-12 | [generador-productor-demo](2026-10-12-generador-productor-demo.md) | Tercer productor `demo` del generador: material de prueba y modelo fake para que Tema 04 pruebe la conexión; sin migraciones ni contratos |
+| 2026-10-12 | [tutor-smoke-desplegado](2026-10-12-tutor-smoke-desplegado.md) | Script para comprobar el tutor ya desplegado, con el modelo real, por el servicio o por el API Gateway; no es de solo lectura; ejecutado en local con el bot y con el modelo real, todavía no en el servidor |
+| 2026-10-12 | [tutor-acuerdos-con-tema-05](2026-10-12-tutor-acuerdos-con-tema-05.md) | Qué se le respondió a Tema 05 sobre el tutor (idempotencia, cuotas, privacidad, contexto, riesgo), qué quedó comprometido y qué no se hace en este sprint |
+| 2026-10-12 | [compatibilidad-con-tema-05](2026-10-12-compatibilidad-con-tema-05.md) | Revisión por lectura de código de tutor y evaluador contra Tema 05: formato compatible, tres riesgos a acordar y la configuración que falta para probar en el servidor |
+| 2026-10-12 | [tutor-origen-y-motivo-en-la-respuesta](2026-10-12-tutor-origen-y-motivo-en-la-respuesta.md) | La respuesta del tutor suma `origin` e `incident_reason` (OpenAPI 3.9.0, aditivo) y el motivo `codigo_reemplazado`; acordado con Tema 05 para su US #6405; sin migración |
 | 2026-10-11 | [tutor-aviso-material-fuera-de-plazo](2026-10-11-tutor-aviso-material-fuera-de-plazo.md) | Capa 3 del tutor: aviso en el log cuando la búsqueda de material vence su plazo; se registra la medición con embeddings reales y no se cambia el plazo por defecto |
 | 2026-10-11 | [evaluador-conteo-calibracion](2026-10-11-evaluador-conteo-calibracion.md) | Preparar #7804: sumar QUEUED/RUNNING, deduplicar intentos y mantener la compuerta apagada; tarea pendiente del worker completo |
 | 2026-09-14 | [inicio-docsv2](2026-09-14-inicio-docsv2.md) | Arranque de la documentación V2 |
@@ -52,3 +56,5 @@ Product Owner.
 | 2026-10-10 | [recorrido-demo-consumo-ia](2026-10-10-recorrido-demo-consumo-ia.md) | Recorrido de la demo de consumo de IA contra el servicio real: éxito, 403 y 5xx, con evidencia |
 | 2026-10-11 | [g03-evaluador-us-5037](2026-10-11-g03-evaluador-us-5037.md) | Tarea #5037: cambiar las skills activas de un curso expira su calibración vigente (`SKILLS_CHANGED`), sin migración ni cambio de contrato; el catálogo y el prompt de producción quedan fuera |
 | 2026-10-11 | [pr-131-correlacion](2026-10-11-pr-131-correlacion.md) | Se retira el alfabeto global, se preserva la correlación imprimible y se rechazan controles; AsyncAPI 8.2.0 conserva la longitud acordada |
+| 2026-10-11 | [g03-evaluador-us-7638](2026-10-11-g03-evaluador-us-7638.md) | Las skills activas del curso entran en el prompt del evaluador de intentos, detrás de un interruptor apagado |
+| 2026-10-11 | [g03-evaluador-us-7084](2026-10-11-g03-evaluador-us-7084.md) | La demo del evaluador pasa a Angular con componentes reutilizables en `labs/evaluador-interfaz`; la página anterior se mantiene durante la revisión |

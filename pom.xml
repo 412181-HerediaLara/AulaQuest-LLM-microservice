@@ -18,6 +18,7 @@
     <langchain4j.version>1.20.0</langchain4j.version>
     <!-- 1.21.4+ habla con Docker Engine 29 (API mínima 1.44); 1.21.0 recibe 400 y no arranca. -->
     <testcontainers.version>1.21.4</testcontainers.version>
+    <aws.sdk.version>2.55.1</aws.sdk.version>
     <argLine></argLine>
     <failsafeArgLine></failsafeArgLine>
     <checkstyle-maven-plugin.version>3.3.0</checkstyle-maven-plugin.version>
@@ -38,6 +39,13 @@
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-bom</artifactId>
         <version>${langchain4j.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${aws.sdk.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
