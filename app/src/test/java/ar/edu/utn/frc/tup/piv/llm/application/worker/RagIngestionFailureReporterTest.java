@@ -160,6 +160,36 @@ class RagIngestionFailureReporterTest {
   }
 
   @Test
+  void reprocessingAnIndexedVersionDoesNotEnqueueASecondMaterialIndexed() {
+    // #7611: reprocesar un material y versión ya anunciados no inserta un segundo
+    // evento en el outbox.
+    RagIngestionJob job = aReferenceJob();
+    RagDocument document = indexed(job, 7);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+    when(eventProducer.alreadyEnqueuedResult(
+            RagIngestionJobWorker.MATERIAL_INDEXED, job.contentId(), job.version()))
+        .thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
+
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
+  void aFailureAlreadyReportedForThatVersionDoesNotEnqueueASecondMaterialIndexingFailed() {
+    // #7611: un material y versión ya fallados no vuelven a publicar el fallo.
+    RagIngestionJob job = aJob();
+    when(eventProducer.alreadyEnqueuedResult(
+            RagIngestionJobWorker.MATERIAL_INDEXING_FAILED, job.contentId(), job.version()))
+        .thenReturn(true);
+
+    reporter.discardAndReport(job, 1, "causa", "SOURCE_REJECTED");
+
+    verify(jobs).markDeadLetter(job.id(), 1, "causa");
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
   void discardsTheJobAndWarnsTema02InTheSameCall() {
     RagIngestionJob job = aJob();
 

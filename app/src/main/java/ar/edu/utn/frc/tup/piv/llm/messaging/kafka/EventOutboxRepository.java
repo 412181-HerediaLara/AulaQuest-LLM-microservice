@@ -144,6 +144,24 @@ public class EventOutboxRepository {
     return Boolean.TRUE.equals(found);
   }
 
+  /** Dice si ya hay un resultado para ese material y versión (#7611): lee el
+   * {@code version} del payload JSONB, sin columna nueva.
+   * @param eventType tipo de resultado
+   * @param materialId material (message key)
+   * @param version versión reportada
+   * @return {@code true} si ya hay una fila para ese material y versión */
+  public boolean existsResult(String eventType, String materialId, int version) {
+    Boolean found =
+        jdbc.queryForObject(
+            "select exists (select 1 from llm.event_outbox"
+                + " where event_type = ? and message_key = ? and payload->>'version' = ?)",
+            Boolean.class,
+            eventType,
+            materialId,
+            String.valueOf(version));
+    return Boolean.TRUE.equals(found);
+  }
+
   /** Cuenta las filas sin publicar que ya no entran al poll: payload corrupto o
    * con {@link #MAX_PUBLISH_ATTEMPTS} fallos acumulados antes de que el contador
    * tuviera tope. Nunca se purgan solas, por eso se reportan.

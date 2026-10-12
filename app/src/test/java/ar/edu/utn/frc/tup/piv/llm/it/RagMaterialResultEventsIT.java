@@ -131,6 +131,26 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("Reprocesar el mismo material y versión no inserta un segundo MATERIAL_INDEXED (#7611)")
+  void reprocessingTheSameVersionDoesNotPublishASecondResult() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob first = enqueued(pdf, sha256(pdf));
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+    assertThat(jobs.findById(first.id()).orElseThrow().state()).isEqualTo(RagJobState.SUCCEEDED);
+
+    // Cursos republica el mismo material y versión: se encola un job nuevo que
+    // vuelve a indexar, pero el resultado ya emitido no se duplica.
+    RagIngestionJob second = enqueued(pdf, sha256(pdf));
+    worker.processNext();
+
+    assertThat(jobs.findById(second.id()).orElseThrow().state()).isEqualTo(RagJobState.SUCCEEDED);
+    assertThat(outbox("MATERIAL_INDEXED")).hasSize(1);
+  }
+
+  @Test
   @DisplayName("Una falla de calidad terminal publica MATERIAL_INDEXING_FAILED QUALITY_CHECK_FAILED")
   void aTerminalQualityFailurePublishesQualityCheckFailed() throws Exception {
     byte[] pdf = pdf("Poco texto.", 1);

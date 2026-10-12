@@ -53,6 +53,14 @@ public class KafkaEventProducer {
     return outboxRepository.exists(eventType, messageKey);
   }
 
+  /** @param eventType tipo del resultado buscado
+   * @param materialId identidad del material (message key)
+   * @param version versión reportada
+   * @return si ya se encoló un resultado de ese tipo para ese material y versión */
+  public boolean alreadyEnqueuedResult(String eventType, String materialId, int version) {
+    return outboxRepository.existsResult(eventType, materialId, version);
+  }
+
   /** @return el request id de la operación en curso si es válido, o uno nuevo */
   private static String requestId() {
     String current = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
