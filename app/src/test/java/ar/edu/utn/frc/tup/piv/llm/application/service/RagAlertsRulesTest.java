@@ -45,7 +45,9 @@ class RagAlertsRulesTest {
     assertThat(expressions)
         .containsKeys(
             "RagHighIngestionFailureRate", "RagRetrievalHighLatency", "RagWorkerStalled",
-            "RagMaterialMetricDetailSaturated");
+            "RagMaterialMetricDetailSaturated", "RagMaterialIndexingFailed",
+            "RagMaterialResultMissing", "RagMaterialResultOutboxDelayed",
+            "RagIngestionObservationUnhealthy");
 
     assertThat(expressions.get("RagHighIngestionFailureRate"))
         .contains(
@@ -64,6 +66,14 @@ class RagAlertsRulesTest {
         .contains(
             "increase(" + prometheusName(RagMetrics.MATERIAL_DETAIL_OMITTED) + "_total",
             "reason=\"capacity\"");
+    assertThat(expressions.get("RagMaterialIndexingFailed"))
+        .contains(prometheusName(RagMetrics.MATERIAL_RESULTS) + "_total", "failure_reason");
+    assertThat(expressions.get("RagMaterialResultMissing"))
+        .contains(prometheusName(RagMetrics.OBSERVATION_MISSING));
+    assertThat(expressions.get("RagMaterialResultOutboxDelayed"))
+        .contains(prometheusName(RagMetrics.OBSERVATION_OUTBOX_DELAYED));
+    assertThat(expressions.get("RagIngestionObservationUnhealthy"))
+        .contains(prometheusName(RagMetrics.OBSERVATION_HEALTH));
   }
 
   @SuppressWarnings("unchecked")

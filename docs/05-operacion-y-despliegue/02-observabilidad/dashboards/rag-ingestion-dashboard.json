@@ -127,6 +127,31 @@
         }
       ],
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Resultados y salud de la ingesta por referencia",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (failure_reason) (rate(llm_rag_ingestion_material_results_total{outcome=\"failed\"}[5m]))",
+          "legendFormat": "fallos {{failure_reason}}"
+        },
+        {
+          "expr": "sum(llm_rag_ingestion_observation_missing_results)",
+          "legendFormat": "sin resultado en outbox"
+        },
+        {
+          "expr": "sum(llm_rag_ingestion_observation_outbox_delayed)",
+          "legendFormat": "demorados en outbox"
+        },
+        {
+          "expr": "min(llm_rag_ingestion_observation_health)",
+          "legendFormat": "salud del monitor"
+        }
+      ],
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 32 }
     }
   ],
   "refresh": "30s",

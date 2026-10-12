@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -83,6 +84,19 @@ public final class RagMetrics {
   /** Pares de detalle que vencieron por inactividad. */
   static final String MATERIAL_DETAIL_EXPIRED = MATERIAL_PREFIX + "detail.expired";
 
+  /** Resultados terminales publicados por el contrato de ingesta por referencia. */
+  static final String MATERIAL_RESULTS = MATERIAL_PREFIX + "results";
+  /** Trabajos terminales observados en la ventana del monitor. */
+  static final String OBSERVATION_RESULTS = "llm.rag.ingestion.observation.results";
+  /** Fallos terminales observados en la ventana del monitor. */
+  static final String OBSERVATION_FAILURES = "llm.rag.ingestion.observation.failures";
+  /** Trabajos terminales sin resultado en el outbox después de la gracia. */
+  static final String OBSERVATION_MISSING = "llm.rag.ingestion.observation.missing.results";
+  /** Resultados persistidos en outbox que aún no llegaron a Kafka. */
+  static final String OBSERVATION_OUTBOX_DELAYED = "llm.rag.ingestion.observation.outbox.delayed";
+  /** Salud del último ciclo del monitor de resultados. */
+  static final String OBSERVATION_HEALTH = "llm.rag.ingestion.observation.health";
+
   /** Tope predeterminado de pares de detalle admitidos. */
   private static final int DEFAULT_MATERIAL_METRICS_MAX_PAIRS = 1000;
   /** Retención predeterminada de un par de detalle sin actividad. */
@@ -134,6 +148,19 @@ public final class RagMetrics {
 
   /** Evita registrar el gauge más de una vez sobre el mismo registro. */
   private volatile boolean runningGaugeRegistered;
+
+  /** Snapshot de resultados terminales dentro de la ventana de observación. */
+  private final AtomicLong observedResults = new AtomicLong();
+  /** Snapshot de fallos terminales dentro de la ventana de observación. */
+  private final AtomicLong observedFailures = new AtomicLong();
+  /** Snapshot de resultados ausentes luego del período de gracia. */
+  private final AtomicLong observedMissingResults = new AtomicLong();
+  /** Snapshot de eventos resultado pendientes de publicación. */
+  private final AtomicLong observedOutboxDelayed = new AtomicLong();
+  /** Estado del último ciclo del monitor. */
+  private final AtomicInteger observationHealthy = new AtomicInteger(1);
+  /** Evita registrar los gauges del monitor más de una vez. */
+  private volatile boolean observationGaugesRegistered;
 
   /** Constructor sin registro: no cuenta nada. */
   public RagMetrics() {
@@ -336,6 +363,51 @@ public final class RagMetrics {
     MaterialMeters detail = materialMetersFor(context);
     if (detail != null && state != null) {
       detail.counter("jobs", "state", state.name().toLowerCase(Locale.ROOT)).increment();
+    }
+  }
+
+  /**
+   * Registra un resultado que el reporter dejó en el outbox.
+   *
+   * @param outcome resultado canónico publicado
+   * @param failureReason motivo canónico de falla, si corresponde
+   */
+  public void recordMaterialResult(String outcome, String failureReason) {
+    if (meters == null || outcome == null) {
+      return;
+    }
+    if (failureReason == null) {
+      meters.counter(MATERIAL_RESULTS, "outcome", outcome).increment();
+    } else {
+      meters.counter(MATERIAL_RESULTS, "outcome", outcome, "failure_reason", failureReason).increment();
+    }
+  }
+
+  /** Actualiza gauges del monitor sin etiquetas de material.
+   * @param results terminales @param failures fallos
+   * @param missingResults ausentes @param delayedOutboxResults retrasados
+   * @param healthy salud de la consulta */
+  public void recordIngestionObservation(
+      long results, long failures, long missingResults, long delayedOutboxResults, boolean healthy) {
+    if (meters == null) {
+      return;
+    }
+    registerObservationGauges();
+    observedResults.set(Math.max(0, results));
+    observedFailures.set(Math.max(0, failures));
+    observedMissingResults.set(Math.max(0, missingResults));
+    observedOutboxDelayed.set(Math.max(0, delayedOutboxResults));
+    observationHealthy.set(healthy ? 1 : 0);
+  }
+
+  private synchronized void registerObservationGauges() {
+    if (!observationGaugesRegistered) {
+      Gauge.builder(OBSERVATION_RESULTS, observedResults, AtomicLong::get).register(meters);
+      Gauge.builder(OBSERVATION_FAILURES, observedFailures, AtomicLong::get).register(meters);
+      Gauge.builder(OBSERVATION_MISSING, observedMissingResults, AtomicLong::get).register(meters);
+      Gauge.builder(OBSERVATION_OUTBOX_DELAYED, observedOutboxDelayed, AtomicLong::get).register(meters);
+      Gauge.builder(OBSERVATION_HEALTH, observationHealthy, AtomicInteger::get).register(meters);
+      observationGaugesRegistered = true;
     }
   }
 

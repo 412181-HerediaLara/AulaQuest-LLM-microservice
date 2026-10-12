@@ -74,6 +74,23 @@ class RagMetricsTest {
   }
 
   @Test
+  void exposesMaterialResultAndObservationGaugesWithoutMaterialLabels() {
+    metrics.recordMaterialResult("failed", "QUALITY_CHECK_FAILED");
+    metrics.recordIngestionObservation(8, 2, 1, 3, true);
+
+    assertThat(registry.find("llm.rag.ingestion.material.results")
+        .tag("outcome", "failed").tag("failure_reason", "QUALITY_CHECK_FAILED")
+        .counter().count()).isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.results").gauge().value()).isEqualTo(8.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.failures").gauge().value()).isEqualTo(2.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.missing.results").gauge().value())
+        .isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.outbox.delayed").gauge().value())
+        .isEqualTo(3.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.health").gauge().value()).isEqualTo(1.0);
+  }
+
+  @Test
   void recordsQueryAndRetrievalMetrics() {
     metrics.recordQueryDuration(Duration.ofMillis(80), "answered");
     metrics.recordRetrievalDuration(Duration.ofMillis(12), "success");

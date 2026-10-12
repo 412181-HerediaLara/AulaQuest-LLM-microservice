@@ -64,6 +64,7 @@ class ActuatorManagementPortIT {
   void prometheusScrapeIncludesBoundedMaterialVersionDetail() {
     metrics.recordPagesExtracted(
         new RagMaterialMetricContext("material-http", 7), 1, "file", "text");
+    metrics.recordIngestionObservation(3, 1, 1, 2, true);
 
     String scrape =
         restTemplate.getForObject(
@@ -72,6 +73,8 @@ class ActuatorManagementPortIT {
     assertThat(scrape)
         .contains("llm_rag_ingestion_material_pages_total")
         .contains("materialId=\"material-http\"")
-        .contains("version=\"7\"");
+        .contains("version=\"7\"")
+        .contains("llm_rag_ingestion_observation_missing_results 1.0")
+        .contains("llm_rag_ingestion_observation_outbox_delayed 2.0");
   }
 }

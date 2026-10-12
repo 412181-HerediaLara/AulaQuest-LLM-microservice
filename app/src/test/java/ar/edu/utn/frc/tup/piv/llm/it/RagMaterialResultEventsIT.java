@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
+import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -128,6 +129,26 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
     assertThat(String.valueOf(event.get("request_id"))).isEqualTo("req-" + materialId);
     assertThat(String.valueOf(event.get("traceparent"))).contains(TRACE_ID);
     assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("El monitor distingue un resultado en outbox de un resultado ausente")
+  void observationUsesOutboxEvidenceBeforeDeclaringAResultMissing() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob job = enqueued(pdf, sha256(pdf));
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+
+    OffsetDateTime now = OffsetDateTime.now();
+    assertThat(jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1)).missing()).isEmpty();
+    jdbc.update(
+        "delete from llm.event_outbox where message_key = ? and event_type = 'MATERIAL_INDEXED'",
+        materialId);
+    assertThat(jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1)).missing())
+        .extracting(RagIngestionJobRepository.MissingMaterialResult::jobId)
+        .containsExactly(job.id());
   }
 
   @Test

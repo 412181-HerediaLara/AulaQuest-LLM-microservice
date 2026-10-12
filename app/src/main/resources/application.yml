@@ -324,6 +324,12 @@ llm:
         max-pairs: ${LLM_RAG_MATERIAL_METRICS_MAX_PAIRS:1000}
         idle-ttl: ${LLM_RAG_MATERIAL_METRICS_IDLE_TTL:PT24H}
         cleanup-interval-ms: ${LLM_RAG_MATERIAL_METRICS_CLEANUP_INTERVAL_MS:60000}
+      observation:
+        lookback: ${LLM_RAG_INGESTION_OBSERVATION_LOOKBACK:PT24H}
+        result-grace: ${LLM_RAG_INGESTION_OBSERVATION_RESULT_GRACE:PT5M}
+        outbox-delay: ${LLM_RAG_INGESTION_OBSERVATION_OUTBOX_DELAY:PT5M}
+        initial-delay-ms: ${LLM_RAG_INGESTION_OBSERVATION_INITIAL_DELAY_MS:60000}
+        delay-ms: ${LLM_RAG_INGESTION_OBSERVATION_DELAY_MS:60000}
     # Espera antes de cada reintento de un fallo transitorio, indexada por intento:
     # 30 s, 2 min y 5 min. A cuarto fallo el trabajo va a DLQ (US #4446).
     ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}
