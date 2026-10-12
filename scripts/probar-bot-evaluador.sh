@@ -12,11 +12,11 @@
 # Notas:
 #  - Publica y lee con los scripts de consola del contenedor del broker; no necesita puertos en el host.
 #  - Todo el dominio LLM va por un solo topic, llm.events (contratos-kafka): el ATTEMPT_CLOSED entra ahi y
-#    los SCORE_* salen por ahi; se filtra por eventType.
+#    los SCORE_* salen por ahi; se filtra por el header eventType.
 #  - Los mensajes rechazados no se publican en llm.events.DLT: quedan en la tabla llm.event_dead_letter,
 #    que se lee con psql dentro del contenedor de Postgres (PG_CONTAINER). Desde la tarea #5007 los rechazos
 #    del evaluador no guardan el cuerpo (raw_value nulo, solo metadatos en payload); la tabla es compartida
-#    y otros listeners pueden seguir guardandolo. El chequeo busca por courseCohortId y verifica esa regla.
+#    y otros listeners pueden seguir guardandolo. El chequeo busca por course_cohort_id y verifica esa regla.
 #  - Cada corrida usa ids nuevos, asi que se puede repetir contra el mismo broker sin contaminarse.
 #  - Cada ATTEMPT_CLOSED lleva los headers obligatorios traceparent (W3C) y X-Request-Id; sin ellos, o con
 #    producer/timestamp fuera de contrato, llm-service lo rechaza a event_dead_letter (casos del bloque 2).
@@ -55,15 +55,15 @@ HEADERS_OK="traceparent:$TRACEPARENT,X-Request-Id:$REQUEST_ID"
 PRODUCER='"tema-05-practice-service"'
 TIMESTAMP='"2026-09-20T15:00:00Z"'
 
-# publicar <eventId> <eventType> <payload> [eventVersion] [headers] [producer] [timestamp]
-#   eventVersion por defecto 1 ("-" lo omite); headers por defecto $HEADERS_OK, en formato
+# publicar <event_id> <event_type> <payload> [event_version] [headers] [producer] [timestamp]
+#   event_version por defecto 1 ("-" lo omite); headers por defecto $HEADERS_OK, en formato
 #   "clave:valor,clave:valor" ("-" no manda ninguno); producer y timestamp van como JSON crudo.
 # El envelope se arma por concatenacion: el bash 3.2 de macOS rompe las comillas anidadas dentro de $(...).
 publicar() {
   local version=${4:-1} headers=${5:-$HEADERS_OK} producer=${6:-$PRODUCER} timestamp=${7:-$TIMESTAMP}
   local campo_version=''
-  [ "$version" != "-" ] && campo_version='"eventVersion":'$version','
-  local msg='{"eventId":"'$1'","eventType":"'$2'",'$campo_version'"timestamp":'$timestamp',"producer":'$producer',"payload":'$3'}'
+  [ "$version" != "-" ] && campo_version='"event_version":'$version','
+  local msg='{"event_id":"'$1'","event_type":"'$2'",'$campo_version'"timestamp":'$timestamp',"producer":'$producer',"payload":'$3'}'
   if [ "$headers" = "-" ]; then
     echo "$msg" | kafka kafka-console-producer.sh --bootstrap-server $BS --topic $TOPIC >/dev/null 2>&1
   else
@@ -80,8 +80,8 @@ leer() {
     --property print.key=true --property print.headers=true 2>/dev/null
 }
 
-# scores de ESTE intento en llm.events (el topic tambien trae los ATTEMPT_CLOSED: se filtra por eventType)
-scores() { leer $TOPIC | grep 'eventType:SCORE_CALCULATED' | grep '"attemptId":"'$ATTEMPT'"'; }
+# scores de ESTE intento en llm.events (el topic tambien trae los ATTEMPT_CLOSED: se filtra por el header eventType)
+scores() { leer $TOPIC | grep 'eventType:SCORE_CALCULATED' | grep '"attempt_id":"'$ATTEMPT'"'; }
 
 # esperar_scores <cantidad>: reintenta hasta 8 veces (~1 min) y deja el resultado en $encontrados / $n
 esperar_scores() {
@@ -93,12 +93,12 @@ esperar_scores() {
   return 1
 }
 
-# esperar_rechazos <eventId>...: la fila se escribe de forma asincrona. Reintenta hasta ver todos los
-# eventId rechazados de ESTA cohorte (por campo, no por texto) y deja la lectura en $dlt.
+# esperar_rechazos <event_id>...: la fila se escribe de forma asincrona. Reintenta hasta ver todos los
+# event_id rechazados de ESTA cohorte (por campo, no por texto) y deja la lectura en $dlt.
 esperar_rechazos() {
   local i id faltan
   for i in 1 2 3 4 5 6 7 8; do
-    dlt=$(psql_llm "select payload::text || ' | ' || reason from llm.event_dead_letter where payload ->> 'courseCohortId' = '$COHORT'")
+    dlt=$(psql_llm "select payload::text || ' | ' || reason from llm.event_dead_letter where payload ->> 'course_cohort_id' = '$COHORT'")
     faltan=0
     for id in "$@"; do
       echo "$dlt" | grep -q "$id" || faltan=1
@@ -110,10 +110,10 @@ esperar_rechazos() {
 }
 
 TRANSCRIPT='[{"role":"student","content":"No entiendo por que mi recursion no corta"},{"role":"tutor","content":"Que pasa con n en cada llamada?"}]'
-P_OK='{"attemptId":"'$ATTEMPT'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":'$TRANSCRIPT'}'
-P_SIN_ATTEMPT='{"courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":[]}'
-P_NO_UUID='{"attemptId":"abc","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":[]}'
-P_NO_ARRAY='{"attemptId":"'$ATTEMPT'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":"hola"}'
+P_OK='{"attempt_id":"'$ATTEMPT'","course_cohort_id":"'$COHORT'","learner_id":"'$LEARNER'","transcript":'$TRANSCRIPT'}'
+P_SIN_ATTEMPT='{"course_cohort_id":"'$COHORT'","learner_id":"'$LEARNER'","transcript":[]}'
+P_NO_UUID='{"attempt_id":"abc","course_cohort_id":"'$COHORT'","learner_id":"'$LEARNER'","transcript":[]}'
+P_NO_ARRAY='{"attempt_id":"'$ATTEMPT'","course_cohort_id":"'$COHORT'","learner_id":"'$LEARNER'","transcript":"hola"}'
 
 echo "Evaluador con el bot, broker en el contenedor $KAFKA_CONTAINER"
 echo "intento $ATTEMPT / cohorte $COHORT"
@@ -124,8 +124,8 @@ publicar "$EV_OK" ATTEMPT_CLOSED "$P_OK"
 if esperar_scores 1; then
   ok "1  llego un SCORE_CALCULATED"
   linea=$(echo "$encontrados" | head -1)
-  [[ "$linea" == *$'\t'"$ATTEMPT"$'\t'* ]] && ok "1  Message Key = attemptId" || fail "1  la key no es el intento: ${linea:0:200}"
-  [[ "$linea" == *'"eventVersion":1'* ]] && ok "1  eventVersion = 1" || fail "1  falta eventVersion 1"
+  [[ "$linea" == *$'\t'"$ATTEMPT"$'\t'* ]] && ok "1  Message Key = attempt_id" || fail "1  la key no es el intento: ${linea:0:200}"
+  [[ "$linea" == *'"event_version":1'* ]] && ok "1  event_version = 1" || fail "1  falta event_version 1"
   [[ "$linea" == *'"producer":"tema-07-llm-service"'* ]] && ok "1  producer = tema-07-llm-service" || fail "1  producer inesperado"
   for h in eventId: eventType:SCORE_CALCULATED "X-Request-Id:$REQUEST_ID" "traceparent:00-$TRACE_ID-"; do
     [[ "$linea" == *"$h"* ]] && ok "1  header $h" || fail "1  falta el header $h"
@@ -140,12 +140,12 @@ else
 fi
 
 echo "-- 2. casos que NO deben producir score"
-publicar "$EV_OK" ATTEMPT_CLOSED "$P_OK"           # mismo eventId repetido
-publicar "$EV_OTRO" SOMETHING_ELSE "$P_OK"         # otro eventType
-publicar "$EV_A" ATTEMPT_CLOSED "$P_SIN_ATTEMPT"   # sin attemptId
-publicar "$EV_B" ATTEMPT_CLOSED "$P_NO_UUID"       # attemptId que no es UUID
+publicar "$EV_OK" ATTEMPT_CLOSED "$P_OK"           # mismo event_id repetido
+publicar "$EV_OTRO" SOMETHING_ELSE "$P_OK"         # otro event_type
+publicar "$EV_A" ATTEMPT_CLOSED "$P_SIN_ATTEMPT"   # sin attempt_id
+publicar "$EV_B" ATTEMPT_CLOSED "$P_NO_UUID"       # attempt_id que no es UUID
 publicar "$EV_C" ATTEMPT_CLOSED "$P_NO_ARRAY"      # transcript que no es array
-publicar "$EV_V" ATTEMPT_CLOSED "$P_OK" -           # sin eventVersion
+publicar "$EV_V" ATTEMPT_CLOSED "$P_OK" -           # sin event_version
 publicar "$EV_SIN_TP" ATTEMPT_CLOSED "$P_OK" 1 "X-Request-Id:$REQUEST_ID"                     # sin traceparent
 publicar "$EV_TP_MAL" ATTEMPT_CLOSED "$P_OK" 1 "traceparent:$TRACE_ID,X-Request-Id:$REQUEST_ID" # traceparent no W3C
 publicar "$EV_SIN_RID" ATTEMPT_CLOSED "$P_OK" 1 "traceparent:$TRACEPARENT"                    # sin X-Request-Id
@@ -155,32 +155,32 @@ sleep 15
 # Una lectura vacia (broker lento) no equivale a "cero scores": se reintenta hasta ver el del bloque 1.
 esperar_scores 1
 n=$(echo "$encontrados" | grep -c 'SCORE_CALCULATED')
-[ "$n" -eq 1 ] && ok "2  sigue habiendo un solo score (eventId repetido, otro eventType e invalidos no lo duplican)" || fail "2  hay $n scores y se esperaba 1"
+[ "$n" -eq 1 ] && ok "2  sigue habiendo un solo score (event_id repetido, otro event_type e invalidos no lo duplican)" || fail "2  hay $n scores y se esperaba 1"
 
 # Los nueve rechazos tienen que estar en la tabla, por campo (cohorte) y no por texto crudo. Si el writer
 # volviera a guardar solo raw_value, payload quedaria vacio y fallan los nueve casos de abajo.
 esperar_rechazos "$EV_A" "$EV_B" "$EV_C" "$EV_V" "$EV_SIN_TP" "$EV_TP_MAL" "$EV_SIN_RID" "$EV_PROD" "$EV_TS"
-cuerpos=$(psql_llm "select count(*) from llm.event_dead_letter where payload ->> 'courseCohortId' = '$COHORT' and raw_value is not null")
+cuerpos=$(psql_llm "select count(*) from llm.event_dead_letter where payload ->> 'course_cohort_id' = '$COHORT' and raw_value is not null")
 [ "$cuerpos" = "0" ] && ok "2  la dead-letter del evaluador no guarda el cuerpo del aviso (raw_value nulo)" || fail "2  $cuerpos fila(s) de dead-letter guardan el cuerpo en raw_value"
-for par in "$EV_A:sin attemptId" "$EV_B:attemptId no UUID" "$EV_C:transcript no es array" "$EV_V:sin eventVersion" \
+for par in "$EV_A:sin attempt_id" "$EV_B:attempt_id no UUID" "$EV_C:transcript no es array" "$EV_V:sin event_version" \
            "$EV_SIN_TP:sin traceparent" "$EV_TP_MAL:traceparent no W3C" "$EV_SIN_RID:sin X-Request-Id" \
            "$EV_PROD:producer fuera de formato" "$EV_TS:timestamp numerico"; do
   id=${par%%:*}; nombre=${par#*:}
   echo "$dlt" | grep -q "$id" && ok "2  a event_dead_letter: $nombre" || fail "2  no llego a event_dead_letter: $nombre"
 done
-echo "$dlt" | grep -q "$EV_OTRO" && fail "2  el otro eventType fue a dead-letter (deberia ignorarse)" || ok "2  el otro eventType se ignora (no va a dead-letter)"
-echo "$dlt" | grep -q "$EV_OK" && fail "2  el evento valido repetido fue a dead-letter" || ok "2  el eventId repetido no va a dead-letter"
+echo "$dlt" | grep -q "$EV_OTRO" && fail "2  el otro event_type fue a dead-letter (deberia ignorarse)" || ok "2  el otro event_type se ignora (no va a dead-letter)"
+echo "$dlt" | grep -q "$EV_OK" && fail "2  el evento valido repetido fue a dead-letter" || ok "2  el event_id repetido no va a dead-letter"
 
-echo "-- 3. reenviar un intento ya evaluado con un eventId nuevo (una sola nota por intento)"
+echo "-- 3. reenviar un intento ya evaluado con un event_id nuevo (una sola nota por intento)"
 publicar "$EV_NUEVO" ATTEMPT_CLOSED "$P_OK"
 esperar_scores 2 && fail "3  llego un segundo SCORE_CALCULATED (debe haber una sola nota por intento)" || ok "3  no se publica un segundo score"
 
 echo
-# sin_nota / scores_de <attemptId>: resultados de un intento cualquiera en llm.events
-sin_nota() { leer $TOPIC | grep 'eventType:SCORE_NOT_EVALUATED' | grep '"attemptId":"'$1'"'; }
-scores_de() { leer $TOPIC | grep 'eventType:SCORE_CALCULATED' | grep '"attemptId":"'$1'"'; }
+# sin_nota / scores_de <attempt_id>: resultados de un intento cualquiera en llm.events
+sin_nota() { leer $TOPIC | grep 'eventType:SCORE_NOT_EVALUATED' | grep '"attempt_id":"'$1'"'; }
+scores_de() { leer $TOPIC | grep 'eventType:SCORE_CALCULATED' | grep '"attempt_id":"'$1'"'; }
 
-# esperar_sin_nota <attemptId> <cantidad>: reintenta hasta 8 veces y deja el resultado en $encontrados
+# esperar_sin_nota <attempt_id> <cantidad>: reintenta hasta 8 veces y deja el resultado en $encontrados
 esperar_sin_nota() {
   local i
   for i in 1 2 3 4 5 6 7 8; do
@@ -190,11 +190,11 @@ esperar_sin_nota() {
   return 1
 }
 
-# verificar_sin_nota <bloque> <attemptId> <motivo>: el evento sin nota de un intento ya llego
+# verificar_sin_nota <bloque> <attempt_id> <motivo>: el evento sin nota de un intento ya llego
 verificar_sin_nota() {
   local linea
   linea=$(echo "$encontrados" | head -1)
-  [[ "$linea" == *$'	'"$2"$'	'* ]] && ok "$1  Message Key = attemptId" || fail "$1  la key no es el intento: ${linea:0:200}"
+  [[ "$linea" == *$'	'"$2"$'	'* ]] && ok "$1  Message Key = attempt_id" || fail "$1  la key no es el intento: ${linea:0:200}"
   [[ "$linea" == *'"reason":"'$3'"'* ]] && ok "$1  reason = $3" || fail "$1  reason inesperado: ${linea:0:200}"
   [[ "$linea" == *'"producer":"tema-07-llm-service"'* ]] && ok "$1  producer = tema-07-llm-service" || fail "$1  producer inesperado"
   for h in eventId: eventType:SCORE_NOT_EVALUATED "X-Request-Id:$REQUEST_ID" "traceparent:00-$TRACE_ID-"; do
@@ -208,7 +208,7 @@ verificar_sin_nota() {
 
 echo "-- 4. chat vacio: SCORE_NOT_EVALUATED / NO_CHAT, sin nota y sin llamar al modelo"
 ATT_VACIO=$(uid); EV_VACIO=$(uid); EV_VACIO_2=$(uid)
-P_VACIO='{"attemptId":"'$ATT_VACIO'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":[]}'
+P_VACIO='{"attempt_id":"'$ATT_VACIO'","course_cohort_id":"'$COHORT'","learner_id":"'$LEARNER'","transcript":[]}'
 publicar "$EV_VACIO" ATTEMPT_CLOSED "$P_VACIO"
 if esperar_sin_nota "$ATT_VACIO" 1; then
   ok "4  llego un SCORE_NOT_EVALUATED"
@@ -217,14 +217,14 @@ else
   fail "4  no llego ningun SCORE_NOT_EVALUATED en ~1 min"
 fi
 
-echo "-- 5. reenviar el intento sin chat con un eventId nuevo (un solo cierre sin nota)"
+echo "-- 5. reenviar el intento sin chat con un event_id nuevo (un solo cierre sin nota)"
 publicar "$EV_VACIO_2" ATTEMPT_CLOSED "$P_VACIO"
 esperar_sin_nota "$ATT_VACIO" 2 && fail "5  llego un segundo SCORE_NOT_EVALUATED (debe haber uno por intento)" || ok "5  no se publica un segundo SCORE_NOT_EVALUATED"
 
 echo "-- 6. solo preguntas sin ayuda (outcome unavailable): SCORE_NOT_EVALUATED / NO_USABLE_TUTOR_RESPONSE"
 ATT_CAIDA=$(uid); EV_CAIDA=$(uid)
-T_CAIDA='[{"interactionId":"'$(uid)'","position":0,"role":"student","content":"Hola, necesito ayuda","at":"2026-09-20T14:50:00Z","outcome":"unavailable"}]'
-P_CAIDA='{"attemptId":"'$ATT_CAIDA'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":'$T_CAIDA'}'
+T_CAIDA='[{"interaction_id":"'$(uid)'","position":0,"role":"student","content":"Hola, necesito ayuda","at":"2026-09-20T14:50:00Z","outcome":"unavailable"}]'
+P_CAIDA='{"attempt_id":"'$ATT_CAIDA'","course_cohort_id":"'$COHORT'","learner_id":"'$LEARNER'","transcript":'$T_CAIDA'}'
 publicar "$EV_CAIDA" ATTEMPT_CLOSED "$P_CAIDA"
 if esperar_sin_nota "$ATT_CAIDA" 1; then
   ok "6  llego un SCORE_NOT_EVALUATED"
@@ -236,7 +236,7 @@ fi
 echo "-- 7. chat con una pregunta sin ayuda y una respuesta real: se evalua lo utilizable"
 ATT_MIXTO=$(uid); EV_MIXTO=$(uid)
 T_MIXTO='[{"position":0,"role":"student","content":"No entiendo la recursion","outcome":"completed"},{"position":1,"role":"tutor","content":"Que pasa con n en cada llamada?","outcome":"completed"},{"position":2,"role":"student","content":"Y si el caso base falla?","outcome":"unavailable"}]'
-P_MIXTO='{"attemptId":"'$ATT_MIXTO'","courseCohortId":"'$COHORT'","learnerId":"'$LEARNER'","transcript":'$T_MIXTO'}'
+P_MIXTO='{"attempt_id":"'$ATT_MIXTO'","course_cohort_id":"'$COHORT'","learner_id":"'$LEARNER'","transcript":'$T_MIXTO'}'
 publicar "$EV_MIXTO" ATTEMPT_CLOSED "$P_MIXTO"
 for i in 1 2 3 4 5 6 7 8; do
   calculados=$(scores_de "$ATT_MIXTO" | grep -c 'SCORE_CALCULATED'); [ "$calculados" -ge 1 ] && break
