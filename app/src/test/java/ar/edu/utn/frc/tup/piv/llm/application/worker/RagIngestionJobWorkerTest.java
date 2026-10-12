@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -134,9 +135,17 @@ class RagIngestionJobWorkerTest {
         new RagIngestionJob.Source(
             "c1", SourceType.FILE, url, null, version,
             new RagIngestionJob.Correlation("tp", "req"),
-            "course-materials/cohorts/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf",
+            "course-materials/cohorts/x/f.pdf", DECLARED_HASH, "application/pdf", "f.pdf",
             1024L, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+  }
+
+  /** Huella declarada en el descriptor de {@link #fileJob}. */
+  private static final String DECLARED_HASH = "a".repeat(64);
+
+  /** @return lo que devuelve el almacenamiento cuando la huella coincide */
+  private static DownloadedObject stored(byte[] bytes) {
+    return new DownloadedObject(bytes, DECLARED_HASH);
   }
 
   /** @return el instante exacto al que el worker reprogramó el trabajo. */
@@ -195,7 +204,7 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
     onlyOneJob(job);
     byte[] pdf = "%PDF-1.7 contenido".getBytes();
-    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(pdf);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(pdf));
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
     when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
@@ -205,6 +214,40 @@ class RagIngestionJobWorkerTest {
     verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
     verify(courseContent, never()).downloadDocument(any(), any(), any());
     verify(jobs).markSucceeded(any(), any());
+  }
+
+  @Test
+  void aDownloadWhoseHashDiffersFromTheDescriptorIsAHashMismatchAndIndexesNothing()
+      throws Exception {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 contenido cambiado".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req"))
+        .thenReturn(new DownloadedObject(pdf, "b".repeat(64)));
+
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(job), eq(1), any(), eq("HASH_MISMATCH"));
+    verify(documentExtraction, never()).extractTextWithPages(any());
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(jobs, never()).markSucceeded(any(), any());
+  }
+
+  @Test
+  void theHashComparisonIgnoresTheCaseOfTheDeclaredValue() throws Exception {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 contenido".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req"))
+        .thenReturn(new DownloadedObject(pdf, DECLARED_HASH.toUpperCase(java.util.Locale.ROOT)));
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(document());
+
+    worker.processNext();
+
+    verify(jobs).markSucceeded(any(), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
   @Test
@@ -274,7 +317,7 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
     onlyOneJob(job);
     byte[] notPdf = "GIF89a...".getBytes();
-    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(notPdf);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(notPdf));
 
     worker.processNext();
 
@@ -563,7 +606,7 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
     onlyOneJob(job);
     byte[] pdf = "%PDF-1.7".getBytes();
-    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(pdf);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(pdf));
     when(documentExtraction.extractTextWithPages(pdf))
         .thenThrow(new InvalidDocumentSourceException("documento cifrado"));
 
