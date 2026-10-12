@@ -123,6 +123,36 @@ flowchart TD
     `unavailable` o `rate_limited`) y, si saltó un guardarraíl, un corte en `llm.tutor.guardrails` (ver
     «Métricas» más abajo). Una repetición por la misma `Idempotency-Key` no se vuelve a contar.
 
+### Origen y motivo en la respuesta
+
+Desde el contrato 3.9.0 la respuesta de `POST /tutor/interactions` dice de dónde salió el texto y,
+si hubo una intervención o una caída, por qué. Son los mismos valores que se guardan con el
+mensaje del tutor (`origen` y `motivo_incidente`), acordados con Tema 05 para su US #6405.
+
+| Situación | `origin` | `incident_reason` |
+|---|---|---|
+| Respuesta del modelo sin intervención | `model` | ausente |
+| Se ocultó solo el código y quedó la explicación | `model` | `codigo_oculto` |
+| Mensaje cortado por la Capa 1 | `guardrail_input` | `jailbreak` |
+| Mensaje cortado por la Capa 4 | `guardrail_input` | `intent_asks_solution`, `intent_manipulation`, `intent_off_topic` o `intent_offensive` |
+| Respuesta reemplazada por tener forma de código | `guardrail_output` | `codigo_reemplazado` |
+| Respuesta reemplazada por coincidir con la solución de referencia | `guardrail_output` | `fuga_solucion` |
+| El modelo no pudo responder | `unavailable` | `provider_unavailable` |
+
+- **Los dos campos son opcionales.** `incident_reason` falta en una respuesta normal. Los dos
+  faltan cuando se repite una `Idempotency-Key` completada antes de este cambio: la respuesta
+  guardada se devuelve tal cual estaba.
+- **`state` no cambia de significado.** Una intervención sigue respondiendo `completed`.
+- **La repetición con la misma clave devuelve los mismos valores**, sin llamar al modelo.
+- **Los errores (`404`, `409`, `422`, `429`) no llevan estos campos.**
+- **`incident_reason` no es una lista cerrada en el contrato**: puede sumar valores. Un cliente
+  debe tratar uno desconocido como una intervención sin clasificar.
+- **`codigo_reemplazado` es nuevo.** Antes ese caso se guardaba como `fuga_solucion`, igual que
+  la coincidencia con la solución. Los mensajes ya guardados no se reclasifican: un
+  `fuga_solucion` anterior a este cambio puede ser cualquiera de los dos.
+- **Límite:** estos campos describen qué control actuó, no prueban que la solución no se haya
+  filtrado. La detección de la Capa 6 es estructural (ver «Capa 6»).
+
 ### Métricas
 
 Se ven en `/actuator/prometheus`. Las etiquetas tienen valores cerrados: nunca llevan el alumno ni
@@ -469,7 +499,7 @@ mitad o más del resto. Así, citarle al alumno su propio código no es una fuga
 la solución, como en un desafío de encontrar el bug), pero devolverle el código corregido o completar lo
 que no escribió sí lo es. Si el alumno ya escribió toda la solución, no hay nada que filtrar.
 
-En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta (`output_solution` u `output_code`), el origen es `guardrail_output` y `motivo_incidente = fuga_solucion`. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
+En los dos casos, lo que se guarda en `messages` es lo que ve el alumno (nunca el original). Cuando solo se oculta el código (`output_code_hidden`), el origen en `messages` se guarda como `model` y `motivo_incidente = codigo_oculto`. Cuando se reemplaza toda la respuesta, el origen es `guardrail_output` y el motivo depende de la causa: `fuga_solucion` si coincidía con la solución de referencia (`output_solution`) y `codigo_reemplazado` si fue por tener forma de código (`output_code`). Hasta el contrato 3.8.0 los dos casos se guardaban como `fuga_solucion`; los mensajes anteriores no se reclasifican. La auditoría registra `guardTriggered = true` con el motivo (`output_solution`, `output_code` u `output_code_hidden`), y la métrica `llm.tutor.guardrails` suma un corte con ese motivo.
 
 Límites:
 
@@ -517,8 +547,8 @@ delegado). Ninguno valida el estado del desafío.
 
 *Nota sobre almacenamiento y auditoría (G03 / V53):*
 - **Persistencia durable**: se conserva en PostgreSQL (`llm.conversations` y `llm.messages`) por **5 años sin purga automática** para evidencia académica. No se utiliza Redis para conversaciones (Redis se limita a colas de brokers transitorios).
-- **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `fuga_solucion`, `provider_unavailable`).
-- **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion`; el texto original del modelo jamás se guarda ni se entrega.
+- **Orígenes y auditoría**: cada mensaje registra `origen` (`modelo`, `guardrail_input`, `guardrail_output`, `unavailable`), `attemptId`, `traceId`, `modelo`, `promptVersion`, `latenciaMs` y `motivoIncidente` (`jailbreak`, `intent_*`, `codigo_reemplazado`, `fuga_solucion`, `codigo_oculto`, `provider_unavailable`). Desde el contrato 3.9.0 la respuesta de `POST /tutor/interactions` devuelve esos dos datos como `origin` e `incident_reason` (ver «Origen y motivo en la respuesta»).
+- **Garantía anti-fuga**: si el guardarraíl de salida detecta fuga de código o solución, se persiste únicamente el reemplazo seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con motivo `fuga_solucion` o `codigo_reemplazado`; el texto original del modelo jamás se guarda ni se entrega.
 - **Esta copia no es la que evalúa el evaluador**: la conversación que se evalúa llega en el campo `transcript` del evento `ATTEMPT_CLOSED`, que publica Tema 05 cuando se cierra el intento, y es la copia que guarda Tema 05. El evaluador no lee `llm.messages`. Tema 05 publica el evento porque es el único que sabe cuándo se cierra el intento, y su copia es lo que el alumno vio en pantalla. Cambiar a que mande solo el `conversationId` es una decisión abierta: ver [`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).
 - **Ventana de prompt optimizada**: para armar el prompt se leen solo los turnos necesarios con `findRecentByConversationId`, y se descartan avisos de guardarraíles e indisponibilidad para no contaminar el contexto del modelo ni la evaluación shadow.
 
