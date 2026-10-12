@@ -55,3 +55,4 @@ Product Owner.
 | 2026-10-11 | [g03-evaluador-us-5037](2026-10-11-g03-evaluador-us-5037.md) | Tarea #5037: cambiar las skills activas de un curso expira su calibración vigente (`SKILLS_CHANGED`), sin migración ni cambio de contrato; el catálogo y el prompt de producción quedan fuera |
 | 2026-10-11 | [pr-131-correlacion](2026-10-11-pr-131-correlacion.md) | Se retira el alfabeto global, se preserva la correlación imprimible y se rechazan controles; AsyncAPI 8.2.0 conserva la longitud acordada |
 | 2026-10-11 | [g03-evaluador-us-7638](2026-10-11-g03-evaluador-us-7638.md) | Las skills activas del curso entran en el prompt del evaluador de intentos, detrás de un interruptor apagado |
+| 2026-10-11 | [g03-evaluador-us-7084](2026-10-11-g03-evaluador-us-7084.md) | La demo del evaluador pasa a Angular con componentes reutilizables en `labs/evaluador-interfaz`; la página anterior se mantiene durante la revisión |
