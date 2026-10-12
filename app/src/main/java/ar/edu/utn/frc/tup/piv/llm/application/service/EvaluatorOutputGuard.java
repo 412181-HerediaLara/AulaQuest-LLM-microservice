@@ -42,7 +42,7 @@ final class EvaluatorOutputGuard {
         throw new IllegalStateException(
             "la justificación de '" + entry.getKey() + "' reproduce "
                 + guard.longestOverlap(entry.getValue(), sensitive)
-                + " caracteres seguidos del contenido interno de la rúbrica");
+                + " caracteres seguidos del contenido interno del prompt");
       }
     }
   }

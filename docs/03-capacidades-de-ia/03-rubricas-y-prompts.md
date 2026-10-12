@@ -196,9 +196,12 @@ cambia la nota.
 Con `llm.evaluation.skills.enabled=true`, la evaluación de intentos reales suma al prompt de sistema,
 entre la rúbrica y la instrucción de formato, una sección `PAUTAS DEL CURSO PARA ESTA EVALUACIÓN` con la
 `system_instruction` de cada skill activa del curso (`EvaluatorSkillDirectives`), ordenadas por clave. El
-`tool_type` no se envía. Una directiva de más de `max-chars-per-skill` (500), o que no entra en
-`max-total-chars` (2000), se omite entera y queda un `WARN` con su clave. Si no se pueden leer las skills,
-se evalúa sin ellas. Las justificaciones que copian una directiva cuentan como fuga, igual que la rúbrica.
+`tool_type` no se envía, y los saltos de línea y caracteres de control del nombre o la directiva pasan a
+espacio. Los topes se miden en code points: una directiva de más de `max-chars-per-skill` (500), o cuya línea
+no entra en `max-total-chars` (2000, que cuenta la sección entera con encabezado y nombres), se omite entera y
+queda un `WARN` con su clave. Si no se pueden leer las skills, se evalúa sin ellas. Una justificación que
+reproduce al menos `output-guard.min-leak-chars` (40) caracteres seguidos de una directiva cuenta como fuga,
+igual que con la rúbrica: una directiva más corta que ese umbral no la dispara.
 Apagado (el valor por defecto), sin skills activas o sin curso, el prompt es idéntico al de antes. El prompt
 efectivo se guarda con cada evaluación, así que queda registrado con qué skills se puntuó.
 

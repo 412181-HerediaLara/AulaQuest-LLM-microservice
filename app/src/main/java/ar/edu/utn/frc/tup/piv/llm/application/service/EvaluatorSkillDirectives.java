@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillReposito
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +18,8 @@ import org.springframework.stereotype.Component;
 public class EvaluatorSkillDirectives {
   /** Encabezado de la sección de directivas dentro del prompt de sistema. */
   static final String HEADING = "\nPAUTAS DEL CURSO PARA ESTA EVALUACIÓN:\n";
+  /** Caracteres de control, saltos de línea incluidos. */
+  private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
   /** Logger para las directivas omitidas y los fallos de lectura. */
   private static final Logger LOG = LoggerFactory.getLogger(EvaluatorSkillDirectives.class);
 
@@ -57,29 +60,37 @@ public class EvaluatorSkillDirectives {
       // Sin skills se sigue evaluando con la rúbrica: no se frena la nota.
       LOG.warn("No se pudieron leer las skills del curso {}; se evalúa sin ellas [error={}]",
           courseCohortId, failure.getClass().getSimpleName());
+      // El stack solo a DEBUG: sirve para diagnosticar un error de programación.
+      LOG.debug("Detalle del fallo al leer las skills del curso {}", courseCohortId, failure);
       return Resolved.NONE;
     }
     return withinLimits(courseCohortId, active);
   }
 
+  /** Topes en code points; el total cuenta la sección entera tal como entra
+   * al prompt: encabezado, nombre de cada skill y su instrucción.
+   * @param courseCohortId curso/cohorte, solo para el aviso de omitidas
+   * @param active skills activas del curso, ordenadas por clave
+   * @return las directivas que entran; vacías si no entra ninguna */
   private Resolved withinLimits(UUID courseCohortId, List<EvaluatorSkill> active) {
     List<String> lines = new ArrayList<>();
     List<String> instructions = new ArrayList<>();
     List<String> omitted = new ArrayList<>();
-    int total = 0;
+    int total = codePoints(HEADING);
     for (EvaluatorSkill skill : active) {
-      String instruction = skill.systemInstruction() == null ? "" : skill.systemInstruction().strip();
+      String instruction = singleLine(skill.systemInstruction());
       if (instruction.isEmpty()) {
         continue;
       }
+      String line = "- [" + singleLine(skill.name()) + "]: " + instruction + "\n";
       // Una directiva entra entera o no entra: cortada puede cambiar de sentido.
-      if (instruction.length() > maxCharsPerSkill || total + instruction.length() > maxTotalChars) {
+      if (codePoints(instruction) > maxCharsPerSkill || total + codePoints(line) > maxTotalChars) {
         omitted.add(skill.skillKey());
         continue;
       }
-      total += instruction.length();
+      total += codePoints(line);
       instructions.add(instruction);
-      lines.add("- [" + skill.name() + "]: " + instruction + "\n");
+      lines.add(line);
     }
     if (!omitted.isEmpty()) {
       LOG.warn("Skills del curso {} omitidas del prompt por superar el límite de contexto: {}",
@@ -89,6 +100,21 @@ public class EvaluatorSkillDirectives {
       return Resolved.NONE;
     }
     return new Resolved(HEADING + String.join("", lines), List.copyOf(instructions));
+  }
+
+  /** Saltos de línea y control pasan a espacio: una directiva no puede abrir
+   * otra sección ni imitar la estructura del prompt.
+   * @param text nombre o instrucción de la skill; puede ser null
+   * @return el texto en una sola línea, sin espacios repetidos */
+  static String singleLine(String text) {
+    if (text == null) {
+      return "";
+    }
+    return CONTROL.matcher(text).replaceAll(" ").replaceAll(" {2,}", " ").strip();
+  }
+
+  private static int codePoints(String text) {
+    return text.codePointCount(0, text.length());
   }
 
   /** @param section texto que se agrega al prompt de sistema; vacío si no hay
