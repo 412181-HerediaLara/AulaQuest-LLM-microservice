@@ -4,7 +4,7 @@ info:
   version: 9.0.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
-    skill `contratos-kafka` v2 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
+    skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
     event_type; envelope común {event_id, event_type, event_version, timestamp, producer, payload} (snake_case desde
     v9.0.0) con event_version = 1 obligatorio; JSON plano; todo lo emitido en inglés; bus event-bus:29092 dentro de la red de Docker de la
     plataforma y tpi-plataforma.tail767776.ts.net:9092 desde la mesh (Tailscale), donde despliega cada equipo.
@@ -12,10 +12,10 @@ info:
     TÓPICOS. El dominio Evaluación LLM (Tema 07) es dueño de `llm.events`: por ahí sale todo lo que publica
     llm-service y entra lo que se le dirige (ATTEMPT_CLOSED). Los tópicos los crea Notificaciones en
     tpi-system-compose (event-bus/init-topics.sh), con auto-creación deshabilitada. x-topic-status indica el estado
-    en el broker compartido: `available` (ya existe), `assigned` (oficial en contratos-kafka v2 pero todavía no
+    en el broker compartido: `available` (ya existe), `assigned` (oficial en contratos-kafka v8 pero todavía no
     creado; hasta que exista el flujo no funciona en el entorno compartido).
 
-    PAYLOADS. Los payloads del dominio LLM los define este documento. Los ejemplos de payload de contratos-kafka v2
+    PAYLOADS. Los payloads del dominio LLM los define este documento. Los ejemplos de payload de contratos-kafka v8
     §4.2 son ilustrativos y no coinciden; manda este archivo.
 
     La correlación (traceparent / X-Request-Id) viaja como headers del mensaje Kafka, nunca en el payload
@@ -30,7 +30,7 @@ servers:
     protocol: kafka
     description: >
       Bus de la plataforma, dentro de su red de Docker. Variable de entorno KAFKA_BOOTSTRAP. group-id de
-      llm-service = tema-07-llm-service-group (contratos-kafka v2 §9); cada consumidor usa el suyo.
+      llm-service = tema-07-llm-service-group (contratos-kafka v8 §9); cada consumidor usa el suyo.
   mesh:
     host: tpi-plataforma.tail767776.ts.net:9092
     protocol: kafka
@@ -264,21 +264,21 @@ components:
           type: integer
           const: 1
           description: >
-            Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
-            event_version o con otro valor se rechaza a `event_dead_letter`.
+            Versión del contrato del payload. La plataforma acepta solo `1`; un valor distinto
+            hace que los consumidores no puedan interpretar el evento.
         timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
         producer:
           type: string
           description: >
-            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v2 §2). llm-service publica
+            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v8 §2). llm-service publica
             `tema-07-llm-service` (propiedad llm.kafka.producer).
         payload: { type: object, description: "Datos específicos del event_type (§2)." }
     EnvelopeEntrante:
       type: object
       description: >
         TRANSITORIO. Envelope en camelCase de los eventos que llm-service consume (ATTEMPT_CLOSED, COURSE_MATERIAL_*,
-        COURSE_ARCHIVED). Hasta que el consumidor migre a snake_case (rama aparte, coordinada con Tema 05 y Tema 02)
-        llm-service lee estos nombres. Seis campos, todos obligatorios.
+        COURSE_ARCHIVED, MODEL_CHANGED). Hasta que cada productor migre a snake_case (rama aparte, coordinada con
+        Tema 05, Tema 02 y Tema 12) llm-service lee estos nombres. Seis campos, todos obligatorios.
       required: [eventId, eventType, eventVersion, timestamp, producer, payload]
       additionalProperties: false
       properties:
@@ -296,7 +296,7 @@ components:
         producer:
           type: string
           description: >
-            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v2 §2). llm-service publica
+            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v8 §2). llm-service publica
             `tema-07-llm-service` (propiedad llm.kafka.producer).
         payload: { type: object, description: "Datos específicos del eventType (§2)." }
     AttemptClosedEvent:
@@ -364,10 +364,10 @@ components:
     ModelChangedEvent:
       description: "PROPUESTO, no implementado todavía. Evento de configuración de proveedores LLM; payload pendiente."
       allOf:
-        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
-            event_type: { const: MODEL_CHANGED }
+            eventType: { const: MODEL_CHANGED }
     ScoreCalculatedEvent:
       description: >
         Publicado cuando un intento cerrado es evaluado con éxito por el modelo y ponderado con la rúbrica.

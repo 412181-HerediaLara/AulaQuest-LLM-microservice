@@ -33,7 +33,7 @@ tags:
 - **Auth on incidents/retention.** A user principal with `X-User-Roles` (`TEACHER` for incidents on their course, `ADMIN` for retention) and `X-Teacher-Course-Ids` to filter assigned courses.
 - **Idempotency.** `POST /decisions` is idempotent by `message_id`: resending it returns the original decision even if the text changed (the mismatch is logged, not re-evaluated).
 - **Errors.** RFC 7807 (`application/problem+json`). `400` invalid data, `401` missing principal headers, `403` foreign course or insufficient role, `404` nonexistent resource, `409` conflict (duplicate appeal, withdrawing a decision without review), `422` non-appealable state.
-- **Async messaging.** Platform envelope `{event_id, event_type, event_version, timestamp, producer, payload}` (snake_case since AsyncAPI 9.0.0, contratos-kafka v8) with `event_version: 1` required, plain JSON text, `eventType` in `UPPER_SNAKE_CASE`, per the notifications team's [[contratos-kafka]]. One domain, one topic: everything from Tema 07 travels on `llm.events`. Details in [[llm-service-kafka-contract]].
+- **Async messaging.** Platform envelope `{event_id, event_type, event_version, timestamp, producer, payload}` (snake_case since AsyncAPI 9.0.0, contratos-kafka v8) with `event_version: 1` required, plain JSON text, `event_type` in `UPPER_SNAKE_CASE`, per the notifications team's [[contratos-kafka]]. One domain, one topic: everything from Tema 07 travels on `llm.events`. Details in [[llm-service-kafka-contract]].
 
 ## What Tema 11 calls (moderate before publishing)
 
@@ -94,18 +94,18 @@ Nothing beyond the `/decisions` request itself — the synchronous integration i
 
 ## What Tema 07 gives Tema 11 (Kafka)
 
-**`MESSAGE_UNBLOCKED`** on topic **`llm.events`** (assigned by contratos-kafka, not yet created on the shared broker), key **`messageId`** — published when a teacher reverses a block (`resolution: REVERSED`). `llm.events` mixes several event types (scores, closed attempts): **filter by `eventType`**, discard the rest, and use your own consumer group (`tema-11-...-group`). The `MESSAGE_UNBLOCKED` example in contratos-kafka §4.2 is illustrative; this is the real one:
+**`MESSAGE_UNBLOCKED`** on topic **`llm.events`** (assigned by contratos-kafka, not yet created on the shared broker), key **`message_id`** — published when a teacher reverses a block (`resolution: REVERSED`). `llm.events` mixes several event types (scores, closed attempts): **filter by `event_type`**, discard the rest, and use your own consumer group (`tema-11-...-group`). The `MESSAGE_UNBLOCKED` example in contratos-kafka §4.2 is illustrative; this is the real one:
 ```json
 {
-  "eventId": "a1b2c3d4-0000-4000-8000-000000000001",
-  "eventType": "MESSAGE_UNBLOCKED",
-  "eventVersion": 1,
+  "event_id": "a1b2c3d4-0000-4000-8000-000000000001",
+  "event_type": "MESSAGE_UNBLOCKED",
+  "event_version": 1,
   "timestamp": "2026-09-18T20:51:03Z",
   "producer": "tema-07-llm-service",
   "payload": {
-    "messageId": "msg-002", "incidentId": "eee5cf4d-2903-42dd-bcc8-fead34b06450",
-    "courseId": "curso-42", "userId": "alumno-1", "resolvedBy": "doc-1",
-    "resolution": "REVERSED", "resolutionReason": "Los enlaces eran material de la catedra, falso positivo."
+    "message_id": "msg-002", "incident_id": "eee5cf4d-2903-42dd-bcc8-fead34b06450",
+    "course_id": "curso-42", "user_id": "alumno-1", "resolved_by": "doc-1",
+    "resolution": "REVERSED", "resolution_reason": "Los enlaces eran material de la catedra, falso positivo."
   }
 }
 ```
@@ -129,4 +129,4 @@ Out of scope for Tema 11: the 30/90-day retention periods are a product/security
 
 ## Reasoning
 
-A 2026-09-26 Kafka audit confirmed `MESSAGE_UNBLOCKED` is implemented; since contratos-kafka assigned one topic per domain, it is published on `llm.events` keyed by `messageId`, with the six-field envelope (`eventVersion: 1`) and the mandatory `eventId`, `eventType`, `traceparent` (W3C) and `X-Request-Id` headers. The audit found a correlation-propagation gap in the Kafka-to-Kafka flow; it must be fixed in code and tests, not relaxed in the contract. Next steps: Tema 11 confirms or corrects C1-C6 one by one, starting with C1 (real `sender_id`), which blocks appeals from making sense; once a point is agreed, `llm-service-v1-moderacion.openapi.yaml` and the pendientes tracker in the Tema 07 repo are updated the same day and this document stops listing it as open. The attached `tema-11-chat.md` is the Spanish source of this contract.
+A 2026-09-26 Kafka audit confirmed `MESSAGE_UNBLOCKED` is implemented; since contratos-kafka assigned one topic per domain, it is published on `llm.events` keyed by `message_id`, with the six-field envelope (`event_version: 1`) and the mandatory `eventId`, `eventType`, `traceparent` (W3C) and `X-Request-Id` headers. The audit found a correlation-propagation gap in the Kafka-to-Kafka flow; it must be fixed in code and tests, not relaxed in the contract. Next steps: Tema 11 confirms or corrects C1-C6 one by one, starting with C1 (real `sender_id`), which blocks appeals from making sense; once a point is agreed, `llm-service-v1-moderacion.openapi.yaml` and the pendientes tracker in the Tema 07 repo are updated the same day and this document stops listing it as open. The attached `tema-11-chat.md` is the Spanish source of this contract.
