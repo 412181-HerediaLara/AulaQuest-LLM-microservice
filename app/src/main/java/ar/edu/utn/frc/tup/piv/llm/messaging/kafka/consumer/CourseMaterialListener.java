@@ -324,11 +324,18 @@ public class CourseMaterialListener {
     String courseCohortId = text(payload, "course_cohort_id");
     String materialId = text(payload, "material_id");
     String retiredBy = text(payload, "retired_by");
-    if (!isUuid(courseCohortId) || !isUuid(materialId) || !isUuid(retiredBy)) {
+    int version = payload.path("version").asInt(0);
+    String retiredAt = text(payload, "retired_at");
+    if (!isUuid(courseCohortId)
+        || !isUuid(materialId)
+        || !isUuid(retiredBy)
+        || version < MIN_VERSION
+        || !isIsoZ(retiredAt)) {
       deadLetter(
           key,
           rawValue,
-          "COURSE_MATERIAL_RETIRED sin courseCohortId, materialId o retiredBy válidos");
+          "COURSE_MATERIAL_RETIRED sin course_cohort_id, material_id, retired_by, version"
+              + " o retired_at válidos");
       return;
     }
     retirement.retireMaterial(

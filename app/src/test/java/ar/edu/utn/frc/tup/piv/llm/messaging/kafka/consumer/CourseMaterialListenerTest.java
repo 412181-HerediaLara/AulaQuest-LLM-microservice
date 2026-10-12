@@ -360,6 +360,38 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aRetiredMaterialWithoutVersionGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_RETIRED",
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"course_cohort_id\":\"" + cohort + "\","
+                + "\"retired_by\":\"" + UUID.randomUUID() + "\","
+                + "\"retired_at\":\"2026-10-06T19:00:00Z\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void aRetiredMaterialWithoutRetiredAtGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_RETIRED",
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+                + "\"course_cohort_id\":\"" + cohort + "\","
+                + "\"retired_by\":\"" + UUID.randomUUID() + "\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
   void aPublishedMaterialWithAnInvalidLanguageGoesToDeadLetter() {
     UUID cohort = UUID.randomUUID();
     String body =
