@@ -65,7 +65,7 @@ A partir de la migración `V53__tutor_message_audit_metadata.sql`, cada mensaje 
 - `motivo_incidente`: causa registrada ante incidentes de seguridad o servicio (`jailbreak`, `intent_asks_solution`, `intent_manipulation`, `intent_off_topic`, `intent_offensive`, `codigo_reemplazado`, `fuga_solucion`, `codigo_oculto`, `provider_unavailable`).
 
 > [!IMPORTANT]
-> **Garantía anti-fuga (CA3):** Si el guardarraíl de salida bloquea una respuesta porque revelaba código o la solución esperada, el texto original generado por el modelo **NUNCA** se persiste en la conversación ni se entrega al alumno. Solo se guarda el reemplazo socrático seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con el motivo `fuga_solucion`.
+> **Garantía anti-fuga (CA3):** Si el guardarraíl de salida bloquea una respuesta porque revelaba código o la solución esperada, el texto original generado por el modelo **NUNCA** se persiste en la conversación ni se entrega al alumno. Solo se guarda el reemplazo socrático seguro (`OutputAntiLeakGuard.SAFE_REPLACEMENT`) con el motivo `fuga_solucion` (coincidía con la solución esperada) o `codigo_reemplazado` (tenía forma de código).
 >
 > **Exclusión de contexto y evaluación shadow (CA4):** Los mensajes con origen `guardrail_input`, `guardrail_output` y `unavailable` se filtran automáticamente al armar el histórico para el prompt siguiente (`recentHistory`) y al muestrear conversaciones para evaluación shadow (`TutorConversationShadowSource`).
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -227,7 +228,7 @@ class TutorResponseSourceTest {
   // Lo que recibe Tema 05 es lo mismo que queda guardado con el mensaje del tutor.
   private void assertSameAsStored(TutorInteractionService.Response response) {
     var saved = ArgumentCaptor.forClass(Message.class);
-    verify(messages, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+    verify(messages, atLeastOnce()).save(saved.capture());
     Message tutor =
         saved.getAllValues().stream()
             .filter(message -> Message.ROL_TUTOR.equals(message.rol()))

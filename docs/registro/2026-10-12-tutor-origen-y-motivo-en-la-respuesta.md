@@ -48,12 +48,18 @@ como `codigo_reemplazado`.
 - Ninguna prueba existente comprobaba `fuga_solucion` para el reemplazo por forma de código, así
   que no hubo que modificar pruebas anteriores.
 
+- En un despliegue por partes, una instancia anterior puede repetir una respuesta guardada por una
+  nueva, que ya trae el origen. El tutor usa el lector JSON de la aplicación, que ignora
+  propiedades desconocidas: la instancia anterior devuelve la respuesta sin los campos y no falla.
+  Es lectura de la configuración; no se ejecutó un despliegue por partes.
+
 ## Pendiente con otros equipos y con el equipo
 
 | Qué | De quién depende |
 |---|---|
 | Orden de despliegue: Tema 05 primero, para que su persistencia nueva ya esté cuando lleguen los campos | Acordado con Tema 05; falta coordinar la fecha |
 | Prueba conjunta por el API Gateway con su cliente nuevo | Tema 05 y quien opere el servidor |
+| Qué hace el cliente de Tema 05 con un valor que no conoce. `origin` tiene lista cerrada en el contrato y su cliente nuevo valida `origin` e `incident_reason` contra listas cerradas: si se suma un origen o un motivo sin coordinarlo, rechaza la respuesta entera. Hasta acordarlo, no agregar valores sin avisarles antes | Tema 05 |
 | Actualizar la guía y el anexo para Tema 05 (`docs/contracts/equipos/`), que todavía describen la respuesta sin estos campos | Decisión del equipo: esos documentos no se tocaron en este cambio |
 
 ## Verificación
