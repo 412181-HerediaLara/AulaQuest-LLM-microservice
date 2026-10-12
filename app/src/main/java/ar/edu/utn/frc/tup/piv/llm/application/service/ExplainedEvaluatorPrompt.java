@@ -34,8 +34,17 @@ public final class ExplainedEvaluatorPrompt {
   /** @param dimensions dimensiones y pesos de la rúbrica efectiva
    * @return el prompt de la rúbrica más la instrucción del formato explicado */
   public static EvaluatorPrompt.Rendered render(List<EffectiveDimension> dimensions) {
+    return render(dimensions, "");
+  }
+
+  /** @param dimensions dimensiones y pesos de la rúbrica efectiva
+   * @param skillSection directivas de las skills del curso; vacío si no hay
+   * @return la rúbrica, las directivas y la instrucción del formato */
+  public static EvaluatorPrompt.Rendered render(
+      List<EffectiveDimension> dimensions, String skillSection) {
     EvaluatorPrompt.Rendered base = EvaluatorPrompt.renderEffective(dimensions);
-    return new EvaluatorPrompt.Rendered(base.systemPrompt() + FORMAT, base.weights());
+    return new EvaluatorPrompt.Rendered(
+        base.systemPrompt() + skillSection + FORMAT, base.weights());
   }
 
   /** @param node respuesta del evaluador, ya validada por el schema

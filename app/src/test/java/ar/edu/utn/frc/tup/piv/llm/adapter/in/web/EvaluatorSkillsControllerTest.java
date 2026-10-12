@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.CourseSkillView;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillsService;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
 class EvaluatorSkillsControllerTest {
 
   private EvaluatorSkillRepository repository;
+  private EvaluatorSkillsService skillsService;
   private GoldenSetAuthorization authorization;
   private CourseAuthorization courseAuthorization;
   private EvaluatorSkillsController controller;
@@ -38,9 +40,12 @@ class EvaluatorSkillsControllerTest {
   @BeforeEach
   void setUp() {
     repository = mock(EvaluatorSkillRepository.class);
+    skillsService = mock(EvaluatorSkillsService.class);
     authorization = mock(GoldenSetAuthorization.class);
     courseAuthorization = mock(CourseAuthorization.class);
-    controller = new EvaluatorSkillsController(repository, authorization, courseAuthorization);
+    controller =
+        new EvaluatorSkillsController(
+            repository, skillsService, authorization, courseAuthorization);
   }
 
   @Test
@@ -104,7 +109,7 @@ class EvaluatorSkillsControllerTest {
     assertThat(response).hasSize(1);
     assertThat(response.get(0).skillKey()).isEqualTo("rubric-alignment");
     assertThat(response.get(0).isActive()).isTrue();
-    verify(repository).updateCourseSkills(courseId, activeKeys);
+    verify(skillsService).replaceCourseSkills(courseId, activeKeys);
     verify(courseAuthorization).requireTeacher(courseId, actor);
   }
 

@@ -5,7 +5,7 @@
 #
 #   scripts/down.sh <perfil> [perfil...] [-- <args extra de "docker compose down">]
 #
-# Perfiles: local, workbench, debug, groq, moderacion, tutor-demo, evaluador-demo, generador-demo (combinables, familia compose.yaml)
+# Perfiles: local, workbench, debug, groq, moderacion, tutor-demo, evaluador-demo, generador-demo, consumo-ia-demo (combinables, familia compose.yaml)
 #           mesh, server, shadow (excluyentes entre sí, stacks propios)
 #
 # Ejemplos:
@@ -50,6 +50,7 @@ for p in "${profiles[@]}"; do
     tutor-demo) has_local=true; local_files+=("compose.tutor-demo.yaml") ;;
     evaluador-demo) has_local=true; local_files+=("compose.evaluador-demo.yaml") ;;
     generador-demo) has_local=true; local_files+=("compose.generador-demo.yaml") ;;
+    consumo-ia-demo) has_local=true; local_files+=("compose.consumo-ia-demo.yaml") ;;
     mesh|server|shadow)
       if [[ -n "$mesh_profile" ]]; then
         echo "Error: '$p' no se puede combinar con '$mesh_profile'." >&2

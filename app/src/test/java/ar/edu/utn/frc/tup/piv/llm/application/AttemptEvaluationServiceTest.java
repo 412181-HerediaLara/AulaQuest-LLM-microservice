@@ -10,6 +10,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.FakeModelAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
@@ -54,6 +57,9 @@ import org.mockito.ArgumentCaptor;
  * sale por el outbox. Incluye un caso de punta a punta contra el adaptador `fake` real.
  */
 class AttemptEvaluationServiceTest {
+  /** Sin skills: el prompt queda igual que antes de la US #7638. */
+  private static final EvaluatorSkillDirectives NO_SKILLS =
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
   private final ObjectMapper mapper = new ObjectMapper();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final ClosedAttempt attempt =
@@ -85,7 +91,7 @@ class AttemptEvaluationServiceTest {
           availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
-          rubrics,
+          new PromptSources(rubrics, NO_SKILLS),
           models,
           published,
           mapper,
@@ -316,7 +322,7 @@ class AttemptEvaluationServiceTest {
     when(configs.find(ModelFunction.EVALUATOR)).thenReturn(Optional.of(cfg1));
     var withFake =
         new AttemptEvaluationService(
-            rubrics,
+            new PromptSources(rubrics, NO_SKILLS),
             new ModelInvocationService(configs, deployments, new FakeModelAdapter()),
             published,
           mapper,
@@ -780,7 +786,7 @@ class AttemptEvaluationServiceTest {
 
   private AttemptEvaluationService serviceWithModularRubricsDisabled() {
     return new AttemptEvaluationService(
-        rubrics,
+        new PromptSources(rubrics, NO_SKILLS),
         models,
         published,
         mapper,

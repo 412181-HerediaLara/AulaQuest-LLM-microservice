@@ -24,7 +24,6 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -410,11 +409,4 @@ public class RagIngestionJobWorker {
     failures.discardAndReport(job, attempts, reason, details);
   }
 
-  /** Payload del evento {@code COURSE_MATERIAL_INGESTION_FAILED} (contrato Tema 02).
-   * @param courseCohortId cohorte propietaria
-   * @param contentId identidad del material
-   * @param reason código estable del fallo
-   * @param details código estable del tipo de fallo, sin URL ni excepción */
-  public record MaterialIngestionFailedPayload(
-      UUID courseCohortId, String contentId, String reason, String details) { }
 }

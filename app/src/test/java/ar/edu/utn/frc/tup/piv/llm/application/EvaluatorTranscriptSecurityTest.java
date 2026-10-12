@@ -10,6 +10,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
@@ -59,6 +62,9 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 /** La transcripción sale saneada y delimitada hacia el proveedor en la primera evaluación y en los
  * reintentos, y lo guardado sigue siendo la original (US #4993 y #5002: tareas #5004, #5005, #5026). */
 class EvaluatorTranscriptSecurityTest {
+  /** Sin skills: el prompt queda igual que antes de la US #7638. */
+  private static final EvaluatorSkillDirectives NO_SKILLS =
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
   private static final String EMAIL = "ana.perez@alumno.edu.ar";
   private static final String VALID_REPLY =
       "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20,"
@@ -85,7 +91,7 @@ class EvaluatorTranscriptSecurityTest {
           mock(EvaluationAvailabilityService.class));
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
-          rubrics,
+          new PromptSources(rubrics, NO_SKILLS),
           models,
           published,
           mapper,

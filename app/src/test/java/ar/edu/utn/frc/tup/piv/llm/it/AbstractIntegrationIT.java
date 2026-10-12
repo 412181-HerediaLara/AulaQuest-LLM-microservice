@@ -36,6 +36,9 @@ import org.testcontainers.utility.DockerImageName;
       // El worker de re-moderación (EP-08) reclama TODA la cola: si corriera de fondo le robaría los
       // trabajos a los ITs que lo manejan a mano (ModerationQueueRecoveryIT).
       "llm.moderation.queue.poll-delay-ms=3600000",
+      // La política activa de la base (MOD-H10a) es compartida entre ITs: recargarla de fondo le
+      // cambiaría la severidad a los que no la activaron. Solo su IT lo prende.
+      "llm.moderation.policy.refresh-enabled=false",
       "llm.provider.fake.enabled=true",
       // El registro de llamadas de IA se escribe en el mismo hilo para que los ITs lo lean ya.
       "llm.consumption.async-persist=false"

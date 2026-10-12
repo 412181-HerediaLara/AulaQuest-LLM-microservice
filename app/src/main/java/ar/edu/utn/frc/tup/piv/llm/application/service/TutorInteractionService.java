@@ -316,7 +316,11 @@ public class TutorInteractionService {
       TutorIntentGate.Blocked blocked, Request request, Conversation conversation, String traceId) {
     messages.saveAll(
         blocked.messages(conversation.id(), request.message(), request.attemptId(), traceId));
-    return new Response(blocked.notice(), STATE_COMPLETED, conversation.id());
+    return new Response(
+        blocked.notice(),
+        STATE_COMPLETED,
+        conversation.id(),
+        new Source(Message.ORIGEN_GUARDARRAIL_ENTRADA, blocked.incident()));
   }
 
   // Si solo se ocultó el código, la explicación llegó: cuenta como respondida.
@@ -415,7 +419,11 @@ public class TutorInteractionService {
                   outcome.latenciaMs(),
                   Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE));
       messages.save(tutorMsg);
-      return new TurnResult(outcome.response(), null);
+      return new TurnResult(
+          outcome
+              .response()
+              .from(Message.ORIGEN_NO_DISPONIBLE, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE),
+          null);
     }
     var verdict =
         STATE_COMPLETED.equals(outcome.response().state())
@@ -427,10 +435,12 @@ public class TutorInteractionService {
             : null;
     if (verdict != null) {
       Guardrail guard = Guardrail.forOutput(verdict.reason());
-      Response response = new Response(verdict.message(), STATE_COMPLETED, conversation.id());
       boolean isCodeHidden = verdict.reason() == OutputAntiLeakGuard.Reason.CODE_HIDDEN;
       String origen = isCodeHidden ? Message.ORIGEN_MODELO : Message.ORIGEN_GUARDARRAIL_SALIDA;
-      String motivo = isCodeHidden ? Message.INCIDENTE_CODIGO_OCULTO : Message.INCIDENTE_FUGA_SOLUCION;
+      String motivo = Message.incidenteDeSalida(verdict.reason());
+      Response response =
+          new Response(
+              verdict.message(), STATE_COMPLETED, conversation.id(), new Source(origen, motivo));
       Message tutorMsg =
           Message.deTutor(
               conversation.id(),
@@ -446,7 +456,7 @@ public class TutorInteractionService {
       messages.save(tutorMsg);
       return new TurnResult(response, guard);
     }
-    Response response = outcome.response();
+    Response response = outcome.response().from(Message.ORIGEN_MODELO, null);
     Message tutorMsg =
         Message.deTutor(
             conversation.id(),
@@ -653,11 +663,31 @@ public class TutorInteractionService {
     }
   }
 
-  /** Espejo de `TutorInteractionResponse` del contrato v1 (`state`: completed |
-   * blocked | unavailable). `conversacionId` siempre viene presente.
+  /** De dónde salió el texto de una respuesta y, si hubo intervención, por qué.
+   * @param origin uno de los orígenes de {@link Message}
+   * @param incidentReason motivo de incidente, o {@code null} si no hubo */
+  public record Source(String origin, String incidentReason) { }
+
+  /** Espejo de `TutorInteractionResponse` del contrato v1.
    * @param message texto de la respuesta del tutor
-   * @param state estado de la respuesta ("completed", "blocked" o
-   *     "unavailable")
-   * @param conversacionId conversación a la que pertenece el turno */
-  public record Response(String message, String state, UUID conversacionId) { }
+   * @param state "completed", "blocked" o "unavailable"
+   * @param conversacionId conversación a la que pertenece el turno
+   * @param source origen y motivo; {@code null} en respuestas viejas */
+  public record Response(String message, String state, UUID conversacionId, Source source) {
+
+    /** Respuesta todavía sin origen: lo fija quien cierra el turno.
+     * @param messageParam texto de la respuesta
+     * @param stateParam estado de la respuesta
+     * @param conversacionIdParam conversación del turno */
+    public Response(String messageParam, String stateParam, UUID conversacionIdParam) {
+      this(messageParam, stateParam, conversacionIdParam, null);
+    }
+
+    /** @param origin origen del texto
+     * @param incidentReason motivo de incidente, o {@code null}
+     * @return la misma respuesta con su origen */
+    Response from(String origin, String incidentReason) {
+      return new Response(message, state, conversacionId, new Source(origin, incidentReason));
+    }
+  }
 }

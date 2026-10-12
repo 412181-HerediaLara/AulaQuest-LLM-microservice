@@ -7,15 +7,18 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderItemRes
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProvidersResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.SummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.TimeseriesResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.UsersResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeclareFunds;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiConsumptionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiProviderFundsService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.UserConsumptionService;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -47,6 +50,9 @@ public class AiConsumptionController {
   /** Saldo por proveedor y carga de fondos. */
   private final AiProviderFundsService funds;
 
+  /** Consumo y dinero por profesor y por alumno. */
+  private final UserConsumptionService userConsumption;
+
   /** Exige el rol ADMIN y la identidad que llega por el Gateway. */
   private final GoldenSetAuthorization authorization;
 
@@ -55,15 +61,18 @@ public class AiConsumptionController {
 
   /** @param serviceParam consultas de consumo y costo
    * @param fundsParam saldo por proveedor y carga de fondos
+   * @param usersParam consumo y dinero por usuario
    * @param authorizationParam validacion del rol ADMIN
    * @param clockParam reloj UTC */
   public AiConsumptionController(
       AiConsumptionService serviceParam,
       AiProviderFundsService fundsParam,
+      UserConsumptionService usersParam,
       GoldenSetAuthorization authorizationParam,
       Clock clockParam) {
     this.service = serviceParam;
     this.funds = fundsParam;
+    this.userConsumption = usersParam;
     this.authorization = authorizationParam;
     this.clock = clockParam;
   }
@@ -82,6 +91,24 @@ public class AiConsumptionController {
     var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     return SummaryResponse.of(
         filter, service.monthSummary(filter, today), funds.balance(filter.includeNonAi()));
+  }
+
+  /** @param role {@code PROFESSOR} o {@code STUDENT}; obligatorio
+   * @param courseCohortId curso al que se acota; por defecto todos
+   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
+   * @param page numero de pagina, desde cero
+   * @param size filas por pagina, hasta 100
+   * @return asignado, consumido y restante de cada usuario, solo UUID */
+  @GetMapping("/users")
+  public UsersResponse users(
+      @RequestParam(name = "role", required = false) String role,
+      @RequestParam(name = "course_cohort_id", required = false) String courseCohortId,
+      @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi,
+      @RequestParam(name = "page", required = false) String page,
+      @RequestParam(name = "size", required = false) String size) {
+    CallerIdentity actor = authorization.requireAdmin();
+    var query = UserQuery.parse(role, courseCohortId, includeNonAi, page, size);
+    return UsersResponse.of(query, userConsumption.users(query, actor));
   }
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
