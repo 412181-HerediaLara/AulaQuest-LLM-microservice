@@ -57,6 +57,8 @@ class RagIngestionFailureReporterTest {
     jobs = mock(RagIngestionJobRepository.class);
     eventProducer = mock(KafkaEventProducer.class);
     reporter = new RagIngestionFailureReporter(jobs, eventProducer);
+    when(jobs.markDeadLetter(any(), anyInt(), any())).thenReturn(true);
+    when(jobs.markFailed(any(), anyInt(), any())).thenReturn(true);
     traceparentsSeenByTheOutbox = new ArrayList<>();
     requestIdsSeenByTheOutbox = new ArrayList<>();
     // El productor real de 4 argumentos lee el MDC para la correlación: es lo que
@@ -142,6 +144,38 @@ class RagIngestionFailureReporterTest {
     verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
     // MATERIAL_INDEXING_FAILED es exclusivo de los fallos permanentes; un FAILED
     // recuperable no rompe el contrato (B1 PR #81).
+    verify(eventProducer, never()).enqueue(any(), any(), any(), any());
+  }
+
+  @Test
+  void aQualityFailureOfAReferenceJobIsTerminalAndPublishesQualityCheckFailed() {
+    // #7610: markFailed purga la URL prefirmada, así que el job por referencia no
+    // se puede reintentar y Tema 02 tiene que enterarse.
+    RagIngestionJob job = aReferenceJob();
+
+    reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
+
+    verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+    verify(eventProducer)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED),
+            any());
+    assertThat(capturedPayload().failureReason())
+        .isEqualTo(MaterialIndexingFailureReason.QUALITY_CHECK_FAILED);
+  }
+
+  @Test
+  void aJobRetiredWhileProcessingPublishesNoResult() {
+    // #7610: el retiro ya cerró el trabajo; ni el fallo ni la calidad publican.
+    RagIngestionJob job = aReferenceJob();
+    when(jobs.markDeadLetter(any(), anyInt(), any())).thenReturn(false);
+    when(jobs.markFailed(any(), anyInt(), any())).thenReturn(false);
+
+    reporter.discardAndReport(job, 1, "OBJECT_ACCESS_DENIED", "OBJECT_ACCESS_DENIED");
+    reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
+
     verify(eventProducer, never()).enqueue(any(), any(), any(), any());
   }
 
@@ -318,6 +352,18 @@ class RagIngestionFailureReporterTest {
 
   private RagIngestionJob aJob() {
     return aJobWith(new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID));
+  }
+
+  /** @return un trabajo FILE del contrato de ingesta por referencia */
+  private RagIngestionJob aReferenceJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            UUID.randomUUID().toString(), SourceType.FILE, null, null, 2,
+            new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID),
+            "course-materials/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf", 10L,
+            null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
   private RagIngestionJob aJobWithoutCorrelation() {
