@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -157,6 +159,62 @@ class ObjectStorageGarageIT {
     assertThat(response.statusCode()).isEqualTo(404);
   }
 
+  @Test
+  @DisplayName("El adaptador descarga un PDF de Garage mediante URL prefirmada")
+  void downloadsAPresignedPdfThroughTheAdapter() throws Exception {
+    byte[] pdf = fixturePdf();
+    String key = "it/" + UUID.randomUUID() + "/adapter.pdf";
+    uploadedKeys.add(key);
+    s3.putObject(PutObjectRequest.builder().bucket(BUCKET).key(key).build(), RequestBody.fromBytes(pdf));
+
+    byte[] downloaded = adapter(pdf.length + 1L).download(presignedGet(key).toString(), "tp", "req");
+
+    assertThat(downloaded).isEqualTo(pdf);
+  }
+
+  @Test
+  @DisplayName("El adaptador conserva el 404 de una key inexistente de Garage")
+  void reportsGarageNotFoundThroughTheAdapter() {
+    assertThatThrownBy(
+            () ->
+                adapter(1024)
+                    .download(
+                        presignedGet("it/" + UUID.randomUUID() + "/missing-adapter.pdf").toString(),
+                        null,
+                        null))
+        .isInstanceOfSatisfying(
+            ObjectDownloadException.class,
+            exception -> assertThat(exception.httpStatus()).isEqualTo(404));
+  }
+
+  @Test
+  @DisplayName("El adaptador limita una descarga real de Garage antes de devolver el cuerpo")
+  void rejectsAGarageObjectThatExceedsTheConfiguredLimit() throws Exception {
+    byte[] pdf = fixturePdf();
+    String key = "it/" + UUID.randomUUID() + "/oversized.pdf";
+    uploadedKeys.add(key);
+    s3.putObject(PutObjectRequest.builder().bucket(BUCKET).key(key).build(), RequestBody.fromBytes(pdf));
+
+    assertThatThrownBy(() -> adapter(pdf.length - 1L).download(presignedGet(key).toString(), null, null))
+        .isInstanceOfSatisfying(
+            ObjectDownloadException.class,
+            exception -> assertThat(exception.httpStatus()).isEqualTo(413));
+  }
+
+  @Test
+  @DisplayName("El adaptador rechaza una URL real de Garage fuera de la allowlist")
+  void rejectsAGarageUrlOutsideTheAllowlist() {
+    PresignedObjectDownloadAdapter strictAdapter = new PresignedObjectDownloadAdapter("", 5000, 1024);
+
+    assertThatThrownBy(
+            () ->
+                strictAdapter.download(
+                    presignedGet("it/" + UUID.randomUUID() + "/not-allowed.pdf").toString(), null, null))
+        .isInstanceOfSatisfying(
+            ObjectDownloadException.class,
+            exception -> assertThat(exception.httpStatus()).isEqualTo(400));
+  }
+
   private static URI endpoint() {
     return URI.create("http://" + GARAGE.getHost() + ":" + GARAGE.getMappedPort(S3_PORT));
   }
@@ -171,6 +229,11 @@ class ObjectStorageGarageIT {
                     .build())
             .url()
             .toString());
+  }
+
+  private static PresignedObjectDownloadAdapter adapter(long maxBytes) {
+    String allowedHost = GARAGE.getHost() + ":" + GARAGE.getMappedPort(S3_PORT);
+    return new PresignedObjectDownloadAdapter(allowedHost, 5000, maxBytes);
   }
 
   private static void awaitDefaultBucket() {
