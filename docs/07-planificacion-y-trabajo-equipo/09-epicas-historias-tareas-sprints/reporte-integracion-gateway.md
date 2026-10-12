@@ -31,8 +31,8 @@
   - `llm.rubric-template.manage`: Gestión de plantillas globales institucionales (Admin)
   - `llm.tutor.interact`: Interacción con el tutor inteligente de práctica (Service `practice-service`)
   - `llm.rag.query`: Consultas semánticas con recuperación aumentada (Service `practice-service`)
-  - `llm.evaluation.read`: Lectura de la nota explicada de un intento (Service `practice-service`)
-  - `llm.evaluation.appeal`: Apelación de la nota por el alumno (Service `practice-service`)
+  - `llm.evaluation.read`: Lectura de la nota explicada de un intento (Service `practical-challenge-service`)
+  - `llm.evaluation.appeal`: Apelación de la nota por el alumno (Service `practical-challenge-service`)
   - `llm.evaluation.pending.read`: Conteo de evaluaciones pendientes de un curso (Service `courses-service`)
 - **Acción requerida en Gateway:**
   - Agregar `llm-service` a `GATEWAY_ALLOWLIST`
