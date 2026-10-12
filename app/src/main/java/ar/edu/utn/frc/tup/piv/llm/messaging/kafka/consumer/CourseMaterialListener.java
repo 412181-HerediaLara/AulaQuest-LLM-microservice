@@ -26,11 +26,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Consumidor idempotente de {@code courses.events} (Tema 02): material
- * publicado por referencia ({@code COURSE_MATERIAL_PUBLISHED}) y su baja
- * ({@code COURSE_MATERIAL_RETIRED}). Valida envelope, headers y descriptor,
- * deduplica por {@code eventId} y manda lo inválido a
- * {@code event_dead_letter} sin bloquear la partición. Corre en una
- * transacción. (HU #3964, T13/T14). */
+ * publicado por referencia ({@code COURSE_MATERIAL_PUBLISHED}), su baja
+ * ({@code COURSE_MATERIAL_RETIRED}) y el archivo/cierre de cohorte
+ * ({@code COURSE_ARCHIVED}). Valida envelope, headers y payload, deduplica por
+ * {@code eventId} y manda lo inválido a {@code event_dead_letter} sin bloquear
+ * la partición. Corre en una transacción. (HU #3964, T13/T14/T28). */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class CourseMaterialListener {
@@ -43,8 +43,16 @@ public class CourseMaterialListener {
   private static final String PUBLISHED = "COURSE_MATERIAL_PUBLISHED";
   /** Baja lógica de un material publicado. */
   private static final String RETIRED = "COURSE_MATERIAL_RETIRED";
+  /** Archivo o cierre de una cohorte: retira todo su material (#7613). */
+  private static final String ARCHIVED = "COURSE_ARCHIVED";
   /** Motivo auditado del retiro por baja en Cursos. */
   static final String RETIRED_REASON = "Material retirado en Cursos (COURSE_MATERIAL_RETIRED)";
+  /** Motivo auditado del retiro por cohorte archivada. */
+  static final String ARCHIVED_REASON = "Cohorte archivada en Cursos (COURSE_ARCHIVED)";
+  /** Estados finales admitidos del archivo de cohorte (adenda §6.1). */
+  private static final String STATE_ARCHIVED = "ARCHIVED";
+  /** Estado final de cohorte cerrada (adenda §6.1). */
+  private static final String STATE_CLOSED = "CLOSED";
   /** Algoritmo de huella admitido por el contrato. */
   private static final String SHA_256 = "SHA-256";
   /** Servicio dueño del material, exigido por el contrato §5.2. */
@@ -124,7 +132,7 @@ public class CourseMaterialListener {
     }
 
     String eventType = envelope.path("eventType").asText(null);
-    if (!isMaterialEvent(eventType)) {
+    if (!isSupportedEvent(eventType)) {
       LOG.warn(
           "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
       return;
@@ -153,6 +161,8 @@ public class CourseMaterialListener {
     JsonNode payload = envelope.path("payload");
     if (RETIRED.equals(eventType)) {
       retire(payload, correlation, key, rawValue);
+    } else if (ARCHIVED.equals(eventType)) {
+      archive(payload, correlation, key, rawValue);
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
@@ -346,6 +356,35 @@ public class CourseMaterialListener {
         RETIRED_REASON);
   }
 
+  /** Conecta el archivo o cierre de cohorte al retiro por curso (#7613): descarta
+   * los trabajos abiertos de la cohorte y retira su material con auditoría.
+   * @param payload nodo `payload` de un {@code COURSE_ARCHIVED}
+   * @param correlation headers de correlación del evento
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo, para dead-letter */
+  private void archive(JsonNode payload, Correlation correlation, String key, String rawValue) {
+    String courseCohortId = text(payload, "course_cohort_id");
+    String archivedAt = text(payload, "archived_at");
+    String finalState = text(payload, "final_state");
+    String archivedBy = text(payload, "archived_by");
+    if (!isUuid(courseCohortId)
+        || !isIsoZ(archivedAt)
+        || !isFinalState(finalState)
+        || (archivedBy != null && !isUuid(archivedBy))) {
+      deadLetter(
+          key,
+          rawValue,
+          "COURSE_ARCHIVED sin course_cohort_id, archived_at o final_state válidos");
+      return;
+    }
+    RagVersionAuditPort.Actor actor =
+        new RagVersionAuditPort.Actor(
+            archivedBy == null ? null : UUID.fromString(archivedBy),
+            correlation.requestId(),
+            correlation.traceparent());
+    retirement.retireCourse(UUID.fromString(courseCohortId), actor, ARCHIVED_REASON);
+  }
+
   /** Envía al dead-letter redactando la URL prefirmada (secreto) del payload.
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo del mensaje
@@ -372,8 +411,12 @@ public class CourseMaterialListener {
     return rawValue;
   }
 
-  private static boolean isMaterialEvent(String eventType) {
-    return PUBLISHED.equals(eventType) || RETIRED.equals(eventType);
+  private static boolean isSupportedEvent(String eventType) {
+    return PUBLISHED.equals(eventType) || RETIRED.equals(eventType) || ARCHIVED.equals(eventType);
+  }
+
+  private static boolean isFinalState(String value) {
+    return STATE_ARCHIVED.equals(value) || STATE_CLOSED.equals(value);
   }
 
   private static String text(JsonNode payload, String field) {
