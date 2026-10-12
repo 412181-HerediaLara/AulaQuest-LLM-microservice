@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
@@ -119,8 +120,7 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.findById(UUID.randomUUID())).isEmpty();
   }
 
-  /** Tarea #4605 (CA2): la re-ingesta idéntica se detecta por cohorte + content_id + hash. */
-  @Test
+  /** Tarea #4605 (CA2): la re-ingesta idéntica se detecta por cohorte + content_id + hash. */  @Test
   void findByContentAndHashFindsTheVersionWithThatExactContent() {
     UUID cohort = UUID.randomUUID();
     RagDocument doc = document(cohort, "material.pdf", true);
@@ -150,6 +150,37 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     repository.retire(doc.id());
 
     assertThat(repository.findByContentAndHash(cohort, "cnt-r", "hash-retirado")).isEmpty();
+  }
+
+  /** #3964/T16: el material por referencia no guarda la URL prefirmada (secreto) como origen. */
+  @Test
+  void saveMaterialStoresTheObjectReferenceInsteadOfThePresignedUrl() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "material.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-ref",
+            SourceType.FILE,
+            "https://storage.internal/f.pdf?sig=secreto",
+            null,
+            1,
+            null,
+            "course-materials/cohorts/x/f.pdf",
+            "a".repeat(64),
+            "application/pdf",
+            "f.pdf",
+            2048L,
+            null,
+            null,
+            null);
+    repository.saveMaterial(doc, source, "a".repeat(64));
+
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            "select source_url, object_ref from llm.rag_documents where id = ?", doc.id());
+    assertThat(row.get("source_url")).isEqualTo("course-materials/cohorts/x/f.pdf");
+    assertThat(row.get("source_url")).isNotEqualTo(source.url());
+    assertThat(row.get("object_ref")).isEqualTo("course-materials/cohorts/x/f.pdf");
   }
 
   /** El retiro lógico conserva los chunks para auditoría (no hay DELETE en cascada): solo dejan de

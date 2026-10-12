@@ -1,8 +1,8 @@
-# Adenda EP-08 · MOD-H10a — Versiones de política de moderación (contrato 3.7.0)
+# Adenda EP-08 · MOD-H10a — Versiones de política de moderación (contrato 3.8.0)
 
-> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.7.0), con su controller
+> **Estado: INTEGRADA.** Las cuatro operaciones ya están en `llm-service.openapi.yaml` (3.8.0), con su controller
 > (`ModerationPolicyAdminController`). Decisiones aprobadas por Disca el 2026-10-11: scope del corpus
-> (`llm.moderation-corpus.manage`), número 3.7.0 y 201 también en el replay de la `Idempotency-Key`.
+> (`llm.moderation-corpus.manage`), número 3.7.0, renumerado a 3.8.0 al integrar develop y 201 también en el replay de la `Idempotency-Key`.
 
 Cambio **aditivo**: cuatro operaciones nuevas bajo `/admin/moderation/policy`. No toca ningún esquema v1 de `/api/llm/**`
 ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contrato).
@@ -149,7 +149,7 @@ Respuestas de componentes (mismo estilo que `ModerationGoldenVersions`): `Modera
 1. **Scope:** se reusa `llm.moderation-corpus.manage`, como el golden. No hace falta que el Back Office emita un scope nuevo.
    Si más adelante se quiere separar quién edita ejemplos de quién cambia lo que se bloquea en vivo, se agrega
    `llm.moderation-policy.manage` y una propiedad `llm.gateway.moderation-policy-required-scope`.
-2. **Número de contrato:** 3.7.0 (la 3.6.0 era la de `develop`). Si otra rama sube a 3.7.0 antes, se renumera al integrar.
+2. **Número de contrato:** se pidió 3.7.0 (la 3.6.0 era la de `develop`); otra rama tomó la 3.7.0 antes, así que al integrar `develop` quedó **3.8.0**.
 3. **Replay con la misma `Idempotency-Key`:** responde **201** con la activación ya hecha, igual que la primera vez.
 
 ## Cosas a tener presente

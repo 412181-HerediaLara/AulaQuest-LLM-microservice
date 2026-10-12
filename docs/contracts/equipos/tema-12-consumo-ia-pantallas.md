@@ -47,9 +47,9 @@ Cinco cambios, todos en el repo `2026-P4-FE/2026-PIV-TPI-FE`; ninguno toca `tpi-
 
 | # | Dónde | Cambio | Esfuerzo |
 |---|---|---|---|
-| 1 | `src/app/features/admin/admin.routes.ts` | Agregar 5 rutas **dentro de los `children` del shell** (para que muestre las notificaciones ErrorApi), cada una con `canMatch: [permissionGuard('editGlobalConfig')]` y `loadComponent` hacia nuestras páginas | ~30 min |
+| 1 | `src/app/features/admin/admin.routes.ts` | Agregar 5 rutas **dentro de los `children` del shell** (para que muestre las notificaciones ErrorApi), cada una con `canMatch: [permissionGuard('editGlobalConfig')]`. **Etapa 1:** `loadComponent: loadPlaceholder` con `data.sectionTitle`, porque nuestras páginas todavía no están en su repo. **Etapa 2** (cuando Tema 07 las porte, tarea G6): cambiar solo esa línea al componente real | ~30 min + 10 min |
 | 2 | `src/app/features/admin/slices/07-admin-dashboard-shell/admin-dashboard-home.component.ts` | Una `NavigationCard` "Consumo de IA" → `/admin/ai-consumption`, capability `editGlobalConfig` | ~15 min |
-| 3 | `src/app/features/admin/admin.routes.spec.ts` | Agregar los 5 paths a `REAL_ROUTE_PATHS` | ~15 min |
+| 3 | `src/app/features/admin/admin.routes.spec.ts` | **Etapa 1:** agregar los 5 paths a `PLACEHOLDER_ROUTES` (con su título) y a `ADMIN_ONLY_PATHS`. **Etapa 2:** moverlos de `PLACEHOLDER_ROUTES` a `REAL_ROUTE_PATHS` | ~15 min + 5 min |
 | 4 | `proxy.conf.backoffice-gateway.cjs` (solo desarrollo) | Enrutar `/api/llm` al Gateway **antes** del fallback `/api` (ver brief) | ~10 min |
 | 5 | Opcional, solo si se aprueba el evento | Consumir el aviso de techo en `14-alerts` | a definir |
 
@@ -260,64 +260,60 @@ llega por URL o desde el tutor.
 
 ## 9. Brief para el agente de código de Backoffice (copiable)
 
-> Pegá esta sección completa como prompt. Es autocontenida.
+> Pegá esta sección completa como prompt. Es autocontenida. Se aplica en **dos etapas**: la 1 se puede
+> hacer hoy; la 2 espera a que Tema 07 entregue sus páginas.
 
-**Objetivo.** En el repo `2026-P4-FE/2026-PIV-TPI-FE`, montar las pantallas de "Consumo de IA" de
-Tema 07 dentro de la zona de administración, haciendo **solo** los cuatro cambios de abajo. Las
-páginas, el servicio HTTP y los modelos los entrega Tema 07 en
-`src/app/features/admin/pages/ai-consumption/` (carpeta nuestra: no la edites).
+**Objetivo.** En el repo `2026-P4-FE/2026-PIV-TPI-FE`, montar la navegación de "Consumo de IA" de Tema 07
+dentro de la zona de administración, haciendo **solo** los cambios de abajo. Las páginas, el servicio HTTP y
+los modelos los entrega Tema 07 en `src/app/features/admin/pages/ai-consumption/` (carpeta suya: no la
+edites ni la crees).
+
+**Por qué dos etapas.** Esas páginas **todavía no existen en tu repo**. Si importás componentes que no están,
+el build y `admin.routes.spec.ts` fallan. Por eso la etapa 1 usa el placeholder compartido
+(`loadPlaceholder`) que ya usa el equipo para rutas pendientes, y la etapa 2 cambia solo esa línea.
 
 **Contexto.**
-- Los endpoints son `/api/llm/admin/consumption/**` y están *propuestos*; trabajá contra los
-  ejemplos de `docs/contracts/examples/consumo-ia/` del repo `2026-P4-BE/tpi-llm`.
+- Los endpoints son `/api/llm/admin/consumption/**` y están *propuestos* (no en el OpenAPI vigente).
 - Dinero siempre como cadena decimal; nunca `number`.
-- Angular: standalone, signals, `OnPush`, inyección con `inject()`, control flow nativo (`@if`,
-  `@for`), `@2026-p4-fe/ui` para todo lo visual.
+- Angular: standalone, signals, `OnPush`, `inject()`, control flow nativo, `@2026-p4-fe/ui`.
+- Convención ya existente en `admin.routes.ts`: cada dueño solo cambia el `loadComponent` de su línea.
+
+### Etapa 1 — hoy (no depende de Tema 07)
 
 **Cambio 1 — `src/app/features/admin/admin.routes.ts`.** Dentro de `children` del shell
 (`path: ''` con `BackofficeShellComponent`), antes de los redirects legacy, agregá:
 
 ```ts
-// ai-consumption (Tema 07, consumo y costo de IA; ADMIN-only). Pages are Tema 07's slice.
+// ai-consumption (Tema 07, consumo y costo de IA; ADMIN-only). Placeholder hasta que Tema 07 entregue sus páginas.
 {
   path: 'ai-consumption',
   canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: () =>
-    import('./pages/ai-consumption/pages/summary-page/summary-page.component').then(
-      m => m.AiConsumptionSummaryPageComponent,
-    ),
+  loadComponent: loadPlaceholder,
+  data: { sectionTitle: 'Consumo de IA' },
 },
 {
   path: 'ai-consumption/providers',
   canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: () =>
-    import('./pages/ai-consumption/pages/providers-page/providers-page.component').then(
-      m => m.AiConsumptionProvidersPageComponent,
-    ),
+  loadComponent: loadPlaceholder,
+  data: { sectionTitle: 'Consumo de IA: proveedores' },
 },
 {
   path: 'ai-consumption/domains',
   canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: () =>
-    import('./pages/ai-consumption/pages/domains-page/domains-page.component').then(
-      m => m.AiConsumptionDomainsPageComponent,
-    ),
+  loadComponent: loadPlaceholder,
+  data: { sectionTitle: 'Consumo de IA: dominios' },
 },
 {
   path: 'ai-consumption/timeseries',
   canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: () =>
-    import('./pages/ai-consumption/pages/timeseries-page/timeseries-page.component').then(
-      m => m.AiConsumptionTimeseriesPageComponent,
-    ),
+  loadComponent: loadPlaceholder,
+  data: { sectionTitle: 'Consumo de IA: evolución' },
 },
 {
   path: 'ai-consumption/users',
   canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: () =>
-    import('./pages/ai-consumption/pages/users-page/users-page.component').then(
-      m => m.AiConsumptionUsersPageComponent,
-    ),
+  loadComponent: loadPlaceholder,
+  data: { sectionTitle: 'Consumo de IA: usuarios' },
 },
 ```
 
@@ -336,9 +332,14 @@ Agregá un ítem al arreglo `navCards` (no cambies los existentes):
 },
 ```
 
-**Cambio 3 — `src/app/features/admin/admin.routes.spec.ts`.** Agregá a `REAL_ROUTE_PATHS`:
-`'ai-consumption'`, `'ai-consumption/providers'`, `'ai-consumption/domains'`,
-`'ai-consumption/timeseries'`, `'ai-consumption/users'`.
+**Cambio 3 — `src/app/features/admin/admin.routes.spec.ts`.**
+- Agregá a `PLACEHOLDER_ROUTES` (path y título, **iguales** a los de `data.sectionTitle`):
+  `['ai-consumption', 'Consumo de IA']`, `['ai-consumption/providers', 'Consumo de IA: proveedores']`,
+  `['ai-consumption/domains', 'Consumo de IA: dominios']`,
+  `['ai-consumption/timeseries', 'Consumo de IA: evolución']`,
+  `['ai-consumption/users', 'Consumo de IA: usuarios']`.
+- Agregá los mismos 5 paths a `ADMIN_ONLY_PATHS` (el spec comprueba que un ADMIN entra y un GESTOR va a
+  `/dashboard`).
 
 **Cambio 4 — `proxy.conf.backoffice-gateway.cjs` (solo desarrollo).** El archivo base
 `proxy.conf.json` **no** tiene clave `/api/llm` y su fallback `"/api"` es la última entrada: si solo
@@ -358,22 +359,38 @@ module.exports = {
 };
 ```
 
-**Restricciones (imperativo).**
+**Definición de terminado de la etapa 1.**
+- `npm run lint`, `npm test -- --watch=false --browsers=ChromeHeadless` y
+  `npm run build -- --configuration=production` pasan.
+- `/admin` muestra la tarjeta "Consumo de IA" solo con `editGlobalConfig`; cada una de las 5 rutas abre el
+  placeholder con su título; con un rol sin esa capability la tarjeta no aparece y la ruta redirige.
+- Una llamada a `/api/llm/...` por el perfil del Gateway llega al Gateway (no al `/api` genérico).
+
+### Etapa 2 — cuando Tema 07 avise que sus páginas están en `pages/ai-consumption/`
+
+**Cambio 5 — `admin.routes.ts`.** En cada una de las 5 rutas, reemplazá **solo** el `loadComponent`
+(conservá `canMatch` y `data`):
+
+| Ruta | `loadComponent` |
+|---|---|
+| `ai-consumption` | `import('./pages/ai-consumption/pages/summary-page/summary-page.component').then(m => m.AiConsumptionSummaryPageComponent)` |
+| `ai-consumption/providers` | `import('./pages/ai-consumption/pages/providers-page/providers-page.component').then(m => m.AiConsumptionProvidersPageComponent)` |
+| `ai-consumption/domains` | `import('./pages/ai-consumption/pages/domains-page/domains-page.component').then(m => m.AiConsumptionDomainsPageComponent)` |
+| `ai-consumption/timeseries` | `import('./pages/ai-consumption/pages/timeseries-page/timeseries-page.component').then(m => m.AiConsumptionTimeseriesPageComponent)` |
+| `ai-consumption/users` | `import('./pages/ai-consumption/pages/users-page/users-page.component').then(m => m.AiConsumptionUsersPageComponent)` |
+
+**Cambio 6 — `admin.routes.spec.ts`.** Mové los 5 paths de `PLACEHOLDER_ROUTES` a `REAL_ROUTE_PATHS`
+(siguen en `ADMIN_ONLY_PATHS`). Opcional: agregarlos a `SLICE_SCREENS` con su componente.
+
+**Definición de terminado de la etapa 2.** Lint, tests y build en verde, y cada ruta carga su página real
+con datos del endpoint (o de los ejemplos de `docs/contracts/examples/consumo-ia/`).
+
+### Restricciones (valen para las dos etapas)
 - No edites `app.routes.ts`, `core/services/permissions.service.ts` ni ningún slice existente.
 - No toques `tpi-backoffice`, `tpi-api-gateway` ni `proxy.conf.json`.
 - No agregues dependencias ni capabilities.
-- No reescribas la carpeta `pages/ai-consumption/`: es de Tema 07 y se porta desde `labs/`.
+- No crees ni edites la carpeta `pages/ai-consumption/`: es de Tema 07 y se porta desde `labs/`.
 - Cada cambio va en su propio commit con formato Conventional Commits y asunto en inglés.
-
-**Definición de terminado.**
-- `npm run lint`, `npm test -- --watch=false --browsers=ChromeHeadless` y
-  `npm run build -- --configuration=production` pasan.
-- El spec de rutas incluye los 5 paths y pasa.
-- Con el perfil `proxy.conf.backoffice-gateway.cjs` y sesión ADMIN, `/admin` muestra la tarjeta y
-  `/admin/ai-consumption` carga; con un rol sin `editGlobalConfig`, la tarjeta no aparece y la ruta
-  redirige.
-- Una llamada a `/api/llm/admin/consumption/summary` por el proxy llega al Gateway (no a `/api`
-  genérico).
 
 ## 10. Ficha para el Taiga de Backoffice (para pegar; no la creamos en su grupo)
 
@@ -386,13 +403,13 @@ module.exports = {
 - **Para:** controlar cuánto cuesta la IA y quién la consume desde un solo lugar
 
 **Notas:** las pantallas, el servicio HTTP y los modelos son de Tema 07; Backoffice solo monta rutas,
-tarjeta, spec y proxy de desarrollo. Los endpoints son propuestos; se prueba con los ejemplos.
-Solo ADMIN (`editGlobalConfig`).
+tarjeta, spec y proxy de desarrollo. Se hace en dos etapas: primero con el placeholder compartido y,
+cuando Tema 07 porta sus páginas, se cambia el `loadComponent`. Solo ADMIN (`editGlobalConfig`).
 
 **Criterios de aceptación**
 - [ ] **CA1:** `/admin` muestra la tarjeta "Consumo de IA" solo con `editGlobalConfig`.
-- [ ] **CA2:** las cinco rutas de `ai-consumption` cargan dentro del shell y muestran las notificaciones de error.
-- [ ] **CA3:** el spec de rutas incluye los cinco paths y pasa.
+- [ ] **CA2:** las cinco rutas de `ai-consumption` cargan dentro del shell (con el placeholder en la etapa 1 y con la página real en la etapa 2) y muestran las notificaciones de error.
+- [ ] **CA3:** el spec de rutas incluye los cinco paths (en `PLACEHOLDER_ROUTES` y `ADMIN_ONLY_PATHS` en la etapa 1; en `REAL_ROUTE_PATHS` en la etapa 2) y pasa.
 - [ ] **CA4:** en desarrollo, `/api/llm/**` llega al API Gateway con sesión real.
 - [ ] **CA5 (negativo):** un rol sin `editGlobalConfig` no ve la tarjeta y la ruta redirige.
 - [ ] **CA6 (negativo):** no se modifica ningún slice, capability ni backend existente.
@@ -401,12 +418,13 @@ Solo ADMIN (`editGlobalConfig`).
 
 ### Tareas (≤ 1 jornada)
 
-| # | Asunto | Tipo | Horas | Trazabilidad |
-|---|---|---|---|---|
-| 1 | Montar las cinco rutas de consumo de IA en `admin.routes.ts` con `permissionGuard('editGlobalConfig')` | frontend | 1 | CA2, CA5 |
-| 2 | Agregar la tarjeta "Consumo de IA" al `AdminDashboardHomeComponent` | frontend | 1 | CA1, CA5 |
-| 3 | Agregar los cinco paths a `REAL_ROUTE_PATHS` en `admin.routes.spec.ts` | testing | 1 | CA3 |
-| 4 | Enrutar `/api/llm` al Gateway antes del fallback en `proxy.conf.backoffice-gateway.cjs` | configuración | 1 | CA4 |
+| # | Etapa | Asunto | Tipo | Horas | Trazabilidad |
+|---|---|---|---|---|---|
+| 1 | 1 | Montar las cinco rutas de consumo de IA en `admin.routes.ts` con el placeholder y `permissionGuard('editGlobalConfig')` | frontend | 1 | CA2, CA5 |
+| 2 | 1 | Agregar la tarjeta "Consumo de IA" al `AdminDashboardHomeComponent` | frontend | 1 | CA1, CA5 |
+| 3 | 1 | Agregar los cinco paths a `PLACEHOLDER_ROUTES` y `ADMIN_ONLY_PATHS` en `admin.routes.spec.ts` | testing | 1 | CA3 |
+| 4 | 1 | Enrutar `/api/llm` al Gateway antes del fallback en `proxy.conf.backoffice-gateway.cjs` | configuración | 1 | CA4 |
+| 5 | 2 | Cambiar el `loadComponent` de las cinco rutas a las páginas de Tema 07 y mover los paths a `REAL_ROUTE_PATHS` | frontend | 1 | CA2, CA3 |
 
 ## 11. Criterios de aceptación del paquete
 

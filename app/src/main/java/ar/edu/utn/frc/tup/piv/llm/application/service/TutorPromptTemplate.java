@@ -46,6 +46,17 @@ public class TutorPromptTemplate {
    * @param history historial reciente
    * @return prompt de usuario */
   public String buildUserPrompt(Object challengeId, String studentMessage, List<Message> history) {
+    return buildUserPrompt(challengeId, studentMessage, history, List.of());
+  }
+
+  /** Como {@link #buildUserPrompt(Object, String, List)}, con material del curso.
+   * @param challengeId desafío en curso
+   * @param studentMessage mensaje del alumno
+   * @param history historial reciente
+   * @param material fragmentos del curso; la plantilla los usa si los prevé
+   * @return prompt de usuario */
+  public String buildUserPrompt(
+      Object challengeId, String studentMessage, List<Message> history, List<String> material) {
     String historico =
         history.stream()
             .map(m -> UntrustedText.historyTurn(m.rol(), m.contenido()))
@@ -62,7 +73,9 @@ public class TutorPromptTemplate {
             "historico",
             historico,
             "pregunta",
-            pregunta));
+            pregunta,
+            "material",
+            UntrustedText.courseMaterial(material)));
   }
 
   private static String render(String template, Map<String, String> values) {

@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import org.springframework.dao.DataAccessException;
@@ -84,6 +86,7 @@ final class RagJobFailureClassifier {
   private static String codeFor(Throwable failure) {
     return switch (failure) {
       case InvalidDocumentSourceException invalid -> RagIngestionJobWorker.INVALID_SOURCE;
+      case MaterialRejectionException rejection -> rejection.code();
       case TranscriptNotFoundException missing -> RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE;
       case HtmlExtractionException html ->
           isClientError(html.httpStatus())
@@ -93,6 +96,10 @@ final class RagJobFailureClassifier {
           isClientError(content.httpStatus())
               ? RagIngestionJobWorker.GATEWAY_REJECTED
               : RagIngestionJobWorker.GATEWAY_UNREACHABLE;
+      case ObjectDownloadException download ->
+          isClientError(download.httpStatus())
+              ? RagIngestionJobWorker.SOURCE_REJECTED
+              : RagIngestionJobWorker.SOURCE_UNREACHABLE;
       default -> null;
     };
   }

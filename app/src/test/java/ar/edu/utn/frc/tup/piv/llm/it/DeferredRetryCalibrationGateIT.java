@@ -76,6 +76,28 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anAttemptResolvedBeforeTheRetryIsNotQueuedForCalibration() {
+    UUID challengeId = UUID.randomUUID();
+    UUID courseId = seedAssignedCalibration(challengeId);
+    ClosedAttempt attempt = deferredAttempt(challengeId);
+    // El listener lo resuelve entre el claim del worker y su reintento.
+    seedFakeFunctionAssignment("evaluator", "fake-evaluator-v1");
+    new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+    assertThat(publishedCount(attempt)).isEqualTo(1);
+    jdbc.update("DELETE FROM llm.active_calibrations WHERE course_id = ?", courseId);
+    jdbc.update(
+        "UPDATE llm.deferred_evaluations SET state = 'DEFERRED', transcript = ?::jsonb,"
+            + " next_retry_at = now() - interval '1 second' WHERE attempt_id = ?",
+        "[{\"role\":\"user\",\"content\":\"hola\"}]",
+        attempt.attemptId());
+
+    worker.retryDue();
+
+    assertThat(queuedForCalibration(attempt)).as("no se encola lo ya resuelto").isZero();
+    assertThat(publishedCount(attempt)).isEqualTo(1);
+  }
+
+  @Test
   void aRetryWhoseChallengeHasNoCalibrationAssignedCountsAsFailedAndKeepsTheTranscript() {
     ClosedAttempt attempt = deferredAttempt(UUID.randomUUID());
     evaluatorUpAndDue(attempt);
