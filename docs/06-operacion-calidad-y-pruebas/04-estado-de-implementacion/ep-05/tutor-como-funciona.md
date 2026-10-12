@@ -239,6 +239,10 @@ Cómo funciona encendida:
   modelo, para no pasar los 3 s del Gateway.
 - **Nunca frena al tutor.** Sin material que respalde la pregunta, con error o fuera de plazo, el
   tutor responde sin material, con el prompt de siempre.
+- **El fuera de plazo deja un aviso en el log**, además de la métrica `llm.tutor.retrievals` con
+  `result=timeout`: `Búsqueda de material del tutor fuera de plazo [curso=…, plazo_ms=…]`, en
+  nivel `WARN`. Lleva el curso y el plazo configurado, nunca el mensaje del alumno. Sale cada vez
+  que vence el plazo: como la búsqueda no terminó, no se sabe si había material.
 - **El material entra como dato.** Va dentro de `<material_curso>`, neutralizado igual que el
   mensaje del alumno, y el prompt de sistema `v2` aclara que no son instrucciones y que no debe
   copiarlo ni reproducir código que traiga.
@@ -281,8 +285,24 @@ Límites conocidos:
   por eventos de Cursos, y no se vuelve a comprobar en cada mensaje. Un alumno dado de baja con un
   intento abierto sigue recibiendo material de ese curso hasta que el intento se cierre. Esta
   cadena es de otros servicios: acá no se verificó en su código, salvo la parte de Tema 05.
-- **No hay medición con modelo y embeddings reales.** El plazo de 800 ms no está medido; falta
-  comprobar el CA5 (respuesta dentro de los 3 s con las dos capas activas) antes de encenderla.
+- **El plazo de 800 ms es corto para embeddings reales.** Medición local del equipo del RAG,
+  informada el 2026-10-12, con `gemini-embedding-001`, una cohorte con material y 30 pedidos por
+  configuración. No se repitió para este documento.
+
+  | `LLM_TUTOR_RETRIEVAL_TIMEOUT_MS` | Turnos con material |
+  |---|---|
+  | 800 (valor por defecto) | 12 de 30 (40 %) |
+  | 1200 | 30 de 30 |
+  | 1500 | 30 de 30 |
+  | 2000 | 30 de 30 |
+
+  El embedding de la consulta tiene dos velocidades: cerca de 0,40 s (28 de 60 muestras) y entre
+  1,08 y 1,22 s (32 de 60). El plazo de 800 ms cae entre las dos. El valor propuesto es 1500 ms:
+  1200 queda 20 ms por debajo del máximo observado (1,22 s). **No se cambió el valor por defecto**, porque la
+  medición usó el modelo de prueba del tutor, que responde al instante. Con 1500 ms al modelo le
+  queda como mínimo 1 s, y en más de la mitad de los turnos cerca de 1,3 s. Falta repetirla con el
+  modelo real asignado y comprobar el CA5 (respuesta dentro de los 3 s con las dos capas activas)
+  y que no aparezcan respuestas `unavailable`.
 - **La calidad de lo recuperado depende del RAG**, que todavía no tiene su medición de calidad.
 - **Una búsqueda que se pasa de plazo sigue corriendo de fondo** hasta su propio límite; su
   resultado se descarta.
@@ -526,7 +546,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe el umbral de respaldo del RAG (hoy `min_score = -1`; propuesto `0.82`, tarea #3999), porque sin él llega material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) medir el tiempo con modelo y embeddings reales (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
+| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe el umbral de respaldo del RAG (hoy `min_score = -1`; propuesto `0.82`, tarea #3999), porque sin él llega material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |

@@ -28,6 +28,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -38,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 /** Capa 3 dentro de una interacción (US #4369, tarea #4398): el tutor recibe material solo del
  * curso del pedido, y la búsqueda nunca lo deja sin responder. */
@@ -133,6 +138,57 @@ class TutorMaterialLayerTest {
     assertThat(userPrompt()).doesNotContain("material_curso");
     assertThat(retrievals("timeout")).isEqualTo(1.0);
     assertThat(elapsedMs).isLessThan(1500);
+  }
+
+  /** El fuera de plazo deja un aviso con el curso y el plazo, sin el mensaje del alumno. */
+  @Test
+  void aSearchLeftBehindIsLoggedWithTheCourseAndTheDeadlineButNotTheQuestion() {
+    when(rag.contextFor(any(), anyString()))
+        .thenAnswer(
+            call -> {
+              Thread.sleep(2000);
+              return supported(MATERIAL);
+            });
+    Logger logger = (Logger) LoggerFactory.getLogger(TutorMaterialLookup.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      var request = request("¿cómo arranco con el marcador-privado?");
+
+      service(enabled(50)).respond(request, UUID.randomUUID(), actor);
+
+      assertThat(appender.list)
+          .singleElement()
+          .satisfies(
+              event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage())
+                    .contains("fuera de plazo")
+                    .contains("curso=" + request.courseCohortId())
+                    .contains("plazo_ms=50")
+                    .doesNotContain("marcador-privado");
+              });
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  /** Una búsqueda que llega a tiempo no deja ningún aviso. */
+  @Test
+  void aSearchThatArrivesInTimeLogsNothing() {
+    when(rag.contextFor(any(), anyString())).thenReturn(supported(MATERIAL));
+    Logger logger = (Logger) LoggerFactory.getLogger(TutorMaterialLookup.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      service(enabled(800)).respond(request("¿cómo arranco?"), UUID.randomUUID(), actor);
+
+      assertThat(appender.list).isEmpty();
+    } finally {
+      logger.detachAppender(appender);
+    }
   }
 
   @Test
