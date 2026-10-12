@@ -18,6 +18,14 @@ public interface CourseMembershipPort {
    * @param role rol del usuario en el curso (p. ej. TEACHER/DOCENTE
    * @param status estado de la membresía (p. ej. ACTIVE/ACTIVO) */
   record Membership(String role, String status) {
+    /** @return true si el usuario es alumno con membresía activa en el curso */
+    public boolean isActiveStudent() {
+      return status != null
+          && ("ACTIVE".equalsIgnoreCase(status) || "ACTIVO".equalsIgnoreCase(status))
+          && role != null
+          && ("STUDENT".equalsIgnoreCase(role) || "ALUMNO".equalsIgnoreCase(role));
+    }
+
     /** @return true si el usuario es docente con membresía activa en el curso */
     public boolean isActiveTeacher() {
       return status != null

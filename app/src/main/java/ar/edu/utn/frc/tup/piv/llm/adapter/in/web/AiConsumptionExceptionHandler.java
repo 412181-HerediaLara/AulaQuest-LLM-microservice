@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionFormat;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
@@ -21,7 +24,8 @@ import org.springframework.web.server.ResponseStatusException;
 /** Errores RFC 7807 de las consultas de consumo de IA.
  * Cada problema lleva {@code type} {@code urn:tpi:llm:problem:<slug>} y la
  * extension {@code error}, como pide el contrato. */
-@RestControllerAdvice(assignableTypes = AiConsumptionController.class)
+@RestControllerAdvice(
+    assignableTypes = {AiConsumptionController.class, CourseBudgetController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class AiConsumptionExceptionHandler {
   /** Prefijo de los tipos de problema del servicio. */
@@ -108,6 +112,41 @@ public final class AiConsumptionExceptionHandler {
     return problem;
   }
 
+  /** @param exception monto menor al minimo, por ejemplo a lo ya consumido
+   * @param request peticion en curso
+   * @return 422 con el menor monto que se habria aceptado */
+  @ExceptionHandler(AmountBelowMinimumException.class)
+  ProblemDetail amountBelowMinimum(
+      AmountBelowMinimumException exception, HttpServletRequest request) {
+    ProblemDetail problem =
+        problem(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            "invalid-amount",
+            "Monto inválido",
+            exception.getMessage(),
+            request);
+    problem.setProperty(PROP_ERROR, "invalid_amount");
+    problem.setProperty("minimum_usd", ConsumptionFormat.usd(exception.minimumUsd()));
+    return problem;
+  }
+
+  /** @param exception la suma asignada superaria el total del curso
+   * @param request peticion en curso
+   * @return 409 con el dinero disponible */
+  @ExceptionHandler(BudgetExceededException.class)
+  ProblemDetail budgetExceeded(BudgetExceededException exception, HttpServletRequest request) {
+    ProblemDetail problem =
+        problem(
+            HttpStatus.CONFLICT,
+            "budget-exceeded",
+            "La asignación supera el dinero disponible del curso",
+            "La suma de lo asignado superaría el total del curso.",
+            request);
+    problem.setProperty(PROP_ERROR, "budget_exceeded");
+    problem.setProperty("available_usd", ConsumptionFormat.usd(exception.availableUsd()));
+    return problem;
+  }
+
   /** @param exception clave de idempotencia con otro contenido o en curso
    * @param request peticion en curso
    * @return 409 */
@@ -131,6 +170,10 @@ public final class AiConsumptionExceptionHandler {
   @ExceptionHandler(ResponseStatusException.class)
   ProblemDetail status(ResponseStatusException exception, HttpServletRequest request) {
     HttpStatus status = HttpStatus.valueOf(exception.getStatusCode().value());
+    if (status == HttpStatus.SERVICE_UNAVAILABLE) {
+      logger.warn("Una dependencia del reparto de IA no responde");
+      return unavailable(request);
+    }
     if (status == HttpStatus.FORBIDDEN) {
       ProblemDetail problem =
           problem(
@@ -163,12 +206,16 @@ public final class AiConsumptionExceptionHandler {
   ProblemDetail dependencyUnavailable(
       DataAccessException exception, HttpServletRequest request) {
     logger.warn("Fallo la consulta de consumo de IA", exception);
+    return unavailable(request);
+  }
+
+  private static ProblemDetail unavailable(HttpServletRequest request) {
     ProblemDetail problem =
         problem(
             HttpStatus.SERVICE_UNAVAILABLE,
             "dependency-unavailable",
             "Dependencia no disponible",
-            "No se pudo consultar el registro de consumo. Reintentá en unos segundos.",
+            "No se pudo consultar una dependencia. Reintentá en unos segundos.",
             request);
     problem.setProperty(PROP_ERROR, "dependency_unavailable");
     problem.setProperty("retry_after", RETRY_AFTER_SECONDS);

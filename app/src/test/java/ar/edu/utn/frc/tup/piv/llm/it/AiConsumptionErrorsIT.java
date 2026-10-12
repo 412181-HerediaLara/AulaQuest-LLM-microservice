@@ -33,7 +33,8 @@ class AiConsumptionErrorsIT extends AbstractIntegrationIT {
               .content(BODY),
           path -> get(BASE + "/domains"),
           path -> get(BASE + "/domains/tutor"),
-          path -> get(BASE + "/timeseries"));
+          path -> get(BASE + "/timeseries"),
+          path -> get(BASE + "/users").param("role", "STUDENT"));
 
   @BeforeEach
   void seed() {

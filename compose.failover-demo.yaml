@@ -1,0 +1,13 @@
+name: ai-gateway-failover-demo
+
+services:
+  failover-demo-gateway:
+    image: nginx:1.25-alpine
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      TUTOR_SERVICE_ID: ${LLM_TUTOR_TRUSTED_SERVICE:-practice-service}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./labs/ai-gateway-failover-demo/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro

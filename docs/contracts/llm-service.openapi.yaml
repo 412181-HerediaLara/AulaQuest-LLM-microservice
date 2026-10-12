@@ -1,10 +1,38 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.6.0
+  version: 3.8.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.8.0 (aditivo, con una regla nueva en `POST /admin/moderation/policy/activations`)
+
+    MOD-H10a: versiones de la política de moderación bajo `/admin/moderation/policy`. `GET /versions` lista las versiones (de la más nueva a la más vieja) y cuál rige (`active_version`, ausente si rige el `application.yml`); `POST /versions` guarda una versión sin activarla: el servidor deriva `corpus_policy` del calibration set y la parea con una versión del golden (H12), el cliente manda solo `thresholds`, `provider_categories`, `category_map` y `reason`. `GET /activations` lista las activaciones y vueltas atrás; `POST /activations` activa una versión (exige `Idempotency-Key` y, si había una vigente, `expected_active_version`: 409 si ya cambió). Activar una versión menor que la vigente queda como `ROLLBACK`; la misma `Idempotency-Key` devuelve la activación ya hecha (también 201). Una versión no se edita ni se borra. La instancia que recibe el pedido toma la política al terminar; las demás, en hasta 30 s. Errores `application/problem+json` con la extensión `error` (`policy_version_not_found`, `golden_version_not_found`, `active_version_changed`, `already_active`, `idempotency_key_reused`, `reason_required`, `policy_not_unanimous`, `category_map_unknown_category`, `none_must_be_low`, `provider_category_not_unanimous`, `provider_category_mismatch`). Mismo scope que el corpus (`llm.moderation-corpus.manage`). No cambia `/api/llm/**` ni el contrato con chat.
+
+    MOD-H10b: calibrar, previsualizar y examinar la política de moderación bajo `/admin/moderation/policy`. `GET /responses` muestra, por proveedor habilitado, cuántas respuestas hay guardadas, cuántas llamadas faltan (en total y por set), la antigüedad, el ritmo y el tiempo estimado (solo si el ritmo está configurado) y si hay una corrida. `POST /responses/completions` confirma (`confirmed_calls` tiene que ser lo que faltaba cuando el ADMIN lo vio) y completa en segundo plano respetando el ritmo del proveedor: responde 202 sin esperar y se detiene ante un 429 o un proveedor caído, conservando lo guardado. `POST /calibrations` calibra con las respuestas guardadas del set `CALIBRATION` sin llamar a ningún proveedor: 409 `responses_missing` si falta alguna (nunca calibra con datos parciales). `GET /versions/{version}/preview` devuelve la diferencia con la política vigente y el examen contra el golden pareado (se guarda por política completa y golden); los casos que fallan se nombran por `case_ref`, sin texto. Ninguna operación acepta texto libre: solo los sets del corpus. **Regla nueva:** `POST /activations` exige que la versión tenga un examen guardado de cada proveedor que decide (con ruteo `PRIORITY` decide el primero; con `ROUND_ROBIN`, todos): sin examen, 422 `exam_missing`; con un examen por debajo del 90 % de lo que debe bloquearse o con algún falso positivo, 422 `exam_not_met`, salvo que el pedido traiga `exception_reason`, que queda registrada. Errores `application/problem+json` con la extensión `error` (`provider_not_enabled`, `nothing_to_complete`, `missing_calls_changed` con `missing_calls`, `completion_in_progress`, `responses_missing` con `missing` por proveedor, `exam_missing`, `exam_not_met`). Mismo scope que el corpus (`llm.moderation-corpus.manage`). No cambia `/api/llm/**` ni el contrato con chat.
+
+    ## Cambios de la 3.7.0 (aditivo)
+
+    Fase 1 de consumo y costo de IA, HU E: consumo y dinero por profesor y por alumno. `GET /admin/consumption/users`,
+    solo ADMIN, paginado (`size` hasta 100), filtrable por `role` (obligatorio), `course_cohort_id` e `include_non_ai`.
+    Devuelve solo UUID y cifras (asignado, consumido, restante, llamadas y tokens) y la bolsa de cada curso de la
+    página; nunca nombres (los resuelve el front con Identidad), contenido ni el dominio de cada llamada. El rol no se
+    guarda: se deduce del uso por curso. Es una excepción acotada a la regla de que el panel agregado no muestra
+    alumnos, y cada consulta queda auditada (quién, cuándo y con qué filtros, nunca el resultado).
+
+    Fase 1 de consumo y costo de IA, HU J: bolsa de dinero de IA por curso y su reparto entre los alumnos.
+    `PUT /admin/courses/{course_cohort_id}/ai-budget` (el ADMIN fija el total, versionado y auditado),
+    `GET /courses/{course_cohort_id}/ai-budget` y `GET .../ai-budget/students` (docente activo del curso),
+    `PUT .../ai-budget/students/{student_id}` y `POST .../ai-budget/students/bulk` (el docente reparte; llevan
+    `Idempotency-Key`; el masivo es atómico) y `GET /me/ai-budget` (el propio alumno). El reparto es informativo
+    en esta fase: un alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`). Importes
+    como cadena decimal en USD con hasta 4 decimales. La suma asignada nunca supera el total (409
+    `budget_exceeded` con `available_usd`) y nada se asigna por debajo de lo ya consumido (422 `invalid_amount`
+    con `minimum_usd`). Cada asignación guarda su origen (`ADMIN_POOL`, `PROFESSOR_ASSIGNMENT`), autor, motivo y
+    clave de idempotencia. Los orígenes `MARKET_PRIZE` y `MARKET_AUCTION` (premios o subastas de Market) están
+    previstos para un contrato futuro entre servicios y no existen todavía. Cambio aditivo en un schema
+    existente: `ConsumptionProblem` suma `available_usd`, `minimum_usd` y el valor `budget_exceeded`.
 
     ## Cambios de la 3.6.0 (aditivo)
 
@@ -551,6 +579,70 @@ paths:
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
       responses: {'201': {$ref: '#/components/responses/ModerationGoldenCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/versions:
+    get:
+      operationId: listModerationPolicyVersions
+      summary: Versiones de la política de moderación y cuál rige (ADMIN)
+      description: De la más nueva a la más vieja. `active_version` falta si rige el `application.yml`.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: createModerationPolicyVersion
+      summary: Guarda una versión de política (no la activa)
+      description: |-
+        El servidor deriva `corpus_policy` del calibration set y parea la versión con el golden (H12); si el mapa del corpus cambió, crea una versión nueva del golden en la misma transacción. 422 si el corpus no es unánime, si falta `reason` o si los mapas se contradicen. 400 en un cuerpo inválido (severidad que no es `LOW/MEDIUM/HIGH`, `media` mayor que `alta`).
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyVersionInput'}}}}
+      responses: {'201': {$ref: '#/components/responses/ModerationPolicyVersionWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/activations:
+    get:
+      operationId: listModerationPolicyActivations
+      summary: Registro de activaciones y vueltas atrás (ADMIN)
+      description: De la más nueva a la más vieja; la primera es la que rige.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyActivations'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      operationId: activateModerationPolicyVersion
+      summary: Activa una versión de política o vuelve atrás
+      description: |-
+        Activar una versión menor que la vigente queda como `ROLLBACK`. 409 si la vigente ya no es `expected_active_version`, si esa versión ya rige o si la `Idempotency-Key` se usó para otra versión. Con la misma clave y la misma versión devuelve la activación ya hecha (también 201). 404 si la versión no existe. Desde esta versión (3.8.0) la versión necesita un examen guardado de cada proveedor que decide: sin examen 422 `exam_missing` (no hay excepción que valga); con un examen que no llega al 90 % o con falsos positivos 422 `exam_not_met`, salvo que traiga `exception_reason`.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyActivationInput'}}}}
+      responses: {'201': {$ref: '#/components/responses/ModerationPolicyActivationWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/responses:
+    get:
+      operationId: getModerationPolicyResponses
+      summary: Estado de las respuestas guardadas de los proveedores (ADMIN)
+      description: Por proveedor habilitado, en el orden del ruteo. `running` indica si alguna instancia está completando (sale de un candado de la base); `stopped_reason` solo lo conoce la instancia que corrió.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyResponses'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/responses/completions:
+    post:
+      operationId: completeModerationPolicyResponses
+      summary: Confirma y completa en segundo plano las respuestas que faltan
+      description: |-
+        `confirmed_calls` tiene que ser la cantidad que faltaba cuando el ADMIN la vio (`GET /responses`); si cambió, 409 `missing_calls_changed` con `missing_calls`. Responde 202 sin esperar: respeta el ritmo del proveedor y se detiene ante un 429 o un proveedor caído (lo guardado hasta ahí queda). 409 `completion_in_progress` si ya hay una corrida para ese proveedor; 422 `nothing_to_complete` si no falta nada y 422 `provider_not_enabled` si el proveedor no está habilitado. Solo acepta los sets del corpus, nunca texto libre.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyCompletionInput'}}}}
+      responses: {'202': {$ref: '#/components/responses/ModerationPolicyResponses'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/calibrations:
+    post:
+      operationId: calibrateModerationPolicy
+      summary: Calibra la política con las respuestas guardadas del set de calibración
+      description: |-
+        No llama a ningún proveedor y solo mira el set `CALIBRATION`. 409 `responses_missing` (con `missing` por proveedor) si falta alguna respuesta: nunca calibra con datos parciales. 422 `provider_not_enabled` si no hay proveedores habilitados. Devuelve, por proveedor, lo recomendado y cómo bloquea con eso. No guarda nada: la propuesta se guarda con `POST /versions`.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyCalibration'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/policy/versions/{version}/preview:
+    get:
+      operationId: previewModerationPolicyVersion
+      summary: Diferencia con la política vigente y examen contra el golden pareado
+      description: |-
+        El examen se calcula con lo guardado y el de los proveedores que deciden se guarda por política completa y golden. 409 `responses_missing` si falta alguna respuesta de un proveedor que decide; un proveedor que no decide solo figura si tiene todas las respuestas. 422 `provider_not_enabled` si ningún proveedor decide y se puede examinar. Los casos que fallan se nombran por `case_ref`, sin texto.
+      security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
+      parameters: [{name: version, in: path, required: true, schema: {type: integer, minimum: 1}}]
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyPreview'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/model-adapters:
     get:
       summary: List Model Adapters
@@ -1677,6 +1769,130 @@ paths:
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/courses/{course_cohort_id}/ai-budget:
+    put:
+      tags: [AI consumption]
+      summary: Fix the total AI money of a course (versioned)
+      description: |-
+        Solo ADMIN. Cada total distinto agrega una versión; repetir el vigente no. El total no puede quedar por
+        debajo de lo ya asignado a los alumnos (422 `invalid_amount` con `minimum_usd`). El motivo es obligatorio.
+      operationId: fixCourseAiBudget
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudgetInput'}}}}
+      responses:
+        '200': {description: Bolsa vigente del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget:
+    get:
+      tags: [AI consumption]
+      summary: Total, assigned and available AI money of a course
+      description: |-
+        Docente activo del curso, validado contra Courses. Un curso sin bolsa devuelve total 0.0000 y versión 0.
+        `consumed_usd` respeta `include_non_ai`.
+      operationId: getCourseAiBudget
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Bolsa del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students:
+    get:
+      tags: [AI consumption]
+      summary: Assigned, consumed and remaining AI money per student
+      description: |-
+        Docente activo del curso. Lista solo a los alumnos con dinero asignado; el resto del padrón lo completa quien
+        consulta con la lista de Courses. Solo UUID de alumnos, sin nombres.
+      operationId: listCourseStudentAiBudgets
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IncludeNonAi'}]
+      responses:
+        '200': {description: Alumnos con dinero asignado, content: {application/json: {schema: {$ref: '#/components/schemas/StudentBudgetList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}:
+    put:
+      tags: [AI consumption]
+      summary: Assign AI money to one student
+      description: |-
+        Docente activo del curso. `allocated_usd` es el monto total asignado al alumno (valor absoluto), no un
+        incremento: reasignar reemplaza el anterior. Idempotente por `Idempotency-Key`: misma clave y mismo cuerpo
+        devuelve la respuesta original; misma clave con otro cuerpo, 409. El destinatario debe ser alumno activo del
+        curso (403 si no). Con Courses caído responde 503 y no cambia nada.
+      operationId: assignCourseStudentAiBudget
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAllocationInput'}}}}
+      responses:
+        '200': {description: Lo del alumno y la bolsa resultante, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssignment'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: 'La suma superaría el total (`budget_exceeded`, con `available_usd`) o `Idempotency-Key` reutilizada con otro contenido (`idempotency_conflict`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {description: 'Monto inválido (`invalid_amount`: negativo, más de 4 decimales o menor a lo consumido, con `minimum_usd`) o parámetro inválido (`invalid_parameter`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/bulk:
+    post:
+      tags: [AI consumption]
+      summary: Assign the same AI money to several students at once
+      description: |-
+        Docente activo del curso. Una sola operación atómica: o se aplican todos los alumnos o ninguno. Hasta 500
+        alumnos por pedido; los repetidos cuentan una vez. Si un destinatario no es alumno activo del curso el pedido
+        completo responde 403. Idempotente por `Idempotency-Key`.
+      operationId: assignCourseStudentsAiBudgetBulk
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BulkAllocationInput'}}}}
+      responses:
+        '200': {description: Lo de cada alumno y la bolsa resultante, content: {application/json: {schema: {$ref: '#/components/schemas/BulkAssignment'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: 'La suma superaría el total (`budget_exceeded`, con `available_usd`) o `Idempotency-Key` reutilizada con otro contenido (`idempotency_conflict`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {description: 'Monto inválido (`invalid_amount`, con `minimum_usd` si es menor a lo consumido) o parámetro inválido (`invalid_parameter`, por ejemplo `student_ids` vacío)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /me/ai-budget:
+    get:
+      tags: [AI consumption]
+      summary: The student's own assigned and consumed AI money in a course
+      description: |-
+        El propio alumno, que debe ser alumno activo del curso (403 si no). Devuelve su consumo real, sin filtrar por
+        `include_non_ai`. Solo lo suyo: nunca datos de otros alumnos.
+      operationId: getMyAiBudget
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Lo asignado y consumido por el alumno, content: {application/json: {schema: {$ref: '#/components/schemas/MyBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /admin/consumption/users:
+    get:
+      tags: [AI consumption]
+      summary: Consumption and money per professor or per student (ADMIN only)
+      description: |-
+        Una fila por usuario y curso, de mayor a menor consumo. El rol se deduce por curso: con dinero asignado es
+        alumno; con llamadas del generador, profesor; con llamadas del tutor, agente, evaluador, desafío personalizado o
+        corrector de abiertas, alumno. Un usuario con solo llamadas de RAG, moderación, plataforma o sin atribuir no
+        aparece en ninguna pestaña. Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
+        (quién, cuándo y con qué filtros, nunca el resultado) y, si no se puede auditar, no se devuelven datos. Nunca
+        devuelve nombres, contenido ni el dominio de cada llamada.
+      operationId: listAiConsumptionUsers
+      parameters:
+        - {name: role, in: query, required: true, schema: {type: string, enum: [PROFESSOR, STUDENT]}}
+        - {name: course_cohort_id, in: query, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: Una página de usuarios con la bolsa de cada curso, content: {application/json: {schema: {$ref: '#/components/schemas/UserConsumptionList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {description: 'La vista no está habilitada (llm.consumption.user-view-enabled, apagada por defecto hasta firmar la decisión de privacidad)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -1709,6 +1925,8 @@ components:
     IncludeNonAi: {name: include_non_ai, in: query, description: 'Si suma el consumo de cursos con la IA desactivada.', schema: {type: boolean, default: false}}
     ProviderKey: {name: provider_key, in: path, required: true, schema: {type: string, maxLength: 64}}
     ConsumptionDomain: {name: domain, in: path, required: true, schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
+    BudgetCourseId: {name: course_cohort_id, in: path, required: true, schema: {type: string, format: uuid}}
+    StudentId: {name: student_id, in: path, required: true, schema: {type: string, format: uuid}}
   requestBodies:
     RubricInput: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricInput'}}}}
     GoldenSetInput: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}, copy_from_base_version_id: {type: string, format: uuid}}}}}}
@@ -1754,6 +1972,13 @@ components:
     ModerationCorpusCasePage: {description: Página de casos del corpus, content: {application/json: {schema: {type: object, required: [items, page, size, total, corpus_version], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationCorpusCase'}}, page: {type: integer}, size: {type: integer}, total: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationGoldenCaseWritten: {description: Caso agregado y versiones resultantes, content: {application/json: {schema: {type: object, required: [case, golden_version, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, golden_version: {type: integer}, corpus_version: {type: integer}}}}}}
     ModerationGoldenVersions: {description: Versiones del golden set, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationGoldenVersion'}}}}}}}
+    ModerationPolicyVersions: {description: Versiones de la política y cuál rige, content: {application/json: {schema: {type: object, required: [items], properties: {active_version: {type: integer, minimum: 1, description: 'Ausente si rige el application.yml'}, items: {type: array, items: {$ref: '#/components/schemas/ModerationPolicyVersion'}}}}}}}
+    ModerationPolicyVersionWritten: {description: Versión guardada (no activa), content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyVersion'}}}}
+    ModerationPolicyActivations: {description: Registro de activaciones, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModerationPolicyActivation'}}}}}}}
+    ModerationPolicyActivationWritten: {description: Activación registrada, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyActivation'}}}}
+    ModerationPolicyResponses: {description: Estado de las respuestas guardadas de cada proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyResponsesStatus'}}}}
+    ModerationPolicyCalibration: {description: Lo recomendado por proveedor con las respuestas guardadas, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyCalibration'}}}}
+    ModerationPolicyPreview: {description: Diferencia y examen de una versión, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyPreview'}}}}
     ModerationCorpusCaseWritten: {description: Caso resultante y versión del corpus tras el cambio, content: {application/json: {schema: {type: object, required: [case, corpus_version], properties: {case: {$ref: '#/components/schemas/ModerationCorpusCase'}, corpus_version: {type: integer}}}}}}
     ModerationCorpusSuggestions: {description: Sugerencias del buscador, content: {application/json: {schema: {type: object, required: [cases, categories], properties: {cases: {type: array, maxItems: 10, items: {type: object, required: [id, case_ref, dataset, category, snippet], properties: {id: {type: string, format: uuid}, case_ref: {type: string}, dataset: {type: string, enum: [CALIBRATION, GOLDEN]}, category: {type: string}, snippet: {type: string, maxLength: 120}}}}, categories: {type: array, maxItems: 10, items: {type: string}}}}}}}
     ModerationCorpusCategories: {description: Categorías del corpus, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {type: object, required: [category, severity, protected, calibration_cases, golden_cases], properties: {category: {type: string}, severity: {type: string, enum: [LOW, MEDIUM, HIGH]}, protected: {type: boolean}, calibration_cases: {type: integer}, golden_cases: {type: integer}}}}}}}}}
@@ -2118,6 +2343,137 @@ components:
               kind: {type: string, enum: [ADDED, REMOVED, RELABELED]}
               from: {type: string, enum: [LOW, MEDIUM, HIGH], description: 'Ausente si el caso es nuevo'}
               to: {type: string, enum: [LOW, MEDIUM, HIGH], description: 'Ausente si el caso salió'}
+    ModerationPolicyVersionInput:
+      type: object
+      required: [thresholds, provider_categories, category_map, reason]
+      properties:
+        thresholds:
+          type: object
+          description: 'Umbrales por proveedor (`default` para el resto); `media` no puede superar a `alta`'
+          additionalProperties: {type: object, required: [media, alta], properties: {media: {type: number, minimum: 0, maximum: 1}, alta: {type: number, minimum: 0, maximum: 1}}}
+        provider_categories:
+          type: object
+          description: 'Severidad por categoría del proveedor, por proveedor (los que deciden por categoría)'
+          additionalProperties: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}}
+        category_map:
+          type: object
+          description: 'Categoría del corpus a categoría del proveedor; `none` si no es violación (debe ser LOW)'
+          additionalProperties: {type: string}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    ModerationPolicyVersion:
+      type: object
+      required: [version, policy_hash, corpus_policy, thresholds, provider_categories, category_map, golden_version, reason, actor, created_at]
+      properties:
+        version: {type: integer, minimum: 1}
+        policy_hash: {type: string, description: 'SHA-256 del mapa del corpus; el mismo que ata los exámenes del golden'}
+        corpus_policy: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}}
+        thresholds: {type: object, additionalProperties: {type: object, properties: {media: {type: number}, alta: {type: number}}}}
+        provider_categories: {type: object, additionalProperties: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}}}
+        category_map: {type: object, additionalProperties: {type: string}}
+        golden_version: {type: integer, minimum: 1}
+        parent_version: {type: integer, description: 'Ausente en la primera'}
+        reason: {type: string}
+        actor: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+    ModerationPolicyActivationInput:
+      type: object
+      required: [version, reason]
+      properties:
+        version: {type: integer, minimum: 1}
+        expected_active_version: {type: integer, minimum: 1, description: 'La que el ADMIN vio vigente; ausente si rige el application.yml'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        exception_reason: {type: string, minLength: 1, maxLength: 500, description: 'Motivo de la excepción si el examen no alcanzó (se exige en MOD-H10b)'}
+    ModerationPolicyActivation:
+      type: object
+      required: [id, policy_version, action, actor, reason, created_at]
+      properties:
+        id: {type: integer, format: int64, description: 'Orden de registro; la activa es la mayor'}
+        policy_version: {type: integer}
+        previous_version: {type: integer, description: 'Ausente en la primera activación'}
+        action: {type: string, enum: [ACTIVATE, ROLLBACK]}
+        actor: {type: string, format: uuid}
+        reason: {type: string}
+        exception_reason: {type: string}
+        created_at: {type: string, format: date-time}
+    ModerationPolicyCompletionInput:
+      type: object
+      required: [provider, dataset, confirmed_calls]
+      properties:
+        provider: {type: string, description: 'Id del proveedor, tal como figura en `GET /responses`'}
+        dataset: {type: string, enum: [CALIBRATION, GOLDEN, ALL]}
+        confirmed_calls: {type: integer, minimum: 1, description: 'Las llamadas que el ADMIN vio que faltaban'}
+    ModerationPolicyResponsesStatus:
+      type: object
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required: [provider, model, stored, missing_calls, missing_by_dataset, running]
+            properties:
+              provider: {type: string}
+              model: {type: string}
+              stored: {type: integer, description: 'Respuestas guardadas de los textos del corpus para la configuración vigente'}
+              missing_calls: {type: integer, description: 'Llamadas que faltan; un texto repetido cuenta una vez'}
+              missing_by_dataset: {type: object, properties: {CALIBRATION: {type: integer}, GOLDEN: {type: integer}}}
+              oldest_response_at: {type: string, format: date-time, description: 'Ausente si no hay ninguna guardada'}
+              calls_per_minute: {type: number, description: 'Ritmo con el que se estima el tiempo; ausente si no está configurado'}
+              estimated_minutes: {type: number, description: 'Ausente si no hay ritmo o no falta nada'}
+              running: {type: boolean}
+              stopped_reason: {type: string, enum: [RATE_LIMITED, PROVIDER_DOWN], description: 'Por qué se detuvo la última corrida de esta instancia'}
+    ModerationPolicyCalibration:
+      type: object
+      required: [providers]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required: [provider, decides_by, thresholds, tally, matches_active]
+            properties:
+              provider: {type: string}
+              decides_by: {type: string, enum: [SCORE, CATEGORY]}
+              thresholds: {type: object, properties: {media: {type: number}, alta: {type: number}}, description: 'Recomendados (si decide por score) o vigentes (si decide por categoría)'}
+              provider_categories: {type: object, additionalProperties: {type: string, enum: [LOW, MEDIUM, HIGH]}, description: 'Solo si decide por categoría'}
+              tally:
+                type: object
+                required: [blocked, blocking, false_positives]
+                properties: {blocked: {type: integer}, blocking: {type: integer}, false_positives: {type: integer}}
+              matches_active: {type: boolean, description: 'true si la política vigente ya es la recomendada'}
+    ModerationPolicyPreview:
+      type: object
+      required: [version, golden_version, diff, exams, meets_target]
+      properties:
+        version: {type: integer}
+        golden_version: {type: integer}
+        active_version: {type: integer, description: 'Ausente si rige el application.yml'}
+        diff:
+          type: array
+          description: 'Qué cambia contra la política vigente; vacío si rige el application.yml'
+          items:
+            type: object
+            required: [kind, key]
+            properties:
+              kind: {type: string, enum: [THRESHOLD, PROVIDER_CATEGORY, CORPUS_CATEGORY]}
+              key: {type: string, description: 'Ej. `omni-moderation.media` o `llama-guard.INSULT`'}
+              from: {type: string, description: 'Ausente si la clave es nueva'}
+              to: {type: string, description: 'Ausente si la clave sale'}
+        exams:
+          type: array
+          items:
+            type: object
+            required: [provider, decides, cases, blocking, blocked, severity_hits, false_positives, missed_blocks]
+            properties:
+              provider: {type: string}
+              decides: {type: boolean, description: 'Solo los que deciden bloquean la activación'}
+              cases: {type: integer}
+              blocking: {type: integer}
+              blocked: {type: integer}
+              severity_hits: {type: integer}
+              false_positives: {type: array, items: {type: string}, description: '`case_ref` de los casos BAJA que se bloquearon'}
+              missed_blocks: {type: array, items: {type: string}, description: '`case_ref` de los casos a bloquear que no se bloquearon'}
+        meets_target: {type: boolean, description: 'true si todos los que deciden bloquean al menos el 90 % y no tienen falsos positivos'}
     ModerationCorpusCaseInput:
       type: object
       required: [candidate, category, expected_severity, expected_block, reason]
@@ -2665,9 +3021,11 @@ components:
         status: {type: integer}
         detail: {type: string}
         instance: {type: string}
-        error: {type: string, enum: [unauthorized, forbidden, not_found, invalid_parameter, invalid_amount, idempotency_conflict, dependency_unavailable]}
+        error: {type: string, enum: [unauthorized, forbidden, not_found, invalid_parameter, invalid_amount, idempotency_conflict, budget_exceeded, dependency_unavailable]}
         parameter: {type: string, description: 'Solo en invalid_parameter: nombre del parámetro o header'}
         retry_after: {type: integer, description: 'Solo en dependency_unavailable: segundos sugeridos'}
+        available_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Solo en budget_exceeded: dinero que todavía se puede asignar'}
+        minimum_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Solo en invalid_amount por monto insuficiente: menor monto que se habría aceptado'}
     ConsumptionUnauthorized:
       type: object
       required: [type, title, status, detail, instance]
@@ -2781,3 +3139,111 @@ components:
             type: object
             required: [period_start, period_end, cost_usd, calls, tokens_in, tokens_out, is_partial]
             properties: {period_start: {type: string, format: date}, period_end: {type: string, format: date}, cost_usd: {$ref: '#/components/schemas/UsdAmount'}, calls: {type: integer}, tokens_in: {type: integer}, tokens_out: {type: integer}, is_partial: {type: boolean}}
+    CoursePoolAmounts:
+      type: object
+      required: [total_usd, allocated_usd, available_usd]
+      properties: {total_usd: {$ref: '#/components/schemas/UsdAmount'}, allocated_usd: {$ref: '#/components/schemas/UsdAmount'}, available_usd: {$ref: '#/components/schemas/UsdAmount'}}
+    CourseBudget:
+      type: object
+      required: [course_cohort_id, total_usd, allocated_usd, available_usd, consumed_usd, version, enforcement]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        total_usd: {$ref: '#/components/schemas/UsdAmount'}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount'}
+        available_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        version: {type: integer, minimum: 0, description: 'Versión del total; 0 si nunca se fijó'}
+        enforcement: {type: string, const: INFORMATIVE, description: 'Fase 1: se muestra lo que gasta cada alumno, no se corta el uso'}
+        updated_by: {type: string, format: uuid, description: 'Administrador que fijó el total vigente; ausente sin bolsa'}
+        updated_at: {type: string, format: date-time, description: 'Ausente sin bolsa'}
+    CourseBudgetInput:
+      type: object
+      required: [total_usd, reason]
+      properties:
+        total_usd: {type: string, description: 'Cadena decimal >= 0, hasta 4 decimales y 8 enteros', example: '10.0000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    StudentBudget:
+      type: object
+      required: [student_id, allocated_usd, consumed_usd, remaining_usd, minimum_usd]
+      properties:
+        student_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
+        minimum_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Menor monto que se le puede asignar: lo ya consumido'}
+    StudentBudgetList:
+      type: object
+      required: [course_cohort_id, include_non_ai, items]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        include_non_ai: {type: boolean}
+        items: {type: array, items: {$ref: '#/components/schemas/StudentBudget'}}
+    StudentAssignment:
+      allOf:
+        - {$ref: '#/components/schemas/StudentBudget'}
+        - type: object
+          required: [course_pool]
+          properties: {course_pool: {$ref: '#/components/schemas/CoursePoolAmounts'}}
+    StudentAllocationInput:
+      type: object
+      required: [allocated_usd]
+      properties:
+        allocated_usd: {type: string, description: 'Monto total asignado al alumno, cadena decimal con hasta 4 decimales', example: '0.10'}
+        reason: {type: string, maxLength: 500}
+    BulkAllocationInput:
+      type: object
+      required: [student_ids, allocated_usd]
+      properties:
+        student_ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, format: uuid}}
+        allocated_usd: {type: string, description: 'Monto total asignado a cada alumno, cadena decimal con hasta 4 decimales', example: '1.00'}
+        reason: {type: string, maxLength: 500}
+    BulkAssignment:
+      type: object
+      required: [items, course_pool]
+      properties:
+        items: {type: array, description: 'Un ítem por alumno, en el orden recibido', items: {$ref: '#/components/schemas/StudentBudget'}}
+        course_pool: {$ref: '#/components/schemas/CoursePoolAmounts'}
+    MyBudget:
+      type: object
+      required: [course_cohort_id, allocated_usd, consumed_usd, remaining_usd, enforcement]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
+        enforcement: {type: string, const: INFORMATIVE}
+    UserConsumptionItem:
+      type: object
+      required: [user_id, course_cohort_id, allocated_usd, consumed_usd, remaining_usd, calls, tokens]
+      properties:
+        user_id: {type: string, format: uuid, description: 'Solo el identificador: el nombre lo resuelve el front con Identidad'}
+        course_cohort_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Total asignado al alumno; 0.0000 para un profesor'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Asignado menos consumido (puede ser negativo); 0.0000 para un profesor'}
+        calls: {type: integer, minimum: 0}
+        tokens: {type: integer, minimum: 0, description: 'Tokens de entrada y salida'}
+    CoursePoolItem:
+      allOf:
+        - {$ref: '#/components/schemas/CoursePoolAmounts'}
+        - type: object
+          required: [course_cohort_id]
+          properties: {course_cohort_id: {type: string, format: uuid}}
+    PageInfo:
+      type: object
+      required: [number, size, total_items, total_pages]
+      properties:
+        number: {type: integer, minimum: 0, description: 'Número de página, desde cero'}
+        size: {type: integer, minimum: 1}
+        total_items: {type: integer, minimum: 0}
+        total_pages: {type: integer, minimum: 0}
+    UserConsumptionList:
+      type: object
+      required: [role, include_non_ai, estimated, items, course_pools, page]
+      properties:
+        role: {type: string, enum: [PROFESSOR, STUDENT]}
+        include_non_ai: {type: boolean}
+        estimated: {type: boolean, const: true}
+        items: {type: array, items: {$ref: '#/components/schemas/UserConsumptionItem'}}
+        course_pools: {type: array, description: 'Bolsa de cada curso que aparece en la página', items: {$ref: '#/components/schemas/CoursePoolItem'}}
+        page: {$ref: '#/components/schemas/PageInfo'}

@@ -1,0 +1,133 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.AssignAllocation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+class CourseBudgetServiceTest {
+
+  private static final UUID COURSE = UUID.fromString("c0a80101-0000-4000-8000-000000000001");
+  private static final UUID TEACHER = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID STUDENT = UUID.fromString("7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10");
+  private static final UUID KEY = UUID.fromString("9d3b0f7e-1c1a-4d55-8f0e-0b3c7f4a1111");
+  private static final CallerIdentity ACTOR =
+      new CallerIdentity("backoffice-service", TEACHER, "req-1", null);
+
+  private final CourseBudgetPort budgets = mock(CourseBudgetPort.class);
+  private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
+  private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+  private final AllocationBookkeeping bookkeeping = mock(AllocationBookkeeping.class);
+  private CourseBudgetService service;
+
+  @BeforeEach
+  @SuppressWarnings("unchecked")
+  void setUp() {
+    when(bookkeeping.newNode()).thenReturn(new ObjectMapper().createObjectNode());
+    when(bookkeeping.replay(any(), any(), anyString())).thenReturn(Optional.empty());
+    when(bookkeeping.inTransaction(any()))
+        .thenAnswer(call -> call.<Supplier<Object>>getArgument(0).get());
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.empty());
+    when(budgets.latestAllocations(COURSE)).thenReturn(Map.of());
+    when(queries.consumedByUser(COURSE, true)).thenReturn(Map.of());
+    when(memberships.membership(any(), any(), any())).thenReturn(new Membership("STUDENT", "ACTIVE"));
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping);
+  }
+
+  private static AssignAllocation command(List<UUID> ids, String amount) {
+    return new AssignAllocation(COURSE, ids, amount, null, KEY, ACTOR);
+  }
+
+  @Test
+  void aBulkOfMoreThan500StudentsIsRejectedBeforeAnyWork() {
+    var ids = new ArrayList<UUID>();
+    for (int i = 0; i < 501; i++) {
+      ids.add(UUID.randomUUID());
+    }
+
+    assertThatThrownBy(() -> service.assign(command(ids, "1")))
+        .isInstanceOf(InvalidConsumptionParameterException.class)
+        .hasMessageContaining("500");
+    verify(bookkeeping, never()).replay(any(), any(), anyString());
+  }
+
+  @Test
+  void repeatedStudentIdsCountOnce() {
+    when(budgets.latestBudget(COURSE))
+        .thenReturn(Optional.of(new CourseBudgetEntry(
+            UUID.randomUUID(), COURSE, 1, new BigDecimal("1.00"), TEACHER, null)));
+
+    var result = service.assign(command(List.of(STUDENT, STUDENT), "0.60"));
+
+    assertThat(result.students()).hasSize(1);
+    assertThat(result.pool().allocatedUsd()).isEqualByComparingTo("0.60");
+  }
+
+  @Test
+  void aMissingIdentityIsForbidden() {
+    var anonymous = new CallerIdentity("backoffice-service", null, "req-1", null);
+
+    assertThatThrownBy(
+            () -> service.assign(new AssignAllocation(COURSE, List.of(STUDENT), "1", null, KEY, anonymous)))
+        .isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> service.fixTotal(COURSE, "1", "x", anonymous))
+        .isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> service.mine(COURSE, anonymous)).isInstanceOf(ResponseStatusException.class);
+  }
+
+  @Test
+  void aKeyUsedWithAnotherBodyDoesNotTouchTheBudget() {
+    when(bookkeeping.replay(any(), any(), anyString()))
+        .thenThrow(new IdempotencyConflictException("otro payload", null));
+
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1")))
+        .isInstanceOf(IdempotencyConflictException.class);
+    verify(budgets, never()).appendAllocations(anyString(), any());
+  }
+
+  @Test
+  void aFailureReleasesTheKeyAndPropagates() {
+    when(memberships.membership(any(), any(), any()))
+        .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
+
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1")))
+        .isInstanceOf(ResponseStatusException.class);
+    verify(bookkeeping).release(ACTOR, KEY);
+    verify(budgets, never()).appendAllocations(anyString(), any());
+  }
+
+  @Test
+  void aTeacherIsNotAStudentOfTheCourse() {
+    when(memberships.membership(any(), any(), any())).thenReturn(new Membership("TEACHER", "ACTIVE"));
+
+    assertThatThrownBy(() -> service.mine(COURSE, ACTOR)).isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1")))
+        .isInstanceOf(ResponseStatusException.class);
+  }
+}

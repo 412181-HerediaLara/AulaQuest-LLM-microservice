@@ -29,7 +29,7 @@ Dos cosas que cambian lo que se venía diciendo:
 |---|---|
 | El servicio está levantado | `GET /api/llm/public/ping` responde `200` |
 | La clave maestra está configurada | `LLM_CREDENTIALS_MASTER_KEY` en el entorno. Sin ella el servicio no arranca. Es la que cifra las claves de los proveedores en la base |
-| Identidad de administrador | Los pedidos de abajo pasan por el API Gateway con un token del servicio `admin-service`, rol `ADMIN` y los scopes `llm.golden-set.manage` (rutas `/admin/**`) y `llm.model-assignment.manage` (rutas `/model-assignments/**`). Sin eso responden `401` o `403` |
+| Identidad de administrador | Los pedidos de abajo pasan por el API Gateway con un token del servicio `backoffice-service` (el servicio confiable de la API administrativa, `llm.gateway.trusted-service`), los scopes `llm.golden-set.manage` (rutas `/admin/**`) y `llm.model-assignment.manage` (rutas `/model-assignments/**`), y `X-Delegated-User` con el identificador (UUID) del usuario administrador. El rol `ADMIN` no viaja en una cabecera: `backoffice-service` está en `llm.gateway.admin-delegating-services` y es quien verifica que el usuario sea administrador. Sin eso responden `401` o `403`. Hasta el 2026-10-10 el servicio confiable era `admin-service`: con ese valor hoy responden `401` |
 | La clave del proveedor | La tiene la persona que ejecuta. No va al repositorio, a un ticket ni a un chat |
 
 En los ejemplos, `$LLM` es la URL del servicio a través del Gateway. Cómo se obtiene el token de
@@ -62,6 +62,16 @@ unset TOKEN
   medias. Probado en local.
 - `read -s` no muestra lo que se escribe ni lo deja en el historial, y `printf` es un comando interno
   de la terminal: no aparece en `ps`.
+
+En el servidor hace falta además el usuario delegado: el API Gateway no agrega
+`X-Delegated-User`, lo manda quien llama. Se suma al mismo archivo, sin escribirlo en la línea de
+comandos. **Este agregado no se probó**: en local la identidad la pone el gateway de la demo.
+
+```bash
+read -p "UUID del usuario administrador: " ADMIN_ID
+printf 'X-Delegated-User: %s\n' "$ADMIN_ID" >> "$AUTH"
+unset ADMIN_ID
+```
 
 `$AUTH` es una variable de esa terminal: todo el procedimiento se hace en la misma sesión. Todos los
 pedidos de abajo usan `-H @"$AUTH"`. **Al terminar, borrarlo sin esperar a cerrar la
@@ -257,7 +267,7 @@ despliegue que hay que acordar.
 | `429` del proveedor en los logs | Límite del plan del proveedor | Ver «Plan de Groq» en `medicion-modelo-real.md` |
 | El clasificador no corta nada | `moderator` sin modelo, o `unclassified` alto | Paso 5; mirar `llm_tutor_intent_failures_total` |
 | `422` al asignar la cadena | Dos candidatos del mismo proveedor | Paso 4, «Modelo de respaldo» |
-| `401` o `403` en los pedidos de administración | Falta el rol `ADMIN` o el scope | «Antes de empezar» |
+| `401` o `403` en los pedidos de administración | El servicio no es `backoffice-service`, falta el scope, o falta `X-Delegated-User` (o no es un UUID) | «Antes de empezar» |
 
 Una clave rechazada no le da un error al alumno. Probado en local, con una credencial de prueba de
 clave inválida asignada al tutor: la consulta respondió `200` con `state: unavailable` y el texto
