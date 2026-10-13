@@ -125,6 +125,21 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("Un media_type en mayúsculas se indexa igual y no cae en UNSUPPORTED_MEDIA_TYPE")
+  void aMixedCaseMediaTypeIsIndexed() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob job = enqueued(pdf, sha256(pdf), "Application/PDF");
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+
+    assertThat(jobs.findById(job.id()).orElseThrow().state()).isEqualTo(RagJobState.SUCCEEDED);
+    assertThat(outbox("MATERIAL_INDEXED")).hasSize(1);
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
+  }
+
+  @Test
   @DisplayName("El monitor distingue un resultado en outbox de un resultado ausente")
   void observationUsesOutboxEvidenceBeforeDeclaringAResultMissing() throws Exception {
     byte[] pdf = pdf(LINE, 40);
@@ -290,6 +305,10 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   }
 
   private RagIngestionJob enqueued(byte[] pdf, String declaredHash) {
+    return enqueued(pdf, declaredHash, "application/pdf");
+  }
+
+  private RagIngestionJob enqueued(byte[] pdf, String declaredHash, String mediaType) {
     return jobs.enqueue(
             cohortId,
             new RagIngestionJob.Source(
@@ -301,7 +320,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
                 new RagIngestionJob.Correlation(TRACEPARENT, "req-" + materialId),
                 "course-materials/cohorts/" + cohortId + "/apunte.pdf",
                 declaredHash,
-                "application/pdf",
+                mediaType,
                 "apunte.pdf",
                 (long) pdf.length,
                 null,

@@ -412,7 +412,10 @@ class CourseMaterialListenerTest {
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    verify(materialIngestion).enqueue(eq(cohort), any());
+    // El trabajo debe guardar el media_type canonizado (minúsculas): el worker
+    // revalida por igualdad y no debe caer en UNSUPPORTED_MEDIA_TYPE.
+    verify(materialIngestion)
+        .enqueue(eq(cohort), argThat(source -> "application/pdf".equals(source.mediaType())));
     verifyNoInteractions(deadLetterPublisher);
   }
 

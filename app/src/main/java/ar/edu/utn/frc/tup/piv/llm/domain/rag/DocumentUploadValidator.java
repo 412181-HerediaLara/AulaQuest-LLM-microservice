@@ -97,7 +97,7 @@ public final class DocumentUploadValidator {
    * @param mediaType tipo declarado por Cursos
    * @throws MaterialRejectionException con {@code UNSUPPORTED_MEDIA_TYPE} */
   public void validatePdfMediaType(String mediaType) {
-    if (!PDF_MEDIA_TYPE.equals(mediaType)) {
+    if (!PDF_MEDIA_TYPE.equalsIgnoreCase(mediaType)) {
       throw new MaterialRejectionException(
           UNSUPPORTED_MEDIA_TYPE, "El material no es un PDF declarado: " + mediaType);
     }

@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -185,7 +186,7 @@ public class CourseMaterialListener {
     String algorithm = text(contentHash, "algorithm");
     String hashValue = text(contentHash, "value");
     long sizeBytes = payload.path("size_bytes").asLong(0);
-    String mediaType = text(payload, "media_type");
+    String mediaType = normalizeMediaType(text(payload, "media_type"));
     String fileName = text(payload, "file_name");
     JsonNode ownership = payload.path("ownership");
     String uploadedBy = text(ownership, "uploaded_by");
@@ -419,6 +420,15 @@ public class CourseMaterialListener {
 
   private static boolean isFinalState(String value) {
     return STATE_ARCHIVED.equals(value) || STATE_CLOSED.equals(value);
+  }
+
+  /** Canoniza el {@code media_type} a minúsculas para que el trabajo guarde el
+   * valor del contrato: el worker revalida por igualdad y no debe rechazar por
+   * diferencias de mayúsculas.
+   * @param value tipo declarado por Cursos
+   * @return el tipo en minúsculas, o {@code null} si no vino */
+  private static String normalizeMediaType(String value) {
+    return value == null ? null : value.toLowerCase(Locale.ROOT);
   }
 
   private static String text(JsonNode payload, String field) {
