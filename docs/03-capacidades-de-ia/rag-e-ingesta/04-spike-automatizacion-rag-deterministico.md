@@ -1912,7 +1912,8 @@ corpus de cátedra). Detalle en
   correcto. Las llamadas previas quedan históricas en `0` (no se recalculan).
 - **Vista K/MRR:** `rankFor` **acota `rank_found` a 3**, por lo que `recall@5` y el MRR **no salen de
   `rank_found`**; la consulta de referencia los calcula desde `retrieved_chunk_ids` (ya persistido),
-  **sin migración**. Compila y corre; hoy devuelve 0 filas porque el entorno no tiene corridas.
+  **sin migración**. Con una corrida persistida sobre el corpus sintético devolvió
+  **recall@1/@3/@5 = 100 % y MRR = 1.000** (valores **relativos**; ver reporte).
 
 > Con esto, el **método** de costo y de K/MRR queda listo y probado; los **valores definitivos**
 > siguen sujetos a cargar el precio y a correr el set persistido (idealmente con corpus de cátedra

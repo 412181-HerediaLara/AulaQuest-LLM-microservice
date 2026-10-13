@@ -96,21 +96,30 @@ FROM case_rank
 GROUP BY run_id;
 ```
 
-- La consulta **compila y corre** contra el esquema vigente; hoy devuelve **0 filas** porque la base
-  del entorno **no tiene corridas** (`rag_benchmark_runs = 0`) ni casos cargados
-  (`rag_benchmark_cases = 0`).
+- La consulta **corre** contra el esquema vigente y, con una corrida persistida, devuelve números
+  (ver *Estado*).
 - **No altera** los KPIs existentes (`recall@3` se sigue calculando como hoy en `RagQualityMetrics`).
 - `recall@K` es parametrizable cambiando el umbral; el **MRR** no depende de K.
 
-### Estado
+### Estado — con datos (2026-10-13)
 
-La vista queda lista como **consulta**; producir números requiere una **corrida persistida** (cargar
-el corpus sintético con `RagQualityCalibrationIT` o contra el servicio). Mientras el corpus sea
-sintético, los valores son **relativos** (§10.7.3).
+Corrida persistida: se sembró el corpus sintético (`recursion.pdf`, `punteros.pdf`,
+`complejidad.pdf`, `memoria.pdf`; 16 fragmentos) en una cohorte y se corrió el benchmark real por M1
+(Gemini) con `run_id = 5176e9ad-3a8a-4788-889b-c49d69af7002` (40 casos: 30 con respuesta, 10 de
+abstención). La vista devolvió:
+
+| run | recall@1 | recall@3 | recall@5 | MRR |
+|---|---:|---:|---:|---:|
+| `5176e9ad-…` | 100,0 % | 100,0 % | 100,0 % | 1.000 |
+
+Coincide con el `recall@3` que reportó la corrida (100 %). **Caveat:** el corpus es **sintético** y
+las consultas casi parafrasean los fragmentos, así que el fragmento esperado cae siempre en rank 1;
+son valores **relativos** (§10.7.3), válidos como **prueba de método**, no como dictamen de calidad.
 
 ## Pendiente
 
 - **Confirmar el precio** cargado (`gemini-embedding-001` en `ai_model_price`) con el dueño del costo
   de IA antes de darlo por permanente; es un `INSERT` en la tabla de datos, no una migración.
 - **Recalcular** (o dejar como histórico) las llamadas previas, que quedaron con `cost_usd = 0`.
-- **Producir una corrida persistida** del benchmark para que la vista K/MRR tenga datos.
+- Repetir la corrida K/MRR con el **corpus real de cátedra** (`#4000`): los valores sintéticos no
+  deciden.
