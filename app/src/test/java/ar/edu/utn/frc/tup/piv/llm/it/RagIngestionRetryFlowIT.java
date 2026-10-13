@@ -276,7 +276,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
         .extractMainText(any());
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
-        .enqueue(any(), any(), any(), any());
+        .enqueueResult(any(), any(), any(), any());
 
     assertThatThrownBy(this::tick).isInstanceOf(IllegalStateException.class);
 
