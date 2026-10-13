@@ -189,6 +189,22 @@ historial de git (commit `f8ff61f`) por si en otro sprint se decide recuperarlo.
 | Respuesta del tutor | — | Sí, en `messages` (la que ve el alumno) | No (solo `state`, `guardTriggered` y `guard`) |
 | `expectedSolution` | **Nunca** | **Nunca** | **Nunca** (el `toString()` la muestra como `[REDACTED]`) |
 
+**La solución de referencia (`expected_solution`) se usa solo para revisar la salida del modelo, en
+memoria.** No llega a ningún modelo (ni al del tutor ni al clasificador de intención), ni a la
+búsqueda de material del curso. No queda en los mensajes guardados, en la auditoría, en la
+respuesta guardada para la idempotencia ni en su huella, ni en los logs. Lo comprueba
+`TutorPrivateReferenceTest` con un marcador sintético, casos P01 a P08 pedidos por Tema 05.
+
+- **Cuando el modelo falla, el log registra solo el tipo de error**, no el mensaje del proveedor.
+  Antes se registraba el mensaje completo, que no controla `llm-service` y puede traer el prompt,
+  la respuesta o la referencia. Esa prueba fallaba hasta este cambio.
+- **Sin referencia**, ausente o en blanco, el tutor responde normal en cualquier `risk_level`.
+- **La referencia de un pedido no se reutiliza en el siguiente.**
+- **Límite conocido, también cubierto por una prueba:** la intercepción es estructural. Detecta la
+  misma implementación aunque cambien los nombres, pero **no** una explicación en prosa de la
+  solución, una fuga parcial menor ni una traducción a otro lenguaje.
+- **No hay tope de tamaño propio** para `expected_solution`: se usa lo que llega, sin truncar.
+
 ## 3. Las 6 capas de seguridad
 
 Ninguna capa alcanza sola; cada una frena lo que las otras no ven.

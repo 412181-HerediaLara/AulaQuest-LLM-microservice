@@ -508,11 +508,12 @@ public class TutorInteractionService {
       // Tema 05 igual: 200 + unavailable. Un error HTTP dejaría además
       // la Idempotency-Key reservada sin respuesta, y todo reintento con
       // la misma clave respondería "sigue en curso".
+      // Solo el tipo: el mensaje de un proveedor puede traer el prompt, la respuesta
+      // o la solución de referencia del desafío.
       LOG.warn(
-          "Tutor no disponible [attemptId={}, motivo={}]: {}",
+          "Tutor no disponible [attemptId={}, motivo={}]",
           request.attemptId(),
-          exception.getClass().getSimpleName(),
-          exception.getMessage());
+          exception.getClass().getSimpleName());
       return new InvocationOutcome(
           new Response(
               "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"

@@ -14,7 +14,7 @@ volver a ejecutarlo. **Comprometido** es trabajo de Tema 07 con fecha en este sp
 | Compromiso | Estado |
 |---|---|
 | Devolver `origin` e `incident_reason` en la respuesta del tutor (su tarea #6408) | **Cumplido.** Integrado en `develop` el 2026-10-12 (`59e6364b`), contrato 3.9.0. Ver [el registro del cambio](2026-10-12-tutor-origen-y-motivo-en-la-respuesta.md) |
-| Pruebas de que `expected_solution` no se filtra, con un marcador sintético, y registrar solo el tipo de error cuando el modelo falla (su tarea #6568, casos P01 a P08) | Pendiente. Tarea #8294 |
+| Pruebas de que `expected_solution` no se filtra, con un marcador sintético, y registrar solo el tipo de error cuando el modelo falla (su tarea #6568, casos P01 a P08) | **Cumplido**, tarea #8294. Ver [el registro de las pruebas](2026-10-12-tutor-privacidad-de-la-solucion-de-referencia.md) |
 
 El resto de lo respondido describe cómo funciona hoy el tutor.
 

@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-12 | [tutor-privacidad-de-la-solucion-de-referencia](2026-10-12-tutor-privacidad-de-la-solucion-de-referencia.md) | Pruebas P01 a P08 pedidas por Tema 05: la solución de referencia no llega al modelo ni queda en historial, auditoría, idempotencia ni logs; el log de fallas del modelo deja de incluir el mensaje del proveedor |
 | 2026-10-12 | [tutor-smoke-desplegado](2026-10-12-tutor-smoke-desplegado.md) | Script para comprobar el tutor ya desplegado, con el modelo real, por el servicio o por el API Gateway; no es de solo lectura; ejecutado en local con el bot y con el modelo real, todavía no en el servidor |
 | 2026-10-12 | [tutor-acuerdos-con-tema-05](2026-10-12-tutor-acuerdos-con-tema-05.md) | Qué se le respondió a Tema 05 sobre el tutor (idempotencia, cuotas, privacidad, contexto, riesgo), qué quedó comprometido y qué no se hace en este sprint |
 | 2026-10-12 | [compatibilidad-con-tema-05](2026-10-12-compatibilidad-con-tema-05.md) | Revisión por lectura de código de tutor y evaluador contra Tema 05: formato compatible, tres riesgos a acordar y la configuración que falta para probar en el servidor |
