@@ -57,5 +57,19 @@ réplica expone sus propios valores; las alertas `RagMaterialResultMissing`,
 Prometheus las agrega (`sum`/`max`).
 
 Esa deduplicación de logs entre réplicas **no es un objetivo**: la evidencia dura de "un resultado
-por material y versión" vive en `llm.event_outbox`, y la fija el reporter con la guarda de
-idempotencia (#7611).
+por material y versión" vive en `llm.event_outbox`: la fija el índice único parcial
+`event_outbox_unique_material_result` (V98) junto al `ON CONFLICT DO NOTHING` del insert (#7611).
+
+## Índice único del outbox (V98)
+
+El índice parcial `event_outbox_unique_material_result` se crea con `CREATE UNIQUE INDEX` **sin**
+`CONCURRENTLY` (migración `V98__event_outbox_unique_material_result.sql`): durante la migración
+bloquea brevemente los inserts del outbox. Es aceptable por el tamaño actual del outbox; en entornos
+con alto volumen de eventos conviene recrearlo con `CONCURRENTLY`, fuera de la transacción de Flyway.
+
+## Idempotencia acotada a la retención del outbox
+
+`purgePublished` borra las filas publicadas pasados los `llm.rag.outbox-retention-days` (30 días por
+defecto). Pasado ese plazo, un reproceso del mismo `(material, versión)` **podría volver a publicar**
+el resultado: el respaldo del índice único ya no tiene la fila que lo bloqueaba. La ventana de
+idempotencia dura es, entonces, la retención del outbox.
