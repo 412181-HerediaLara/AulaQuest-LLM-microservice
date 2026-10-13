@@ -88,6 +88,12 @@ services:
       # como practical-challenge-service (su tpi-integration.yml), y es el X-Service-Id que manda el Gateway:
       # con otro valor el tutor responde 401 a todas sus llamadas.
       LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}"
+      # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
+      # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
+      # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal
+      # tienen que estar en el needs de su tpi-integration.yml y en el offers del nuestro.
+      LLM_EVALUATION_READ_TRUSTED_SERVICE: "${LLM_EVALUATION_READ_TRUSTED_SERVICE:-practical-challenge-service}"
+      LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: "${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
