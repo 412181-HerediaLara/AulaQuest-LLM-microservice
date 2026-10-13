@@ -122,7 +122,7 @@
     a la función <code>generator</code>: crea (si hace falta) la credencial del proveedor fake, registra
     su despliegue y lo asigna con <code>PUT /api/llm/model-assignments/generator</code>. Sin esa
     asignación todo pedido falla con “la función generator no tiene modelo asignado”. Se hace con el
-    perfil de identidad <code>admin-service · llm.golden-set.manage</code>.
+    perfil de identidad <code>backoffice-service · llm.golden-set.manage + llm.model-assignment.manage</code>.
   </p>
   <div class="card">
     <div class="row">
@@ -226,7 +226,7 @@ const GENERATOR_MODEL = "fake-generator";
 
 /* Identidades que inyecta el gateway de la demo según el prefijo (lab/generador-demo/default.conf.template). */
 const PROFILES = {
-  admin: { prefix: "/demo/admin", label: "admin-service · llm.golden-set.manage" },
+  admin: { prefix: "/demo/admin", label: "backoffice-service · llm.golden-set.manage + llm.model-assignment.manage" },
   gen: { prefix: "/demo/generador", label: "admin-service · llm.generator.manage" }
 };
 

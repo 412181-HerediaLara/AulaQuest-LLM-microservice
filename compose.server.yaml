@@ -111,6 +111,9 @@ services:
       LLM_GENERATOR_JOBS_DAILY_QUOTA: "${LLM_GENERATOR_JOBS_DAILY_QUOTA:-3}"
       # true: el docente debe serlo de la cohorte según courses. false solo mientras el token de servicio falle.
       LLM_GENERATOR_REQUIRE_MEMBERSHIP: "${LLM_GENERATOR_REQUIRE_MEMBERSHIP:-true}"
+      # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
+      # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
+      LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
       # JWKS a través del API Gateway (nunca a users-service directo)
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"
