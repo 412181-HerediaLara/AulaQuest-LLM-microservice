@@ -10,24 +10,29 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Corre {@code promtool test rules} sobre las reglas de alerta del RAG (HU #4008, tareas 7618/4011)
- * cuando {@code promtool} está en el PATH, para comprobar que las alertas se **disparan** ante un
- * fallo con un código canónico nuevo y ante un material sin resultado. Si no está, se omite: la
- * estructura de las reglas la valida igual {@link RagAlertsRulesTest}.
+ * cuando hay {@code promtool} en el PATH o Docker para usar la imagen de Prometheus, para comprobar
+ * que las alertas se **disparan** ante un fallo con un código canónico nuevo y ante un material sin
+ * resultado. Si no hay ninguna de las dos herramientas, se omite: la estructura de las reglas la
+ * valida igual {@link RagAlertsRulesTest}.
  */
 class RagAlertsPromtoolTest {
 
   @Test
   void alertRulesFireForANewFailureCodeAndForAMissingResult() throws Exception {
-    Assumptions.assumeTrue(promtoolAvailable(), "promtool no está en el PATH; se omite la prueba");
+    Assumptions.assumeTrue(
+        alertRulesToolingAvailable(), "ni promtool ni Docker disponibles; se omite la prueba");
     Path script = repoRoot().resolve("scripts").resolve("validate-rag-alerts.sh");
     Process process = new ProcessBuilder("bash", script.toString()).inheritIO().start();
     assertThat(process.waitFor()).as("promtool test rules").isZero();
   }
 
-  private static boolean promtoolAvailable() {
+  private static boolean alertRulesToolingAvailable() {
+    return commandAvailable("promtool", "--version") || commandAvailable("docker", "info");
+  }
+
+  private static boolean commandAvailable(String... command) {
     try {
-      Process process =
-          new ProcessBuilder("promtool", "--version").redirectErrorStream(true).start();
+      Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
       process.getInputStream().readAllBytes();
       return process.waitFor() == 0;
     } catch (IOException notAvailable) {
