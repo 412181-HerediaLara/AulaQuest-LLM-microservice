@@ -192,10 +192,16 @@ historial de git (commit `f8ff61f`) por si en otro sprint se decide recuperarlo.
 **La solución de referencia (`expected_solution`) se usa solo para revisar la salida del modelo, en
 memoria.** No llega a ningún modelo (ni al del tutor ni al clasificador de intención), ni a la
 búsqueda de material del curso. No queda en los mensajes guardados, en la auditoría, en la
-respuesta guardada para la idempotencia ni en su huella, ni en los logs. Lo comprueba
-`TutorPrivateReferenceTest` con un marcador sintético, casos P01 a P08 pedidos por Tema 05.
+respuesta guardada para la idempotencia ni en su huella, ni en los logs que escribe el tutor. Lo
+comprueba `TutorPrivateReferenceTest` con un marcador sintético, casos P01 a P08 pedidos por
+Tema 05.
 
-- **Cuando el modelo falla, el log registra solo el tipo de error**, no el mensaje del proveedor.
+**Alcance de esa comprobación:** el proveedor es un doble. No se verificó qué registran ante un
+error el AI Gateway interno ni los adaptadores de proveedor reales, que están por debajo del
+tutor. Ver [el registro de las pruebas](../../../registro/2026-10-12-tutor-privacidad-de-la-solucion-de-referencia.md).
+
+- **Cuando el modelo falla, el log registra solo el tipo de error** y, si es un error de
+  proveedor, su categoría (un enum propio). No registra el mensaje ni el código del proveedor.
   Antes se registraba el mensaje completo, que no controla `llm-service` y puede traer el prompt,
   la respuesta o la referencia. Esa prueba fallaba hasta este cambio.
 - **Sin referencia**, ausente o en blanco, el tutor responde normal en cualquier `risk_level`.

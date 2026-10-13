@@ -513,7 +513,7 @@ public class TutorInteractionService {
       LOG.warn(
           "Tutor no disponible [attemptId={}, motivo={}]",
           request.attemptId(),
-          exception.getClass().getSimpleName());
+          failureKind(exception));
       return new InvocationOutcome(
           new Response(
               "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
@@ -525,6 +525,13 @@ public class TutorInteractionService {
           latenciaMs,
           Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE);
     }
+  }
+
+  // De un error de proveedor suma la categoría, que es un enum propio.
+  // No su código, que es texto libre.
+  private static String failureKind(RuntimeException failure) {
+    String type = failure.getClass().getSimpleName();
+    return failure instanceof ProviderException provider ? type + "/" + provider.category() : type;
   }
 
   private String auditDetails(Request request, Response response, Guardrail guard) {

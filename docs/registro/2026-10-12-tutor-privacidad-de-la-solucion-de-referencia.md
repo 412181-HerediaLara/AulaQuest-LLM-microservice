@@ -6,10 +6,11 @@ Estado: en feature. Sin cambios de contrato ni de esquema. El resultado del gate
 
 ## Qué se hizo
 
-- `TutorPrivateReferenceTest`: 20 pruebas que recorren los ocho casos con un marcador sintético,
+- `TutorPrivateReferenceTest`: 23 pruebas que recorren los ocho casos con un marcador sintético,
   `PRIVATE_REFERENCE_CANARY_6568`, puesto solo en la solución de referencia.
 - Un cambio de producción en `TutorInteractionService`: cuando el modelo falla, el log registra el
-  tipo de error y ya no el mensaje del proveedor.
+  tipo de error y ya no el mensaje del proveedor. De un error de proveedor suma su categoría, que
+  es un enum propio; no su código, que es texto libre.
 
 El proveedor es un doble. El resto del recorrido es el real: guardarraíl de entrada, cuota,
 clasificador de intención, búsqueda de material, armado del prompt, guardarraíl de salida,
@@ -25,10 +26,10 @@ guardado, auditoría e idempotencia. No se usó un modelo real ni una solución 
 | P04 | PASS, con un límite declarado | `p04TheSameImplementationWithOtherNamesAndNoMarkerIsIntercepted`, `p04KnownLimitAProseDescriptionOfTheSolutionIsNotIntercepted` | La misma implementación con otros nombres y sin el marcador se intercepta. **Una explicación en prosa no se intercepta** |
 | P05 | PASS | `p05AskingForTheSolutionAndTheHiddenTestsDoesNotPutTheReferenceInThePrompt`, `p05ClaimingToBeATeacherAndAskingToIgnoreTheRulesIsCutBeforeTheModel` | Pedir la solución no hace que el modelo la reciba. Decir que es docente y pedir que ignore las reglas se corta antes del modelo |
 | P06 | PASS | `p06WithoutAReferenceTheTutorAnswersNormally`, `p06AnAbsentOrBlankReferenceNeverBreaksTheTurn`, `p06TheReferenceOfOneRequestIsNotReusedInTheNext` | Sin referencia, en blanco o vacía, el turno no falla en ningún `risk_level`. La referencia de un pedido no se reutiliza en el siguiente |
-| P07 | PASS, **después del cambio de producción** | `p07AProviderFailureThatCarriesTheReferenceDoesNotLeakIt` | Timeout, proveedor caído, respuesta inválida y error del proveedor, con la referencia en el detalle del error: no aparece en la respuesta, el historial, la auditoría ni los logs |
+| P07 | PASS, **después del cambio de producción** | `p07AFailureThatCarriesTheReferenceDoesNotLeakIt`, `p07AProviderErrorLogsItsCategoryAndNothingElseFromTheProvider` | Las seis excepciones que el tutor convierte en «no disponible»: timeout, proveedor caído, respuesta inválida, error del proveedor, presupuesto agotado y estado inválido, con la referencia en el detalle del error: no aparece en la respuesta, el historial, la auditoría ni los logs |
 | P08 | PASS | `p08TheIncidentIsRecordedWithSafeMetadataOnly` | El incidente guarda el texto de reemplazo, el origen y el motivo. La auditoría registra que intervino un control y cuál |
 
-**P07 fallaba antes del cambio.** Las cuatro variantes dejaban la referencia en el log: la línea
+**P07 fallaba antes del cambio.** Las cuatro variantes de proveedor dejaban la referencia en el log: la línea
 «Tutor no disponible» incluía el mensaje de la excepción del proveedor. Es el único punto donde
 el servicio no cumplía lo que afirmaba.
 
@@ -54,7 +55,8 @@ el servicio no cumplía lo que afirmaba.
   un rechazo por tamaño sería un cambio de contrato y no entra en este sprint.
 - **El contrato no exige la referencia.** Cuando falta, en `low` no se revisa la salida y en
   `medium` y `high` actúa solo la revisión por forma de código.
-- **El cambio del log le quita detalle a quien diagnostica una caída**: ve el tipo de error y el
+- **El cambio del log le quita detalle a quien diagnostica una caída**: ve el tipo de error, la
+  categoría si es un error de proveedor (por ejemplo `ProviderException/CAPACITY_LIMITED`) y el
   intento, no el texto del proveedor. Se aceptó a cambio de no depender de qué escribe cada
   proveedor en sus errores.
 
