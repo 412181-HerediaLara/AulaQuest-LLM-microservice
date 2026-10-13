@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.0.0
+  version: 9.1.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -74,7 +74,8 @@ channels:
       Dominio Cursos (Tema 02). Consumido por llm-service. Key: course_cohort_id (ordena
       los eventos de una cohorte). De acá entran COURSE_MATERIAL_PUBLISHED y
       COURSE_MATERIAL_RETIRED: el descriptor de publicación usa payload snake_case y la URL
-      prefirmada autorizada para la ingesta asíncrona.
+      prefirmada autorizada para la ingesta asíncrona. También entra COURSE_ARCHIVED (payload
+      snake_case acordado, adenda de Tema 02 §6.1): archiva/cierra una cohorte y retira su material.
     messages:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
       materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
@@ -93,7 +94,8 @@ operations:
   consumeCourseArchived:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
   consumeCourseMaterialPublished:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
@@ -355,12 +357,26 @@ components:
                           Resultado conocido al fijar el snapshot. Una pregunta `unavailable` no lleva turno del
                           tutor y no se evalúa. Sin `outcome` (eventos v1) el turno cuenta como utilizable.
     CourseArchivedEvent:
-      description: "PROPUESTO, no implementado todavía. Evento de otro equipo (courses); el payload lo define el productor."
+      description: >
+        IMPLEMENTADO (2026-10-12). Evento de courses-service que retira el material de una cohorte
+        archivada/cerrada: descarta los trabajos de ingesta abiertos de la cohorte (QUEUED, RUNNING y
+        FAILED), retira cada versión no retirada con auditoría en `llm.rag_version_transitions` y
+        conserva filas y chunks (sin DELETE). Key `course_cohort_id`. Payload acordado con Tema 02
+        (adenda §6.1), en snake_case.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
             event_type: { const: COURSE_ARCHIVED }
+            payload:
+              type: object
+              required: [course_cohort_id, archived_at, final_state]
+              properties:
+                course_cohort_id: { type: string, format: uuid, description: "Cohorte archivada. También es la key del mensaje." }
+                course_id: { type: string, format: uuid, description: "Curso académico, para trazabilidad (opcional)." }
+                archived_at: { type: string, format: date-time, pattern: 'Z$' }
+                archived_by: { type: string, format: uuid, description: "Usuario que archivó; si viene, es el actor de la auditoría (opcional)." }
+                final_state: { type: string, enum: [ARCHIVED, CLOSED], description: "Archivo o cierre de la cohorte; llm-service retira el material en ambos." }
     ModelChangedEvent:
       description: "PROPUESTO, no implementado todavía. Evento de configuración de proveedores LLM; payload pendiente."
       allOf:
@@ -698,6 +714,12 @@ components:
 
 # Historial de versiones
 
+# - **v9.1.0 (2026-10-12):** se declara implementado el consumo de `COURSE_ARCHIVED` (Key
+#   `course_cohort_id`) y se documenta su payload snake_case acordado con Tema 02 (adenda §6.1):
+#   `course_cohort_id`, `course_id` (opcional), `archived_at`, `archived_by` (opcional) y `final_state`
+#   (`ARCHIVED`/`CLOSED`). Cambio aditivo: no toca canales, keys ni payloads existentes, ni el envelope.
+#   El consumidor retira el material de una cohorte archivada/cerrada sin DELETE.
+#
 # - **v9.0.0 (2026-10-11):** el envelope y los payloads de los eventos implementados que publica y consume
 #   llm-service usan snake_case, por contratos-kafka v8: `event_id`, `event_type`, `event_version`,
 #   `timestamp`, `producer`, `payload`. Breaking change para los consumidores de `llm.events` y para los
