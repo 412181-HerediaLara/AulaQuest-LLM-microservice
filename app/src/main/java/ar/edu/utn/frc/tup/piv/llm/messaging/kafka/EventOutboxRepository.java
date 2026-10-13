@@ -62,9 +62,12 @@ public class EventOutboxRepository {
       String requestId,
       String traceparent) {
     jdbc.update(
+        // Idempotencia de resultados de material (#7611): un duplicado por el índice único
+        // parcial `event_outbox_unique_material_result` se ignora en vez de romper la
+        // transacción.
         "insert into llm.event_outbox (event_id, topic, message_key, event_type, producer,"
             + " occurred_at, payload, request_id, traceparent) values (?, ?, ?, ?, ?, ?, ?::jsonb,"
-            + " ?, ?)",
+            + " ?, ?) on conflict do nothing",
         envelope.eventId(),
         topic,
         messageKey,

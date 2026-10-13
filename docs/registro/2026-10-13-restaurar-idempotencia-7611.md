@@ -46,7 +46,22 @@ advisory lock cierra el caso concurrente sin tocar el esquema.
   `RagMaterialResultEventsIT` (`reprocessingTheSameVersionDoesNotPublishASecondResult`,
   `reprocessingTheSameFailedVersionDoesNotPublishASecondFailure`).
 
-## Pendiente
+## Respaldo en base (aprobado)
 
-- Índice único / constraint en `event_outbox` como garantía dura en base (requiere migración Flyway
-  y deduplicar filas existentes): tarea aparte, con aprobación explícita.
+El `existsResult` del reporter no tenía respaldo en el esquema: dos transacciones concurrentes podían
+insertar el mismo resultado terminal. Con la migración **aprobada por todo el equipo** (2026-10-13)
+se agregó:
+
+- `V98__event_outbox_unique_material_result.sql`: deduplica filas existentes por
+  `(event_type, message_key, payload->>'version')` y crea el índice único parcial
+  `event_outbox_unique_material_result` para `MATERIAL_INDEXED` / `MATERIAL_INDEXING_FAILED`.
+- `EventOutboxRepository.insert` con `ON CONFLICT DO NOTHING`: el duplicado se ignora sin romper la
+  transacción.
+- IT `EventOutboxMaterialResultUniqueIT`: verifica el rechazo del índice y el `ON CONFLICT`.
+
+Seguimiento en Taiga: tarea **#8324** (US #3964).
+
+## Otros
+
+- Los literales `MATERIAL_INDEXED` / `MATERIAL_INDEXING_FAILED` del SQL se extrajeron a las
+  constantes `EventOutboxRepository.MATERIAL_*` y se reusan desde `RagIngestionJobRepository`.
