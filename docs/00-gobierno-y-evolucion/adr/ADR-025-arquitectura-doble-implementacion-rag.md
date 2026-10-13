@@ -11,7 +11,10 @@
   [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api)
   ("Embeddings locales, no por API"): la preferencia de soberanía sigue vigente, pero **este ADR no
   confirma el proveedor local**; si la medición de RAM/CPU lo desaconseja, adoptar embeddings cloud
-  exige revisar/superseder el ADR-006. Se apoya en
+  exige revisar/superseder el ADR-006. **Actualización (2026-10-13):** esa suspensión **ya ocurrió de
+  forma transitoria** para la ruta de embeddings del RAG — [ADR-026](ADR-026-proveedor-embeddings-rag-gemini.md)
+  suspende ADR-006 mientras Gemini esté asignado, **sin derogarlo** (recupera plena vigencia al
+  revertir). Se apoya en
   [ADR-004](../02-decisiones-y-pendientes.md) (pgvector en el Postgres existente),
   [ADR-005](../02-decisiones-y-pendientes.md) (Java exclusivo),
   [ADR-016](../02-decisiones-y-pendientes.md) (langchain4j en los adapters) y
@@ -407,6 +410,10 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
   (ADR-026 habilita Gemini solo como **medida transitoria**).
 - El modo CON IA depende de red/cuota salvo que se usen embeddings locales; JEV, al ser API hosteada,
   traslada la misma consideración de soberanía que un embedding cloud.
+- **Fiabilidad medida de los embeddings cloud (2026-10-13).** En la corrida real, el **38 % de las
+  llamadas de embedding** (112/291) terminó en `PROVIDER_ERROR` (666 752 tokens desperdiciados) y 2
+  en `BREAKER_OPEN`. El fallback CON IA → SIN IA debe cubrir esa degradación; conviene vigilar el
+  ratio de errores por proveedor como señal de costo y disponibilidad.
 
 **Opciones documentadas, pendientes de medición o aprobación (no adoptadas por este ADR)**
 
@@ -497,6 +504,10 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
     material (`STUDENT`/`TEACHER`), presente en la adenda borrador pero **ausente** del AsyncAPI
     publicado; debe conciliarse antes de usarlo para separar teoría de soluciones. El contrato de
     ingesta lo implementa **`LLM-EP09-H05`** (T13–T33), no este ADR.
+13. **Registro de costo de IA.** Mantener `llm.ai_model_price` **cargada**: sin fila de precio el
+    servicio graba `cost_usd = 0` (verificado el 2026-10-13, ver reporte de medición). Confirmar el
+    precio de `gemini-embedding-001` con el dueño del costo y decidir si se recalculan las llamadas
+    históricas que quedaron en `0`.
 
 ## Referencias
 
@@ -509,6 +520,9 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
   reportes [`comparacion-embeddings-*.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/README.md)
   y `via-b-*.md` (e5-base/-small, mpnet, `nomic`, Jina y Gemini); decisión transitoria del cloud en
   [ADR-026](ADR-026-proveedor-embeddings-rag-gemini.md).
+- Medición de costo y vista K/MRR (2026-10-13): [`medicion-costo-embeddings-y-vista-kmrr.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/medicion-costo-embeddings-y-vista-kmrr.md)
+  (costo real de embeddings por M1, precio cargado y verificado, y consulta parametrizable de K/MRR;
+  spike `04` §10.7.12).
 - ADR relacionados: [ADR-023](ADR-023-proveedor-de-embeddings-rag.md), [ADR-024](ADR-024-aprobacion-dependencias-ocr-y-migraciones-rag.md), [ADR-026](ADR-026-proveedor-embeddings-rag-gemini.md), [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api), [ADR-004](../02-decisiones-y-pendientes.md).
 - Implementación existente: `V28__tutor_conversations_and_rag.sql`, `provider-onnx-local`, `RagBenchmarkService` (`V77__rag_benchmark_tables.sql`).
 - Evidencia de selección de embeddings y modos de fallo: Bhavsar, P. (Splunk), *Cómo elegir un modelo de incrustación para RAG*, 2026-09-14 (spike `04` §4.2.1 y §10.3; artículo de proveedor, se cita como referencia, no como medición propia).
