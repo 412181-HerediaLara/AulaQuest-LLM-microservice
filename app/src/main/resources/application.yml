@@ -315,10 +315,24 @@ llm:
     # el destino de las URLs prefirmadas; vacía por defecto.
     presigned-download:
       allowed-hosts: ${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:}
+      # Tope de bytes del objeto descargado por URL prefirmada: el máximo de
+      # `size_bytes` del contrato de ingesta con Cursos (20 MB).
+      max-bytes: ${LLM_RAG_PRESIGNED_MAX_BYTES:20971520}
     video:
       # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
       enabled: ${LLM_RAG_VIDEO_ENABLED:true}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
+    observability:
+      material-metrics:
+        max-pairs: ${LLM_RAG_MATERIAL_METRICS_MAX_PAIRS:1000}
+        idle-ttl: ${LLM_RAG_MATERIAL_METRICS_IDLE_TTL:PT24H}
+        cleanup-interval-ms: ${LLM_RAG_MATERIAL_METRICS_CLEANUP_INTERVAL_MS:60000}
+      observation:
+        lookback: ${LLM_RAG_INGESTION_OBSERVATION_LOOKBACK:PT24H}
+        result-grace: ${LLM_RAG_INGESTION_OBSERVATION_RESULT_GRACE:PT5M}
+        outbox-delay: ${LLM_RAG_INGESTION_OBSERVATION_OUTBOX_DELAY:PT5M}
+        initial-delay-ms: ${LLM_RAG_INGESTION_OBSERVATION_INITIAL_DELAY_MS:60000}
+        delay-ms: ${LLM_RAG_INGESTION_OBSERVATION_DELAY_MS:60000}
     # Espera antes de cada reintento de un fallo transitorio, indexada por intento:
     # 30 s, 2 min y 5 min. A cuarto fallo el trabajo va a DLQ (US #4446).
     ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}

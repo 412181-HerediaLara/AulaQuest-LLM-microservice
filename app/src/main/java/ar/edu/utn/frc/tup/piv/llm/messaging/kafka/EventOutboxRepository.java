@@ -23,6 +23,11 @@ public class EventOutboxRepository {
    * igual al que publica el evaluador: lo fija {@code EventOutboxRetentionIT}. */
   public static final String RETAINED_EVENT_TYPE = "SCORE_NOT_EVALUATED";
 
+  /** Resultado exitoso de la ingesta por referencia (contrato con Tema 02). */
+  public static final String MATERIAL_INDEXED = "MATERIAL_INDEXED";
+  /** Fallo terminal de la ingesta por referencia (contrato con Tema 02). */
+  public static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
+
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
   /** Serializa el payload del evento a JSON con los nombres del cable en snake_case. */
@@ -44,22 +49,27 @@ public class EventOutboxRepository {
     return base.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
   }
 
-  /** Inserta la fila del outbox. Debe llamarse dentro de la misma transacción.
-   * @param envelope envelope del evento a persistir
+  /** @param envelope envelope del evento a persistir
    * @param topic tópico Kafka de destino
    * @param messageKey clave de partición del mensaje
    * @param requestId identificador de correlación de la request
-   * @param traceparent traza W3C de la request que originó el evento */
-  public void insert(
+   * @param traceparent traza W3C de la request que originó el evento
+   * @return {@code true} si insertó; llamar dentro de la transacción del llamador */
+  public boolean insert(
       EventEnvelope<?> envelope,
       String topic,
       String messageKey,
       String requestId,
       String traceparent) {
-    jdbc.update(
+    return jdbc.update(
+        // Idempotencia de resultados de material (#7611): SOLO el duplicado
+        // por el índice único parcial `event_outbox_unique_material_result`
+        // se ignora. Un choque de la PK (event_id) ya no se traga: un
+        // event_id repetido es un bug, no un duplicado legítimo.
         "insert into llm.event_outbox (event_id, topic, message_key, event_type, producer,"
             + " occurred_at, payload, request_id, traceparent) values (?, ?, ?, ?, ?, ?, ?::jsonb,"
-            + " ?, ?)",
+            + " ?, ?) on conflict (event_type, message_key, (payload ->> 'version'))"
+            + " where event_type in ('MATERIAL_INDEXED', 'MATERIAL_INDEXING_FAILED') do nothing",
         envelope.eventId(),
         topic,
         messageKey,
@@ -68,7 +78,7 @@ public class EventOutboxRepository {
         Timestamp.from(envelope.timestamp().toInstant()),
         toJson(envelope.payload()),
         requestId,
-        traceparent);
+        traceparent) > 0;
   }
 
   /** @param limit cantidad máxima de filas a devolver
@@ -165,6 +175,23 @@ public class EventOutboxRepository {
             Integer.class,
             MAX_PUBLISH_ATTEMPTS);
     return stuck == null ? 0 : stuck;
+  }
+
+  /**
+   * Cuenta resultados de material persistidos pero pendientes de Kafka.
+   *
+   * @param olderThan instante que separa el retraso operativo del reciente
+   * @return cantidad de resultados aún pendientes de publicación
+   */
+  public long countUnpublishedMaterialResults(OffsetDateTime olderThan) {
+    Long pending = jdbc.queryForObject(
+        "select count(*) from llm.event_outbox where published_at is null and created_at < ?"
+            + " and event_type in (?, ?)",
+        Long.class,
+        Timestamp.from(olderThan.toInstant()),
+        MATERIAL_INDEXED,
+        MATERIAL_INDEXING_FAILED);
+    return pending == null ? 0L : pending;
   }
 
   private String toJson(Object payload) {

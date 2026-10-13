@@ -2,12 +2,16 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -68,6 +72,44 @@ class RagMetricsTest {
     assertThat(RagFailureReason.fromDetails("DATABASE_ERROR").tag()).isEqualTo("storage_error");
     assertThat(RagFailureReason.fromDetails("QUALITY_BELOW_THRESHOLD").tag())
         .isEqualTo("quality_threshold");
+  }
+
+  @Test
+  void exposesMaterialResultAndObservationGaugesWithoutMaterialLabels() {
+    metrics.recordMaterialResult("failed", "QUALITY_CHECK_FAILED");
+    metrics.recordIngestionObservation(8, 2, 1, 3, true);
+
+    assertThat(registry.find("llm.rag.ingestion.material.results")
+        .tag("outcome", "failed").tag("failure_reason", "QUALITY_CHECK_FAILED")
+        .counter().count()).isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.results").gauge().value()).isEqualTo(8.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.failures").gauge().value()).isEqualTo(2.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.missing.results").gauge().value())
+        .isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.outbox.delayed").gauge().value())
+        .isEqualTo(3.0);
+    assertThat(registry.find("llm.rag.ingestion.observation.health").gauge().value()).isEqualTo(1.0);
+  }
+
+  @Test
+  void materialResultFailureSeriesCoverTheEightCanonicalCodes() {
+    // El contrato con Cursos cierra failure_reason a ocho códigos canónicos; la
+    // métrica que consume la alerta RagMaterialIndexingFailed debe exponerlos todos.
+    assertThat(MaterialIndexingFailureReason.values()).hasSize(8);
+    for (MaterialIndexingFailureReason code : MaterialIndexingFailureReason.values()) {
+      metrics.recordMaterialResult("failed", code.name());
+    }
+    for (MaterialIndexingFailureReason code : MaterialIndexingFailureReason.values()) {
+      assertThat(
+              registry
+                  .find("llm.rag.ingestion.material.results")
+                  .tag("outcome", "failed")
+                  .tag("failure_reason", code.name())
+                  .counter()
+                  .count())
+          .as("serie para el código %s", code.name())
+          .isEqualTo(1.0);
+    }
   }
 
   @Test
@@ -136,5 +178,80 @@ class RagMetricsTest {
         .contains("llm_rag_ingestion_jobs_total")
         .contains("state=\"succeeded\"")
         .contains("llm_rag_ingestion_ocr_truncated_total");
+  }
+
+  @Test
+  void recordsDetailWithoutChangingTheAggregatedMetric() {
+    RagMaterialMetricContext context = new RagMaterialMetricContext("material-17", 3);
+
+    metrics.recordPagesExtracted(context, 4, "file", "text");
+
+    assertThat(registry.find("llm.rag.ingestion.pages").counter().count()).isEqualTo(4.0);
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-17").tag("version", "3").counter().count())
+        .isEqualTo(4.0);
+  }
+
+  @Test
+  void rejectsNewDetailPairsAtCapacityButKeepsAggregateMetrics() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-10-12T00:00:00Z"));
+    RagMetrics limitedMetrics = new RagMetrics(registry, clock, 1, Duration.ofHours(24));
+
+    limitedMetrics.recordPagesExtracted(new RagMaterialMetricContext("material-1", 1), 2, "file", "text");
+    limitedMetrics.recordPagesExtracted(new RagMaterialMetricContext("material-2", 1), 3, "file", "text");
+
+    assertThat(registry.find("llm.rag.ingestion.pages").counter().count()).isEqualTo(5.0);
+    assertThat(registry.find("llm.rag.ingestion.material.pages").meters()).hasSize(1);
+    assertThat(registry.find("llm.rag.ingestion.material.detail.omitted")
+        .tag("reason", "capacity").counter().count()).isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.ingestion.material.detail.active").gauge().value()).isEqualTo(1.0);
+  }
+
+  @Test
+  void removesOnlyInactiveDetailMetersAfterTheConfiguredTtl() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-10-12T00:00:00Z"));
+    RagMetrics expiringMetrics = new RagMetrics(registry, clock, 2, Duration.ofHours(24));
+    RagMaterialMetricContext stale = new RagMaterialMetricContext("material-stale", 1);
+    RagMaterialMetricContext active = new RagMaterialMetricContext("material-active", 1);
+    expiringMetrics.recordPagesExtracted(stale, 1, "file", "text");
+    clock.advance(Duration.ofHours(23));
+    expiringMetrics.recordPagesExtracted(active, 1, "file", "text");
+    clock.advance(Duration.ofHours(2));
+
+    expiringMetrics.removeExpiredMaterialMetrics();
+
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-stale").meters()).isEmpty();
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-active").meters()).hasSize(1);
+    assertThat(registry.find("llm.rag.ingestion.material.detail.expired").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  private static final class MutableClock extends Clock {
+    private Instant instant;
+
+    MutableClock(Instant instantParam) {
+      this.instant = instantParam;
+    }
+
+    void advance(Duration duration) {
+      instant = instant.plus(duration);
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneId.of("UTC");
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return instant;
+    }
   }
 }

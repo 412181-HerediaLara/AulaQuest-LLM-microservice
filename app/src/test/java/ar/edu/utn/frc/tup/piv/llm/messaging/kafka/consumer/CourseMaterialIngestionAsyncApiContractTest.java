@@ -48,13 +48,13 @@ class CourseMaterialIngestionAsyncApiContractTest {
   }
 
   @Test
-  void canonicalConsumersAreImplementedWhileTerminalResultsRemainProposed() throws IOException {
+  void canonicalOperationsAreImplemented() throws IOException {
     Map<?, ?> operations = map(readContract().get("operations"));
 
     assertThat(operationStatus(operations, "consumeCourseMaterialPublished")).isEqualTo("implemented");
     assertThat(operationStatus(operations, "consumeCourseMaterialRetired")).isEqualTo("implemented");
-    assertThat(operationStatus(operations, "publishMaterialIndexed")).isEqualTo("proposed");
-    assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("proposed");
+    assertThat(operationStatus(operations, "publishMaterialIndexed")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("implemented");
   }
 
   @Test

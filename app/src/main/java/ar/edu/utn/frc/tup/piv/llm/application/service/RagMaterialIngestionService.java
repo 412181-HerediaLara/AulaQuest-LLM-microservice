@@ -30,7 +30,8 @@ public class RagMaterialIngestionService {
    * @return el trabajo encolado, o vacío si ese material ya tenía uno pendiente */
   public Optional<RagIngestionJob> enqueue(UUID courseCohortId, RagIngestionJob.Source source) {
     Optional<RagIngestionJob> enqueued = jobs.enqueue(courseCohortId, source);
-    enqueued.ifPresent(job -> metrics.recordJobStateTransition(RagJobState.QUEUED));
+    enqueued.ifPresent(job -> metrics.recordJobStateTransition(
+        RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED));
     return enqueued;
   }
 

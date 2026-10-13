@@ -47,7 +47,21 @@ import org.springframework.kafka.test.utils.KafkaTestUtils;
       "llm.kafka.enabled=true",
       "llm.kafka.outbox-poll-ms=200",
       "spring.task.scheduling.enabled=true",
-      "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}"
+      "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
+      // Este IT declara sus propias properties y reemplaza las de AbstractIntegrationIT: hay que
+      // repetir el espaciado de los workers de fondo. Si no, su worker de ingesta RAG (y el de
+      // moderación) arrancan con el default y, como comparten el PostgreSQL de los ITs, le roban y
+      // fallan los jobs a otros (p. ej. RagMaterialVersionsEndpointIT).
+      "llm.rag.worker-delay-ms=3600000",
+      "llm.rag.worker-initial-delay-ms=3600000",
+      "llm.moderation.queue.poll-delay-ms=3600000",
+      "llm.moderation.policy.refresh-enabled=false",
+      "llm.shadow.enabled=false",
+      "llm.shadow.dispatch-delay-ms=3600000",
+      "llm.calibrations.dispatch-delay-ms=3600000",
+      "llm.evaluations.resume-delay-ms=3600000",
+      "llm.evaluation.deferred-retry.delay-ms=3600000",
+      "llm.evaluation.deferred-retry.initial-delay-ms=3600000"
     })
 @EmbeddedKafka(
     partitions = 1,

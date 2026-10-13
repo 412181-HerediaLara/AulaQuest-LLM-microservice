@@ -39,12 +39,38 @@ public class KafkaEventProducer {
    * @param <T> tipo del payload del evento
    * @return el identificador generado para el evento encolado */
   public <T> UUID enqueue(String topic, String messageKey, String eventType, T payload) {
+    return enqueueEnvelope(topic, messageKey, eventType, payload).eventId();
+  }
+
+  /** @param topic topic por dominio (ver {@link KafkaTopics})
+   * @param messageKey Kafka Message Key del dominio
+   * @param eventType hecho del dominio en MAYÚSCULAS_CON_GUION_BAJO
+   * @param payload datos específicos del evento (serializados como JSON)
+   * @param <T> tipo del payload del evento
+   * @return {@code true} si insertó; {@code false} si era duplicado del índice */
+  public <T> boolean enqueueResult(String topic, String messageKey, String eventType, T payload) {
+    return enqueueEnvelope(topic, messageKey, eventType, payload).inserted();
+  }
+
+  /** @param topic topic destino
+   * @param messageKey clave de partición
+   * @param eventType hecho del dominio
+   * @param payload datos del evento
+   * @param <T> tipo del payload
+   * @return el id generado y si la fila se insertó */
+  private <T> Enqueued enqueueEnvelope(
+      String topic, String messageKey, String eventType, T payload) {
     UUID eventId = UUID.randomUUID();
     EventEnvelope<T> envelope =
         new EventEnvelope<>(eventId, eventType, OffsetDateTime.now(), producerId, payload);
-    outboxRepository.insert(envelope, topic, messageKey, requestId(), traceparent());
-    return eventId;
+    boolean inserted =
+        outboxRepository.insert(envelope, topic, messageKey, requestId(), traceparent());
+    return new Enqueued(eventId, inserted);
   }
+
+  /** @param eventId identificador generado para el evento
+   * @param inserted si la fila se insertó (no era duplicado del índice) */
+  private record Enqueued(UUID eventId, boolean inserted) { }
 
   /** @param eventType tipo del evento buscado
    * @param messageKey clave de partición del mensaje

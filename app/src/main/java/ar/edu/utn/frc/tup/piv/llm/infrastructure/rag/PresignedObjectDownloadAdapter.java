@@ -71,7 +71,7 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
   public PresignedObjectDownloadAdapter(
       @Value("${llm.rag.presigned-download.allowed-hosts:}") String allowedHostsParam,
       @Value("${llm.rag.extraction-timeout-ms:10000}") long timeoutMsParam,
-      @Value("${llm.rag.max-upload-bytes:26214400}") long maxBytesParam) {
+      @Value("${llm.rag.presigned-download.max-bytes:20971520}") long maxBytesParam) {
     this.http =
         HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NEVER)

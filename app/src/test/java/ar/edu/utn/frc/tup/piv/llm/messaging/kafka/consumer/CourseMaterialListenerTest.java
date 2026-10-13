@@ -354,6 +354,72 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aPublishedMaterialWithSizeBytesOverTheContractLimitGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    // El contrato de ingesta con Cursos admite size_bytes <= 20 MB (20971520).
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"size_bytes\":2048", "\"size_bytes\":20971521"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithSizeBytesAtTheContractLimitIsEnqueued() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"size_bytes\":2048", "\"size_bytes\":20971520"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), argThat(source -> source.sizeBytes() == 20971520L));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void aPublishedMaterialWithANonPdfMediaTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"application/pdf\"", "\"application/msword\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithAPdfMediaTypeInDifferentCaseIsEnqueued() {
+    // El contrato fija `application/pdf` en minúsculas; el consumidor lo acepta
+    // sin distinguir mayúsculas para no rechazar emisores que las cambian.
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"application/pdf\"", "\"Application/PDF\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    // El trabajo debe guardar el media_type canonizado (minúsculas): el worker
+    // revalida por igualdad y no debe caer en UNSUPPORTED_MEDIA_TYPE.
+    verify(materialIngestion)
+        .enqueue(eq(cohort), argThat(source -> "application/pdf".equals(source.mediaType())));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
   void aPublishedMaterialWithACohortThatIsNotAUuidGoesToDeadLetter() {
     String body =
         envelope(
@@ -378,6 +444,80 @@ class CourseMaterialListenerTest {
 
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
     verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void aRetiredMaterialWithoutVersionGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_RETIRED",
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"course_cohort_id\":\"" + cohort + "\","
+                + "\"retired_by\":\"" + UUID.randomUUID() + "\","
+                + "\"retired_at\":\"2026-10-06T19:00:00Z\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void aRetiredMaterialWithoutRetiredAtGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_RETIRED",
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+                + "\"course_cohort_id\":\"" + cohort + "\","
+                + "\"retired_by\":\"" + UUID.randomUUID() + "\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void archivesACohortAndRetiresItsMaterial() {
+    UUID cohort = UUID.randomUUID();
+    UUID archivedBy = UUID.randomUUID();
+    UUID docId = UUID.randomUUID();
+    when(ingestionJobs.cancelOpenForCourse(cohort)).thenReturn(3);
+    when(documents.findNotRetiredByCourse(cohort))
+        .thenReturn(
+            List.of(
+                new RagDocument(
+                    new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
+                    new RagDocument.Metadata("f", 1, 1, 1, "p"),
+                    new RagDocument.Lifecycle(true))));
+    String body =
+        envelope(
+            "COURSE_ARCHIVED",
+            "{\"course_cohort_id\":\"" + cohort + "\","
+                + "\"archived_at\":\"2026-10-06T20:00:00Z\","
+                + "\"final_state\":\"ARCHIVED\","
+                + "\"archived_by\":\"" + archivedBy + "\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(ingestionJobs).cancelOpenForCourse(cohort);
+    verify(versions)
+        .retireAll(
+            argThat(retired -> retired.size() == 1 && retired.get(0).id().equals(docId)),
+            eq(cohort),
+            eq(new RagVersionAuditPort.Actor(archivedBy, "req-1", TRACEPARENT)),
+            eq(CourseMaterialListener.ARCHIVED_REASON));
+  }
+
+  @Test
+  void anArchivedCohortWithoutCohortIdOrFinalStateGoesToDeadLetter() {
+    String body = envelope("COURSE_ARCHIVED", "{\"final_state\":\"ARCHIVED\"}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenForCourse(any());
   }
 
   @Test

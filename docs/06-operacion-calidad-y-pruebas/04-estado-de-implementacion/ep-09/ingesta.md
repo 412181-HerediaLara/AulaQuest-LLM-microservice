@@ -62,3 +62,14 @@ no acoplar permisos de RAG (EP-09) a los del tutor (EP-05).
 (validaciones de subida, indexado, diagramas `DESCONOCIDO` no se indexan, retiro de una fuente
 inexistente falla). Sin test de integración contra Postgres/pgvector real en esta pasada (ver
 `docs/estado-implementacion/ep-09/README.md`).
+
+## Notas de despliegue
+
+- **Tope de descarga prefirmada:** el límite de bytes al descargar el material publicado pasa de
+  `LLM_RAG_MAX_UPLOAD_BYTES` (25 MB) a `llm.rag.presigned-download.max-bytes` /
+  `LLM_RAG_PRESIGNED_MAX_BYTES` (20 MB por defecto). Un entorno que fijaba `LLM_RAG_MAX_UPLOAD_BYTES`
+  **pierde ese valor**: ajustar la variable nueva si hace falta.
+- **`media_type` de `COURSE_MATERIAL_PUBLISHED`:** se valida `application/pdf` sin distinguir
+  mayúsculas; `size_bytes` ≤ 20 MB.
+- **Migración `V98__event_outbox_unique_material_result.sql`:** deduplica `llm.event_outbox` y crea un
+  índice único parcial. Este PR mergea primero; `#174` renumera su bloque.

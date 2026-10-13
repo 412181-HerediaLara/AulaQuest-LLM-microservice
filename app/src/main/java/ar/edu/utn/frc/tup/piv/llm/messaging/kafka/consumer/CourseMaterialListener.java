@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -12,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -26,11 +28,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Consumidor idempotente de {@code courses.events} (Tema 02): material
- * publicado por referencia ({@code COURSE_MATERIAL_PUBLISHED}) y su baja
- * ({@code COURSE_MATERIAL_RETIRED}). Valida envelope, headers y descriptor,
- * deduplica por {@code eventId} y manda lo inválido a
- * {@code event_dead_letter} sin bloquear la partición. Corre en una
- * transacción. (HU #3964, T13/T14). */
+ * publicado por referencia ({@code COURSE_MATERIAL_PUBLISHED}), su baja
+ * ({@code COURSE_MATERIAL_RETIRED}) y el archivo/cierre de cohorte
+ * ({@code COURSE_ARCHIVED}). Valida envelope, headers y payload, deduplica por
+ * {@code eventId} y manda lo inválido a {@code event_dead_letter} sin bloquear
+ * la partición. Corre en una transacción. (HU #3964, T13/T14/T28). */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class CourseMaterialListener {
@@ -43,8 +45,16 @@ public class CourseMaterialListener {
   private static final String PUBLISHED = "COURSE_MATERIAL_PUBLISHED";
   /** Baja lógica de un material publicado. */
   private static final String RETIRED = "COURSE_MATERIAL_RETIRED";
+  /** Archivo o cierre de una cohorte: retira todo su material (#7613). */
+  private static final String ARCHIVED = "COURSE_ARCHIVED";
   /** Motivo auditado del retiro por baja en Cursos. */
   static final String RETIRED_REASON = "Material retirado en Cursos (COURSE_MATERIAL_RETIRED)";
+  /** Motivo auditado del retiro por cohorte archivada. */
+  static final String ARCHIVED_REASON = "Cohorte archivada en Cursos (COURSE_ARCHIVED)";
+  /** Estados finales admitidos del archivo de cohorte (adenda §6.1). */
+  private static final String STATE_ARCHIVED = "ARCHIVED";
+  /** Estado final de cohorte cerrada (adenda §6.1). */
+  private static final String STATE_CLOSED = "CLOSED";
   /** Algoritmo de huella admitido por el contrato. */
   private static final String SHA_256 = "SHA-256";
   /** Servicio dueño del material, exigido por el contrato §5.2. */
@@ -124,7 +134,7 @@ public class CourseMaterialListener {
     }
 
     String eventType = envelope.path("event_type").asText(null);
-    if (!isMaterialEvent(eventType)) {
+    if (!isSupportedEvent(eventType)) {
       LOG.warn(
           "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
       return;
@@ -153,6 +163,8 @@ public class CourseMaterialListener {
     JsonNode payload = envelope.path("payload");
     if (RETIRED.equals(eventType)) {
       retire(payload, correlation, key, rawValue);
+    } else if (ARCHIVED.equals(eventType)) {
+      archive(payload, correlation, key, rawValue);
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
@@ -174,7 +186,7 @@ public class CourseMaterialListener {
     String algorithm = text(contentHash, "algorithm");
     String hashValue = text(contentHash, "value");
     long sizeBytes = payload.path("size_bytes").asLong(0);
-    String mediaType = text(payload, "media_type");
+    String mediaType = normalizeMediaType(text(payload, "media_type"));
     String fileName = text(payload, "file_name");
     JsonNode ownership = payload.path("ownership");
     String uploadedBy = text(ownership, "uploaded_by");
@@ -280,11 +292,12 @@ public class CourseMaterialListener {
         || !SHA_256_HEX.matcher(nullToEmpty(published.hashValue())).matches()) {
       return "COURSE_MATERIAL_PUBLISHED con content_hash.algorithm o value inválidos";
     }
-    if (published.sizeBytes() < MIN_SIZE_BYTES) {
-      return "COURSE_MATERIAL_PUBLISHED sin size_bytes válido";
+    if (published.sizeBytes() < MIN_SIZE_BYTES
+        || published.sizeBytes() > DocumentUploadValidator.MATERIAL_CONTRACT_MAX_BYTES) {
+      return "COURSE_MATERIAL_PUBLISHED con size_bytes fuera del rango del contrato";
     }
-    if (isBlank(published.mediaType())) {
-      return "COURSE_MATERIAL_PUBLISHED sin media_type";
+    if (!DocumentUploadValidator.PDF_MEDIA_TYPE.equalsIgnoreCase(published.mediaType())) {
+      return "COURSE_MATERIAL_PUBLISHED con media_type distinto de application/pdf";
     }
     if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {
       return "COURSE_MATERIAL_PUBLISHED sin file_name válido";
@@ -324,11 +337,18 @@ public class CourseMaterialListener {
     String courseCohortId = text(payload, "course_cohort_id");
     String materialId = text(payload, "material_id");
     String retiredBy = text(payload, "retired_by");
-    if (!isUuid(courseCohortId) || !isUuid(materialId) || !isUuid(retiredBy)) {
+    int version = payload.path("version").asInt(0);
+    String retiredAt = text(payload, "retired_at");
+    if (!isUuid(courseCohortId)
+        || !isUuid(materialId)
+        || !isUuid(retiredBy)
+        || version < MIN_VERSION
+        || !isIsoZ(retiredAt)) {
       deadLetter(
           key,
           rawValue,
-          "COURSE_MATERIAL_RETIRED sin course_cohort_id, material_id o retired_by válidos");
+          "COURSE_MATERIAL_RETIRED sin course_cohort_id, material_id, retired_by, version"
+              + " o retired_at válidos");
       return;
     }
     retirement.retireMaterial(
@@ -337,6 +357,35 @@ public class CourseMaterialListener {
         new RagVersionAuditPort.Actor(
             UUID.fromString(retiredBy), correlation.requestId(), correlation.traceparent()),
         RETIRED_REASON);
+  }
+
+  /** Conecta el archivo o cierre de cohorte al retiro por curso (#7613): descarta
+   * los trabajos abiertos de la cohorte y retira su material con auditoría.
+   * @param payload nodo `payload` de un {@code COURSE_ARCHIVED}
+   * @param correlation headers de correlación del evento
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo, para dead-letter */
+  private void archive(JsonNode payload, Correlation correlation, String key, String rawValue) {
+    String courseCohortId = text(payload, "course_cohort_id");
+    String archivedAt = text(payload, "archived_at");
+    String finalState = text(payload, "final_state");
+    String archivedBy = text(payload, "archived_by");
+    if (!isUuid(courseCohortId)
+        || !isIsoZ(archivedAt)
+        || !isFinalState(finalState)
+        || (archivedBy != null && !isUuid(archivedBy))) {
+      deadLetter(
+          key,
+          rawValue,
+          "COURSE_ARCHIVED sin course_cohort_id, archived_at o final_state válidos");
+      return;
+    }
+    RagVersionAuditPort.Actor actor =
+        new RagVersionAuditPort.Actor(
+            archivedBy == null ? null : UUID.fromString(archivedBy),
+            correlation.requestId(),
+            correlation.traceparent());
+    retirement.retireCourse(UUID.fromString(courseCohortId), actor, ARCHIVED_REASON);
   }
 
   /** Envía al dead-letter redactando la URL prefirmada (secreto) del payload.
@@ -365,8 +414,21 @@ public class CourseMaterialListener {
     return rawValue;
   }
 
-  private static boolean isMaterialEvent(String eventType) {
-    return PUBLISHED.equals(eventType) || RETIRED.equals(eventType);
+  private static boolean isSupportedEvent(String eventType) {
+    return PUBLISHED.equals(eventType) || RETIRED.equals(eventType) || ARCHIVED.equals(eventType);
+  }
+
+  private static boolean isFinalState(String value) {
+    return STATE_ARCHIVED.equals(value) || STATE_CLOSED.equals(value);
+  }
+
+  /** Canoniza el {@code media_type} a minúsculas para que el trabajo guarde el
+   * valor del contrato: el worker revalida por igualdad y no debe rechazar por
+   * diferencias de mayúsculas.
+   * @param value tipo declarado por Cursos
+   * @return el tipo en minúsculas, o {@code null} si no vino */
+  private static String normalizeMediaType(String value) {
+    return value == null ? null : value.toLowerCase(Locale.ROOT);
   }
 
   private static String text(JsonNode payload, String field) {
