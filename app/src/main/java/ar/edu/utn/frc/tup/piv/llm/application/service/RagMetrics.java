@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -164,7 +165,7 @@ public final class RagMetrics {
 
   /** Constructor sin registro: no cuenta nada. */
   public RagMetrics() {
-    this(null, Clock.systemUTC(), DEFAULT_MATERIAL_METRICS_MAX_PAIRS,
+    this((MeterRegistry) null, Clock.systemUTC(), DEFAULT_MATERIAL_METRICS_MAX_PAIRS,
         DEFAULT_MATERIAL_METRICS_IDLE_TTL);
   }
 
@@ -176,17 +177,30 @@ public final class RagMetrics {
   }
 
   /**
-   * @param metersParam registro Micrometer, o {@code null} si no hay uno
+   * @param metersProvider proveedor del registro Micrometer (puede no existir)
    * @param clockParam reloj para la inactividad de las series
    * @param maxPairsParam capacidad máxima de pares de detalle
    * @param idleTtlParam tiempo máximo sin actividad de un par de detalle
    */
   @Autowired
   public RagMetrics(
-      @Autowired(required = false) MeterRegistry metersParam,
+      ObjectProvider<MeterRegistry> metersProvider,
       Clock clockParam,
       @Value("${llm.rag.observability.material-metrics.max-pairs:1000}") int maxPairsParam,
       @Value("${llm.rag.observability.material-metrics.idle-ttl:PT24H}") Duration idleTtlParam) {
+    this(metersProvider.getIfAvailable(), clockParam, maxPairsParam, idleTtlParam);
+  }
+
+  /** Constructor canónico; los públicos delegan acá.
+   * @param metersParam registro Micrometer, o {@code null} si no hay uno
+   * @param clockParam reloj para la inactividad de las series
+   * @param maxPairsParam capacidad máxima de pares de detalle
+   * @param idleTtlParam tiempo máximo sin actividad de un par de detalle */
+  public RagMetrics(
+      MeterRegistry metersParam,
+      Clock clockParam,
+      int maxPairsParam,
+      Duration idleTtlParam) {
     this.meters = metersParam;
     this.clock = clockParam == null ? Clock.systemUTC() : clockParam;
     this.materialMetricsMaxPairs = Math.max(1, maxPairsParam);
