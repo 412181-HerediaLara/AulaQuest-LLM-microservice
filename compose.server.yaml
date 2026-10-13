@@ -114,6 +114,11 @@ services:
       # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
       # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
       LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
+      # Moderación de chat (EP-08): claves de los clasificadores. Sin ellas ninguno se registra y toda decisión
+      # sale PENDING hasta vencer. omni toma la clave contextual; el safeguard de Groq reusa GROQ_API_KEY salvo
+      # que se defina una propia.
+      LLM_MODERATION_CONTEXTUAL_API_KEY: "${LLM_MODERATION_CONTEXTUAL_API_KEY:-}"
+      LLM_MODERATION_LLAMA_GUARD_API_KEY: "${LLM_MODERATION_LLAMA_GUARD_API_KEY:-${GROQ_API_KEY:-}}"
       # JWKS a través del API Gateway (nunca a users-service directo)
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"
