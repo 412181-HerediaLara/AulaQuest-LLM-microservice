@@ -43,6 +43,51 @@ class EventOutboxMaterialResultUniqueIT extends AbstractIntegrationIT {
     assertThat(materialIndexedRows()).isEqualTo(1);
   }
 
+  @Test
+  @DisplayName("Un event_id repetido de un resultado de material no se traga (la PK ya no está bajo DO NOTHING)")
+  void aRepeatedEventIdOnAMaterialResultIsNotSwallowed() {
+    UUID eventId = UUID.randomUUID();
+    EventEnvelope<MaterialIndexedPayload> first =
+        new EventEnvelope<>(
+            eventId,
+            "MATERIAL_INDEXED",
+            OffsetDateTime.now(),
+            "tema-07-llm-service",
+            new MaterialIndexedPayload(materialId, 1, cohortId, 3));
+    outbox.insert(first, "llm.events", materialId, "req-1", "trace-1");
+
+    // Mismo event_id pero otro material: solo puede chocar la PK, que ya no se ignora.
+    EventEnvelope<MaterialIndexedPayload> again =
+        new EventEnvelope<>(
+            eventId,
+            "MATERIAL_INDEXED",
+            OffsetDateTime.now(),
+            "tema-07-llm-service",
+            new MaterialIndexedPayload(UUID.randomUUID().toString(), 1, cohortId, 3));
+
+    assertThatThrownBy(
+            () -> outbox.insert(again, "llm.events", UUID.randomUUID().toString(), "req-2", "trace-2"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  @DisplayName("Un event_id repetido de un evento que no es de material tampoco se traga")
+  void aRepeatedEventIdOnANonMaterialEventIsNotSwallowed() {
+    UUID eventId = UUID.randomUUID();
+    String key = UUID.randomUUID().toString();
+    EventEnvelope<String> first =
+        new EventEnvelope<>(
+            eventId, "SCORE_CALCULATED", OffsetDateTime.now(), "tema-07-llm-service", "{}");
+    outbox.insert(first, "llm.events", key, "req-1", "trace-1");
+
+    EventEnvelope<String> again =
+        new EventEnvelope<>(
+            eventId, "SCORE_CALCULATED", OffsetDateTime.now(), "tema-07-llm-service", "{}");
+
+    assertThatThrownBy(() -> outbox.insert(again, "llm.events", key, "req-2", "trace-2"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
   private EventEnvelope<MaterialIndexedPayload> envelope(MaterialIndexedPayload payload) {
     return new EventEnvelope<>(
         UUID.randomUUID(), "MATERIAL_INDEXED", OffsetDateTime.now(), "tema-07-llm-service", payload);

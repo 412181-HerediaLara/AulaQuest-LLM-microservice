@@ -62,12 +62,14 @@ public class EventOutboxRepository {
       String requestId,
       String traceparent) {
     jdbc.update(
-        // Idempotencia de resultados de material (#7611): un duplicado por el índice único
-        // parcial `event_outbox_unique_material_result` se ignora en vez de romper la
-        // transacción.
+        // Idempotencia de resultados de material (#7611): SOLO el duplicado
+        // por el índice único parcial `event_outbox_unique_material_result`
+        // se ignora. Un choque de la PK (event_id) ya no se traga: un
+        // event_id repetido es un bug, no un duplicado legítimo.
         "insert into llm.event_outbox (event_id, topic, message_key, event_type, producer,"
             + " occurred_at, payload, request_id, traceparent) values (?, ?, ?, ?, ?, ?, ?::jsonb,"
-            + " ?, ?) on conflict do nothing",
+            + " ?, ?) on conflict (event_type, message_key, (payload ->> 'version'))"
+            + " where event_type in ('MATERIAL_INDEXED', 'MATERIAL_INDEXING_FAILED') do nothing",
         envelope.eventId(),
         topic,
         messageKey,
