@@ -1,0 +1,10 @@
+# Overlay opcional: reenvía la clave de Groq al contenedor para usar el proveedor real. La clave vive en
+# llm-service/.env (ignorado por git), nunca en este archivo.
+# Solo habilita el proveedor: no reasigna funciones. Si el volumen local ya arrancó con el bot (el default de
+# compose.yaml), TUTOR y EVALUATOR siguen en el modelo fake hasta reasignarlas con
+# PUT /api/llm/model-assignments/{function} o arrancar con el volumen borrado.
+services:
+  llm-service:
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}

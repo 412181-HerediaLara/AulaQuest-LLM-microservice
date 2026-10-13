@@ -1,0 +1,460 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Indexa el texto ya extraído de un material del curso con chunking,
+ * embeddings y pgvector, con Shadow Indexing atómico al reemplazar versión.
+ *
+ * <p>Riesgo aceptado: sin heartbeat, un job que tarde más que el umbral de 15
+ * minutos se recupera como huérfano. Con fuentes largas, agregarlo antes que
+ * subir el umbral. */
+@Service
+public class RagMaterialIndexer {
+  /** Diagnóstico de lotes de embeddings fallidos. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagMaterialIndexer.class);
+  /** Longitud del extracto de preview guardado con el documento. */
+  private static final int PREVIEW_LENGTH = 250;
+  /** Largo máximo del nombre visible (columna VARCHAR(255)). */
+  private static final int FILE_NAME_MAX_LENGTH = 255;
+
+  /** Almacén vectorial donde se indexan los chunks. */
+  private final VectorStorePort vectorStore;
+  /** Repositorio de documentos RAG. */
+  private final RagDocumentRepository documents;
+  /** Clasifica y persiste las páginas del material (HU #3989). */
+  private final PageClassificationService pageClassification;
+  /** Evalúa y persiste la calidad de la ingesta (HU #3989). */
+  private final RagQualityService quality;
+
+  /** Cola de ingesta: permite confirmar que el trabajo sigue vigente. */
+  private final RagIngestionJobRepository ingestionJobs;
+  /** Vectorización de los chunks. */
+  private final EmbeddingInvocationService embeddings;
+  /** Divide el texto extraído en fragmentos indexables. */
+  private final TextChunker chunker;
+  /** Construye los chunks visuales del PDF (HU #3989). */
+  private final RagVisualIndexer visualIndexer;
+  /** Timeout aplicado a la generación de embeddings. */
+  private final Duration embeddingTimeout;
+  /** Envuelve el switch de Shadow Indexing en una transacción. */
+  private final TransactionTemplate transactionTemplate;
+  /** Auditoría de transiciones de versión (#3986), o {@code null} sin ella. */
+  private final RagVersionAuditPort audit;
+
+  /** Post-proceso que escribe el indexador en la transacción del documento.
+   * @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad
+   * @param audit auditoría de transiciones de versión (#3986), o {@code null} */
+  public record Writers(
+      PageClassificationService pageClassification,
+      RagQualityService quality,
+      RagVersionAuditPort audit) { }
+
+  /** Almacenes y post-proceso que escribe el indexador.
+   * @param vectorStore almacén vectorial
+   * @param documents repositorio de documentos RAG
+   * @param ingestionJobs cola de ingesta, para confirmar que el job sigue vigente
+   * @param writers clasificación, calidad y auditoría */
+  public record Stores(
+      VectorStorePort vectorStore,
+      RagDocumentRepository documents,
+      RagIngestionJobRepository ingestionJobs,
+      Writers writers) {
+
+    /** Sin auditoría de versiones (pruebas que no la ejercitan).
+     * @param vectorStoreParam almacén vectorial
+     * @param documentsParam repositorio de documentos RAG
+     * @param ingestionJobsParam cola de ingesta
+     * @param pageClassificationParam clasifica y persiste las páginas
+     * @param qualityParam evalúa y persiste la calidad */
+    public Stores(
+        VectorStorePort vectorStoreParam,
+        RagDocumentRepository documentsParam,
+        RagIngestionJobRepository ingestionJobsParam,
+        PageClassificationService pageClassificationParam,
+        RagQualityService qualityParam) {
+      this(
+          vectorStoreParam,
+          documentsParam,
+          ingestionJobsParam,
+          new Writers(pageClassificationParam, qualityParam, null));
+    }
+  }
+
+  /** Resultado de indexar un material (#7444/#7611).
+   * @param document documento que quedó indexado, que puede ser de una versión
+   *     ya existente si el trabajo reutilizó contenido o quedó superado
+   * @param reportedVersion versión a reportar a Cursos */
+  public record Indexed(RagDocument document, int reportedVersion) { }
+
+  /** @param stores almacenes y post-proceso donde se indexa
+   * @param embeddingsParam vectorización de chunks
+   * @param chunkerParam segmentador de texto
+   * @param visualIndexerParam construye los chunks visuales del PDF
+   * @param transactionManagerParam gestor de transacciones
+   * @param embeddingTimeoutMs timeout de embeddings, en milisegundos */
+  public RagMaterialIndexer(
+      Stores stores,
+      EmbeddingInvocationService embeddingsParam,
+      TextChunker chunkerParam,
+      RagVisualIndexer visualIndexerParam,
+      PlatformTransactionManager transactionManagerParam,
+      @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs) {
+    this.vectorStore = stores.vectorStore();
+    this.documents = stores.documents();
+    this.ingestionJobs = stores.ingestionJobs();
+    this.pageClassification = stores.writers().pageClassification();
+    this.quality = stores.writers().quality();
+    this.audit = stores.writers().audit();
+    this.embeddings = embeddingsParam;
+    this.chunker = chunkerParam;
+    this.visualIndexer = visualIndexerParam;
+    this.embeddingTimeout = Duration.ofMillis(embeddingTimeoutMs);
+    this.transactionTemplate = new TransactionTemplate(transactionManagerParam);
+  }
+
+  /** @param job trabajo de ingesta reclamado
+   * @param pages páginas del material, en orden
+   * @return el documento indexado y la versión a reportar */
+  public Indexed ingestText(RagIngestionJob job, List<ExtractedPage> pages) {
+    return ingestText(job, pages, null);
+  }
+
+  /** Indexa el texto; reutiliza una versión con el mismo hash sin registrar la
+   * nueva (#4605) y devuelve la versión a reportar a Cursos (#7444/#7611).
+   * @param job trabajo de ingesta reclamado
+   * @param pages páginas del material, en orden
+   * @param bytes contenido crudo del PDF, o {@code null} sin archivo
+   * @return el documento indexado y la versión a reportar */
+  public Indexed ingestText(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
+    UUID courseCohortId = job.courseCohortId();
+    String contentId = job.contentId();
+    int version = job.version();
+    if (courseCohortId == null) {
+      throw new IllegalArgumentException("courseCohortId es obligatorio");
+    }
+    if (pages == null || pages.isEmpty()) {
+      throw new IllegalArgumentException("El texto extraído es obligatorio");
+    }
+    Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
+    if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
+      // Evento fuera de orden o reentrega: la versión activa ya es igual o más
+      // nueva, así que el job quedó superado. Se reporta la versión activa (la
+      // que sí está indexada), no la del job.
+      RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
+      return new Indexed(active, active.version());
+    }
+
+    // Tarea #4605 (CA2): si el mismo contenido ya fue indexado, no se vuelve a
+    // vectorizar ni se crea una versión duplicada. El hash cubre archivos
+    // (bytes) y materiales web/video (texto extraído).
+    String contentHash = contentHash(bytes, pages);
+    Optional<RagDocument> alreadyIndexed =
+        contentHash == null
+            ? Optional.empty()
+            : documents.findByContentAndHash(courseCohortId, contentId, contentHash);
+    if (alreadyIndexed.isPresent()) {
+      LOG.info(
+          "Material idéntico ya indexado; se omite el reprocesamiento [cohorte={}, contentId={},"
+              + " hash={}]",
+          courseCohortId,
+          contentId,
+          contentHash);
+      // Contenido idéntico: la versión del job queda servida por la huella ya
+      // existente, así que se reporta la del job, que es la que Cursos espera.
+      return new Indexed(alreadyIndexed.get(), version);
+    }
+
+    String fileName = materialName(job.source(), contentId);
+    UUID documentId = UUID.randomUUID();
+    List<DocumentChunk> chunks =
+        new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
+    List<ExtractedPage> classifiedPages =
+        appendVisualChunks(courseCohortId, documentId, fileName, bytes, pages, chunks);
+    List<RagPage> classified = pageClassification.classify(classifiedPages);
+    boolean ocrTruncated =
+        appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+    String text =
+        classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
+    String preview =
+        text.length() > PREVIEW_LENGTH ? text.substring(0, PREVIEW_LENGTH) + "..." : text;
+    List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
+    // La red (embeddings) queda FUERA de la transacción. Se vectoriza por lotes:
+    // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job.
+    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts);
+
+    boolean replacing = !documents.findActiveByContent(courseCohortId, contentId).isEmpty();
+    RagDocument document =
+        new RagDocument(
+            new RagDocument.Identity(documentId, courseCohortId, OffsetDateTime.now()),
+            new RagDocument.Metadata(
+                fileName,
+                text.getBytes(StandardCharsets.UTF_8).length,
+                pages.size(),
+                chunks.size(),
+                preview,
+                job.sourceType().name(),
+                version,
+                contentId),
+            // Si reemplaza, entra inactivo hasta que el switch lo active.
+            new RagDocument.Lifecycle(!replacing));
+
+    // Escrituras y switch en una sola transacción: o queda todo, o nada.
+    Function<RagDocument, RagDocument> write =
+        toWrite -> transactionTemplate.<RagDocument>execute(
+        status -> {
+          // Última comprobación antes de escribir: si el material se dio de baja
+          // mientras se generaban los embeddings, el trabajo ya no está RUNNING y
+          // persistir aquí lo resucitaría por encima de la baja.
+          if (!ingestionJobs.isRunning(job.id())) {
+            throw new MaterialRemovedException(contentId);
+          }
+          // #7608: si otro proceso del mismo material ya escribió, se aborta.
+          documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
+          documents.saveMaterial(toWrite, job.source(), contentHash);
+          pageClassification.persist(documentId, classified);
+          List<ExtractedPage> indexed =
+              IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks);
+          if (ocrTruncated) {
+            quality.evaluateAndPersistIncomplete(
+                documentId, courseCohortId, contentId, version, indexed);
+          } else {
+            quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
+          }
+          vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+          auditIndexed(toWrite, contentId, version);
+          return toWrite;
+        });
+    return writeOrYield(write, document);
+  }
+
+  /** Escribe la versión; si otra del mismo material entró activa mientras se
+   * vectorizaba (índice de V75), rehace la escritura con los mismos embeddings.
+   * @param write escritura transaccional de la versión
+   * @param document versión a escribir
+   * @return la versión escrita con la versión a reportar a Cursos */
+  private Indexed writeOrYield(
+      Function<RagDocument, RagDocument> write, RagDocument document) {
+    UUID courseCohortId = document.courseCohortId();
+    String contentId = document.contentId();
+    int version = document.version();
+    try {
+      // Escritura nueva o reutilización por huella idéntica: en ambos casos el
+      // contenido del job queda indexado y se reporta su versión.
+      return new Indexed(
+          MaterialAlreadyIndexedException.orExisting(() -> write.apply(document)), version);
+    } catch (DuplicateKeyException collision) {
+      if (!RagDocumentRepository.isOneActiveVersionCollision(collision)) {
+        throw collision;
+      }
+      // La transacción fallida quedó abortada: se rehace en una nueva, igual que
+      // haría el reintento del job pero sin volver a vectorizar.
+      LOG.info(
+          "Versión concurrente del mismo material; se reevalúa sin reintentar el job"
+              + " [cohorte={}, contentId={}, version={}]",
+          courseCohortId,
+          contentId,
+          version);
+      if (documents.activeVersion(courseCohortId, contentId)
+          .filter(active -> active >= version)
+          .isPresent()) {
+        RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
+        return new Indexed(active, active.version());
+      }
+      RagDocument passive =
+          new RagDocument(
+              document.identity(), document.metadata(), new RagDocument.Lifecycle(false));
+      return new Indexed(
+          MaterialAlreadyIndexedException.orExisting(() -> write.apply(passive)), version);
+    }
+  }
+
+  /** Registra que la versión quedó lista y, si es la primera del material,
+   * que entró activa (#3986). Corre en la transacción de la indexación.
+   * @param document versión recién indexada
+   * @param contentId material en Tema 02
+   * @param version número de versión */
+  private void auditIndexed(RagDocument document, String contentId, int version) {
+    if (audit == null) {
+      return;
+    }
+    var ref =
+        new RagVersionAuditPort.VersionRef(
+            document.courseCohortId(), document.id(), contentId, version);
+    audit.record(
+        new RagVersionAuditPort.Transition(
+            ref,
+            null,
+            MaterialVersionState.READY,
+            RagVersionAuditPort.Actor.system(),
+            "Versión indexada"));
+    if (document.active()) {
+      audit.record(
+          new RagVersionAuditPort.Transition(
+              ref,
+              MaterialVersionState.READY,
+              MaterialVersionState.ACTIVE,
+              RagVersionAuditPort.Actor.system(),
+              "Primera versión del material: entra activa"));
+    }
+  }
+
+  // Diagramas y tablas del PDF recién extraído (HU #3989); sin bytes, no hay.
+  private List<ExtractedPage> appendVisualChunks(
+      UUID courseCohortId,
+      UUID documentId,
+      String fileName,
+      byte[] bytes,
+      List<ExtractedPage> pages,
+      List<DocumentChunk> chunks) {
+    if (bytes == null || bytes.length == 0) {
+      return pages;
+    }
+    Set<Integer> diagramPages =
+        visualIndexer.appendDiagramChunks(courseCohortId, documentId, fileName, bytes, chunks);
+    List<ExtractedPage> classifiedPages = visualIndexer.withDiagramSignal(pages, diagramPages);
+    visualIndexer.appendTableChunks(courseCohortId, documentId, fileName, bytes, chunks);
+    return classifiedPages;
+  }
+
+  private boolean appendOcrChunks(
+      UUID courseCohortId,
+      UUID documentId,
+      String fileName,
+      byte[] bytes,
+      List<RagPage> classified,
+      List<DocumentChunk> chunks) {
+    if (bytes == null || bytes.length == 0) {
+      return false;
+    }
+    return visualIndexer.appendOcrChunks(
+        new RagVisualIndexer.Source(courseCohortId, documentId, fileName),
+        bytes,
+        classified,
+        chunks);
+  }
+
+  /** Vectoriza por lotes tolerando fallos parciales: un lote que falla deja sus
+   * fragmentos sin vector en vez de abortar la ingesta (consistente con el
+   * upload sincrónico).
+   * @param texts textos de los fragmentos, en orden
+   * @return un resultado por texto; {@code null} si el lote falló */
+  private List<EmbeddingResult> embedInLots(List<String> texts) {
+    List<EmbeddingResult> results = new ArrayList<>(texts.size());
+    for (int from = 0; from < texts.size(); from += RagIngestionService.EMBEDDING_LOT_SIZE) {
+      List<String> lot =
+          texts.subList(from, Math.min(from + RagIngestionService.EMBEDDING_LOT_SIZE, texts.size()));
+      try {
+        List<EmbeddingResult> embedded = embeddings.embedBatch(lot, embeddingTimeout);
+        for (int i = 0; i < lot.size(); i++) {
+          results.add(i < embedded.size() ? embedded.get(i) : null);
+        }
+      } catch (RuntimeException failure) {
+        LOG.warn(
+            "Lote de embeddings fallido, fragmentos pendientes [desde={}, hasta={}, motivo={}]",
+            from,
+            from + lot.size(),
+            failure.getClass().getSimpleName());
+        results.addAll(java.util.Collections.nCopies(lot.size(), null));
+      }
+    }
+    return results;
+  }
+
+  /** @param bytes contenido indexado, o {@code null}
+   * @param pages páginas extraídas, usadas como contenido para materiales sin
+   *     archivo (LINK/VIDEO)
+   * @return el SHA-256 hexadecimal del contenido, o {@code null} si no hay
+   *     contenido que hashear */
+  private static String contentHash(byte[] bytes, List<ExtractedPage> pages) {
+    byte[] payload;
+    if (bytes != null && bytes.length > 0) {
+      payload = bytes;
+    } else {
+      String text =
+          pages == null
+              ? ""
+              : pages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
+      payload = text.getBytes(StandardCharsets.UTF_8);
+    }
+    if (payload.length == 0) {
+      return null;
+    }
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException(exception);
+    }
+  }
+
+  /** El material fue dado de baja mientras se procesaba su trabajo. Desenrolla
+   * la transacción de escritura; el job ya está en DEAD_LETTER y no se emite
+   * evento de fallo, porque el material fue retirado, no falló. */
+  public static final class MaterialRemovedException extends RuntimeException {
+    /** Versión de serialización. */
+    private static final long serialVersionUID = 1L;
+
+    /** @param contentId material dado de baja */
+    public MaterialRemovedException(String contentId) {
+      super("El material fue dado de baja mientras se ingestaba [contentId=" + contentId + "]");
+    }
+  }
+
+  /** Nombre visible del material: con descriptor usa el {@code fileName} de
+   * Cursos; nunca deriva el nombre de {@code source.url()} para FILE (es la URL
+   * prefirmada, un secreto). LINK/VIDEO/legacy sí usan su URL.
+   * @param source material a indexar
+   * @param contentId identidad del material
+   * @return nombre visible, acotado al largo de la columna */
+  private String materialName(RagIngestionJob.Source source, String contentId) {
+    if (source.fileName() != null && !source.fileName().isBlank()) {
+      return truncate(source.fileName());
+    }
+    String base =
+        source.url() != null && !source.url().isBlank() ? source.url() : "Material " + contentId;
+    if (source.sourceType() == SourceType.VIDEO) {
+      base = "Video " + base;
+    }
+    return truncate(base);
+  }
+
+  private static String truncate(String name) {
+    return name.length() > FILE_NAME_MAX_LENGTH
+        ? name.substring(0, FILE_NAME_MAX_LENGTH)
+        : name;
+  }
+}

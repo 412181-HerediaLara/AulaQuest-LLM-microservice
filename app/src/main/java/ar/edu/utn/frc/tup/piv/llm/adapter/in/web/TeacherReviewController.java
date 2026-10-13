@@ -1,0 +1,90 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AppealPageResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.CorrectionRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.CorrectionResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAppealService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationCorrectionService;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/** El docente lista las apelaciones y corrige una nota (US #4424). */
+@RestController
+@RequestMapping("${app.api.private-path}/courses/{courseId}")
+public class TeacherReviewController {
+  /** Listado de apelaciones. */
+  private final EvaluationAppealService appeals;
+
+  /** Registro de correcciones. */
+  private final EvaluationCorrectionService corrections;
+
+  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  private final GoldenSetAuthorization identity;
+
+  /** Verifica que el llamador sea docente del curso. */
+  private final CourseAuthorization courses;
+
+  /** @param appealsParam listado de apelaciones
+   * @param correctionsParam registro de correcciones
+   * @param identityParam resolución de identidad del llamador
+   * @param coursesParam autorización de rol docente sobre el curso */
+  public TeacherReviewController(
+      EvaluationAppealService appealsParam,
+      EvaluationCorrectionService correctionsParam,
+      GoldenSetAuthorization identityParam,
+      CourseAuthorization coursesParam) {
+    this.appeals = appealsParam;
+    this.corrections = correctionsParam;
+    this.identity = identityParam;
+    this.courses = coursesParam;
+  }
+
+  /** Lista las apelaciones del curso, de la más reciente a la más antigua.
+   * @param courseId curso a consultar
+   * @param status OPEN, RESOLVED o REJECTED; sin valor, todas
+   * @param page página, desde 0
+   * @param size tamaño de página, de 1 a 100
+   * @return la página de apelaciones */
+  @GetMapping("/appeals")
+  public AppealPageResponse list(
+      @PathVariable UUID courseId,
+      @RequestParam(required = false) String status,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    authorize(courseId);
+    return AppealPageResponse.from(appeals.list(courseId, status, page, size));
+  }
+
+  /** Corrige o confirma la nota de un intento del curso.
+   * @param courseId curso del docente
+   * @param attemptId intento a revisar
+   * @param request origen, resultado, nota y dimensiones nuevas y motivo
+   * @return la corrección registrada */
+  @PostMapping("/attempts/{attemptId}/evaluation/corrections")
+  @ResponseStatus(HttpStatus.CREATED)
+  public CorrectionResponse correct(
+      @PathVariable UUID courseId,
+      @PathVariable UUID attemptId,
+      @RequestBody CorrectionRequest request) {
+    CallerIdentity actor = authorize(courseId);
+    return CorrectionResponse.from(
+        corrections.correct(courseId, attemptId, actor.delegatedUserId(), request.toCommand()));
+  }
+
+  private CallerIdentity authorize(UUID courseId) {
+    var actor = identity.require();
+    courses.requireTeacher(courseId, actor);
+    return actor;
+  }
+}

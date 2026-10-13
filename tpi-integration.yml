@@ -1,0 +1,7 @@
+llm-service:
+  segment: llm
+  port: 8084
+  team: llm
+  database: postgres
+  offers: [llm.golden-set.manage, llm.rubric-template.manage, llm.institutional-calibration.manage, llm.tutor.interact, llm.rag.query, moderation:decide]
+  needs: [course.enrollment.read, course.cohorts.read]

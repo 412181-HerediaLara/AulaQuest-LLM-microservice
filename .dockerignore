@@ -1,10 +1,11 @@
+# El Dockerfile compila desde el codigo dentro del contenedor, asi que src/ y los modulos
+# NO se excluyen (a diferencia del scaffolding, que copiaba un jar ya construido).
 .git
-.github
-src
-target/classes
-target/generated-sources
-target/generated-test-sources
-target/maven-archiver
-target/maven-status
-target/surefire-reports
-target/test-classes
+.idea
+.env
+**/.DS_Store
+**/target
+**/*.bak
+docs
+docsV2
+demo

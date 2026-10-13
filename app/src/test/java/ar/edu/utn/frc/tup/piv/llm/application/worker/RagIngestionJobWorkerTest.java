@@ -1,0 +1,720 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
+import java.io.UncheckedIOException;
+import java.net.SocketTimeoutException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
+
+class RagIngestionJobWorkerTest {
+  /** Instante fijo: hace determinista el cálculo del próximo intento. */
+  private static final Instant NOW = Instant.parse("2026-10-03T12:00:00Z");
+
+  /** El mismo instante en el huso que usa el worker. */
+  private static final OffsetDateTime NOW_UTC = NOW.atOffset(ZoneOffset.UTC);
+
+  /** Backoff de la US #4446: 30 s, 2 min y 5 min. */
+  private static final List<Duration> BACKOFF =
+      List.of(Duration.ofSeconds(30), Duration.ofSeconds(120), Duration.ofSeconds(300));
+
+  private final UUID cohort = UUID.randomUUID();
+  private RagIngestionJobRepository jobs;
+  private RagMaterialIndexer ingestion;
+  private UrlExtractionPort urlExtraction;
+  private CourseContentPort courseContent;
+  private ObjectDownloadPort objectDownload;
+  private VideoTranscriptPort videoTranscript;
+  private DocumentExtractionPort documentExtraction;
+  private RagIngestionFailureReporter failures;
+  private Clock clock;
+  private RagIngestionJobWorker worker;
+
+  @BeforeEach
+  void setUp() {
+    jobs = mock(RagIngestionJobRepository.class);
+    ingestion = mock(RagMaterialIndexer.class);
+    urlExtraction = mock(UrlExtractionPort.class);
+    courseContent = mock(CourseContentPort.class);
+    objectDownload = mock(ObjectDownloadPort.class);
+    videoTranscript = mock(VideoTranscriptPort.class);
+    documentExtraction = mock(DocumentExtractionPort.class);
+    failures = mock(RagIngestionFailureReporter.class);
+    when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(true);
+    clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    worker = newWorker(true);
+  }
+
+  private RagIngestionJobWorker newWorker(boolean videoEnabled) {
+    return newWorker(videoEnabled, BACKOFF);
+  }
+
+  private RagIngestionJobWorker newWorker(boolean videoEnabled, List<Duration> backoff) {
+    return new RagIngestionJobWorker(
+        new RagIngestionJobWorker.Dependencies(
+            jobs,
+            ingestion,
+            new RagIngestionJobWorker.Extractors(
+                urlExtraction,
+                new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload),
+                videoTranscript,
+                documentExtraction,
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
+            failures,
+            new RagMetrics()),
+        new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
+  }
+
+  @Test
+  void aWorkerWithNoBackoffConfiguredRefusesToStart() {
+    // Sin la guarda del constructor, backoffFor() indexaría una lista vacía en el
+    // primer reintento: revienta con el job ya RUNNING y la ingesta a medias.
+    assertThatThrownBy(() -> newWorker(true, List.of()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("ingestion-backoff-ms");
+  }
+
+  private RagIngestionJob job(SourceType type, String url, String transcriptUrl, int version) {
+    return job(type, url, transcriptUrl, version, 0);
+  }
+
+  private RagIngestionJob job(
+      SourceType type, String url, String transcriptUrl, int version, int attempts) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            "c1", type, url, transcriptUrl, version, new RagIngestionJob.Correlation("tp", "req")),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
+  }
+
+  /** @return un trabajo FILE con el descriptor de referencia del contrato */
+  private RagIngestionJob fileJob(String url, int version) {
+    return fileJob(url, version, 0);
+  }
+
+  /** @return un trabajo FILE de referencia que ya consumió {@code attempts} intentos */
+  private RagIngestionJob fileJob(String url, int version, int attempts) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            "c1", SourceType.FILE, url, null, version,
+            new RagIngestionJob.Correlation("tp", "req"),
+            "course-materials/cohorts/x/f.pdf", DECLARED_HASH, "application/pdf", "f.pdf",
+            1024L, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
+  }
+
+  /** Huella declarada en el descriptor de {@link #fileJob}. */
+  private static final String DECLARED_HASH = "a".repeat(64);
+
+  /** @return lo que devuelve el almacenamiento cuando la huella coincide */
+  private static DownloadedObject stored(byte[] bytes) {
+    return new DownloadedObject(bytes, DECLARED_HASH);
+  }
+
+  /** @return el instante exacto al que el worker reprogramó el trabajo. */
+  private OffsetDateTime capturedNextAttemptAt() {
+    ArgumentCaptor<OffsetDateTime> captor = ArgumentCaptor.forClass(OffsetDateTime.class);
+    verify(jobs).requeue(any(), anyInt(), captor.capture(), any());
+    return captor.getValue();
+  }
+
+  private RagDocument document() {
+    return new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("f", 1, 1, 1, "p"),
+        new RagDocument.Lifecycle(true));
+  }
+
+  private void onlyOneJob(RagIngestionJob job) {
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+  }
+
+  @Test
+  void processesALinkJobEndToEnd() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    RagDocument indexed = document();
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(indexed, 1));
+
+    worker.processNext();
+
+    verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "texto principal")), null);
+    verify(failures).completeAndReport(job, indexed, 1);
+  }
+
+  @Test
+  void aJobClosedWhileIndexingRecordsNoSuccess() {
+    // Retirado mientras se indexaba: el reporter no cierra el trabajo ni publica.
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(eq(job), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+    when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(false);
+
+    worker.processNext();
+
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aQualityRejectionLeavesTheJobInFailedForRetry() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    var report =
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
+            UUID.randomUUID(), cohort, "c1", 1, 1, 1.0, 0.0, 0, 100, false, null);
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(
+            new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
+                report, java.util.List.of("MIN_CHARS_PER_PAGE")));
+
+    worker.processNext();
+
+    verify(failures).reportFailed(eq(job), anyInt(), any(), any());
+    verify(jobs, never()).markDeadLetter(any(), anyInt(), any());
+  }
+
+  @Test
+  void processesAFileJobDownloadingByPresignedUrl() throws Exception {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 contenido".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(pdf));
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
+    verify(courseContent, never()).downloadDocument(any(), any(), any());
+    verify(failures).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void aDownloadWhoseHashDiffersFromTheDescriptorIsAHashMismatchAndIndexesNothing()
+      throws Exception {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 contenido cambiado".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req"))
+        .thenReturn(new DownloadedObject(pdf, "b".repeat(64)));
+
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(job), eq(1), any(), eq("HASH_MISMATCH"));
+    verify(documentExtraction, never()).extractTextWithPages(any());
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(failures, never()).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void theHashComparisonIgnoresTheCaseOfTheDeclaredValue() throws Exception {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 contenido".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req"))
+        .thenReturn(new DownloadedObject(pdf, DECLARED_HASH.toUpperCase(java.util.Locale.ROOT)));
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(failures).completeAndReport(any(), any(), anyInt());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aMissingObjectIsRetriedWithTheBackoffAndEndsAsObjectNotFound() {
+    // 404 / NoSuchKey: transitorio con 30 s, 2 min y 5 min (reloj fijo, sin
+    // sleeps); el cuarto intento agota y va a Dead-Letter con OBJECT_NOT_FOUND.
+    when(objectDownload.download(any(), any(), any()))
+        .thenThrow(new ObjectDownloadException("El almacenamiento rechazó la descarga", 404));
+    List<Duration> waits = List.of(Duration.ofSeconds(30), Duration.ofMinutes(2),
+        Duration.ofMinutes(5));
+    for (int attempts = 0; attempts < waits.size(); attempts++) {
+      org.mockito.Mockito.clearInvocations(jobs);
+      RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1, attempts);
+      onlyOneJob(job);
+
+      worker.processNext();
+
+      assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plus(waits.get(attempts)));
+    }
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+
+    RagIngestionJob last = fileJob("https://storage/obj?sig=1", 1, 3);
+    onlyOneJob(last);
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(last), eq(4), any(), eq("OBJECT_NOT_FOUND"));
+  }
+
+  @Test
+  void anExpiredOrBadlySignedUrlIsAccessDeniedWithoutRetries() {
+    for (int status : new int[] {403, 400}) {
+      org.mockito.Mockito.clearInvocations(jobs, failures);
+      RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+      onlyOneJob(job);
+      org.mockito.Mockito.doThrow(
+              new ObjectDownloadException("El almacenamiento rechazó la descarga", status))
+          .when(objectDownload).download(any(), any(), any());
+
+      worker.processNext();
+
+      verify(failures).discardAndReport(eq(job), eq(1), any(), eq("OBJECT_ACCESS_DENIED"));
+      verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    }
+  }
+
+  @Test
+  void aStorageServerErrorIsStillRetried() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    when(objectDownload.download(any(), any(), any()))
+        .thenThrow(new ObjectDownloadException("El almacenamiento rechazó la descarga", 503));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void downloadFailuresMapToTheContractCodes() {
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 404)))
+        .isEqualTo("OBJECT_NOT_FOUND");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 403)))
+        .isEqualTo("OBJECT_ACCESS_DENIED");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 302)))
+        .isEqualTo("OBJECT_ACCESS_DENIED");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 413)))
+        .isEqualTo("SIZE_LIMIT_EXCEEDED");
+    assertThat(RagJobFailureClassifier.stableDetails(new ObjectDownloadException("x", 0)))
+        .isEqualTo(RagIngestionJobWorker.SOURCE_UNREACHABLE);
+    assertThat(RagJobFailureClassifier.exhaustedDetails(new ObjectDownloadException("x", 503)))
+        .isEqualTo(RagIngestionJobWorker.RETRIES_EXHAUSTED);
+  }
+
+  @Test
+  void aLegacyFileJobStillDownloadsThroughTheGateway() throws Exception {
+    RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 legacy".getBytes();
+    when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(courseContent).downloadDocument("/download", "tp", "req");
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(failures).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void aFileWithANonPdfDeclaredMediaTypeIsRejectedBeforeDownloading() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    // Descriptor con mediaType ajeno al PDF: rechazo temprano (T19).
+    RagIngestionJob nonPdf =
+        new RagIngestionJob(
+            job.identity(),
+            new RagIngestionJob.Source(
+                "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
+                new RagIngestionJob.Correlation("tp", "req"),
+                "course-materials/cohorts/x/f.docx", "a".repeat(64),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "f.docx", 1024L, null, null, null),
+            job.progress());
+    onlyOneJob(nonPdf);
+
+    worker.processNext();
+
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(nonPdf), eq(1), any(), eq("UNSUPPORTED_MEDIA_TYPE"));
+  }
+
+  @Test
+  void aFileOverTheDeclaredSizeLimitIsRejectedBeforeDownloading() {
+    RagIngestionJob base = fileJob("https://storage/obj?sig=1", 1);
+    RagIngestionJob tooBig =
+        new RagIngestionJob(
+            base.identity(),
+            new RagIngestionJob.Source(
+                "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
+                new RagIngestionJob.Correlation("tp", "req"),
+                "course-materials/cohorts/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf",
+                30L * 1024 * 1024, null, null, null),
+            base.progress());
+    onlyOneJob(tooBig);
+
+    worker.processNext();
+
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(tooBig), eq(1), any(), eq("SIZE_LIMIT_EXCEEDED"));
+  }
+
+  @Test
+  void aFileWithoutThePdfSignatureIsRejectedAsInvalidFile() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] notPdf = "GIF89a...".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(notPdf));
+
+    worker.processNext();
+
+    verify(failures)
+        .discardAndReport(eq(job), eq(1), any(), eq("INVALID_FILE"));
+  }
+
+  @Test
+  void aVideoWithTranscriptUrlNormalizesTheDownloadedTranscript() {
+    RagIngestionJob job = job(SourceType.VIDEO, "https://youtube.com/watch?v=1", "/transcript", 1);
+    onlyOneJob(job);
+    when(courseContent.downloadTranscript("/transcript", "tp", "req"))
+        .thenReturn("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHola mundo");
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "Hola mundo")), null);
+  }
+
+  @Test
+  void aTransientFailureIsRequeued() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new UncheckedIOException(new SocketTimeoutException("timeout")));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aDatabaseFailureWhileIndexingIsRequeuedInsteadOfGoingToTheDeadLetterQueueOnTheFirstAttempt() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new CannotAcquireLockException("deadlock al indexar"));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aStructuralDatabaseFailureStillSpendsTheRetryBudgetBeforeTheDeadLetterQueue() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new DataIntegrityViolationException("restricción violada"));
+
+    worker.processNext();
+
+    // Decisión deliberada: la cola acota el daño (cuatro intentos y después DLQ con
+    // su evento) a cambio de no llevar el detalle del error de JDBC al dominio.
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+  }
+
+  @Test
+  void theFirstRetryWaitsThirtySeconds() {
+    givenATransientFailureAfterAttempts(0);
+
+    assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plusSeconds(30));
+  }
+
+  @Test
+  void theSecondRetryWaitsTwoMinutes() {
+    givenATransientFailureAfterAttempts(1);
+
+    assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plusSeconds(120));
+  }
+
+  @Test
+  void theThirdRetryWaitsFiveMinutes() {
+    givenATransientFailureAfterAttempts(2);
+
+    assertThat(capturedNextAttemptAt()).isEqualTo(NOW_UTC.plusSeconds(300));
+  }
+
+  @Test
+  void theFourthAttemptIsTheLastOneAndEndsInDlq() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1, 3);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new UncheckedIOException(new SocketTimeoutException("timeout")));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    // El worker solo decide el código; el descarte y el aviso al outbox son del
+    // reporter, que los mete en la misma transacción.
+    verify(failures)
+        .discardAndReport(
+            eq(job), eq(4), any(), eq(RagIngestionJobWorker.RETRIES_EXHAUSTED));
+  }
+
+  @Test
+  void anUnknownFailureIsNotRetriedAndEndsInDlqOnTheFirstAttempt() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new IllegalStateException("raro"));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures).discardAndReport(eq(job), eq(1), any(), any());
+  }
+
+  @Test
+  void anEmbeddingTimeoutIsRetriedBecauseItIsSaturacionAndNotABadMaterial() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new EmbeddingTimeoutException("el proveedor no responde"));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  /** @param attempts intentos ya consumidos, para simular el reintento en curso */
+  private void givenATransientFailureAfterAttempts(int attempts) {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1, attempts);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new UncheckedIOException(new SocketTimeoutException("timeout")));
+    worker.processNext();
+  }
+
+  @Test
+  void aPermanentFailureGoesToDlqAndEmitsTheFailureEvent() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenThrow(new TranscriptNotFoundException("https://x"));
+
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(job), eq(1), any(), any());
+  }
+
+  @Test
+  void aRemovedMaterialIsNeitherRetriedNorReportedAsAFailure() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenThrow(new RagMaterialIndexer.MaterialRemovedException("c1"));
+
+    worker.processNext();
+
+    // El listener ya lo dejó en DEAD_LETTER: reintentarlo ni informar un fallo
+    // solo introduciría ruido para Tema 02.
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aDisabledVideoGoesStraightToDlq() {
+    worker = newWorker(false);
+    RagIngestionJob job = job(SourceType.VIDEO, "https://v", null, 1);
+    onlyOneJob(job);
+
+    worker.processNext();
+
+    verify(videoTranscript, never()).extractTranscript(any());
+    verify(failures)
+        .discardAndReport(
+            eq(job),
+            anyInt(),
+            eq("La extracción de video está deshabilitada"),
+            eq(RagIngestionJobWorker.VIDEO_DISABLED));
+  }
+
+  @Test
+  void recoversOrphanedRunningJobsOnEveryTick() {
+    when(jobs.claimNextQueued()).thenReturn(Optional.empty());
+
+    worker.processNext();
+
+    // PROCESSING_ERROR, no RETRIES_EXHAUSTED: el material puede estar bien, lo
+    // que se agotó fueron los intentos de una plataforma que perdió al worker.
+    // El tercer argumento es el backoff que se aplica al reencolar, para que el
+    // huérfano no sea reclamable en el mismo tick.
+    verify(failures)
+        .recoverAndReport(
+            eq(NOW_UTC.minusSeconds(900)),
+            eq(4),
+            eq(BACKOFF.get(0)),
+            eq(RagIngestionJobWorker.PROCESSING_ERROR));
+  }
+
+  @Test
+  void recoversBeforeClaimingSoAStaleJobIsProcessedInTheSameTick() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    InOrder order = inOrder(failures, jobs);
+    order.verify(failures).recoverAndReport(any(), eq(4), any(), any());
+    order.verify(jobs).claimNextQueued();
+  }
+
+  @Test
+  void theFailureEventCarriesAStableCodeAndNotTheUrlOrTheStackTrace() {
+    RagIngestionJob job = job(SourceType.LINK, "http://169.254.169.254/latest/", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("http://169.254.169.254/latest/"))
+        .thenThrow(new HtmlExtractionException("http://169.254.169.254/latest/", 400));
+
+    worker.processNext();
+
+    assertThat(capturedDetails())
+        .isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED)
+        .doesNotContain("169.254.169.254")
+        .doesNotContain("Exception");
+  }
+
+  @Test
+  void theLastErrorIsAStableCodeWithoutTheRawUrl() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new HtmlExtractionException("https://x", 400, new SocketTimeoutException("timeout")));
+
+    worker.processNext();
+
+    verify(failures)
+        .discardAndReport(
+            eq(job),
+            eq(1),
+            eq(RagIngestionJobWorker.SOURCE_REJECTED),
+            eq(RagIngestionJobWorker.SOURCE_REJECTED));
+  }
+
+  @Test
+  void aServerErrorIsRetriedAndEmitsNoFailureEvent() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x"))
+        .thenThrow(new HtmlExtractionException("https://x", 500));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void stableDetailsMapsEveryPermanentFailureToItsCode() {
+    assertThat(RagJobFailureClassifier.stableDetails(new InvalidDocumentSourceException("cifrado")))
+        .isEqualTo(RagIngestionJobWorker.INVALID_SOURCE);
+    assertThat(RagJobFailureClassifier.stableDetails(new TranscriptNotFoundException("u")))
+        .isEqualTo(RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE);
+    assertThat(RagJobFailureClassifier.stableDetails(new HtmlExtractionException("u", 403)))
+        .isEqualTo(RagIngestionJobWorker.SOURCE_REJECTED);
+    assertThat(RagJobFailureClassifier.stableDetails(new HtmlExtractionException("u", 502)))
+        .isEqualTo(RagIngestionJobWorker.SOURCE_UNREACHABLE);
+    assertThat(RagJobFailureClassifier.stableDetails(new CourseContentException("/d", 404, "no")))
+        .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
+    assertThat(RagJobFailureClassifier.stableDetails(new CourseContentException("/d", 503, "caido")))
+        .isEqualTo(RagIngestionJobWorker.GATEWAY_UNREACHABLE);
+    assertThat(RagJobFailureClassifier.stableDetails(new IllegalStateException("raro")))
+        .isEqualTo(RagIngestionJobWorker.PROCESSING_ERROR);
+  }
+
+  @Test
+  void stableDetailsWalksTheCauseChain() {
+    RuntimeException wrapped =
+        new RuntimeException("outer", new CourseContentException("/d", 404, "no existe"));
+
+    assertThat(RagJobFailureClassifier.stableDetails(wrapped))
+        .isEqualTo(RagIngestionJobWorker.GATEWAY_REJECTED);
+  }
+
+  @Test
+  void anInvalidSourceDocumentIsDiscardedWithoutRetrying() throws Exception {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7".getBytes();
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(pdf));
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenThrow(new InvalidDocumentSourceException("documento cifrado"));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(job), eq(1), any(), eq(RagIngestionJobWorker.INVALID_SOURCE));
+  }
+
+  private String capturedDetails() {
+    ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+    verify(failures).discardAndReport(any(), anyInt(), any(), captor.capture());
+    return captor.getValue();
+  }
+}

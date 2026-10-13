@@ -1,0 +1,249 @@
+asyncapi: 3.0.0
+info:
+  title: LLM Service and Courses Service — Material Ingestion
+  version: 1.1.0
+  description: >
+    Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
+    y llm-service (Tema 07, dueño del índice RAG).
+
+    Canales: `courses.events` (COURSE_MATERIAL_PUBLISHED / COURSE_MATERIAL_RETIRED, publicados por
+    Tema 02 y consumidos por Tema 07) y `llm.events` (MATERIAL_INDEXED / MATERIAL_INDEXING_FAILED,
+    publicados por Tema 07 y consumidos por Tema 02).
+
+    Envelope de plataforma de seis campos con event_version = 1, JSON plano, event_type en
+    MAYÚSCULAS_CON_GUION_BAJO; los payloads de RAG usan snake_case. traceparent y X-Request-Id viajan
+    como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
+    y `material_id` al devolver el resultado.
+
+    El archivo es de Tema 02 y se lee por URL prefirmada de solo lectura; llm-service no guarda copia:
+    persiste referencia, hash SHA-256 declarado y chunks. La comparación del hash declarado contra los
+    bytes descargados todavía no está implementada.
+
+    ESTADO: COURSE_MATERIAL_PUBLISHED y COURSE_MATERIAL_RETIRED están implementados en llm-service.
+    MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED siguen propuestos: no se publican todavía, por lo que
+    sus garantías de resultado terminal, clasificación de errores y outbox canónico no describen el
+    comportamiento productivo actual.
+defaultContentType: application/json
+servers:
+  eventBus:
+    host: event-bus:29092
+    protocol: kafka
+    description: >
+      Bus de la plataforma, dentro de su red de Docker. Variable KAFKA_BOOTSTRAP. group-id de
+      llm-service = tema-07-llm-service-group.
+  mesh:
+    host: tpi-plataforma.tail767776.ts.net:9092
+    protocol: kafka
+    description: El mismo bus visto desde la mesh (Tailscale).
+channels:
+  courses.events:
+    address: courses.events
+    x-topic-status: available
+    description: >
+      Dominio Cursos (Tema 02). courses-service publica; llm-service consume filtrando por event_type.
+      Message key = course_cohort_id.
+    messages:
+      courseMaterialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
+      courseMaterialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
+  llm.events:
+    address: llm.events
+    x-topic-status: available
+    description: >
+      Dominio Evaluación LLM (Tema 07). llm-service publica el resultado de la ingesta;
+      courses-service consume filtrando por event_type. Message key = material_id.
+    messages:
+      materialIndexed: { $ref: '#/components/messages/MaterialIndexed' }
+      materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
+operations:
+  consumeCourseMaterialPublished:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-producer: tema-02-courses-service
+    x-message-key: course_cohort_id
+  consumeCourseMaterialRetired:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-producer: tema-02-courses-service
+    x-message-key: course_cohort_id
+  publishMaterialIndexed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+    x-producer: tema-07-llm-service
+    x-message-key: material_id
+  publishMaterialIndexingFailed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+    x-producer: tema-07-llm-service
+    x-message-key: material_id
+components:
+  messages:
+    CourseMaterialPublished:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
+    CourseMaterialRetired:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
+    MaterialIndexed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/MaterialIndexedEvent' }
+    MaterialIndexingFailed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
+  schemas:
+    MessageHeaders:
+      type: object
+      description: >
+        Headers del mensaje Kafka (no forman parte del envelope JSON). event_version va solo en el
+        envelope, no como header. La correlación nunca viaja en el payload.
+      required: [eventId, eventType, traceparent, X-Request-Id]
+      properties:
+        eventId: { type: string, format: uuid, description: "Repite envelope.event_id." }
+        eventType: { type: string, description: "Repite envelope.event_type." }
+        traceparent: { type: string, description: "W3C trace context válido: 00-<32 hex>-<16 hex>-<2 hex>." }
+        X-Request-Id: { type: string, minLength: 1, maxLength: 200, description: "Id de correlación obligatorio." }
+    Envelope:
+      type: object
+      description: >
+        Envelope común de plataforma: exactamente estos seis campos, todos obligatorios.
+      required: [event_id, event_type, event_version, timestamp, producer, payload]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
+        event_type:
+          type: string
+          pattern: '^[A-Z0-9_]+$'
+          description: "Hecho ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO."
+        event_version: { type: integer, const: 1, description: "La plataforma acepta solo 1." }
+        timestamp: { type: string, format: date-time, pattern: 'Z$', description: "ISO-8601 UTC terminado en Z." }
+        producer:
+          type: string
+          pattern: '^tema-\d{2}-[a-z0-9-]+$'
+          description: "Microservicio emisor, formato tema-XX-service-name."
+        payload: { type: object }
+    MaterialObject:
+      type: object
+      description: >
+        Referencia al objeto en el almacenamiento compartido. `uri` es una URL prefirmada de solo
+        lectura, válida 30 minutos, y es un secreto: nunca se registra ni se devuelve al alumno.
+      required: [bucket, key, uri]
+      properties:
+        bucket: { type: string, default: course-materials, description: "Bucket de Tema 02." }
+        key:
+          type: string
+          pattern: '^cohorts/[^/]+/.+'
+          description: "cohorts/{course_cohort_id}/...; el nombre final es solo para mostrar, no forma parte de la identidad."
+        uri: { type: string, format: uri, description: "URL prefirmada de lectura, 30 minutos." }
+    ContentHash:
+      type: object
+      description: "Huella declarada del objeto. Su comparación contra los bytes descargados está pendiente."
+      required: [algorithm, value]
+      properties:
+        algorithm: { type: string, const: SHA-256 }
+        value: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+    Ownership:
+      type: object
+      required: [uploaded_by, owner_service]
+      properties:
+        uploaded_by: { type: string, format: uuid, description: "Docente que publicó el material (auditoría)." }
+        owner_service: { type: string, const: courses-service }
+    CourseMaterialPublishedEvent:
+      description: >
+        Un contenido PDF pasó a READY. Key `course_cohort_id`. Tema 07 valida la forma del hash declarado
+        y lee el archivo por `object.uri`.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: COURSE_MATERIAL_PUBLISHED }
+            payload:
+              type: object
+              required:
+                - material_id
+                - version
+                - object
+                - content_hash
+                - size_bytes
+                - media_type
+                - file_name
+                - course_cohort_id
+                - ownership
+                - published_at
+              properties:
+                material_id: { type: string, format: uuid, description: "Id estable del contenido en Cursos." }
+                version: { type: integer, minimum: 1, description: "En esta etapa siempre 1." }
+                object: { $ref: '#/components/schemas/MaterialObject' }
+                content_hash: { $ref: '#/components/schemas/ContentHash' }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Tope efectivo 20 MB." }
+                media_type: { type: string, const: application/pdf }
+                file_name:
+                  type: string
+                  pattern: '^[^/\\]+$'
+                  description: "Nombre para mostrar; sin separadores de ruta."
+                course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
+                unit: { type: string, description: "Título de la sección; se omite si cuelga directo de la cohorte." }
+                topic: { type: string, description: "Título del contenido." }
+                language: { type: string, pattern: '^[a-z]{2}$', default: es, description: "ISO 639-1; por defecto es." }
+                ownership: { $ref: '#/components/schemas/Ownership' }
+                published_at: { type: string, format: date-time, pattern: 'Z$' }
+    CourseMaterialRetiredEvent:
+      description: "Baja lógica de un material publicado. Key `course_cohort_id`. Tema 02 no borra el objeto sin haber emitido antes este evento."
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: COURSE_MATERIAL_RETIRED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, retired_by, retired_at]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
+                retired_by: { type: string, format: uuid }
+                retired_at: { type: string, format: date-time, pattern: 'Z$' }
+    MaterialIndexedEvent:
+      description: "PROPUESTO — resultado aún no emitido por llm-service. Key `material_id`."
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MATERIAL_INDEXED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, chunk_count]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid }
+                chunk_count: { type: integer, minimum: 0 }
+    MaterialIndexingFailedEvent:
+      description: >
+        PROPUESTO — fallo terminal aún no emitido por llm-service. Key `material_id`. El registro
+        previsto guarda el motivo, nunca el contenido.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MATERIAL_INDEXING_FAILED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, failure_reason]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid }
+                failure_reason:
+                  type: string
+                  enum:
+                    - OBJECT_NOT_FOUND
+                    - OBJECT_ACCESS_DENIED
+                    - HASH_MISMATCH
+                    - SIZE_LIMIT_EXCEEDED
+                    - UNSUPPORTED_MEDIA_TYPE
+                    - INVALID_FILE
+                    - EMBEDDING_UNAVAILABLE
+                    - QUALITY_CHECK_FAILED

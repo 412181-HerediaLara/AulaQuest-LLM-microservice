@@ -1,0 +1,37 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+/** Decide si el @agente atiende menciones de un curso (LLM-S18-H01, #4050).
+ * Con {@code llm.agent.enablement-mode=all} (por defecto) atiende todos;
+ * con {@code per-course} solo los habilitados en {@code course_agent_settings}. */
+@Service
+public class AgentEnablementService {
+  /** Valor de la propiedad que restringe el agente a los cursos habilitados. */
+  static final String PER_COURSE = "per-course";
+
+  /** Habilitación persistida por curso. */
+  private final AgentEnablementPort enablement;
+  /** Si se consulta la habilitación por curso (false: todos habilitados). */
+  private final boolean perCourse;
+
+  /** @param enablementParam habilitación persistida por curso
+   * @param modeParam {@code all} o {@code per-course} */
+  public AgentEnablementService(
+      AgentEnablementPort enablementParam,
+      @Value("${llm.agent.enablement-mode:all}") String modeParam) {
+    this.enablement = enablementParam;
+    this.perCourse =
+        modeParam != null && PER_COURSE.equals(modeParam.trim().toLowerCase(Locale.ROOT));
+  }
+
+  /** @param courseCohortId curso-cohorte de la mención
+   * @return si el agente atiende menciones de ese curso */
+  public boolean isEnabled(UUID courseCohortId) {
+    return !perCourse || (courseCohortId != null && enablement.isEnabled(courseCohortId));
+  }
+}

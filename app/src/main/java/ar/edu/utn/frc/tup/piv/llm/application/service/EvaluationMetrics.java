@@ -1,0 +1,123 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/** Métricas Micrometer del evaluador de intentos (US #4994): contadores de
+ * intentos puntuados y diferidos, histograma de latencia y gauges de la cola
+ * diferida. Sin datos personales en etiquetas (CA5). */
+@Component
+public class EvaluationMetrics {
+
+  /** Nombre del contador de intentos evaluados con éxito. */
+  public static final String ATTEMPTS_COUNTER = "llm.evaluator.attempts";
+  /** Nombre del contador de intentos diferidos, etiquetado por motivo. */
+  public static final String DEFERRED_COUNTER = "llm.evaluator.deferred";
+  /** Nombre del contador de intentos sin nota, etiquetado por motivo. */
+  public static final String NOT_EVALUATED_COUNTER = "llm.evaluator.not_evaluated";
+  /** Nombre del gauge de la cola diferida, etiquetado por estado. */
+  public static final String QUEUE_GAUGE = "llm.evaluator.queue";
+  /** Nombre del histograma de latencia (inicio de evaluación a SCORE_CALCULATED). */
+  public static final String SCORE_LATENCY = "llm.evaluator.score.latency";
+
+  /** Nombre del contador de turnos del alumno señalados, etiquetado por señal. */
+  public static final String TRANSCRIPT_SIGNALS_COUNTER = "llm.evaluator.transcript.signals";
+
+  /** Nombre del contador de respuestas rechazadas por filtrar la rúbrica. */
+  public static final String JUSTIFICATION_LEAKS_COUNTER = "llm.evaluator.justification.leaks";
+
+  /** Nombre del contador de intentos con señal de revisión, etiquetado por señal. */
+  public static final String REVIEW_FLAGGED_COUNTER = "llm.evaluator.review.flagged";
+
+  /** Registro Micrometer efectivo; nunca nulo. */
+  private final MeterRegistry meters;
+  /** Histograma de latencia de evaluación. */
+  private final Timer latencyTimer;
+  /** Gauge de filas DEFERRED en la cola. */
+  private final AtomicLong queueDeferred;
+  /** Gauge de filas RUNNING en la cola. */
+  private final AtomicLong queueRunning;
+  /** Gauge de filas RETRY_EXHAUSTED en la cola. */
+  private final AtomicLong queueExhausted;
+
+  /** @param metersParam registro Micrometer; {@code null} en tests sin actuator */
+  public EvaluationMetrics(@Autowired(required = false) MeterRegistry metersParam) {
+    this.meters = metersParam != null ? metersParam : new SimpleMeterRegistry();
+    this.queueDeferred = new AtomicLong();
+    this.queueRunning = new AtomicLong();
+    this.queueExhausted = new AtomicLong();
+    this.latencyTimer =
+        Timer.builder(SCORE_LATENCY)
+            .description("Duracion de la transaccion de evaluacion de un intento")
+            .publishPercentileHistogram()
+            .register(this.meters);
+    Gauge.builder(QUEUE_GAUGE, queueDeferred, AtomicLong::get)
+        .tag("state", "DEFERRED")
+        .register(this.meters);
+    Gauge.builder(QUEUE_GAUGE, queueRunning, AtomicLong::get)
+        .tag("state", "RUNNING")
+        .register(this.meters);
+    Gauge.builder(QUEUE_GAUGE, queueExhausted, AtomicLong::get)
+        .tag("state", "RETRY_EXHAUSTED")
+        .register(this.meters);
+  }
+
+  /** Registra un intento evaluado con éxito y su latencia.
+   * @param start instante en que comenzó la evaluación */
+  public void recordScored(Instant start) {
+    meters.counter(ATTEMPTS_COUNTER, "result", "scored").increment();
+    latencyTimer.record(Duration.between(start, Instant.now()));
+  }
+
+  /** Registra un intento que terminó sin nota por falta de evidencia.
+   * @param reason motivo publicado en `SCORE_NOT_EVALUATED` */
+  public void recordNotEvaluated(String reason) {
+    meters.counter(ATTEMPTS_COUNTER, "result", "not_evaluated").increment();
+    meters.counter(NOT_EVALUATED_COUNTER, "reason", reason).increment();
+  }
+
+  /** Registra un diferimiento por motivo.
+   * @param reason código de motivo del diferimiento */
+  public void recordDeferred(String reason) {
+    meters.counter(DEFERRED_COUNTER, "reason", reason).increment();
+  }
+
+  /** Cuenta turnos del alumno que el guardarraíl de entrada señaló. Es solo
+   * informativa: no marca intentos ni mide manipulación (US #4993).
+   * @param signal tipo de señal ({@code jailbreak} o {@code suspicious})
+   * @param turns cantidad de turnos señalados en la transcripción */
+  public void recordTranscriptSignals(String signal, int turns) {
+    if (turns > 0) {
+      meters.counter(TRANSCRIPT_SIGNALS_COUNTER, "signal", signal).increment(turns);
+    }
+  }
+
+  /** Cuenta una respuesta del evaluador rechazada porque una justificación
+   * reproducía contenido interno de la rúbrica (US #4993). */
+  public void recordJustificationLeak() {
+    meters.counter(JUSTIFICATION_LEAKS_COUNTER).increment();
+  }
+
+  /** Cuenta un intento en que se detectó un intento de influir en la nota
+   * (US #5002). La tasa se calcula contra {@link #ATTEMPTS_COUNTER}.
+   * @param signal nombre de la señal detectada */
+  public void recordReviewFlag(String signal) {
+    meters.counter(REVIEW_FLAGGED_COUNTER, "signal", signal).increment();
+  }
+
+  /** Actualiza los gauges de cola con los conteos actuales.
+   * @param countsByState mapa estado → cantidad de filas en ese estado */
+  public void updateQueueCounts(Map<String, Long> countsByState) {
+    queueDeferred.set(countsByState.getOrDefault("DEFERRED", 0L));
+    queueRunning.set(countsByState.getOrDefault("RUNNING", 0L));
+    queueExhausted.set(countsByState.getOrDefault("RETRY_EXHAUSTED", 0L));
+  }
+}

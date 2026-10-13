@@ -1,0 +1,70 @@
+package ar.edu.utn.frc.tup.piv.llm.moderation.api;
+
+import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationDecisionRequest;
+import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationDecisionResponse;
+import ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper.ModerationApiMapper;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.LogSafe;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecisionUseCase;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Controlador REST para el endpoint de decisión de moderación síncrono
+ * (LLM-S11-H01, EP-08). Responde en POST
+ * ${app.api.private-path}/moderation/v1/decisions (contrato 1.2.0; H01-06:
+ * solo bajo el prefijo del Gateway). */
+@RestController
+public class ModerationDecisionController {
+
+  /** Logger de la clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(ModerationDecisionController.class);
+
+  /** Validador de scope M2M requerido para invocar este controlador. */
+  private final ModerationGatewayAuthorization authorization;
+  /** Caso de uso del candidato (EP-08): candidato + contexto a veredicto. */
+  private final ModerationCandidateDecisionUseCase candidateUseCase;
+  /** Caso de uso legado, solo para retirar decisiones. */
+  private final ModerationDecisionUseCase legacyUseCase;
+
+  /** @param authorizationParam validador de scope M2M
+   * @param candidateUseCaseParam caso de uso del candidato
+   * @param legacyUseCaseParam caso de uso legado de retiro de decisiones */
+  public ModerationDecisionController(
+      ModerationGatewayAuthorization authorizationParam,
+      ModerationCandidateDecisionUseCase candidateUseCaseParam,
+      ModerationDecisionUseCase legacyUseCaseParam) {
+    this.authorization = authorizationParam;
+    this.candidateUseCase = candidateUseCaseParam;
+    this.legacyUseCase = legacyUseCaseParam;
+  }
+
+  /** Decide un candidato con su contexto. No pensado para extensión.
+   * @param request candidato, contexto y clave de idempotencia
+   * @return 200 OK con decisión, severidad, id, proveedor y latencia */
+  @PostMapping("${app.api.private-path:/api/llm}/moderation/v1/decisions")
+  public ResponseEntity<ModerationDecisionResponse> decide(
+      @Valid @RequestBody ModerationDecisionRequest request) {
+    // Valida token técnico/Gateway con scope 'moderation:decide'
+    authorization.requireScope();
+
+    if (request.clientSeverity() != null) {
+      // La severidad la asigna solo el clasificador (CA7); no se loguea el valor para no
+      // reflejar input del cliente.
+      LOG.warn(
+          "Severidad enviada por el cliente descartada para idempotency_key='{}'",
+          LogSafe.value(request.idempotencyKey()));
+    }
+
+    ModerationDecisionCommand command = ModerationApiMapper.toCommand(request);
+    ModerationDecision decision = candidateUseCase.decideCandidate(command);
+
+    return ResponseEntity.ok(ModerationApiMapper.toResponse(decision));
+  }
+}

@@ -1,0 +1,69 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Decide si un intento cerrado todavía se puede evaluar. Un intento queda
+ * resuelto una sola vez, con nota o sin ella: un aviso repetido no publica
+ * nada de nuevo. Sin evidencia (chat vacío o solo preguntas sin ayuda) lo
+ * cierra con `SCORE_NOT_EVALUATED`, sin llamar al modelo. */
+final class AttemptEvidenceGate {
+  /** Logger de los cierres sin nota. */
+  private static final Logger LOG = LoggerFactory.getLogger(AttemptEvidenceGate.class);
+
+  /** Evaluaciones ya publicadas, append-only. */
+  private final PublishedEvaluationRepository published;
+  /** Publica el resultado y cierra la fila diferida del intento. */
+  private final EvaluationOutcomeRecorder outcomes;
+
+  /** @param publishedParam evaluaciones publicadas
+   * @param outcomesParam publicación del resultado y cola diferida */
+  AttemptEvidenceGate(
+      PublishedEvaluationRepository publishedParam, EvaluationOutcomeRecorder outcomesParam) {
+    this.published = publishedParam;
+    this.outcomes = outcomesParam;
+  }
+
+  /** Qué hacer con un intento.
+   * @param usable turnos que van al modelo; solo si {@code closedAs} es nulo
+   * @param closedAs resultado con que ya quedó cerrado, o {@code null} */
+  record Admission(JsonNode usable, EvaluationOutcome closedAs) {
+    /** @return si el intento ya quedó resuelto y no hay que evaluarlo */
+    boolean closed() {
+      return closedAs != null;
+    }
+  }
+
+  /** Resuelve el intento y deja asentado el resultado: escribe, porque publica
+   * el evento sin nota o cierra la fila diferida de un duplicado. Antes toma un
+   * candado por intento, que dura hasta el commit, llamada al modelo incluida.
+   * @param attempt intento cerrado que se quiere evaluar
+   * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
+  Admission resolve(ClosedAttempt attempt) {
+    var attemptId = attempt.attemptId();
+    // Sin el candado, el listener (cierre reenviado) y el worker (fila diferida)
+    // podrían resolver el mismo intento a la vez y publicar dos resultados.
+    published.lockAttempt(attemptId);
+    if (published.findByAttempt(attemptId).isPresent()) {
+      LOG.warn("Intento {} ya está puntuado, suprimiendo evento duplicado", attemptId);
+      outcomes.recordAlreadyScored(attemptId);
+      return new Admission(null, EvaluationOutcome.COMPLETED);
+    }
+    if (outcomes.notEvaluatedAlreadyPublished(attemptId)) {
+      LOG.warn("Intento {} ya cerró sin nota, suprimiendo evento duplicado", attemptId);
+      outcomes.recordAlreadyNotEvaluated(attemptId);
+      return new Admission(null, EvaluationOutcome.COMPLETED);
+    }
+    var selection = EvaluableTranscript.select(attempt.transcript());
+    if (selection.evaluable()) {
+      return new Admission(selection.usable(), null);
+    }
+    LOG.info("Intento {} sin evidencia evaluable [reason={}]", attemptId, selection.reason());
+    outcomes.recordNotEvaluated(attempt, selection.reason());
+    return new Admission(null, EvaluationOutcome.NOT_EVALUATED);
+  }
+}

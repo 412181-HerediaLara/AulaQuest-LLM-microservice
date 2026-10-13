@@ -1,0 +1,488 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Creates independent course Golden Sets from immutable platform versions. */
+@Repository
+public class CourseGoldenSetRepository {
+  /** Mapper de respaldo para el constructor de compatibilidad sin {@link
+   * ObjectMapper} inyectado. */
+  private static final ObjectMapper DEFAULT_MAPPER = new ObjectMapper();
+  /** Columna `name` de familias/versiones del golden set. */
+  private static final String COL_NAME = "name";
+  /** Columna `family_id` de las versiones del golden set. */
+  private static final String COL_FAMILY_ID = "family_id";
+  /** Estado de una versión de golden set en borrador. */
+  private static final String STATE_DRAFT = "DRAFT";
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** Deserializa los campos JSON de los casos del golden set. */
+  private final ObjectMapper mapper;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param mapperParam deserializador de campos JSON. */
+  @Autowired
+  public CourseGoldenSetRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+    this.jdbc = jdbcParam;
+    this.mapper = mapperParam;
+  }
+
+  /** Construye el repositorio con un {@link ObjectMapper} propio, para
+   * compatibilidad con código que no lo inyecta.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio. */
+  public CourseGoldenSetRepository(JdbcTemplate jdbcParam) {
+    this(jdbcParam, DEFAULT_MAPPER);
+  }
+
+  /** Copia una versión publicada del golden set institucional como el primer
+   * borrador del curso.
+   * @param courseId curso propietario de la copia.
+   * @param baseVersionId versión institucional publicada a copiar.
+   * @param actorId usuario que realiza la copia.
+   * @return el borrador copiado, si la versión base existe, está publicada */
+  public Optional<CourseGoldenSetVersion> copyPublishedPlatformVersion(
+      UUID courseId, UUID baseVersionId, UUID actorId) {
+    var source =
+        jdbc.query(
+            """
+select v.id, f.name from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where v.id = ? and v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
+""",
+            (rs, row) -> new Source(rs.getObject("id", UUID.class), rs.getString(COL_NAME)),
+            baseVersionId);
+    if (source.isEmpty()) {
+      return Optional.empty();
+    }
+    Source base = source.getFirst();
+    UUID familyId = UUID.randomUUID();
+    UUID versionId = UUID.randomUUID();
+    jdbc.update(
+        """
+insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id)
+values (?, 'COURSE', ?, ?, 2, ?)
+""",
+        familyId,
+        courseId,
+        base.name(),
+        actorId);
+    jdbc.update(
+        """
+insert into llm.golden_set_versions (id, family_id, version_no, based_on_version_id, created_by_user_id)
+values (?, ?, 1, ?, ?)
+""",
+        versionId,
+        familyId,
+        base.id(),
+        actorId);
+    jdbc.update(
+        """
+insert into llm.golden_set_cases
+  (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
+   author, reference_scores, score_justifications)
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications
+from llm.golden_set_cases where golden_set_version_id = ? order by case_order
+""",
+        versionId,
+        base.id());
+    return Optional.of(new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, base.id()));
+  }
+
+  /** Crea un borrador de golden set vacío para el curso.
+   * @param courseId curso propietario del golden set.
+   * @param name nombre del golden set.
+   * @param actorId usuario que crea el borrador.
+   * @return el borrador creado. */
+  public CourseGoldenSetVersion createDraft(UUID courseId, String name, UUID actorId) {
+    UUID familyId = UUID.randomUUID();
+    UUID versionId = UUID.randomUUID();
+    jdbc.update(
+        """
+insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id)
+values (?, 'COURSE', ?, ?, 2, ?)
+""",
+        familyId,
+        courseId,
+        name,
+        actorId);
+    jdbc.update(
+        """
+        insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)
+        values (?, ?, 1, 'DRAFT', ?)
+        """,
+        versionId,
+        familyId,
+        actorId);
+    return new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, null);
+  }
+
+  /** Lista las versiones del golden set del curso, con sus casos.
+   * @param courseId curso a consultar.
+   * @return las versiones del golden set, más recientes primero. */
+  public List<CourseGoldenSetView> list(UUID courseId) {
+    return jdbc.query(
+        """
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name
+from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null order by f.name, v.version_no desc
+""",
+        (rs, row) ->
+            new CourseGoldenSetView(
+                rs.getObject("id", UUID.class),
+                rs.getObject(COL_FAMILY_ID, UUID.class),
+                rs.getString(COL_NAME),
+                rs.getInt("version_no"),
+                rs.getString("state"),
+                rs.getObject("based_on_version_id", UUID.class),
+                cases(rs.getObject("id", UUID.class))),
+        courseId);
+  }
+
+  /** Lista los casos (resumen) de una versión del golden set.
+   * @param versionId versión a consultar.
+   * @return los casos de la versión, en orden. */
+  private List<GoldenSetCaseSummary> cases(UUID versionId) {
+    return jdbc.query(
+        """
+        select id, case_order, author, review_state from llm.golden_set_cases
+        where golden_set_version_id = ? order by case_order
+        """,
+        (rs, row) ->
+            new GoldenSetCaseSummary(
+                rs.getObject("id", UUID.class),
+                rs.getInt("case_order"),
+                rs.getString("author"),
+                rs.getString("review_state")),
+        versionId);
+  }
+
+  /** Cuenta los casos de una versión del golden set.
+   * @param versionId versión a consultar.
+   * @return la cantidad de casos. */
+  public int countCases(UUID versionId) {
+    Integer count =
+        jdbc.queryForObject(
+            "select count(*) from llm.golden_set_cases where golden_set_version_id = ?",
+            Integer.class,
+            versionId);
+    return count == null ? 0 : count;
+  }
+
+  /** Busca una versión puntual del golden set del curso, con sus casos.
+   * @param courseId curso propietario del golden set.
+   * @param versionId versión a buscar.
+   * @return la versión si existe. */
+  public Optional<CourseGoldenSetView> find(UUID courseId, UUID versionId) {
+    return jdbc
+        .query(
+            """
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name
+from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null
+""",
+            (rs, row) ->
+                new CourseGoldenSetView(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject(COL_FAMILY_ID, UUID.class),
+                    rs.getString(COL_NAME),
+                    rs.getInt("version_no"),
+                    rs.getString("state"),
+                    rs.getObject("based_on_version_id", UUID.class),
+                    cases(rs.getObject("id", UUID.class))),
+            versionId,
+            courseId)
+        .stream()
+        .findFirst();
+  }
+
+  /** Busca el detalle completo de una versión del golden set del curso, con
+   * transcripciones y puntajes de referencia de cada caso.
+   * @param courseId curso propietario del golden set.
+   * @param versionId versión a buscar.
+   * @return el detalle si la versión existe. */
+  public Optional<GoldenSetDetail> findDetail(UUID courseId, UUID versionId) {
+    return jdbc
+        .query(
+            """
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name
+from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null
+""",
+            (rs, row) ->
+                new GoldenSetDetail(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject(COL_FAMILY_ID, UUID.class),
+                    rs.getString(COL_NAME),
+                    rs.getInt("version_no"),
+                    rs.getString("state"),
+                    rs.getObject("based_on_version_id", UUID.class),
+                    caseDetails(rs.getObject("id", UUID.class))),
+            versionId,
+            courseId)
+        .stream()
+        .findFirst();
+  }
+
+  /** Lista el detalle de los casos de una versión del golden set.
+   * @param versionId versión a consultar.
+   * @return el detalle de los casos de la versión, en orden. */
+  private List<GoldenSetDetail.CaseItem> caseDetails(UUID versionId) {
+    return jdbc.query(
+        "select id, case_order, transcript, reference_scores from llm.golden_set_cases where"
+            + " golden_set_version_id = ? order by case_order",
+        (rs, row) ->
+            new GoldenSetDetail.CaseItem(
+                rs.getObject("id", UUID.class),
+                rs.getInt("case_order"),
+                jsonNode(rs.getString("transcript")),
+                jsonNode(rs.getString("reference_scores"))),
+        versionId);
+  }
+
+  /** Agrega un caso a un borrador de golden set del curso.
+   * @param courseId curso propietario del golden set.
+   * @param versionId versión en borrador a la que se agrega el caso.
+   * @param input datos del caso a agregar.
+   * @return el caso agregado, si la versión existe, es del curso y está */
+  public Optional<GoldenSetCaseSummary> addDraftCase(
+      UUID courseId, UUID versionId, GoldenSetCaseInput input) {
+    UUID id = UUID.randomUUID();
+    int inserted =
+        jdbc.update(
+            """
+insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript, challenge_context,
+  safe_metadata, author, reference_scores, score_justifications)
+select ?, v.id, coalesce((select max(case_order) + 1 from llm.golden_set_cases where golden_set_version_id = v.id), 0),
+  cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, cast(? as jsonb), cast(? as jsonb)
+from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
+""",
+            id,
+            input.transcript().toString(),
+            json(input.challengeContext()),
+            jsonObject(input.metadata()),
+            input.author(),
+            input.referenceScores().toString(),
+            jsonObject(input.scoreJustifications()),
+            versionId,
+            courseId);
+    return inserted == 0
+        ? Optional.empty()
+        : Optional.of(
+            new GoldenSetCaseSummary(id, cases(versionId).size() - 1, input.author(), STATE_DRAFT));
+  }
+
+  /** @param courseId curso propietario del golden set.
+   * @param versionId versión en borrador a la que pertenece el caso.
+   * @param caseId caso a actualizar.
+   * @param input datos actualizados del caso.
+   * @return el caso actualizado, si existen, son del curso y la versión
+   *     está en borrador */
+  public Optional<GoldenSetCaseSummary> updateDraftCase(
+      UUID courseId, UUID versionId, UUID caseId, GoldenSetCaseInput input) {
+    int updated =
+        jdbc.update(
+            """
+update llm.golden_set_cases c set transcript = cast(? as jsonb), challenge_context = cast(? as jsonb),
+  safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb)
+from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DRAFT'
+  and f.scope = 'COURSE' and f.course_id = ?
+""",
+            input.transcript().toString(),
+            json(input.challengeContext()),
+            jsonObject(input.metadata()),
+            input.author(),
+            input.referenceScores().toString(),
+            jsonObject(input.scoreJustifications()),
+            caseId,
+            versionId,
+            courseId);
+    if (updated == 0) {
+      return Optional.empty();
+    }
+    return jdbc
+        .query(
+            "select id, case_order, author, review_state from llm.golden_set_cases where id = ?",
+            (rs, row) ->
+                new GoldenSetCaseSummary(
+                    rs.getObject("id", UUID.class),
+                    rs.getInt("case_order"),
+                    rs.getString("author"),
+                    rs.getString("review_state")),
+            caseId)
+        .stream()
+        .findFirst();
+  }
+
+  /** Serializa un nodo JSON para persistir como columna {@code jsonb}, o {@code
+   * "null"} si es nulo/JSON null.
+   * @param value nodo a serializar.
+   * @return el JSON serializado. */
+  private String json(JsonNode value) {
+    return value == null || value.isNull() ? "null" : value.toString();
+  }
+
+  /** Igual que {@link #json(JsonNode)} pero usa {@code "{}"} como valor por
+   * defecto en vez de {@code "null"}, para columnas que deben quedar como
+   * objeto vacío.
+   * @param value nodo a serializar.
+   * @return el JSON serializado. */
+  private String jsonObject(JsonNode value) {
+    return value == null || value.isNull() ? "{}" : value.toString();
+  }
+
+  /** Deserializa una columna JSON persistida.
+   * @param value JSON crudo a deserializar.
+   * @return el nodo deserializado.
+   * @throws IllegalStateException si el JSON no se puede leer. */
+  private JsonNode jsonNode(String value) {
+    try {
+      return DEFAULT_MAPPER.readTree(value);
+    } catch (Exception exception) {
+      throw new IllegalStateException("No se pudo leer un caso Golden Set", exception);
+    }
+  }
+
+  /** Publica un borrador de golden set del curso.
+   * @param courseId curso propietario del golden set.
+   * @param versionId versión a publicar.
+   * @return {@code true} si se publicó (existía, era del curso y estaba */
+  public boolean publishDraft(UUID courseId, UUID versionId) {
+    return jdbc.update(
+            """
+update llm.golden_set_versions v
+set state = 'PUBLISHED', published_at = now()
+from llm.golden_set_families f
+where v.family_id = f.id and v.id = ? and v.state = 'DRAFT' and f.course_id = ? and f.scope = 'COURSE'
+""",
+            versionId,
+            courseId)
+        == 1;
+  }
+
+  /** Crea un nuevo borrador de golden set a partir de una versión publicada.
+   * @param courseId curso propietario del golden set.
+   * @param publishedVersionId versión publicada de la que se parte.
+   * @param actorId usuario que crea el borrador.
+   * @return el nuevo borrador, si la versión base existe, está publicada */
+  public Optional<CourseGoldenSetVersion> createNextDraft(
+      UUID courseId, UUID publishedVersionId, UUID actorId) {
+    var familyInfo =
+        jdbc.query(
+            """
+            select f.id as family_id, f.name, v.version_no
+            from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+            where v.id = ? and v.state = 'PUBLISHED' and f.course_id = ? and f.scope = 'COURSE'
+            """,
+            (rs, row) -> new Source(rs.getObject(COL_FAMILY_ID, UUID.class), rs.getString(COL_NAME)),
+            publishedVersionId,
+            courseId);
+    if (familyInfo.isEmpty()) {
+      return Optional.empty();
+    }
+    Source info = familyInfo.getFirst();
+    Integer nextVersion =
+        jdbc.queryForObject(
+            "select coalesce(max(version_no), 0) + 1 from llm.golden_set_versions where family_id ="
+                + " ?",
+            Integer.class,
+            info.id());
+    UUID newVersionId = UUID.randomUUID();
+    jdbc.update(
+        """
+insert into llm.golden_set_versions (id, family_id, version_no, state, based_on_version_id, created_by_user_id)
+values (?, ?, ?, 'DRAFT', ?, ?)
+""",
+        newVersionId,
+        info.id(),
+        nextVersion,
+        publishedVersionId,
+        actorId);
+    jdbc.update(
+        """
+insert into llm.golden_set_cases
+  (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
+   author, reference_scores, score_justifications)
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications
+from llm.golden_set_cases where golden_set_version_id = ? order by case_order
+""",
+        newVersionId,
+        publishedVersionId);
+    return Optional.of(
+        new CourseGoldenSetVersion(
+            newVersionId, info.id(), nextVersion, STATE_DRAFT, publishedVersionId));
+  }
+
+  /** A conservative logical deletion: the target draft must never have been
+   * published or used.
+   * @param courseId curso propietario del borrador.
+   * @param versionId borrador a eliminar.
+   * @param actorId usuario que realiza la eliminación.
+   * @return {@code true} si se eliminó (el borrador existía, era del curso */
+  public boolean softDeleteUnusedDraft(UUID courseId, UUID versionId, UUID actorId) {
+    return jdbc.update(
+            """
+update llm.golden_set_versions version
+set deleted_at = now(), deleted_by_user_id = ?
+from llm.golden_set_families family
+where version.family_id = family.id and version.id = ? and version.state = 'DRAFT'
+  and version.deleted_at is null and family.deleted_at is null and family.scope = 'COURSE' and family.course_id = ?
+  and not exists (select 1 from llm.calibration_runs run where run.golden_set_version_id = version.id)
+  and not exists (select 1 from llm.active_calibrations active join llm.calibration_runs run
+    on run.id = active.calibration_run_id where run.golden_set_version_id = version.id)
+  and not exists (select 1 from llm.challenge_calibration_assignments assignment join llm.calibration_runs run
+    on run.id = assignment.calibration_run_id where run.golden_set_version_id = version.id)
+  and not exists (select 1 from llm.pending_evaluations pending join llm.calibration_runs run
+    on run.id = pending.calibration_run_id where run.golden_set_version_id = version.id)
+""",
+            actorId,
+            versionId,
+            courseId)
+        == 1;
+  }
+
+  /** Los casos de una versión (publicada o no) para correr una calibración —
+   * `transcript`/`challengeContext`/`referenceScores` tal cual quedaron
+   * persistidos.
+   * @param goldenSetVersionId versión del golden set a consultar.
+   * @return los casos de la versión, en orden. */
+  public List<ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail> casesOf(
+      UUID goldenSetVersionId) {
+    return jdbc.query(
+        """
+        select id, transcript, challenge_context, reference_scores from llm.golden_set_cases
+        where golden_set_version_id = ? order by case_order
+        """,
+        (rs, row) ->
+            new ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail(
+                rs.getObject("id", UUID.class),
+                readTree(rs.getString("transcript")),
+                readTree(rs.getString("challenge_context")),
+                readTree(rs.getString("reference_scores"))),
+        goldenSetVersionId);
+  }
+
+  private JsonNode readTree(String json) {
+    try {
+      return mapper.readTree(json);
+    } catch (Exception exception) {
+      throw new IllegalStateException("No se pudo leer un caso del golden set", exception);
+    }
+  }
+
+  private record Source(UUID id, String name) { }
+}

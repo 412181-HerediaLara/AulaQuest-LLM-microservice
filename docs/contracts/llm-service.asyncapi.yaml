@@ -1,0 +1,826 @@
+asyncapi: 3.0.0
+info:
+  title: LLM Service Kafka Events
+  version: 9.0.0
+  description: >
+    Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
+    skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
+    event_type; envelope común {event_id, event_type, event_version, timestamp, producer, payload} (snake_case desde
+    v9.0.0) con event_version = 1 obligatorio; JSON plano; todo lo emitido en inglés; bus event-bus:29092 dentro de la red de Docker de la
+    plataforma y tpi-plataforma.tail767776.ts.net:9092 desde la mesh (Tailscale), donde despliega cada equipo.
+
+    TÓPICOS. El dominio Evaluación LLM (Tema 07) es dueño de `llm.events`: por ahí sale todo lo que publica
+    llm-service y entra lo que se le dirige (ATTEMPT_CLOSED). Los tópicos los crea Notificaciones en
+    tpi-system-compose (event-bus/init-topics.sh), con auto-creación deshabilitada. x-topic-status indica el estado
+    en el broker compartido: `available` (ya existe), `assigned` (oficial en contratos-kafka v8 pero todavía no
+    creado; hasta que exista el flujo no funciona en el entorno compartido).
+
+    PAYLOADS. Los payloads del dominio LLM los define este documento. Los ejemplos de payload de contratos-kafka v8
+    §4.2 son ilustrativos y no coinciden; manda este archivo.
+
+    La correlación (traceparent / X-Request-Id) viaja como headers del mensaje Kafka, nunca en el payload
+    (convención de correlación de la plataforma). Los headers eventId y eventType repiten event_id y event_type del
+    envelope para filtrar sin deserializar (los headers conservan su nombre). event_version va solo en el body, no como header.
+
+    v5.0.0 unifica todos los canales del dominio en llm.events y cambia keys y producer — breaking change
+    documentado, ver "Historial de versiones" al pie.
+servers:
+  eventBus:
+    host: event-bus:29092
+    protocol: kafka
+    description: >
+      Bus de la plataforma, dentro de su red de Docker. Variable de entorno KAFKA_BOOTSTRAP. group-id de
+      llm-service = tema-07-llm-service-group (contratos-kafka v8 §9); cada consumidor usa el suyo.
+  mesh:
+    host: tpi-plataforma.tail767776.ts.net:9092
+    protocol: kafka
+    description: >
+      El mismo bus visto desde la mesh (Tailscale), donde despliega cada equipo. Variable KAFKA_BOOTSTRAP.
+channels:
+  llm.events:
+    address: llm.events
+    x-topic-status: available
+    description: >
+      Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios event_type con payloads distintos: cada consumidor
+      filtra por event_type y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
+      demás (incluidos los propios). Message Key = id del agregado: `attempt_id` para ATTEMPT_CLOSED y SCORE_* (incluido
+      SCORE_DEFERRED_RETRY_EXHAUSTED), `incident_id` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
+      para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
+      campo `message_id` de su payload (la key es el valor, no el nombre del campo); `rubric_version_id` para CALIBRATION_*.
+      ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
+      (v9.0.0). Cada consumidor filtra por event_type y debe leer esos nombres sin aliases.
+      Dead Letter Topic oficial:
+      llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
+      tópicos existen en el broker compartido desde el 2026-09-28.
+    messages:
+      attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
+      scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
+      scoreCorrected: { $ref: '#/components/messages/ScoreCorrected' }
+      scoreNotEvaluated: { $ref: '#/components/messages/ScoreNotEvaluated' }
+      scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
+      scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
+      evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
+      evaluatorRecovered: { $ref: '#/components/messages/EvaluatorRecovered' }
+      calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
+      calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
+      jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
+      moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
+      moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
+      materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
+  courses.events:
+    address: courses.events
+    x-topic-status: available
+    description: >
+      Dominio Cursos (Tema 02). Consumido por llm-service. Key: course_cohort_id (ordena
+      los eventos de una cohorte). De acá entran COURSE_MATERIAL_PUBLISHED y
+      COURSE_MATERIAL_RETIRED: el descriptor de publicación usa payload snake_case y la URL
+      prefirmada autorizada para la ingesta asíncrona.
+    messages:
+      courseArchived: { $ref: '#/components/messages/CourseArchived' }
+      materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
+      materialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
+  administration.events:
+    address: administration.events
+    x-topic-status: available
+    description: "Dominio Administración (Tema 12). Consumido por llm-service (propuesto): cambio de modelo."
+    messages:
+      modelChanged: { $ref: '#/components/messages/ModelChanged' }
+operations:
+  consumeAttemptClosed:
+    action: receive
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+  consumeCourseArchived:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: proposed
+  consumeCourseMaterialPublished:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
+  consumeCourseMaterialRetired:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
+  consumeModelChanged:
+    action: receive
+    channel: { $ref: '#/channels/administration.events' }
+    x-implementation-status: proposed
+  publishScoreCalculated:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+  publishScoreCorrected:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      PROPUESTO a Tema 05, sin conformidad todavía: el código existe pero está apagado por
+      `llm.evaluation.score-corrected-event.enabled` (false por defecto).
+  publishScoreNotEvaluated:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite AttemptEvaluationService cuando el intento no tiene evidencia que evaluar: transcript vacío
+      (NO_CHAT) o solo turnos `unavailable` (NO_USABLE_TUTOR_RESPONSE). Acordado con Tema 05, que lo consume
+      (US #4463). Una sola vez por intento. Key `attempt_id`.
+  publishScoreDeferred:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+  publishScoreDeferredRetryExhausted:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite DeferredEvaluationRetryWorker una sola vez, cuando un intento diferido agota sus
+      reintentos (US #369). Key `attempt_id`.
+  publishEvaluatorUnavailable:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite EvaluationOutcomeRecorder al abrir un incidente de evaluador caído. Una caída es un solo
+      incidente: los diferimientos siguientes se asocian al incidente abierto sin reemitir el aviso.
+      Key `incident_id`.
+  publishEvaluatorRecovered:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite DeferredEvaluationRetryWorker al resolver el incidente, cuando ya no le queda ningún
+      intento por reintentar. Key `incident_id`.
+  publishCalibrationApproved:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+  publishCalibrationOutOfTolerance:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+  publishJailbreakIncident:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+  publishModerationDecisionResolved:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+  publishModerationDecisionExpired:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+  publishMaterialIngestionFailed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
+components:
+  messages:
+    AttemptClosed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AttemptClosedEvent' }
+    CourseArchived:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseArchivedEvent' }
+    ModelChanged:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModelChangedEvent' }
+    ScoreResult:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreCalculatedEvent' }
+    ScoreCorrected:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreCorrectedEvent' }
+    ScoreNotEvaluated:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreNotEvaluatedEvent' }
+    DeferredScore:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
+    ScoreDeferredRetryExhausted:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreDeferredRetryExhaustedEvent' }
+    EvaluatorUnavailable:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/EvaluatorUnavailableEvent' }
+    EvaluatorRecovered:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/EvaluatorRecoveredEvent' }
+    CalibrationResult:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CalibrationResultEvent' }
+    JailbreakIncident:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/JailbreakIncidentEvent' }
+    ModerationDecisionResolved:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModerationDecisionResolvedEvent' }
+    ModerationDecisionExpired:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModerationDecisionExpiredEvent' }
+    CourseMaterialPublished:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
+    CourseMaterialRetired:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
+    MaterialIngestionFailed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/MaterialIngestionFailedEvent' }
+  schemas:
+    MessageHeaders:
+      type: object
+      description: >
+        Headers del mensaje Kafka (no forman parte del envelope JSON). La correlación nunca va en el payload.
+        event_version no se repite como header: va solo en el envelope.
+      required: [eventId, eventType, traceparent, X-Request-Id]
+      properties:
+        eventId: { type: string, format: uuid, description: "Repite envelope.event_id." }
+        eventType: { type: string, description: "Repite envelope.event_type." }
+        traceparent: { type: string, description: "W3C trace context válido." }
+        X-Request-Id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '^(?![\s\S]*[\u0000-\u001F\u007F-\u009F\u2028\u2029])[\s\S]+$'
+          description: "Id de correlación obligatorio de 1 a 200 caracteres, sin controles Unicode (Cc) ni separadores de línea o párrafo (Zl, Zp). Se admiten símbolos, espacios y Unicode imprimible."
+    Envelope:
+      type: object
+      description: >
+        Envelope común de plataforma (skill `contratos-kafka` v8 de Notificaciones) de los eventos que publica
+        llm-service. Son exactamente estos seis campos en snake_case, todos obligatorios. No renombrar, quitar ni
+        agregar campos. El valor de `event_type` sigue en MAYÚSCULAS_CON_GUION_BAJO.
+      required: [event_id, event_type, event_version, timestamp, producer, payload]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
+        event_type:
+          type: string
+          description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MODERATION_DECISION_RESOLVED (§3)."
+        event_version:
+          type: integer
+          const: 1
+          description: >
+            Versión del contrato del payload. La plataforma acepta solo `1`; un valor distinto
+            hace que los consumidores no puedan interpretar el evento.
+        timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
+        producer:
+          type: string
+          description: >
+            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v8 §2). llm-service publica
+            `tema-07-llm-service` (propiedad llm.kafka.producer).
+        payload: { type: object, description: "Datos específicos del event_type (§2)." }
+    EnvelopeEntrante:
+      type: object
+      description: >
+        Envelope de los eventos que llm-service consume (ATTEMPT_CLOSED y COURSE_MATERIAL_*). Son exactamente
+        estos seis campos en snake_case, todos obligatorios. No se aceptan aliases camelCase.
+      required: [event_id, event_type, event_version, timestamp, producer, payload]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
+        event_type:
+          type: string
+          description: "Hecho del dominio ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO, p.ej. MODERATION_DECISION_RESOLVED (§3)."
+        event_version:
+          type: integer
+          const: 1
+          description: >
+            Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
+            event_version o con otro valor se rechaza a `event_dead_letter`.
+        timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
+        producer:
+          type: string
+          description: >
+            Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v8 §2). llm-service publica
+            `tema-07-llm-service` (propiedad llm.kafka.producer).
+        payload: { type: object, description: "Datos específicos del event_type (§2)." }
+    AttemptClosedEvent:
+      description: >
+        Contrato de entrada acordado por escrito con Tema 05 (productor) el 2026-10-09/10 (US #4463). Cambio
+        ADITIVO sobre v1: `event_version` sigue en 1 y los campos nuevos son opcionales para consumir eventos
+        históricos. Hoy llm-service lee `attempt_id`, `course_cohort_id`, `learner_id`, `challenge_id` (opcional) y,
+        de cada turno, `role`, `content` y `outcome`; los demás campos se aceptan y se ignoran:
+        `conversation_id`, `close_reason` y, en cada turno, `interaction_id`, `position` y `at`. Un turno con
+        `outcome` `unavailable` no va al modelo ni se penaliza. Un `transcript` vacío, o con solo turnos
+        `unavailable`, cierra el intento con SCORE_NOT_EVALUATED sin llamar al modelo.
+        Límites del piloto acordados y no validados todavía: 200 turnos, 4000 puntos de código por turno, 512 KiB.
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: ATTEMPT_CLOSED }
+            payload:
+              type: object
+              required: [attempt_id, course_cohort_id, learner_id, transcript]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                challenge_id:
+                  type: string
+                  format: uuid
+                  description: >
+                    Desafío del intento. Obligatorio para Tema 05; opcional para llm-service, que sin él no puede
+                    aplicar la compuerta de calibración.
+                conversation_id:
+                  type: [string, 'null']
+                  format: uuid
+                  description: >
+                    Informativo. `null` si Tema 05 consolida varias conversaciones. llm-service no lo usa para
+                    evaluar.
+                close_reason:
+                  type: string
+                  enum: [SUBMITTED]
+                  description: Motivo del cierre. `EXPIRED` se acordará cuando Tema 05 tenga una transición autoritativa.
+                transcript:
+                  type: array
+                  description: Único chat evaluado. Puede ser vacío.
+                  items:
+                    type: object
+                    properties:
+                      interaction_id: { type: string, format: uuid, description: "Igual para la pregunta y su respuesta." }
+                      position: { type: integer, minimum: 0, description: "Consecutivo, igual al índice. Lo garantiza Tema 05; llm-service no lo valida." }
+                      role: { type: string, enum: [student, tutor] }
+                      content: { type: string, minLength: 1 }
+                      at: { type: string, format: date-time, description: "UTC con Z: registro de la pregunta o recepción de la respuesta en Tema 05." }
+                      outcome:
+                        type: string
+                        enum: [completed, blocked, unavailable]
+                        description: >
+                          Resultado conocido al fijar el snapshot. Una pregunta `unavailable` no lleva turno del
+                          tutor y no se evalúa. Sin `outcome` (eventos v1) el turno cuenta como utilizable.
+    CourseArchivedEvent:
+      description: "PROPUESTO, no implementado todavía. Evento de otro equipo (courses); el payload lo define el productor."
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: COURSE_ARCHIVED }
+    ModelChangedEvent:
+      description: "PROPUESTO, no implementado todavía. Evento de configuración de proveedores LLM; payload pendiente."
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: MODEL_CHANGED }
+    ScoreCalculatedEvent:
+      description: >
+        Publicado cuando un intento cerrado es evaluado con éxito por el modelo y ponderado con la rúbrica.
+        Soporta tanto la rúbrica institucional estándar de 5 dimensiones como rúbricas modulares de N dimensiones (US #368).
+        Las rúbricas modulares están detrás de `llm.evaluation.modular-rubrics.enabled`, apagada por defecto hasta el OK
+        de Tema 05: mientras esté apagada, `dimensions` sale solo con las 5 claves institucionales y un intento con
+        rúbrica modular se difiere (`SCORE_DEFERRED`, `RUBRIC_UNAVAILABLE`).
+        El campo `score` lo calcula el servicio con los pesos de la rúbrica, no el modelo (RF-IA-15).
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: SCORE_CALCULATED }
+            payload:
+              type: object
+              required: [attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind, score, dimensions, evaluator]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                rubric_version_id: { type: string, format: uuid }
+                rubric_kind:
+                  type: string
+                  enum: [DEFAULT_INSTITUTIONAL, MODULAR_CUSTOM]
+                  description: "Clase de rúbrica aplicada (institucional estándar o modular personalizada)."
+                score: { type: integer, minimum: 0, maximum: 100, description: "Agregado ponderado, redondeado." }
+                dimensions:
+                  type: object
+                  minProperties: 1
+                  description: "Mapa clave-valor con puntaje entero 0-100 para cada dimensión de la rúbrica."
+                  additionalProperties:
+                    type: integer
+                    minimum: 0
+                    maximum: 100
+                justifications:
+                  type: object
+                  description: >
+                    Desde v6.3.0 (US #4423): justificación breve (máx. 280 caracteres) para cada clave de
+                    `dimensions`. No lleva la confianza del evaluador, ni la transcripción ni el prompt (CA6).
+                  additionalProperties: { type: string, minLength: 1, maxLength: 280 }
+                evaluator:
+                  type: object
+                  required: [provider, model]
+                  properties:
+                    provider: { type: string, description: "`fake` en modo test." }
+                    model: { type: string, description: "`fake-evaluator-v1` en modo test." }
+    ScoreCorrectedEvent:
+      description: >
+        PROPUESTO (US #4424), sin conformidad de Tema 05 todavía: apagado por defecto. Se publica cuando el docente
+        corrige la nota de un intento (solo resultado CORRECTED; mantener la nota no publica nada). Informa la nota
+        vigente: no reemplaza ni borra el SCORE_CALCULATED anterior, que sigue siendo la evaluación original.
+        La regla de nota vigente para quien lo consuma queda por acordar con Tema 05, que no acepta "el último
+        evento recibido": hace falta una revisión autoritativa y una regla para la entrega fuera de orden. No
+        lleva el motivo del docente ni la transcripción. Apagado, la corrección se guarda igual
+        pero no deja fila en el outbox: al habilitarlo no se republican las correcciones anteriores y hay que
+        reenviarlas aparte.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: SCORE_CORRECTED }
+            payload:
+              type: object
+              required: [attempt_id, course_cohort_id, learner_id, correction_id, rubric_version_id, previous_score, score, dimensions, origin]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                correction_id: { type: string, format: uuid }
+                rubric_version_id: { type: string, format: uuid, description: "Versión de rúbrica de la evaluación original." }
+                previous_score: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente antes de esta corrección." }
+                score: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente después de esta corrección." }
+                dimensions:
+                  type: object
+                  minProperties: 1
+                  description: "Mapa clave-valor con el puntaje entero 0-100 de cada dimensión de la rúbrica, ya corregido."
+                  additionalProperties: { type: integer, minimum: 0, maximum: 100 }
+                origin: { type: string, enum: [APPEAL, AUDIT_SAMPLE, LOW_CONFIDENCE] }
+    ScoreDeferredEvent:
+      description: >
+        PROVISORIO — propuesta de llm-service, todavía sin validar con Tema 05. Se publica cuando el
+        intento no se pudo evaluar ahora; `retry_from` es el instante ISO-8601 desde el cual se reintenta.
+        Desde v6.1.0 (US #369) llm-service reintenta solo: guarda el intento y lo vuelve a evaluar con
+        backoff exponencial acotado, y cada reintento fallido publica otro SCORE_DEFERRED. Al agotar los
+        reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED. Reenviar ATTEMPT_CLOSED con un `event_id` nuevo
+        sigue aceptado y nunca duplica el puntaje. Mientras el intento espera, su transcripción queda
+        guardada en la cola de reintentos de llm-service; se borra al evaluarse o al agotar los reintentos.
+        Si el servicio dejara de correr, la transcripción permanece hasta que vuelva a correr.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: SCORE_DEFERRED }
+            payload:
+              type: object
+              required: [attempt_id, course_cohort_id, learner_id, reason, retry_from]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                reason: { type: string, enum: [MODEL_UNAVAILABLE, INVALID_MODEL_RESPONSE, RUBRIC_UNAVAILABLE] }
+                retry_from: { type: string, format: date-time }
+    ScoreNotEvaluatedEvent:
+      description: >
+        Resultado terminal sin nota (US #4463): el intento no tiene evidencia utilizable para evaluar. No es
+        cero ni pendiente y no genera reintentos (a diferencia de SCORE_DEFERRED). Sin `score`, `dimensions`
+        ni `retry_from`. Lo publica llm-service sin llamar al modelo y lo consume Tema 05. Su efecto en la
+        calificación global depende de Tema 03.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: SCORE_NOT_EVALUATED }
+            payload:
+              type: object
+              required: [attempt_id, course_cohort_id, learner_id, reason]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                reason:
+                  type: string
+                  enum: [NO_CHAT, NO_USABLE_TUTOR_RESPONSE]
+    ScoreDeferredRetryExhaustedEvent:
+      description: >
+        Un intento diferido agotó sus reintentos ("pendiente prolongada", US #369). Se publica una sola vez;
+        no lleva transcripción ni prompt.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: SCORE_DEFERRED_RETRY_EXHAUSTED }
+            payload:
+              type: object
+              required: [attempt_id, course_cohort_id, learner_id, attempt_count, occurred_at]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                attempt_count: { type: integer, minimum: 1, description: "Reintentos hechos, no ejecuciones totales. Al agotarse vale el límite del intento: 5 por defecto (llm.evaluation.deferred-retry.max-retries), fijado al encolar." }
+                occurred_at: { type: string, format: date-time }
+    EvaluatorUnavailableEvent:
+      description: >
+        Se abrió un incidente de evaluador caído (US #369). `reason_code` es un código ciego, nunca el mensaje
+        del proveedor. `course_cohort_id` y `affected_attempt_count` dan el alcance al momento de la apertura.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: EVALUATOR_UNAVAILABLE }
+            payload:
+              type: object
+              required: [incident_id, reason_code, occurred_at, course_cohort_id, affected_attempt_count]
+              properties:
+                incident_id: { type: string, format: uuid }
+                deployment_id: { type: string, format: uuid, nullable: true, description: "Reservado: hoy siempre null; ninguna historia lo completa todavía." }
+                reason_code: { type: string }
+                occurred_at: { type: string, format: date-time }
+                course_cohort_id: { type: string, format: uuid, description: "Cohorte del intento que abrió el incidente." }
+                affected_attempt_count: { type: integer, minimum: 0 }
+    EvaluatorRecoveredEvent:
+      description: >
+        El evaluador volvió a responder: se evaluó el último intento que le quedaba al incidente (US #369).
+        Si el incidente se cierra porque sus intentos agotaron los reintentos, NO se publica este evento
+        (no hubo recuperación) y la siguiente caída abre un incidente nuevo con su EVALUATOR_UNAVAILABLE.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: EVALUATOR_RECOVERED }
+            payload:
+              type: object
+              required: [incident_id, occurred_at]
+              properties:
+                incident_id: { type: string, format: uuid }
+                occurred_at: { type: string, format: date-time }
+    CalibrationResultEvent:
+      description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { type: string, enum: [CALIBRATION_APPROVED, CALIBRATION_OUT_OF_TOLERANCE] }
+    JailbreakIncidentEvent:
+      description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: JAILBREAK_INCIDENT_DETECTED }
+    ModerationDecisionResolvedEvent:
+      description: >
+        EP-08, veredicto diferido: final de un candidato que la API respondió PENDING (contrato de moderación 3.0.0).
+        Lo lee chat/notifications para publicar o dejar bloqueado el mensaje retenido. Si el resultado es HIGH, chat
+        avisa al docente y al ADMIN desde este evento. Nunca lleva el texto del candidato. El payload y el sobre de 6
+        campos viajan en snake_case (regla de proyecto).
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MODERATION_DECISION_RESOLVED }
+            payload:
+              type: object
+              required: [message_id, decision, severity, category, decision_id, resolved_at]
+              properties:
+                message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
+                decision: { type: string, enum: [ALLOW, BLOCK], description: 'Nunca PENDING.' }
+                severity: { type: string, enum: [LOW, MEDIUM, HIGH], description: 'LOW con ALLOW; MEDIUM o HIGH con BLOCK.' }
+                category:
+                  type: [string, 'null']
+                  enum: [OFFENSIVE, HARASSMENT, THREAT, SEXUAL, VIOLENCE, SELF_HARM, OTHER, null]
+                  description: 'Categoría pública, solo para docente y ADMIN. null con ALLOW; siempre presente con BLOCK.'
+                decision_id: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
+                resolved_at: { type: string, format: date-time }
+    ModerationDecisionExpiredEvent:
+      description: >
+        EP-08: nadie pudo resolver un candidato que la API respondió PENDING (agotó los reintentos o superó el TTL de
+        24 h). Chat lo manda a revisión manual del docente; nunca lo publica solo. Nunca lleva el texto del candidato.
+        El payload viaja en snake_case (regla de proyecto).
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MODERATION_DECISION_EXPIRED }
+            payload:
+              type: object
+              required: [message_id, decision_id, expired_at]
+              properties:
+                message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
+                decision_id: { type: string, format: uuid, description: 'decision_id de la fila PENDING que quedó sin resolver.' }
+                expired_at: { type: string, format: date-time }
+    CourseMaterialObject:
+      type: object
+      required: [bucket, key, uri]
+      properties:
+        bucket: { type: string, const: course-materials }
+        key: { type: string, pattern: '^cohorts/[^/]+/.+' }
+        uri: { type: string, format: uri, description: "URL prefirmada de lectura autorizada." }
+    CourseMaterialContentHash:
+      type: object
+      required: [algorithm, value]
+      properties:
+        algorithm: { type: string, const: SHA-256 }
+        value: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+    CourseMaterialOwnership:
+      type: object
+      required: [uploaded_by, owner_service]
+      properties:
+        uploaded_by: { type: string, format: uuid }
+        owner_service: { type: string, const: courses-service }
+    CourseMaterialPublishedEvent:
+      description: >
+        Material PDF publicado por Courses. El envelope y el payload de RAG usan snake_case sin aliases.
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: COURSE_MATERIAL_PUBLISHED }
+            payload:
+              type: object
+              required:
+                [material_id, version, object, content_hash, size_bytes, media_type, file_name,
+                 course_cohort_id, ownership, published_at]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                object: { $ref: '#/components/schemas/CourseMaterialObject' }
+                content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520 }
+                media_type: { type: string, const: application/pdf }
+                file_name: { type: string, pattern: '^[^/\\]+$' }
+                course_cohort_id: { type: string, format: uuid }
+                unit: { type: string, description: "Sección opcional del material." }
+                topic: { type: string, description: "Tema opcional del material." }
+                language: { type: string, pattern: '^[a-z]{2}$', default: es }
+                ownership: { $ref: '#/components/schemas/CourseMaterialOwnership' }
+                published_at: { type: string, format: date-time, pattern: 'Z$' }
+    CourseMaterialRetiredEvent:
+      description: "Baja lógica de un material publicado; el archivo no debe eliminarse antes del evento."
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: COURSE_MATERIAL_RETIRED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, retired_by, retired_at]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid }
+                retired_by: { type: string, format: uuid }
+                retired_at: { type: string, format: date-time, pattern: 'Z$' }
+    MaterialIngestionFailedEvent:
+      description: >
+        Emitido por llm-service cuando la ingesta de un material falla de forma permanente
+        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Tema 02 lo consume
+        para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente
+        hasta cuatro ejecuciones (US #4446) y solo el agotamiento del reintento es permanente.
+        `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
+        excepción, que se quedan solo en la columna interna `last_error` de la cola.
+        La message key es `course_cohort_id`: es la clave de partición obligatoria de plataforma
+        (AGENTS.md §2), de modo que todos los fallos de una cohorte llegan en orden.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: COURSE_MATERIAL_INGESTION_FAILED }
+            payload:
+              type: object
+              required: [course_cohort_id, content_id, reason, details]
+              properties:
+                course_cohort_id: { type: string, format: uuid }
+                content_id: { type: string }
+                reason: { type: string, const: PERMANENT_ERROR }
+                details:
+                  type: string
+                  enum:
+                    - INVALID_SOURCE
+                    - TRANSCRIPT_UNAVAILABLE
+                    - SOURCE_UNREACHABLE
+                    - SOURCE_REJECTED
+                    - GATEWAY_UNREACHABLE
+                    - GATEWAY_REJECTED
+                    - VIDEO_DISABLED
+                    - PROCESSING_ERROR
+                    - RETRIES_EXHAUSTED
+
+# Historial de versiones
+
+# - **v9.0.0 (2026-10-11):** el envelope y los payloads de los eventos implementados que publica y consume
+#   llm-service usan snake_case, por contratos-kafka v8: `event_id`, `event_type`, `event_version`,
+#   `timestamp`, `producer`, `payload`. Breaking change para los consumidores de `llm.events` y para los
+#   productores de ATTEMPT_CLOSED / COURSE_MATERIAL_*: quien lea o publique `eventId`, `eventType` o
+#   `eventVersion` deja de interoperar. El valor de `event_type` sigue en MAYÚSCULAS y `event_version`
+#   sigue en 1. Los headers del mensaje (`eventId`, `eventType`, `traceparent`, `X-Request-Id`) no cambian.
+#   **Coordinar el despliegue con practice-service (Tema 05), courses-service (Tema 02) y chat (Tema 11)
+#   antes de mergear.**
+#   En la misma versión se sincroniza la ingesta RAG con Courses: los eventos entrantes implementados
+#   pasan a `COURSE_MATERIAL_PUBLISHED`/`COURSE_MATERIAL_RETIRED`, con payload y envelope entrante en
+#   snake_case (`EnvelopeEntrante`); `COURSE_MATERIAL_INGESTION_FAILED` conserva su event_type y pasa
+#   a payload snake_case. Los resultados `MATERIAL_INDEXED` y `MATERIAL_INDEXING_FAILED` no se declaran emitidos.
+#
+# - **v8.3.1 (2026-10-11):** PR #131 — `X-Request-Id` declara la exclusión de controles Unicode
+#   (Cc) y separadores de línea/párrafo (Zl, Zp) que ya aplica la ejecución. Conserva 1-200
+#   caracteres y admite símbolos, espacios y Unicode imprimible, sin imponer un alfabeto.
+#
+#
+# - **v8.3.0 (2026-10-10):** US #4463 — llm-service publica `SCORE_NOT_EVALUATED` (pasa de PROPUESTO a
+#   implementado) y lee `outcome` de cada turno de `ATTEMPT_CLOSED`: un turno `unavailable` no se evalúa ni
+#   se penaliza, y un chat vacío o con solo turnos `unavailable` cierra sin nota y sin llamar al modelo. Sin
+#   cambios de esquema respecto de 8.2.0: solo estado de implementación y descripciones.
+#
+# - **v8.2.0 (2026-10-10):** US #4463 — `ATTEMPT_CLOSED` documenta el contrato acordado con Tema 05: `challengeId`,
+#   `conversationId`, `closeReason` y los campos de turno (`interactionId`, `position`, `role`, `content`, `at`,
+#   `outcome`). Aditivo y compatible con v1: ningún campo nuevo es obligatorio. Se corrige la descripción de
+#   `SCORE_CORRECTED` (la regla de nota vigente queda por acordar; no cambia el payload) y la de `attemptCount`
+#   (reintentos hechos). Se agrega `SCORE_NOT_EVALUATED` como PROPUESTO (Key `attemptId`, sin nota, sin
+#   reintentos): Tema 05 ya lo consume, llm-service todavía no lo publica ni lee `outcome`.
+#
+# - **v8.1.0 (2026-10-09):** US #4424 — se agrega `SCORE_CORRECTED` en `llm.events` (Key `attemptId`), la nota
+#   vigente tras una corrección del docente. Aditivo y PROPUESTO: no cambia `SCORE_CALCULATED` ni ningún payload
+#   existente, y el código lo publica solo con `llm.evaluation.score-corrected-event.enabled` (apagado) hasta la
+#   conformidad de Tema 05. Los consumidores que filtran por `eventType` no se ven afectados.
+#
+# - **v8.0.0 (2026-10-06):** contrato de moderación 3.0.0 (EP-08, H01-07 y H01-10). Breaking change en
+#   `MODERATION_DECISION_RESOLVED`, que todavía no tiene consumidor real: el payload pasa a snake_case
+#   (`message_id`, `decision_id`, `resolved_at`; regla de proyecto), `severity` pasa de BAJA/MEDIA/ALTA a
+#   LOW/MEDIUM/HIGH y se agrega `category` (null con ALLOW). Se agrega `MODERATION_DECISION_EXPIRED`
+#   (`message_id`, `decision_id`, `expired_at`) cuando un PENDING agota los reintentos o vence el TTL.
+#   `MESSAGE_UNBLOCKED` se retira del contrato y del código (INT-06): lo publicaba el circuito humano, que es
+#   de chat. El sobre de 6 campos no cambia.
+#   Los demás eventos de `llm.events` siguen en camelCase hasta la ronda de proyecto: el tópico mezcla estilos.
+#
+# - **v7.0.0 (2026-10-04):** US #4446 (idempotencia y confiabilidad de la ingesta). La message key de
+#   `COURSE_MATERIAL_INGESTION_FAILED` pasa de `contentId` a `courseCohortId`, con
+#   `x-message-key` explícito en la operación: es la clave de partición obligatoria de plataforma
+#   (AGENTS.md §2). Breaking change **solo para el orden**, no para el payload: un consumidor que
+#   asumiera partición por material debe migrar. Se precisa además la semántica de reintentos: hasta
+#   cuatro ejecuciones (una inicial y tres reintentos, con esperas de 30 s, 2 min y 5 min
+#   configurables en `llm.rag.ingestion-backoff-ms`), y solo el fallo permanente o el agotamiento del
+#   reintento publica el evento. **Coordinar con Tema 02 el cambio de key antes de desplegar.**
+#   Sin cambios en `eventType`, `payload` ni topics. `details` suma el valor aditivo
+#   `RETRIES_EXHAUSTED`: distingue "el origen se agotó de reintentos" de "fallo no reconocido",
+#   para que Tema 02 no reporte como error de plataforma lo que fue un agotamiento de intentos.
+#
+# - **v6.3.0 (2026-10-04):** US #4423 — `SCORE_CALCULATED` agrega `justifications` (opcional en el schema,
+#   aditivo): una justificación breve por dimensión. No incluye la confianza del evaluador, que queda solo en
+#   llm-service. (v6.1.0 es la US #369, que agrega los eventos de evaluador caído.)
+#
+# - **v6.2.0 (2026-10-04):** se agrega `MODERATION_DECISION_RESOLVED` en `llm.events` (EP-08, veredicto
+#   diferido de moderación, Key `messageId`). Cambio aditivo: no toca canales, keys ni payloads existentes.
+#
+# - **v6.0.0 (2026-10-03):** HU4477 (endurecimiento de seguridad y confiabilidad). Breaking change
+#   en `COURSE_MATERIAL_INGESTION_FAILED.payload.details`: deja de ser texto libre con el mensaje de la
+#   excepción y pasa a ser un enum cerrado (`INVALID_SOURCE`, `TRANSCRIPT_UNAVAILABLE`,
+#   `SOURCE_UNREACHABLE`, `SOURCE_REJECTED`, `GATEWAY_UNREACHABLE`, `GATEWAY_REJECTED`,
+#   LINK/VIDEO sigue siendo absoluta pero debe resolver a una dirección pública. **Coordinar con
+#   Tema 02: no publicar aún mensajes con `details` libre; este es el contrato vigente.**
+#
+# - **v5.2.0 (2026-10-03):** HU 4477. Se registra el consumo implementado de `courses.events`
+#   (`COURSE_MATERIAL_UPLOADED`/`_UPDATED`/`_REMOVED`, Key `courseCohortId`) y la publicación
+#   implementada de `COURSE_MATERIAL_INGESTION_FAILED` en `llm.events` (fallo permanente de la
+#   ingesta de material). Aditivo: no cambia payloads ni keys existentes.
+#
+# - **v6.1.0 (2026-10-04):** US #369 — llm-service reintenta solo las evaluaciones diferidas. Se agregan,
+#   todos en `llm.events` y aditivos (los consumidores que filtran por `eventType` no se ven afectados):
+#   `SCORE_DEFERRED_RETRY_EXHAUSTED` (key `attemptId`), `EVALUATOR_UNAVAILABLE` y `EVALUATOR_RECOVERED`
+#   (key `incidentId`). `SCORE_DEFERRED` no cambia de payload; ahora puede repetirse una vez por reintento
+#   fallido. Reenviar `ATTEMPT_CLOSED` con un `eventId` nuevo sigue aceptado. `EVALUATOR_RECOVERED` solo
+#   se publica si el incidente se cierra porque se evaluó su último intento; si se cierra porque todos
+#   agotaron los reintentos no hay evento de recuperación y la próxima caída abre un incidente nuevo.
+# - **v5.1.0 (2026-10-02):** US #368 — Soporte de rúbricas modulares de N dimensiones en `SCORE_CALCULATED`.
+#   El campo `dimensions` pasa de un objeto con 5 propiedades fijas a un mapa dinámico con `minProperties: 1`
+#   y `additionalProperties: { type: integer, minimum: 0, maximum: 100 }`. Se añade el campo obligatorio `rubricKind`
+#   (`DEFAULT_INSTITUTIONAL` | `MODULAR_CUSTOM`) a nivel raíz del payload de `ScoreCalculatedEvent`.
+
+# - **Estado del broker (2026-09-28), sin cambio de versión:** `llm.events` y `llm.events.DLT` existen en el
+#   broker compartido (`x-topic-status: available`). Se agrega el servidor `mesh`
+#   (`tpi-plataforma.tail767776.ts.net:9092`), la dirección del bus desde la mesh de la plataforma; `event-bus:29092` solo
+#   resuelve dentro de su red de Docker. Verificado en la plataforma real: un `ATTEMPT_CLOSED` en `llm.events`
+#   devolvió `SCORE_CALCULATED` con el mismo `X-Request-Id` y trace-id. Canales, payloads y keys no cambian.
+# - **v5.0.1 (2026-09-27):** el consumer group de llm-service pasa de `llm-service` a
+#   `tema-07-llm-service-group` (contratos-kafka v2 §9). No afecta a productores ni a otros consumidores.
+# - **v5.0.0 (2026-09-27):** sincronización con `contratos-kafka` v2 (un dominio = un tópico). Breaking change:
+#   todo el dominio LLM pasa a `llm.events` (antes `practice.events`, `evaluation.events`,
+#   `system.moderation.events`, `calibration.events`); practice-service publica ATTEMPT_CLOSED ahí. Keys por
+#   agregado: `attemptId` (antes `courseCohortId`) y `messageId` (antes `courseId`). `producer` pasa a
+#   `tema-07-llm-service`. `eventVersion` debe ser exactamente 1. Los consumos propuestos pasan a
+#   `courses.events` y `administration.events`. Los payloads no cambian.
+# - **v4.0.0 (2026-09-27):** alineación con el contrato de plataforma de Notificaciones (skill
+#   `contratos-kafka` v1). Breaking change: el envelope vuelve a tener seis campos
+#   `{eventId, eventType, eventVersion, timestamp, producer, payload}`, con `eventVersion` entero obligatorio
+#   (hoy `1`); sigue sin header eventVersion. El canal `moderation.events` pasa a `system.moderation.events`,
+#   que ya existe en el broker. `practice.events` y `evaluation.events` pasan a `x-topic-status: requested`
+#   (pedidos a Notificaciones, todavía no creados). Los rechazos siguen en la tabla `event_dead_letter`; no se
+#   publica en tópicos `.DLT`.
+# - **v3.0.1 (2026-09-27):** nombres de canal corregidos a notación con punto (`practice.events`,
+#   `course.events`, `llm-config.events`, `evaluation.events`, `calibration.events`,
+#   `moderation.events`) para alinear con el ejemplo del PDF KAFKA.pdf de la cátedra
+#   (`topic challenges.results`). Antes estaban en kebab-case, lo que no seguía la convención oficial
+#   y desalineaba este archivo respecto de los contratos de los equipos consumidores. Siguen marcados
+#   x-topic-status: pending-assignment.
+# - **v3.0.0 (2026-09-20):** migración al estándar del PDF `KAFKA.pdf` (ADR-020, KAFKA_EVENT_STANDARD.md).
+#   Envelope de cinco campos `{eventId, eventType, timestamp, producer, payload}`: se quita `eventVersion`
+#   (del body y del header). `eventType` pasa de MAYÚSCULAS-CON-GUIONES a MAYÚSCULAS_CON_GUION_BAJO
+#   (`ATTEMPT-CLOSED` → `ATTEMPT_CLOSED`, `SCORE-CALCULATED` → `SCORE_CALCULATED`, `SCORE-DEFERRED` →
+#   `SCORE_DEFERRED`, `MESSAGE-UNBLOCKED` → `MESSAGE_UNBLOCKED`). Bus `event-bus:29092` (antes `kafka:9092`).
+#   Nombres de tópico marcados como provisorios (`x-topic-status: pending-assignment`): los asigna
+#   Notificaciones. Sin tópico `.dlt`: los mensajes rechazados quedan en la tabla `event_dead_letter`.
+#   Breaking change respecto de v2 — cualquier consumidor que ya integró v2 debe migrar.
+# - **v2.0.0 (2026-09-18):** envelope `{eventId, eventType, eventVersion, timestamp, producer, payload}`,
+#   topics por dominio, eventType con guiones (era el adjunto de `llm-service-kafka-contract` v4 en el
+#   Skill Hub). Retirado de docs/contracts/ el 2026-09-22; ver registro/2026-09-20-estandar-kafka-del-pdf.md.
+# - **v1.0.0:** envelope `{eventId, version, occurredAt, producer, data}`, un topic por eventType
+#   (`intento_cerrado.v1`, `score_de_ia_calculado.v1`, etc.). Retirado de docs/contracts/ el 2026-09-22.

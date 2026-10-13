@@ -1,0 +1,48 @@
+<generic-card [tone]="'neutral'" [padding]="'md'">
+  <article class="scenario" [attr.aria-busy]="running()">
+    <header class="head">
+      <h3>{{ index() + 1 }}. {{ scenario().title }}</h3>
+      <app-work-status-badge [state]="state()" />
+    </header>
+    <generic-badge [tone]="'cyan'" [text]="scenario().group" />
+    <p>{{ scenario().description }}</p>
+    <p class="expect"><strong>Esperado:</strong> {{ scenario().expected }}</p>
+    @if (scenario().mutates) {
+      <p class="note">Modifica la asignación de modelo del evaluador y la restaura al terminar.</p>
+    }
+
+    @if (result(); as r) {
+      <div class="result">
+        <div class="kv">
+          <span>HTTP <strong>{{ mainStatus() }}</strong></span>
+          <span>latencia <strong>{{ mainLatency() }}</strong></span>
+        </div>
+        <ul class="checks">
+          @for (c of r.checks; track $index) {
+            <li [class.ok]="c.ok" [class.fail]="!c.ok">
+              <span aria-hidden="true">{{ c.ok ? '✔' : '✘' }}</span>
+              <span class="sr-only">{{ c.ok ? 'cumple:' : 'no cumple:' }}</span>
+              {{ c.label }}
+            </li>
+          }
+        </ul>
+        @if (r.note) {
+          <p class="note">{{ r.note }}</p>
+        }
+        @if (step(); as s) {
+          <p class="decided">
+            Decidió:
+            <button type="button" class="link" (click)="stepSelected.emit(s.id)">{{ stepNumber() }}. {{ s.title }}</button>
+          </p>
+        }
+        <app-http-exchange-list [calls]="r.calls" />
+      </div>
+    }
+
+    <div class="actions">
+      <generic-button [variant]="'cyan'" [size]="'sm'" [disabled]="running()" (click)="requestRun()">
+        {{ running() ? 'Ejecutando…' : 'Ejecutar' }}
+      </generic-button>
+    </div>
+  </article>
+</generic-card>

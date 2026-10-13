@@ -1,0 +1,379 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Repositorio append-only de evaluaciones publicadas (US #368).
+ * Guarda la trazabilidad del intento evaluado y sus N dimensiones. No expone
+ * update ni delete: la base rechaza esas mutaciones con un trigger. */
+@Repository
+public class PublishedEvaluationRepository {
+
+  /** Inserta la cabecera; si el intento ya tiene evaluación, no inserta nada. */
+  private static final String INSERT_EVALUATION =
+      """
+      INSERT INTO llm.published_evaluations (
+        id, attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind,
+        provider, model_version_id, prompt_version, policy_version,
+        evaluated_content_hash, score, created_at, confidence, effective_prompt,
+        request_id, traceparent
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (attempt_id) DO NOTHING
+      """;
+
+  /** Inserta la justificación de una dimensión (US #4423). */
+  private static final String INSERT_JUSTIFICATION =
+      """
+      INSERT INTO llm.published_evaluation_justifications (evaluation_id, dimension_key, justification)
+      VALUES (?, ?, ?)
+      """;
+
+  /** Inserta la transcripción evaluada (US #4423). */
+  private static final String INSERT_TRANSCRIPT =
+      "INSERT INTO llm.published_evaluation_transcripts (evaluation_id, transcript) VALUES (?, ?::jsonb)";
+
+  /** Lee la confianza y el prompt efectivo de una evaluación. */
+  private static final String SELECT_PROVENANCE =
+      "SELECT confidence, effective_prompt, request_id, traceparent FROM llm.published_evaluations WHERE id = ?";
+
+  /** Lee las justificaciones de una evaluación. */
+  private static final String SELECT_JUSTIFICATIONS =
+      """
+      SELECT dimension_key, justification FROM llm.published_evaluation_justifications
+      WHERE evaluation_id = ?
+      """;
+
+  /** Lee la transcripción evaluada como texto JSON. */
+  private static final String SELECT_TRANSCRIPT =
+      "SELECT transcript::text FROM llm.published_evaluation_transcripts WHERE evaluation_id = ?";
+
+  /** Inserta una dimensión evaluada. */
+  private static final String INSERT_DIMENSION =
+      """
+      INSERT INTO llm.published_evaluation_dimensions (
+        id, evaluation_id, dimension_key, label, weight, display_order, score
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      """;
+
+  /** Busca la evaluación de un intento. */
+  private static final String SELECT_EVALUATION_BY_ATTEMPT =
+      """
+      SELECT id, attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind,
+             provider, model_version_id, prompt_version, policy_version,
+             evaluated_content_hash, score, created_at
+      FROM llm.published_evaluations
+      WHERE attempt_id = ?
+      """;
+
+  /** Busca las dimensiones de una evaluación, en orden de presentación. */
+  private static final String SELECT_DIMENSIONS_BY_EVALUATION_ID =
+      """
+      SELECT id, dimension_key, label, weight, display_order, score
+      FROM llm.published_evaluation_dimensions
+      WHERE evaluation_id = ?
+      ORDER BY display_order ASC
+      """;
+
+  /** Acceso JDBC a la base del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio */
+  public PublishedEvaluationRepository(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /** Persiste la evaluación sin explicación (evaluaciones previas a #4423).
+   * @param row evaluación con su cabecera y dimensiones
+   * @return el id asignado, o vacío si el intento ya tenía evaluación */
+  @Transactional
+  public Optional<UUID> append(EvaluationRow row) {
+    return append(row, null);
+  }
+
+  /** Persiste la evaluación, sus dimensiones y su explicación en la misma
+   * transacción. Un consumidor concurrente del mismo intento no falla: no
+   * inserta y recibe vacío, sin abortar su transacción.
+   * @param row evaluación con su cabecera y dimensiones
+   * @param explanation confianza, prompt, justificaciones y transcripción
+   * @return el id asignado, o vacío si el intento ya tenía evaluación */
+  @Transactional
+  public Optional<UUID> append(EvaluationRow row, EvaluationExplanation explanation) {
+    UUID evaluationId = row.id() != null ? row.id() : UUID.randomUUID();
+    if (!insertHeader(evaluationId, row, explanation)) {
+      return Optional.empty();
+    }
+    if (row.dimensions() != null) {
+      row.dimensions().forEach(dim -> insertDimension(evaluationId, dim));
+    }
+    if (explanation != null) {
+      appendExplanation(evaluationId, explanation);
+    }
+    return Optional.of(evaluationId);
+  }
+
+  private boolean insertHeader(UUID evaluationId, EvaluationRow row, EvaluationExplanation explanation) {
+    Instant createdAt = row.createdAt() != null ? row.createdAt() : Instant.now();
+    EvaluatedAttempt attempt = row.attempt();
+    EvaluationVersions versions = row.versions();
+    Optional<EvaluationExplanation> explained = Optional.ofNullable(explanation);
+    int inserted = jdbc.update(
+        INSERT_EVALUATION,
+        evaluationId,
+        attempt.attemptId(),
+        attempt.courseCohortId(),
+        attempt.learnerId(),
+        versions.rubricVersionId(),
+        versions.rubricKind(),
+        versions.provider(),
+        versions.modelVersionId(),
+        Objects.requireNonNullElse(versions.promptVersion(), ""),
+        Objects.requireNonNullElse(versions.policyVersion(), ""),
+        attempt.evaluatedContentHash(),
+        row.score(),
+        Timestamp.from(createdAt),
+        explained.map(EvaluationExplanation::confidence).orElse(null),
+        explained.map(EvaluationExplanation::effectivePrompt).orElse(null),
+        explained.map(EvaluationExplanation::trace).map(Trace::requestId).orElse(null),
+        explained.map(EvaluationExplanation::trace).map(Trace::traceparent).orElse(null));
+    return inserted > 0;
+  }
+
+  private void insertDimension(UUID evaluationId, DimensionRow dim) {
+    jdbc.update(
+        INSERT_DIMENSION,
+        dim.id() != null ? dim.id() : UUID.randomUUID(),
+        evaluationId,
+        dim.dimensionKey(),
+        Objects.requireNonNullElse(dim.label(), ""),
+        dim.weight(),
+        dim.displayOrder(),
+        dim.score());
+  }
+
+  private void appendExplanation(UUID evaluationId, EvaluationExplanation explanation) {
+    explanation.justifications().forEach(
+        (key, text) -> jdbc.update(INSERT_JUSTIFICATION, evaluationId, key, text));
+    if (explanation.transcriptJson() != null) {
+      jdbc.update(INSERT_TRANSCRIPT, evaluationId, explanation.transcriptJson());
+    }
+  }
+
+  /** @param evaluationId evaluación publicada
+   * @return su explicación, o vacío si es previa a la US #4423 */
+  public Optional<EvaluationExplanation> findExplanation(UUID evaluationId) {
+    Optional<Provenance> provenance =
+        jdbc.query(
+                SELECT_PROVENANCE,
+                (rs, rowNum) -> new Provenance(
+                    rs.getBigDecimal("confidence"),
+                    rs.getString("effective_prompt"),
+                    new Trace(rs.getString("request_id"), rs.getString("traceparent"))),
+                evaluationId)
+            .stream()
+            .findFirst()
+            .filter(found -> found.confidence() != null);
+    if (provenance.isEmpty()) {
+      return Optional.empty();
+    }
+    Map<String, String> justifications = new LinkedHashMap<>();
+    jdbc.query(
+        SELECT_JUSTIFICATIONS,
+        (org.springframework.jdbc.core.RowCallbackHandler)
+            rs -> justifications.put(rs.getString(1), rs.getString(2)),
+        evaluationId);
+    String transcript =
+        jdbc.query(SELECT_TRANSCRIPT, (rs, rowNum) -> rs.getString(1), evaluationId).stream()
+            .findFirst()
+            .orElse(null);
+    return Optional.of(
+        new EvaluationExplanation(
+            provenance.get().confidence(),
+            provenance.get().effectivePrompt(),
+            justifications,
+            transcript,
+            provenance.get().trace()));
+  }
+
+  /** @param confidence confianza guardada, nula antes de la US #4423
+   * @param effectivePrompt prompt efectivo guardado
+   * @param trace traza de la operación que evaluó */
+  private record Provenance(BigDecimal confidence, String effectivePrompt, Trace trace) { }
+
+  /** @param requestId X-Request-Id de la operación que evaluó
+   * @param traceparent traceparent W3C de la operación que evaluó */
+  public record Trace(String requestId, String traceparent) { }
+
+  /** @param confidence confianza del evaluador, 0.00 a 1.00
+   * @param effectivePrompt prompt de sistema con que se evaluó (nunca sale)
+   * @param justifications justificación breve por clave de dimensión
+   * @param transcriptJson transcripción evaluada, como texto JSON
+   * @param trace traza de la operación que evaluó */
+  public record EvaluationExplanation(
+      BigDecimal confidence,
+      String effectivePrompt,
+      Map<String, String> justifications,
+      String transcriptJson,
+      Trace trace) { }
+
+  /** Toma un candado de la transacción sobre el intento. Serializa a quienes
+   * lo resuelven a la vez (listener y worker) y se suelta al terminar.
+   * @param attemptId intento que se va a resolver */
+  public void lockAttempt(UUID attemptId) {
+    jdbc.queryForList(
+        "select pg_advisory_xact_lock(hashtextextended(?::text, 0))", attemptId.toString());
+  }
+
+  /** @param attemptId identificador del intento cerrado
+   * @return la evaluación con sus dimensiones, si existe */
+  public Optional<EvaluationRow> findByAttempt(UUID attemptId) {
+    return jdbc.query(SELECT_EVALUATION_BY_ATTEMPT, (rs, rowNum) -> mapEvaluation(rs), attemptId)
+        .stream()
+        .findFirst();
+  }
+
+  private EvaluationRow mapEvaluation(ResultSet rs) throws SQLException {
+    UUID evaluationId = rs.getObject("id", UUID.class);
+    return new EvaluationRow(
+        evaluationId,
+        new EvaluatedAttempt(
+            rs.getObject("attempt_id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("learner_id", UUID.class),
+            rs.getString("evaluated_content_hash")),
+        new EvaluationVersions(
+            rs.getObject("rubric_version_id", UUID.class),
+            rs.getString("rubric_kind"),
+            rs.getString("provider"),
+            rs.getString("model_version_id"),
+            rs.getString("prompt_version"),
+            rs.getString("policy_version")),
+        rs.getInt("score"),
+        rs.getTimestamp("created_at").toInstant(),
+        findDimensions(evaluationId));
+  }
+
+  private List<DimensionRow> findDimensions(UUID evaluationId) {
+    return jdbc.query(
+        SELECT_DIMENSIONS_BY_EVALUATION_ID,
+        (rs, rowNum) -> new DimensionRow(
+            rs.getObject("id", UUID.class),
+            rs.getString("dimension_key"),
+            rs.getString("label"),
+            rs.getBigDecimal("weight"),
+            rs.getInt("display_order"),
+            rs.getInt("score")),
+        evaluationId);
+  }
+
+  /** @param id identificador de la fila, opcional al insertar
+   * @param dimensionKey clave de la dimensión dentro de la evaluación
+   * @param label etiqueta legible de la dimensión
+   * @param weight peso porcentual de la dimensión (0 a 100)
+   * @param displayOrder orden de presentación, de 1 a N
+   * @param score puntaje otorgado a la dimensión (0 a 100) */
+  public record DimensionRow(
+      UUID id,
+      String dimensionKey,
+      String label,
+      BigDecimal weight,
+      int displayOrder,
+      int score) { }
+
+  /** @param attemptId intento evaluado
+   * @param courseCohortId cohorte del intento, clave de partición
+   * @param learnerId alumno evaluado
+   * @param evaluatedContentHash SHA-256 (64 hex) de lo evaluado */
+  public record EvaluatedAttempt(
+      UUID attemptId, UUID courseCohortId, UUID learnerId, String evaluatedContentHash) { }
+
+  /** @param rubricVersionId versión de rúbrica aplicada
+   * @param rubricKind DEFAULT_INSTITUTIONAL o MODULAR_CUSTOM
+   * @param provider proveedor LLM que evaluó
+   * @param modelVersionId modelo LLM que evaluó
+   * @param promptVersion versión del prompt usado
+   * @param policyVersion versión de la política aplicada */
+  public record EvaluationVersions(
+      UUID rubricVersionId,
+      String rubricKind,
+      String provider,
+      String modelVersionId,
+      String promptVersion,
+      String policyVersion) { }
+
+  /** @param id identificador de la evaluación, opcional al insertar
+   * @param attempt intento evaluado y huella de lo evaluado
+   * @param versions versiones y proveedor con que se evaluó
+   * @param score puntaje ponderado final (0 a 100)
+   * @param createdAt momento de creación del registro
+   * @param dimensions dimensiones evaluadas, en orden de presentación */
+  public record EvaluationRow(
+      UUID id,
+      EvaluatedAttempt attempt,
+      EvaluationVersions versions,
+      int score,
+      Instant createdAt,
+      List<DimensionRow> dimensions) {
+
+    /** @return intento evaluado */
+    public UUID attemptId() {
+      return attempt.attemptId();
+    }
+
+    /** @return cohorte del intento */
+    public UUID courseCohortId() {
+      return attempt.courseCohortId();
+    }
+
+    /** @return alumno evaluado */
+    public UUID learnerId() {
+      return attempt.learnerId();
+    }
+
+    /** @return SHA-256 de lo evaluado */
+    public String evaluatedContentHash() {
+      return attempt.evaluatedContentHash();
+    }
+
+    /** @return versión de rúbrica aplicada */
+    public UUID rubricVersionId() {
+      return versions.rubricVersionId();
+    }
+
+    /** @return clase de rúbrica aplicada */
+    public String rubricKind() {
+      return versions.rubricKind();
+    }
+
+    /** @return proveedor LLM que evaluó */
+    public String provider() {
+      return versions.provider();
+    }
+
+    /** @return modelo LLM que evaluó */
+    public String modelVersionId() {
+      return versions.modelVersionId();
+    }
+
+    /** @return versión del prompt usado */
+    public String promptVersion() {
+      return versions.promptVersion();
+    }
+
+    /** @return versión de la política aplicada */
+    public String policyVersion() {
+      return versions.policyVersion();
+    }
+  }
+}

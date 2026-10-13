@@ -1,0 +1,93 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** La asignación de función referencia un deployment, nunca un par de strings
+ * provider/model. */
+@Repository
+public class FunctionModelConfigRepository implements FunctionModelAssignmentPort {
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /**
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   */
+  public FunctionModelConfigRepository(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /**
+   * Busca la configuración de modelo asignada a una función.
+   *
+   * @param function función a consultar.
+   * @return la configuración asignada, si existe.
+   */
+  public Optional<Config> find(ModelFunction function) {
+    return jdbc
+        .query(
+            "select model_deployment_id,enabled from llm.function_model_config where function=?",
+            (rs, n) -> new Config(rs.getObject(1, UUID.class), rs.getBoolean(2)),
+            key(function))
+        .stream()
+        .findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean enabled(ModelFunction function) {
+    return find(function).orElseThrow(() -> new IllegalStateException("La función no tiene modelo asignado"))
+        .enabled();
+  }
+
+  /**
+   * Asigna o reemplaza el modelo desplegado para una función, habilitándola.
+   *
+   * @param function función a asignar.
+   * @param deploymentId modelo desplegado a asignar.
+   * @param actor identidad de quien realiza la asignación.
+   */
+  @Override
+  public void upsert(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
+    jdbc.update(
+        "insert into"
+            + " llm.function_model_config(function,model_deployment_id,enabled,updated_at,updated_by_user_id)"
+            + " values(?,?,true,now(),?) on conflict(function) do update set"
+            + " model_deployment_id=excluded.model_deployment_id,enabled=true,"
+            + "updated_at=now(),updated_by_user_id=excluded.updated_by_user_id",
+        key(function),
+        deploymentId,
+        actor.delegatedUserId());
+  }
+
+  /** Reemplaza el principal conservando el estado habilitado de la configuración
+   * existente.
+   * @param function función objetivo
+   * @param deploymentId nuevo principal
+   * @param actor llamador */
+  @Override
+  public void upsertPreservingEnabled(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
+    jdbc.update(
+        "insert into llm.function_model_config(function,model_deployment_id,enabled,updated_at,updated_by_user_id)"
+            + " values(?,?,true,now(),?) on conflict(function) do update set"
+            + " model_deployment_id=excluded.model_deployment_id,updated_at=now(),"
+            + "updated_by_user_id=excluded.updated_by_user_id",
+        key(function), deploymentId, actor.delegatedUserId());
+  }
+
+  private String key(ModelFunction function) {
+    return function.name().toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * @param modelDeploymentId modelo desplegado asignado a la función.
+   * @param enabled si la función está habilitada.
+   */
+  public record Config(UUID modelDeploymentId, boolean enabled) { }
+}

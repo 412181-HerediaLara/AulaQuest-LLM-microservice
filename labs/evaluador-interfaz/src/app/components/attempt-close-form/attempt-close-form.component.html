@@ -1,0 +1,40 @@
+<generic-card [tone]="'neutral'" [padding]="'md'">
+  <div class="form" role="group" aria-label="Cierre de intento">
+    <label for="f-attempt">attemptId</label>
+    <input id="f-attempt" [value]="attemptId()" readonly />
+
+    <label for="f-cohort">courseCohortId</label>
+    <input id="f-cohort" [value]="cohort()" (input)="cohort.set(valueOf($event))" autocomplete="off" />
+
+    <label for="f-learner">learnerId</label>
+    <input id="f-learner" [value]="learner()" (input)="learner.set(valueOf($event))" autocomplete="off" />
+
+    <label for="f-transcript">transcript (JSON)</label>
+    <textarea
+      id="f-transcript"
+      spellcheck="false"
+      [value]="transcriptText()"
+      (input)="transcriptText.set(valueOf($event))"
+      [attr.aria-invalid]="jsonError() ? true : null"
+      aria-describedby="f-status"
+    ></textarea>
+
+    <div class="row" role="group" aria-label="Transcripciones de ejemplo">
+      @for (preset of presets(); track preset.label) {
+        <generic-button [variant]="'ghost'" [size]="'sm'" (click)="usePreset(preset.transcript)">{{ preset.label }}</generic-button>
+      }
+    </div>
+
+    <div class="row">
+      <generic-button [variant]="'cyan'" [disabled]="submitting()" (click)="submit()">
+        {{ submitting() ? 'Publicando…' : 'Publicar cierre de intento' }}
+      </generic-button>
+      <generic-button [variant]="'neutral'" [disabled]="submitting() || !canResend()" (click)="requestResend()">
+        Reenviar el mismo evento
+      </generic-button>
+      <generic-button [variant]="'neutral'" [disabled]="submitting()" (click)="newAttempt.emit()">Intento nuevo</generic-button>
+    </div>
+
+    <p id="f-status" class="status" [class.error]="!!jsonError()" role="status" aria-live="polite">{{ message() }}</p>
+  </div>
+</generic-card>

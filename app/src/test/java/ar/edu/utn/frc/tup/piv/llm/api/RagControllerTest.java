@@ -1,0 +1,823 @@
+package ar.edu.utn.frc.tup.piv.llm.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RagController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.mockito.InOrder;
+import org.mockito.Mockito;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+class RagControllerTest {
+  private final CallerIdentity actor =
+      new CallerIdentity("practice-service", UUID.randomUUID(), null, null);
+
+  @Test
+  void authorizesAndAppliesTheTeacherCourseBeforeListingDocuments() {
+    RagIngestionService ingestion = mock(RagIngestionService.class);
+    RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
+    CourseAuthorization courses = mock(CourseAuthorization.class);
+    HttpHeaders headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID courseCohortId = UUID.randomUUID();
+    List<RagDocument> expected = List.of(sampleDocument());
+    when(ingestion.list(courseCohortId)).thenReturn(expected);
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    List<RagDocumentViewResponse> result =
+        controller.listDocuments(courseCohortId);
+
+    assertThat(result).hasSize(1);
+    assertThat(result.get(0).courseCohortId()).isEqualTo(expected.get(0).courseCohortId());
+    assertThat(result.get(0).fileName()).isEqualTo(expected.get(0).fileName());
+    assertThat(result.get(0).pendingReindexChunks()).isZero();
+    InOrder order = Mockito.inOrder(authorization, courses, ingestion);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(courseCohortId, actor);
+    order.verify(ingestion).list(courseCohortId);
+  }
+
+  @Test
+  void authorizesAndUploadsADocument() throws Exception {
+    RagIngestionService ingestion = mock(RagIngestionService.class);
+    RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
+    CourseAuthorization courses = mock(CourseAuthorization.class);
+    HttpHeaders headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID courseCohortId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "docker.pdf", "application/pdf", "contenido".getBytes());
+    RagDocument expected = sampleDocument();
+    when(ingestion.upload(
+            ArgumentMatchers.eq(courseCohortId),
+            ArgumentMatchers.eq("docker.pdf"),
+            any(byte[].class),
+            any(UUID.class),
+            ArgumentMatchers.eq(actor)))
+        .thenReturn(expected);
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    ResponseEntity<RagDocumentViewResponse> response =
+        controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
+    InOrder order = Mockito.inOrder(authorization, courses, ingestion);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(courseCohortId, actor);
+    order
+        .verify(ingestion)
+        .upload(
+            ArgumentMatchers.eq(courseCohortId),
+            ArgumentMatchers.eq("docker.pdf"),
+            any(byte[].class),
+            any(UUID.class),
+            ArgumentMatchers.eq(actor));
+  }
+
+  @Test
+  void authorizesAndUploadsSampleDocument() throws Exception {
+    RagIngestionService ingestion = mock(RagIngestionService.class);
+    RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
+    CourseAuthorization courses = mock(CourseAuthorization.class);
+    HttpHeaders headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID courseCohortId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+    RagDocument expected = sampleDocument();
+    when(ingestion.uploadSample(courseCohortId, idempotencyKey, actor)).thenReturn(expected);
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    ResponseEntity<RagDocumentResponse> response =
+        controller.uploadSample(courseCohortId, idempotencyKey);
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
+    verify(authorization).require();
+    verify(courses).requireTeacher(courseCohortId, actor);
+    verify(ingestion).uploadSample(courseCohortId, idempotencyKey, actor);
+  }
+
+  @Test
+  void uploadReturnsTheFourAcceptedFieldsAssociatedToTheTeacherCourse() throws Exception {
+    RagIngestionService ingestion = mock(RagIngestionService.class);
+    RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
+    CourseAuthorization courses = mock(CourseAuthorization.class);
+    HttpHeaders headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID courseCohortId = UUID.randomUUID();
+    MockMultipartFile file =
+        new MockMultipartFile("file", "docker.pdf", "application/pdf", "contenido".getBytes());
+    RagDocument expected =
+        new RagDocument(
+            new RagDocument.Identity(UUID.randomUUID(), courseCohortId, OffsetDateTime.now()),
+            new RagDocument.Metadata("docker.pdf", 1000, 5, 3, "preview"),
+            new RagDocument.Lifecycle(true));
+    when(ingestion.upload(
+            ArgumentMatchers.eq(courseCohortId),
+            ArgumentMatchers.eq("docker.pdf"),
+            any(byte[].class),
+            any(UUID.class),
+            ArgumentMatchers.eq(actor)))
+        .thenReturn(expected);
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    ResponseEntity<RagDocumentViewResponse> response =
+        controller.uploadDocument(courseCohortId, file, UUID.randomUUID());
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    RagDocumentViewResponse body = response.getBody();
+    assertThat(body).isNotNull();
+    assertThat(body.courseCohortId()).isEqualTo(courseCohortId);
+    assertThat(body.fileName()).isEqualTo("docker.pdf");
+    assertThat(body.pageCount()).isEqualTo(5);
+    assertThat(body.chunkCount()).isEqualTo(3);
+    assertThat(body.previewText()).isEqualTo("preview");
+    verify(courses).requireTeacher(courseCohortId, actor);
+  }
+
+  @Test
+  void authorizesTheTeacherOnTheDocumentCohortBeforeRetiringIt() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var versionActivation = mock(RagVersionActivationService.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    RagDocument document = sampleDocument();
+    when(ingestion.get(document.id())).thenReturn(Optional.of(document));
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
+
+    var response = controller.deleteDocument(document.id());
+
+    assertThat(response.getStatusCode().value()).isEqualTo(204);
+    var order = Mockito.inOrder(authorization, courses, versionActivation);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(document.courseCohortId(), actor);
+    order.verify(versionActivation)
+        .retire(eq(document.id()), eq(document.courseCohortId()), any(), any());
+  }
+
+  @Test
+  void retiringADocumentOfACohortTheActorDoesNotManageLooksLikeNotFound() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var versionActivation = mock(RagVersionActivationService.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    RagDocument document = sampleDocument();
+    when(ingestion.get(document.id())).thenReturn(Optional.of(document));
+    Mockito.doThrow(
+            new ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN,
+                "El actor no puede administrar este curso"))
+        .when(courses)
+        .requireTeacher(document.courseCohortId(), actor);
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
+
+    // 404 y no 403: no se filtra la existencia de material de otra cohorte.
+    assertThatThrownBy(() -> controller.deleteDocument(document.id()))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+    verify(versionActivation, never()).retire(any(), any(), any(), any());
+  }
+
+  @Test
+  void retiringAnUnknownDocumentIsNotFound() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var versionActivation = mock(RagVersionActivationService.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.empty());
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
+
+    assertThatThrownBy(() -> controller.deleteDocument(id))
+        .isInstanceOf(RagDocumentNotFoundException.class)
+        .hasMessageContaining(id.toString());
+    verify(courses, never())
+        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
+    verify(versionActivation, never()).retire(any(), any(), any(), any());
+  }
+
+  @Test
+  void deleteRejectsADocumentFromAnotherCourseAndDoesNotDeactivateIt() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var versionActivation = mock(RagVersionActivationService.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    org.mockito.Mockito.doThrow(
+            new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
+        .when(courses)
+        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
+    RagController controller =
+        new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
+
+    // Tras #672 el 403 de requireTeacher se traduce a 404 para no filtrar existencia, y el retiro
+    // pasa por retire(id, cohorte) en vez de deactivate(id).
+    assertThatThrownBy(() -> controller.deleteDocument(id))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+    verify(versionActivation, never()).retire(any(), any(), any(), any());
+  }
+
+  @Test
+  void documentScopedEndpointsReturn404WhenTheDocumentDoesNotExist() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.empty());
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.chunks(id))
+        .isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> controller.images(id))
+        .isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> controller.decodeImage(id, 0))
+        .isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> controller.indexDiagram(
+            id, DiagramDecodeRequest.from(DiagramDecodeResult.vacio(0))))
+        .isInstanceOf(ResponseStatusException.class);
+  }
+
+  @Test
+  void returnsChunksOfADocument() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    var expected =
+        List.of(
+            DocumentChunk.of(
+                new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), id),
+                new DocumentChunk.Location("doc.pdf", 1, 0),
+                new DocumentChunk.Content("contenido", 0.0)));
+    when(ingestion.getChunks(id)).thenReturn(expected);
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    var result = controller.chunks(id);
+
+    assertThat(result).hasSize(1);
+    assertThat(result.get(0).documentId()).isEqualTo(id);
+    assertThat(result.get(0).documentName()).isEqualTo("doc.pdf");
+    assertThat(result.get(0).pageNumber()).isEqualTo(1);
+    assertThat(result.get(0).content()).isEqualTo("contenido");
+    assertThat(result.get(0).similarityScore()).isZero();
+  }
+
+  @Test
+  void returnsImagesWhenTheDocumentHasPdfBytes() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    byte[] bytes = "pdf".getBytes();
+    when(ingestion.getPdfBytes(id)).thenReturn(Optional.of(bytes));
+    var expected = List.of(new ImageDetection(0, 1, new ImageDetection.Size(200, 200), "png", "data:...", "Figura 1"));
+    when(ingestion.detectImages(bytes)).thenReturn(expected);
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    var result = controller.images(id);
+
+    assertThat(result).hasSize(1);
+    assertThat(result.get(0).imageIndex()).isZero();
+    assertThat(result.get(0).pageNumber()).isEqualTo(1);
+    assertThat(result.get(0).size().width()).isEqualTo(200);
+    assertThat(result.get(0).base64Data()).isEqualTo("data:...");
+    assertThat(result.get(0).titleHint()).isEqualTo("Figura 1");
+  }
+
+  @Test
+  void imagesReturns404WhenTheDocumentHasNoPdfBytes() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    when(ingestion.getPdfBytes(id)).thenReturn(Optional.empty());
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.images(id))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("404");
+    verify(ingestion, never()).detectImages(any());
+  }
+
+  @Test
+  void decodesAnImageWhenTheDocumentHasPdfBytes() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    byte[] bytes = "pdf".getBytes();
+    when(ingestion.getPdfBytes(id)).thenReturn(Optional.of(bytes));
+    var expected = DiagramDecodeResult.vacio(0);
+    when(ingestion.decodeImage(bytes, 0)).thenReturn(expected);
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    var result = controller.decodeImage(id, 0);
+
+    assertThat(result.imageIndex()).isZero();
+    assertThat(result.classification().tipoDiagrama())
+        .isEqualTo(DiagramDecodeResult.TIPO_DESCONOCIDO);
+    assertThat(result.elementosEncontrados()).isEmpty();
+  }
+
+  @Test
+  void authorizesBeforeIndexingADiagram() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    var result = DiagramDecodeResult.vacio(0);
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    var request = DiagramDecodeRequest.from(result);
+    var response = controller.indexDiagram(id, request);
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    verify(ingestion).indexDiagram(id, result);
+  }
+
+  @Test
+  void authorizesBeforeChatting() {
+    var chat = mock(RagChatService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var headers = new HttpHeaders();
+    when(authorization.require()).thenReturn(actor);
+    var idempotencyKey = UUID.randomUUID();
+    var body =
+        new RagController.ChatRequest(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            List.of(UUID.randomUUID()),
+            "¿qué es Docker?",
+            null);
+    var expected =
+        new RagChatService.Response(
+            new RagChatService.Answer("respuesta", "OK", null),
+            new RagChatService.Usage(5, false, "Profesor Tutor Pedagógico"),
+            new RagChatService.Sources(List.of(), UUID.randomUUID()));
+    when(chat.responder(
+            any(),
+            org.mockito.ArgumentMatchers.eq(idempotencyKey),
+            org.mockito.ArgumentMatchers.eq(actor)))
+        .thenReturn(expected);
+    RagController controller =
+        new RagController(mock(RagIngestionService.class), chat, authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    var response = controller.chat(body, idempotencyKey);
+
+    assertThat(response).isEqualTo(RagChatResponse.from(expected));
+    var order = Mockito.inOrder(authorization, courses, chat);
+    order.verify(authorization).require();
+    order.verify(courses).requireTeacher(body.courseCohortId(), actor);
+    order
+        .verify(chat)
+        .responder(
+            any(),
+            org.mockito.ArgumentMatchers.eq(idempotencyKey),
+            org.mockito.ArgumentMatchers.eq(actor));
+  }
+
+  @Test
+  void getQualityReportReturns200WhenFound() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    RagDocument doc = document(id);
+    when(ingestion.get(id)).thenReturn(Optional.of(doc));
+    QualityReport report =
+        new QualityReport(id, doc.courseCohortId(), "mat-1", 1, 10, 500.0, 0.01, 0, 100, true, null);
+    when(ingestion.getQualityReport(id)).thenReturn(Optional.of(report));
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    ResponseEntity<QualityReportResponse> response = controller.getQualityReport(id);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody()).isEqualTo(QualityReportResponse.from(report));
+    verify(courses).requireTeacher(doc.courseCohortId(), actor);
+    verify(ingestion).getQualityReport(id);
+  }
+
+  @Test
+  void getQualityReportThrows404WhenReportNotFound() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    RagDocument doc = document(id);
+    when(ingestion.get(id)).thenReturn(Optional.of(doc));
+    when(ingestion.getQualityReport(id)).thenReturn(Optional.empty());
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.getQualityReport(id))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void activateDocumentReturns200WithActivatedDocument() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var versionActivation = mock(RagVersionActivationService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    RagDocument doc = document(id);
+    RagDocument activatedDoc =
+        new RagDocument(doc.identity(), doc.metadata(), new RagDocument.Lifecycle(true));
+    when(ingestion.get(id)).thenReturn(Optional.of(doc));
+    when(versionActivation.activate(eq(id), eq(doc.courseCohortId()), any()))
+        .thenReturn(activatedDoc);
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
+
+    ResponseEntity<RagDocumentViewResponse> response = controller.activateDocument(id);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody()).isEqualTo(RagDocumentViewResponse.from(activatedDoc, 0));
+    verify(courses).requireTeacher(doc.courseCohortId(), actor);
+    verify(versionActivation).activate(eq(id), eq(doc.courseCohortId()), any());
+  }
+
+  @Test
+  void activateDocumentThrows404WhenDocumentNotFound() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.empty());
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.activateDocument(id))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void listJobsReturnsJobsForCourseCohort() {
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID cohortId = UUID.randomUUID();
+    UUID jobId = UUID.randomUUID();
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(jobId, cohortId),
+            new RagIngestionJob.Source(
+                "cnt-1",
+                SourceType.FILE,
+                "http://example.com/file.pdf",
+                null,
+                1,
+                null),
+            new RagIngestionJob.Progress(RagJobState.SUCCEEDED, 1, UUID.randomUUID(), null));
+    when(jobs.findByCourseCohortId(cohortId)).thenReturn(List.of(job));
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class),
+                jobs,
+                mock(RagVersionActivationService.class)));
+
+    List<RagIngestionJobResponse> result = controller.listJobs(cohortId);
+
+    assertThat(result).hasSize(1);
+    assertThat(result.get(0).id()).isEqualTo(jobId);
+    assertThat(result.get(0).state()).isEqualTo("SUCCEEDED");
+    verify(courses).requireTeacher(cohortId, actor);
+  }
+
+  @Test
+  void retryJobReturns200WhenJobFailedAndRetrySucceeds() {
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID jobId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    RagIngestionJob failedJob =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(jobId, cohortId),
+            new RagIngestionJob.Source(
+                "cnt-1",
+                SourceType.FILE,
+                "http://example.com/file.pdf",
+                null,
+                1,
+                null),
+            new RagIngestionJob.Progress(RagJobState.FAILED, 3, null, "Download timeout"));
+    RagIngestionJob retriedJob =
+        new RagIngestionJob(
+            failedJob.identity(),
+            failedJob.source(),
+            new RagIngestionJob.Progress(RagJobState.QUEUED, 3, null, null));
+    when(jobs.findById(jobId)).thenReturn(Optional.of(failedJob), Optional.of(retriedJob));
+    when(jobs.retryFailed(jobId)).thenReturn(true);
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class),
+                jobs,
+                mock(RagVersionActivationService.class)));
+
+    ResponseEntity<RagIngestionJobResponse> response = controller.retryJob(jobId);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody().state()).isEqualTo("QUEUED");
+    verify(courses).requireTeacher(cohortId, actor);
+    verify(jobs).retryFailed(jobId);
+  }
+
+  @Test
+  void retryJobThrows404WhenJobNotFound() {
+    var authorization = mock(RagGatewayAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID jobId = UUID.randomUUID();
+    when(jobs.findById(jobId)).thenReturn(Optional.empty());
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class),
+                jobs,
+                mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void retryJobThrows409WhenJobNotFailed() {
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID jobId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(jobId, cohortId),
+            new RagIngestionJob.Source(
+                "cnt-1",
+                SourceType.FILE,
+                "http://example.com/file.pdf",
+                null,
+                1,
+                null),
+            new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+    when(jobs.findById(jobId)).thenReturn(Optional.of(job));
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class),
+                jobs,
+                mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+  }
+
+  @Test
+  void retryJobThrows409WhenRetryFailedReturnsFalse() {
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID jobId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    RagIngestionJob failedJob =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(jobId, cohortId),
+            new RagIngestionJob.Source(
+                "cnt-1",
+                SourceType.FILE,
+                "http://example.com/file.pdf",
+                null,
+                1,
+                null),
+            new RagIngestionJob.Progress(RagJobState.FAILED, 3, null, "Error"));
+    when(jobs.findById(jobId)).thenReturn(Optional.of(failedJob));
+    when(jobs.retryFailed(jobId)).thenReturn(false);
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class),
+                jobs,
+                mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isEqualTo(HttpStatus.CONFLICT);
+  }
+
+  @Test
+  void documentAndJobScopedEndpointsHideAnotherCohortAsNotFound() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID docId = UUID.randomUUID();
+    RagDocument doc = document(docId);
+    when(ingestion.get(docId)).thenReturn(Optional.of(doc));
+    UUID jobId = UUID.randomUUID();
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(jobId, doc.courseCohortId()),
+            new RagIngestionJob.Source(
+                "cnt-1", SourceType.FILE, "http://example.com/file.pdf", null, 1, null),
+            new RagIngestionJob.Progress(RagJobState.FAILED, 1, null, "error"));
+    when(jobs.findById(jobId)).thenReturn(Optional.of(job));
+    var versionActivation = mock(RagVersionActivationService.class);
+    // El actor no administra la cohorte del recurso: debe verse como 404, no 403.
+    Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+        .when(courses)
+        .requireTeacher(any(UUID.class), ArgumentMatchers.eq(actor));
+    RagController controller =
+        new RagController(
+            ingestion, mock(RagChatService.class), authorization, courses,
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class), jobs, versionActivation));
+
+    assertThatThrownBy(() -> controller.getQualityReport(docId))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+    assertThatThrownBy(() -> controller.activateDocument(docId))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    verify(ingestion, never()).getQualityReport(any());
+    verify(versionActivation, never()).activate(any(), any(), any());
+    verify(jobs, never()).retryFailed(any());
+  }
+
+  private RagDocument document(UUID id) {
+    return new RagDocument(
+        new RagDocument.Identity(id, UUID.randomUUID(), OffsetDateTime.now()),
+        new RagDocument.Metadata("doc.pdf", 100, 1, 1, "preview"),
+        new RagDocument.Lifecycle(true));
+  }
+
+  private RagDocument sampleDocument() {
+    return new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), UUID.randomUUID(), OffsetDateTime.now()),
+        new RagDocument.Metadata("docker.pdf", 1000, 5, 3, "preview"),
+        new RagDocument.Lifecycle(true));
+  }
+}

@@ -1,0 +1,66 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.ai;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+/** Validador de schema estricto de salida (H10·CA4). {@link
+ * ModelFunction#TUTOR} espera prosa socrática de largo razonable; {@link
+ * ModelFunction#EVALUATOR}, un JSON con las dimensiones de la rúbrica (ver
+ * {@link EvaluatorScoreSchema}); {@link ModelFunction#MODERATOR}, un texto
+ * corto que interpreta quien lo invoca (clasificador de intención). Las demás
+ * funciones no tienen adaptador. */
+public final class ModelResponseSchema {
+  /** Largo máximo aceptado para una respuesta de prosa del tutor. */
+  private static final int MAX_LENGTH = 4000;
+  /** Claves de las cinco dimensiones institucionales, usadas por defecto. */
+  private static final List<String> SCORE_KEYS =
+      List.of("autonomy", "clarity", "compliance", "efficiency", "progression");
+
+  /** Validación del JSON de puntajes del evaluador para esta instancia. */
+  private final Consumer<String> evaluatorValidation;
+
+  /** Validador con las cinco dimensiones por defecto y justificación y
+   * confianza opcionales (calibración y shadow). */
+  public ModelResponseSchema() {
+    this.evaluatorValidation = new EvaluatorScoreSchema(SCORE_KEYS)::validate;
+  }
+
+  /** Validador de la nota explicada de producción: puntaje, justificación
+   * por dimensión y confianza, para las claves de la rúbrica.
+   * @param expectedScoreKeys claves de dimensión que define la rúbrica */
+  public ModelResponseSchema(List<String> expectedScoreKeys) {
+    this.evaluatorValidation = new ExplainedScoreSchema(expectedScoreKeys)::validate;
+  }
+
+  /** Para EVALUATOR deja solo el objeto JSON (sin fences ni texto alrededor).
+   * @param function función de IA que generó la respuesta
+   * @param text respuesta cruda del modelo
+   * @return el texto a validar y devolver */
+  public String normalize(ModelFunction function, String text) {
+    return function == ModelFunction.EVALUATOR ? JsonObjectExtractor.extract(text) : text;
+  }
+
+  /** @param function función de IA que generó la respuesta
+   * @param text respuesta cruda del modelo a validar
+   * @throws InvalidModelResponseException
+   * @throws UnsupportedOperationException */
+  public void validate(ModelFunction function, String text) {
+    switch (function) {
+      case TUTOR, MODERATOR -> validateProse(text);
+      case EVALUATOR -> evaluatorValidation.accept(text);
+      default ->
+          throw new UnsupportedOperationException(
+              "La función " + function + " todavía no tiene adaptador ni schema definido");
+    }
+  }
+
+  private void validateProse(String text) {
+    if (text == null || text.isBlank()) {
+      throw new InvalidModelResponseException("La respuesta del modelo llegó vacía");
+    }
+    if (text.length() > MAX_LENGTH) {
+      throw new InvalidModelResponseException(
+          "La respuesta del modelo supera el límite de " + MAX_LENGTH + " caracteres");
+    }
+  }
+}

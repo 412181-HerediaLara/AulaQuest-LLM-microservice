@@ -1,0 +1,9 @@
+# resolv.conf se monta en contenedores Linux: con CRLF glibc no resuelve nombres.
+resolv.conf text eol=lf
+scripts/smoke-compose.sh text eol=lf
+
+# La configuración de Garage se monta en un contenedor Linux.
+lab/garage/*.toml text eol=lf
+
+# El fixture contiene una tabla xref PDF con espacios de relleno significativos.
+app/src/test/resources/rag/fixtures/*.pdf binary

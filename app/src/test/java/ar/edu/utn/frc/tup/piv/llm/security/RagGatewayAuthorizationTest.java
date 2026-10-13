@@ -1,0 +1,151 @@
+package ar.edu.utn.frc.tup.piv.llm.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.server.ResponseStatusException;
+
+class RagGatewayAuthorizationTest {
+  private static final String TRUSTED_SERVICE = "practice-service";
+  private static final String REQUIRED_SCOPE = "llm.rag.query";
+
+  private final RagGatewayAuthorization authorization =
+      new RagGatewayAuthorization(TRUSTED_SERVICE, REQUIRED_SCOPE);
+
+  @AfterEach
+  void clearContext() {
+    SecurityContextHolder.clearContext();
+  }
+
+  private static void authenticate(String service, String scopesHeader, String delegated) {
+    List<GrantedAuthority> authorities =
+        scopesHeader == null
+            ? List.of()
+            : List.of(scopesHeader.split("\\s+")).stream()
+                .map((String s) -> (GrantedAuthority) new SimpleGrantedAuthority(s))
+                .toList();
+    var token = UsernamePasswordAuthenticationToken.authenticated(service, null, authorities);
+    token.setDetails(new GatewayCallerDetails(delegated, null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  private static void authenticateAsWorkbench(UUID workbenchUser) {
+    var authorities =
+        List.<GrantedAuthority>of(
+            new SimpleGrantedAuthority("ROLE_WORKBENCH"),
+            new SimpleGrantedAuthority(REQUIRED_SCOPE));
+    var token =
+        UsernamePasswordAuthenticationToken.authenticated(
+            workbenchUser.toString(), null, authorities);
+    token.setDetails(
+        new GatewayCallerDetails(workbenchUser.toString(), null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  @Test
+  void workbenchBypassResolvesTheWorkbenchUser() {
+    UUID workbenchUser = UUID.randomUUID();
+    authenticateAsWorkbench(workbenchUser);
+
+    var actor = authorization.require();
+
+    assertThat(actor.delegatedUserId()).isEqualTo(workbenchUser);
+  }
+
+  @Test
+  void acceptsATrustedServiceWithTheRequiredScope() {
+    UUID delegatedUser = UUID.randomUUID();
+    authenticate(TRUSTED_SERVICE, "llm.tutor.interact llm.rag.query", delegatedUser.toString());
+
+    var actor = authorization.require();
+
+    assertThat(actor.serviceId()).isEqualTo(TRUSTED_SERVICE);
+    assertThat(actor.delegatedUserId()).isEqualTo(delegatedUser);
+  }
+
+  @Test
+  void rejectsAnUntrustedServiceId() {
+    authenticate("another-service", REQUIRED_SCOPE, UUID.randomUUID().toString());
+
+    assertThatThrownBy(authorization::require)
+        .isInstanceOf(ResponseStatusException.class)
+        .satisfies(
+            ex -> {
+              var rse = (ResponseStatusException) ex;
+              assertThat(rse.getStatusCode())
+                  .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
+              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+            });
+  }
+
+  @Test
+  void rejectsATrustedServiceWithoutTheRequiredScope() {
+    authenticate(TRUSTED_SERVICE, "llm.tutor.interact", UUID.randomUUID().toString());
+
+    assertThatThrownBy(authorization::require)
+        .isInstanceOf(ResponseStatusException.class)
+        .satisfies(
+            ex -> {
+              var rse = (ResponseStatusException) ex;
+              assertThat(rse.getStatusCode())
+                  .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
+              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+            });
+  }
+
+  @Test
+  void rejectsATrustedServiceWithNullScopes() {
+    authenticate(TRUSTED_SERVICE, null, UUID.randomUUID().toString());
+
+    assertThatThrownBy(authorization::require)
+        .isInstanceOf(ResponseStatusException.class)
+        .satisfies(
+            ex -> {
+              var rse = (ResponseStatusException) ex;
+              assertThat(rse.getStatusCode())
+                  .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
+              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+            });
+  }
+
+  @Test
+  void rejectsAMissingDelegatedUser() {
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, null);
+
+    assertThatThrownBy(authorization::require)
+        .isInstanceOf(ResponseStatusException.class)
+        .satisfies(
+            ex -> {
+              var rse = (ResponseStatusException) ex;
+              assertThat(rse.getStatusCode())
+                  .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+              assertThat(rse.getReason()).isEqualTo("Identidad delegada ausente");
+            });
+  }
+
+  @Test
+  void rejectsANonUuidDelegatedUser() {
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, "not-a-uuid");
+
+    assertThatThrownBy(authorization::require)
+        .isInstanceOf(ResponseStatusException.class)
+        .satisfies(
+            ex -> {
+              var rse = (ResponseStatusException) ex;
+              assertThat(rse.getStatusCode())
+                  .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+              assertThat(rse.getReason()).isEqualTo("Identidad delegada inválida");
+            });
+  }
+}

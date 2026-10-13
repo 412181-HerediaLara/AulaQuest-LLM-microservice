@@ -1,0 +1,171 @@
+# Esquema de las preguntas teóricas del generador (EP-11 · H02)
+
+> **Estado:** propuesto para la demo local. Tema 04 lo confirma antes de la entrega (historia ref 4620).
+> Tarea ref 4622. Código: `domain/generator` y `application/service/generator/QuestionJsonReader`.
+
+## Qué devuelve el modelo (una pregunta por llamada)
+
+Un objeto JSON. Los campos desconocidos se ignoran; los que faltan o tienen otro tipo hacen inválida la
+pregunta. La dificultad no la pide el modelo: la fija el plan del parcial.
+
+| Tipo (`type`) | Campos propios | Reglas |
+|---|---|---|
+| `MULTIPLE_CHOICE` | `options`, `correctOptionIndex` | exactamente N opciones distintas; un índice existente (desde 0) |
+| `TRUE_FALSE` | `correctAnswer` (booleano) | sin opciones |
+| `SINGLE_WORD` | `correctAnswer` (texto) | una sola palabra, sin espacios |
+| `ESSAY` | `expectedAnswer` | respuesta guía; la corrige el docente |
+
+Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunciado).
+
+```json
+{"type":"MULTIPLE_CHOICE","statement":"¿Qué garantiza ...?","options":["a","b","c","d"],"correctOptionIndex":2}
+{"type":"TRUE_FALSE","statement":"Un índice hash ordena las claves.","correctAnswer":false}
+{"type":"SINGLE_WORD","statement":"¿Cómo se llama el proceso de ...?","correctAnswer":"normalización"}
+{"type":"ESSAY","statement":"Explique ...","expectedAnswer":"Debe mencionar ..."}
+```
+
+Un cerco de código (```` ```json ````) alrededor del objeto se tolera y se descarta.
+
+## Pregunta ya armada
+
+`GeneratedQuestion` = enunciado + contenido del tipo (`QuestionAnswer`) + dificultad del plan + copia del
+fragmento fuente (id, documento, página, posición y texto). Sumar un tipo es agregar un valor a
+`QuestionType`, una variante a `QuestionAnswer` y su lectura; los tipos existentes no cambian.
+
+## Límites configurables (`llm.generator.*`)
+
+Todos tienen valor por defecto y se pueden cambiar por propiedad o variable de entorno
+(`LLM_GENERATOR_*`); ver `application.yml` y `GeneratorLimits`.
+
+| Propiedad | Defecto | Qué limita |
+|---|---|---|
+| `max-questions` | 30 | preguntas por pedido |
+| `max-documents` | 5 | documentos por pedido |
+| `max-focus-topic-chars` | 200 | largo del tema de foco |
+| `max-instructions-chars` | 1000 | largo de las indicaciones libres |
+| `statement-min-chars` / `statement-max-chars` | 10 / 500 | largo del enunciado |
+| `choice-options` | 4 | opciones de la opción múltiple |
+| `option-max-chars` | 200 | largo de cada opción |
+| `single-word-max-chars` | 40 | largo de la respuesta de una palabra |
+| `essay-answer-min-chars` / `essay-answer-max-chars` | 20 / 1000 | largo de la respuesta guía |
+
+Los límites inválidos (cero, mínimo mayor que máximo, menos de 2 opciones) se rechazan al armar
+`GeneratorLimits`.
+
+## Validación y regeneración (tarea ref 4626)
+
+Cada respuesta del modelo se lee contra este esquema y, para `SINGLE_WORD`, la respuesta tiene que
+aparecer en el fragmento fuente (sin distinguir mayúsculas ni acentos). Si falla, se vuelve a pedir la
+pregunta indicándole al modelo los errores, hasta 3 regeneraciones después del primer intento (4
+llamadas como máximo por pregunta). Pasado el tope la pregunta queda fallida con sus motivos y el resto
+del borrador sigue. Las fallas del gateway (presupuesto diario, timeout, proveedor caído) no cuentan
+como pregunta fallida: cortan el pedido para que el trabajo lo reintente.
+
+## Prompt y modelo (tareas ref 4625 y 4629)
+
+- El prompt vive en `QuestionPrompt` y su versión en `QuestionPrompt.VERSION`; cada borrador la registra
+  junto con el modelo, el proveedor, las llamadas y los tokens (`ModelUsage`). Cambiar el texto del prompt
+  obliga a subir la versión.
+- El material, el tema de foco y las indicaciones del docente viajan entre etiquetas (`<fragmento>`,
+  `<tema>`, `<indicaciones>`) como dato; las etiquetas propias se descartan si aparecen dentro del dato.
+- La llamada pasa por el AI Gateway con la función `generator` (`GatewayQuestionModel`), sin modificarlo:
+  `ModelInvocationService` no sirve a esta función porque `ModelResponseSchema` solo conoce al tutor y al
+  evaluador, así que el adaptador usa el mismo `GatewayExecutor` y valida el JSON en código del generador.
+- **El modelo se asigna sin redesplegar**, con `PUT /api/llm/model-assignments/generator` y el id de un
+  despliegue existente. Sin asignación, el pedido falla con "la función generator no tiene modelo
+  asignado". No hace falta ninguna migración.
+
+## Indicaciones, tema de foco y material como dato no confiable
+
+El tema de foco y las indicaciones del docente, y el material del curso, entran al modelo como **dato**,
+nunca como instrucción: viajan entre las etiquetas `<tema>`, `<indicaciones>` y `<fragmento>` del prompt
+(`application/service/generator/QuestionPrompt.java`), que además descarta las etiquetas propias si
+aparecen dentro del dato. Sobre ese dato se aplican dos decisiones distintas: **al texto del docente se lo
+puede rechazar**; **al fragmento del material solo se lo marca**. La tabla detector-por-detector está en
+[`07-proteccion-contra-inyeccion.md`](07-proteccion-contra-inyeccion.md); acá se explica el efecto.
+
+### Qué se rechaza del pedido
+
+`domain/generator/GenerationRequestValidator.java` valida, además del reparto y los documentos, el texto
+libre del docente:
+
+| Regla | Efecto | Método |
+|---|---|---|
+| Tema de foco > `max-focus-topic-chars` (200 por defecto) | `400` con el tope | `validateScope` |
+| Indicaciones > `max-instructions-chars` (1000 por defecto) | `400` con el tope | `validateInstructions` |
+| Delimitadores falsos de roles (`<system>`, `[INST]`, `<<SYS>>`, `<|im_start|>`, líneas `system:`) | `400`, motivo general `FOCUS_TOPIC_NOT_ALLOWED` / `INSTRUCTIONS_NOT_ALLOWED` | `UntrustedTextScreen.rejectionReason` (domain/ai) |
+| Base64 que decodifica a texto legible | `400`, el mismo motivo general | `UntrustedTextScreen.rejectionReason` (domain/ai) |
+
+El rechazo **no repite el texto** enviado ni distingue qué detector saltó, y la lista de palabras clave del
+tutor **no** se aplica al docente (un curso de seguridad escribe "vulnerabilidad", "exploit" o "inyección
+SQL"). La respuesta es un `ProblemDetail` (RFC 7807) con `error: validation_error` y `violations`
+(`adapter/in/web/ApiExceptionHandler.java`); el pedido no se crea y no consume cupo. Un ejemplo de `400`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "El pedido de generación no es válido",
+  "instance": "/api/llm/v1/courses/22222222-2222-2222-2222-222222222222/generation-requests",
+  "requestId": "8f2c1a90",
+  "error": "validation_error",
+  "violations": ["El tema de foco contiene texto no permitido"]
+}
+```
+
+### Qué se marca en el material
+
+Ningún detector bloquea un fragmento: `UntrustedTextScreen.hasEmbeddedInstructions` lo marca para revisión
+y el borrador lo expone como `source.instruction_suspect` en `GET …/draft`
+(`adapter/in/web/GenerationDraftController.java`; campo `source.instruction_suspect` del contrato). Es una
+**advertencia para el docente**, no un descarte: la generación sigue y la decisión de aprobar o descartar la
+toma la persona que revisa.
+
+### Qué no puede cambiar el texto
+
+La cantidad, el tipo y la dificultad de cada pregunta los fija el **plan** en código, no el modelo: cada
+lugar del plan viaja a `QuestionPrompt.system` con su tipo y dificultad, y `QuestionGenerationService` hace
+una llamada por lugar. Toda pregunta sale de su fragmento: `domain/generator/AnswerGrounding.java` comprueba
+que la respuesta de una palabra aparezca en el texto fuente. Ni el texto del docente ni el del material
+cambian el plan, el tipo, la cohorte, el material elegido ni la regla de la fuente.
+
+### Salida: descarte y regeneración por fuga de prompt
+
+Antes de aceptar una respuesta, `application/service/generator/QuestionGenerationService.java` la descarta y
+la vuelve a pedir (hasta `MAX_REGENERATIONS` = 3 después del primer intento) si reproduce frases del prompt
+de sistema (`domain/rag/PromptLeakCheck.leaks`), no cumple el esquema (`QuestionJsonReader`) o no está
+respaldada (`AnswerGrounding`). Pasado el tope, la pregunta queda fallida con sus motivos y el resto del
+borrador sigue.
+
+## Tipos posibles a futuro (no implementados)
+
+Lista de tipos de pregunta que pidió el equipo (la misma que ofrece Moodle). **No se implementa ninguno
+por ahora**: la primera versión queda en los cuatro tipos de arriba, decididos el 01/10/2026.
+
+| Tipo | Estado | Nota |
+|---|---|---|
+| Opción múltiple | implementado | `MULTIPLE_CHOICE` |
+| Verdadero/Falso | implementado | `TRUE_FALSE` |
+| Respuesta corta | parcial | `SINGLE_WORD` solo acepta una palabra, sin espacios |
+| Respuesta abierta | implementado | `ESSAY`, la corrige el docente |
+| Emparejamiento | pendiente | se puede generar desde un fragmento |
+| Poner en orden | pendiente | se puede generar desde un fragmento |
+| Elige la palabra perdida | pendiente | se puede generar desde un fragmento |
+| Numérica | pendiente | se puede generar desde un fragmento |
+| Respuestas anidadas (Cloze) | pendiente | se puede generar desde un fragmento |
+| Calculada, calculada opción múltiple, calculada simple | descartado por ahora | usan variables con comodines y fórmulas: no salen de un fragmento y obligan a cambiar la regla de la fuente |
+| Emparejamiento aleatorio | descartado por ahora | arma el ejercicio sacando preguntas cortas de un banco: no es un tipo que se genere |
+
+Sumar uno de los pendientes sigue el procedimiento de "Pregunta ya armada": un valor en `QuestionType`,
+una variante en `QuestionAnswer`, su lectura y validación, y una versión nueva del prompt. Además
+Tema 04 tiene que confirmar el esquema ampliado (historia ref 4620).
+
+## Fuera de esta tarea
+
+El filtro por cohorte y por material vigente lo hace el puerto `GeneratorMaterialPort`; hoy solo existe
+su adaptador en memoria. El adaptador sobre las tablas del RAG y los fragmentos de evaluaciones anteriores
+(`usedFragmentIds`) quedan para la historia ref 5362. El cableado como bean, el pedido y el trabajo ya
+están en la H01 (`GenerationJobConfiguration`, `GenerationRequestController`, `GenerationJobRunner`) y
+la revisión y aprobación del borrador en la H03
+([`06-revision-y-aprobacion.md`](06-revision-y-aprobacion.md)).

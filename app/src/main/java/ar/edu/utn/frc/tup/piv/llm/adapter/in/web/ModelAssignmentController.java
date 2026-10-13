@@ -1,0 +1,141 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.List;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Consulta y edición de qué modelo atiende a cada función de IA. */
+@RestController
+@RequestMapping("${app.api.private-path}/model-assignments")
+public final class ModelAssignmentController {
+  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  private final ModelAssignmentService assignments;
+  /** Identificador del servicio administrativo confiable. */
+  private final String trustedService;
+  /** Scope de autorización requerido. */
+  private final String requiredScope;
+  /** Servicios que pueden delegar el rol ADMIN. */
+  private final Set<String> adminDelegatingServices;
+
+  /** @param assignmentsParam servicio de asignaciones
+   * @param trustedServiceParam id del servicio confiable
+   * @param requiredScopeParam scope requerido
+   * @param adminDelegatingServicesParam servicios que delegan ADMIN (coma) */
+  public ModelAssignmentController(ModelAssignmentService assignmentsParam,
+      @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
+      @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam,
+      @Value("${llm.gateway.admin-delegating-services:}") String adminDelegatingServicesParam) {
+    this.assignments = assignmentsParam;
+    this.trustedService = trustedServiceParam;
+    this.requiredScope = requiredScopeParam;
+    this.adminDelegatingServices = GatewayIdentitySupport.parseServices(adminDelegatingServicesParam);
+  }
+
+  /** Obtiene el modelo asignado a una función del gateway.
+   * @param function nombre de la función (p. ej. "tutor", "evaluator").
+   * @return la asignación vigente para la función.
+   * @throws IllegalStateException si la función no tiene modelo asignado.
+   * @throws IllegalArgumentException si {@code function} no es una función */
+  @GetMapping("/{function}")
+  public Assignment get(@PathVariable String function) {
+    authorize();
+    var chain = assignments.load(parse(function));
+    return new Assignment(chain.candidates().getFirst().deployment().id());
+  }
+
+  /** @param function nombre de la función a asignar.
+   * @param body modelo a asignar.
+   * @param idempotencyKey clave de idempotencia para evitar asignaciones
+   * @return la asignación aplicada.
+   * @throws IllegalArgumentException si {@code function} no es una función */
+  @PutMapping("/{function}")
+  public Assignment put(
+      @PathVariable String function,
+      @RequestBody Assignment body,
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorize();
+    if (body.modelDeploymentId() == null) {
+      throw new IllegalArgumentException("modelDeploymentId es obligatorio");
+    }
+    assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
+    return body;
+  }
+
+  /** @param function valor de la ruta de función
+   * @return configuración de candidatos TUTOR */
+  @GetMapping("/{function}/candidates")
+  public CandidateResponse candidates(@PathVariable String function) {
+    authorize();
+    ModelFunction parsed = tutorOnly(parse(function));
+    var chain = assignments.load(parsed);
+    var principal = chain.candidates().getFirst();
+    return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
+        chain.candidates().stream().skip(1).map(candidate -> new BackupEntry(candidate.deployment().id(),
+            candidate.priority())).toList());
+  }
+
+  /** @param function valor de la ruta de función
+   * @param body cadena de candidatos
+   * @param idempotencyKey clave de la solicitud
+   * @return configuración de candidatos TUTOR persistida */
+  @PutMapping("/{function}/candidates")
+  public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorize();
+    ModelFunction parsed = tutorOnly(parse(function));
+    var result = assignments.replaceCandidates(parsed, body.principalModelDeploymentId(),
+        body.backups().stream().map(value -> new ModelAssignmentService.Backup(value.modelDeploymentId(),
+            value.priority())).toList(), actor);
+    return new CandidateResponse(result.function().name(), result.enabled(), result.principalModelDeploymentId(),
+        result.backups().stream().map(value -> new BackupEntry(value.modelDeploymentId(), value.priority())).toList());
+  }
+
+  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
+    return GatewayIdentitySupport.requireAdminAndScope(
+        trustedService, requiredScope, adminDelegatingServices);
+  }
+
+  private static ModelFunction tutorOnly(ModelFunction function) {
+    if (function != ModelFunction.TUTOR) {
+      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+    }
+    return function;
+  }
+
+  private ModelFunction parse(String raw) {
+    String normalized = raw.toUpperCase(Locale.ROOT);
+    return java.util.Arrays.stream(ModelFunction.values())
+        .filter(function -> function.name().equals(normalized))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("Función desconocida: " + raw));
+  }
+
+  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId) { }
+
+  public record BackupEntry(
+      @NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,
+      @NotNull Integer priority) { }
+
+  public record CandidatePutRequest(
+      @NotNull @JsonProperty("principal_model_deployment_id") UUID principalModelDeploymentId,
+      @NotNull List<@Valid BackupEntry> backups) { }
+
+  public record CandidateResponse(String function, boolean enabled,
+                                  @JsonProperty("principal_model_deployment_id") UUID principalModelDeploymentId,
+                                  List<BackupEntry> backups) { }
+}

@@ -1,0 +1,36 @@
+package ar.edu.utn.frc.tup.piv.llm.application.model;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** @param attemptId intento evaluado
+ * @param learnerId alumno dueño del intento
+ * @param state publicado o diferido
+ * @param evaluatedAt momento de la evaluación o diferimiento
+ * @param outcome nota, confianza y señales de revisión
+ * @param deferral reintentos y motivo (vacío si está publicado) */
+public record TeacherEvaluationSummary(
+    UUID attemptId,
+    UUID learnerId,
+    TeacherEvaluationState state,
+    Instant evaluatedAt,
+    Outcome outcome,
+    Deferral deferral) {
+
+  /** @param score puntaje 0-100, {@code null} si no hay nota
+   * @param confidence confianza 0-1, {@code null} si no hay nota
+   * @param reviewSignals señales de intento de influir en la nota (US #5002);
+   *     vacío si no hay. Un intento sin nota también puede tenerlas */
+  public record Outcome(Integer score, BigDecimal confidence, List<String> reviewSignals) {
+    /** Copia defensiva de las señales. */
+    public Outcome {
+      reviewSignals = List.copyOf(reviewSignals);
+    }
+  }
+
+  /** @param retryCount reintentos realizados, {@code null} si está publicado
+   * @param lastReason último motivo de diferimiento, {@code null} si está publicado */
+  public record Deferral(Integer retryCount, String lastReason) { }
+}

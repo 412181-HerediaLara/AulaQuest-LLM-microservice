@@ -1,0 +1,201 @@
+# Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice / ADMIN (Tema 12)
+
+> Contrato consolidado con Tema 12. Los schemas ejecutables del repositorio —
+> [OpenAPI](../llm-service.openapi.yaml) y [AsyncAPI](../llm-service.asyncapi.yaml) — prevalecen
+> ante cualquier diferencia de detalle. Tema 12 confirma los puntos marcados 🔴.
+
+## 0. Quién es dueño de qué
+
+- **Tema 12** opera la pantalla de configuración del proveedor LLM y, propuesto, la de límites de
+  uso de IA por alumno.
+- **Tema 07** es dueño de rúbricas, Golden Sets, corridas de calibración, activaciones,
+  evaluaciones diferidas, credenciales de proveedores y moderación.
+- A diferencia de Tema 02 (que solo **consulta** el estado de calibración), **Tema 12 es quien
+  crea, corre y activa** las calibraciones — es el operador administrativo de todo el ciclo.
+- Tema 12 no entrega ni recibe claves de proveedores LLM en texto plano: solo invoca la API de
+  Tema 07; las credenciales se envían una vez como `writeOnly` y se devuelven enmascaradas.
+
+## 1. Reglas generales
+
+| Elemento | Regla |
+|---|---|
+| Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. |
+| Autenticación | Back Office llama por el API Gateway con token M2M y el Gateway lo marca como servicio **`backoffice-service`** (`X-Service-Id`); agrega `X-Delegated-User` (UUID del administrador) y **no** inyecta `X-User-Roles` en tokens de servicio. Nunca se envían ni se confían los headers `X-*`. Scope estándar `llm.golden-set.manage` para rúbricas de curso, Golden Sets, calibración, evidencia, credenciales y despliegues; `llm.rubric-template.manage` para plantillas institucionales; `llm.institutional-calibration.manage` para la calibración institucional; `llm.model-assignment.manage` para las asignaciones de modelo. `traceparent` y `X-Request-Id` obligatorios. Ver §1.1 para el rol ADMIN. |
+| Idempotencia | Toda escritura que el OpenAPI declara con `Idempotency-Key` (UUID) la exige: misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. Las asignaciones de modelo exigen el header por compatibilidad administrativa, pero todavía no implementan replay ni deduplicación persistente. |
+| Errores | RFC 7807. `404` recurso inexistente, `409` conflicto de estado/idempotencia (p. ej. preview vencido), `422` entrada inválida. |
+| Secretos | Credenciales de proveedor son `writeOnly` en el request y vienen enmascaradas en toda respuesta; nunca se filtran en eventos ni en logs. |
+| Mensajería asíncrona | Envelope de plataforma `{event_id, event_type, event_version, timestamp, producer, payload}` con `event_version: 1` obligatorio, JSON plano, `event_type` en `MAYÚSCULAS_CON_GUION_BAJO` (skill `contratos-kafka` de Notificaciones). Un dominio = un tópico. |
+
+### 1.1 Rol ADMIN delegado (acotado) y responsabilidad de Back Office
+
+- Solo la **calibración institucional** (`/admin/institutional-calibration/**`) y la **asignación de
+  modelos** (`/model-assignments/**`) exigen ADMIN. Como el Gateway no puede llevar un rol en un
+  token de servicio, `llm-service` acepta como ADMIN delegado a un servicio de la lista
+  `llm.gateway.admin-delegating-services` (hoy solo `backoffice-service`) cuando se cumplen **las tres
+  condiciones juntas**: el `X-Service-Id` está en la lista, el request trae el scope del grupo y
+  `X-Delegated-User` es un UUID válido. Si falta alguna: `401` sin scope; `403` sin delegado, con
+  delegado inválido o con un servicio fuera de la lista.
+- La excepción **no** abre otros endpoints ADMIN (por ejemplo el benchmark de RAG). Credenciales,
+  `evaluator-models`, `test-model`, `discover-models` y `deployments` no exigen ADMIN: piden servicio
+  confiable, scope y `X-Delegated-User`.
+- **Responsabilidad de Back Office:** solo usa `backoffice-service` + `X-Delegated-User` para
+  acciones de un ADMIN verificado en su frontera (`@PreAuthorize("hasRole('ADMIN')")`). `llm-service`
+  confía en esa verificación y registra al usuario delegado como actor de la acción.
+- El servicio confiable de la API administrativa cambió de `admin-service` a `backoffice-service`
+  (`llm.gateway.trusted-service`). El generador, el tutor, RAG y el resto de los dominios mantienen
+  su propio servicio confiable.
+- **Credenciales (payload vigente):** `provider_key`, `display_name`, `configuration` y
+  `secrets.apiKey` (`writeOnly`). La referencia a vault (`secret_ref`) es de una etapa posterior:
+  ver [`tema-12-adenda-secretos-por-referencia-borrador.md`](tema-12-adenda-secretos-por-referencia-borrador.md).
+
+## 2. Qué nos llama Tema 12 (operando la API de Tema 07)
+
+### 2.1 Rúbricas y Golden Sets
+
+| Grupo | Endpoints |
+|---|---|
+| Plantillas institucionales | `GET/POST /admin/rubric-templates`; `GET/PATCH .../{rubricVersionId}`; `POST .../publish`; `POST .../next-version`. |
+| Rúbricas de curso | `GET/POST/PATCH /courses/{courseId}/rubrics`; `POST .../{rubricVersionId}/publish`; `POST .../next-version`. |
+| Golden Sets | `GET/POST /courses/{courseId}/golden-sets`; `POST .../copy-from-base/{baseVersionId}`; `GET/POST/PATCH/DELETE .../cases`; `POST .../publish`; `POST .../next-version`. |
+| Importaciones | `POST .../golden-set-imports`; `POST .../{batchId}/validate`; `GET .../{batchId}/rows/{rowNumber}`; `POST .../{batchId}/commit`. |
+| Evidencia | `GET .../eligible-interactions`; `POST .../{interactionId}/anonymize-preview`; `POST .../synthetic-golden-set-cases`. |
+
+**Ejemplo — crear una rúbrica de curso** (`POST /courses/{courseId}/rubrics`, requestBody
+`RubricInput`, exactamente 5 dimensiones):
+
+```json
+{
+  "name": "Rúbrica Programación IV — 2026",
+  "dimensions": [
+    {
+      "key": "AUTONOMY",
+      "criterion": "Resuelve sin pedir la solución completa al tutor",
+      "weight": 25,
+      "anchors": {
+        "low": { "behavior": "Copia la solución sugerida", "referenceScore": 20, "example": "..." },
+        "medium": { "behavior": "Pide pistas puntuales", "referenceScore": 60, "example": "..." },
+        "high": { "behavior": "Resuelve solo, consulta para validar", "referenceScore": 95, "example": "..." }
+      }
+    }
+  ]
+}
+```
+
+Respuesta: `RubricVersion` (agrega `id`, `familyId`, `version`, `state`: `DRAFT|PUBLISHED|SUPERSEDED`, `revision`).
+
+### 2.2 Crear y activar una calibración
+
+| Operación | Request mínimo | Response |
+|---|---|---|
+| `POST /courses/{courseId}/calibrations` | `rubric_version_id`, `golden_set_version_id`. | `202 CalibrationRun`. |
+| `GET /courses/{courseId}/calibrations/{runId}` | Path. | `CalibrationRun` con estado y métricas. |
+| `GET /courses/{courseId}/calibrations/stability-groups` | Path. | Grupos de estabilidad. |
+| `POST /courses/{courseId}/calibrations/{runId}/activate-preview` | Path, `Idempotency-Key`. | `200 ActivationPreview` o `409`. |
+| `POST /courses/{courseId}/calibrations/{runId}/activate` | Path, `Idempotency-Key`, `previewToken` + `challengeIds`. | `200 ActiveCalibration` o `409`. |
+| `GET /courses/{courseId}/active-calibration` | Path. | `ActiveCalibration` o `404`. |
+| `GET /courses/{courseId}/challenge-calibration-assignments` | Path. | `AssignmentPage`. |
+| `GET /courses/{courseId}/pending-evaluations` | Path. | `PendingEvaluationPage`. |
+
+**Ejemplo — crear una corrida:**
+
+```json
+{ "rubric_version_id": "9b1e2c3a-0000-4000-8000-000000000010", "golden_set_version_id": "9b1e2c3a-0000-4000-8000-000000000020" }
+```
+
+Respuesta `202`: `CalibrationRun` con `state: QUEUED`, `progress: 0`.
+
+**Ejemplo — activar tras el preview:**
+
+```json
+{ "previewToken": "prev-8a21", "challengeIds": ["9b1e2c3a-0000-4000-8000-000000000100"] }
+```
+
+**Una corrida `PASSED` no pasa a `ACTIVE` automáticamente**: la activación es una operación
+separada y explícita, `activate-preview` → `activate`. Un preview vencido, obsoleto o
+incompatible con el estado actual devuelve `409`.
+
+### 2.3 Proveedores y modelos
+
+| Grupo | Endpoints |
+|---|---|
+| Adapters | `GET/POST /admin/model-adapters`. |
+| Credenciales | `POST /admin/provider-credentials/{credentialId}/test-model` y `/deployments`. |
+| Calibración institucional | `GET/POST /admin/institutional-calibration/profile`; `GET/POST /admin/institutional-calibration/runs`. |
+| Evaluadores | `GET /admin/evaluator-models`; `GET .../active`; `GET .../calibration-target`; `GET .../events`. |
+| Candidato | `POST .../{deploymentId}/chat`; `POST .../chat/stream`; `POST .../activate`; `POST .../select-for-calibration`; `GET .../usage`; `GET/DELETE .../{deploymentId}`. |
+| Asignación | `GET/PUT /model-assignments/{function}`. El `PUT` legacy reemplaza el principal, habilita la función y elimina los respaldos TUTOR existentes. Para TUTOR, `GET/PUT /model-assignments/TUTOR/candidates` administra principal y hasta dos respaldos ordenados. La configuración A/B/C no activa failover productivo hasta #4932. |
+
+**Ejemplo — registrar una credencial** (`secrets` es `writeOnly`, nunca vuelve en la respuesta):
+
+```json
+{ "provider_key": "groq", "display_name": "Groq producción", "configuration": { "baseUrl": "https://api.groq.com/openai/v1" }, "secrets": { "apiKey": "gsk_..." } }
+```
+
+### 2.4 Skills y calibración jerárquica — propuesto, no ejecutable todavía
+
+Las rutas de Skills, borradores de calibración jerárquica y verificación/reanudación
+administrativa están **propuestas**, no en el OpenAPI vigente. Detalle completo en
+`docs/contracts/02-contratos-skills-y-calibracion.md` del repo de Tema 07 — no se duplica acá para
+no desincronizarlo.
+
+## 3. Qué le pedimos a Tema 12 (eventos que Tema 07 consume)
+
+Canal `administration.events` (el tópico del dominio Administración de Tema 12 en `contratos-kafka`; ya
+existe en el broker). Tema 07 filtra por `event_type`.
+
+| `event_type` | Efecto en Tema 07 |
+|---|---|
+| `MODEL_CHANGED` | Dispara recalibración automática (RF-IA-32). |
+
+🔴 **El schema ejecutable (`ModelChangedEvent`) hoy es `Envelope` + `event_type` únicamente, sin
+`payload` definido.** Si el cambio de modelo dispara recalibración a nivel plataforma o por curso
+es una decisión pendiente de Tema 12, no una suposición que ya esté en el schema.
+
+## 4. Qué le damos a Tema 12 (eventos que Tema 07 publica)
+
+Todo sale por `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el
+broker compartido). Filtren por `event_type`. Message key de los `CALIBRATION_*`: `rubric_version_id`.
+
+| `event_type` | Canal | Efecto en Tema 12 |
+|---|---|---|
+| `CALIBRATION_APPROVED` | `llm.events` | Proyectar una corrida aprobada. |
+| `CALIBRATION_OUT_OF_TOLERANCE` | `llm.events` | Proyectar que esa corrida no habilita la cohorte. |
+| `JAILBREAK_INCIDENT_DETECTED` | `llm.events` | Abrir incidente administrativo (consumidores: Tema 12 + equipo de seguridad). |
+
+🔴 **`CalibrationResultEvent` y `JailbreakIncidentEvent` hoy son `Envelope` + `event_type`
+únicamente — ninguno de los dos tiene `payload` definido todavía.** Cuando se defina, ese payload
+no debe contener soluciones esperadas, transcripciones, Markdown ni secretos. **Sin estos
+endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta a punta.**
+
+## 5. Bloqueos críticos (no son pendientes de diseño, son dependencias externas)
+
+- El **Golden Set** — sin las muestras del docente para calibrar la rúbrica, ningún curso puede
+  activarse. Es la dependencia de mayor plazo del proyecto y no es trabajo de desarrollo de ningún
+  equipo.
+- **Manejo de fallas del proveedor:** una corrida llama al proveedor una vez por caso del Golden
+  Set, con Circuit Breaker por proveedor y backoff con tope; el job queda `fallido` si se agota el
+  margen — nunca "degradación funcional" (una calibración con modelo local o degradado no sirve
+  para aprobar RF-IA-36). Hoy no hay un evento específico de "no se pudo correr" — solo
+  `CALIBRATION_OUT_OF_TOLERANCE`, que es un resultado, no un error de infraestructura (ver punto 3
+  de la tabla de abajo).
+
+## 6. Resumen de puntos abiertos (a confirmar con Tema 12)
+
+| # | Punto | Estado |
+|---|---|---|
+| 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🔴 Sin acordar |
+| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 Sin acordar |
+| 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟡 A confirmar |
+| 4 | Endpoints de Skills y calibración jerárquica. | 🟡 Propuestos, no en OpenAPI |
+| 5 | Quién es dueño de la pantalla de límites de uso de IA por alumno (tensión con la privacidad del panel agregado de costos). | 🟡 Propuesto, sin resolver |
+| 6 | Tópicos: `administration.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 12 |
+
+## 7. Alineación de auditoría Kafka (2026-09-26)
+
+`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
+
+## 8. Cómo seguir
+
+1. Tema 12 confirma o corrige los puntos 1 a 5 de la sección 6.
+2. Una vez acordado un punto, se actualiza el mismo día el schema ejecutable afectado y este documento deja de listarlo como 🔴/🟡.
+3. La creación de `llm.events`, el formato canónico de `timestamp` y la política de evolución se coordinan con Notificaciones.

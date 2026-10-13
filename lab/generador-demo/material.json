@@ -1,0 +1,134 @@
+{
+  "course_cohort_id": "77777777-7777-7777-7777-777777777777",
+  "documents": [
+    {
+      "id": "a1000000-0000-0000-0000-000000000001",
+      "name": "Programación III - Unidad 1 - Introducción a Java.pdf",
+      "page_count": 3,
+      "fragments": [
+        {
+          "id": "f1000000-0000-0000-0000-000000000001",
+          "page_number": 1,
+          "chunk_index": 0,
+          "text": "Java es un lenguaje de programación orientado a objetos y compilado a bytecode. El código fuente se guarda en archivos con extensión java y se ejecuta dentro de una máquina virtual. La máquina virtual interpreta el bytecode generado por el compilador y administra la memoria automáticamente."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000002",
+          "page_number": 1,
+          "chunk_index": 1,
+          "text": "Una variable es un espacio con nombre que guarda un valor de un tipo determinado. Declarar la variable antes de usarla permite que el compilador verifique los tipos. Los tipos primitivos más comunes son entero, decimal, booleano y carácter."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000003",
+          "page_number": 2,
+          "chunk_index": 2,
+          "text": "Una clase agrupa atributos y métodos que describen un mismo concepto. Los atributos representan el estado de cada objeto y los métodos definen su comportamiento. Crear un objeto a partir de una clase se llama instanciar y usa la palabra reservada new."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000004",
+          "page_number": 2,
+          "chunk_index": 3,
+          "text": "La herencia permite que una clase reutilice el comportamiento de otra clase base. La clase derivada puede agregar atributos propios y sobrescribir métodos heredados. El polimorfismo decide en tiempo de ejecución qué versión del método se ejecuta."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000005",
+          "page_number": 3,
+          "chunk_index": 4,
+          "text": "Un método es un bloque de instrucciones con nombre que recibe parámetros y devuelve un resultado. La firma del método incluye su nombre y los tipos de sus parámetros. Sobrecargar un método significa declarar varios métodos con el mismo nombre y distintos parámetros."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000006",
+          "page_number": 3,
+          "chunk_index": 5,
+          "text": "El encapsulamiento protege el estado interno de un objeto exponiendo solo lo necesario. Los atributos privados se leen y escriben mediante métodos públicos de acceso. Ocultar los detalles de implementación reduce el acoplamiento entre las clases."
+        }
+      ]
+    },
+    {
+      "id": "a1000000-0000-0000-0000-000000000002",
+      "name": "Programación III - Unidad 2 - Estructuras de control y colecciones.pdf",
+      "page_count": 3,
+      "fragments": [
+        {
+          "id": "f1000000-0000-0000-0000-000000000007",
+          "page_number": 1,
+          "chunk_index": 0,
+          "text": "Una estructura condicional ejecuta un bloque de instrucciones solo si se cumple una condición. La sentencia if evalúa una expresión booleana y la sentencia switch elige entre varios casos. Anidar condiciones en exceso vuelve el código difícil de leer y de mantener."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000008",
+          "page_number": 1,
+          "chunk_index": 1,
+          "text": "Un bucle repite un bloque mientras se cumpla una condición o durante una cantidad conocida de veces. El bucle while evalúa la condición antes de cada vuelta y el bucle for agrupa inicialización, condición y avance. Un bucle infinito ocurre cuando la condición nunca deja de cumplirse."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000009",
+          "page_number": 2,
+          "chunk_index": 2,
+          "text": "Un arreglo guarda una cantidad fija de elementos del mismo tipo en posiciones contiguas. La primera posición tiene índice cero y la última tiene índice igual al tamaño menos uno. Acceder a un índice fuera del rango provoca un error en tiempo de ejecución."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000010",
+          "page_number": 2,
+          "chunk_index": 3,
+          "text": "Una colección dinámica crece y decrece según se agregan o quitan elementos. La lista conserva el orden de inserción y permite acceder por posición. El conjunto no admite elementos repetidos y se usa para comprobar pertenencia rápidamente."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000011",
+          "page_number": 3,
+          "chunk_index": 4,
+          "text": "Un mapa asocia cada clave con un valor y no admite claves repetidas. Recuperar un valor por su clave es muy rápido cuando la función hash está bien distribuida. Recorrer un mapa permite obtener el conjunto de claves y la colección de valores."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000012",
+          "page_number": 3,
+          "chunk_index": 5,
+          "text": "Las cadenas de texto son objetos inmutables: cada operación crea una cadena nueva en lugar de modificar la anterior. Concatenar cadenas dentro de un bucle desperdicia memoria y tiempo. La clase StringBuilder acumula texto de forma eficiente cuando hay muchas uniones."
+        }
+      ]
+    },
+    {
+      "id": "a1000000-0000-0000-0000-000000000003",
+      "name": "Programación III - Unidad 3 - Excepciones, archivos y pruebas.pdf",
+      "page_count": 3,
+      "fragments": [
+        {
+          "id": "f1000000-0000-0000-0000-000000000013",
+          "page_number": 1,
+          "chunk_index": 0,
+          "text": "Una excepción representa un error que interrumpe el flujo normal del programa. Las excepciones comprobadas obligan a declararlas o a capturarlas, mientras que las no comprobadas extienden la clase de error en tiempo de ejecución. Capturar solo las excepciones que se pueden manejar evita ocultar fallas."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000014",
+          "page_number": 1,
+          "chunk_index": 1,
+          "text": "El bloque try encierra las instrucciones que pueden fallar y el bloque catch maneja la excepción capturada. El bloque finally se ejecuta siempre, haya error o no, y se usa para liberar recursos. Cerrar archivos y conexiones en finally evita que queden abiertos."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000015",
+          "page_number": 2,
+          "chunk_index": 2,
+          "text": "Leer un archivo requiere abrir un flujo de entrada, recorrer su contenido y cerrar el flujo al terminar. El bloque try con recursos cierra automáticamente los flujos declarados, incluso si ocurre una excepción. Escribir en un archivo puede sobrescribir su contenido o agregar líneas al final."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000016",
+          "page_number": 2,
+          "chunk_index": 3,
+          "text": "Una prueba automática ejecuta una parte del código y compara el resultado con lo esperado. Las aserciones describen la condición que debe cumplirse y fallan con un mensaje cuando no se cumple. Ejecutar las pruebas después de cada cambio detecta regresiones temprano."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000017",
+          "page_number": 3,
+          "chunk_index": 4,
+          "text": "Las pruebas unitarias verifican una clase o un método de forma aislada, sin depender de la base de datos ni de la red. Las pruebas de integración comprueban que varias piezas colaboran correctamente. Separar ambos tipos hace más rápida y confiable la suite completa."
+        },
+        {
+          "id": "f1000000-0000-0000-0000-000000000018",
+          "page_number": 3,
+          "chunk_index": 5,
+          "text": "Organizar el código en capas separa las responsabilidades y facilita el mantenimiento. La capa de dominio concentra las reglas del negocio y no depende de frameworks externos. La capa de adaptadores traduce entre el dominio y los servicios externos como la base de datos o la red."
+        }
+      ]
+    }
+  ]
+}

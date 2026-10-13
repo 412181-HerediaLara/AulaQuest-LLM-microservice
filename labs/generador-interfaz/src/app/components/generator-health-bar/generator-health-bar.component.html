@@ -1,0 +1,30 @@
+<header class="top-bar">
+  <div class="brand">
+    <h1>Generador · Demo en vivo</h1>
+    <span class="badge-subtitle">Angular Standalone</span>
+  </div>
+
+  <div class="status-group">
+    <generic-badge
+      [tone]="healthTone()"
+      [text]="healthLabel()"
+      (click)="checkHealth.emit()"
+      class="clickable-badge"
+    />
+
+    <generic-badge
+      [tone]="assignmentTone()"
+      [text]="assignmentLabel()"
+    />
+  </div>
+
+  <div class="actions">
+    <generic-button
+      [variant]="'neutral'"
+      [size]="'sm'"
+      (click)="toggleTheme.emit()"
+    >
+      {{ currentTheme() === 'dark' ? '☀️ Claro' : '🌙 Oscuro' }}
+    </generic-button>
+  </div>
+</header>

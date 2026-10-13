@@ -1,0 +1,452 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/** Decorador único de toda llamada a un proveedor (EP-02·H03): presupuesto,
+ * circuit breaker por proveedor, timeout, reintentos y registro de uso. {@code
+ * ModelInvocationService}, {@code EmbeddingInvocationService} y el chat de
+ * prueba del admin pasan por acá, así que la política es una sola y no hay
+ * caminos que la esquiven. */
+@Component
+public class GatewayExecutor {
+  /** Factor de conversión de nanosegundos a milisegundos para medir. */
+  private static final long NANOS_PER_MILLI = 1_000_000;
+  /** Política de reintentos/backoff/circuit breaker vigente. */
+  private final GatewayPolicy policy;
+  /** Presupuesto diario por función, consultado antes de cada llamada. */
+  private final GatewayBudget budget;
+  /** Registro de uso/costo/latencia de cada llamada al gateway. */
+  private final GatewayUsageLog usageLog;
+  /** Circuit breakers, uno por proveedor. */
+  private final ProviderBreakers breakers;
+  /** Límites de la operación TUTOR, independientes de los retries legacy. */
+  private final GatewayProperties.Tutor tutorLimits;
+  /** Reloj monotónico para operaciones TUTOR. */
+  private final LongSupplier ticker;
+
+  /** @param properties configuración del gateway (`llm.gateway.*`)
+   * @param budgetParam presupuesto diario por función
+   * @param usageLogParam registro de uso/costo/latencia */
+  @Autowired
+  public GatewayExecutor(
+      GatewayProperties properties, GatewayBudget budgetParam, GatewayUsageLog usageLogParam) {
+    this(properties.policy(), budgetParam, usageLogParam,
+        new ProviderBreakers(properties.policy()), properties.getTutor(), System::nanoTime);
+  }
+
+  /** @param policyParam política de reintentos/backoff/circuit breaker
+   * @param budgetParam presupuesto diario por función
+   * @param usageLogParam registro de uso/costo/latencia */
+  public GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam, GatewayUsageLog usageLogParam) {
+    this(policyParam, budgetParam, usageLogParam, new ProviderBreakers(policyParam));
+  }
+
+  /** @param policyParam política vigente
+   * @param budgetParam presupuesto de función
+   * @param usageLogParam registro de uso
+   * @param breakersParam breakers compartidos por este executor */
+  GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
+      GatewayUsageLog usageLogParam, ProviderBreakers breakersParam) {
+    this(policyParam, budgetParam, usageLogParam, breakersParam,
+        new GatewayProperties.Tutor(), System::nanoTime);
+  }
+
+  GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
+      GatewayUsageLog usageLogParam, ProviderBreakers breakersParam,
+      GatewayProperties.Tutor tutorLimitsParam, LongSupplier tickerParam) {
+    this.policy = policyParam;
+    this.budget = budgetParam;
+    this.usageLog = usageLogParam;
+    this.breakers = breakersParam;
+    this.tutorLimits = tutorLimitsParam;
+    this.ticker = tickerParam;
+  }
+
+  /** Abre el plazo antes de resolver la configuración de la función.
+   * @param total límite temporal ya configurado por el llamador
+   * @return contexto reutilizable por todos los candidatos */
+  public TutorOperation startTutorOperation(Duration total) {
+    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(), ticker);
+  }
+
+  /** Sin reintentos, breaker ni presupuesto efectivo: comportamiento previo a
+   * H03.
+   * @return instancia con política, presupuesto y usage log */
+  public static GatewayExecutor disabled() {
+    return new GatewayExecutor(
+        GatewayPolicy.disabled(), new GatewayBudget(), new GatewayUsageLog());
+  }
+
+  /** Destino lógico y proveedor de una llamada.
+   * @param function función solicitada
+   * @param provider proveedor destino
+   * @param model modelo destino */
+  public record Target(ModelFunction function, String provider, String model) { }
+
+  /** Callbacks de invocación, uso y validación.
+   * @param <T> tipo del resultado
+   * @param call invocación al proveedor
+   * @param usage extracción del uso reportado
+   * @param validator validación de respuesta */
+  public record Callbacks<T>(
+      Supplier<T> call, Function<T, int[]> usage, Consumer<T> validator) { }
+
+  /** Parámetros de ejecución y validación.
+   * @param <T> tipo del resultado
+   * @param inputTokens tokens de entrada
+   * @param timeout límite de tiempo
+   * @param callbacks callbacks de invocación y validación
+   * @param timedCall invocación con timeout efectivo */
+  public record Execution<T>(int inputTokens, Duration timeout, Callbacks<T> callbacks,
+      Function<Duration, T> timedCall) {
+    /** Constructor compatible para consumidores sin deadline agregado.
+     * @param inputTokensParam tokens de entrada
+     * @param timeoutParam timeout configurado
+     * @param callbacksParam callbacks de invocación */
+    public Execution(int inputTokensParam, Duration timeoutParam, Callbacks<T> callbacksParam) {
+      this(inputTokensParam, timeoutParam, callbacksParam, null);
+    }
+  }
+
+  /** Política de errores y reintentos.
+   * @param timeoutMessage mensaje de timeout
+   * @param failureMessage mensaje de fallo
+   * @param timeoutFactory excepción de timeout
+   * @param retry si admite reintento */
+  public record FailurePolicy(
+      String timeoutMessage,
+      String failureMessage,
+      Function<String, RuntimeException> timeoutFactory,
+      boolean retry) { }
+
+  /** Especificación inmutable de una llamada al proveedor.
+   * @param <T> tipo del resultado
+   * @param target destino lógico
+   * @param execution parámetros de ejecución
+   * @param failure política de errores
+   * @param attribution dominio, curso y usuario; {@code NONE} si no se informa */
+  public record Spec<T>(
+      Target target,
+      Execution<T> execution,
+      FailurePolicy failure,
+      AiCallAttribution attribution) {
+    /** Constructor para quien todavía no informa dominio, curso ni usuario.
+     * @param targetParam destino lógico
+     * @param executionParam parámetros de ejecución
+     * @param failureParam política de errores */
+    public Spec(
+        Target targetParam, Execution<T> executionParam, FailurePolicy failureParam) {
+      this(targetParam, executionParam, failureParam, AiCallAttribution.NONE);
+    }
+
+    /** Normaliza la atribución ausente. */
+    public Spec {
+      if (attribution == null) {
+        attribution = AiCallAttribution.NONE;
+      }
+    }
+
+    /** @return función solicitada */
+    public ModelFunction function() {
+      return target.function();
+    }
+    /** @return proveedor destino */
+    public String provider() {
+      return target.provider();
+    }
+    /** @return modelo destino */
+    public String model() {
+      return target.model();
+    }
+    /** @return tokens de entrada */
+    public int inputTokens() {
+      return execution.inputTokens();
+    }
+    /** @return límite de tiempo */
+    public Duration timeout() {
+      return execution.timeout();
+    }
+    /** @return invocación al proveedor */
+    public Supplier<T> call() {
+      return execution.callbacks().call();
+    }
+    /** @return invocación que recibe el timeout restante, si corresponde */
+    public Function<Duration, T> timedCall() {
+      return execution.timedCall();
+    }
+    /** @return extracción del uso reportado */
+    public Function<T, int[]> usage() {
+      return execution.callbacks().usage();
+    }
+    /** @return validación de respuesta */
+    public Consumer<T> validator() {
+      return execution.callbacks().validator();
+    }
+    /** @return mensaje de timeout */
+    public String timeoutMessage() {
+      return failure.timeoutMessage();
+    }
+    /** @return mensaje de fallo */
+    public String failureMessage() {
+      return failure.failureMessage();
+    }
+    /** @return fábrica de excepción de timeout */
+    public Function<String, RuntimeException> timeoutFactory() {
+      return failure.timeoutFactory();
+    }
+    /** @return si admite reintento */
+    public boolean retry() {
+      return failure.retry();
+    }
+  }
+
+  /** Ejecuta una llamada al proveedor aplicando presupuesto, circuit breaker,
+   * timeout, reintentos y registro de uso, en ese orden. Punto único de paso
+   * para toda invocación a un modelo.
+   * @param <T> tipo del resultado de la llamada
+   * @param spec especificación de la llamada a ejecutar
+   * @return resultado de la llamada, ya validado */
+  public <T> T run(Spec<T> spec) {
+    return new LegacyGatewayExecution(this, policy, breakers).run(spec);
+  }
+
+  /** Observación segura del fallo original y su intención, sin causa técnica.
+   * @param facts señal y metadata comprobadas
+   * @param decision decisión conceptual para el futuro selector
+   * @param attempts intentos Gateway consumidos, no requests internos del SDK */
+  public record FailureObservation(GatewayFailureSignal facts, Decision decision, int attempts) { }
+
+  /** Perfil nuevo de TUTOR: un solo candidato e intento, sin routing ni retries.
+   * @param <T> tipo del resultado
+   * @param spec especificación de un deployment TUTOR
+   * @param observer receptor de hechos seguros, en el hilo llamador
+   * @return resultado validado, o el error controlado compatible */
+  public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
+    return new TutorGatewayExecution(this, policy, breakers).run(spec, observer);
+  }
+
+  /** Ejecuta TUTOR sujeto al contexto global compartido.
+   * @param <T> tipo del resultado
+   * @param spec especificación del candidato
+   * @param operation plazo y contadores de toda la operación
+   * @param observer receptor de observaciones seguras
+   * @return respuesta validada */
+  public <T> T runTutor(Spec<T> spec, TutorOperation operation,
+      Consumer<FailureObservation> observer) {
+    return new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation);
+  }
+
+  // Datos de una ejecución en curso, para registrar el resultado.
+  /** @param breaker breaker del proveedor, o {@code null} si no hay
+   * @param provider proveedor normalizado (minúsculas)
+   * @param function función de IA solicitada
+   * @param started inicio, en nanos de {@link System#nanoTime()}
+   * @param finished permiso ya finalizado; evita doble cierre en TUTOR
+   * @param attribution dominio, curso y usuario */
+  record CallContext(
+      CircuitBreaker breaker,
+      String provider,
+      ModelFunction function,
+      long started,
+      AtomicBoolean finished,
+      AiCallAttribution attribution) {
+    CallContext(
+        CircuitBreaker breakerParam,
+        String providerParam,
+        ModelFunction functionParam,
+        long startedParam,
+        AtomicBoolean finishedParam) {
+      this(
+          breakerParam,
+          providerParam,
+          functionParam,
+          startedParam,
+          finishedParam,
+          AiCallAttribution.NONE);
+    }
+  }
+
+  /** Realiza un único intento, valida la respuesta y registra el resultado.
+   * @param <T> tipo del resultado
+   * @param spec especificación de la llamada
+   * @param ctx datos de la ejecución en curso
+   * @param attempt número de este intento (1-based)
+   * @return el resultado ya validado */
+  final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt) {
+    return attemptOnce(spec, ctx, attempt, null);
+  }
+
+  final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout) {
+    return attemptOnce(spec, ctx, attempt, effectiveTimeout, null);
+  }
+
+  final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
+      TutorOperation operation) {
+    T result = effectiveTimeout == null ? callOnce(spec) : TutorTimedCall.call(spec, effectiveTimeout);
+    int[] tokens = spec.usage() != null ? spec.usage().apply(result) : null;
+    int in = tokens != null ? tokens[0] : spec.inputTokens();
+    int out = tokens != null ? tokens[1] : 0;
+    if (operation != null && operation.remaining().isZero()) {
+      onCallFinished(ctx);
+      recordChargedTimeout(ctx, spec.model(), elapsed(ctx.started()), in, out, attempt);
+      budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
+      throw new Timeout(new java.util.concurrent.TimeoutException());
+    }
+    try {
+      spec.validator().accept(result);
+    } catch (RuntimeException invalid) {
+      // El proveedor respondió: no es una falla de disponibilidad, no se reintenta.
+      onCallFinished(ctx);
+      recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.INVALID_RESPONSE, in, out, attempt);
+      throw invalid;
+    }
+    onCallFinished(ctx);
+    recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.OK, in, out, attempt);
+    budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
+    return result;
+  }
+
+  /** Notifica éxito al circuit breaker del proveedor, si hay uno habilitado.
+   * @param ctx datos de la ejecución en curso */
+  private void onCallFinished(CallContext ctx) {
+    ctx.finished().set(true);
+    if (ctx.breaker() != null) {
+      ctx.breaker().onSuccess(elapsed(ctx.started()), TimeUnit.MILLISECONDS);
+    }
+  }
+
+  /** Verifica el presupuesto diario, registrando y relanzando si se excedió.
+   * @param spec especificación de la llamada
+   * @param ctx datos de la ejecución en curso */
+  final void checkBudget(Spec<?> spec, CallContext ctx) {
+    try {
+      budget.check(ctx.function());
+    } catch (RuntimeException exception) {
+      recordOutcome(ctx, spec.model(), 0, Outcome.BUDGET_EXCEEDED, spec.inputTokens(), 0, 0);
+      throw exception;
+    }
+  }
+
+  /** Verifica que el circuit breaker del proveedor admita la llamada.
+   * @param spec especificación de la llamada
+   * @param ctx datos de la ejecución en curso */
+  final void checkBreaker(Spec<?> spec, CallContext ctx) {
+    if (ctx.breaker() != null && !ctx.breaker().tryAcquirePermission()) {
+      recordOutcome(ctx, spec.model(), 0, Outcome.BREAKER_OPEN, spec.inputTokens(), 0, 0);
+      throw new ProviderUnavailableException(
+          "El proveedor '" + ctx.provider() + "' no está disponible (circuit breaker abierto)");
+    }
+  }
+
+  final void recordOutcome(
+      CallContext ctx, String model, long latencyMs, Outcome outcome, int in, int out, int attempt) {
+    record(ctx, model, new GatewayUsageLog.CallMetrics(latencyMs, outcome, in, out, attempt));
+  }
+
+  // Registra el vencimiento de la operación que igual descontó del presupuesto.
+  /** @param ctx datos de la ejecución en curso
+   * @param model modelo usado
+   * @param latencyMs latencia observada
+   * @param in tokens de entrada
+   * @param out tokens de salida
+   * @param attempt número de intento */
+  final void recordChargedTimeout(
+      CallContext ctx, String model, long latencyMs, int in, int out, int attempt) {
+    record(
+        ctx, model, new GatewayUsageLog.CallMetrics(latencyMs, Outcome.TIMEOUT, in, out, attempt, true));
+  }
+
+  private void record(CallContext ctx, String model, GatewayUsageLog.CallMetrics metrics) {
+    usageLog.record(
+        new GatewayUsageLog.CallOutcome(
+            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model), metrics),
+        ctx.attribution());
+  }
+
+  /** Registra el vencimiento de TUTOR antes de adquirir permiso o iniciar inferencia.
+   * @param provider proveedor del candidato resuelto
+   * @param model modelo del candidato resuelto */
+  public void recordTutorDeadlineBeforeCandidate(String provider, String model) {
+    usageLog.record(new GatewayUsageLog.CallOutcome(
+        new GatewayUsageLog.CallIdentity(ModelFunction.TUTOR, provider, model),
+        new GatewayUsageLog.CallMetrics(0, Outcome.TIMEOUT, 0, 0, 0)));
+  }
+
+  private <T> T callOnce(Spec<T> spec) {
+    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    try {
+      return CompletableFuture.supplyAsync(spec.call(), executor)
+          .get(spec.timeout().toMillis(), TimeUnit.MILLISECONDS);
+    } catch (java.util.concurrent.TimeoutException exception) {
+      throw new Timeout(exception);
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new NonTransient(new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception));
+    } catch (ExecutionException exception) {
+      Throwable cause = exception.getCause();
+      if (GatewayCallFailure.isNonTransient(cause)) {
+        throw new NonTransient((RuntimeException) cause, exception);
+      }
+      throw new Transient(exception);
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  final long elapsed(long startedNanos) {
+    return (System.nanoTime() - startedNanos) / NANOS_PER_MILLI;
+  }
+
+  /** Señal interna de timeout de un intento; no lleva stacktrace. */
+  static final class Timeout extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    Timeout(Throwable cause) {
+      super(null, cause, false, false);
+    }
+  }
+
+  /** Señal interna de falla transitoria de un intento, con su causa. */
+  static final class Transient extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    Transient(Throwable cause) {
+      super(cause == null ? null : cause.getMessage(), cause);
+    }
+  }
+
+  /** Señal interna de falla no transitoria: se registra una vez y no reintenta. */
+  static final class NonTransient extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    NonTransient(RuntimeException cause, ExecutionException wrapper) {
+      super(cause);
+      addSuppressed(wrapper);
+    }
+
+    NonTransient(RuntimeException cause) {
+      super(cause);
+    }
+
+    @Override
+    public synchronized RuntimeException getCause() {
+      return (RuntimeException) super.getCause();
+    }
+  }
+}

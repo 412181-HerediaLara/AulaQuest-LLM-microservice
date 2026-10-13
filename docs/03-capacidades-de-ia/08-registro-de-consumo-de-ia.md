@@ -1,0 +1,279 @@
+# 08 — Registro persistente de consumo de IA y sus consultas (Fase 1)
+
+> Cada llamada que pasa por el AI Gateway deja una fila en `llm.ai_call_log` con su costo exacto.
+> Es la base de las consultas de consumo y del reparto de dinero de la Fase 1 (informativa: no corta
+> ningún uso). Contrato de las pantallas, propuesto:
+> [`tema-12-consumo-ia-pantallas.md`](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
+> Los endpoints de consulta ya están en el OpenAPI (ver "Consultas de consumo").
+
+## Qué se guarda
+
+Migración `V82__ai_call_log_and_model_price.sql`. Solo metadatos de la llamada; **nunca** el texto del
+pedido, de la respuesta, soluciones ni credenciales.
+
+| Columna | Obligatoria | Nota |
+|---|---|---|
+| `occurred_at` | Sí | Fin de la llamada, UTC |
+| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING` |
+| `provider`, `model` | Sí | `unknown` si no se conocen |
+| `domain` | Sí | Lista cerrada; por defecto `unattributed` |
+| `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |
+| `course_ai_enabled` | No | Solo con curso; lo resuelve `CourseAiEnabledPort` (hoy una propiedad global, ver abajo) |
+| `input_tokens`, `output_tokens` | Sí | Los del proveedor; estimados (caracteres / 4) si no los informa |
+| `cost_usd` | Sí | `NUMERIC(16,8)`, `0` en llamadas que no terminaron `OK` |
+| `latency_ms`, `outcome`, `attempts` | Sí | `outcome` es el de `GatewayUsageLog.Outcome` |
+| `request_id`, `traceparent` | No | Del MDC; `request_id` se corta a 128 caracteres |
+
+El usuario es dato personal. La retención propuesta es de 13 meses de detalle; está pendiente de
+confirmar por el responsable de datos y **todavía no hay un proceso que borre filas vencidas**.
+
+## Índices
+
+| Índice | Tabla | Columnas | Para qué |
+|---|---|---|---|
+| `ai_call_log_time_idx` | `ai_call_log` | `occurred_at` | Consumo por día, semana y mes |
+| `ai_call_log_course_time_idx` | `ai_call_log` | `course_cohort_id, occurred_at` | Consumo por curso en un rango |
+| `ai_call_log_domain_time_idx` | `ai_call_log` | `domain, occurred_at` | Consumo por dominio en un rango |
+| `ai_call_log_provider_time_idx` | `ai_call_log` | `provider, occurred_at` | Consumo acumulado por proveedor (V88) |
+| `uq_ai_model_price_current` | `ai_model_price` | `provider, model, effective_from` | Un solo precio por modelo y vigencia |
+
+## Dominios
+
+`tutor`, `agent`, `personalized_challenge`, `evaluator`, `rag`, `moderation`, `generator`,
+`open_answer_grader`, `platform` y `unattributed`. Un valor fuera de la lista falla con
+`IllegalArgumentException` en `AiCallDomain.parse` y la base lo rechaza con un `CHECK`.
+
+## Cómo informa una función su dominio, curso y usuario
+
+`GatewayExecutor.Spec` tiene un cuarto componente opcional, `AiCallAttribution(domain, courseCohortId,
+userId)`. El constructor de tres argumentos sigue funcionando y equivale a `AiCallAttribution.NONE`,
+así que quien todavía no lo informa no se rompe.
+
+Quien invoca abre un alcance alrededor de su llamada y el servicio de modelos lo lee al armar el `Spec`:
+
+```java
+var result = AiCallScope.with(
+    new AiCallAttribution(AiCallDomain.TUTOR, courseCohortId, learnerId),
+    () -> modelInvocationService.invokeWithActor(...));
+```
+
+El alcance vale solo en el hilo que lo abre y se cierra siempre. `AiCallAttribution.lenient` acepta ids
+como texto y deja vacío el que no sea UUID.
+
+| Función | Dominio | Dónde se informa | Estado |
+|---|---|---|---|
+| Tutor y su clasificador de intención | `tutor` | `TutorInteractionService`, todo el turno | Atribuye curso y alumno |
+| Agente | `agent` | `AgentMentionService`, la llamada al modelo | Atribuye curso; el alumno solo si su id es UUID |
+| Evaluador de intentos | `evaluator` | `AttemptEvaluationService.invokeModel` | Atribuye curso y alumno |
+| Generador | `generator` | `QuestionDraftProducer` y `DraftReviewService` (regeneración) | Atribuye curso y docente |
+| RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
+| Moderación del chat | `moderation` | — | No pasa por el Gateway hoy: no hay llamada que atribuir |
+| Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
+| Calibración y evaluación en sombra | — | — | Sin curso: quedan `unattributed` |
+
+La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
+la función y el dominio son cosas distintas.
+
+## Costo exacto
+
+`AiCallCostCalculator` calcula con `BigDecimal` y 8 decimales:
+
+1. Si existe un precio vigente en `llm.ai_model_price` para `(provider, model)`:
+   `entrada/1000 × usd_per_1k_input + salida/1000 × usd_per_1k_output`. Se cachea 60 segundos.
+2. Si no, el precio por proveedor de `llm.gateway.pricing.usd-per-1k-tokens` aplicado al total de
+   tokens (comportamiento previo).
+3. Si tampoco hay, el costo es `0`.
+
+Si la base no responde al leer precios, usa el último precio conocido o el de la configuración.
+
+Cargar o cambiar un precio no requiere desplegar; es una fila nueva con su vigencia:
+
+```sql
+INSERT INTO llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output, effective_from)
+VALUES ('openai-compatible', 'gpt-oss-120b', 0.000150, 0.000600, now());
+```
+
+Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vacía: nada cambia.
+
+## Contadores del presupuesto diario
+
+`GatewayBudget` sigue siendo el que corta por tope diario. Al arrancar, `GatewayBudgetRestorer`
+reconstruye sus contadores del día UTC con las llamadas `OK` de `ai_call_log`, para que un reinicio no
+los ponga en cero. Si la base no responde, el servicio arranca igual con los contadores en cero.
+
+## Dato "el curso usa IA"
+
+`GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Responde
+`GatewayCourseAiEnabledClient`, que lee `ai_enabled` de la cohorte en Courses por el Gateway
+(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 60 s (historia
+ref 7692). La propiedad global `llm.consumption.course-ai-enabled` ya no existe.
+
+Si el dato se desconoce (Courses no responde o devuelve 403), la fila se registra con
+`course_ai_enabled = true` a propósito: es solo la etiqueta del registro y evita ocultar consumo real
+en los reportes. No decide el camino de ejecución; para eso `CourseAiModePort` resuelve «sin dato»
+como `UNKNOWN`, que no habilita gasto.
+
+## Consultas de consumo (etapa 3)
+
+Seis endpoints bajo `/api/llm/admin/consumption/**`, publicados en
+[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.6.0). Solo ADMIN: el Gateway
+inyecta `X-User-Roles` y la sesión debe traer el scope `llm.golden-set.manage` (no hay un scope propio de
+consumo todavía). Sin identidad responde 401 y sin el rol 403.
+
+| Endpoint | Qué devuelve |
+|---|---|
+| `GET /summary` | Mes frente al techo (`month`) y saldo total de proveedores (`balance`) |
+| `GET /providers` | Declarado, consumido y restante por proveedor con uso |
+| `PUT /providers/{provider_key}/funds` | Declara el total aportado vigente de un proveedor |
+| `GET /domains` | Consumo por dominio, ordenado por costo |
+| `GET /domains/{domain}` | Un dominio con modelos y latencia p50 y p95 |
+| `GET /timeseries` | Evolución por `day`, `week` o `month` (`granularity` es obligatoria) |
+
+Reglas comunes:
+
+- **Filtro:** `from` y `to` (fecha ISO, UTC, ambos inclusivos; por defecto el mes en curso hasta hoy) e
+  `include_non_ai` (por defecto `false`). Con `false` quedan fuera las llamadas de cursos con
+  `course_ai_enabled = false`; las llamadas sin curso se cuentan siempre. `/providers` no usa rango.
+- **Dinero:** cadena decimal en USD con 4 decimales (`"16.7500"`), nunca número JSON. La base guarda 8
+  decimales; el redondeo ocurre una sola vez, al armar la respuesta.
+- **Estimado:** toda respuesta trae `estimated: true`.
+- **Privacidad:** ninguna respuesta trae prompts, respuestas, alumnos ni cursos.
+- **Evolución:** sin huecos (los períodos vacíos traen ceros), semana ISO y mes calendario en UTC,
+  `is_partial` en el período que no terminó, rango máximo de 12 meses.
+- **Resumen del mes:** se mide desde el día 1 del mes de `to`, sin importar `from`. La proyección es
+  lineal (costo / días transcurridos × días del mes). El techo sale de
+  `llm.consumption.monthly-ceiling-usd` (20 por defecto).
+
+### Saldo por proveedor y carga de fondos
+
+Migración `V88__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
+`ai_call_log_provider_time_idx` sobre `ai_call_log (provider, occurred_at)`.
+
+| Columna de `ai_provider_funds` | Nota |
+|---|---|
+| `provider_key` | En minúsculas |
+| `amount_usd` | `NUMERIC(12,4)`, ≥ 0. Es el **total aportado vigente**, no un incremento |
+| `reason` | Obligatorio en la API, hasta 500 caracteres |
+| `created_by`, `created_at` | Administrador que declaró y cuándo |
+
+La tabla es append-only: la fila más reciente de un proveedor es la vigente y el historial se conserva.
+
+- **Saldo:** `restante = declarado − consumido` y puede ser negativo. `consumido` es el acumulado de
+  `ai_call_log` (sin rango) y respeta `include_non_ai`. Un proveedor sin llamadas no aparece en `GET /providers`.
+- **Sin consulta en vivo:** no hay adaptador de proveedor, así que todo ítem es `DECLARED_ONLY` y
+  `live_credit` es `null`. `last_funds_update` es `null` si nunca se declaró.
+- **Carga:** `PUT` exige `Idempotency-Key` (UUID). Misma clave y mismo cuerpo devuelve la respuesta original
+  sin duplicar; misma clave con otro cuerpo responde 409. Cada carga se audita en `llm.audit_events`
+  (`consumption.provider-funds.declared`) con autor, motivo, `request_id` y `traceparent`. Un proveedor sin
+  llamadas ni despliegue habilitado responde 404.
+- **Nombre para mostrar:** `llm.consumption.provider-names` (`clave=Nombre,clave2=Nombre2`). No está en
+  `application.yml`: sin ella `display_name` es la propia clave.
+
+### Errores
+
+`application/problem+json` con `type` `urn:tpi:llm:problem:<slug>` y la extensión `error`
+(`AiConsumptionExceptionHandler`, limitado a estos endpoints):
+
+| Estado | `error` | Cuándo |
+|---|---|---|
+| 401 | — | Sin identidad. Lo emite el filtro de seguridad compartido: `type` `https://tpi.utn.frc/errors/no-autenticado` y sin `error` |
+| 403 | `forbidden` | No es ADMIN |
+| 404 | `not_found` | Dominio o proveedor desconocido |
+| 409 | `idempotency_conflict` | `Idempotency-Key` con otro cuerpo o todavía en curso |
+| 422 | `invalid_parameter` | Parámetro inválido; trae `parameter` con su nombre |
+| 422 | `invalid_amount` | Monto negativo, con más de 4 decimales o ilegible |
+| 503 | `dependency_unavailable` | La base no responde; trae `retry_after` (30) y ningún detalle interno |
+
+El servicio devuelve `X-Request-Id` en la respuesta. No devuelve `traceparent`: lo recibe, lo deja en los
+logs y en la auditoría, pero no lo repite (lo decide `RequestCorrelationFilter`, compartido).
+
+## Bolsa del curso y reparto del profesor (etapa 4, HU J)
+
+El ADMIN fija cuánto dinero de IA tiene un curso y el docente lo reparte entre sus alumnos. Es informativo: un
+alumno que gasta todo se muestra, no se corta el uso (`enforcement: INFORMATIVE`). Publicado en el OpenAPI 3.7.0.
+
+| Endpoint | Quién | Qué hace |
+|---|---|---|
+| `PUT /admin/courses/{course_cohort_id}/ai-budget` | ADMIN | Fija el total; cada total distinto agrega una versión |
+| `GET /courses/{course_cohort_id}/ai-budget` | Docente activo del curso | Total, asignado, disponible y consumido |
+| `GET .../ai-budget/students` | Docente activo del curso | Alumnos con dinero asignado |
+| `PUT .../ai-budget/students/{student_id}` | Docente activo, `Idempotency-Key` | Asigna un monto total a un alumno |
+| `POST .../ai-budget/students/bulk` | Docente activo, `Idempotency-Key` | El mismo monto a varios, todo o nada |
+| `GET /me/ai-budget?course_cohort_id=` | El propio alumno | Lo suyo y solo lo suyo |
+
+Migración `V91__course_ai_budget_and_student_allocation.sql`: `llm.course_ai_budget` (total versionado) y
+`llm.student_ai_allocation` (monto total por alumno), ambas append-only, y el índice
+`ai_call_log_course_user_idx` para sumar lo consumido por alumno y curso. Sin claves foráneas: los cursos y los
+alumnos viven en otros servicios.
+
+Reglas:
+
+- **Monto absoluto:** `allocated_usd` es el total asignado al alumno, no un incremento; reasignar reemplaza. El
+  tope usa el aumento neto: bajar a un alumno libera dinero para otro.
+- **Tope:** la suma asignada nunca supera el total (409 `budget_exceeded` con `available_usd`). Un curso sin
+  bolsa tiene total 0.0000, así que rechaza cualquier asignación.
+- **Mínimo:** nada se asigna por debajo de lo que el alumno ya consumió en ese curso, incluido el consumo de un
+  curso sin IA (422 `invalid_amount` con `minimum_usd`).
+- **Total del curso:** el ADMIN no puede bajarlo por debajo de lo ya asignado (422 con `minimum_usd`). Repetir el
+  total vigente no crea una versión nueva. El motivo es obligatorio.
+- **Concurrencia:** un lock por curso (`pg_advisory_xact_lock`) dentro de la transacción serializa las
+  escrituras, así que dos asignaciones simultáneas no pueden superar el total. Las filas se fechan con
+  `clock_timestamp()` al insertar, bajo el lock: `now()` es el inicio de la transacción y podría ordenar mal.
+- **Idempotencia:** misma clave y mismo cuerpo devuelve la respuesta original sin duplicar; misma clave con otro
+  cuerpo, 409. Un pedido rechazado libera su clave.
+- **Membresía:** el docente y cada destinatario se validan contra Courses (`CourseMembershipPort`). Un
+  destinatario que no es alumno activo hace fallar todo el pedido con 403; con Courses caído responde 503. El
+  masivo admite hasta 500 alumnos. Courses responde de a un usuario, así que se consulta en paralelo, con
+  hasta 8 consultas a la vez (`ActiveStudentCheck`); ante varias fallas decide la del primer alumno de la lista.
+- **Auditoría:** cada total y cada reparto quedan en `llm.audit_events` con autor y motivo.
+- **Origen del crédito:** cada asignación guarda su origen (`ADMIN_POOL`, `PROFESSOR_ASSIGNMENT`). Los orígenes
+  `MARKET_PRIZE` y `MARKET_AUCTION` están previstos para un contrato futuro con Market y no existen: sumarlos
+  exigirá otra migración.
+- **Scopes:** los endpoints del docente y del ADMIN usan `llm.golden-set.manage`; `/me` usa el scope del tutor
+  (`llm.tutor.interact`, servicio `practice-service`). Falta un scope propio de consumo.
+
+El manejador de errores de consumo ahora también cubre estos endpoints. Una falla de Courses (503) ya no se
+confunde con un 401.
+
+## Consumo por profesor y por alumno (etapa 4, HU E)
+
+`GET /api/llm/admin/consumption/users?role=PROFESSOR|STUDENT`, solo ADMIN, publicado en el OpenAPI 3.7.0.
+**Apagado por defecto:** responde 404 mientras `llm.consumption.user-view-enabled`
+(`LLM_CONSUMPTION_USER_VIEW_ENABLED`) sea `false`, hasta firmar la decisión de privacidad de abajo.
+Decisión y riesgos de privacidad:
+[`registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md`](../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md).
+
+- **Qué devuelve:** una fila por usuario y curso (`user_id`, `course_cohort_id`, asignado, consumido, restante,
+  llamadas y tokens), la bolsa de cada curso de la página (`course_pools`) y la posición (`page`). Paginado:
+  `size` por defecto 20 y hasta 100. Filtros: `role` (obligatorio), `course_cohort_id` e `include_non_ai`.
+- **Qué no devuelve:** nombres (los resuelve el front con Identidad), contenido, historial ni el dominio de cada
+  llamada. Es una excepción acotada a la regla de que el panel agregado no muestra alumnos.
+- **Rol:** no se guarda. Se deduce por curso: con dinero asignado es alumno; con llamadas del generador, profesor;
+  con llamadas del tutor, agente, evaluador, desafío personalizado o corrector de abiertas, alumno. Quien solo
+  tiene llamadas de RAG, moderación, plataforma o sin atribuir no aparece en ninguna pestaña, y un profesor que
+  solo usa el tutor aparece como alumno. La alternativa exacta (una columna `user_role`) exigiría otra migración.
+- **Profesores:** asignado y restante en `0.0000`: no se les asigna dinero.
+- **Auditoría:** cada consulta registra en `llm.audit_events` la acción `consumption.users.queried` con quién,
+  cuándo y los filtros (`role`, `course_cohort_id`, `include_non_ai`, `page`, `size`); nunca el resultado. Se
+  escribe antes de leer los datos y falla cerrada: si no se puede auditar, no se devuelve nada. Las consultas
+  rechazadas (401, 403, 422) no dejan auditoría.
+- **Fuera de alcance:** el cruce con los topes de cuota (historias ref 371 y 6765) queda para cuando esas
+  historias existan.
+- **Índice:** reutiliza `ai_call_log_course_user_idx` (V91); no agrega migración.
+
+## Limitaciones conocidas
+
+- La fila se escribe en un hilo propio (`AiCallLogWriter`) con una cola acotada: si la base se degrada
+  la llamada de IA no espera. Con la cola llena (`llm.consumption.queue-capacity`, 1000 por defecto)
+  se descarta la fila y queda un warning, y las filas en cola se pierden si el proceso muere. Para
+  escribir en el mismo hilo (pruebas) se usa `llm.consumption.async-persist=false`.
+- Los contadores del presupuesto se reconstruyen con las filas `OK` y con las que tienen costo
+  mayor a cero. Un `TIMEOUT` de TUTOR que descontó del presupuesto pero con precio `0` (proveedor sin
+  precio configurado) no se reconstruye.
+- Los contadores son solo del día UTC, que es lo que corta. Los totales del mes son una consulta
+  sobre esta tabla (ver "Consultas de consumo").
+- Todo saldo de proveedor es el declarado: no hay consulta en vivo (`live_status` siempre
+  `DECLARED_ONLY`).
+- No existe una pantalla para cargar fondos ni para repartir el dinero: llegan en la etapa 5.
+- Los precios de la tabla no tienen API de administración: se cargan por SQL.
+- No hay un proceso que borre las filas vencidas por la retención.

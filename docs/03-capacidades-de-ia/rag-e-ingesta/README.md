@@ -1,0 +1,12 @@
+# RAG e ingesta
+
+Esta capacidad pertenece a una fase posterior. Primero leé el diseño base y luego el spike.
+
+1. [Almacenamiento e ingesta](01-almacenamiento-e-ingesta.md)
+2. [Spike de imágenes y RAG multifuente](02-spike-rag-multifuente.md)
+3. [Operación y contrato de ingesta](03-operacion-y-contrato-de-ingesta.md)
+4. [Spike de automatización de RAG determinístico](04-spike-automatizacion-rag-deterministico.md)
+
+El estado de implementación de EP-09 (incluida la **ingesta visual con OCR y el reporte de
+calidad**) está en
+[`docs/06-…/ep-09/`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/README.md).

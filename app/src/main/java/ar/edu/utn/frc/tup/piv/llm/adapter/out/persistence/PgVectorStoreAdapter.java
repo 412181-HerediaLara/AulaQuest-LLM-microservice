@@ -1,0 +1,246 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import com.pgvector.PGvector;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Adaptador pgvector de {@link VectorStorePort}, portado de
+ * `demoLLMSpringAi/.../rag/service/PgVectorStoreService.java` — sin el fallback
+ * automático a memoria (TF-IDF) que tenía la demo: la infraestructura de
+ * `llm-service` siempre tiene PostgreSQL+pgvector (regla de plataforma), así
+ * que ese fallback no es una rama de producción acá (decisión documentada en
+ * `docs/estado-implementacion/ep-09/`). */
+@Repository
+public class PgVectorStoreAdapter implements VectorStorePort {
+  /** Modelo de embeddings activo, {@code "proveedor:modelo"} del despliegue
+   * asignado a la función embedding (#3949): solo esos vectores son
+   * comparables con el de la consulta. */
+  static final String ACTIVE_EMBEDDING_MODEL =
+      "(select dep.provider_key || ':' || dep.model_id from llm.function_model_config f"
+          + " join llm.model_deployments dep on dep.id = f.model_deployment_id"
+          + " where f.function = 'embedding' and f.enabled)";
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
+  public PgVectorStoreAdapter(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /** Reemplaza todos los fragmentos indexados de un documento por los dados
+   * sus embeddings.
+   * @param documentId documento cuyos fragmentos se reemplazan.
+   * @param chunks fragmentos a indexar.
+   * @param embeddings embeddings por fragmento (por posición), o
+   *     {@code null} */
+  @Override
+  public void indexChunks(
+      UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings) {
+    indexChunks(documentId, chunks, embeddings, Set.of());
+  }
+
+  /** Reemplaza los fragmentos de un documento guardando la marca de patrones
+   * de instrucción (#3960).
+   * @param documentId documento cuyos fragmentos se reemplazan.
+   * @param chunks fragmentos a indexar.
+   * @param embeddings embeddings por fragmento (por posición), o {@code null}
+   * @param instructionSuspectIds ids de los fragmentos marcados */
+  @Override
+  public void indexChunks(
+      UUID documentId,
+      List<DocumentChunk> chunks,
+      List<EmbeddingResult> embeddings,
+      Set<UUID> instructionSuspectIds) {
+    jdbc.update("delete from llm.rag_chunks where document_id = ?", documentId);
+
+    List<Object[]> batchArgs = new ArrayList<>(chunks.size());
+    for (int i = 0; i < chunks.size(); i++) {
+      DocumentChunk chunk = chunks.get(i);
+      EmbeddingResult embedding =
+          (embeddings != null && i < embeddings.size()) ? embeddings.get(i) : null;
+      batchArgs.add(
+          new Object[] {
+            chunk.id(),
+            chunk.documentId(),
+            chunk.documentName(),
+            chunk.pageNumber(),
+            chunk.chunkIndex(),
+            chunk.contentText(),
+            toPgVector(embedding),
+            instructionSuspectIds.contains(chunk.id()),
+            modelKey(embedding),
+            chunk.pageType(),
+            chunk.imageRef()
+          });
+    }
+    jdbc.batchUpdate(
+        "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
+            + " content, embedding, instruction_suspect, embedding_model, page_type, image_ref)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        batchArgs);
+  }
+
+  /** Indexa un único fragmento con su embedding.
+   * @param chunk fragmento a indexar.
+   * @param embedding embedding del fragmento, o {@code null}. */
+  @Override
+  public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
+    jdbc.update(
+        "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
+            + " content, embedding, embedding_model, page_type, image_ref) values (?, ?, ?, ?, ?, ?,"
+            + " ?, ?, ?, ?)",
+        chunk.id(),
+        chunk.documentId(),
+        chunk.documentName(),
+        chunk.pageNumber(),
+        chunk.chunkIndex(),
+        chunk.contentText(),
+        toPgVector(embedding),
+        modelKey(embedding),
+        chunk.pageType(),
+        chunk.imageRef());
+  }
+
+  /** Busca los fragmentos más similares al vector de consulta, restringidos.
+   * @param courseCohortId cohorte a la que deben pertenecer los documentos.
+   * @param documentIds documentos a los que restringir la búsqueda.
+   * @param queryVector vector de la consulta.
+   * @param topK cantidad máxima de fragmentos a devolver.
+   * @return los fragmentos más similares, ordenados por similitud */
+  @Override
+  public List<DocumentChunk> searchTopK(
+      UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+    return search(courseCohortId, documentIds, queryVector, topK, false);
+  }
+
+  /** Excluye los marcados (#3960) en la consulta, antes del LIMIT.
+   * @param courseCohortId cohorte a la que deben pertenecer los documentos.
+   * @param documentIds documentos a los que restringir la búsqueda.
+   * @param queryVector vector de la consulta.
+   * @param topK cantidad máxima de fragmentos a devolver.
+   * @return los fragmentos más similares, ordenados por similitud */
+  @Override
+  public List<DocumentChunk> searchTopKExcludingSuspects(
+      UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+    return search(courseCohortId, documentIds, queryVector, topK, true);
+  }
+
+  private List<DocumentChunk> search(
+      UUID courseCohortId,
+      List<UUID> documentIds,
+      float[] queryVector,
+      int topK,
+      boolean excludeInstructionSuspect) {
+    if (courseCohortId == null
+        || documentIds == null
+        || documentIds.isEmpty()
+        || queryVector == null) {
+      return Collections.emptyList();
+    }
+
+    PGvector pgQueryVector = new PGvector(queryVector);
+    String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
+    // El operador <=> queda en el esquema `llm` (la extensión se crea allí),
+    // fuera del search_path por defecto.
+    // Cohorte y retiro lógico se filtran en el join, antes del ORDER BY/LIMIT:
+    // una fuente ajena o retirada no ocupa lugares del top-K aunque el
+    // llamador la haya pedido por id.
+    String sql =
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.page_type, c.image_ref, (1 -"
+            + " (c.embedding OPERATOR(llm.<=>) ?)) as similarity from llm.rag_chunks c join"
+            + " llm.rag_documents d on d.id = c.document_id and d.active = true and"
+            + " d.course_cohort_id = ? where c.document_id in ("
+            + inSql
+            + ") and c.embedding is not null "
+            + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
+            + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
+            + ACTIVE_EMBEDDING_MODEL + ") "
+            + "order by c.embedding OPERATOR(llm.<=>) ? limit ?";
+
+    List<Object> params = new ArrayList<>();
+    params.add(pgQueryVector);
+    params.add(courseCohortId);
+    params.addAll(documentIds);
+    params.add(pgQueryVector);
+    params.add(topK);
+
+    return jdbc.query(
+        sql,
+        (rs, row) ->
+            DocumentChunk.of(
+                new DocumentChunk.Identity(
+                    rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class), rs.getObject("document_id", UUID.class)),
+                new DocumentChunk.Location(
+                    rs.getString("document_name"),
+                    rs.getInt("page_number"),
+                    rs.getInt("chunk_index")),
+                new DocumentChunk.Content(
+                    rs.getString("content"),
+                    rs.getDouble("similarity"),
+                    rs.getString("page_type"),
+                    rs.getString("image_ref"))),
+        params.toArray());
+  }
+
+  /** Lista los fragmentos de un documento, en orden.
+   * @param documentId documento a consultar.
+   * @return los fragmentos del documento. */
+  @Override
+  public List<DocumentChunk> getChunks(UUID documentId) {
+    return jdbc.query(
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.page_type, c.image_ref from"
+            + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id where c.document_id = ? order by c.chunk_index asc",
+        (rs, row) ->
+            DocumentChunk.of(
+                new DocumentChunk.Identity(
+                    rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class), rs.getObject("document_id", UUID.class)),
+                new DocumentChunk.Location(
+                    rs.getString("document_name"),
+                    rs.getInt("page_number"),
+                    rs.getInt("chunk_index")),
+                new DocumentChunk.Content(
+                    rs.getString("content"),
+                    0.0,
+                    rs.getString("page_type"),
+                    rs.getString("image_ref"))),
+        documentId);
+  }
+
+  /** Elimina todos los fragmentos indexados de un documento.
+   * @param documentId documento cuyos fragmentos se eliminan. */
+  @Override
+  public void deleteChunks(UUID documentId) {
+    jdbc.update("delete from llm.rag_chunks where document_id = ?", documentId);
+  }
+
+  /** @param embedding resultado cuyo modelo se guarda junto al vector
+   * @return el modelo que generó el vector, o {@code null} si el fragmento
+   *     quedó sin vector (pendiente de embedding) */
+  private static String modelKey(EmbeddingResult embedding) {
+    return embedding != null && embedding.vector() != null && embedding.vector().length > 0
+        ? embedding.modelKey()
+        : null;
+  }
+
+  /** Un vector nulo o vacío (texto que no se pudo vectorizar, tolerado por
+   * {@code EmbeddingInvocationService.embedBatch}) se guarda como {@code NULL}:
+   * pgvector rechaza un vector de 0 dimensiones y abortaría el lote entero.
+   * @param embedding resultado cuyo vector se traduce a {@code embedding}.
+   * @return el vector de pgvector, o {@code null} si no tiene dimensiones. */
+  private PGvector toPgVector(EmbeddingResult embedding) {
+    return (embedding != null && embedding.vector() != null && embedding.vector().length > 0)
+        ? new PGvector(embedding.vector())
+        : null;
+  }
+}

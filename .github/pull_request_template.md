@@ -26,7 +26,7 @@
 - [ ] I have commented my code, particularly in hard-to-understand areas
 - [ ] I have made corresponding changes to the documentation
 - [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] The test coverage is greater than 80%
+- [ ] The test coverage is greater than 90%
 - [ ] New and existing unit tests pass locally with my changes
 - [ ] Any dependent changes have been merged and published in downstream modules
 - [ ] I run "mvn javadoc:javadoc" to generate the javadoc documentation

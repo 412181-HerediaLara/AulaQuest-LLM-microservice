@@ -1,0 +1,38 @@
+<generic-modal
+  [(open)]="open"
+  [title]="'Reporte de calidad'"
+  [subtitle]="subtitle()"
+  [tone]="report()?.passed ? 'green' : 'red'"
+  (closed)="closed.emit()">
+  @if (report(); as r) {
+    <div class="quality">
+      <generic-badge [tone]="r.passed ? 'green' : 'red'" [appearance]="'solid'">
+        {{ r.passed ? 'Cumple Umbral' : 'Rechazado por Calidad' }}
+      </generic-badge>
+
+      <div class="stats">
+        <generic-stat label="Páginas" [value]="r.pages" [tone]="'cyan'" />
+        <generic-stat
+          label="Páginas sin texto"
+          [value]="r.pages_without_text"
+          [tone]="r.pages_without_text > 0 ? 'gold' : 'green'" />
+        <generic-stat
+          label="Caracteres / página"
+          [value]="r.chars_per_page_avg"
+          [hint]="'Umbral: ' + r.threshold_value"
+          [tone]="'cyan'" />
+        <generic-stat
+          label="No imprimibles"
+          [value]="nonPrintablePercent() + '%'"
+          [tone]="'cyan'" />
+      </div>
+
+      @if (r.pages_without_text > 0) {
+        <generic-callout [tone]="'gold'" title="Páginas sin texto identificable">
+          Hay {{ r.pages_without_text }} página(s) sin texto recuperable. Revisá el escaneo o
+          mejorá el OCR antes de activar esta versión.
+        </generic-callout>
+      }
+    </div>
+  }
+</generic-modal>

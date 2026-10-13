@@ -1,0 +1,8 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+/** Consulta si existe un adaptador instalado para una clave de proveedor. */
+public interface ProviderAvailabilityPort {
+  /** @param providerKey clave del proveedor.
+   * @return {@code true} si el adaptador está instalado y la clave es válida. */
+  boolean isInstalled(String providerKey);
+}

@@ -1,0 +1,412 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Headers;
+import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Consumidor idempotente de {@code courses.events} (Tema 02): material
+ * publicado por referencia ({@code COURSE_MATERIAL_PUBLISHED}) y su baja
+ * ({@code COURSE_MATERIAL_RETIRED}). Valida envelope, headers y descriptor,
+ * deduplica por {@code eventId} y manda lo inválido a
+ * {@code event_dead_letter} sin bloquear la partición. Corre en una
+ * transacción. (HU #3964, T13/T14). */
+@Component
+@ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
+public class CourseMaterialListener {
+
+  /** Logger de esta clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(CourseMaterialListener.class);
+  /** Grupo consumidor propio (contratos-kafka v2 §9). */
+  static final String CONSUMER_GROUP = "tema-07-llm-service-group";
+  /** Alta de material a indexar por referencia autorizada. */
+  private static final String PUBLISHED = "COURSE_MATERIAL_PUBLISHED";
+  /** Baja lógica de un material publicado. */
+  private static final String RETIRED = "COURSE_MATERIAL_RETIRED";
+  /** Motivo auditado del retiro por baja en Cursos. */
+  static final String RETIRED_REASON = "Material retirado en Cursos (COURSE_MATERIAL_RETIRED)";
+  /** Algoritmo de huella admitido por el contrato. */
+  private static final String SHA_256 = "SHA-256";
+  /** Servicio dueño del material, exigido por el contrato §5.2. */
+  private static final String OWNER_SERVICE = "courses-service";
+
+  /** Prefijo de la key del objeto dentro del bucket (§4). */
+  private static final String COHORTS_PREFIX = "cohorts/";
+
+  /** Marca con la que se reemplaza la URL prefirmada en el dead-letter. */
+  static final String REDACTED_URI = "<redacted>";
+
+  /** Versión mínima admitida del material (contrato §5.2). */
+  private static final int MIN_VERSION = 1;
+
+  /** Tamaño mínimo declarado del material, en bytes. */
+  private static final long MIN_SIZE_BYTES = 1L;
+
+  /** Patrón de la key del objeto: {@code cohorts/{courseCohortId}/...} (§4). */
+  private static final Pattern OBJECT_KEY = Pattern.compile("^cohorts/[^/]+/.+");
+  /** Patrón del nombre visible: sin separadores de ruta (§5.2). */
+  private static final Pattern FILE_NAME = Pattern.compile("^[^/\\\\]+$");
+  /** Patrón del idioma opcional: ISO 639-1 (§5.2). */
+  private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2}$");
+  /** Patrón de la huella SHA-256 declarada: 64 caracteres hexadecimales. */
+  private static final Pattern SHA_256_HEX = Pattern.compile("^[a-fA-F0-9]{64}$");
+
+  /** Encola trabajos de ingesta de material. */
+  private final RagMaterialIngestionService materialIngestion;
+
+  /** Retira el material dado de baja: jobs pendientes, versiones, auditoría
+   * y caché (#3983). */
+  private final RagMaterialRetirementService retirement;
+
+  /** Deduplicación del lado consumidor. */
+  private final KafkaConsumedEventsRepository consumedEvents;
+
+  /** Destino de los eventos mal formados o inválidos. */
+  private final DeadLetterPublisher deadLetterPublisher;
+
+  /** Usado para parsear el envelope del evento recibido. */
+  private final ObjectMapper mapper;
+
+  /** @param materialIngestionParam servicio de encolado de ingesta
+   * @param retirementParam retiro del material dado de baja
+   * @param consumedEventsParam repositorio de deduplicación
+   * @param deadLetterPublisherParam destino de eventos inválidos
+   * @param mapperParam parser del envelope */
+  public CourseMaterialListener(
+      RagMaterialIngestionService materialIngestionParam,
+      RagMaterialRetirementService retirementParam,
+      KafkaConsumedEventsRepository consumedEventsParam,
+      DeadLetterPublisher deadLetterPublisherParam,
+      ObjectMapper mapperParam) {
+    this.materialIngestion = materialIngestionParam;
+    this.retirement = retirementParam;
+    this.consumedEvents = consumedEventsParam;
+    this.deadLetterPublisher = deadLetterPublisherParam;
+    this.mapper = mapperParam;
+  }
+
+  /** @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
+   * @param key clave del mensaje Kafka (courseCohortId)
+   * @param headers headers del mensaje, con traceparent y X-Request-Id */
+  @KafkaListener(topics = KafkaTopics.COURSES_EVENTS, groupId = CONSUMER_GROUP)
+  @Transactional
+  public void onMessage(
+      @Payload String rawValue,
+      @Header(value = "kafka_receivedMessageKey", required = false) String key,
+      @Headers Map<String, Object> headers) {
+    JsonNode envelope;
+    try {
+      envelope = mapper.readTree(rawValue);
+    } catch (Exception malformed) {
+      deadLetter(
+          key, rawValue, "JSON malformado: " + malformed.getMessage());
+      return;
+    }
+
+    String eventType = envelope.path("event_type").asText(null);
+    if (!isMaterialEvent(eventType)) {
+      LOG.warn(
+          "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
+      return;
+    }
+
+    UUID eventId = EnvelopeValidation.eventId(envelope);
+    Correlation correlation =
+        new Correlation(
+            EnvelopeValidation.textHeader(headers.get(IdentityHeaders.TRACEPARENT)),
+            EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID)));
+    String rejection =
+        EnvelopeValidation.rejection(
+            envelope, eventId, correlation.traceparent(), correlation.requestId());
+    if (rejection != null) {
+      deadLetter(key, rawValue, rejection);
+      return;
+    }
+
+    boolean isNew =
+        consumedEvents.tryReserve(eventId, KafkaTopics.COURSES_EVENTS, eventType, CONSUMER_GROUP);
+    if (!isNew) {
+      LOG.info("Evento duplicado ignorado [eventId={}, eventType={}]", eventId, eventType);
+      return;
+    }
+
+    JsonNode payload = envelope.path("payload");
+    if (RETIRED.equals(eventType)) {
+      retire(payload, correlation, key, rawValue);
+    } else {
+      enqueue(payload, correlation, key, rawValue);
+    }
+  }
+
+  /** @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
+   * @param correlation headers de correlación del evento
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo, para dead-letter */
+  private void enqueue(JsonNode payload, Correlation correlation, String key, String rawValue) {
+    String courseCohortId = text(payload, "course_cohort_id");
+    String materialId = text(payload, "material_id");
+    int version = payload.path("version").asInt(0);
+    JsonNode object = payload.path("object");
+    String bucket = text(object, "bucket");
+    String objectKey = text(object, "key");
+    String objectUri = text(object, "uri");
+    JsonNode contentHash = payload.path("content_hash");
+    String algorithm = text(contentHash, "algorithm");
+    String hashValue = text(contentHash, "value");
+    long sizeBytes = payload.path("size_bytes").asLong(0);
+    String mediaType = text(payload, "media_type");
+    String fileName = text(payload, "file_name");
+    JsonNode ownership = payload.path("ownership");
+    String uploadedBy = text(ownership, "uploaded_by");
+    String ownerService = text(ownership, "owner_service");
+    String publishedAt = text(payload, "published_at");
+    String language = text(payload, "language");
+
+    String rejection =
+        rejectPublished(
+            new Published(
+                courseCohortId, materialId, version, bucket, objectKey, objectUri, algorithm,
+                hashValue, sizeBytes, mediaType, fileName, uploadedBy, ownerService, publishedAt,
+                language));
+    if (rejection != null) {
+      deadLetter(key, rawValue, rejection);
+      return;
+    }
+
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            materialId,
+            SourceType.FILE,
+            objectUri,
+            null,
+            version,
+            new RagIngestionJob.Correlation(correlation.traceparent(), correlation.requestId()),
+            bucket + "/" + objectKey,
+            hashValue,
+            mediaType,
+            fileName,
+            sizeBytes,
+            text(payload, "unit"),
+            text(payload, "topic"),
+            language);
+    materialIngestion
+        .enqueue(UUID.fromString(courseCohortId), source)
+        .ifPresentOrElse(
+            enqueued ->
+                LOG.info(
+                    "Material encolado por referencia [materialId={}, version={}]",
+                    materialId,
+                    version),
+            () ->
+                LOG.info(
+                    "Material ya encolado, evento ignorado [materialId={}, version={}]",
+                    materialId,
+                    version));
+  }
+
+  /** Orquesta las validaciones del descriptor de `COURSE_MATERIAL_PUBLISHED`.
+   * @param published campos del descriptor ya parseados
+   * @return el motivo de rechazo, o {@code null} si el descriptor es válido */
+  private static String rejectPublished(Published published) {
+    String identity = rejectIdentity(published);
+    if (identity != null) {
+      return identity;
+    }
+    String object = rejectObject(published);
+    if (object != null) {
+      return object;
+    }
+    String metadata = rejectMetadata(published);
+    if (metadata != null) {
+      return metadata;
+    }
+    return rejectLanguage(published);
+  }
+
+  private static String rejectLanguage(Published published) {
+    if (!isBlank(published.language()) && !LANGUAGE.matcher(published.language()).matches()) {
+      return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
+    }
+    return null;
+  }
+
+  private static String rejectIdentity(Published published) {
+    if (!isUuid(published.courseCohortId()) || !isUuid(published.materialId())) {
+      return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
+    }
+    if (published.version() < MIN_VERSION) {
+      return "COURSE_MATERIAL_PUBLISHED sin version válida";
+    }
+    return null;
+  }
+
+  private static String rejectObject(Published published) {
+    if (isBlank(published.bucket())
+        || isBlank(published.objectKey())
+        || !OBJECT_KEY.matcher(published.objectKey()).matches()) {
+      return "COURSE_MATERIAL_PUBLISHED sin object.bucket o object.key válidos";
+    }
+    if (!published.objectKey().startsWith(COHORTS_PREFIX + published.courseCohortId() + "/")) {
+      return "COURSE_MATERIAL_PUBLISHED con object.key de otra cohorte";
+    }
+    if (isBlank(published.objectUri())) {
+      return "COURSE_MATERIAL_PUBLISHED sin object.uri";
+    }
+    return null;
+  }
+
+  private static String rejectMetadata(Published published) {
+    if (!SHA_256.equals(published.algorithm())
+        || !SHA_256_HEX.matcher(nullToEmpty(published.hashValue())).matches()) {
+      return "COURSE_MATERIAL_PUBLISHED con content_hash.algorithm o value inválidos";
+    }
+    if (published.sizeBytes() < MIN_SIZE_BYTES) {
+      return "COURSE_MATERIAL_PUBLISHED sin size_bytes válido";
+    }
+    if (isBlank(published.mediaType())) {
+      return "COURSE_MATERIAL_PUBLISHED sin media_type";
+    }
+    if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {
+      return "COURSE_MATERIAL_PUBLISHED sin file_name válido";
+    }
+    if (!isUuid(published.uploadedBy()) || !OWNER_SERVICE.equals(published.ownerService())) {
+      return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
+    }
+    if (!isIsoZ(published.publishedAt())) {
+      return "COURSE_MATERIAL_PUBLISHED sin published_at válido";
+    }
+    return null;
+  }
+
+  // Campos del descriptor de COURSE_MATERIAL_PUBLISHED ya parseados.
+  private record Published(
+      String courseCohortId,
+      String materialId,
+      int version,
+      String bucket,
+      String objectKey,
+      String objectUri,
+      String algorithm,
+      String hashValue,
+      long sizeBytes,
+      String mediaType,
+      String fileName,
+      String uploadedBy,
+      String ownerService,
+      String publishedAt,
+      String language) { }
+
+  /** @param payload nodo `payload` de un {@code COURSE_MATERIAL_RETIRED}
+   * @param correlation headers de correlación del evento
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo, para dead-letter */
+  private void retire(JsonNode payload, Correlation correlation, String key, String rawValue) {
+    String courseCohortId = text(payload, "course_cohort_id");
+    String materialId = text(payload, "material_id");
+    String retiredBy = text(payload, "retired_by");
+    if (!isUuid(courseCohortId) || !isUuid(materialId) || !isUuid(retiredBy)) {
+      deadLetter(
+          key,
+          rawValue,
+          "COURSE_MATERIAL_RETIRED sin course_cohort_id, material_id o retired_by válidos");
+      return;
+    }
+    retirement.retireMaterial(
+        UUID.fromString(courseCohortId),
+        materialId,
+        new RagVersionAuditPort.Actor(
+            UUID.fromString(retiredBy), correlation.requestId(), correlation.traceparent()),
+        RETIRED_REASON);
+  }
+
+  /** Envía al dead-letter redactando la URL prefirmada (secreto) del payload.
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo del mensaje
+   * @param reason motivo del descarte */
+  private void deadLetter(String key, String rawValue, String reason) {
+    deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, redactObjectUri(rawValue), reason);
+  }
+
+  /** @param rawValue cuerpo crudo del mensaje
+   * @return el mismo cuerpo con {@code payload.object.uri} reemplazado por
+   *     {@link #REDACTED_URI}, o el original si no es redactable */
+  private String redactObjectUri(String rawValue) {
+    try {
+      JsonNode root = mapper.readTree(rawValue);
+      JsonNode object = root.path("payload").path("object");
+      if (object instanceof ObjectNode objectNode && objectNode.hasNonNull("uri")) {
+        objectNode.put("uri", REDACTED_URI);
+        return mapper.writeValueAsString(root);
+      }
+    } catch (Exception notRedactable) {
+      // Best-effort: si no se puede parsear, se conserva el cuerpo original.
+      LOG.debug("No se pudo redactar object.uri del DLQ [{}]", notRedactable.getClass().getSimpleName());
+    }
+    return rawValue;
+  }
+
+  private static boolean isMaterialEvent(String eventType) {
+    return PUBLISHED.equals(eventType) || RETIRED.equals(eventType);
+  }
+
+  private static String text(JsonNode payload, String field) {
+    JsonNode node = payload.get(field);
+    return node == null || node.isNull() ? null : node.asText();
+  }
+
+  private static boolean isUuid(String value) {
+    if (isBlank(value)) {
+      return false;
+    }
+    try {
+      UUID.fromString(value);
+      return true;
+    } catch (IllegalArgumentException notUuid) {
+      return false;
+    }
+  }
+
+  private static String nullToEmpty(String value) {
+    return value == null ? "" : value;
+  }
+
+  private static boolean isIsoZ(String value) {
+    if (value == null || !value.endsWith("Z")) {
+      return false;
+    }
+    try {
+      return Instant.parse(value) != null;
+    } catch (DateTimeParseException notIso) {
+      return false;
+    }
+  }
+
+  private static boolean isBlank(String value) {
+    return value == null || value.isBlank();
+  }
+
+  /** Correlación recibida en los headers del evento.
+   * @param traceparent header W3C {@code traceparent}
+   * @param requestId header {@code X-Request-Id} */
+  private record Correlation(String traceparent, String requestId) { }
+}

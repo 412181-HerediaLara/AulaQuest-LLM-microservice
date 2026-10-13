@@ -1,0 +1,109 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/** Arma los records de parámetros agrupados de {@link RagIngestionJobWorker}. */
+@Configuration
+public class RagIngestionJobWorkerConfig {
+
+  /** @param pageClassification clasifica y persiste las páginas
+   * @param quality evalúa y persiste la calidad
+   * @param audit auditoría de transiciones de versión (#3986)
+   * @return post-proceso que el indexador escribe con el documento */
+  @Bean
+  public RagMaterialIndexer.Writers ragMaterialIndexerWriters(
+      ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService pageClassification,
+      ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService quality,
+      ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort audit) {
+    return new RagMaterialIndexer.Writers(pageClassification, quality, audit);
+  }
+
+  /** @param vectorStore almacén vectorial
+   * @param documents repositorio de documentos RAG
+   * @param jobs cola interna de trabajos
+   * @param writers clasificación, calidad y auditoría
+   * @return almacenes y post-proceso que escribe el indexador */
+  @Bean
+  public RagMaterialIndexer.Stores ragMaterialIndexerStores(
+      VectorStorePort vectorStore,
+      RagDocumentRepository documents,
+      RagIngestionJobRepository jobs,
+      RagMaterialIndexer.Writers writers) {
+    return new RagMaterialIndexer.Stores(vectorStore, documents, jobs, writers);
+  }
+
+  /** @param courseContent descarga de transcripciones de Cursos (VIDEO)
+   * @param objectDownload descarga el PDF por URL prefirmada (T17)
+   * @return descargas de material usadas por los extractores */
+  @Bean
+  public RagIngestionJobWorker.Extractors.Downloads ragIngestionExtractorsDownloads(
+      CourseContentPort courseContent, ObjectDownloadPort objectDownload) {
+    return new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload);
+  }
+
+  /** @param urlExtraction extractor de enlaces (LINK)
+   * @param downloads descargas de Cursos y del almacenamiento
+   * @param videoTranscript subtítulos del proveedor (VIDEO)
+   * @param documentExtraction extracción de documentos (FILE)
+   * @param diagramDetector detección de diagramas del PDF (FILE)
+   * @return extractores por tipo de material */
+  @Bean
+  public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
+      UrlExtractionPort urlExtraction,
+      RagIngestionJobWorker.Extractors.Downloads downloads,
+      VideoTranscriptPort videoTranscript,
+      DocumentExtractionPort documentExtraction,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector) {
+    return new RagIngestionJobWorker.Extractors(
+        urlExtraction, downloads, videoTranscript, documentExtraction, diagramDetector);
+  }
+
+  /** @param jobs cola interna de trabajos
+   * @param ingestion servicio de indexado
+   * @param extractors extractores por tipo de material
+   * @param failures descarte transaccional con su evento de aviso
+   * @param metrics métricas de observabilidad RAG
+   * @return colaboradores de extracción, indexado y reporte agrupados */
+  @Bean
+  public RagIngestionJobWorker.Dependencies ragIngestionJobDependencies(
+      RagIngestionJobRepository jobs,
+      RagMaterialIndexer ingestion,
+      RagIngestionJobWorker.Extractors extractors,
+      RagIngestionFailureReporter failures,
+      RagMetrics metrics) {
+    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors, failures, metrics);
+  }
+
+  /** @param videoEnabled extracción de video habilitada
+   * @param maxUploadBytes tope de bytes del documento
+   * @param clock reloj único del servicio
+   * @param backoffMs espera antes de cada reintento, en milisegundos
+   * @return opciones de ejecución agrupadas */
+  @Bean
+  public RagIngestionJobWorker.Options ragIngestionJobOptions(
+      @Value("${llm.rag.video.enabled:true}") boolean videoEnabled,
+      @Value("${llm.rag.max-upload-bytes:26214400}") long maxUploadBytes,
+      Clock clock,
+      @Value("${llm.rag.ingestion-backoff-ms:30000,120000,300000}") List<Long> backoffMs) {
+    return new RagIngestionJobWorker.Options(
+        videoEnabled,
+        maxUploadBytes,
+        clock,
+        backoffMs.stream().map(Duration::ofMillis).toList());
+  }
+}

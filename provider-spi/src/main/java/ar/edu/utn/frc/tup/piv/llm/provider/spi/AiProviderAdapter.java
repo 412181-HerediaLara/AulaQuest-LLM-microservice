@@ -1,0 +1,51 @@
+package ar.edu.utn.frc.tup.piv.llm.provider.spi;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+/** Límite de estrategia para un módulo proveedor: la app depende solo de este
+ * SPI; cada adapter posee su SDK, autenticación y mapeo de request/response. */
+public interface AiProviderAdapter {
+  /** @return metadatos estáticos del proveedor (clave, nombre, versión, capacidades) */
+  ProviderDescriptor descriptor();
+
+  /** @param credential material de credencial a validar
+   * @throws ProviderException si el proveedor rechaza la credencial */
+  void validate(ProviderCredentialMaterial credential);
+
+  /** @param credential credencial usada para consultar el catálogo de modelos
+   * @return modelos disponibles para esa credencial */
+  List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential);
+
+  /** @param credential credencial a usar
+   * @param invocation parámetros de la invocación (modelo, mensajes, etc.)
+   * @return respuesta completa del proveedor */
+  ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation);
+
+  /** Por defecto delega en {@link #invoke} y entrega el texto completo como un
+   * único delta, para proveedores sin streaming real.
+   * @param credential credencial a usar
+   * @param invocation parámetros de la invocación
+   * @param onDelta callback invocado con cada fragmento de texto
+   * @return respuesta completa del proveedor */
+  default ProviderReply stream(
+      ProviderCredentialMaterial credential,
+      ProviderInvocation invocation,
+      Consumer<String> onDelta) {
+    ProviderReply reply = invoke(credential, invocation);
+    onDelta.accept(reply.text());
+    return reply;
+  }
+
+  /** Por defecto el proveedor no genera embeddings; solo los adapters
+   * que los soportan sobrescriben este metodo.
+   * @param credential credencial a usar
+   * @param request modelo, textos y rol de los textos
+   * @return un vector por texto, en el mismo orden
+   * @throws ProviderException si no genera embeddings */
+  default ProviderEmbeddings embed(
+      ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
+    throw new ProviderException(
+        "UNSUPPORTED_OPERATION", "El proveedor " + descriptor().key() + " no genera embeddings");
+  }
+}

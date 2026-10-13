@@ -1,0 +1,68 @@
+{
+  "contract_version": "1.0-EJEMPLO",
+  "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
+  "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
+  "generation": {
+    "prompt_version": "generator-theory-v1",
+    "model": "fake-gen-v1"
+  },
+  "questions": [
+    {
+      "question_id": "b1e2c3d4-0101-4a00-8000-000000000101",
+      "type": "MULTIPLE_CHOICE",
+      "statement": "¿Qué política sigue una pila para sacar elementos?",
+      "options": ["FIFO", "LIFO", "Aleatoria", "Por prioridad"],
+      "correct_option_index": 1,
+      "difficulty": "EASY",
+      "source": {
+        "document_id": "b1e2c3d4-0201-4a00-8000-000000000201",
+        "document_name": "Apuntes de Estructuras de datos.pdf",
+        "page_number": 2,
+        "chunk_index": 2,
+        "text": "Una pila sigue la política LIFO: el último elemento en entrar es el primero en salir, y sus operaciones básicas son apilar y desapilar."
+      }
+    },
+    {
+      "question_id": "b1e2c3d4-0102-4a00-8000-000000000102",
+      "type": "TRUE_FALSE",
+      "statement": "El acceso por posición en una lista enlazada es lineal.",
+      "correct_answer": true,
+      "difficulty": "MEDIUM",
+      "source": {
+        "document_id": "b1e2c3d4-0201-4a00-8000-000000000201",
+        "document_name": "Apuntes de Estructuras de datos.pdf",
+        "page_number": 1,
+        "chunk_index": 1,
+        "text": "El acceso por posición en una lista enlazada es lineal porque hay que recorrer los nodos desde la cabeza hasta llegar al elemento buscado."
+      }
+    },
+    {
+      "question_id": "b1e2c3d4-0103-4a00-8000-000000000103",
+      "type": "SINGLE_WORD",
+      "statement": "¿Cómo se llama la situación en que dos claves caen en la misma posición de una tabla hash?",
+      "correct_answer": "colisión",
+      "difficulty": "MEDIUM",
+      "source": {
+        "document_id": "b1e2c3d4-0201-4a00-8000-000000000201",
+        "document_name": "Apuntes de Estructuras de datos.pdf",
+        "page_number": 4,
+        "chunk_index": 6,
+        "text": "Una tabla hash calcula la posición de una clave con una función hash; cuando dos claves caen en la misma posición se produce una colisión que debe resolverse."
+      }
+    },
+    {
+      "question_id": "b1e2c3d4-0104-4a00-8000-000000000104",
+      "type": "ESSAY",
+      "statement": "Explicá cómo el encadenamiento resuelve las colisiones en una tabla hash.",
+      "expected_answer": "Debe decir que cada posición guarda una lista con todas las claves que comparten el mismo valor hash.",
+      "difficulty": "HARD",
+      "source": {
+        "document_id": "b1e2c3d4-0201-4a00-8000-000000000201",
+        "document_name": "Apuntes de Estructuras de datos.pdf",
+        "page_number": 4,
+        "chunk_index": 7,
+        "text": "El encadenamiento resuelve las colisiones guardando en cada posición una lista con todas las claves que comparten el mismo valor hash."
+      }
+    }
+  ]
+}

@@ -1,0 +1,302 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgVectorStoreAdapter;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Integración real (Postgres + Flyway) del repositorio JDBC de fuentes RAG (EP-09). */
+class RagDocumentRepositoryIT extends AbstractIntegrationIT {
+  @Autowired RagDocumentRepository repository;
+  @Autowired PgVectorStoreAdapter vectorStore;
+  @Autowired JdbcTemplate jdbc;
+
+  private RagDocument document(UUID cohort, String fileName, boolean active) {
+    return new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata(fileName, 100, 3, 7, "preview"),
+        new RagDocument.Lifecycle(active));
+  }
+
+  @Test
+  void savesAndReadsBackAllTheDocumentFields() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "docker.pdf", true);
+
+    repository.save(document, "pdf-bytes".getBytes());
+    Optional<RagDocument> found = repository.findById(document.id());
+
+    assertThat(found).isPresent();
+    assertThat(found.get().courseCohortId()).isEqualTo(cohort);
+    assertThat(found.get().fileName()).isEqualTo("docker.pdf");
+    assertThat(found.get().fileSizeBytes()).isEqualTo(100);
+    assertThat(found.get().pageCount()).isEqualTo(3);
+    assertThat(found.get().chunkCount()).isEqualTo(7);
+    assertThat(found.get().previewText()).isEqualTo("preview");
+    assertThat(found.get().active()).isTrue();
+  }
+
+  @Test
+  @Tag(RagRegressionIT.TAG)
+  void findActiveByCourseReturnsOnlyTheActiveDocumentsOfThatCohort() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument active = document(cohort, "active.pdf", true);
+    RagDocument inactive = document(cohort, "inactive.pdf", false);
+    repository.save(active, "pdf".getBytes());
+    repository.save(inactive, "pdf".getBytes());
+
+    var result = repository.findActiveByCourse(cohort);
+
+    assertThat(result).extracting(RagDocument::id).containsExactly(active.id());
+  }
+
+  @Test
+  @Tag(RagRegressionIT.TAG)
+  void findActiveByCourseNeverLeaksDocumentsFromAnotherCohort() {
+    UUID cohortA = UUID.randomUUID();
+    UUID cohortB = UUID.randomUUID();
+    RagDocument docA = document(cohortA, "a.pdf", true);
+    RagDocument docB = document(cohortB, "b.pdf", true);
+    repository.save(docA, "pdf".getBytes());
+    repository.save(docB, "pdf".getBytes());
+
+    assertThat(repository.findActiveByCourse(cohortA))
+        .extracting(RagDocument::fileName)
+        .containsExactly("a.pdf");
+    assertThat(repository.findActiveByCourse(cohortB))
+        .extracting(RagDocument::fileName)
+        .containsExactly("b.pdf");
+  }
+
+  @Test
+  void deactivateIsLogicalAndKeepsTheAuditRow() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "doc.pdf", true);
+    repository.save(document, "pdf".getBytes());
+
+    repository.deactivate(document.id());
+
+    assertThat(repository.findActiveByCourse(cohort)).isEmpty();
+    Optional<RagDocument> stillThere = repository.findById(document.id());
+    assertThat(stillThere).isPresent();
+    assertThat(stillThere.get().active()).isFalse();
+  }
+
+  @Test
+  void getPdfBytesReturnsTheExactBytesThatWereStored() {
+    UUID id = UUID.randomUUID();
+    byte[] original = "contenido-binario-del-pdf".getBytes();
+    repository.save(
+        new RagDocument(
+            new RagDocument.Identity(id, UUID.randomUUID(), OffsetDateTime.now()),
+            new RagDocument.Metadata("doc.pdf", original.length, 1, 1, "preview"),
+            new RagDocument.Lifecycle(true)),
+        original);
+
+    assertThat(repository.getPdfBytes(id)).isEqualTo(original);
+  }
+
+  @Test
+  void getPdfBytesIsNullForAnUnknownDocument() {
+    assertThat(repository.getPdfBytes(UUID.randomUUID())).isNull();
+  }
+
+  @Test
+  void findByIdIsEmptyForAnUnknownDocument() {
+    assertThat(repository.findById(UUID.randomUUID())).isEmpty();
+  }
+
+  /** Tarea #4605 (CA2): la re-ingesta idéntica se detecta por cohorte + content_id + hash. */  @Test
+  void findByContentAndHashFindsTheVersionWithThatExactContent() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "material.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-1", SourceType.FILE, "http://example.com/f.pdf", null, 1, null);
+    repository.saveMaterial(doc, source, "hash-v1");
+
+    assertThat(repository.findByContentAndHash(cohort, "cnt-1", "hash-v1"))
+        .map(RagDocument::id)
+        .contains(doc.id());
+    assertThat(repository.findByContentAndHash(cohort, "cnt-1", "otro-hash")).isEmpty();
+    assertThat(repository.findByContentAndHash(UUID.randomUUID(), "cnt-1", "hash-v1")).isEmpty();
+  }
+
+  /** C1 (PR #96): una versión retirada no puede reutilizarse como "ya indexada".
+   * Como {@code activate} rechaza reactivar un material retirado, reutilizarlo
+   * dejaría el contenido sin forma de volver a entrar. */
+  @Test
+  void findByContentAndHashIgnoresRetiredVersions() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "retirado.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-r", SourceType.FILE, "http://example.com/r.pdf", null, 1, null);
+    repository.saveMaterial(doc, source, "hash-retirado");
+    repository.retire(doc.id());
+
+    assertThat(repository.findByContentAndHash(cohort, "cnt-r", "hash-retirado")).isEmpty();
+  }
+
+  /** #3964/T16: el material por referencia no guarda la URL prefirmada (secreto) como origen. */
+  @Test
+  void saveMaterialStoresTheObjectReferenceInsteadOfThePresignedUrl() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "material.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-ref",
+            SourceType.FILE,
+            "https://storage.internal/f.pdf?sig=secreto",
+            null,
+            1,
+            null,
+            "course-materials/cohorts/x/f.pdf",
+            "a".repeat(64),
+            "application/pdf",
+            "f.pdf",
+            2048L,
+            null,
+            null,
+            null);
+    repository.saveMaterial(doc, source, "a".repeat(64));
+
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            "select source_url, object_ref from llm.rag_documents where id = ?", doc.id());
+    assertThat(row.get("source_url")).isEqualTo("course-materials/cohorts/x/f.pdf");
+    assertThat(row.get("source_url")).isNotEqualTo(source.url());
+    assertThat(row.get("object_ref")).isEqualTo("course-materials/cohorts/x/f.pdf");
+  }
+
+  /** T33: los chunks no duplican metadata pedagógica; la consultan por JOIN con su documento. */
+  @Test
+  void materialUnitAndTopicAreAvailableFromChunksThroughTheDocumentJoin() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "vectores.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-unit-topic",
+            SourceType.FILE,
+            "https://storage.internal/vectores.pdf?sig=secreto",
+            null,
+            1,
+            null,
+            "course-materials/cohorts/x/vectores.pdf",
+            "a".repeat(64),
+            "application/pdf",
+            "vectores.pdf",
+            2048L,
+            "Unidad 1",
+            "Vectores",
+            "es");
+    repository.saveMaterial(document, source, "a".repeat(64));
+    vectorStore.indexChunks(
+        document.id(),
+        List.of(
+            DocumentChunk.nuevo(
+                cohort, document.id(), document.fileName(), 1, 0, "Un vector tiene magnitud.")),
+        null);
+
+    Map<String, Object> metadata =
+        jdbc.queryForMap(
+            "select d.unit, d.topic from llm.rag_chunks c join llm.rag_documents d"
+                + " on d.id = c.document_id where c.document_id = ?",
+            document.id());
+
+    assertThat(metadata).containsEntry("unit", "Unidad 1").containsEntry("topic", "Vectores");
+  }
+
+  @Test
+  void legacyMaterialKeepsNullUnitAndTopic() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "legacy.pdf", true);
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "cnt-legacy", SourceType.FILE, "https://storage.internal/legacy.pdf", null, 1, null);
+    repository.saveMaterial(document, source, null);
+
+    Map<String, Object> metadata =
+        jdbc.queryForMap("select unit, topic from llm.rag_documents where id = ?", document.id());
+    assertThat(metadata).containsEntry("unit", null).containsEntry("topic", null);
+  }
+
+  /** El retiro lógico conserva los chunks para auditoría (no hay DELETE en cascada): solo dejan de
+   * participar de la búsqueda porque {@code searchTopK} filtra {@code active} en el join. */
+  @Test
+  void deactivateKeepsTheChunksOfTheDocument() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "doc.pdf", true);
+    repository.save(document, "pdf".getBytes());
+    vectorStore.indexChunks(
+        document.id(),
+        List.of(
+            DocumentChunk.nuevo(document.courseCohortId(), document.id(), "doc.pdf", 1, 0, "uno"),
+            DocumentChunk.nuevo(document.courseCohortId(), document.id(), "doc.pdf", 2, 1, "dos")),
+        null);
+
+    repository.deactivate(document.id());
+
+    assertThat(vectorStore.getChunks(document.id()))
+        .extracting(DocumentChunk::contentText)
+        .containsExactly("uno", "dos");
+  }
+
+  @Test
+  void activateTurnsAPendingVersionActive() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "doc.pdf", false);
+    repository.save(document, "pdf".getBytes());
+
+    repository.activate(cohort, document.id());
+
+    assertThat(repository.findById(document.id()).orElseThrow().active()).isTrue();
+  }
+
+  @Test
+  void activateRejectsAnUnknownDocument() {
+    assertThatThrownBy(() -> repository.activate(UUID.randomUUID(), UUID.randomUUID()))
+        .isInstanceOf(RagDocumentNotFoundException.class);
+  }
+
+  @Test
+  void activateRejectsARetiredDocument() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument document = document(cohort, "doc.pdf", true);
+    repository.save(document, "pdf".getBytes());
+    repository.retire(document.id());
+
+    assertThatThrownBy(() -> repository.activate(cohort, document.id()))
+        .isInstanceOf(RagDocumentActivationException.class);
+  }
+
+  @Test
+  void activateRejectsADocumentWithoutChunks() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument empty =
+        new RagDocument(
+            new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("empty.pdf", 10, 1, 0, "preview"),
+            new RagDocument.Lifecycle(false));
+    repository.save(empty, "pdf".getBytes());
+
+    assertThatThrownBy(() -> repository.activate(cohort, empty.id()))
+        .isInstanceOf(RagDocumentActivationException.class);
+  }
+}

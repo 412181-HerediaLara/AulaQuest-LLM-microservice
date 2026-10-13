@@ -1,0 +1,192 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/** Registro y control de cuotas diarias por alumno y función (HU LLM-S18-H01 ·
+ * T5). */
+@Component
+public class QuotaRegistry {
+
+  /** Clave de función para menciones al agente (@agente). */
+  public static final String FUNCTION_AGENT = "agent";
+  /** Clave de función para el tutor conversacional. */
+  public static final String FUNCTION_TUTOR = "tutor";
+  /** Límite diario por defecto de menciones al @agente. */
+  private static final int DEFAULT_AGENT_DAILY_LIMIT = 20;
+  /** Límite diario por defecto de consultas al tutor conversacional. */
+  private static final int DEFAULT_TUTOR_DAILY_LIMIT = 60;
+  /** Límite diario aplicado a una función no registrada explícitamente. */
+  private static final int FALLBACK_DAILY_LIMIT = 20;
+
+  /** Límite diario por defecto (sin override) por función, en minúsculas. */
+  private final Map<String, Integer> defaultLimits = new ConcurrentHashMap<>();
+  /** Límites diarios particulares por alumno, indexados por función y luego por
+   * studentId. */
+  private final Map<String, Map<String, Integer>> customLimits = new ConcurrentHashMap<>();
+  /** Consultas ya consumidas hoy, por clave función:alumno:fecha. */
+  private final Map<String, Integer> usageCounters = new ConcurrentHashMap<>();
+  /** Reloj del que se toma el día UTC y la próxima medianoche. */
+  private final Clock clock;
+  /** Último día UTC en que se resetearon los contadores. */
+  private volatile LocalDate lastResetDate;
+
+  /** Registra las funciones conocidas con el reloj del sistema en UTC. */
+  public QuotaRegistry() {
+    this(Clock.systemUTC());
+  }
+
+  /** Constructor con reloj para pruebas.
+   * @param clockParam reloj del que se deriva el día UTC y el Retry-After */
+  public QuotaRegistry(Clock clockParam) {
+    this(clockParam, DEFAULT_TUTOR_DAILY_LIMIT);
+  }
+
+  /** Registra funciones conocidas con cuota diaria configurable.
+   * @param clockParam reloj para día UTC y Retry-After
+   * @param tutorDailyQuota cuota diaria configurable del tutor */
+  @Autowired
+  public QuotaRegistry(
+      Clock clockParam,
+      @org.springframework.beans.factory.annotation.Value(
+          "${llm.tutor.daily-quota:60}") int tutorDailyQuota) {
+    this.clock = clockParam;
+    this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
+    registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
+    registerFunction(FUNCTION_TUTOR, tutorDailyQuota);
+  }
+
+  /** @param function clave de la función a registrar
+   * @param defaultDailyLimit límite diario por defecto para alumnos sin
+   *     override */
+  public final void registerFunction(String function, int defaultDailyLimit) {
+    defaultLimits.put(function.toLowerCase(java.util.Locale.ROOT), defaultDailyLimit);
+  }
+
+  /** Verifica que al alumno le quede cuota, sin descontarla: corta antes de
+   * gastar en RAG cuando ya está agotada.
+   * @param function función a verificar
+   * @param studentId id del alumno
+   * @throws QuotaExceededException si el alumno ya alcanzó su límite diario */
+  public synchronized void ensureAvailable(String function, String studentId) {
+    if (getRemaining(function, studentId) == 0) {
+      throw exceeded(function);
+    }
+  }
+
+  /** Arma el mismo 429 que da la cuota agotada, con su Retry-After; lo usa
+   * también la repetición idempotente de una mención ya cortada (#6686).
+   * @param function función cuya cuota se agotó
+   * @return la excepción, lista para lanzar */
+  public QuotaExceededException exceeded(String function) {
+    long retryAfter = calculateSecondsUntilMidnightUtc();
+    String fn = function.toLowerCase(java.util.Locale.ROOT);
+    return new QuotaExceededException(fn, retryAfter, exceededMessage(fn, retryAfter));
+  }
+
+  /** Consume una unidad de cuota diaria del alumno para la función dada.
+   * @param function función que consume cuota
+   * @param studentId id del alumno
+   * @throws QuotaExceededException si el alumno ya alcanzó su límite diario */
+  public synchronized void consume(String function, String studentId) {
+    checkDayRollover();
+    String fn = function.toLowerCase(java.util.Locale.ROOT);
+    int limit = resolveLimit(fn, studentId);
+    String key = buildKey(fn, studentId);
+    int current = usageCounters.getOrDefault(key, 0);
+
+    if (current >= limit) {
+      throw exceeded(fn);
+    }
+
+    usageCounters.put(key, current + 1);
+  }
+
+  /** @param function función a consultar
+   * @param studentId id del alumno
+   * @return consultas restantes hoy para ese alumno y función (nunca */
+  public int getRemaining(String function, String studentId) {
+    checkDayRollover();
+    String fn = function.toLowerCase(java.util.Locale.ROOT);
+    int limit = resolveLimit(fn, studentId);
+    String key = buildKey(fn, studentId);
+    int current = usageCounters.getOrDefault(key, 0);
+    return Math.max(0, limit - current);
+  }
+
+  /** Fija un límite diario particular para un alumno en una función, por encima
+   * del default.
+   * @param function función a la que aplica el override
+   * @param studentId id del alumno
+   * @param limit nuevo límite diario para ese alumno y función */
+  public void setLimit(String function, String studentId, int limit) {
+    customLimits
+        .computeIfAbsent(function.toLowerCase(java.util.Locale.ROOT), k -> new ConcurrentHashMap<>())
+        .put(studentId, limit);
+  }
+
+  /** Marca la cuota diaria de un alumno como agotada (uso
+   * administrativo/pruebas).
+   * @param function función cuya cuota se agota
+   * @param studentId id del alumno */
+  public void exhaustQuota(String function, String studentId) {
+    String fn = function.toLowerCase(java.util.Locale.ROOT);
+    int limit = resolveLimit(fn, studentId);
+    usageCounters.put(buildKey(fn, studentId), limit);
+  }
+
+  /** Limpia todos los contadores de uso y los overrides de límite (uso en
+   * pruebas). */
+  public void resetAll() {
+    usageCounters.clear();
+    customLimits.clear();
+  }
+
+  private int resolveLimit(String function, String studentId) {
+    Map<String, Integer> overrides = customLimits.get(function);
+    if (overrides != null && overrides.containsKey(studentId)) {
+      return overrides.get(studentId);
+    }
+    return defaultLimits.getOrDefault(function, FALLBACK_DAILY_LIMIT);
+  }
+
+  private String buildKey(String function, String studentId) {
+    return function + ":" + studentId + ":" + lastResetDate;
+  }
+
+  private static String exceededMessage(String function, long retryAfter) {
+    if (FUNCTION_AGENT.equals(function)) {
+      return "Agotaste las consultas diarias del agente. Podés reintentar en "
+          + retryAfter
+          + " segundos.";
+    }
+    if (FUNCTION_TUTOR.equals(function)) {
+      return "Agotaste las consultas diarias del tutor. Podés reintentar en "
+          + retryAfter
+          + " segundos.";
+    }
+    return "Alcanzaste tu límite diario de consultas para la función '" + function + "'.";
+  }
+
+  private void checkDayRollover() {
+    LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+    if (!today.equals(lastResetDate)) {
+      usageCounters.clear();
+      lastResetDate = today;
+    }
+  }
+
+  /** @return segundos restantes hasta la próxima medianoche UTC */
+  public long calculateSecondsUntilMidnightUtc() {
+    ZonedDateTime now = ZonedDateTime.now(clock.withZone(ZoneOffset.UTC));
+    ZonedDateTime nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC);
+    return Math.max(1, Duration.between(now, nextMidnight).toSeconds());
+  }
+}

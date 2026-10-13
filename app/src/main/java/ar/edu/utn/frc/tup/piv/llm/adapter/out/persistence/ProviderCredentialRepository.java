@@ -1,0 +1,571 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Persistencia de credenciales y deployments neutrales al provider. El
+ * comportamiento de los providers pertenece a módulos SPI. */
+@Repository
+public class ProviderCredentialRepository {
+  /** Cantidad máxima de tarjetas de modelo candidato disponibles. */
+  private static final int MAX_CANDIDATE_SLOT = 3;
+  /** Filas afectadas esperadas de un `update` puntual por id. */
+  private static final int EXPECTED_UPDATED_ROWS = 1;
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** Serializa/deserializa configuración y capacidades en JSON. */
+  private final ObjectMapper json;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param jsonParam serializador de configuración/capacidades. */
+  public ProviderCredentialRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+    this.jdbc = jdbcParam;
+    this.json = jsonParam;
+  }
+
+  /** Datos de una credencial nueva a crear, antes de asignarle id/fecha.
+   * @param providerKey clave del proveedor
+   * @param name nombre visible de la credencial
+   * @param configuration configuración pública (no sensible)
+   * @param encrypted secretos ya cifrados
+   * @param mask máscara mostrable de los secretos */
+  public record NewCredential(
+      String providerKey,
+      String name,
+      Map<String, String> configuration,
+      EncryptedSecretService.EncryptedSecret encrypted,
+      String mask) { }
+
+  /** @param input datos de la credencial a crear.
+   * @param actor usuario que crea la credencial.
+   * @return la credencial creada. */
+  public Credential create(NewCredential input, UUID actor) {
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        "insert into"
+            + " llm.provider_credentials(id,provider_key,display_name,public_configuration,"
+            + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id)"
+            + " values(?,?,?,cast(? as jsonb),?,?,?,?)",
+        id,
+        input.providerKey(),
+        input.name(),
+        write(input.configuration()),
+        input.encrypted().value(),
+        input.encrypted().nonce(),
+        input.mask(),
+        actor);
+    return get(id).orElseThrow();
+  }
+
+  /** Lista las credenciales de proveedor configuradas, sin exponer sus.
+   * @return las credenciales, más recientes primero. */
+  public List<CredentialSummary> list() {
+    return jdbc.query(
+        "select"
+            + " id,provider_key,display_name,public_configuration::text,secret_mask,state::text,created_at"
+            + " from llm.provider_credentials order by created_at desc",
+        (rs, row) ->
+            new CredentialSummary(
+                new CredentialIdentity(
+                    rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name")),
+                new CredentialSummaryDetails(
+                    map(rs.getString("public_configuration")),
+                    rs.getString("secret_mask"),
+                    rs.getString("state"),
+                    rs.getTimestamp("created_at").toInstant())));
+  }
+
+  /** Obtiene una credencial por id, con sus secretos aún cifrados.
+   * @param id credencial a buscar.
+   * @return la credencial si existe. */
+  public Optional<Credential> get(UUID id) {
+    return jdbc
+        .query(
+            "select"
+                + " id,provider_key,display_name,public_configuration::text,"
+                + "encrypted_secrets,secret_nonce,secret_mask,state::text,created_at"
+                + " from llm.provider_credentials where id=?",
+            (rs, row) ->
+                new Credential(
+                    new CredentialIdentity(
+                        rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name")),
+                    new CredentialSecrets(
+                        rs.getBytes("encrypted_secrets"), rs.getBytes("secret_nonce"), rs.getString("secret_mask")),
+                    new CredentialStatus(
+                        map(rs.getString("public_configuration")),
+                        rs.getString("state"),
+                        rs.getTimestamp("created_at").toInstant())),
+            id)
+        .stream()
+        .findFirst();
+  }
+
+  /** Deshabilita una credencial de proveedor activa.
+   * @param id credencial a deshabilitar.
+   * @throws IllegalStateException si la credencial no está activa. */
+  public void disable(UUID id) {
+    if (jdbc.update(
+            "update llm.provider_credentials set state='DISABLED',replaced_at=now() where id=? and"
+                + " state='ACTIVE'",
+            id)
+        != EXPECTED_UPDATED_ROWS) {
+      throw new IllegalStateException("La credencial no está activa");
+    }
+  }
+
+  /** @param credentialId credencial activa a usar.
+   * @param model modelo a registrar.
+   * @param slot tarjeta que ocupará el candidato (1 a {@value #MAX_CANDIDATE_SLOT})
+   * @return el candidato registrado.
+   * @throws IllegalArgumentException si el slot está fuera de rango.
+   * @throws IllegalStateException si la credencial no está activa. */
+  @Transactional
+  public Deployment createCandidate(UUID credentialId, ModelDescriptor model, int slot) {
+    if (slot < 1 || slot > MAX_CANDIDATE_SLOT) {
+      throw new IllegalArgumentException("El candidato debe ocupar una de las tres tarjetas");
+    }
+    Credential credential =
+        get(credentialId)
+            .filter(value -> "ACTIVE".equals(value.state()))
+            .orElseThrow(() -> new IllegalStateException("La credencial no está activa"));
+    jdbc.update(
+        "update llm.model_deployments set"
+            + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false where"
+            + " candidate_slot=? and candidate_archived_at is null",
+        slot);
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        "insert into"
+            + " llm.model_deployments(id,credential_id,provider_key,adapter_version,"
+            + "model_id,model_version,capabilities,evaluator_state,candidate_slot)"
+            + " values(?,?,?,?,?,coalesce(?, 'provider-managed'),cast(? as jsonb),'CANDIDATE',?)",
+        id,
+        credentialId,
+        credential.providerKey(),
+        "1",
+        model.modelId(),
+        model.revision(),
+        write(model.capabilities()),
+        slot);
+    return deployment(id).orElseThrow();
+  }
+
+  /** Lista todos los modelos candidatos (no archivados) registrados, por slot.
+   * @return los modelos candidatos, ordenados por slot. */
+  public List<Deployment> deployments() {
+    return jdbc.query(
+        deploymentSql()
+            + " where d.candidate_slot is not null and d.candidate_archived_at is null order by"
+            + " d.candidate_slot",
+        (rs, row) -> deploymentRow(rs));
+  }
+
+  /** Obtiene un modelo candidato (no archivado) por id.
+   * @param id modelo a buscar.
+   * @return el modelo si existe y no está archivado. */
+  public Optional<Deployment> deployment(UUID id) {
+    return jdbc
+        .query(
+            deploymentSql() + " where d.id=? and d.candidate_archived_at is null",
+            (rs, row) -> deploymentRow(rs),
+            id)
+        .stream()
+        .findFirst();
+  }
+
+  /** Obtiene el modelo actualmente activo como evaluador.
+   * @return el modelo activo, si hay alguno. */
+  public Optional<Deployment> active() {
+    return jdbc
+        .query(
+            deploymentSql() + " where d.evaluator_state='ACTIVE'", (rs, row) -> deploymentRow(rs))
+        .stream()
+        .findFirst();
+  }
+
+  /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
+   * @return el modelo objetivo, si hay alguno. */
+  public Optional<Deployment> calibrationTarget() {
+    return jdbc
+        .query(
+            deploymentSql()
+                + " where d.calibration_target=true and d.candidate_archived_at is null",
+            (rs, row) -> deploymentRow(rs))
+        .stream()
+        .findFirst();
+  }
+
+  /** Alias de {@link #deployment(UUID)}, usado desde el puerto de invocación de
+   * modelos.
+   * @param id modelo a buscar.
+   * @return el modelo si existe y no está archivado. */
+  public Optional<Deployment> forId(UUID id) {
+    return deployment(id);
+  }
+
+  /** @param id identificador del deployment
+   * @return deployment sin considerar el archivado de calibración para el runtime
+   *     TUTOR */
+  public Optional<Deployment> runtimeDeployment(UUID id) {
+    return jdbc.query(deploymentSql() + " where d.id=?", (rs, row) -> deploymentRow(rs), id)
+        .stream().findFirst();
+  }
+
+  /** Selecciona un modelo candidato como el único objetivo de calibración.
+   * @param id modelo candidato a seleccionar.
+   * @throws IllegalStateException si el candidato no existe o está */
+  public void selectForCalibration(UUID id) {
+    jdbc.update(
+        "update llm.model_deployments set calibration_target=false where calibration_target");
+    if (jdbc.update(
+            "update llm.model_deployments set calibration_target=true where id=? and"
+                + " evaluator_state <> 'DISABLED'",
+            id)
+        != EXPECTED_UPDATED_ROWS) {
+      throw new IllegalStateException("El modelo candidato no existe o está deshabilitado");
+    }
+  }
+
+  /** T-658: una corrida institucional fallida vuelve a dejar el deployment
+   * del target global.
+   * @param id modelo candidato a excluir del objetivo de calibración. */
+  public void excludeFromCalibrationTarget(UUID id) {
+    jdbc.update(
+        "update llm.model_deployments set calibration_target=false where id=? and"
+            + " candidate_archived_at is null",
+        id);
+  }
+
+  /** Activa un modelo candidato como el evaluador vigente, desactivando el
+   * anterior.
+   * @param id modelo candidato a activar.
+   * @throws IllegalStateException si el candidato no cumple los requisitos */
+  public void activate(UUID id) {
+    jdbc.update(
+        "update llm.model_deployments set evaluator_state='CANDIDATE',calibration_target=false"
+            + " where evaluator_state='ACTIVE' or calibration_target");
+    if (jdbc.update(
+            "update llm.model_deployments set evaluator_state='ACTIVE',calibration_target=true"
+                + " where id=? and evaluator_state='CANDIDATE' and candidate_slot is not null and"
+                + " candidate_archived_at is null and chat_verified_at is not null",
+            id)
+        != EXPECTED_UPDATED_ROWS) {
+      throw new IllegalStateException(
+          "El candidato debe responder correctamente en el chat antes de activarse");
+    }
+  }
+
+  /** Marca un modelo candidato como verificado por chat, requisito para poder
+   * activarlo.
+   * @param id modelo candidato a marcar. */
+  public void markChatVerified(UUID id) {
+    jdbc.update(
+        "update llm.model_deployments set chat_verified_at=now() where id=? and"
+            + " candidate_archived_at is null",
+        id);
+  }
+
+  /** Archiva un modelo candidato, liberando su slot y desactivándolo si estaba
+   * activo.
+   * @param id modelo candidato a archivar.
+   * @throws IllegalStateException si el candidato no existe. */
+  public void archiveCandidate(UUID id) {
+    if (jdbc.update(
+            "update llm.model_deployments set"
+                + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false,evaluator_state=case"
+                + " when evaluator_state='ACTIVE' then 'CANDIDATE'::llm.evaluator_deployment_state"
+                + " else evaluator_state end where id=? and candidate_archived_at is null",
+            id)
+        != EXPECTED_UPDATED_ROWS) {
+      throw new IllegalStateException("El candidato no existe");
+    }
+  }
+
+  /** Registra el consumo de tokens de una llamada a un modelo desplegado.
+   * @param deploymentId modelo desplegado que se usó.
+   * @param kind tipo de uso (p. ej. "ADMIN_TEST", "EVALUATION").
+   * @param input tokens de entrada consumidos.
+   * @param output tokens de salida consumidos. */
+  public void recordUsage(UUID deploymentId, String kind, int input, int output) {
+    jdbc.update(
+        "insert into"
+            + " llm.llm_usage_records(model_deployment_id,usage_kind,input_tokens,output_tokens)"
+            + " values(?,cast(? as llm.llm_usage_kind),?,?)",
+        deploymentId,
+        kind,
+        input,
+        output);
+  }
+
+  /** Consulta el consumo de tokens acumulado de un modelo desplegado.
+   * @param id modelo desplegado a consultar.
+   * @return el consumo acumulado; ceros si no tiene registros. */
+  public Usage usage(UUID id) {
+    return jdbc
+        .query(
+            "select coalesce(sum(input_tokens),0) as input_tokens,"
+                + "coalesce(sum(output_tokens),0) as output_tokens,count(*)"
+                + " filter(where usage_kind='ADMIN_TEST') as admin_test_count,count(*) filter(where"
+                + " usage_kind='EVALUATION') as evaluation_count from llm.llm_usage_records where"
+                + " model_deployment_id=?",
+            (rs, row) ->
+                new Usage(
+                    rs.getLong("input_tokens"),
+                    rs.getLong("output_tokens"),
+                    rs.getLong("admin_test_count"),
+                    rs.getLong("evaluation_count")),
+            id)
+        .stream()
+        .findFirst()
+        .orElse(new Usage(0, 0, 0, 0));
+  }
+
+  private String deploymentSql() {
+    return "select"
+        + " d.id,d.credential_id,d.provider_key,c.display_name,d.model_id,d.evaluator_state::text,"
+        + "d.created_at,d.candidate_slot,d.chat_verified_at,d.capabilities::text"
+        + " from llm.model_deployments d join llm.provider_credentials c on"
+        + " c.id=d.credential_id";
+  }
+
+  private Deployment deploymentRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+    return new Deployment(
+        new DeploymentIdentity(
+            rs.getObject("id", UUID.class),
+            rs.getObject("credential_id", UUID.class),
+            rs.getString("provider_key"),
+            rs.getString("display_name"),
+            rs.getString("model_id")),
+        new DeploymentStatus(
+            rs.getString("evaluator_state"),
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getObject("candidate_slot", Integer.class),
+            rs.getTimestamp("chat_verified_at") == null
+                ? null
+                : rs.getTimestamp("chat_verified_at").toInstant(),
+            map(rs.getString("capabilities"))));
+  }
+
+  private Map<String, String> map(String value) {
+    try {
+      return json.readValue(value, new TypeReference<>() { });
+    } catch (Exception exception) {
+      throw new IllegalStateException("Configuración de proveedor inválida", exception);
+    }
+  }
+
+  private String write(Object value) {
+    try {
+      return json.writeValueAsString(value);
+    } catch (Exception exception) {
+      throw new IllegalStateException("No se pudo serializar la configuración", exception);
+    }
+  }
+
+  /** Identidad visible de una credencial: id, proveedor y nombre.
+   * @param id id de la credencial
+   * @param providerKey clave del proveedor
+   * @param displayName nombre visible de la credencial */
+  public record CredentialIdentity(UUID id, String providerKey, String displayName) { }
+
+  /** @param encryptedSecrets secretos cifrados
+   * @param nonce nonce usado para cifrar los secretos
+   * @param mask máscara mostrable de los secretos */
+  public record CredentialSecrets(byte[] encryptedSecrets, byte[] nonce, String mask) { }
+
+  /** @param configuration configuración pública (no sensible)
+   * @param state estado de la credencial
+   * @param createdAt fecha de creación */
+  public record CredentialStatus(Map<String, String> configuration, String state, Instant createdAt) { }
+
+  /** Credencial completa, con sus secretos ya cifrados.
+   * @param identity id, proveedor y nombre visible
+   * @param secrets secretos cifrados, nonce y máscara mostrable
+   * @param status configuración pública, estado y fecha de creación */
+  public record Credential(CredentialIdentity identity, CredentialSecrets secrets, CredentialStatus status) {
+    /** @return id de la credencial */
+    public UUID id() {
+      return identity.id();
+    }
+
+    /** @return clave del proveedor */
+    public String providerKey() {
+      return identity.providerKey();
+    }
+
+    /** @return nombre visible de la credencial */
+    public String displayName() {
+      return identity.displayName();
+    }
+
+    /** @return configuración pública (no sensible) */
+    public Map<String, String> configuration() {
+      return status.configuration();
+    }
+
+    /** @return secretos cifrados */
+    public byte[] encryptedSecrets() {
+      return secrets.encryptedSecrets();
+    }
+
+    /** @return nonce usado para cifrar los secretos */
+    public byte[] nonce() {
+      return secrets.nonce();
+    }
+
+    /** @return máscara mostrable de los secretos */
+    public String mask() {
+      return secrets.mask();
+    }
+
+    /** @return estado de la credencial */
+    public String state() {
+      return status.state();
+    }
+
+    /** @return fecha de creación */
+    public Instant createdAt() {
+      return status.createdAt();
+    }
+  }
+
+  /** @param configuration configuración pública (no sensible)
+   * @param mask máscara mostrable de los secretos
+   * @param state estado de la credencial
+   * @param createdAt fecha de creación */
+  public record CredentialSummaryDetails(
+      Map<String, String> configuration, String mask, String state, Instant createdAt) { }
+
+  /** Resumen de una credencial, sin exponer sus secretos.
+   * @param identity id, proveedor y nombre visible
+   * @param details configuración, máscara, estado y fecha de creación */
+  public record CredentialSummary(
+      @JsonUnwrapped CredentialIdentity identity,
+      @JsonUnwrapped CredentialSummaryDetails details) {
+    /** @return id de la credencial */
+    public UUID id() {
+      return identity.id();
+    }
+
+    /** @return clave del proveedor */
+    public String providerKey() {
+      return identity.providerKey();
+    }
+
+    /** @return nombre visible de la credencial */
+    public String displayName() {
+      return identity.displayName();
+    }
+
+    /** @return configuración pública (no sensible) */
+    public Map<String, String> configuration() {
+      return details.configuration();
+    }
+
+    /** @return máscara mostrable de los secretos */
+    public String mask() {
+      return details.mask();
+    }
+
+    /** @return estado de la credencial */
+    public String state() {
+      return details.state();
+    }
+
+    /** @return fecha de creación */
+    public Instant createdAt() {
+      return details.createdAt();
+    }
+  }
+
+  /** @param id id del modelo desplegado
+   * @param credentialId credencial de la que depende
+   * @param providerKey clave del proveedor
+   * @param credentialName nombre visible de la credencial
+   * @param modelId id del modelo en el proveedor */
+  public record DeploymentIdentity(
+      UUID id, UUID credentialId, String providerKey, String credentialName, String modelId) { }
+
+  /** @param state estado del modelo (candidato/activo/etc.)
+   * @param createdAt fecha de creación
+   * @param candidateSlot slot de candidato, o {@code null} si archivado
+   * @param chatVerifiedAt fecha de verificación por chat, o {@code null}
+   * @param capabilities capacidades del modelo */
+  public record DeploymentStatus(
+      String state, Instant createdAt, Integer candidateSlot, Instant chatVerifiedAt, Map<String, String> capabilities) { }
+
+  /** Modelo desplegado bajo una credencial, con su estado.
+   * @param identity id, credencial, proveedor, nombre y modelo
+   * @param status estado, fechas, slot de candidato y capacidades */
+  public record Deployment(
+      @JsonUnwrapped DeploymentIdentity identity, @JsonUnwrapped DeploymentStatus status) {
+    /** @return id del modelo desplegado */
+    public UUID id() {
+      return identity.id();
+    }
+
+    /** @return credencial de la que depende */
+    public UUID credentialId() {
+      return identity.credentialId();
+    }
+
+    /** @return clave del proveedor */
+    public String providerKey() {
+      return identity.providerKey();
+    }
+
+    /** @return nombre visible de la credencial */
+    public String credentialName() {
+      return identity.credentialName();
+    }
+
+    /** @return id del modelo en el proveedor */
+    public String modelId() {
+      return identity.modelId();
+    }
+
+    /** @return estado del modelo (candidato/activo/etc.) */
+    public String state() {
+      return status.state();
+    }
+
+    /** @return fecha de creación */
+    public Instant createdAt() {
+      return status.createdAt();
+    }
+
+    /** @return slot de candidato, o {@code null} si archivado */
+    public Integer candidateSlot() {
+      return status.candidateSlot();
+    }
+
+    /** @return fecha de verificación por chat, o {@code null} */
+    public Instant chatVerifiedAt() {
+      return status.chatVerifiedAt();
+    }
+
+    /** @return capacidades del modelo */
+    public Map<String, String> capabilities() {
+      return status.capabilities();
+    }
+  }
+
+  /** @param inputTokens tokens de entrada consumidos.
+   * @param outputTokens tokens de salida consumidos.
+   * @param adminTests cantidad de llamadas de prueba de administración.
+   * @param evaluations cantidad de llamadas de evaluación. */
+  public record Usage(long inputTokens, long outputTokens, long adminTests, long evaluations) { }
+}

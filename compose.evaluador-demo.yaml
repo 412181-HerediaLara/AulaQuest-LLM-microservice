@@ -1,0 +1,58 @@
+# Demo local del evaluador: una página (lab/evaluador-demo/index.html) que dispara el cierre de un
+# intento contra este llm-service, muestra el puntaje (o el diferido) que publica el evaluador y deja
+# ver lo que ya existe alrededor (rúbricas, calibración, pendientes) y lo que todavía falta.
+#
+# Uso: scripts/up.sh local evaluador-demo   →   http://localhost:8091
+#
+# Servicios que agrega sobre compose.yaml:
+#   evaluador-demo    nginx que sirve la página y hace de API Gateway simulado (identidad inyectada).
+#   evaluador-bridge  puente HTTP -> Kafka (lab/evaluador-demo/bridge): publica el ATTEMPT_CLOSED y lee
+#                     llm.events. Sin puerto publicado: solo lo alcanza el nginx de la demo.
+#   courses-mock      MockServer con lab/courses/expectations.json: las rutas /courses/{id}/... de
+#                     llm-service consultan a courses-service y sin este mock responden 503.
+# Usa el proveedor fake de compose.yaml: no gasta tokens y las respuestas son determinísticas.
+services:
+  evaluador-demo:
+    image: nginx:1.25-alpine
+    # Solo loopback: este borde inyecta identidades de servicio y de admin sin autenticar.
+    ports: ["127.0.0.1:8091:8080"]
+    environment:
+      TUTOR_SERVICE_ID: ${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}
+    volumes:
+      - ./lab/evaluador-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./lab/evaluador-demo/index.html:/usr/share/nginx/html/index.html:ro
+    depends_on:
+      llm-service:
+        condition: service_healthy
+      evaluador-bridge:
+        condition: service_healthy
+
+  evaluador-bridge:
+    build:
+      context: ./lab/evaluador-demo/bridge
+    environment:
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka-local:29092}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/health | grep -q UP"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      kafka-local:
+        condition: service_healthy
+
+  courses-mock:
+    image: mockserver/mockserver:mockserver-5.15.0
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/expectations.json
+      MOCKSERVER_LOG_LEVEL: WARN
+    volumes:
+      - ./lab/courses/expectations.json:/config/expectations.json:ro
+
+  llm-service:
+    environment:
+      LLM_COURSES_BASE_URL: http://courses-mock:1080
+      LLM_COURSES_SERVICE_TOKEN: local-gateway-m2m-token
+    depends_on:
+      courses-mock:
+        condition: service_started

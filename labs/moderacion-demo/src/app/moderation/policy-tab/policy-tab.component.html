@@ -1,0 +1,269 @@
+@if (error(); as message) {
+  <div class="alert alert-danger" role="alert">
+    <span>{{ message }}</span>
+    <button type="button" class="small" (click)="error.set(null)">Descartar</button>
+  </div>
+}
+@if (notice(); as message) {
+  <div class="alert alert-ok" role="status">
+    <span>{{ message }}</span>
+    <button type="button" class="small" (click)="notice.set(null)">Descartar</button>
+  </div>
+}
+
+<div class="layout">
+  <section class="card wide" aria-labelledby="responses-heading">
+    <h2 id="responses-heading">1 · Respuestas guardadas de los proveedores</h2>
+    <p class="hint">
+      Calibrar y examinar usan las respuestas ya guardadas, no llaman a nadie. Si faltan, se completan en segundo plano
+      y <strong>solo después de que confirmes cuántas llamadas se van a hacer</strong>.
+    </p>
+    @if (responses().length) {
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Proveedor</th><th scope="col">Modelo</th><th scope="col">Guardadas</th><th scope="col">Faltan</th>
+            <th scope="col">Calibración</th><th scope="col">Golden</th><th scope="col">Ritmo</th><th scope="col">Estado</th><th scope="col"></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (one of responses(); track one.provider) {
+            <tr>
+              <td><code>{{ one.provider }}</code>@if (isSimulated(one)) { <span class="badge-sim">SIMULADO</span> }</td>
+              <td>{{ one.model }}</td>
+              <td>{{ one.stored }}</td>
+              <td>{{ one.missing_calls }}</td>
+              <td>{{ one.missing_by_dataset.CALIBRATION ?? 0 }}</td>
+              <td>{{ one.missing_by_dataset.GOLDEN ?? 0 }}</td>
+              <td>
+                @if (one.calls_per_minute !== undefined) {
+                  {{ one.calls_per_minute }}/min
+                  @if (one.estimated_minutes !== undefined && one.estimated_minutes >= 0.5) { · unos {{ one.estimated_minutes | number: '1.0-0' }} min }
+                } @else {
+                  sin ritmo configurado
+                }
+              </td>
+              <td>
+                @if (one.running) {
+                  <span class="tag tag-live">completando…</span>
+                } @else if (one.stopped_reason) {
+                  <span class="tag tag-ko">{{ stoppedText(one.stopped_reason) }}</span>
+                } @else if (one.missing_calls === 0) {
+                  <span class="tag tag-ok">al día</span>
+                } @else {
+                  <span class="tag">faltan respuestas</span>
+                }
+              </td>
+              <td>
+                <button type="button" class="small" [disabled]="one.running || one.missing_calls === 0 || completing()" (click)="askComplete(one)">Completar</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="hint">No hay proveedores habilitados para guardar respuestas.</p>
+    }
+
+    @if (confirming(); as pending) {
+      <div class="panel" role="group" aria-labelledby="confirm-heading">
+        <h3 id="confirm-heading">Confirmá antes de completar</h3>
+        <p>
+          {{ pending.calls === 1 ? 'Se va a hacer' : 'Se van a hacer' }} <strong>{{ pending.calls }}</strong>
+          {{ pending.calls === 1 ? 'llamada' : 'llamadas' }} a <code>{{ pending.provider }}</code>@if (pending.minutes !== null && pending.minutes >= 0.5) { (unos {{ pending.minutes | number: '1.0-0' }} min)}.
+          No se llama a nadie hasta que confirmes.
+        </p>
+        @if (completionError(); as message) {
+          <p class="problem" role="alert">{{ message }}</p>
+        }
+        <div class="actions">
+          <button type="button" class="btn-primary" [disabled]="completing()" (click)="confirmComplete()">{{ completing() ? 'Enviando…' : 'Confirmar ' + pending.calls + (pending.calls === 1 ? ' llamada' : ' llamadas') }}</button>
+          <button type="button" class="secondary" [disabled]="completing()" (click)="cancelConfirm()">Cancelar</button>
+        </div>
+      </div>
+    }
+  </section>
+
+  <section class="card wide" aria-labelledby="calibration-heading">
+    <h2 id="calibration-heading">2 · Calibrar</h2>
+    <p class="hint">Mira solo el set de calibración con lo guardado. No guarda nada: la propuesta se guarda como versión abajo.</p>
+    <div class="actions">
+      <button type="button" class="btn-primary" [disabled]="calibrating()" (click)="calibrate()">{{ calibrating() ? 'Calibrando…' : 'Calibrar' }}</button>
+    </div>
+    @if (calibrationError(); as message) {
+      <p class="problem" role="alert">{{ message }}</p>
+    }
+    @if (calibration(); as result) {
+      <table>
+        <thead>
+          <tr><th scope="col">Proveedor</th><th scope="col">Decide por</th><th scope="col">Umbrales</th><th scope="col">Bloquea</th><th scope="col">Falsos positivos</th><th scope="col">Igual a la vigente</th></tr>
+        </thead>
+        <tbody>
+          @for (one of result; track one.provider) {
+            <tr>
+              <td><code>{{ one.provider }}</code></td>
+              <td>{{ one.decides_by === 'SCORE' ? 'puntaje' : 'categoría' }}</td>
+              <td>media {{ one.thresholds.media ?? '—' }} · alta {{ one.thresholds.alta ?? '—' }}</td>
+              <td>{{ one.tally.blocked }} de {{ one.tally.blocking }}</td>
+              <td>{{ one.tally.false_positives }}</td>
+              <td><span [class]="tagClass(one.matches_active)">{{ one.matches_active ? 'sí' : 'no' }}</span></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (canSaveVersion()) {
+        <h3>Guardar como versión (sin activar)</h3>
+        <form (submit)="$event.preventDefault(); saveVersion()" novalidate>
+          <label>Motivo de la versión *
+            <input type="text" maxlength="500" [value]="versionReason()" (input)="versionReason.set($any($event.target).value)" />
+          </label>
+          @if (saveError(); as message) {
+            <p class="problem" role="alert">{{ message }}</p>
+          }
+          <div class="actions">
+            <button type="submit" class="btn-primary" [disabled]="savingVersion()">{{ savingVersion() ? 'Guardando…' : 'Guardar versión' }}</button>
+          </div>
+        </form>
+      } @else {
+        <p class="hint">
+          Todavía no hay ninguna versión guardada de la que tomar el mapa de categorías, así que la primera se guarda por
+          la API (ver el guion de la demo). Después de esa, las demás se guardan desde acá.
+        </p>
+      }
+    }
+  </section>
+
+  <section class="card wide" aria-labelledby="versions-heading">
+    <h2 id="versions-heading">3 · Versiones de la política</h2>
+    <p class="hint">
+      @if (active() !== undefined) { Rige la versión <strong>{{ active() }}</strong>. } @else { Rige el <code>application.yml</code> (no hay ninguna versión activada). }
+    </p>
+    @if (versions().items.length) {
+      <table>
+        <thead>
+          <tr><th scope="col">Versión</th><th scope="col">Estado</th><th scope="col">Golden</th><th scope="col">Motivo</th><th scope="col">Creada</th><th scope="col"></th></tr>
+        </thead>
+        <tbody>
+          @for (one of versions().items; track one.version) {
+            <tr>
+              <td><strong>{{ one.version }}</strong></td>
+              <td>@if (one.version === active()) { <span class="tag tag-ok">VIGENTE</span> } @else { <span class="tag">guardada</span> }</td>
+              <td>{{ one.golden_version }}</td>
+              <td class="text">{{ one.reason }}</td>
+              <td>{{ one.created_at | date: 'dd/MM HH:mm' }}</td>
+              <td class="row-actions">
+                <button type="button" class="small" [disabled]="previewing()" (click)="openPreview(one.version)">Vista previa</button>
+                @if (one.version !== active()) {
+                  <button type="button" class="small" (click)="openActivate(one.version)">{{ isRollback(one.version) ? 'Volver a esta' : 'Activar' }}</button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="hint">Todavía no hay versiones guardadas.</p>
+    }
+
+    @if (previewError(); as message) {
+      <p class="problem" role="alert">{{ message }}</p>
+    }
+    @if (preview(); as shown) {
+      <div class="panel" role="region" aria-labelledby="preview-heading">
+        <h3 id="preview-heading">
+          Vista previa de la versión {{ shown.version }} · golden {{ shown.golden_version }}
+          <span [class]="tagClass(shown.meets_target)">{{ shown.meets_target ? 'el examen cumple' : 'el examen no cumple' }}</span>
+        </h3>
+        <p class="hint">Cumple si todos los proveedores que deciden bloquean al menos el 90 % de lo que debe bloquearse y no tienen falsos positivos.</p>
+
+        <h3>Diferencia con la que rige</h3>
+        @if (shown.diff.length) {
+          <table>
+            <thead><tr><th scope="col">Qué</th><th scope="col">Clave</th><th scope="col">Antes</th><th scope="col">Después</th></tr></thead>
+            <tbody>
+              @for (one of shown.diff; track one.kind + one.key) {
+                <tr><td>{{ one.kind }}</td><td><code>{{ one.key }}</code></td><td>{{ one.from ?? '—' }}</td><td>{{ one.to ?? '—' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p class="hint">Sin diferencias con la política vigente.</p>
+        }
+
+        <h3>Examen contra el golden</h3>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Proveedor</th><th scope="col">Decide</th><th scope="col">Casos</th><th scope="col">A bloquear</th><th scope="col">Bloqueados</th>
+              <th scope="col">Severidad acertada</th><th scope="col">Falsos positivos</th><th scope="col">Bloqueos perdidos</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (exam of shown.exams; track exam.provider) {
+              <tr>
+                <td><code>{{ exam.provider }}</code></td>
+                <td>{{ exam.decides ? 'sí' : 'no' }}</td>
+                <td>{{ exam.cases }}</td>
+                <td>{{ exam.blocking }}</td>
+                <td>{{ exam.blocked }}</td>
+                <td>{{ exam.severity_hits }}</td>
+                <td>{{ exam.false_positives.length }} <span class="refs">{{ exam.false_positives.join(', ') }}</span></td>
+                <td>{{ exam.missed_blocks.length }} <span class="refs">{{ exam.missed_blocks.join(', ') }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <p class="hint">Los casos se nombran por su referencia: la pantalla nunca muestra texto de ejemplos del examen.</p>
+        <div class="actions"><button type="button" class="secondary" (click)="closePreview()">Cerrar vista previa</button></div>
+      </div>
+    }
+
+    @if (activating(); as version) {
+      <div class="panel" role="group" aria-labelledby="activate-heading">
+        <h3 id="activate-heading">{{ isRollback(version) ? 'Volver a la versión ' : 'Activar la versión ' }}{{ version }}</h3>
+        <form (submit)="$event.preventDefault(); activate()" novalidate>
+          <label>Motivo *
+            <input type="text" maxlength="500" [value]="activationReason()" (input)="activationReason.set($any($event.target).value)" />
+          </label>
+          @if (needsException()) {
+            <label>Motivo de la excepción *
+              <input type="text" maxlength="500" [value]="exceptionReason()" (input)="exceptionReason.set($any($event.target).value)" />
+              <small>El examen no cumple el objetivo. Solo se activa con una excepción motivada, que queda registrada.</small>
+            </label>
+          }
+          @if (activationError(); as message) {
+            <p class="problem" role="alert">{{ message }}</p>
+          }
+          <div class="actions">
+            <button type="submit" class="btn-primary" [disabled]="activatingNow()">{{ activatingNow() ? 'Enviando…' : (isRollback(version) ? 'Volver' : 'Activar') }}</button>
+            <button type="button" class="secondary" [disabled]="activatingNow()" (click)="cancelActivate()">Cancelar</button>
+          </div>
+        </form>
+      </div>
+    }
+  </section>
+
+  <section class="card wide" aria-labelledby="activations-heading">
+    <h2 id="activations-heading">4 · Activaciones y vueltas atrás</h2>
+    @if (activations().length) {
+      <table>
+        <thead><tr><th scope="col">N.º</th><th scope="col">Acción</th><th scope="col">Versión</th><th scope="col">Antes</th><th scope="col">Motivo</th><th scope="col">Excepción</th><th scope="col">Cuándo</th></tr></thead>
+        <tbody>
+          @for (one of activations(); track one.id) {
+            <tr>
+              <td>{{ one.id }}</td>
+              <td>{{ one.action === 'ROLLBACK' ? 'vuelta atrás' : 'activación' }}</td>
+              <td>{{ one.policy_version }}</td>
+              <td>{{ one.previous_version ?? '—' }}</td>
+              <td class="text">{{ one.reason }}</td>
+              <td class="text">{{ one.exception_reason ?? '—' }}</td>
+              <td>{{ one.created_at | date: 'dd/MM HH:mm' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="hint">Todavía no se activó ninguna versión.</p>
+    }
+  </section>
+</div>

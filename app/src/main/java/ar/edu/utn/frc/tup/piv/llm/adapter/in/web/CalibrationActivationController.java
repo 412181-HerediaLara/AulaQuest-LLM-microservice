@@ -1,0 +1,119 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationPreviewService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMigrationConfirmation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluationStatusService;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Explicit two-step activation prevents unreviewed migration of course
+ * challenges. */
+@RestController
+@RequestMapping("${app.api.private-path}/courses/{courseId}/calibrations/{runId}")
+public class CalibrationActivationController {
+  /** Calcula qué desafíos son migrables/bloqueados antes de activar. */
+  private final CalibrationActivationPreviewService previews;
+
+  /** Emite y valida el token de confirmación de la vista previa. */
+  private final CalibrationMigrationConfirmation confirmations;
+
+  /** Activa la calibración y migra los desafíos elegidos. */
+  private final CalibrationActivationService activation;
+
+  /** Consulta la calibración activa de un curso tras la activación. */
+  private final CourseEvaluationStatusService status;
+
+  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  private final GoldenSetAuthorization identity;
+
+  /** Verifica que el llamador sea docente del curso. */
+  private final CourseAuthorization courses;
+
+  /** @param previewsParam servicio de vista previa de activación.
+   * @param confirmationsParam emisor/validador del token de confirmación.
+   * @param activationParam servicio que activa y migra la calibración.
+   * @param statusParam consulta de estado de evaluación del curso.
+   * @param identityParam resolución de identidad del llamador.
+   * @param coursesParam autorización de rol docente sobre el curso. */
+  public CalibrationActivationController(
+      CalibrationActivationPreviewService previewsParam,
+      CalibrationMigrationConfirmation confirmationsParam,
+      CalibrationActivationService activationParam,
+      CourseEvaluationStatusService statusParam,
+      GoldenSetAuthorization identityParam,
+      CourseAuthorization coursesParam) {
+    this.previews = previewsParam;
+    this.confirmations = confirmationsParam;
+    this.activation = activationParam;
+    this.status = statusParam;
+    this.identity = identityParam;
+    this.courses = coursesParam;
+  }
+
+  /** Calcula qué desafíos son migrables a la calibración y emite un token.
+   * @param courseId curso propietario de la calibración.
+   * @param runId calibración a activar.
+   * @return preview con el token y los desafíos migrables/bloqueados. */
+  @PostMapping("/activate-preview")
+  public ActivationPreview preview(
+      @PathVariable UUID courseId, @PathVariable UUID runId) {
+    authorize(courseId);
+    var preview = previews.preview(courseId, runId);
+    String token = confirmations.issue(courseId, runId, Set.copyOf(preview.migrable()));
+    return new ActivationPreview(token, preview.migrable(), preview.locked());
+  }
+
+  /** Activa la calibración vigente, migra lo confirmado en {@link #preview}.
+   * @param courseId curso propietario de la calibración.
+   * @param runId calibración a activar.
+   * @param input token de confirmación y desafíos a migrar.
+   * @return la calibración activa resultante. */
+  @PostMapping("/activate")
+  public ResponseEntity<ActiveCalibrationResponse> activate(
+      @PathVariable UUID courseId,
+      @PathVariable UUID runId,
+      @RequestBody ActivationInput input) {
+    CallerIdentity actor = authorize(courseId);
+    activation.activateAndMigrate(
+        courseId, runId, actor, input.previewToken(), input.challengeIds());
+    return status
+        .activeCalibration(courseId)
+        .map(ActiveCalibrationResponse::from)
+        .map(ResponseEntity::ok)
+        .orElseThrow(
+            () -> new IllegalStateException("No se pudo recuperar la calibración activada"));
+  }
+
+  private CallerIdentity authorize(UUID courseId) {
+    var actor = identity.require();
+    courses.requireTeacher(courseId, actor);
+    return actor;
+  }
+
+  /** @param previewToken token de confirmación emitido por la vista previa.
+   * @param migrableChallengeIds desafíos elegibles para migrar.
+   * @param lockedChallengeIds desafíos bloqueados por la calibración. */
+  public record ActivationPreview(
+      @JsonProperty("preview_token") String previewToken,
+      @JsonProperty("migrable_challenge_ids") List<UUID> migrableChallengeIds,
+      @JsonProperty("locked_challenge_ids") List<UUID> lockedChallengeIds) { }
+
+  /** @param previewToken token de confirmación de la vista previa.
+   * @param challengeIds desafíos elegidos para migrar. */
+  public record ActivationInput(
+      @JsonProperty("preview_token") String previewToken,
+      @JsonProperty("challenge_ids") Set<UUID> challengeIds) { }
+}

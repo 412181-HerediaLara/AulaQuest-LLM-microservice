@@ -1,0 +1,171 @@
+package ar.edu.utn.frc.tup.piv.llm.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.InstitutionalCalibrationController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+
+class InstitutionalCalibrationControllerTest {
+  private final CalibrationRunRepository runs = mock(CalibrationRunRepository.class);
+  private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
+  private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
+  private final InstitutionalCalibrationController controller =
+      new InstitutionalCalibrationController(runs, deployments, auth);
+  private final HttpHeaders headers = new HttpHeaders();
+  private final UUID actor = UUID.randomUUID();
+
+  InstitutionalCalibrationControllerTest() {
+    when(auth.requireInstitutionalManager())
+        .thenReturn(new CallerIdentity("svc", actor, "req", null));
+  }
+
+  @Test
+  void profileReturnsConfiguredProfile() {
+    var p =
+        new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
+    when(runs.profile()).thenReturn(Optional.of(p));
+    assertThat(controller.profile().goldenSetVersionId()).isEqualTo(p.goldenSetVersionId());
+    assertThat(controller.profile().rubricVersionId()).isEqualTo(p.rubricVersionId());
+  }
+
+  @Test
+  void profileFailsWhenNotConfigured() {
+    when(runs.profile()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> controller.profile())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("perfil institucional");
+  }
+
+  @Test
+  void configureSavesProfile() {
+    var req =
+        new InstitutionalCalibrationController.ProfileRequest(UUID.randomUUID(), UUID.randomUUID());
+    controller.configure(req);
+    verify(runs).profile(req.goldenSetVersionId(), req.rubricVersionId(), actor);
+  }
+
+  @Test
+  void listReturnsPlatformRuns() {
+    var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 0);
+    when(runs.listPlatform()).thenReturn(List.of(run));
+    assertThat(controller.list().items()).extracting("id").containsExactly(run.id());
+  }
+
+  @Test
+  void createSavesPlatformRun() {
+    var p =
+        new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
+    when(runs.profile()).thenReturn(Optional.of(p));
+    var d =
+        new ProviderCredentialRepository.Deployment(
+        new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-4"),
+        new ProviderCredentialRepository.DeploymentStatus("ACTIVE", Instant.now(), 1, Instant.now(), java.util.Map.of()));
+    when(deployments.calibrationTarget()).thenReturn(Optional.of(d));
+    var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "QUEUED", 0);
+    UUID key = UUID.randomUUID();
+    when(runs.createPlatform(
+            new CalibrationRunRepository.CalibrationTarget(p.rubricVersionId(), p.goldenSetVersionId(), d.id()),
+            key,
+            actor))
+        .thenReturn(run);
+
+    var res = controller.create(key);
+    assertThat(res.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+    assertThat(res.getBody().id()).isEqualTo(run.id());
+  }
+
+  @Test
+  void createFailsWithoutProfile() {
+    when(runs.profile()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void createFailsWithoutTarget() {
+    var p =
+        new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
+    when(runs.profile()).thenReturn(Optional.of(p));
+    when(deployments.calibrationTarget()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void getReturnsRunDetail() {
+    UUID runId = UUID.randomUUID();
+    var run =
+        new CalibrationRunRepository.Run(
+        new CalibrationRunRepository.RunIdentity(runId, null, "PLATFORM"),
+        new CalibrationRunRepository.RunProgress("PASSED", 100),
+        new CalibrationRunRepository.RunTargets(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+        new CalibrationRunRepository.RunMetrics(null, null),
+        new CalibrationRunRepository.RunAudit(null, null, null, null, null, null));
+    when(runs.byId(runId)).thenReturn(Optional.of(run));
+    var errors =
+        java.util.Map.of(
+            ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension.AUTONOMY,
+            java.math.BigDecimal.TEN);
+    when(runs.dimensionErrors(runId)).thenReturn(errors);
+    var detail = controller.get(runId);
+    assertThat(detail.run().id()).isEqualTo(run.id());
+    assertThat(detail.dimensionErrors()).isEqualTo(errors);
+  }
+
+  @Test
+  void runDetailAndItsDimensionErrorsUseExactlyTheSnakeCaseKeys() {
+    var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 100);
+    var response =
+        new CalibrationRunResponse(
+            run.id(), run.courseId(), run.stage(), run.state(), run.progress(),
+            run.rubricVersionId(), run.goldenSetVersionId(), run.modelDeploymentId(),
+            run.maeFinal(), run.maxIndividualError(), run.reason(), run.createdAt(),
+            run.finishedAt(), run.failureCode(), run.failureDetail(), run.expirationReason());
+    var detail =
+        new InstitutionalCalibrationController.RunDetail(
+            response, Map.of(Dimension.AUTONOMY, BigDecimal.TEN));
+    JsonNode node = new ObjectMapper().registerModule(new JavaTimeModule()).valueToTree(detail);
+
+    assertThat(wireKeys(node)).containsExactlyInAnyOrder("run", "dimension_errors");
+    assertThat(wireKeys(node.path("run")))
+        .containsExactlyInAnyOrder(
+            "id", "course_id", "stage", "state", "progress", "rubric_version_id",
+            "golden_set_version_id", "model_deployment_id", "mae_final",
+            "max_individual_error", "reason", "created_at", "finished_at",
+            "failure_code", "failure_detail", "expiration_reason")
+        .doesNotContain(
+            "courseId", "rubricVersionId", "goldenSetVersionId", "modelDeploymentId",
+            "maeFinal", "maxIndividualError", "createdAt", "finishedAt",
+            "failureCode", "failureDetail", "expirationReason");
+    assertThat(wireKeys(node.path("dimension_errors"))).containsExactly("AUTONOMY");
+  }
+
+  private static List<String> wireKeys(JsonNode node) {
+    List<String> keys = new ArrayList<>();
+    node.fieldNames().forEachRemaining(keys::add);
+    return keys;
+  }
+}

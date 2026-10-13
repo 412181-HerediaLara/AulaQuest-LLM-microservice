@@ -1,0 +1,693 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+/** Implementa `POST /api/llm/tutor/interactions`: idempotencia →
+ * guardarraíl de entrada (jailbreak sin llamar al modelo) → cuota →
+ * clasificador de intención (aviso fijo si no es legítimo) → prompt con
+ * histórico reciente → modelo → guardarraíl de salida si `riskLevel` es
+ * alto/medio → persiste ambos mensajes → auditoría. */
+@Service
+public class TutorInteractionService {
+  /** Logger para las fallas de modelo/proveedor degradadas a "unavailable"
+   * (nunca HTTP error). */
+  private static final Logger LOG = LoggerFactory.getLogger(TutorInteractionService.class);
+  /** Nombre de operación usado para idempotencia y auditoría. */
+  private static final String OPERATION = "tutor.interaction";
+  /** Estado de respuesta cuando el tutor respondió sin degradación. */
+  private static final String STATE_COMPLETED = "completed";
+
+  /** Respaldo si `prompts/tutor/system-v1.txt` no se puede leer. */
+  static final String DEFAULT_SYSTEM_PROMPT =
+      TutorPromptTemplate.DEFAULT_SYSTEM_PROMPT;
+
+  /** Cantidad de mensajes recientes incluidos como historial en el prompt
+   * (últimos 2 turnos). */
+  private static final int HISTORY_WINDOW =
+      4; // últimos 2 turnos, mismo criterio que RagChatService
+  /** Factor de sobremuestreo para filtrar mensajes no socráticos del historial. */
+  private static final int HISTORY_OVERSAMPLE_FACTOR = 3;
+  /** Tope de mensajes por defecto en compatibilidad. */
+  private static final int DEFAULT_MAX_MESSAGES_PER_CHALLENGE = 15;
+
+  /** Invocación al modelo tutor, vía AI Gateway. */
+  private final ModelInvocationService models;
+  /** Repositorio de idempotencia, para no duplicar interacciones. */
+  private final IdempotencyRepository idempotency;
+  /** Registro de auditoría de cada interacción. */
+  private final AuditRepository audit;
+  /** Repositorio de conversaciones. */
+  private final ConversationRepository conversations;
+  /** Repositorio de mensajes de una conversación. */
+  private final MessageRepository messages;
+  /** Mapper Jackson usado para persistir/leer el payload idempotente. */
+  private final ObjectMapper mapper;
+  /** Detecta jailbreak/prompt injection en el mensaje del alumno. */
+  private final InputGuard inputGuard = new InputGuard();
+  /** Evita que la respuesta filtre la solución esperada o código completo. */
+  private final OutputAntiLeakGuard outputGuard = new OutputAntiLeakGuard();
+  /** Métricas de resultados y guardarraíles. */
+  private final TutorMetrics metrics;
+  /** Timeout aplicado a la invocación del modelo tutor. */
+  private final Duration timeout;
+  /** Prompts del tutor, con y sin material del curso. */
+  private final TutorPrompts prompts = new TutorPrompts();
+  /** Capa 3: material del curso del pedido, buscado mientras corre la capa 4. */
+  private final TutorMaterialLookup material;
+
+  /** Política de control de cuotas y topes por desafío. */
+  private final TutorQuotaPolicy quotaPolicy;
+  /** Capa 4: decide si el mensaje llega al modelo del tutor. */
+  private final TutorIntentGate intentGate;
+
+  /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
+   * juntas.
+   * @param conversations repositorio de conversaciones
+   * @param messages repositorio de mensajes */
+  public record ConversationStore(
+      ConversationRepository conversations, MessageRepository messages) { }
+
+  /** Idempotencia, auditoría y su mapper: siempre se usan juntos al completar
+   * una interacción.
+   * @param idempotency repositorio de idempotencia
+   * @param audit registro de auditoría
+   * @param mapper mapper Jackson para el payload idempotente */
+  public record Bookkeeping(
+      IdempotencyRepository idempotency, AuditRepository audit, ObjectMapper mapper) { }
+
+  /** Lo que se resuelve antes del modelo: cuota, intención y material.
+   * @param quota política de cuotas y tope por desafío
+   * @param classifier clasificador de intención, o {@code null} si no hay
+   * @param material búsqueda de material del curso, o {@code null} si no hay */
+  public record Guards(
+      TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material) {
+    /** Sin búsqueda de material.
+     * @param quotaParam política de cuotas y tope por desafío
+     * @param classifierParam clasificador de intención, o {@code null} */
+    public Guards(TutorQuotaPolicy quotaParam, TutorIntentClassifier classifierParam) {
+      this(quotaParam, classifierParam, null);
+    }
+  }
+
+  /** @param modelsParam modelo
+   * @param bookkeeping idempotencia y auditoría
+   * @param store repositorios
+   * @param metricsParam métricas
+   * @param timeoutMs timeout en ms
+   * @param guards cuota y clasificador de intención */
+  @Autowired
+  public TutorInteractionService(
+      ModelInvocationService modelsParam,
+      Bookkeeping bookkeeping,
+      ConversationStore store,
+      TutorMetrics metricsParam,
+      @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
+      Guards guards) {
+    TutorQuotaPolicy quotaPolicyParam = guards.quota();
+    this.models = modelsParam;
+    this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
+    this.intentGate = new TutorIntentGate(guards.classifier(), this.metrics);
+    this.idempotency = bookkeeping.idempotency();
+    this.audit = bookkeeping.audit();
+    this.conversations = store.conversations();
+    this.messages = store.messages();
+    this.mapper = bookkeeping.mapper();
+    this.timeout = Duration.ofMillis(timeoutMs);
+    this.material = TutorMaterialLookup.orDisabled(guards.material());
+    this.quotaPolicy =
+        quotaPolicyParam != null
+            ? quotaPolicyParam
+            : new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true);
+  }
+
+  /** @param modelsParam invocación al modelo tutor
+   * @param bookkeeping idempotencia, auditoría y su mapper
+   * @param store repositorios de conversaciones y mensajes
+   * @param metricsParam métricas de resultados y guardarraíles
+   * @param timeoutMs timeout de invocación al modelo
+   * @param quotaPolicyParam política de cuotas y tope por desafío */
+  public TutorInteractionService(
+      ModelInvocationService modelsParam,
+      Bookkeeping bookkeeping,
+      ConversationStore store,
+      TutorMetrics metricsParam,
+      long timeoutMs,
+      TutorQuotaPolicy quotaPolicyParam) {
+    this(modelsParam, bookkeeping, store, metricsParam, timeoutMs, new Guards(quotaPolicyParam, null));
+  }
+
+  /** Constructor de compatibilidad para pruebas con métricas y timeout.
+   * @param modelsParam invocación al modelo tutor
+   * @param bookkeeping idempotencia, auditoría y su mapper
+   * @param store repositorios de conversaciones y mensajes
+   * @param metricsParam métricas de resultados y guardarraíles
+   * @param timeoutMs timeout de invocación al modelo */
+  public TutorInteractionService(
+      ModelInvocationService modelsParam,
+      Bookkeeping bookkeeping,
+      ConversationStore store,
+      TutorMetrics metricsParam,
+      long timeoutMs) {
+    this(
+        modelsParam,
+        bookkeeping,
+        store,
+        metricsParam,
+        timeoutMs,
+        new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true));
+  }
+
+  /** Constructor de compatibilidad básico para pruebas.
+   * @param modelsParam invocación al modelo
+   * @param bookkeeping idempotencia y auditoría
+   * @param store almacenamiento
+   * @param timeoutMs timeout */
+  public TutorInteractionService(
+      ModelInvocationService modelsParam,
+      Bookkeeping bookkeeping,
+      ConversationStore store,
+      long timeoutMs) {
+    this(
+        modelsParam,
+        bookkeeping,
+        store,
+        new TutorMetrics(),
+        timeoutMs,
+        new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true));
+  }
+
+  /** Responde una interacción de tutoría socrática (`POST
+   * /api/llm/tutor/interactions`), validando guardarraíles de entrada y salida.
+   * @param request mensaje del alumno, desafío/curso y metadatos de riesgo
+   * @param idempotencyKey clave de idempotencia de la respuesta
+   * @param actor identidad del alumno que interactúa
+   * @return la respuesta generada (o de bloqueo/no disponible), siempre 2xx */
+  public Response respond(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    // Lo que puede rechazar el pedido se valida antes de reservar la
+    // Idempotency-Key: si fallara después, la clave quedaría reservada y
+    // cada reintento daría 409. El estado del desafío no se valida acá:
+    // lo decide practice-service, que es quien invoca al tutor.
+    Conversation existing = existingConversation(request);
+
+    var replay = idempotency.replay(OPERATION, actor, idempotencyKey, request.fingerprint());
+    if (replay.isPresent()) {
+      return parse(replay.get());
+    }
+
+    UUID interactionId = UUID.randomUUID();
+    String traceId = actor != null ? actor.traceId() : null;
+
+    Guardrail guard;
+    Response response;
+
+    if (inputGuard.isSuspicious(request.message())) {
+      Conversation conversation =
+          existing != null ? existing : conversations.save(nuevaConversacion(request));
+      response = block(TutorIntentGate.Blocked.jailbreak(), request, conversation, traceId);
+      guard = Guardrail.INPUT_SUSPICIOUS;
+    } else {
+      try {
+        quotaPolicy.enforce(
+            request.learnerId(),
+            request.courseCohortId(),
+            request.challengeId(),
+            conversations,
+            messages,
+            metrics);
+      } catch (QuotaExceededException ex) {
+        idempotency.release(OPERATION, actor, idempotencyKey);
+        throw ex;
+      }
+
+      Conversation conversation =
+          existing != null ? existing : conversations.save(nuevaConversacion(request));
+      TurnResult turn =
+          AiCallScope.with(
+              new AiCallAttribution(
+                  AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
+              () -> classifiedTurn(request, conversation, traceId, actor));
+      response = turn.response();
+      guard = turn.guard();
+    }
+
+    audit.record(
+        OPERATION, "tutor-interaction", interactionId, actor, auditDetails(request, response, guard));
+    idempotency.complete(
+        OPERATION, actor, idempotencyKey, interactionId, mapper.valueToTree(response));
+    metrics.recordOutcome(outcome(response, guard));
+    if (guard != null) {
+      metrics.recordGuardrail(guard);
+    }
+    return response;
+  }
+
+  // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
+  // al modelo, con el tiempo que dejó libre el clasificador.
+  private TurnResult classifiedTurn(
+      Request request, Conversation conversation, String traceId, CallerIdentity actor) {
+    // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
+    // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
+    var lookup =
+        material.start(request.courseCohortId(), request.message(), AiCallScope.current());
+    var decision = intentGate.decide(request.message(), timeout);
+    if (decision.blocked() != null) {
+      return new TurnResult(
+          block(decision.blocked(), request, conversation, traceId), decision.guard());
+    }
+    List<Message> recentHistory = recentHistory(conversation.id());
+    messages.save(
+        Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId));
+    // Lo que se espere por el material sale del plazo del modelo.
+    var found = lookup.awaitWithin(decision.remaining());
+    metrics.recordRetrieval(found.result().outcome());
+    InvocationOutcome outcome =
+        invokeModel(
+            request,
+            conversation,
+            new PromptInput(recentHistory, found.result().fragments()),
+            found.budget(),
+            actor);
+    return processTurn(outcome, request, conversation, traceId);
+  }
+
+  /** @param history turnos recientes de la conversación
+   * @param fragments material del curso; vacío si el turno va sin material */
+  private record PromptInput(List<Message> history, List<String> fragments) { }
+
+  private Response block(
+      TutorIntentGate.Blocked blocked, Request request, Conversation conversation, String traceId) {
+    messages.saveAll(
+        blocked.messages(conversation.id(), request.message(), request.attemptId(), traceId));
+    return new Response(
+        blocked.notice(),
+        STATE_COMPLETED,
+        conversation.id(),
+        new Source(Message.ORIGEN_GUARDARRAIL_ENTRADA, blocked.incident()));
+  }
+
+  // Si solo se ocultó el código, la explicación llegó: cuenta como respondida.
+  private static Outcome outcome(Response response, Guardrail guard) {
+    if (guard != null && guard != Guardrail.OUTPUT_CODE_HIDDEN) {
+      return Outcome.BLOCKED;
+    }
+    return STATE_COMPLETED.equals(response.state()) ? Outcome.ANSWERED : Outcome.UNAVAILABLE;
+  }
+
+  /** @return registro de cuotas diarias por alumno */
+  public QuotaRegistry quotaRegistry() {
+    return quotaPolicy.quotaRegistry();
+  }
+
+  /** @return tope máximo de mensajes de tutor por desafío */
+  public int maxMessagesPerChallenge() {
+    return quotaPolicy.maxMessagesPerChallenge();
+  }
+
+  /** Busca la conversación indicada y valida dueño y estado, sin crear nada.
+   * @param request pedido del alumno, con conversación y alumno solicitante
+   * @return la conversación habilitada, o null si no se envió conversacionId
+   * @throws ResourceNotFoundException si la conversación no existe
+   * @throws ConversationOwnershipException si es de otro alumno, desafío o curso
+   * @throws IllegalStateException si la conversación está cerrada */
+  private Conversation existingConversation(Request request) {
+    if (request.conversacionId() == null) {
+      return null;
+    }
+    Conversation conversation =
+        conversations
+            .findById(request.conversacionId())
+            .orElseThrow(
+                () ->
+                    new ResourceNotFoundException(
+                        "Conversación no encontrada: " + request.conversacionId()));
+    boolean otherLearner =
+        conversation.learnerId() != null && !conversation.learnerId().equals(request.learnerId());
+    if (otherLearner
+        || !conversation.esDelMismoDesafio(request.courseCohortId(), request.challengeId())) {
+      throw new ConversationOwnershipException(request.conversacionId());
+    }
+    if (!conversation.isAbierta()) {
+      throw new IllegalStateException("No se pueden agregar mensajes a una conversación cerrada");
+    }
+    return conversation;
+  }
+
+  private Conversation nuevaConversacion(Request request) {
+    return Conversation.nueva(
+        request.courseCohortId(),
+        request.learnerId(),
+        request.challengeId(),
+        "Desafío " + request.challengeId());
+  }
+
+  private List<Message> recentHistory(UUID conversationId) {
+    List<Message> all =
+        messages.findRecentByConversationId(
+            conversationId, HISTORY_WINDOW * HISTORY_OVERSAMPLE_FACTOR);
+    List<Message> eligible =
+        all.stream()
+            .filter(m -> !Message.ORIGEN_GUARDARRAIL_ENTRADA.equals(m.origen()))
+            .filter(
+                m ->
+                    Message.ROL_ALUMNO.equals(m.rol())
+                        || m.origen() == null
+                        || Message.ORIGEN_MODELO.equals(m.origen()))
+            .toList();
+    return eligible.subList(Math.max(0, eligible.size() - HISTORY_WINDOW), eligible.size());
+  }
+
+  private record InvocationOutcome(
+      Response response,
+      String model,
+      String promptVersion,
+      long latenciaMs,
+      String unavailableCause) { }
+
+  private record TurnResult(Response response, Guardrail guard) { }
+
+  private TurnResult processTurn(
+      InvocationOutcome outcome, Request request, Conversation conversation, String traceId) {
+    if (outcome.unavailableCause() != null) {
+      Message tutorMsg =
+          Message.deTutor(
+              conversation.id(),
+              outcome.response().message(),
+              Message.ORIGEN_NO_DISPONIBLE,
+              new Message.AuditMetadata(
+                  request.attemptId(),
+                  traceId,
+                  null,
+                  null,
+                  outcome.latenciaMs(),
+                  Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE));
+      messages.save(tutorMsg);
+      return new TurnResult(
+          outcome
+              .response()
+              .from(Message.ORIGEN_NO_DISPONIBLE, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE),
+          null);
+    }
+    var verdict =
+        STATE_COMPLETED.equals(outcome.response().state())
+            ? outputGuard.review(
+                outcome.response().message(),
+                request.expectedSolution(),
+                request.riskLevel(),
+                request.message())
+            : null;
+    if (verdict != null) {
+      Guardrail guard = Guardrail.forOutput(verdict.reason());
+      boolean isCodeHidden = verdict.reason() == OutputAntiLeakGuard.Reason.CODE_HIDDEN;
+      String origen = isCodeHidden ? Message.ORIGEN_MODELO : Message.ORIGEN_GUARDARRAIL_SALIDA;
+      String motivo = Message.incidenteDeSalida(verdict.reason());
+      Response response =
+          new Response(
+              verdict.message(), STATE_COMPLETED, conversation.id(), new Source(origen, motivo));
+      Message tutorMsg =
+          Message.deTutor(
+              conversation.id(),
+              verdict.message(),
+              origen,
+              new Message.AuditMetadata(
+                  request.attemptId(),
+                  traceId,
+                  outcome.model(),
+                  outcome.promptVersion(),
+                  outcome.latenciaMs(),
+                  motivo));
+      messages.save(tutorMsg);
+      return new TurnResult(response, guard);
+    }
+    Response response = outcome.response().from(Message.ORIGEN_MODELO, null);
+    Message tutorMsg =
+        Message.deTutor(
+            conversation.id(),
+            response.message(),
+            Message.ORIGEN_MODELO,
+            new Message.AuditMetadata(
+                request.attemptId(),
+                traceId,
+                outcome.model(),
+                outcome.promptVersion(),
+                outcome.latenciaMs(),
+                null));
+    messages.save(tutorMsg);
+    return new TurnResult(response, null);
+  }
+
+  private InvocationOutcome invokeModel(
+      Request request,
+      Conversation conversation,
+      PromptInput input,
+      Duration budget,
+      CallerIdentity actor) {
+    var prompt =
+        prompts.render(
+            request.challengeId(), request.message(), input.history(), input.fragments());
+    String userPrompt = prompt.user();
+    String system = prompt.system();
+    long start = System.currentTimeMillis();
+    try {
+      var result = models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor);
+      long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
+      return new InvocationOutcome(
+          new Response(result.text(), STATE_COMPLETED, conversation.id()),
+          result.model(),
+          prompt.version(),
+          latenciaMs,
+          null);
+    } catch (ModelTimeoutException
+        | InvalidModelResponseException
+        | ProviderUnavailableException
+        | BudgetExceededException
+        | ProviderException
+        | IllegalStateException exception) {
+      long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
+      // Cualquier motivo por el que el modelo no pudo responder (timeout,
+      // respuesta inválida, proveedor caído o con breaker abierto, key
+      // vencida o rechazada, tope de presupuesto, función sin modelo
+      // asignado) se le presenta a
+      // Tema 05 igual: 200 + unavailable. Un error HTTP dejaría además
+      // la Idempotency-Key reservada sin respuesta, y todo reintento con
+      // la misma clave respondería "sigue en curso".
+      LOG.warn(
+          "Tutor no disponible [attemptId={}, motivo={}]: {}",
+          request.attemptId(),
+          exception.getClass().getSimpleName(),
+          exception.getMessage());
+      return new InvocationOutcome(
+          new Response(
+              "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
+                  + " se restablece.",
+              "unavailable",
+              conversation.id()),
+          null,
+          null,
+          latenciaMs,
+          Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE);
+    }
+  }
+
+  private String auditDetails(Request request, Response response, Guardrail guard) {
+    return "{\"attemptId\":\""
+        + request.attemptId()
+        + "\",\"challengeId\":\""
+        + request.challengeId()
+        + "\",\"courseCohortId\":\""
+        + request.courseCohortId()
+        + "\",\"learnerId\":\""
+        + request.learnerId()
+        + "\",\"conversacionId\":\""
+        + response.conversacionId()
+        + "\",\"riskLevel\":\""
+        + request.riskLevel()
+        + "\",\"state\":\""
+        + response.state()
+        + "\",\"guardTriggered\":"
+        + (guard != null)
+        + (guard == null ? "" : ",\"guard\":\"" + guard.name().toLowerCase(Locale.ROOT) + "\"")
+        + "}";
+  }
+
+  private Response parse(com.fasterxml.jackson.databind.JsonNode node) {
+    try {
+      return mapper.treeToValue(node, Response.class);
+    } catch (Exception exception) {
+      throw new IllegalStateException(
+          "No se pudo leer la respuesta idempotente del tutor", exception);
+    }
+  }
+
+  /** Solicitud de interacción del alumno con el tutor.
+   * @param identity identificadores de la interacción
+   * @param content mensaje y conversación asociada
+   * @param safety riesgo y solución esperada para evaluación interna */
+  public record Request(
+      @JsonUnwrapped Identity identity,
+      @JsonUnwrapped Content content,
+      @JsonUnwrapped Safety safety) {
+
+    /** Identificadores de la interacción.
+     * @param attemptId intento relacionado
+     * @param challengeId desafío relacionado
+     * @param courseCohortId cohorte propietaria
+     * @param learnerId alumno solicitante */
+    public record Identity(
+        UUID attemptId, UUID challengeId, UUID courseCohortId, UUID learnerId) { }
+
+    /** Mensaje y conversación asociada.
+     * @param message consulta del alumno
+     * @param conversacionId conversación existente, si la hay */
+    public record Content(String message, UUID conversacionId) { }
+
+    /** Riesgo y dato de evaluación interna.
+     * @param riskLevel nivel de riesgo aplicado
+     * @param expectedSolution solución esperada, si fue provista */
+    public record Safety(String riskLevel, String expectedSolution) { }
+
+    /** @return intento relacionado */
+    public UUID attemptId() {
+      return identity.attemptId();
+    }
+
+    /** @return desafío relacionado */
+    public UUID challengeId() {
+      return identity.challengeId();
+    }
+
+    /** @return cohorte propietaria */
+    public UUID courseCohortId() {
+      return identity.courseCohortId();
+    }
+
+    /** @return alumno solicitante */
+    public UUID learnerId() {
+      return identity.learnerId();
+    }
+
+    /** @return consulta del alumno */
+    public String message() {
+      return content.message();
+    }
+
+    /** @return nivel de riesgo */
+    public String riskLevel() {
+      return safety.riskLevel();
+    }
+
+    /** @return conversación existente */
+    public UUID conversacionId() {
+      return content.conversacionId();
+    }
+
+    /** @return solución esperada, si fue provista */
+    public String expectedSolution() {
+      return safety.expectedSolution();
+    }
+
+    /** @return huella del pedido, para detectar una Idempotency-Key reusada */
+    String fingerprint() {
+      try {
+        var digest = MessageDigest.getInstance("SHA-256");
+        String canonical =
+            attemptId()
+                + "|"
+                + challengeId()
+                + "|"
+                + courseCohortId()
+                + "|"
+                + learnerId()
+                + "|"
+                + message()
+                + "|"
+                + riskLevel()
+                + "|"
+                + conversacionId();
+        return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
+      } catch (NoSuchAlgorithmException exception) {
+        throw new IllegalStateException(exception);
+      }
+    }
+
+    @Override
+    public String toString() {
+      return "Request[attemptId="
+          + attemptId()
+          + ", challengeId="
+          + challengeId()
+          + ", courseCohortId="
+          + courseCohortId()
+          + ", riskLevel="
+          + riskLevel()
+          + ", expectedSolution="
+          + (expectedSolution() == null ? "null" : "[REDACTED]")
+          + "]";
+    }
+  }
+
+  /** De dónde salió el texto de una respuesta y, si hubo intervención, por qué.
+   * @param origin uno de los orígenes de {@link Message}
+   * @param incidentReason motivo de incidente, o {@code null} si no hubo */
+  public record Source(String origin, String incidentReason) { }
+
+  /** Espejo de `TutorInteractionResponse` del contrato v1.
+   * @param message texto de la respuesta del tutor
+   * @param state "completed", "blocked" o "unavailable"
+   * @param conversacionId conversación a la que pertenece el turno
+   * @param source origen y motivo; {@code null} en respuestas viejas */
+  public record Response(String message, String state, UUID conversacionId, Source source) {
+
+    /** Respuesta todavía sin origen: lo fija quien cierra el turno.
+     * @param messageParam texto de la respuesta
+     * @param stateParam estado de la respuesta
+     * @param conversacionIdParam conversación del turno */
+    public Response(String messageParam, String stateParam, UUID conversacionIdParam) {
+      this(messageParam, stateParam, conversacionIdParam, null);
+    }
+
+    /** @param origin origen del texto
+     * @param incidentReason motivo de incidente, o {@code null}
+     * @return la misma respuesta con su origen */
+    Response from(String origin, String incidentReason) {
+      return new Response(message, state, conversacionId, new Source(origin, incidentReason));
+    }
+  }
+}

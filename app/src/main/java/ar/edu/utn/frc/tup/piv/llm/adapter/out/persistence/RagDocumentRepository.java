@@ -1,0 +1,384 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Persistencia JDBC directa de {@link RagDocument} (metadata de la fuente +
+ * bytes del PDF), sin puerto — mismo estilo que {@link ConversationRepository}.
+ * El motor de búsqueda vectorial de sus chunks es un puerto aparte ({@link
+ * ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort}) por ser un detalle de
+ * infraestructura reemplazable; esta tabla no lo es. Portado de
+ * `demoLLMSpringAi/.../rag/repository/RagDocumentRepository.java`. */
+@Repository
+public class RagDocumentRepository {
+  /** Índice de V75: como mucho una versión activa por material y cohorte. */
+  private static final String ONE_ACTIVE_VERSION_INDEX = "rag_documents_one_active_version_idx";
+
+  /** Columnas comunes de metadata (sin los bytes del PDF) usadas por los SELECT
+   * de esta clase. */
+  private static final String COLUMNS =
+      "id, course_cohort_id, file_name, file_size_bytes, page_count, chunk_count, uploaded_at,"
+          + " preview_text, active, source_type, version, content_id";
+
+  /** Prefijo común de los SELECT de esta clase. */
+  private static final String SELECT = "select ";
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
+  public RagDocumentRepository(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /** Persiste un documento RAG junto con los bytes de su PDF.
+   * @param document metadata del documento.
+   * @param pdfBytes bytes del PDF original.
+   * @return el mismo documento recibido. */
+  public RagDocument save(RagDocument document, byte[] pdfBytes) {
+    jdbc.update(
+        "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
+            + " page_count, chunk_count, uploaded_at, preview_text, pdf_bytes, active) values (?,"
+            + " ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        document.id(),
+        document.courseCohortId(),
+        document.fileName(),
+        document.fileSizeBytes(),
+        document.pageCount(),
+        document.chunkCount(),
+        document.uploadedAt(),
+        document.previewText(),
+        pdfBytes,
+        document.active());
+    return document;
+  }
+
+  /** Busca un documento RAG por id, sin sus bytes de PDF.
+   * @param id documento a buscar.
+   * @return el documento si existe. */
+  public Optional<RagDocument> findById(UUID id) {
+    return jdbc
+        .query(
+            SELECT + COLUMNS + " from llm.rag_documents where id = ?",
+            (rs, rowNum) -> mapRow(rs),
+            id)
+        .stream()
+        .findFirst();
+  }
+
+  /** Lista los documentos activos (no retirados) de una cohorte.
+   * @param courseCohortId cohorte a consultar.
+   * @return los documentos activos de la cohorte, más recientes primero. */
+  public List<RagDocument> findActiveByCourse(UUID courseCohortId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and active = true order by"
+            + " uploaded_at desc",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
+  }
+
+  /** Lista todas las versiones indexadas (activas e inactivas) de una cohorte,
+   * excluyendo las retiradas: el docente necesita ver las pendientes de
+   * activación antes de conmutarlas (Shadow Indexing, HU #4008).
+   * @param courseCohortId cohorte a consultar.
+   * @return las versiones de la cohorte, más recientes primero. */
+  public List<RagDocument> findAllByCourse(UUID courseCohortId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and retired_at is null"
+            + " order by uploaded_at desc",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
+  }
+
+  /** Obtiene los bytes del PDF de un documento.
+   * @param id documento a consultar.
+   * @return los bytes del PDF, o {@code null} si el documento no existe. */
+  public byte[] getPdfBytes(UUID id) {
+    return jdbc.query(
+        "select pdf_bytes from llm.rag_documents where id = ?",
+        rs -> rs.next() ? rs.getBytes("pdf_bytes") : null,
+        id);
+  }
+
+  /** Retiro lógico: deja de usarse en búsquedas (el llamador filtra por
+   * `active`) pero conserva la fila y sus chunks para auditoría — no se hace
+   * `DELETE` (`docs/epicas/ep-09.md`).
+   * @param id documento a retirar. */
+  public void deactivate(UUID id) {
+    jdbc.update("update llm.rag_documents set active = false where id = ?", id);
+  }
+
+  /** @param id documento a consultar
+   * @return si la versión fue retirada explícitamente (#3986) */
+  public boolean isRetired(UUID id) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select retired_at is not null from llm.rag_documents where id = ?", Boolean.class, id));
+  }
+
+  /** Retiro explícito del material (#4008): además de desactivarlo, lo marca
+   * como retirado para que {@link #activate} no pueda resucitarlo — a diferencia
+   * de {@link #deactivate}, que sí es reversible (Shadow Indexing).
+   * @param id documento a retirar. */
+  public void retire(UUID id) {
+    jdbc.update(
+        "update llm.rag_documents set active = false, retired_at = now() where id = ?", id);
+  }
+
+  /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477) y
+   * con el hash del contenido indexado (HU #3989, tarea 3994).
+   * @param document metadata del documento
+   * @param source material con su tipo, URL, identidad y versión
+   * @param contentHash SHA-256 del contenido indexado, o {@code null}
+   * @return el mismo documento recibido */
+  public RagDocument saveMaterial(
+      RagDocument document, RagIngestionJob.Source source, String contentHash) {
+    jdbc.update(
+        "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
+            + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
+            + " source_url, content_id, version, content_hash, object_ref, unit, topic) values (?, ?, ?, ?, ?, ?,"
+            + " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        document.id(),
+        document.courseCohortId(),
+        document.fileName(),
+        document.fileSizeBytes(),
+        document.pageCount(),
+        document.chunkCount(),
+        document.uploadedAt(),
+        document.previewText(),
+        document.active(),
+        source.sourceType().name(),
+        source.objectRef() != null ? source.objectRef() : source.url(),
+        source.contentId(),
+        source.version(),
+        contentHash,
+        source.objectRef(),
+        source.unit(),
+        source.topic());
+    return document;
+  }
+
+  /** @param courseCohortId cohorte propietaria.
+   * @param contentId identidad del material en Tema 02.
+   * @return la versión del documento activo de ese material, si lo hay. */
+  public Optional<Integer> activeVersion(UUID courseCohortId, String contentId) {
+    return jdbc
+        .query(
+            "select version from llm.rag_documents where course_cohort_id = ? and content_id = ?"
+                + " and active = true order by version desc limit 1",
+            (rs, rowNum) -> rs.getInt("version"),
+            courseCohortId,
+            contentId)
+        .stream()
+        .findFirst();
+  }
+
+  /** Busca los documentos activos de una cohorte con un `content_id` dado, para
+   * decidir si el nuevo material reemplaza a uno existente (CA3).
+   * @param courseCohortId cohorte propietaria.
+   * @param contentId identidad del material en Tema 02.
+   * @return los documentos activos con ese content_id. */
+  public List<RagDocument> findActiveByContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and content_id = ? and active ="
+            + " true",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId);
+  }
+
+  /** Versiones de un material que todavía pueden activarse o están activas
+   * (#3983): todas las no retiradas, en cualquier estado.
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @return las versiones no retiradas del material */
+  public List<RagDocument> findNotRetiredByContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents where course_cohort_id = ? and content_id = ?"
+            + " and retired_at is null",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId);
+  }
+
+  /** @param courseCohortId cohorte cuyo material se retira (#3985)
+   * @return todas las versiones no retiradas de la cohorte, de cualquier material */
+  public List<RagDocument> findNotRetiredByCourse(UUID courseCohortId) {
+    return jdbc.query(
+        SELECT + COLUMNS + " from llm.rag_documents where course_cohort_id = ? and retired_at is null",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId);
+  }
+
+  /** Versión no retirada ya indexada con ese hash (Tarea #4605, CA2); las
+   * retiradas se excluyen porque no pueden reactivarse ({@link #activate}).
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @param contentHash SHA-256 del contenido
+   * @return la versión no retirada con ese hash, si ya fue indexada */
+  public Optional<RagDocument> findByContentAndHash(
+      UUID courseCohortId, String contentId, String contentHash) {
+    if (courseCohortId == null || contentId == null || contentHash == null) {
+      return Optional.empty();
+    }
+    return jdbc
+        .query(
+            SELECT
+                + COLUMNS
+                + " from llm.rag_documents where course_cohort_id = ? and content_id = ?"
+                + " and content_hash = ? and retired_at is null limit 1",
+            (rs, rowNum) -> mapRow(rs),
+            courseCohortId,
+            contentId,
+            contentHash)
+        .stream()
+        .findFirst();
+  }
+
+  // La búsqueda por hash del indexador corre antes de vectorizar y sin lock:
+  // dos procesos del mismo material la pasan a la vez y, sin este candado, los
+  // dos guardarían sus fragmentos.
+  /** Toma el candado del material hasta el fin de la transacción y repite la
+   * búsqueda por hash (#7608).
+   * @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @param contentHash SHA-256 del contenido, o {@code null}
+   * @throws MaterialAlreadyIndexedException si ya hay una versión con ese hash */
+  public void lockAndRequireNotIndexed(
+      UUID courseCohortId, String contentId, String contentHash) {
+    jdbc.query(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        (RowCallbackHandler) rs -> { },
+        "llm:rag-material:" + courseCohortId + ":" + contentId);
+    findByContentAndHash(courseCohortId, contentId, contentHash)
+        .ifPresent(
+            existing -> {
+              throw new MaterialAlreadyIndexedException(existing);
+            });
+  }
+
+  /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en
+   * una sola transacción; el nuevo ya tiene sus chunks insertados.
+   * @param courseCohortId cohorte propietaria.
+   * @param contentId identidad del material que se reemplaza.
+   * @param newDocumentId documento nuevo que pasa a estar activo. */
+  @Transactional
+  public void replaceActiveMaterial(UUID courseCohortId, String contentId, UUID newDocumentId) {
+    jdbc.update(
+        "update llm.rag_documents set active = false where course_cohort_id = ? and content_id = ?"
+            + " and active = true",
+        courseCohortId,
+        contentId);
+    jdbc.update("update llm.rag_documents set active = true where id = ?", newDocumentId);
+  }
+
+  /** Activa una versión de documento en la cohorte; si posee content_id reemplaza la
+   * versión anterior activa (Shadow Indexing, HU #4008). Rechaza activar un
+   * documento sin fragmentos o volver a una versión más vieja que la activa.
+   * @param courseCohortId cohorte propietaria
+   * @param documentId identificador del documento a activar
+   * @return el documento releído ya con el estado activo resultante */
+  @Transactional
+  public RagDocument activate(UUID courseCohortId, UUID documentId) {
+    var target =
+        jdbc.query(
+            "select content_id, version, chunk_count, retired_at from llm.rag_documents where id = ?"
+                + " and course_cohort_id = ?",
+            rs -> {
+              if (!rs.next()) {
+                return null;
+              }
+              return new Target(
+                  rs.getString("content_id"),
+                  rs.getInt("version"),
+                  rs.getInt("chunk_count"),
+                  rs.getTimestamp("retired_at") != null);
+            },
+            documentId,
+            courseCohortId);
+    if (target == null) {
+      throw new RagDocumentNotFoundException(documentId);
+    }
+    if (target.retired()) {
+      throw new RagDocumentActivationException("El material fue retirado y no puede reactivarse");
+    }
+    if (target.chunkCount() <= 0) {
+      throw new RagDocumentActivationException(
+          "El documento no tiene fragmentos indexados y no puede activarse");
+    }
+    String contentId = target.contentId();
+    if (contentId != null && !contentId.isBlank()) {
+      Integer activeVersion = activeVersion(courseCohortId, contentId).orElse(null);
+      if (activeVersion != null && activeVersion > target.version()) {
+        throw new RagDocumentActivationException(
+            "Ya existe una versión más nueva activa del material");
+      }
+      replaceActiveMaterial(courseCohortId, contentId, documentId);
+    } else {
+      jdbc.update(
+          "update llm.rag_documents set active = true where id = ? and course_cohort_id = ?",
+          documentId,
+          courseCohortId);
+    }
+    // Relee el estado real ya persistido, en la misma transacción: la respuesta
+    // no se fabrica a mano (S6, PR #96).
+    return findById(documentId).orElseThrow(() -> new RagDocumentNotFoundException(documentId));
+  }
+
+  /** Identidad mínima de una versión a activar.
+   * @param contentId identidad del material en Tema 02
+   * @param version versión del material
+   * @param chunkCount cantidad de fragmentos indexados
+   * @param retired si la versión fue retirada explícitamente */
+  private record Target(String contentId, int version, int chunkCount, boolean retired) { }
+
+  private static RagDocument mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+    return new RagDocument(
+        new RagDocument.Identity(
+            rs.getObject("id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("uploaded_at", OffsetDateTime.class)),
+        new RagDocument.Metadata(
+            rs.getString("file_name"),
+            rs.getLong("file_size_bytes"),
+            rs.getInt("page_count"),
+            rs.getInt("chunk_count"),
+            rs.getString("preview_text"),
+            rs.getString("source_type"),
+            rs.getInt("version"),
+            rs.getString("content_id")),
+        new RagDocument.Lifecycle(rs.getBoolean("active")));
+  }
+
+  /** @param collision clave duplicada al escribir una versión
+   * @return {@code true} si es el índice de una sola versión activa (V75) */
+  public static boolean isOneActiveVersionCollision(DuplicateKeyException collision) {
+    for (Throwable cause = collision; cause != null; cause = cause.getCause()) {
+      String message = cause.getMessage();
+      if (message != null && message.contains(ONE_ACTIVE_VERSION_INDEX)) {
+        return true;
+      }
+    }
+    return false;
+  }
+}

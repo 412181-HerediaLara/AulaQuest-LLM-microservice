@@ -1,0 +1,8 @@
+{
+  "type": "urn:tpi:llm:problem:forbidden",
+  "title": "Acceso denegado",
+  "status": 403,
+  "detail": "Se requiere el rol ADMIN para consultar el consumo de IA.",
+  "instance": "/api/llm/admin/consumption/summary",
+  "error": "forbidden"
+}

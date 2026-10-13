@@ -1,0 +1,90 @@
+# Gateway simulado de la demo del tutor (compose.tutor-demo.yaml). Sirve lab/tutor-demo/index.html y
+# reenvía /api/llm/** a llm-service como lo haría el API Gateway real: el navegador nunca aporta
+# identidad; este borde SIEMPRE sobrescribe (o borra) todos los headers de identidad.
+#
+# La imagen oficial de nginx procesa este template con envsubst (solo variables de entorno
+# definidas, como ${TUTOR_SERVICE_ID}); las variables de nginx en minúscula quedan intactas.
+#
+# Cada identidad es un prefijo de ruta, así la página puede mostrar las respuestas del servicio a
+# llamadores distintos sin mandar headers propios:
+#   /api/llm/...                              servicio de desafíos prácticos (Tema 05), sin delegado
+#   /demo/admin/api/llm/...                   backoffice-service con rol ADMIN (telemetría y asignación de modelo)
+#   /demo/servicio-no-confiable/api/llm/...   un servicio que no es el confiable del tutor
+#   /demo/scope-incorrecto/api/llm/...        el servicio confiable, sin el scope llm.tutor.interact
+#   /demo/delegado-otro/api/llm/...           el servicio confiable delegando a OTRO alumno
+#   /demo/delegado-alumno/api/llm/...         el servicio confiable delegando al alumno de la demo
+#
+# Aparte, /demo/metrics lee las métricas del puerto de management (solo lectura), para que la página
+# muestre los contadores del tutor. En la plataforma real ese puerto no sale por el API Gateway.
+
+map $perfil $demo_service_id {
+    ""                     "${TUTOR_SERVICE_ID}";
+    admin                  "backoffice-service";
+    servicio-no-confiable  "courses-service";
+    default                "${TUTOR_SERVICE_ID}";
+}
+
+map $perfil $demo_service_scopes {
+    admin                  "llm.golden-set.manage llm.model-assignment.manage";
+    scope-incorrecto       "otro.scope";
+    default                "llm.tutor.interact";
+}
+
+# Solo el perfil admin lleva rol: las rutas de asignación de modelos piden ADMIN además del scope.
+map $perfil $demo_user_roles {
+    admin                  "ADMIN";
+    default                "";
+}
+
+map $perfil $demo_delegated_user {
+    admin                  "11111111-1111-1111-1111-111111111111";
+    delegado-otro          "22222222-2222-4222-8222-222222222222";
+    delegado-alumno        "b1e2c3d4-0004-4a00-8000-000000000004";
+    default                "";
+}
+
+map $http_x_request_id $demo_correlation_id {
+    ""      $request_id;
+    default $http_x_request_id;
+}
+
+server {
+    listen 8080;
+    resolver 127.0.0.11 ipv6=off valid=10s;
+
+    location = / {
+        root /usr/share/nginx/html;
+        try_files /index.html =404;
+        add_header Cache-Control "no-store";
+    }
+
+    location ~ ^(?:/demo/(?<perfil>admin|servicio-no-confiable|scope-incorrecto|delegado-otro|delegado-alumno))?(?<ruta>/api/llm/.*)$ {
+        set $llm_upstream llm-service:8086;
+        proxy_pass http://$llm_upstream$ruta$is_args$args;
+        proxy_set_header X-Principal-Type "service";
+        proxy_set_header X-Service-Id $demo_service_id;
+        proxy_set_header X-Service-Scopes $demo_service_scopes;
+        # Un valor vacío hace que nginx no reenvíe el header: así se descarta lo que mande el navegador.
+        proxy_set_header X-Delegated-User $demo_delegated_user;
+        proxy_set_header X-User-Id "";
+        proxy_set_header X-User-Roles $demo_user_roles;
+        proxy_set_header X-Teacher-Course-Ids "";
+        proxy_set_header Authorization "";
+        proxy_set_header X-Request-Id $demo_correlation_id;
+        proxy_set_header Host $host;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 10s;
+    }
+
+    location = /demo/metrics {
+        set $llm_management llm-service:8087;
+        proxy_pass http://$llm_management/actuator/prometheus;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 10s;
+        add_header Cache-Control "no-store";
+    }
+
+    location / {
+        return 404;
+    }
+}

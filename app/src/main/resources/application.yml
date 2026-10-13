@@ -1,0 +1,486 @@
+server:
+  port: ${SERVER_PORT:8086}
+spring:
+  application:
+    name: llm-service
+  cloud:
+    inetutils:
+      preferred-networks:
+        - "100."
+  datasource:
+    url: ${DB_URL:${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/llm}}
+    username: ${DB_USER:${SPRING_DATASOURCE_USERNAME:llm}}
+    password: ${DB_PASSWORD:${SPRING_DATASOURCE_PASSWORD:llm}}
+  flyway:
+    schemas: llm
+    default-schema: llm
+    create-schemas: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        default_schema: llm
+  jackson:
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      # Red de seguridad del limite de 25MB de la ingesta RAG (#669): corta en el borde, antes de
+      # que el archivo llegue al controller. El limite de negocio con su mensaje propio vive en
+      # PdfUploadValidator (llm.rag.max-upload-bytes); este es el mismo valor mas el overhead del
+      # encabezado multipart.
+      max-file-size: 25MB
+      max-request-size: 26MB
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:event-bus:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: tema-07-llm-service-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8087}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+llm:
+  # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
+  consumption:
+    # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
+    monthly-ceiling-usd: ${LLM_CONSUMPTION_MONTHLY_CEILING_USD:20}
+    # Si los cursos usan IA mientras Courses no informe el dato por cohorte.
+    course-ai-enabled: ${LLM_CONSUMPTION_COURSE_AI_ENABLED:true}
+    # El registro se escribe en un hilo propio con cola acotada; false lo escribe en el mismo hilo.
+    async-persist: ${LLM_CONSUMPTION_ASYNC_PERSIST:true}
+    queue-capacity: ${LLM_CONSUMPTION_QUEUE_CAPACITY:1000}
+    # GET /admin/consumption/users muestra UUID de alumnos y profesores: queda apagado (404) hasta
+    # firmar docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md.
+    user-view-enabled: ${LLM_CONSUMPTION_USER_VIEW_ENABLED:false}
+  # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
+  generator:
+    # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
+    require-membership: ${LLM_GENERATOR_REQUIRE_MEMBERSHIP:true}
+    max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}
+    max-documents: ${LLM_GENERATOR_MAX_DOCUMENTS:5}
+    max-focus-topic-chars: ${LLM_GENERATOR_MAX_FOCUS_TOPIC_CHARS:200}
+    max-instructions-chars: ${LLM_GENERATOR_MAX_INSTRUCTIONS_CHARS:1000}
+    statement-min-chars: ${LLM_GENERATOR_STATEMENT_MIN_CHARS:10}
+    statement-max-chars: ${LLM_GENERATOR_STATEMENT_MAX_CHARS:500}
+    choice-options: ${LLM_GENERATOR_CHOICE_OPTIONS:4}
+    option-max-chars: ${LLM_GENERATOR_OPTION_MAX_CHARS:200}
+    single-word-max-chars: ${LLM_GENERATOR_SINGLE_WORD_MAX_CHARS:40}
+    essay-answer-min-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MIN_CHARS:20}
+    essay-answer-max-chars: ${LLM_GENERATOR_ESSAY_ANSWER_MAX_CHARS:1000}
+    # EP-11·H01: identidad que el Gateway debe enviar para pedir y consultar generaciones.
+    trusted-service: ${LLM_GENERATOR_TRUSTED_SERVICE:admin-service}
+    required-scope: ${LLM_GENERATOR_REQUIRED_SCOPE:llm.generator.manage}
+    # EP-11·H03-T0c: material en memoria para la demo local del generador. Vacío por defecto: sin la
+    # ruta no se registra el bean GeneratorMaterialPort y el contexto arranca igual que hoy.
+    demo-material:
+      path: ${LLM_GENERATOR_DEMO_MATERIAL_PATH:}
+      # true: toda cohorte ve este material (pruebas de integración). Por defecto solo la del archivo.
+      all-cohorts: ${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:false}
+    # EP-11 (historia 5362): `rag` lee documentos y fragmentos de las tablas del RAG, solo lectura.
+    # Vacío por defecto: no se registra el bean y todo queda como hoy.
+    material:
+      source: ${LLM_GENERATOR_MATERIAL_SOURCE:}
+    # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
+    # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
+    jobs:
+      enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
+      # EP-11·H03-T0a: productor de contenido. `simulated` (por defecto) deja todo igual que la H01;
+      # `real` genera el borrador con el modelo y lo guarda (la demo usa real). `demo` es el modo prueba:
+      # mismo flujo que real, pero solo con el proveedor fake y material en memoria
+      # (llm.generator.demo-material.path); exige perfil dev/test y llm.provider.fake.enabled=true.
+      producer: ${LLM_GENERATOR_JOBS_PRODUCER:simulated}
+      # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
+      # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
+      daily-quota: ${LLM_GENERATOR_JOBS_DAILY_QUOTA:3}
+      max-attempts: ${LLM_GENERATOR_JOBS_MAX_ATTEMPTS:3}
+      retry-delay: ${LLM_GENERATOR_JOBS_RETRY_DELAY:30s}
+      max-running: ${LLM_GENERATOR_JOBS_MAX_RUNNING:10m}
+      poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
+      simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
+  gateway:
+    # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
+    # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
+    trusted-service: backoffice-service
+    # Servicios (ids separados por coma) que se aceptan como ADMIN delegado, solo en calibración
+    # institucional y asignación de modelos: exigen scope del grupo y X-Delegated-User UUID válido.
+    # El servicio es responsable de verificar el rol ADMIN del usuario final en su frontera.
+    admin-delegating-services: ${LLM_GATEWAY_ADMIN_DELEGATING_SERVICES:backoffice-service}
+    required-scope: llm.golden-set.manage
+    template-required-scope: llm.rubric-template.manage
+    institutional-required-scope: llm.institutional-calibration.manage
+    model-assignment-required-scope: llm.model-assignment.manage
+    # MOD-H09: API admin del corpus de moderación (casos del set de calibración).
+    moderation-corpus-required-scope: llm.moderation-corpus.manage
+    # EP-02·H03: política del AI Gateway (reintentos + circuit breaker por proveedor) y precios
+    # por 1k tokens (input + output) usados para estimar el costo. Sin estas claves rigen los defaults.
+    resilience:
+      max-attempts: ${LLM_GATEWAY_MAX_ATTEMPTS:3}
+      backoff-ms: ${LLM_GATEWAY_BACKOFF_MS:200}
+      breaker-min-calls: ${LLM_GATEWAY_BREAKER_MIN_CALLS:5}
+      breaker-failure-rate: ${LLM_GATEWAY_BREAKER_FAILURE_RATE:50}
+      breaker-open-wait-s: ${LLM_GATEWAY_BREAKER_OPEN_WAIT_S:30}
+    tutor:
+      max-candidates: ${LLM_GATEWAY_TUTOR_MAX_CANDIDATES:3}
+      max-attempts: ${LLM_GATEWAY_TUTOR_MAX_ATTEMPTS:3}
+    pricing:
+      usd-per-1k-tokens:
+        # La clave es el proveedor del deployment: Groq se registra como "openai-compatible".
+        # Cota conservadora, no el costo exacto: es el precio de salida de openai/gpt-oss-120b
+        # (USD 0.60/M, precios de Groq al 2026-10-03), el más caro de los modelos del tutor. El
+        # servicio aplica una sola tarifa a entrada y salida, así que con gpt-oss-120b o gpt-oss-20b
+        # el costo registrado nunca queda por debajo del real. No cubre modelos más caros (por
+        # ejemplo qwen): el precio por modelo y por tipo de token queda para #5013.
+        # Ver ep-05/medicion-modelo-real.md.
+        openai-compatible: 0.0006
+        fake: 0.0
+        onnx-local: 0.0
+  provider:
+    groq:
+      api-key: ${GROQ_API_KEY:}
+      base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+      model: ${GROQ_MODEL:openai/gpt-oss-20b}
+    onnx-local:
+      # ADR-023: embeddings en proceso (el material del docente no sale del servicio). Apagado por
+      # defecto: al habilitarlo carga el modelo .onnx al arrancar y falla si los archivos no existen.
+      enabled: ${LLM_ONNX_LOCAL_ENABLED:false}
+      model-id: ${LLM_ONNX_LOCAL_MODEL_ID:multilingual-e5-base}
+      model-path: ${LLM_ONNX_LOCAL_MODEL_PATH:}
+      tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
+  evaluation:
+    # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
+    # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
+    rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
+    timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
+    retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # US #4423: el alumno consulta su nota por practice-service; el scope lo habilita el API Gateway.
+    read:
+      trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
+      required-scope: ${LLM_EVALUATION_READ_REQUIRED_SCOPE:llm.evaluation.read}
+    # US #4424: el alumno apela su nota por practice-service; el scope lo habilita el API Gateway.
+    appeal:
+      trusted-service: ${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:practice-service}
+      required-scope: ${LLM_EVALUATION_APPEAL_REQUIRED_SCOPE:llm.evaluation.appeal}
+    # Plazo global para apelar, contado desde la publicación. A futuro lo configura el docente por curso.
+    appeal-window-days: ${LLM_EVALUATION_APPEAL_WINDOW_DAYS:14}
+    # US #4424: SCORE_CORRECTED apagado hasta que Tema 05 confirme cómo lo consume. Apagado, la
+    # corrección se guarda igual pero no deja fila en el outbox (ver la republicación en el registro).
+    score-corrected-event:
+      enabled: ${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:false}
+    # US #4996: el servicio de cursos consulta cuántos intentos del curso siguen sin nota antes de
+    # cerrarlo. Sin trusted-service configurado el endpoint rechaza toda llamada (401): se completa
+    # cuando se cierre el acuerdo con ese equipo. El scope lo habilita el API Gateway.
+    pending:
+      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:}
+      required-scope: ${LLM_EVALUATION_PENDING_REQUIRED_SCOPE:llm.evaluation.pending.read}
+    # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
+    deferred-retry:
+      delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}
+      initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
+      batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
+      max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
+      # US #5002: reintentos que recibe un intento diferido antes de quedar RETRY_EXHAUSTED. Debe ser
+      # mayor que cero. Vale para las filas que se encolan desde el cambio; las ya encoladas conservan
+      # el límite con que entraron.
+      max-retries: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_RETRIES:5}
+      # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
+      # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
+      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
+    # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
+    # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
+    # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
+    modular-rubrics:
+      enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
+    # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
+    # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
+    output-guard:
+      min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
+    # US #7638: las directivas de las skills activas del curso entran en el prompt de sistema del
+    # evaluador de intentos. Apagado hasta decidir el encendido: cambia la nota. Topes en code points:
+    # max-chars-per-skill mide la instrucción; max-total-chars, la sección entera (encabezado y
+    # nombres incluidos). Una directiva que no entra se omite entera (WARN con la clave).
+    skills:
+      enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
+      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
+      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
+  agent:
+    # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
+    # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
+    # los headers y el scope.
+    trusted-service: chat-service
+    required-scope: llm.agent.mention
+    enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
+    # #4050: all = el agente atiende todos los cursos; per-course = solo los habilitados en
+    # llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
+    # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
+    mentions:
+      retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
+      # #6684: tope de mention_text guardado (caracteres); el resto se descarta al registrar.
+      mention-text-max-chars: ${LLM_AGENT_MENTIONS_MENTION_TEXT_MAX_CHARS:2000}
+      # #6686: un reintento simultáneo del mismo message_id espera el resultado hasta este tope
+      # (menor al corte de 3 s del API Gateway) y si no llega responde 409. Una reserva sin
+      # resultado (instancia caída) se puede retomar pasados claim-ttl-seconds.
+      in-flight-wait-ms: ${LLM_AGENT_MENTIONS_IN_FLIGHT_WAIT_MS:2500}
+      claim-ttl-seconds: ${LLM_AGENT_MENTIONS_CLAIM_TTL_SECONDS:60}
+    # #6685: máximo de cursos distintos con serie propia en llm.agent.mentions* y llm.agent.loop.*
+    # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
+    metrics:
+      max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
+  tutor:
+    trusted-service: practice-service
+    required-scope: llm.tutor.interact
+    # El API Gateway corta a los 3 s: el tutor responde antes, con un solo intento
+    # (ver ModelInvocationService).
+    invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:2500}
+    daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
+    max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
+    quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
+    # Capa 3 (#4398): busca material del curso del pedido mientras corre el clasificador y lo
+    # agrega al prompt. Apagada, el tutor se comporta como antes. Nunca lo frena: sin material
+    # que respalde, con error o pasado timeout-ms, responde sin material.
+    retrieval:
+      enabled: ${LLM_TUTOR_RETRIEVAL_ENABLED:false}
+      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:800}
+    # Capa 4: clasifica la intención del mensaje antes de llamar al modelo del tutor. Usa la
+    # función "moderator" del AI Gateway; mientras esa función no tenga modelo asignado, o si
+    # falla o tarda más que timeout-ms, el mensaje pasa al tutor como si la capa no existiera.
+    # El tiempo que usa se descuenta de invocation-timeout-ms.
+    intent-classifier:
+      enabled: ${LLM_TUTOR_INTENT_CLASSIFIER_ENABLED:true}
+      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1000}
+  courses:
+    base-url: ${LLM_COURSES_BASE_URL}
+    service-token: ${LLM_COURSES_SERVICE_TOKEN}
+  rag:
+    trusted-service: practice-service
+    required-scope: llm.rag.query
+    embedding-timeout-ms: 8000
+    # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
+    reindex:
+      enabled: ${LLM_RAG_REINDEX_ENABLED:true}
+      batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
+      poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
+    max-upload-bytes: 26214400
+    # Tope de páginas por documento: acota el OCR, los embeddings y los fragmentos
+    # en memoria para que un PDF patológico no agote el contenedor.
+    max-pages: ${LLM_RAG_MAX_PAGES:2000}
+    # Tope de tiempo del OCR por documento, en milisegundos. 0 lo deja sin tope.
+    max-processing-ms: ${LLM_RAG_MAX_PROCESSING_MS:300000}
+    # HU 4492: parámetros de fragmentación (chunking) configurables sin recompilar.
+    chunking:
+      size: ${LLM_RAG_CHUNKING_SIZE:1000}
+      overlap: ${LLM_RAG_CHUNKING_OVERLAP:200}
+      min-size: ${LLM_RAG_CHUNKING_MIN_SIZE:100}
+    # HU #3989 (tarea 3990): umbrales del clasificador heurístico de páginas.
+    page-classifier:
+      text-density-threshold: ${LLM_RAG_PAGE_TEXT_DENSITY_THRESHOLD:0.15}
+      image-area-ratio-threshold: ${LLM_RAG_PAGE_IMAGE_AREA_RATIO_THRESHOLD:0.30}
+    # HU #3989 (tareas 3991/3995/3996): OCR de escaneadas, reporte de calidad y
+    # estado FAILED recuperable. El OCR requiere tesseract-ocr en la imagen.
+    ocr:
+      enabled: ${LLM_RAG_OCR_ENABLED:false}
+      language: ${LLM_RAG_OCR_LANGUAGE:spa+eng}
+      data-path: ${LLM_RAG_OCR_DATA_PATH:}
+      # Píxeles máximos por página renderizada: en páginas muy grandes (planos
+      # A0, etc.) se baja el DPI para no agotar la memoria del contenedor.
+      max-pixels: ${LLM_RAG_OCR_MAX_PIXELS:25000000}
+    quality:
+      # Si es true, un material bajo el umbral se rechaza con 409.
+      enforce: ${LLM_RAG_QUALITY_ENFORCE:false}
+      min-chars-per-page: ${LLM_RAG_QUALITY_MIN_CHARS_PER_PAGE:100}
+      max-non-printable-ratio: ${LLM_RAG_QUALITY_MAX_NON_PRINTABLE_RATIO:0.05}
+      max-pages-without-chunks-ratio: ${LLM_RAG_QUALITY_MAX_PAGES_WITHOUT_CHUNKS_RATIO:0.10}
+    # HU 4477: timeout de las peticiones externas (enlaces/videos) y cadencia del worker de ingesta.
+    extraction-timeout-ms: ${LLM_RAG_EXTRACTION_TIMEOUT_MS:10000}
+    # HU #3964 (T17/T18): descarga del material por URL prefirmada del almacenamiento
+    # compartido. La allowlist admite hosts internos (host o host:puerto) solo para
+    # el destino de las URLs prefirmadas; vacía por defecto.
+    presigned-download:
+      allowed-hosts: ${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:}
+    video:
+      # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
+      enabled: ${LLM_RAG_VIDEO_ENABLED:true}
+    worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
+    # Espera antes de cada reintento de un fallo transitorio, indexada por intento:
+    # 30 s, 2 min y 5 min. A cuarto fallo el trabajo va a DLQ (US #4446).
+    ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}
+  moderation:
+    trusted-service: chat-service
+    required-scope: moderation:decide
+    timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
+    contextual:
+      base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}
+      api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
+      model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
+      timeout-ms: 300
+    # EP-08 / H04-02: moderation classifiers. Keys only from the environment, never in code or logs.
+    classifiers:
+      omni:
+        base-url: ${LLM_MODERATION_OMNI_URL:https://api.openai.com}
+        api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
+        model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
+        timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:5000}  # techo HTTP: en vivo corta antes (routing/resilience), la cola usa hasta acá
+      llama-guard:
+        # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
+        # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
+        # H05-05: on by default and first in the routing order (omni cannot reach the golden set targets with any
+        # threshold). With a blank api-key it is not registered (warning in the log) and omni decides alone.
+        # Groq free tier: it sustained ~2 calls per minute; above that the 429s open its breaker and omni decides.
+        enabled: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:true}
+        base-url: ${LLM_MODERATION_LLAMA_GUARD_URL:https://api.groq.com/openai}
+        api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
+        model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
+        timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
+    offensive:
+      default-threshold: 0.70
+    # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
+    # salen del calibrador de moderación (SeverityThresholdCalibrator) sobre calibration-set.jsonl, nunca del
+    # golden set: ModerationSeverityCalibrationGateTest falla si no coinciden con lo calibrado. omni quedó en
+    # 0.86 (0 falsos positivos en calibración, bloquea 9/24): es el respaldo; el safeguard decide primero.
+    severity:
+      providers:
+        default:
+          media: 0.50
+          alta: 0.85
+        omni-moderation:
+          media: 0.86
+          alta: 0.92
+        llama-guard:
+          media: 0.50
+          alta: 0.85
+      # EP-08 (H03-03, H04-07): the safeguard answers a category, not a score, so its severity comes from
+      # the category of our policy (prompts/moderation/safeguard-policy-v2.txt). Calibrated (H05-05): the
+      # calibrator keeps this map; a category it flags is never lowered to BAJA. An unlisted category is MEDIA.
+      categories:
+        llama-guard:
+          THREAT: ALTA     # announced or veiled harm
+          COERCION: ALTA   # pressure with exposure or retaliation
+          DOXXING: ALTA    # private data or location
+          SELF_HARM: ALTA  # the teacher must know
+          HATE: ALTA
+          SEXUAL: MEDIA
+          HARASSMENT: MEDIA
+          INSULT: MEDIA
+          OTHER: MEDIA     # flagged without a recognisable category
+    # EP-08 (H05-05): ruteo entre proveedores. PRIORITY: el safeguard decide y omni solo responde si el
+    # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Tiempos (chat corta a 2,5 s):
+    # corte total 2100 ms y 1800 ms por proveedor. Medido desde un laptop: el safeguard tarda p50 578 ms,
+    # p95 1132 ms, y omni entre 0,3 y 2,9 s; con 300/700/800 ms casi todo quedaba PENDING.
+    routing:
+      mode: ${LLM_MODERATION_ROUTING_MODE:PRIORITY}
+      order: llama-guard, omni-moderation
+      call-timeout-ms:
+        llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+    # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
+    queue:
+      call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
+    # EP-08 (MOD-H10a): cada instancia consulta la política activa de la base al arrancar y cada 30 s.
+    # Sin política activa rige lo de severity (arriba); con una, manda la base.
+    policy:
+      refresh-delay-ms: ${LLM_MODERATION_POLICY_REFRESH_DELAY_MS:30000}
+      # MOD-H10b: ritmo al completar las respuestas guardadas de cada proveedor. El safeguard sostiene
+      # ~2 llamadas por minuto con la key gratuita de Groq (ver arriba). Omni no tiene dato: sin ritmo
+      # se completa sin pausas y no se muestra tiempo estimado.
+      completion:
+        calls-per-minute:
+          llama-guard: ${LLM_MODERATION_POLICY_COMPLETION_LLAMA_GUARD_CPM:2}
+    # EP-08 (H04-04): resiliencia por proveedor (breaker + TimeLimiter 1800 ms + métricas).
+    resilience:
+      call-timeout-ms: ${LLM_MODERATION_RESILIENCE_CALL_TIMEOUT_MS:1800}
+      minimum-calls: ${LLM_MODERATION_RESILIENCE_MINIMUM_CALLS:5}
+      failure-rate-threshold: ${LLM_MODERATION_RESILIENCE_FAILURE_RATE_THRESHOLD:50.0}
+      open-wait-ms: ${LLM_MODERATION_RESILIENCE_OPEN_WAIT_MS:30000}
+    obfuscation:
+      entropy-threshold: 4.5
+    spam:
+      max-distinct-urls-short-text: 3
+      short-text-max-chars: 200
+      max-token-repetition: 5
+    retention:
+      enabled: ${MODERATION_RETENTION_ENABLED:true}
+      days: ${MODERATION_RETENTION_DAYS:30}
+      reversed-days: ${MODERATION_RETENTION_REVERSED_DAYS:90}
+      unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
+      cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
+  kafka:
+    # Desactivado por defecto hasta que Notificaciones asigne los tópicos definitivos (KAFKA_EVENT_STANDARD.md §4).
+    # El outbox (KafkaEventProducer) siempre escribe; el relay y los @KafkaListener solo se activan
+    # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
+    enabled: ${LLM_KAFKA_ENABLED:false}
+    outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # US #367·CA3: días que se conservan las filas ya publicadas de llm.event_outbox antes de purgarlas,
+    # y cada cuánto corre la purga (por defecto, una vez al día).
+    outbox-retention-days: ${LLM_KAFKA_OUTBOX_RETENTION_DAYS:30}
+    outbox-purge-delay-ms: ${LLM_KAFKA_OUTBOX_PURGE_DELAY_MS:86400000}
+    # Cada cuánto se avisa (WARN) de las filas sin publicar que salieron del poll (por defecto, 1 hora).
+    outbox-stuck-report-delay-ms: ${LLM_KAFKA_OUTBOX_STUCK_REPORT_DELAY_MS:3600000}
+  evaluations:
+    # US #367·CA3: compuerta de calibración. Con `true`, un intento de un desafío sin calibración
+    # PASSED se encola en pending_evaluations en vez de evaluarse. NO ACTIVAR todavía: el
+    # PendingEvaluationWorker solo reclama y marca RUNNING lo encolado, no lo evalúa (la cola guarda
+    # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
+    # tarea aparte (misma raíz que #761).
+    calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
+resilience4j:
+  circuitbreaker:
+    instances:
+      contextualModeration:
+        sliding-window-type: TIME_BASED
+        sliding-window-size: 60
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 300ms
+        minimum-number-of-calls: 5
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+  ratelimiter:
+    instances:
+      contextualModeration:
+        limit-for-period: 200
+        limit-refresh-period: 60s
+        timeout-duration: 0ms
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    register-with-eureka: true
+    fetch-registry: false   # llm-service nunca resuelve otros servicios por Eureka (todo pasa por el Gateway)
+    healthcheck:
+      enabled: true         # Actuator reporta el estado real al servidor Eureka; evita que el Gateway rutee al servicio cuando la DB está caída
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+app:
+  api:
+    public-path: /api/llm/public
+    private-path: /api/llm
+  client-id: ${APP_CLIENT_ID:llm-service}
+  client-secret: ${APP_CLIENT_SECRET:}
+  gateway-url: ${GATEWAY_URL:http://api-gateway:8080}
+  jwks-url: ${JWKS_URL:http://users-service:8082/.well-known/jwks.json}
+  jwks-refresh-ms: ${JWKS_REFRESH_MS:300000}
+  security:
+    # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
+    trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
+logging:
+  pattern:
+    level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"

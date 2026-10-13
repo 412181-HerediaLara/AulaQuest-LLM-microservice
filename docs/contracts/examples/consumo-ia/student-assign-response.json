@@ -1,0 +1,12 @@
+{
+  "student_id": "7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10",
+  "allocated_usd": "0.1000",
+  "consumed_usd": "0.0000",
+  "remaining_usd": "0.1000",
+  "minimum_usd": "0.0000",
+  "course_pool": {
+    "total_usd": "10.0000",
+    "allocated_usd": "6.5000",
+    "available_usd": "3.5000"
+  }
+}
