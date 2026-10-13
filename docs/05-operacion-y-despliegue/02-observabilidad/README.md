@@ -46,3 +46,16 @@ material" del contrato con Cursos.
 y `version`, acotadas por instancia (`LLM_RAG_MATERIAL_METRICS_MAX_PAIRS`, TTL
 `LLM_RAG_MATERIAL_METRICS_IDLE_TTL`). Se registran de forma perezosa: aparecen tras la primera
 operación de un material. Los agregados sin `materialId`/`version` siguen disponibles siempre.
+
+## Monitor de resultados de ingesta (por réplica)
+
+`RagIngestionObservationWorker` corre **en cada réplica** del servicio: su conjunto
+`alreadyReportedMissing` y los gauges `llm.rag.ingestion.observation.*` son **locales a cada
+instancia**. Con N réplicas, la misma ausencia puede quedar registrada en el log N veces y cada
+réplica expone sus propios valores; las alertas `RagMaterialResultMissing`,
+`RagMaterialResultOutboxDelayed` y `RagIngestionObservationUnhealthy` se evalúan sobre cada serie y
+Prometheus las agrega (`sum`/`max`).
+
+Esa deduplicación de logs entre réplicas **no es un objetivo**: la evidencia dura de "un resultado
+por material y versión" vive en `llm.event_outbox`, y la fija el reporter con la guarda de
+idempotencia (#7611).
