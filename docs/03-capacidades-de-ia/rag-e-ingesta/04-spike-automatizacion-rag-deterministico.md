@@ -1894,6 +1894,30 @@ conserva. En el estado actual del código, Jina solo entra por Vía A (ver §10.
     Gemini: embed()) o migración (e5-small 384). Nada de eso se hizo: son §3.
 -->
 
+#### 10.7.12. Costo real por M1 y vista K/MRR (2026-10-13)
+
+Corrida de método sobre el **entorno local** con `embedding` asignado a **Gemini**
+(`gemini-embedding-001`). Números **reales** del entorno de desarrollo (no del pod objetivo ni del
+corpus de cátedra). Detalle en
+[`medicion-costo-embeddings-y-vista-kmrr.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/medicion-costo-embeddings-y-vista-kmrr.md).
+
+- **Costo:** 290 llamadas de embedding, **728 839 tokens** de entrada (176 `OK`, 112
+  `PROVIDER_ERROR`, 2 `BREAKER_OPEN`). Con el precio verificado de Gemini (**USD 0,15 / 1M**, tier
+  pago; 2026-10-13), el costo **derivado** es **USD 0,1093** (todo lo enviado) o **USD 0,0084** (solo
+  `OK`).
+- **Hallazgo y cierre (registro de costo):** `llm.ai_model_price` estaba **vacía**, así que el
+  servicio registraba **`cost_usd = 0`** en todas las llamadas. Se cargó el precio de
+  `gemini-embedding-001` (`0,000150` USD/1K de entrada; un `INSERT`, no una migración) y se
+  **verificó con una llamada real** (165 tokens → `cost_usd = 0,00002475`): el costo ya se registra
+  correcto. Las llamadas previas quedan históricas en `0` (no se recalculan).
+- **Vista K/MRR:** `rankFor` **acota `rank_found` a 3**, por lo que `recall@5` y el MRR **no salen de
+  `rank_found`**; la consulta de referencia los calcula desde `retrieved_chunk_ids` (ya persistido),
+  **sin migración**. Compila y corre; hoy devuelve 0 filas porque el entorno no tiene corridas.
+
+> Con esto, el **método** de costo y de K/MRR queda listo y probado; los **valores definitivos**
+> siguen sujetos a cargar el precio y a correr el set persistido (idealmente con corpus de cátedra
+> `#4000`).
+
 ---
 
 ## 11. Historias derivadas propuestas (CA5)

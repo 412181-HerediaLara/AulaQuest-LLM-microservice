@@ -48,8 +48,13 @@
   ganador final** ni fija el proveedor, que sigue siendo configuración. (b) **Contrato con Tema 02:**
   se **resuelven** tres de sus cuatro puntos abiertos —columnas `unit`/`topic` (migración
   `V97__rag_material_unit_topic.sql`), tope de **20 MB** fijado en el AsyncAPI y payload de
-  `COURSE_ARCHIVED` confirmado (#3985)—; queda abierto solo `visibility`. El modo SIN IA sigue
-  **sin implementar** y ninguna de las decisiones estructurales (`Pendientes` #4–#6, #9–#11) cambia.
+  `COURSE_ARCHIVED` confirmado (#3985)—; queda abierto solo `visibility`. (c) **Costo y K/MRR:** se
+  midió el costo real de embeddings por M1 (290 llamadas, 728 839 tokens; con el precio verificado de
+  Gemini, **≈ USD 0,109**) y se dejó una vista K/MRR sin migración; el costo **registrado** estaba en
+  0 porque `ai_model_price` estaba **vacía** —se cargó el precio y se **verificó** (165 tokens →
+  USD 0,00002475)—. El modo SIN IA sigue **sin implementar** y ninguna de las decisiones estructurales
+  (`Pendientes` #4–#6, #9–#11) cambia. Detalle en
+  [`medicion-costo-embeddings-y-vista-kmrr.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/medicion-costo-embeddings-y-vista-kmrr.md).
 
 ## Contexto
 
@@ -471,7 +476,9 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
    requiere migración (aprobación §3).
 8. **Completar el plan de medición por capas** (`§10.1`–`§10.4`) al correr el set con corpus real de
    cátedra (`#4000`), incluyendo la **vista parametrizable de K/MRR** (sin migración) y la mitigación
-   del **riesgo del juez LLM** (`§10.5`).
+   del **riesgo del juez LLM** (`§10.5`). La vista K/MRR ya tiene su **consulta de referencia**
+   (reporte de medición 2026-10-13); ojo: `rank_found` está **acotado a 3**, así que K>3 se calcula
+   desde `retrieved_chunk_ids`, no de esa columna.
 9. **Opciones estructurales a evaluar** (`§6`–`§6.2`): filtrado por metadatos de tiempo/versión,
    granularidad múltiple, cuantización y caché semántico. Cada adopción exige su propia aprobación §3;
    el ADR **no** las da por adoptadas.
