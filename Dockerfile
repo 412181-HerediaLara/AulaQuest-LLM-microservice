@@ -9,6 +9,6 @@ RUN apt-get update \
         tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /build/app/target/llm-service-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=build /build/app/target/llm-service-1.0.0.jar app.jar
 EXPOSE 8086 8087
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
