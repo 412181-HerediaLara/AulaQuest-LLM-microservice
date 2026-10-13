@@ -1,0 +1,12 @@
+/* EP-08 / MOD-H13 — tokens de la demo de moderación. */
+:root {
+  --ink: #163247;
+  --muted: #687b8d;
+  --accent: #0876c9;
+  --line: #dce5ee;
+  --surface: #f6f9fc;
+  --display: 'DM Sans', system-ui, sans-serif;
+  --body: 'DM Sans', system-ui, sans-serif;
+  --mono: 'DM Mono', ui-monospace, monospace;
+}
+body { margin: 0; background: var(--surface); color: var(--ink); font-family: var(--body); }

@@ -102,7 +102,9 @@ llm:
     jobs:
       enabled: ${LLM_GENERATOR_JOBS_ENABLED:false}
       # EP-11·H03-T0a: productor de contenido. `simulated` (por defecto) deja todo igual que la H01;
-      # `real` genera el borrador con el modelo y lo guarda (la demo usa real).
+      # `real` genera el borrador con el modelo y lo guarda (la demo usa real). `demo` es el modo prueba:
+      # mismo flujo que real, pero solo con el proveedor fake y material en memoria
+      # (llm.generator.demo-material.path); exige perfil dev/test y llm.provider.fake.enabled=true.
       producer: ${LLM_GENERATOR_JOBS_PRODUCER:simulated}
       # Pedidos por día (UTC) de un docente en un curso-cohorte. Valor estándar de prueba: luego
       # dependerá del plan. La demo lo sube con LLM_GENERATOR_JOBS_DAILY_QUOTA.
@@ -322,7 +324,7 @@ llm:
     ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}
   moderation:
     trusted-service: chat-service
-    required-scope: moderation:decide
+    required-scope: llm.moderation.decide
     timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
     contextual:
       base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}

@@ -1,0 +1,6 @@
+<div class="tabs" role="tablist" aria-label="Secciones de la consola" (keydown)="onKey($event)">
+  @for (one of tabs(); track one.id) {
+    <button type="button" role="tab" class="tab" [id]="'tab-' + one.id" [attr.aria-selected]="active() === one.id"
+            [attr.aria-controls]="'panel-' + one.id" [attr.tabindex]="active() === one.id ? 0 : -1" (click)="selected.emit(one.id)">{{ one.label }}</button>
+  }
+</div>

@@ -10,7 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Validador de identidad y alcance M2M para endpoints de moderación (POST
  * /moderation/v1/decisions). Exige JWT o cabeceras de Gateway con el scope
- * requerido ('moderation:decide'). */
+ * requerido ('llm.moderation.decide'). */
 @Component
 public class ModerationGatewayAuthorization {
 
@@ -27,7 +27,7 @@ public class ModerationGatewayAuthorization {
    * @param workbenchParam si el modo workbench está habilitado */
   public ModerationGatewayAuthorization(
       @Value("${llm.moderation.trusted-service:chat-service}") String trustedServiceParam,
-      @Value("${llm.moderation.required-scope:moderation:decide}") String requiredScopeParam,
+      @Value("${llm.moderation.required-scope:llm.moderation.decide}") String requiredScopeParam,
       @Value("${llm.workbench.enabled:false}") boolean workbenchParam) {
     this.trustedService = trustedServiceParam;
     this.requiredScope = requiredScopeParam;
@@ -35,7 +35,7 @@ public class ModerationGatewayAuthorization {
   }
 
   /** Valida que la petición cuente con la autenticación requerida y el scope
-   * 'moderation:decide'. Si no cumple los requisitos, lanza
+   * 'llm.moderation.decide'. Si no cumple los requisitos, lanza
    * ResponseStatusException con 401 UNAUTHORIZED según CA5. */
   public void requireScope() {
     if (workbench) {

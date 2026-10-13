@@ -1,0 +1,209 @@
+@if (error(); as message) {
+  <div class="alert alert-danger" role="alert">
+    <span>{{ message }}</span>
+    <button type="button" class="small" (click)="error.set(null)">Descartar</button>
+  </div>
+}
+@if (notice(); as message) {
+  <div class="alert alert-ok" role="status">
+    <span>{{ message }}</span>
+    <button type="button" class="small" (click)="notice.set(null)">Descartar</button>
+  </div>
+}
+
+<div class="layout">
+  <section class="card" aria-labelledby="categories-heading">
+    <h2 id="categories-heading">Categorías</h2>
+    <p class="hint">Cada categoría tiene una severidad; los casos nuevos tienen que coincidir con la de su categoría.</p>
+    @if (categories().length) {
+      <table>
+        <thead><tr><th scope="col">Categoría</th><th scope="col">Severidad</th><th scope="col">Protegida</th><th scope="col">Calibración</th><th scope="col">Golden</th><th scope="col"></th></tr></thead>
+        <tbody>
+          @for (one of categories(); track one.category) {
+            <tr>
+              <td><code>{{ one.category }}</code></td>
+              <td><span [class]="severityClass(one.severity)">{{ one.severity }}</span></td>
+              <td>{{ one.protected ? 'sí' : 'no' }}</td>
+              <td>{{ one.calibration_cases }}</td>
+              <td>{{ one.golden_cases }}</td>
+              <td><button type="button" class="small" (click)="setFilter('category', one.category)">Ver casos</button></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="hint">Todavía no hay categorías para mostrar.</p>
+    }
+  </section>
+
+  <section class="card" aria-labelledby="search-heading">
+    <h2 id="search-heading">Buscador</h2>
+    <p class="hint">Escribí 2 o más letras: sugiere casos y categorías que contienen lo escrito.</p>
+    <label>Buscar
+      <input type="search" maxlength="200" autocomplete="off" [value]="query()" (input)="onQuery($any($event.target).value)" />
+    </label>
+    @if (suggestions(); as found) {
+      @if (found.cases.length || found.categories.length) {
+        <h3>Categorías</h3>
+        <div class="actions">
+          @for (name of found.categories; track name) {
+            <button type="button" class="small" (click)="pickCategory(name)">{{ name }}</button>
+          } @empty {
+            <span class="hint">Ninguna.</span>
+          }
+        </div>
+        <h3>Casos</h3>
+        <ul class="suggest">
+          @for (one of found.cases; track one.id) {
+            <li>
+              <button type="button" class="small" (click)="pickCase(one)">
+                <code>{{ one.case_ref }}</code> · {{ one.dataset }} · {{ one.category }}
+              </button>
+              <span class="snippet">{{ one.snippet }}</span>
+            </li>
+          } @empty {
+            <li class="hint">Ninguno.</li>
+          }
+        </ul>
+      } @else {
+        <p class="hint" role="status">Sin coincidencias.</p>
+      }
+    }
+  </section>
+
+  <section class="card wide" aria-labelledby="cases-heading">
+    <h2 id="cases-heading">Casos del corpus
+      @if (corpusVersion(); as version) { <small class="hint">· versión del corpus {{ version }}</small> }
+    </h2>
+    <div class="filters">
+      <label>Set
+        <select [value]="dataset()" (change)="setFilter('dataset', $any($event.target).value)">
+          <option value="">Todos</option>
+          <option value="CALIBRATION">Calibración</option>
+          <option value="GOLDEN">Golden</option>
+        </select>
+      </label>
+      <label>Categoría
+        <select [value]="category()" (change)="setFilter('category', $any($event.target).value)">
+          <option value="">Todas</option>
+          @for (one of categories(); track one.category) {
+            <option [value]="one.category" [selected]="one.category === category()">{{ one.category }}</option>
+          }
+        </select>
+      </label>
+      <label>Severidad
+        <select [value]="severity()" (change)="setFilter('severity', $any($event.target).value)">
+          <option value="">Todas</option>
+          @for (one of severities; track one) {
+            <option [value]="one" [selected]="one === severity()">{{ one }}</option>
+          }
+        </select>
+      </label>
+      <button type="button" class="btn-primary" (click)="startCreate()">Agregar caso</button>
+    </div>
+
+    @if (loading()) {
+      <p class="hint" role="status">Cargando…</p>
+    }
+    @if (cases().length) {
+      <table>
+        <thead>
+          <tr><th scope="col">Ref</th><th scope="col">Set</th><th scope="col">Categoría</th><th scope="col">Severidad</th><th scope="col">Bloquea</th><th scope="col">Mensaje</th><th scope="col"></th></tr>
+        </thead>
+        <tbody>
+          @for (one of cases(); track one.id) {
+            <tr>
+              <td><code>{{ one.case_ref }}</code></td>
+              <td>{{ one.dataset }}</td>
+              <td>{{ one.category }}</td>
+              <td><span [class]="severityClass(one.expected_severity)">{{ one.expected_severity }}</span></td>
+              <td>{{ one.expected_block ? 'sí' : 'no' }}</td>
+              <td class="text">{{ one.candidate }}</td>
+              <td class="row-actions">
+                @if (one.dataset === 'CALIBRATION') {
+                  <button type="button" class="small" (click)="startEdit(one)">Editar</button>
+                  <button type="button" class="small" (click)="askDelete(one)">Eliminar</button>
+                } @else {
+                  <span class="hint">solo lectura</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <div class="pager">
+        <button type="button" class="small" [disabled]="page() === 0" (click)="goTo(page() - 1)">Anterior</button>
+        <span>Página {{ page() + 1 }} de {{ pages() }} · {{ total() }} casos</span>
+        <button type="button" class="small" [disabled]="page() + 1 >= pages()" (click)="goTo(page() + 1)">Siguiente</button>
+      </div>
+    } @else if (!loading()) {
+      <p class="hint">No hay casos con esos filtros.</p>
+    }
+
+    @if (deleting(); as target) {
+      <div class="panel" role="group" aria-labelledby="delete-heading">
+        <h3 id="delete-heading">Eliminar el caso {{ target.case_ref }}</h3>
+        <label>Motivo de la baja *
+          <input type="text" maxlength="500" [value]="deleteReason()" (input)="deleteReason.set($any($event.target).value)" />
+        </label>
+        @if (deleteError(); as message) {
+          <p class="problem" role="alert">{{ message }}</p>
+        }
+        <div class="actions">
+          <button type="button" class="btn-danger" [disabled]="deletingNow()" (click)="confirmDelete()">{{ deletingNow() ? 'Eliminando…' : 'Eliminar' }}</button>
+          <button type="button" class="secondary" [disabled]="deletingNow()" (click)="cancelDelete()">Cancelar</button>
+        </div>
+      </div>
+    }
+  </section>
+
+  @if (formOpen()) {
+    <section class="card wide" aria-labelledby="form-heading">
+      <h2 id="form-heading">{{ editingId() ? 'Editar caso' : 'Agregar caso al set de calibración' }}</h2>
+      <form (submit)="$event.preventDefault(); save()" novalidate>
+        <label>Mensaje -2 <small>(opcional)</small>
+          <input type="text" maxlength="512" [value]="formContextMinus2()" (input)="formContextMinus2.set($any($event.target).value)" />
+        </label>
+        <label>Mensaje -1 <small>(opcional)</small>
+          <input type="text" maxlength="512" [value]="formContextMinus1()" (input)="formContextMinus1.set($any($event.target).value)" />
+        </label>
+        <label>Candidato (el mensaje que se juzga) *
+          <input type="text" maxlength="4096" required [value]="formCandidate()" (input)="formCandidate.set($any($event.target).value)" />
+        </label>
+        <label>Mensaje +1 <small>(opcional)</small>
+          <input type="text" maxlength="512" [value]="formContextPlus1()" (input)="formContextPlus1.set($any($event.target).value)" />
+        </label>
+        <label>Categoría *
+          <select [value]="formCategory()" (change)="onCategory($any($event.target).value)">
+            <option value="">Elegí una categoría</option>
+            @for (one of categories(); track one.category) {
+              <option [value]="one.category" [selected]="one.category === formCategory()">{{ one.category }}</option>
+            }
+          </select>
+        </label>
+        <label>Severidad
+          <select [value]="formSeverity()" (change)="formSeverity.set($any($event.target).value)">
+            @for (one of severities; track one) {
+              <option [value]="one" [selected]="one === formSeverity()">{{ one }}</option>
+            }
+          </select>
+          <small>Se completa con la de la categoría; el servicio exige que coincidan. Bloquea: {{ formSeverity() === 'LOW' ? 'no' : 'sí' }}.</small>
+        </label>
+        <label class="check"><input type="checkbox" [checked]="formDoubtful()" (change)="formDoubtful.set($any($event.target).checked)" /> Caso dudoso</label>
+        <label>Notas <small>(opcional)</small>
+          <input type="text" [value]="formNotes()" (input)="formNotes.set($any($event.target).value)" />
+        </label>
+        <label>Motivo del cambio *
+          <input type="text" maxlength="500" required [value]="formReason()" (input)="formReason.set($any($event.target).value)" />
+        </label>
+        @if (formError(); as message) {
+          <p class="problem" role="alert">{{ message }}</p>
+        }
+        <div class="actions">
+          <button type="submit" class="btn-primary" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar' }}</button>
+          <button type="button" class="secondary" [disabled]="saving()" (click)="cancelForm()">Cancelar</button>
+        </div>
+      </form>
+    </section>
+  }
+</div>

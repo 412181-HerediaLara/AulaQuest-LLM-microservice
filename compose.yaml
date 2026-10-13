@@ -43,6 +43,12 @@ services:
       # como practical-challenge-service (su tpi-integration.yml): mismo default que mesh, server y
       # scripts/probar-bot-tutor.sh. Contra un cliente con el default del contrato, practice-service.
       LLM_TUTOR_TRUSTEDSERVICE: ${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}
+      # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
+      # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
+      # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal
+      # tienen que estar en el needs de su tpi-integration.yml y en el offers del nuestro.
+      LLM_EVALUATION_READ_TRUSTED_SERVICE: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:-practical-challenge-service}
+      LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: ${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}
       # Local se prueba contra el bot (provider fake), que exige el perfil dev y el flag.
       # Ojo: en el primer arranque FakeFunctionDefaultsSeed guarda en llm-postgres-data una asignación fake para
       # TUTOR y EVALUATOR, y nunca pisa una existente. Apagar el flag (o sumar compose.groq.yaml) no la cambia:

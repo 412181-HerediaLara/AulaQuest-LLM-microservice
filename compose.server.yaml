@@ -88,6 +88,12 @@ services:
       # como practical-challenge-service (su tpi-integration.yml), y es el X-Service-Id que manda el Gateway:
       # con otro valor el tutor responde 401 a todas sus llamadas.
       LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}"
+      # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
+      # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
+      # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal
+      # tienen que estar en el needs de su tpi-integration.yml y en el offers del nuestro.
+      LLM_EVALUATION_READ_TRUSTED_SERVICE: "${LLM_EVALUATION_READ_TRUSTED_SERVICE:-practical-challenge-service}"
+      LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: "${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
@@ -96,12 +102,29 @@ services:
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
       LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:?falta LLM_COURSES_SERVICE_TOKEN en .env (token M2M de la plataforma)}"
       # Generador de evaluaciones (EP-11). Apagado por defecto: sin el flag no existen sus endpoints.
-      # Encendido exige LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG); producer=simulated no genera preguntas.
+      # Encendido exige un material: LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG) o, en modo
+      # prueba, LLM_GENERATOR_DEMO_MATERIAL_PATH. Productor (LLM_GENERATOR_JOBS_PRODUCER): simulated no genera
+      # preguntas; demo las arma con el modelo fake sobre material de prueba (exige perfil dev y fake
+      # habilitado, y MATERIAL_SOURCE vacío); real usa el modelo asignado y exige REQUIRE_MEMBERSHIP=true.
       LLM_GENERATOR_JOBS_ENABLED: "${LLM_GENERATOR_JOBS_ENABLED:-false}"
       LLM_GENERATOR_MATERIAL_SOURCE: "${LLM_GENERATOR_MATERIAL_SOURCE:-}"
       LLM_GENERATOR_JOBS_PRODUCER: "${LLM_GENERATOR_JOBS_PRODUCER:-simulated}"
+      # Modo prueba (producer=demo): material en memoria. PATH es la ruta dentro del contenedor
+      # (/etc/llm/generator-material.json, la del server) y FILE el archivo del host que se monta ahí en solo lectura.
+      # Sin FILE se monta /dev/null y el servicio arranca como siempre.
+      LLM_GENERATOR_DEMO_MATERIAL_PATH: "${LLM_GENERATOR_DEMO_MATERIAL_PATH:-}"
+      LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS: "${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:-false}"
+      LLM_GENERATOR_JOBS_DAILY_QUOTA: "${LLM_GENERATOR_JOBS_DAILY_QUOTA:-3}"
       # true: el docente debe serlo de la cohorte según courses. false solo mientras el token de servicio falle.
       LLM_GENERATOR_REQUIRE_MEMBERSHIP: "${LLM_GENERATOR_REQUIRE_MEMBERSHIP:-true}"
+      # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
+      # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
+      LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
+      # Moderación de chat (EP-08): claves de los clasificadores. Sin ellas ninguno se registra y toda decisión
+      # sale PENDING hasta vencer. omni toma la clave contextual; el safeguard de Groq reusa GROQ_API_KEY salvo
+      # que se defina una propia.
+      LLM_MODERATION_CONTEXTUAL_API_KEY: "${LLM_MODERATION_CONTEXTUAL_API_KEY:-}"
+      LLM_MODERATION_LLAMA_GUARD_API_KEY: "${LLM_MODERATION_LLAMA_GUARD_API_KEY:-${GROQ_API_KEY:-}}"
       # JWKS a través del API Gateway (nunca a users-service directo)
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"
@@ -112,6 +135,8 @@ services:
       EUREKA_INSTANCE_INSTANCE_ID: "llm-service:${SERVER_PORT:-8086}"
     volumes:
       - ./resolv.conf:/etc/resolv.conf:ro
+      # Material del modo prueba del generador; por defecto /dev/null (no se usa).
+      - ${LLM_GENERATOR_DEMO_MATERIAL_FILE:-/dev/null}:/etc/llm/generator-material.json:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:${MANAGEMENT_PORT:-8087}/actuator/health | grep -q UP"]
       interval: 10s
