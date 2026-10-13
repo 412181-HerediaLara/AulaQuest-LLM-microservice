@@ -263,7 +263,8 @@ híbrido ya resuelto) al costo de operar otro servicio.
 - **Fusión híbrida:** *Reciprocal Rank Fusion* (RRF) si más adelante se combina léxico + denso
   (ver §4.5).
 - **Síntesis SIN IA (extractiva):** no se genera texto. Se seleccionan las oraciones/fragmentos con
-  mayor score y se ensamblan en una plantilla canónica con cita `documento · página · sección`.
+  mayor score y se ensamblan en una plantilla canónica con cita `documento · página` (la sección no
+  se cita; el contrato `RagSourceCitation` no la incluye).
   - Garantía: **cero alucinación por construcción** (no hay modelo que invente).
   - Modos: *extractive QA* (elegir el mejor pasaje), *multi-document summary* por concatenación
     con cabecera de fuente.
@@ -1959,15 +1960,16 @@ corpus de cátedra). Detalle en
   esté disponible.
 - **Relación:** extiende **H02** (hoy responde con citas/abstención por el camino vectorial).
 - **Motor configurable:** retrieval detrás de un puerto con motor seleccionable.
-- **Criterios de aceptación:** mismo contrato en ambos modos (respuesta + citas + estado +
-  **modalidad usada**); modalidad elegible por config; fallback automático CON IA→SIN IA ante
-  cuota/red/breaker (no `500`); abstención controlada sin respaldo; aislamiento por `scope_id` en
-  ambos modos; cambiar de motor no altera el contrato.
-- **Tareas:** T1 puerto/contrato unificado; T2 selector de modalidad por config; T3 fallback
+- **Criterios de aceptación:** **el mismo contrato en ambos modos** (`RagChatResponse` **sin
+  cambios**: respuesta + estado + fuentes; la **modalidad usada es interna**, no un campo); modalidad
+  elegible por config; fallback automático CON IA→SIN IA ante cuota/red/breaker (no `500`); abstención
+  controlada sin respaldo; aislamiento por `course_cohort_id` en ambos modos; cambiar de motor no
+  altera el contrato.
+- **Tareas:** T1 puerto de recuperación unificado; T2 selector de modalidad por config; T3 fallback
   automático + trazabilidad `traceparent`/`X-Request-Id`; T4 paridad de tests en CI (mismo set de
   recuperación, ambos modos y ambos motores); T5 métricas de modalidad y degradaciones.
-- **Bloqueantes de §3:** agregar "modalidad usada" al contrato es un **cambio de contrato OpenAPI**
-  ("Consultar primero"); habilitar BM25/Lucene suma **dependencias nuevas**.
+- **Bloqueantes de §3:** el **modo SIN IA no cambia el contrato** (reutiliza `RagChatResponse`);
+  habilitar BM25/Lucene sí suma **dependencias nuevas**.
 
 ### HU-C · LLM-EP09-H12 — Evaluación de la calidad de recuperación con evaluador LLM (Capa 2)
 
@@ -2008,7 +2010,7 @@ corpus de cátedra). Detalle en
 |---|---|
 | **Alcance** | Modo SIN IA (léxico/determinístico): sin red neuronal ni red; síntesis extractiva con cita o abstención |
 | **Entrada** | `courseCohortId` (partición), `documentIds` autorizados, `pregunta`, `conversacionId`, `idempotencyKey`, identidad del alumno |
-| **Salida** | Contrato `RagChatResponse` (respuesta + estado + fuentes + tokens) **+ modalidad usada** |
+| **Salida** | Contrato `RagChatResponse` **sin cambios** (respuesta + estado + fuentes + tokens); modalidad interna |
 | **Parámetros configurables** | `SupportPolicy(minScore, topK, minChunks)` y `excludeSuspectChunks`, vía `RagSupportSettingsPort` (editables por ADMIN sin redeploy) |
 | **Garantía** | Cero alucinación por construcción; determinismo total; costo marginal $0; no depende de cuota ni red |
 | **Estados** | `OK`, `ABSTAINED_INSUFFICIENT_SUPPORT`, `ABSTAINED_INVALID_CITATION`, `BLOCKED_NO_SOURCE`, `UNAVAILABLE` |
@@ -2037,7 +2039,8 @@ léxico (§12.2).
 4. Buscar por `ts_rank_cd` con `ORDER BY score DESC LIMIT :topK`.
 5. **Compuerta** (`SupportPolicy`): sin `minChunks` fragmentos sobre `minScore` →
    `ABSTAINED_INSUFFICIENT_SUPPORT` (0 tokens).
-6. **Síntesis extractiva** por plantilla, con citas verbatim `documento · página · sección`.
+6. **Síntesis extractiva** por plantilla, con citas verbatim `documento · página` (la sección no se
+   cita; el contrato no la incluye).
 7. Observabilidad: latencia de retrieval, mejor score, motivo de abstención.
 
 **Criterios de aceptación** (§3.4.6, ahora operativos): ingesta idempotente por `content_hash`;
@@ -2103,15 +2106,17 @@ BudgetExceededException`, `RagChatService` devuelve `UNAVAILABLE`; con el fallba
 camino léxico y devuelve el mismo contrato, registrando modalidad y motivo con
 `traceparent`/`X-Request-Id`.
 
-**Contrato.** Agregar la **modalidad usada** a `RagChatResponse` (y al `Response` interno) es un
-**cambio de contrato OpenAPI v1** → `AGENTS.md` §3 ("Consultar primero", §12.3).
+**Contrato.** El modo SIN IA **reutiliza `RagChatResponse` sin cambios** (no hay cambio de contrato
+§3): la **modalidad usada es interna** (auditoría, `RagMetrics`, `traceparent`/`X-Request-Id`), no un
+campo de la respuesta. `estado` reusa el enum (`OK`, `ABSTAINED_INSUFFICIENT_SUPPORT`, `BLOCKED_*`),
+`fuentes` es el mismo `RagSourceCitation` y `tokens_gastados` es `0`.
 
 ### 12.3. Decisiones abiertas y bloqueantes
 
 | # | Punto | Naturaleza | Resolución propuesta |
 |---|---|---|---|
 | 1 | `SupportPolicy.minScore ∈ [-1,1]` (coseno) vs. rango de `ts_rank_cd` | Regla de dominio | Normalizar el score léxico a `[0,1]` en el adaptador, o una política consciente de la modalidad; la regla vive en `domain`, no en el adapter |
-| 2 | Agregar "modalidad usada" al contrato | Cambio OpenAPI v1 | Aprobación explícita (`AGENTS.md` §3) |
+| 2 | ~~Agregar "modalidad usada" al contrato~~ | — | **Resuelto (2026-10-13):** la modalidad es **interna**; el contrato **no cambia** |
 | 3 | Migración Flyway `rag_chunks_lexical` (+ GIN, + `scope_id`) | DDL | Aprobación explícita (`AGENTS.md` §3) |
 | 4 | BM25 real (`pg_search`/`pg_fts`) o Lucene | Dependencia nueva | Solo si la calidad léxica medida no alcanza; aprobación explícita |
 | 5 | Payload de `COURSE_ARCHIVED` (retiro por cohorte archivada) | Acuerdo con Tema 02 | Bloqueado hasta que Cursos fije el payload (adenda §6.1; §12.6) |

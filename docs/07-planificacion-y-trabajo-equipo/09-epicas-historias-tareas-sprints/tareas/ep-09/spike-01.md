@@ -150,10 +150,11 @@ Depende de: T1 · Traza: CA1, CA2; Escenarios C1–C4.
 **Criterio de terminado (Done)**
 El contrato común y las reglas de convivencia/fallback están en la documentación.
 
-**Estado:** 🟢 Hecha — documentado en el spike `04` §7 (mismo contrato de salida con la **modalidad
-usada**, selección de modo por configuración externa, y fallback CON IA → SIN IA ante
+**Estado:** 🟢 Hecha — documentado en el spike `04` §7 (mismo contrato de salida, **sin cambios**; la
+modalidad es **interna**; selección de modo por configuración externa y fallback CON IA → SIN IA ante
 cuota/red/breaker **trazable por `traceparent`/`X-Request-Id`**, con paridad de pruebas en CI). Su
-implementación queda propuesta como HU-B `LLM-EP09-H11` · T3.
+implementación queda propuesta como HU-B `LLM-EP09-H11` · T3 (ver también el acoplamiento estricto al
+contrato en el ADR-025).
 
 **Estimación y dependencias**
 Horas: 2 · Paso del orden de construcción: seguridad y resiliencia

@@ -296,7 +296,7 @@ La ingesta es **idempotente por `content_hash`** y mantiene el **aislamiento por
 | 4 | Buscar por `ts_rank_cd` con `ORDER BY score DESC LIMIT :topK` | *(nuevo)* `LexicalSearchPort` |
 | 5 | **Compuerta de soporte**: `score ≥ minScore` **y** `chunks ≥ minChunks` | `SupportPolicy` |
 | 6 | Sin soporte → **abstención formal** (0 tokens, sin red) | `RagChatService` (`ABSTAINED_INSUFFICIENT_SUPPORT`) |
-| 7 | Con soporte → **síntesis extractiva** por plantilla + citas verbatim `documento · página · sección` | `RagCitationFactory` |
+| 7 | Con soporte → **síntesis extractiva** por plantilla + citas verbatim `documento · página` (compatible con `RagSourceCitation`; la sección no se cita) | `RagCitationFactory` |
 | 8 | Observabilidad: latencia de retrieval, mejor score, motivo de abstención | `RagMetrics` |
 
 ```mermaid
@@ -322,10 +322,11 @@ flowchart TD
 
 #### Convivencia con el modo CON IA (fallback)
 
-Los dos modos exponen el **mismo contrato de salida** (respuesta + citas + estado + **modalidad
-usada**), detrás de puertos, con **selección de modalidad por configuración externa** y **fallback
-automático CON IA → SIN IA** ante cuota agotada, red caída o breaker abierto. Nunca se devuelve un
-`500` crudo; el cambio de modalidad queda trazable por `traceparent`/`X-Request-Id`.
+Los dos modos exponen el **mismo contrato de salida** (`RagChatResponse` **sin cambios**), detrás de
+puertos, con **selección de modalidad por configuración externa** y **fallback automático CON IA →
+SIN IA** ante cuota agotada, red caída o breaker abierto. Nunca se devuelve un `500` crudo. La
+**modalidad usada es interna** (configuración, auditoría, `RagMetrics` y `traceparent`/`X-Request-Id`):
+**no se agrega un campo al contrato**.
 
 ```mermaid
 flowchart TD
@@ -334,7 +335,7 @@ flowchart TD
     SEL -- "Sí (default)" --> IA["Retrieval denso (pgvector)<br/>+ LLM vía AI Gateway"]
     SEL -- "No / por config" --> NO["Retrieval léxico (FTS)<br/>+ síntesis extractiva"]
     IA -- "cuota agotada / red caída /<br/>breaker abierto" --> NO
-    IA --> OUT["Respuesta + citas +<br/>modalidad usada (trazable)"]
+    IA --> OUT["Respuesta + citas<br/>(modalidad interna, trazable)"]
     NO --> OUT
 ```
 
@@ -354,11 +355,12 @@ flowchart TD
 
 #### Pendiente de aprobación (`AGENTS.md` §3) — fuera de esta decisión
 
-1. **Migración Flyway** del índice léxico (`rag_chunks_lexical`, `tsvector` + GIN).
-2. **Cambio de contrato OpenAPI v1** al exponer la "modalidad usada".
-3. **Dependencia nueva** solo si se adopta BM25 real (`pg_search`/`pg_fts`) o Lucene como fallback.
+1. **Migración Flyway** del índice léxico (`rag_chunks_lexical`, `tsvector` + GIN, alineado a
+   `course_cohort_id UUID` y schema `llm`).
+2. **Dependencia nueva** solo si se adopta BM25 real (`pg_search`/`pg_fts`) o Lucene como fallback.
 
-Ninguno de estos tres se da por hecho en este ADR.
+**No hay cambio de contrato OpenAPI:** el modo SIN IA reutiliza `RagChatResponse` sin campos nuevos.
+Ninguno de estos puntos se da por hecho en este ADR.
 
 #### Cierre del modo SIN IA (alcance congelado)
 
@@ -369,7 +371,8 @@ El modo SIN IA queda **especificado por completo** para implementarse; no quedan
 - Dedup exacto por `content_hash` + casi-duplicados **intra-documento** con SimHash (spike `04` `§6.3`).
 - Normalización de español en la tokenización (tildes/elisiones).
 - Síntesis extractiva por plantilla + citas verbatim.
-- Selector de modalidad por config + fallback CON IA → SIN IA + "modalidad usada" en el contrato.
+- Selector de modalidad por config + fallback CON IA → SIN IA; **mismo contrato** (la modalidad es
+  interna, no un campo de la respuesta).
 
 **Diferido (con disparador medible, no adoptado):**
 - BM25 real (`pg_search`/`pg_fts`) o Lucene → sólo si `recall@3 < 85 %` (Pendientes #4).
@@ -379,6 +382,27 @@ El modo SIN IA queda **especificado por completo** para implementarse; no quedan
 **Estado de implementación: Pendiente.** Ninguna tarea del modo SIN IA está construida hoy; el
 servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A `LLM-EP09-H10`**
 (indexado) y **HU-B `LLM-EP09-H11`** (consulta + conmutación), detalladas en el spike `04` `§11`.
+
+#### Acoplamiento al contrato vigente (estricto)
+
+El modo SIN IA **reutiliza el contrato existente sin cambios**. Mapeo de cada campo de
+`RagChatResponse`:
+
+| Campo | Modo SIN IA |
+|---|---|
+| `respuesta` | Síntesis extractiva por plantilla (sin LLM) |
+| `estado` | `OK` o `ABSTAINED_INSUFFICIENT_SUPPORT` (reusa el enum); `BLOCKED_*` del guardarraíl |
+| `mensaje_validacion` | Explicación de la abstención |
+| `tokens_gastados` | `0` (no hay modelo) |
+| `cached` | Igual (caché por `docKey` + pregunta) |
+| `rol_tutor` | Igual (`Profesor Tutor Pedagógico`) |
+| `fuentes[]` | `RagSourceCitation` sin cambios (`documento · página · chunk_index · score · extracto`) |
+| `conversacion_id` | Igual |
+
+**Cambios internos (no contrato):** `MaterialRetrievalPort` (texto + vector opcional) + `RagModalitySelector`,
+que parten `RagChatService.doRespond` —hoy **embebe la pregunta antes de recuperar**—; `LexicalIndexPort`;
+y la migración del índice. `section_title`/`idioma`/`visibility`/`instruction_suspect` son **metadata del
+índice** (ranking), **no** del contrato; `section_title` alimenta el `setweight` 'A' del `tsvector`.
 
 ## Consecuencias
 
@@ -470,9 +494,10 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
    `LLM-EP09-H10`** (indexado con y sin IA, `LexicalIndexPort` y selector de motor), **HU-B
    `LLM-EP09-H11`** (consulta con contrato único, selector de modalidad y fallback trazable) y
    **HU-C `LLM-EP09-H12`** (evaluación de la calidad de recuperación con juez LLM, Capa 2 de `§10.1`,
-   sin tocar el runner del benchmark). Se detallan en el spike `04` §11; extienden H01/H02/H08 y
-   activan aprobaciones de `AGENTS.md` §3 (migración del índice léxico y de la persistencia del juez,
-   cambio de contrato OpenAPI, dependencias BM25/Lucene, llamadas al modelo juez vía AI Gateway).
+   sin tocar el runner del benchmark). Se detallan en el spike `04` §11; extienden H01/H02/H08.
+   **No activan cambio de contrato OpenAPI** (el modo SIN IA reutiliza `RagChatResponse`); sí activan
+   aprobaciones de `AGENTS.md` §3: migración del índice léxico y de la persistencia del juez,
+   dependencias BM25/Lucene (solo si se adoptan) y llamadas al modelo juez vía AI Gateway.
 7. **Dimensión y almacenamiento de embeddings.** Decidir dimensión y separación del índice con el
    barrido `§4.2.1`, **ya corrido** (spike `04` §10.7.11): los finalistas medibles por el pipeline
    real entran en `vector(768)` **sin migración**. Si la dimensión elegida difiere de `vector(768)`,
