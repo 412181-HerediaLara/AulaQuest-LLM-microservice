@@ -20,8 +20,7 @@
 | LLM-EP09-H02 *(ex-S14-H02)* | [`h02.md`](h02.md) | 6 | 11 |
 | LLM-EP09-H05 *(Taiga #3964)* | [`h05.md`](h05.md) | 33 | — *(S15/S16, 13 pts; T13–T33 superseden a T1–T12)* |
 | LLM-EP09-H09 *(Taiga #4008)* | [`h09.md`](h09.md) | 11 | — *(Sprint 2)* |
-| LLM-EP09-H10 *(propuesta)* | [`h10.md`](h10.md) | 7 | — *(a fijar; migración §3)* |
-| LLM-EP09-H11 *(propuesta)* | [`h11.md`](h11.md) | 7 | — *(a fijar)* |
+| LLM-EP09-H10 *(propuesta; consolida ex-HU-A+HUB)* | [`h10.md`](h10.md) | 14 | — *(a fijar; migración §3)* |
 | LLM-EP09-H12 *(propuesta)* | [`h12.md`](h12.md) | 6 | — *(a fijar; migración §3 si se persiste)* |
 | LLM-EP09-SPIKE-01 *(spike)* | [`spike-01.md`](spike-01.md) | 6 | 16 *(S14, 5 pts)* |
 | **Total** | | **82** | — |

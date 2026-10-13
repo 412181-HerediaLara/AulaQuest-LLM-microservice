@@ -153,7 +153,7 @@ El contrato común y las reglas de convivencia/fallback están en la documentaci
 **Estado:** 🟢 Hecha — documentado en el spike `04` §7 (mismo contrato de salida, **sin cambios**; la
 modalidad es **interna**; selección de modo por configuración externa y fallback CON IA → SIN IA ante
 cuota/red/breaker **trazable por `traceparent`/`X-Request-Id`**, con paridad de pruebas en CI). Su
-implementación queda propuesta como HU-B `LLM-EP09-H11` · T3 (ver también el acoplamiento estricto al
+implementación queda propuesta como HU-A `LLM-EP09-H10` · T12 (ver también el acoplamiento estricto al
 contrato en el ADR-025).
 
 **Estimación y dependencias**
@@ -182,7 +182,7 @@ Depende de: T2, T3 · Traza: CA3; Escenarios B4, D1.
 El informe está publicado y las historias derivadas quedan propuestas.
 
 **Estado:** 🟢 Hecha — informe consolidado en el spike `04`, con las **historias derivadas
-propuestas** en §11 (HU-A `LLM-EP09-H10` y HU-B `LLM-EP09-H11`, sin cargar en Taiga). Las mediciones
+propuestas** en §11 (HU-A `LLM-EP09-H10` —modo SIN IA, consolida ex-HU-A y HU-B— y HU-C `LLM-EP09-H12` —calidad—, sin cargar en Taiga). Las mediciones
 pendientes viven en T2–T4.
 
 **Estimación y dependencias**

@@ -1276,7 +1276,7 @@ Reglas de convivencia:
 4. **Paridad de pruebas** en CI para ambos modos.
 5. **Fallback trazable:** el cambio de modalidad y su motivo quedan registrados con
    `traceparent`/`X-Request-Id` (ver §6) y nunca se devuelve un `500` crudo. Su implementación es la
-   **HU-B `LLM-EP09-H11` · T3** (§11).
+   **HU-A `LLM-EP09-H10` · T12** (§11).
 
 > **La conmutación es sobre recuperación/síntesis, no sobre la ingesta.** Ambos modos comparten el
 > **mismo contrato de entrada de material con Tema 02** (§12.6): el cambio de modalidad no altera
@@ -1929,47 +1929,37 @@ corpus de cátedra). Detalle en
 > implementación nace como historia nueva y requiere las aprobaciones de `AGENTS.md` §3 que se
 > indican en cada caso.
 
-### HU-A · LLM-EP09-H10 — Indexado del material como capacidad del sistema, con y sin IA
+### HU-A · LLM-EP09-H10 — Modo SIN IA del RAG (indexado, consulta y conmutación)
 
-- **Como** sistema · **Quiero** ingresar e indexar el material generando los artefactos de
-  recuperación CON IA (vectores) y/o SIN IA (índice léxico) · **Para** que cualquier consumidor
-  consultable los use sin acoplarse al motor.
-- **Relación:** extiende **H01** (hoy indexa solo vectores con `pgvector`).
-- **Entrada:** el material entra por el **contrato con Tema 02** (ingesta por referencia autorizada,
-  §12.6), implementado por **`LLM-EP09-H05`** (T13–T33). Este spike no duplica ese contrato: lo toma
-  como la puerta de la FASE 1. La modalidad (SIN IA / CON IA) no cambia cómo llega el material.
-- **Motores configurables:** vectores (modelo por config, [ADR-023](../../00-gobierno-y-evolucion/adr/ADR-023-proveedor-de-embeddings-rag.md))
-  y motor léxico seleccionable (FTS nativo por defecto → BM25 → Lucene/externo) detrás de
-  `LexicalIndexPort`.
-- **Criterios de aceptación:** indexa y expone artefactos + estado; funciona con IA habilitada o no;
-  el fallo de embeddings **no aborta** la ingesta (clasifica y queda recuperable); aislamiento por
-  `scope_id` + idempotencia por `content_hash`; el contrato es agnóstico del consumidor; cambiar de
-  motor no altera el contrato.
-- **Tareas:** T1 índice léxico `tsvector` + GIN (**migración → aprobación explícita**); T2 puerto de
-  indexado con selector de motor por config; T3 enrutado por config de la modalidad; T4 fallo de
-  embeddings sin abortar; T5 idempotencia + `scope_id` (tests); T6 observabilidad (artefactos,
-  modalidad, motor, latencia).
-- **Ya cubierto por el código actual:** T4 y buena parte de T5 (un chunk sin vector no aborta la
-  indexación; `content_hash` + `scope_id` ya existen). Lo genuinamente nuevo es el **índice léxico**
-  y el **selector de motor**.
+> **Consolida las ex-HU-A (indexado) y HU-B (consulta/conmutación)**, fusionadas en una sola historia
+> para el modo SIN IA.
 
-### HU-B · LLM-EP09-H11 — Consulta del material como capacidad del sistema, con y sin IA y conmutación
-
-- **Como** sistema · **Quiero** exponer la consulta en modo CON IA o SIN IA bajo contrato único, con
-  conmutación/fallback · **Para** responder con citas o abstención sin depender de que la modalidad
-  esté disponible.
-- **Relación:** extiende **H02** (hoy responde con citas/abstención por el camino vectorial).
-- **Motor configurable:** retrieval detrás de un puerto con motor seleccionable.
-- **Criterios de aceptación:** **el mismo contrato en ambos modos** (`RagChatResponse` **sin
-  cambios**: respuesta + estado + fuentes; la **modalidad usada es interna**, no un campo); modalidad
-  elegible por config; fallback automático CON IA→SIN IA ante cuota/red/breaker (no `500`); abstención
-  controlada sin respaldo; aislamiento por `course_cohort_id` en ambos modos; cambiar de motor no
-  altera el contrato.
-- **Tareas:** T1 puerto de recuperación unificado; T2 selector de modalidad por config; T3 fallback
-  automático + trazabilidad `traceparent`/`X-Request-Id`; T4 paridad de tests en CI (mismo set de
-  recuperación, ambos modos y ambos motores); T5 métricas de modalidad y degradaciones.
-- **Bloqueantes de §3:** el **modo SIN IA no cambia el contrato** (reutiliza `RagChatResponse`);
-  habilitar BM25/Lucene sí suma **dependencias nuevas**.
+- **Como** sistema · **Quiero** indexar el material en el **índice léxico** y responder las consultas
+  en modo SIN IA (léxico/determinístico) bajo el **mismo contrato** que el modo CON IA, con
+  conmutación/fallback · **Para** responder con cita o abstención sin depender de red, cuota ni modelo.
+- **Relación:** extiende **H01** (indexado) y **H02** (consulta).
+- **Entrada:** el material entra por el **contrato con Tema 02** (referencia autorizada, §12.6),
+  implementado por **`LLM-EP09-H05`** (T13–T33). La modalidad no cambia cómo llega el material.
+- **Motores configurables:** vectores (modelo por config, [ADR-023](../../00-gobierno-y-evolucion/adr/ADR-023-proveedor-de-embeddings-rag.md),
+  ONNX local default) y motor léxico **FTS nativo** por defecto detrás de `LexicalIndexPort`
+  (BM25/Lucene diferidos).
+- **Contrato sin cambios:** `RagChatResponse` se reutiliza tal cual; la **modalidad usada es interna**
+  (no un campo). `estado` reusa el enum (`OK`, `ABSTAINED_INSUFFICIENT_SUPPORT`, `BLOCKED_*`),
+  `fuentes` es el mismo `RagSourceCitation` (`documento · página · chunk_index · score · extracto`) y
+  `tokens_gastados = 0`.
+- **Criterios de aceptación:** indexa el léxico y funciona con IA habilitada o no; el fallo de
+  embeddings **no aborta** la ingesta; aislamiento por `course_cohort_id` + idempotencia por
+  `content_hash`; **un solo contrato** en ambos modos; fallback automático CON IA→SIN IA (no `500`);
+  abstención controlada sin respaldo; cambiar de motor no altera el contrato; material retirado **no**
+  consultable.
+- **Tareas (14):** *Fase 1* — T1 índice léxico `tsvector` + GIN (**migración → aprobación §3**); T2
+  `LexicalIndexPort`; T3 enganche en la ingesta + selector de motor; T4 fallo de embeddings sin
+  abortar (ya cubierto, se extiende); T5 idempotencia + aislamiento (ya cubierto, se extiende); T6
+  observabilidad del indexado; T7 retiro fuera del índice. *Fase 2* — T8 `MaterialRetrievalPort`; T9
+  `RagModalitySelector`; T10 `LexicalSearchPort` + normalización de score; T11 tokenización + síntesis
+  extractiva; T12 fallback + trazabilidad; T13 paridad de tests; T14 métricas de modalidad.
+- **Bloqueantes de §3:** el modo SIN IA **no cambia el contrato**; la **migración** del índice es la
+  única aprobación. Habilitar BM25/Lucene sí suma **dependencias nuevas**.
 
 ### HU-C · LLM-EP09-H12 — Evaluación de la calidad de recuperación con evaluador LLM (Capa 2)
 
@@ -1990,9 +1980,9 @@ corpus de cátedra). Detalle en
 - **Bloqueantes de §3:** persistir resultados = **migración** (aprobación explícita); usar un modelo
   juez = llamada a proveedor → **por el AI Gateway (M1)**.
 
-> HU-A y HU-B son **capacidades del sistema** ("Como sistema"): no acreditan la **V** de INVEST como
-> funcionalidad de usuario, igual que este spike. **HU-C** es una **capacidad de calidad/medición**
-> ("Como equipo de calidad"). Ninguna se carga en Taiga (Escenario D2).
+> **HU-A** (modo SIN IA) es una **capacidad del sistema** ("Como sistema"): no acredita la **V** de
+> INVEST como funcionalidad de usuario, igual que este spike. **HU-C** es una **capacidad de
+> calidad/medición** ("Como equipo de calidad"). Ninguna se carga en Taiga (Escenario D2).
 
 ---
 
@@ -2080,7 +2070,7 @@ public interface LexicalSearchPort {
 Se **reutiliza `DocumentChunk`**; el adaptador normaliza el score léxico a `[0,1]` y lo deja en
 `similarityScore`, para que `RagCitationFactory` y la compuerta sigan operando sin cambiar de forma.
 
-**Puerto de recuperación unificado y selector de modalidad** (HU-B T1/T2):
+**Puerto de recuperación unificado y selector de modalidad** (HU-A T8/T9):
 
 ```java
 public enum RagModality { CON_IA, SIN_IA }
@@ -2142,30 +2132,27 @@ referencia, no como medición propia**, y sus cifras no se heredan como dato del
   corpus** ya está cubierta por `IngestionQualityEvaluator` / `QualityThresholds` y por los
   adaptadores de extracción estructurada.
 
-### 12.5. Mapa a las historias derivadas (HU-A / HU-B)
+### 12.5. Mapa a la historia derivada (HU-A)
 
-**HU-A `LLM-EP09-H10` — Indexado con y sin IA**
-
-| Tarea | Qué falta | Dónde | Bloqueo |
-|---|---|---|---|
-| T1 índice léxico `tsvector`+GIN | Migración `rag_chunks_lexical` | `db/migration/V…` | §12.3 #3 |
-| T2 puerto + selector de motor | `LexicalIndexPort` + adaptador + configuración | `domain/rag`, `adapter/out` | — |
-| T3 enrutado por config | `llm.rag.index.mode` | configuración | — |
-| T4 fallo de embeddings no aborta | **Ya cubierto** (un chunk sin vector no aborta) | `RagIngestionService` | — |
-| T5 idempotencia + `scope_id` | **Ya cubierto** (`content_hash`, `scope_id`) | `rag_chunks` | — |
-| T6 observabilidad | métricas de artefactos/motor/latencia | `RagMetrics` | — |
-
-Lo genuinamente nuevo: **índice léxico + selector de motor**.
-
-**HU-B `LLM-EP09-H11` — Consulta con contrato único y conmutación**
+**HU-A `LLM-EP09-H10` — Modo SIN IA (indexado + consulta + conmutación)** — **una sola historia**
+(consolida las ex-HU-A y HU-B).
 
 | Tarea | Qué falta | Dónde | Bloqueo |
 |---|---|---|---|
-| T1 puerto/contrato unificado | `MaterialRetrievalPort`; desacoplar `RagChatService` de `VectorStorePort` | `application/service` | — |
-| T2 selector de modalidad por config | `RagModalitySelector` (+ configuración administrable) | config / `RagSupportSettingsPort` | — |
-| T3 fallback + trazabilidad | reintento léxico ante fallo del camino IA | `RagChatService.doRespond` | — |
-| T4 paridad de tests en CI | extender el benchmark a ambos modos | `RagBenchmarkService`, ITs | — |
-| T5 métricas de modalidad | extender `RagMetrics` | `RagMetrics` | — |
+| T1 índice léxico `tsvector`+GIN | Migración `rag_chunks_lexical` | `db/migration/V…` | §12.3 #3 (migración) |
+| T2 `LexicalIndexPort` | puerto + adaptador | `domain/rag`, `adapter/out` | — |
+| T3 enganche + selector de motor | `llm.rag.index.mode` en la ingesta | configuración | — |
+| T4 fallo de embeddings no aborta | **Ya cubierto** | `RagIngestionService` | — |
+| T5 idempotencia + aislamiento | **Ya cubierto** | `rag_chunks` | — |
+| T6 observabilidad del indexado | métricas de artefactos/motor/latencia | `RagMetrics` | — |
+| T7 retiro fuera del índice | exclusión por `active`/`retired_at` | persistencia | — |
+| T8 `MaterialRetrievalPort` | desacoplar `RagChatService` de `VectorStorePort` | `application/service` | — |
+| T9 `RagModalitySelector` | selector de modalidad por config | config | — |
+| T10 `LexicalSearchPort` | búsqueda `ts_rank_cd` + normalización de score | `adapter/out` | — |
+| T11 tokenización + síntesis | español + plantilla/citas `documento · página` | `application/service` | — |
+| T12 fallback + trazabilidad | reintento léxico ante fallo del camino IA | `RagChatService.doRespond` | — |
+| T13 paridad de tests | extender el benchmark a ambos modos | `RagBenchmarkService`, ITs | — |
+| T14 métricas de modalidad | extender `RagMetrics` | `RagMetrics` | — |
 
 **KPI de cierre:** los mismos del benchmark (§1.1, §10.1) — `recall@3 ≥ 85 %` y
 `cross_cohort_violations = 0` — corridos sobre corpus real de cátedra (`#4000`).

@@ -380,8 +380,9 @@ El modo SIN IA queda **especificado por completo** para implementarse; no quedan
 - Híbrido RRF / MMR / reranking / semantic cache → fuera del baseline.
 
 **Estado de implementación: Pendiente.** Ninguna tarea del modo SIN IA está construida hoy; el
-servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A `LLM-EP09-H10`**
-(indexado) y **HU-B `LLM-EP09-H11`** (consulta + conmutación), detalladas en el spike `04` `§11`.
+servicio sólo tiene el camino vectorial. La historia de ejecución es **HU-A `LLM-EP09-H10`** (modo
+SIN IA: indexado + consulta + conmutación; **consolida las ex-HU-A y HU-B**), detallada en el spike
+`04` `§11`; la evaluación de calidad con juez LLM es **HU-C `LLM-EP09-H12`**.
 
 #### Acoplamiento al contrato vigente (estricto)
 
@@ -491,8 +492,8 @@ y la migración del índice. `section_title`/`idioma`/`visibility`/`instruction_
 5. Si se adopta JEV, **aprobación de la dependencia/proveedor** y del cambio de contrato de
    consumidor; si no, quedarse con un clasificador local detrás de `DecisionPort`.
 6. **Historias de implementación derivadas propuestas** (no cargadas en Taiga): **HU-A
-   `LLM-EP09-H10`** (indexado con y sin IA, `LexicalIndexPort` y selector de motor), **HU-B
-   `LLM-EP09-H11`** (consulta con contrato único, selector de modalidad y fallback trazable) y
+   `LLM-EP09-H10`** (modo SIN IA: indexado con y sin IA, `LexicalIndexPort`, consulta con contrato
+   único, selector de modalidad y fallback trazable — **consolida las ex-HU-A y HU-B**) y
    **HU-C `LLM-EP09-H12`** (evaluación de la calidad de recuperación con juez LLM, Capa 2 de `§10.1`,
    sin tocar el runner del benchmark). Se detallan en el spike `04` §11; extienden H01/H02/H08.
    **No activan cambio de contrato OpenAPI** (el modo SIN IA reutiliza `RagChatResponse`); sí activan
