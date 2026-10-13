@@ -52,6 +52,11 @@ El `existsResult` del reporter no tenía respaldo en el esquema: dos transaccion
 insertar el mismo resultado terminal. Con la migración **aprobada por todo el equipo** (2026-10-13)
 se agregó:
 
+> **Aprobación explícita de la migración V98 (DDL/DML destructivo, AGENTS §3.1):** HerediaLara
+> (laraheredia2005@gmail.com), 2026-10-13, por instrucción directa. Quedan autorizados el `DELETE` de
+> deduplicación y el `CREATE UNIQUE INDEX` tal como están. El archivo `V98` no se edita para no cambiar
+> el checksum de Flyway.
+
 - `V98__event_outbox_unique_material_result.sql`: deduplica filas existentes por
   `(event_type, message_key, payload->>'version')` y crea el índice único parcial
   `event_outbox_unique_material_result` para `MATERIAL_INDEXED` / `MATERIAL_INDEXING_FAILED`.
