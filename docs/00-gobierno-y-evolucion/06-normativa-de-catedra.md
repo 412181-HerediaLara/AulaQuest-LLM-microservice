@@ -74,6 +74,9 @@ equipos del curso. Cubre MySQL, Java 21 + Spring Boot, Angular 21 y Git.
 ### 3.7 Compatibilidad entre microservicios
 - Contratos en JSON / OpenAPI.
 - No acoplarse a nombres de clases de otro servicio.
+- **Todos los contratos en `snake_case`** (nueva normativa, confirmada el 2026-10-12): campos de
+  los JSON de OpenAPI **y de los eventos Kafka** (payload y AsyncAPI), cola y outbox. Sin
+  excepciones; el camelCase vigente en contratos anteriores es deuda a migrar, no la norma.
 
 ## 4. Frontend (Angular 21)
 

@@ -324,7 +324,7 @@ llm:
     ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}
   moderation:
     trusted-service: chat-service
-    required-scope: moderation:decide
+    required-scope: llm.moderation.decide
     timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
     contextual:
       base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}

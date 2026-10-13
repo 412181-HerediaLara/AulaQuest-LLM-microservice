@@ -18,7 +18,7 @@ class ModerationAuthorizationConfigurationTest {
     private static final String INVALID_BODY = "{\"idempotency_key\":\"\",\"candidate\":\"\"}";
 
     private MockMvc mvc(boolean workbench) {
-        var authorization = new ModerationGatewayAuthorization("chat-service", "moderation:decide", workbench);
+        var authorization = new ModerationGatewayAuthorization("chat-service", "llm.moderation.decide", workbench);
         var controller = new ModerationDecisionController(
                 authorization, mock(ModerationCandidateDecisionUseCase.class), mock(ModerationDecisionUseCase.class));
         return MockMvcBuilders.standaloneSetup(controller)
