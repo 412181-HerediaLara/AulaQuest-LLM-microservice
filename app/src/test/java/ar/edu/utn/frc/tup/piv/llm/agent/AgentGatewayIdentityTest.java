@@ -100,7 +100,7 @@ class AgentGatewayIdentityTest {
       assertThatThrownBy(() -> authorization.check("student"))
           .isInstanceOf(ResponseStatusException.class)
           .hasMessageContaining("401");
-      authenticate("chat-service", List.of("moderation:decide"), USER, Set.of("STUDENT"));
+      authenticate("chat-service", List.of("llm.moderation.decide"), USER, Set.of("STUDENT"));
       assertThatThrownBy(() -> authorization.check("student"))
           .isInstanceOf(ResponseStatusException.class);
       SecurityContextHolder.clearContext();

@@ -30,7 +30,7 @@ Es idempotente por `message_id`: reenviarlo devuelve la decisión original aunqu
 | `text` | sí | Máx. 4096 caracteres. Solo el mensaje, nunca el historial. |
 | `context_flags` | no | `thread_id`, `is_reply`. |
 
-Autenticación: principal de **servicio** con scope `moderation:decide` (headers de Gateway).
+Autenticación: principal de **servicio** con scope `llm.moderation.decide` (headers de Gateway).
 
 ## 3. Decisiones que tiene que cerrar el equipo de chat
 
