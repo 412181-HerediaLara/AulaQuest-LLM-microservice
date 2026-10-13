@@ -23,6 +23,11 @@ public class EventOutboxRepository {
    * igual al que publica el evaluador: lo fija {@code EventOutboxRetentionIT}. */
   public static final String RETAINED_EVENT_TYPE = "SCORE_NOT_EVALUATED";
 
+  /** Resultado exitoso de la ingesta por referencia (contrato con Tema 02). */
+  public static final String MATERIAL_INDEXED = "MATERIAL_INDEXED";
+  /** Fallo terminal de la ingesta por referencia (contrato con Tema 02). */
+  public static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
+
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
   /** Serializa el payload del evento a JSON con los nombres del cable en snake_case. */
@@ -194,10 +199,26 @@ public class EventOutboxRepository {
   public long countUnpublishedMaterialResults(OffsetDateTime olderThan) {
     Long pending = jdbc.queryForObject(
         "select count(*) from llm.event_outbox where published_at is null and created_at < ?"
-            + " and event_type in ('MATERIAL_INDEXED', 'MATERIAL_INDEXING_FAILED')",
+            + " and event_type in (?, ?)",
         Long.class,
-        Timestamp.from(olderThan.toInstant()));
+        Timestamp.from(olderThan.toInstant()),
+        MATERIAL_INDEXED,
+        MATERIAL_INDEXING_FAILED);
     return pending == null ? 0L : pending;
+  }
+
+  /** Advisory lock transaccional por (eventType, materialId, version) que
+   * serializa el chequeo de idempotencia y el insert del resultado (#7611).
+   * Se libera al commit: invocarlo dentro de la transacción del llamador.
+   * @param eventType tipo del resultado
+   * @param materialId material (message key)
+   * @param version versión reportada */
+  public void lockMaterialResult(String eventType, String materialId, int version) {
+    String key = eventType + ':' + materialId + ':' + version;
+    jdbc.query(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        (org.springframework.jdbc.core.RowCallbackHandler) row -> { },
+        key);
   }
 
   private String toJson(Object payload) {

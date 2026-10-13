@@ -61,6 +61,16 @@ public class KafkaEventProducer {
     return outboxRepository.existsResult(eventType, materialId, version);
   }
 
+  /** Serializa la publicación de un resultado para un material y versión (#7611):
+   * toma un advisory lock transaccional, para que dos publicaciones concurrentes
+   * del mismo resultado no pasen ambas la comprobación de idempotencia.
+   * @param eventType tipo del resultado
+   * @param materialId identidad del material (message key)
+   * @param version versión reportada */
+  public void lockMaterialResult(String eventType, String materialId, int version) {
+    outboxRepository.lockMaterialResult(eventType, materialId, version);
+  }
+
   /** @return el request id de la operación en curso si es válido, o uno nuevo */
   private static String requestId() {
     String current = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
