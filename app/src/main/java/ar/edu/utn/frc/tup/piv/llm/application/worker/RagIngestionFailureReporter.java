@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -96,32 +97,27 @@ public class RagIngestionFailureReporter {
     if (job.source().mediaType() == null) {
       return true;
     }
-    // Idempotencia de publicación por material y versión (#7611): reprocesar una
-    // versión ya anunciada no inserta un segundo MATERIAL_INDEXED en el outbox.
-    // La barrera dura es el índice único parcial de V98 junto al ON CONFLICT del
-    // insert; este chequeo previo es best-effort y evita el enqueue y la métrica
-    // duplicada en el caso secuencial.
-    if (eventProducer.alreadyEnqueuedResult(
-        RagIngestionJobWorker.MATERIAL_INDEXED, job.contentId(), reportedVersion)) {
-      return true;
+    // Idempotencia de publicación por material y versión (#7611): la barrera dura
+    // es el índice único parcial de V98 junto al ON CONFLICT del insert. Si el
+    // resultado ya existía, el insert no escribe y no se registra la métrica.
+    // Key materialId (contrato con Tema 02): ordena los resultados de un mismo
+    // material, que es lo que Cursos reconcilia. El reportedVersion lo decide el
+    // indexador (#7611): cuando el trabajo quedó superado por una versión activa
+    // más nueva, no se anuncia la versión del job con el chunkCount de esa otra.
+    boolean queued =
+        withJobCorrelation(
+            job,
+            () ->
+                eventProducer.enqueueResult(
+                    KafkaTopics.LLM_EVENTS,
+                    job.contentId(),
+                    RagIngestionJobWorker.MATERIAL_INDEXED,
+                    new MaterialIndexedPayload(
+                        job.contentId(), reportedVersion, job.courseCohortId(),
+                        document.chunkCount())));
+    if (queued) {
+      metrics.recordMaterialResult("indexed", null);
     }
-    withJobCorrelation(
-        job,
-        () -> {
-            // Key materialId (contrato con Tema 02): ordena los resultados de un
-            // mismo material, que es lo que Cursos reconcilia.
-            // El reportedVersion lo decide el indexador (#7611): cuando el
-            // trabajo quedó superado por una versión activa más nueva, no se
-            // anuncia la versión del job con el chunkCount de esa otra versión.
-            eventProducer.enqueue(
-                KafkaTopics.LLM_EVENTS,
-                job.contentId(),
-                RagIngestionJobWorker.MATERIAL_INDEXED,
-                new MaterialIndexedPayload(
-                    job.contentId(), reportedVersion, job.courseCohortId(),
-                    document.chunkCount()));
-            metrics.recordMaterialResult("indexed", null);
-        });
     return true;
   }
 
@@ -170,39 +166,38 @@ public class RagIngestionFailureReporter {
   /** @param job trabajo fallido
    * @param details código estable del tipo de fallo, sin URL ni excepción */
   private void publish(RagIngestionJob job, String details) {
-    // Idempotencia de publicación por material y versión (#7611): un reproceso o
-    // reintento no encola un segundo MATERIAL_INDEXING_FAILED para el mismo par.
-    // La barrera dura es el índice único parcial de V98 junto al ON CONFLICT del
-    // insert; este chequeo previo es best-effort.
-    if (eventProducer.alreadyEnqueuedResult(
-        RagIngestionJobWorker.MATERIAL_INDEXING_FAILED, job.contentId(), job.version())) {
-      return;
-    }
-    withJobCorrelation(
-        job,
-        () -> {
-            // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02):
-            // los dos resultados de un material quedan en la misma partición.
-            eventProducer.enqueue(
-                KafkaTopics.LLM_EVENTS,
-                job.contentId(),
-                RagIngestionJobWorker.MATERIAL_INDEXING_FAILED,
-                new MaterialIndexingFailedPayload(
+    // Idempotencia de publicación por material y versión (#7611): la barrera dura
+    // es el índice único parcial de V98 junto al ON CONFLICT del insert. Un
+    // reproceso o reintento no encola un segundo MATERIAL_INDEXING_FAILED.
+    // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02): los dos
+    // resultados de un material quedan en la misma partición.
+    MaterialIndexingFailureReason failureReason =
+        MaterialIndexingFailureReason.fromDetails(details);
+    boolean queued =
+        withJobCorrelation(
+            job,
+            () ->
+                eventProducer.enqueueResult(
+                    KafkaTopics.LLM_EVENTS,
                     job.contentId(),
-                    job.version(),
-                    job.courseCohortId(),
-                    MaterialIndexingFailureReason.fromDetails(details)));
-            metrics.recordMaterialResult(
-                "failed", MaterialIndexingFailureReason.fromDetails(details).name());
-        });
+                    RagIngestionJobWorker.MATERIAL_INDEXING_FAILED,
+                    new MaterialIndexingFailedPayload(
+                        job.contentId(),
+                        job.version(),
+                        job.courseCohortId(),
+                        failureReason)));
+    if (queued) {
+      metrics.recordMaterialResult("failed", failureReason.name());
+    }
   }
 
   /** Publica con la correlación del trabajo, no la del hilo. El worker corre
    * en el scheduler, sin MDC, así que sin esto el outbox abriría una traza
    * nueva y se perdería el vínculo con el evento que originó la ingesta.
    * @param job trabajo cuyo resultado se publica
-   * @param publication escritura en el outbox */
-  private static void withJobCorrelation(RagIngestionJob job, Runnable publication) {
+   * @param publication escritura en el outbox que reporta si insertó
+   * @return si la publicación insertó una fila nueva */
+  private static boolean withJobCorrelation(RagIngestionJob job, BooleanSupplier publication) {
     String previousRequestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     String previousTraceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     if (job.requestId() != null) {
@@ -212,7 +207,7 @@ public class RagIngestionFailureReporter {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
     }
     try {
-      publication.run();
+      return publication.getAsBoolean();
     } finally {
       restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequestId);
       restore(TraceContext.TRACEPARENT_MDC_KEY, previousTraceparent);

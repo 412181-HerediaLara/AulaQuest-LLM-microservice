@@ -49,19 +49,19 @@ public class EventOutboxRepository {
     return base.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
   }
 
-  /** Inserta la fila del outbox. Debe llamarse dentro de la misma transacción.
-   * @param envelope envelope del evento a persistir
+  /** @param envelope envelope del evento a persistir
    * @param topic tópico Kafka de destino
    * @param messageKey clave de partición del mensaje
    * @param requestId identificador de correlación de la request
-   * @param traceparent traza W3C de la request que originó el evento */
-  public void insert(
+   * @param traceparent traza W3C de la request que originó el evento
+   * @return {@code true} si insertó; llamar dentro de la transacción del llamador */
+  public boolean insert(
       EventEnvelope<?> envelope,
       String topic,
       String messageKey,
       String requestId,
       String traceparent) {
-    jdbc.update(
+    return jdbc.update(
         // Idempotencia de resultados de material (#7611): SOLO el duplicado
         // por el índice único parcial `event_outbox_unique_material_result`
         // se ignora. Un choque de la PK (event_id) ya no se traga: un
@@ -78,7 +78,7 @@ public class EventOutboxRepository {
         Timestamp.from(envelope.timestamp().toInstant()),
         toJson(envelope.payload()),
         requestId,
-        traceparent);
+        traceparent) > 0;
   }
 
   /** @param limit cantidad máxima de filas a devolver
@@ -161,24 +161,6 @@ public class EventOutboxRepository {
             Boolean.class,
             eventType,
             messageKey);
-    return Boolean.TRUE.equals(found);
-  }
-
-  /** Dice si ya hay un resultado para ese material y versión (#7611): lee el
-   * {@code version} del payload JSONB, sin columna nueva.
-   * @param eventType tipo de resultado
-   * @param materialId material (message key)
-   * @param version versión reportada
-   * @return {@code true} si ya hay una fila para ese material y versión */
-  public boolean existsResult(String eventType, String materialId, int version) {
-    Boolean found =
-        jdbc.queryForObject(
-            "select exists (select 1 from llm.event_outbox"
-                + " where event_type = ? and message_key = ? and payload->>'version' = ?)",
-            Boolean.class,
-            eventType,
-            materialId,
-            String.valueOf(version));
     return Boolean.TRUE.equals(found);
   }
 
