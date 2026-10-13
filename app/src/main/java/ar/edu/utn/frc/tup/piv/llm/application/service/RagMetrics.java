@@ -25,10 +25,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Métricas de observabilidad del subsistema RAG (HU #4008, tareas #4009 y #4010).
- * Publica métricas en Prometheus con etiquetas de valores cerrados;
- * los identificadores de cohorte y documento NO van como etiquetas
- * sino al log estructurado vía MDC y a eventos de plataforma.
+ * Métricas de observabilidad del RAG (HU #4008, tareas #4009/#4010). Publica en
+ * Prometheus etiquetas de valores cerrados; los ids de cohorte/documento van al
+ * log estructurado por MDC, no como etiquetas de los agregados. Excepción acotada:
+ * `llm.rag.ingestion.material.*` etiqueta `materialId`/`version` (tope max-pairs).
  */
 @Component
 public final class RagMetrics {

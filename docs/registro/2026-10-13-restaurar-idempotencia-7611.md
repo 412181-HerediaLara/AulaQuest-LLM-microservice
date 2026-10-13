@@ -49,13 +49,13 @@ advisory lock cierra el caso concurrente sin tocar el esquema.
 ## Respaldo en base (aprobado)
 
 El `existsResult` del reporter no tenía respaldo en el esquema: dos transacciones concurrentes podían
-insertar el mismo resultado terminal. Con la migración **aprobada por todo el equipo** (2026-10-13)
-se agregó:
+insertar el mismo resultado terminal. Con la migración **aprobada por la administración de migraciones**
+(2026-10-13) se agregó:
 
-> **Aprobación explícita de la migración V98 (DDL/DML destructivo, AGENTS §3.1):** HerediaLara
-> (laraheredia2005@gmail.com), 2026-10-13, por instrucción directa. Quedan autorizados el `DELETE` de
-> deduplicación y el `CREATE UNIQUE INDEX` tal como están. El archivo `V98` no se edita para no cambiar
-> el checksum de Flyway.
+> **Aprobación explícita de la migración V98 (DDL/DML destructivo, AGENTS §3.1):** Lara Heredia,
+> **administradora de migraciones**, 2026-10-13. Quedan autorizados el `DELETE` de deduplicación y el
+> `CREATE UNIQUE INDEX` tal como están (este PR mergea primero; `#174` renumera su bloque). El archivo
+> `V98` no se edita para no cambiar el checksum de Flyway.
 
 - `V98__event_outbox_unique_material_result.sql`: deduplica filas existentes por
   `(event_type, message_key, payload->>'version')` y crea el índice único parcial
