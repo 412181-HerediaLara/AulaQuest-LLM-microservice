@@ -22,6 +22,11 @@
 - **Numeración:** ID local de la carpeta `adr/`; `025` era el próximo libre al redactar (001–024 ya
   usados entre esta carpeta y el registro narrado de
   [`02-decisiones-y-pendientes.md`](../02-decisiones-y-pendientes.md)).
+  **Aviso de ambigüedad (2026-10-13):** hay un `ADR-025` **distinto** en el registro narrado
+  ("Apelación y corrección de una nota") y un `ADR-024` distinto (clasificador de intención) frente al
+  `ADR-024` de esta carpeta (dependencias OCR/migraciones RAG). Al citar, calificá la serie:
+  **`ADR-025` (carpeta `adr/`)** vs. **`ADR-025` (registro narrado)**. Detalle en
+  [`docs/registro/2026-10-13-numeracion-adr-colision.md`](../../registro/2026-10-13-numeracion-adr-colision.md).
 - **Alcance de esta revisión (2026-10-09):** incorpora material ampliado del spike `04`
   (`§1.2`/`§4.9` contexto largo vs. recuperación, `§4.2.1` selección de embeddings, `§4.5`
   estrategias de recuperación, `§6`/`§6.1`/`§6.2` decisiones estructurales y de chunking, `§9.2`
@@ -34,6 +39,17 @@
   (ingesta por referencia autorizada: eventos, URL prefirmada, referencia + hash, resultado por
   evento) desde el spike `04` §12.6. Es un contrato **acordado con Cursos, pendiente de
   implementación** (H05, T13–T33); no decide nada del modo de recuperación ni crea dependencias.
+- **Alcance de esta revisión (2026-10-13):** sincroniza el ADR con evidencia **posterior** a su
+  redacción, **sin cerrar la decisión estructural**. (a) **Embeddings:** el barrido se **corrió**
+  (spike `04` §10.7.11 y reportes
+  [`comparacion-embeddings-*.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/)
+  del 2026-10-10) y **ADR-026** (Aceptado, 2026-10-11) habilita **Gemini por M1 como medida
+  transitoria**; esto **actualiza** `Pendientes` #3 y #7 (proveedor y dimensión) pero **no elige al
+  ganador final** ni fija el proveedor, que sigue siendo configuración. (b) **Contrato con Tema 02:**
+  se **resuelven** tres de sus cuatro puntos abiertos —columnas `unit`/`topic` (migración
+  `V97__rag_material_unit_topic.sql`), tope de **20 MB** fijado en el AsyncAPI y payload de
+  `COURSE_ARCHIVED` confirmado (#3985)—; queda abierto solo `visibility`. El modo SIN IA sigue
+  **sin implementar** y ninguna de las decisiones estructurales (`Pendientes` #4–#6, #9–#11) cambia.
 
 ## Contexto
 
@@ -184,21 +200,29 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
 
 2. **RAG CON IA — `pgvector` HNSW coseno + híbrido RRF + reranker opcional + LLM de síntesis por el
    AI Gateway.** Máxima calidad semántica sin sumar base de datos.
-   **El proveedor de embeddings queda `(a medir)`, no decidido:** se evalúan local open-weights
-   (ONNX en proceso, ya implementado como `provider-onnx-local`) **vs.** cloud (Gemini/OpenAI/
-   Cohere/Voyage). El local preserva soberanía y no tiene costo marginal, pero **consume RAM/CPU del
-   pod y ese costo no está medido**; se descarta como opción por defecto si el spike de medición
-   (tamaño de imagen, RAM residente, latencia por consulta y por lote en el pod objetivo) muestra un
-   costo inaceptable. **Mientras no se mida, no se confirma ONNX.**
+   **El proveedor de embeddings sigue `(a medir)` para la elección final, con la medición ya
+   corrida:** se compararon local open-weights (ONNX en proceso, ya implementado como
+   `provider-onnx-local`) **vs.** cloud (Gemini/Jina; OpenAI quedó `insufficient_quota`). Sobre el
+   corpus sintético varios tocan el techo (`recall@3` 100 %: e5-base, `nomic`, Jina y Gemini; mpnet
+   93,3 %), y el **footprint** separa: el ONNX en proceso **suma ~0,21–0,62 GiB** al servicio
+   (medido en el host de desarrollo, **no** en el pod objetivo), el servicio aparte lo aísla y el
+   cloud no consume RAM local pero sale del entorno y agrega **~326–763 ms** por consulta. La
+   elección **final** de proveedor y runtime sigue pendiente de la comparación con **corpus real de
+   cátedra** (`#4000`) y de la medición en el pod objetivo. **ADR-026** (Aceptado, 2026-10-11)
+   habilita **Gemini por M1 como medida transitoria** mientras la Opción A (ONNX local) no esté
+   operativa; **no declara un ganador permanente**. **Mientras no se mida con el corpus real, no se
+   confirma ONNX como default.**
    *Alternativa/fallback:* cambiar el proveedor de embeddings por configuración (misma base y mismo
    contrato) una vez medida la calidad, la latencia y el costo de cada uno.
 
-   **Método de decisión del proveedor (definido; resultado pendiente).** La elección se hará con el
-   **barrido propio** del spike `04` `§4.2.1` —chunking y LLM de síntesis fijos, **dimensión
-   igualada** y medición de **relevancia de fragmento**, no de nDCG de MTEB—; MTEB **solo acorta la
-   lista**. Guardar los embeddings **separados del índice** es la palanca para reelegir el modelo
-   **sin reconstruir el índice**; cambiar la **dimensión** respecto de `vector(768)` exige
-   **migración/aprobación** (`AGENTS.md` §3). **Ni el proveedor ni la dimensión quedan decididos.**
+   **Método de decisión del proveedor (ejecutado sobre corpus sintético; resultado definitivo
+   pendiente).** La elección se hará con el **barrido propio** del spike `04` `§4.2.1` —chunking y
+   LLM de síntesis fijos, **dimensión igualada** y medición de **relevancia de fragmento**, no de
+   nDCG de MTEB—; MTEB **solo acorta la lista**. El barrido ya se corrió (spike `04` §10.7.11) pero
+   sus cifras son **relativas** mientras el corpus sea el sintético `DRAFT_PENDING_CATEDRA`. Guardar
+   los embeddings **separados del índice** es la palanca para reelegir el modelo **sin reconstruir
+   el índice**; cambiar la **dimensión** respecto de `vector(768)` exige **migración/aprobación**
+   (`AGENTS.md` §3). **Ni el proveedor ni la dimensión finales quedan decididos.**
 
 3. **Capa de decisiones (JEV) — optativa y detrás de un puerto (`DecisionPort`), con JEV como uno de
    los proveedores posibles.** Se adopta **solo si su costo/latencia medidos se justifican** frente a
@@ -371,16 +395,23 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
 - Las cifras de latencia, costo y calidad siguen `(a medir)` hasta correr el set de recuperación con
   corpus real de cátedra.
 - **El embedding local (ONNX) consume RAM/CPU del pod**: la ingesta de un PDF grande compite con el
-  tutor en el mismo proceso. Se descarta como opción por defecto si la medición no lo justifica; el
-  cloud lo evita pero traslada la soberanía. **No hay proveedor de embeddings confirmado todavía.**
+  tutor en el mismo proceso. La medición del 2026-10-10 (host de desarrollo) da **~0,21–0,62 GiB
+  marginales** según el modelo int8 y **~14–35 ms de CPU por consulta**; falta medirlo en el **pod
+  objetivo**. Se descarta como opción por defecto si la medición no lo justifica; el cloud lo evita
+  pero traslada la soberanía. **No hay proveedor de embeddings confirmado como default todavía**
+  (ADR-026 habilita Gemini solo como **medida transitoria**).
 - El modo CON IA depende de red/cuota salvo que se usen embeddings locales; JEV, al ser API hosteada,
   traslada la misma consideración de soberanía que un embedding cloud.
 
 **Opciones documentadas, pendientes de medición o aprobación (no adoptadas por este ADR)**
 
-- **Dimensión del embedding vs. `vector(768)` fijo.** Elegir una dimensión MRL distinta (384/512) en
-  el barrido `§4.2.1` exige **migración**; la separación embeddings↔índice permite re-embeddear sin
-  reconstruir el índice, pero cambiar la dimensión queda sujeto a aprobación (`AGENTS.md` §3).
+- **Dimensión del embedding vs. `vector(768)` fijo.** El barrido `§4.2.1` ya se corrió (spike `04`
+  §10.7.11): los candidatos medibles por el pipeline real (e5-base, `nomic`, mpnet y Gemini con
+  `outputDimensionality=768`) **entran en `vector(768)` sin migración**; `e5-small` (384) y `bge-m3`
+  (1024) solo se midieron por la **Vía A**. Elegir una dimensión MRL distinta (384/512) exige
+  **migración**; la separación embeddings↔índice permite re-embeddear sin reconstruir el índice,
+  pero cambiar la dimensión queda sujeto a aprobación (`AGENTS.md` §3). **La dimensión sigue sin
+  decidirse.**
 - **Filtrado por metadatos de tiempo/versión** además de `scope_id` (`§6`): mejora las consultas con
   calificadores temporales o de versión; impacta el índice y el contrato de consulta.
 - **Granularidad múltiple (parent-document)** (`§6`): mitiga el desajuste de longitud
@@ -417,9 +448,11 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
    estado a `Aceptado` con fecha y responsable.
 2. **Corrida del set de recuperación** con material real de la cátedra para completar las celdas
    `(a medir)` (recall@K, latencia P50/P95, costo) y confirmar/ajustar el dictamen.
-3. **Decidir el proveedor de embeddings (local ONNX vs. cloud)** con el spike de medición de ADR-023
-   (`Pendientes` #2): tamaño de imagen, RAM residente y latencia por consulta/lote en el pod objetivo.
-   Hasta entonces, **ONNX no está confirmado** como default.
+3. **Decidir el proveedor de embeddings (local ONNX vs. cloud).** El barrido ya se corrió sobre
+   corpus sintético (spike `04` §10.7.11; reportes `comparacion-embeddings-*.md`) y **ADR-026**
+   habilitó Gemini por M1 como **medida transitoria**. Falta la comparación con **corpus real de
+   cátedra** (`#4000`) y la medición de RAM/CPU y latencia en el **pod objetivo** antes de fijar el
+   default. Hasta entonces, **ONNX no está confirmado** como default.
 4. **BM25 real / Lucene (sólo con disparador).** Se propone sólo si la medición del baseline FTS
    arroja `recall@3 < 85 %` o el diagnóstico por modo de fallo lo justifica; implica dependencia nueva
    (aprobación `AGENTS.md` §3).
@@ -433,7 +466,9 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
    activan aprobaciones de `AGENTS.md` §3 (migración del índice léxico y de la persistencia del juez,
    cambio de contrato OpenAPI, dependencias BM25/Lucene, llamadas al modelo juez vía AI Gateway).
 7. **Dimensión y almacenamiento de embeddings.** Decidir dimensión y separación del índice con el
-   barrido `§4.2.1`; si difiere de `vector(768)`, requiere migración (aprobación §3).
+   barrido `§4.2.1`, **ya corrido** (spike `04` §10.7.11): los finalistas medibles por el pipeline
+   real entran en `vector(768)` **sin migración**. Si la dimensión elegida difiere de `vector(768)`,
+   requiere migración (aprobación §3).
 8. **Completar el plan de medición por capas** (`§10.1`–`§10.4`) al correr el set con corpus real de
    cátedra (`#4000`), incluyendo la **vista parametrizable de K/MRR** (sin migración) y la mitigación
    del **riesgo del juez LLM** (`§10.5`).
@@ -448,10 +483,13 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
 11. **Dedup cross-corpus (sólo con disparador).** Adoptar MinHash + LSH con tabla de firmas si se
     miden casi-duplicados **entre** documentos; hoy el baseline deduplica sólo intra-documento
     (spike `04` `§6.3`). Implica migración + dependencia (aprobación `AGENTS.md` §3).
-12. **Puntos abiertos del contrato con Tema 02** (spike `04` §12.6): payload de `COURSE_ARCHIVED`
-    (bloqueado con Cursos), columnas `unit`/`topic` (migración, H05 T33), `visibility` del material
-    (en la adenda, ausente del AsyncAPI) y conciliación del tope **20 MB (AsyncAPI) vs. 25 MB
-    (adenda)**. El contrato de ingesta lo implementa **`LLM-EP09-H05`** (T13–T33), no este ADR.
+12. **Puntos abiertos del contrato con Tema 02** (spike `04` §12.6). **Resueltos (2026-10-13):**
+    columnas `unit`/`topic` (migración `V97__rag_material_unit_topic.sql`, #3964), tope de tamaño
+    fijado en **20 MB** en el AsyncAPI y payload de `COURSE_ARCHIVED` **confirmado** con Cursos
+    (#3985, `docs/registro/2026-10-12-course-archived-payload.md`). **Abierto:** `visibility` del
+    material (`STUDENT`/`TEACHER`), presente en la adenda borrador pero **ausente** del AsyncAPI
+    publicado; debe conciliarse antes de usarlo para separar teoría de soluciones. El contrato de
+    ingesta lo implementa **`LLM-EP09-H05`** (T13–T33), no este ADR.
 
 ## Referencias
 
@@ -460,7 +498,11 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
 - Contrato de ingesta con Tema 02: AsyncAPI [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml) y adenda borrador [`tema-02-adenda-ingesta-rag-borrador.md`](../../contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md) (spike `04` §12.6; implementación H05, T13–T33).
 - Spike multifuente: [`02 — Spike RAG multifuente`](../../03-capacidades-de-ia/rag-e-ingesta/02-spike-rag-multifuente.md) y [`01 — Almacenamiento e ingesta`](../../03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md).
 - Historia y tareas: [`spike-01-rag-comparado.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-09/spike-01-rag-comparado.md) · [`spike-01.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/tareas/ep-09/spike-01.md).
-- ADR relacionados: [ADR-023](ADR-023-proveedor-de-embeddings-rag.md), [ADR-024](ADR-024-aprobacion-dependencias-ocr-y-migraciones-rag.md), [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api), [ADR-004](../02-decisiones-y-pendientes.md).
+- Medición de embeddings (2026-10-10): spike `04` §10.7 (protocolo) y §10.7.11 (resultados) y los
+  reportes [`comparacion-embeddings-*.md`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/README.md)
+  y `via-b-*.md` (e5-base/-small, mpnet, `nomic`, Jina y Gemini); decisión transitoria del cloud en
+  [ADR-026](ADR-026-proveedor-embeddings-rag-gemini.md).
+- ADR relacionados: [ADR-023](ADR-023-proveedor-de-embeddings-rag.md), [ADR-024](ADR-024-aprobacion-dependencias-ocr-y-migraciones-rag.md), [ADR-026](ADR-026-proveedor-embeddings-rag-gemini.md), [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api), [ADR-004](../02-decisiones-y-pendientes.md).
 - Implementación existente: `V28__tutor_conversations_and_rag.sql`, `provider-onnx-local`, `RagBenchmarkService` (`V77__rag_benchmark_tables.sql`).
 - Evidencia de selección de embeddings y modos de fallo: Bhavsar, P. (Splunk), *Cómo elegir un modelo de incrustación para RAG*, 2026-09-14 (spike `04` §4.2.1 y §10.3; artículo de proveedor, se cita como referencia, no como medición propia).
 - Brecha IR ≠ RAG y ajuste del recuperador: Open-RAG, *Retrieval-Augmented Generation with In-Context Relevance* (ICML) (spike `04` §9.2).

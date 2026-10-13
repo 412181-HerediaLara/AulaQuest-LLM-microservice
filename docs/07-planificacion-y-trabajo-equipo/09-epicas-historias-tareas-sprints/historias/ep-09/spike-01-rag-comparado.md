@@ -192,6 +192,12 @@ Desglose SMART completo en [`tareas/ep-09/spike-01.md`](../../tareas/ep-09/spike
 > [`ADR-025`](../../../../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)
 > (redactado; **pendiente de aceptación formal**).
 
+> **Salvedad de alcance de la medición (2026-10-13).** El **modo SIN IA** se **documentó** (T2) pero
+> **no se midió en vivo**: no existe índice léxico ni selector de modalidad en el código, así que las
+> corridas comparadas del spike `04` §10.7 (e5-base/-small, mpnet, `nomic`, Jina, Gemini) cubren
+> **solo el modo CON IA** (embeddings). Los `Pendientes` #4–#6 del ADR-025 (modo SIN IA y HU-A/B/C)
+> siguen sin implementar.
+
 ---
 
 ## Fuera del alcance
