@@ -295,7 +295,7 @@ public class CourseMaterialListener {
         || published.sizeBytes() > DocumentUploadValidator.MATERIAL_CONTRACT_MAX_BYTES) {
       return "COURSE_MATERIAL_PUBLISHED con size_bytes fuera del rango del contrato";
     }
-    if (!DocumentUploadValidator.PDF_MEDIA_TYPE.equals(published.mediaType())) {
+    if (!DocumentUploadValidator.PDF_MEDIA_TYPE.equalsIgnoreCase(published.mediaType())) {
       return "COURSE_MATERIAL_PUBLISHED con media_type distinto de application/pdf";
     }
     if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {

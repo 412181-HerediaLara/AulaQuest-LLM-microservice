@@ -400,6 +400,23 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aPublishedMaterialWithAPdfMediaTypeInDifferentCaseIsEnqueued() {
+    // El contrato fija `application/pdf` en minúsculas; el consumidor lo acepta
+    // sin distinguir mayúsculas para no rechazar emisores que las cambian.
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"application/pdf\"", "\"Application/PDF\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
   void aPublishedMaterialWithACohortThatIsNotAUuidGoesToDeadLetter() {
     String body =
         envelope(
