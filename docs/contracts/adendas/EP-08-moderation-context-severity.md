@@ -154,7 +154,7 @@ side:
 
 ## 8. Security and routing
 
-- Caller is a **service** principal with scope `moderation:decide`, via the Gateway headers. No
+- Caller is a **service** principal with scope `llm.moderation.decide`, via the Gateway headers. No
   identity or scope ⇒ `401`.
 - **Single route prefix:** every moderation path lives under `/api/llm/moderation/v1/**`. The legacy
   `/moderation/**` and `/operations/**` routes are removed (`H01-06`). The short `/api/llm/moderador`

@@ -63,7 +63,7 @@ class ModerationDecisionControllerTest {
     void setUp() {
         candidateUseCase = mock(ModerationCandidateDecisionUseCase.class);
         legacyUseCase = mock(ModerationDecisionUseCase.class);
-        authorization = new ModerationGatewayAuthorization("chat-service", "moderation:decide", false);
+        authorization = new ModerationGatewayAuthorization("chat-service", "llm.moderation.decide", false);
         controller = new ModerationDecisionController(authorization, candidateUseCase, legacyUseCase);
         identityFilter = new GatewayIdentityFilter();
         identityFilter.setTrustUnsignedBearer(true);
@@ -90,7 +90,7 @@ class ModerationDecisionControllerTest {
 
     private ResultActions postAsChat(MockMvc target, String json) throws Exception {
         return target.perform(post(DECISIONS)
-                .header("Authorization", "Bearer " + createJwt("chat-service", "moderation:decide"))
+                .header("Authorization", "Bearer " + createJwt("chat-service", "llm.moderation.decide"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json));
     }
@@ -186,7 +186,7 @@ class ModerationDecisionControllerTest {
         mvc.perform(post(DECISIONS)
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                         .header(IdentityHeaders.SERVICE_ID, "chat-service")
-                        .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
+                        .header(IdentityHeaders.SERVICE_SCOPES, "llm.moderation.decide")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{ \"idempotency_key\": \"msg-gw-1\", " + SENDER + ", \"candidate\": \"Mensaje ruteado desde gateway\" }"))
                 .andExpect(status().isOk())

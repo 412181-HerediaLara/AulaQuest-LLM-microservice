@@ -51,7 +51,7 @@ public class ModerationDecisionController {
   @PostMapping("${app.api.private-path:/api/llm}/moderation/v1/decisions")
   public ResponseEntity<ModerationDecisionResponse> decide(
       @Valid @RequestBody ModerationDecisionRequest request) {
-    // Valida token técnico/Gateway con scope 'moderation:decide'
+    // Valida token técnico/Gateway con scope 'llm.moderation.decide'
     authorization.requireScope();
 
     if (request.clientSeverity() != null) {

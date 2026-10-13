@@ -132,7 +132,7 @@ Prism cannot choose the answer from the message text, so the header is how you s
 ```bash
 curl -s -X POST http://localhost:4011/moderation/v1/decisions \
   -H 'Content-Type: application/json' -H 'X-Principal-Type: service' \
-  -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: moderation:decide' \
+  -H 'X-Service-Id: chat-service' -H 'X-Service-Scopes: llm.moderation.decide' \
   -H 'Prefer: example=pending' \
   -d '{"idempotency_key":"msg-002","course_cohort_id":"cohorte-2026-a","sender_id":"alumno-3","candidate":"sos un pelotudo","context":[{"position":-1,"sender_id":"alumno-1","text":"y vos que sabes"}]}'
 ```
