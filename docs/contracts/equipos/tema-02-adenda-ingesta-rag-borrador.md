@@ -143,24 +143,24 @@ broker compartido. **A** queda como alternativa si Tema 02 no va a tener product
 |---|---|---|
 | Nueva versión del material | `COURSE_MATERIAL_PUBLISHED` (o `POST`) con `version` mayor | Indexa la nueva y retira la anterior de la búsqueda **sin borrar** su historial (demo S16: "nueva versión sustituye resultados"). |
 | Material retirado por el docente | **`COURSE_MATERIAL_RETIRED`** `{materialId, version?, retired_by, retiredAt}` (a confirmar), o `DELETE /api/llm/rag/material-ingestions/...` en la alternativa A | Retiro lógico: deja de participar de la búsqueda y conserva fila y chunks para auditoría (hoy `RagDocumentRepository.deactivate()`, sin `DELETE`). |
-| Cohorte archivada | `COURSE_ARCHIVED` (ya **propuesto** en el AsyncAPI, con payload pendiente; ver el punto 2 del contrato consolidado) | Cancela las ingestas pendientes de esa cohorte. Si el material cuelga del **template** (B-7), archivar una cohorte **no** retira el material del template: solo lo hace el retiro explícito. A confirmar (T02-8). |
+| Cohorte archivada | `COURSE_ARCHIVED` (payload **confirmado**, ver §6.1; consumido por llm-service) | Cancela las ingestas pendientes de esa cohorte y retira su material. Si el material cuelga del **template** (B-7), archivar una cohorte **no** retira el material del template: solo lo hace el retiro explícito. A confirmar (T02-8). |
 
-### 6.1 Propuesta de payload para `COURSE_ARCHIVED` (#3985)
+### 6.1 Payload de `COURSE_ARCHIVED` (confirmado, #3985)
 
-El AsyncAPI ya nombra `COURSE_ARCHIVED` en `courses.events`, pero sin payload ("lo define el
-productor"). Tema 07 ya tiene el caso de uso que lo atendería
+`COURSE_ARCHIVED` viaja en `courses.events`. Tema 07 lo consume con
 (`RagMaterialRetirementService.retireCourse`): descarta los trabajos de ingesta abiertos de la
 cohorte (`QUEUED`, `RUNNING` y `FAILED`), retira cada versión no retirada y deja la transición en la
-auditoría append-only (`llm.rag_version_transitions`). **El consumidor no se implementa hasta que
-Tema 02 acuerde el payload.** Propuesta, todo **(a confirmar con Tema 02)**:
+auditoría append-only (`llm.rag_version_transitions`). **Payload confirmado con Tema 02 (2026-10-12)
+e implementado por llm-service.** Los campos van en snake_case, como el resto de los eventos de
+material:
 
 | Campo | Tipo | Obligatorio | Para qué lo usa Tema 07 |
 |---|---|---:|---|
 | `course_cohort_id` | UUID | Sí | Cohorte cuyo material se retira. También es la key del mensaje. |
 | `course_id` | UUID | No | Trazabilidad del curso académico. |
-| `archivedAt` | date-time ISO-8601 | Sí | Instante del archivo; queda en los logs del retiro. |
-| `archivedBy` | UUID | No | Usuario que archivó; si viene, es el actor de la auditoría. |
-| `finalState` | `ARCHIVED` \| `CLOSED` | Sí | Distingue archivo de cierre; Tema 07 retira el material en ambos. |
+| `archived_at` | date-time ISO-8601 | Sí | Instante del archivo; queda en los logs del retiro. |
+| `archived_by` | UUID | No | Usuario que archivó; si viene, es el actor de la auditoría. |
+| `final_state` | `ARCHIVED` \| `CLOSED` | Sí | Distingue archivo de cierre; Tema 07 retira el material en ambos. |
 
 Envelope estándar (`event_id`, `event_type`, `event_version: 1`, `timestamp`, `producer`) con
 `traceparent` y `X-Request-Id` en headers; Tema 07 deduplica por `event_id` igual que los eventos

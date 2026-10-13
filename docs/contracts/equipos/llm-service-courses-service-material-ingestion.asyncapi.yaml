@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -17,12 +17,12 @@ info:
 
     El archivo es de Tema 02 y se lee por URL prefirmada de solo lectura; llm-service no guarda copia:
     persiste referencia, hash SHA-256 declarado y chunks. La comparación del hash declarado contra los
-    bytes descargados todavía no está implementada.
+    bytes descargados está implementada (T7606): si difiere, el material queda fallido con HASH_MISMATCH.
 
-    ESTADO: COURSE_MATERIAL_PUBLISHED y COURSE_MATERIAL_RETIRED están implementados en llm-service.
-    MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED siguen propuestos: no se publican todavía, por lo que
-    sus garantías de resultado terminal, clasificación de errores y outbox canónico no describen el
-    comportamiento productivo actual.
+    ESTADO: los cuatro eventos están implementados en llm-service. COURSE_MATERIAL_PUBLISHED y
+    COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
+    se publican por el outbox en `llm.events`, con resultado terminal, clasificación de errores y key
+    `material_id`.
 defaultContentType: application/json
 servers:
   eventBus:
@@ -70,13 +70,13 @@ operations:
   publishMaterialIndexed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
     x-producer: tema-07-llm-service
     x-message-key: material_id
   publishMaterialIndexingFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
     x-producer: tema-07-llm-service
     x-message-key: material_id
 components:
@@ -139,7 +139,7 @@ components:
         uri: { type: string, format: uri, description: "URL prefirmada de lectura, 30 minutos." }
     ContentHash:
       type: object
-      description: "Huella declarada del objeto. Su comparación contra los bytes descargados está pendiente."
+      description: "Huella declarada del objeto; se compara contra los bytes descargados (HASH_MISMATCH si difiere)."
       required: [algorithm, value]
       properties:
         algorithm: { type: string, const: SHA-256 }
@@ -206,7 +206,7 @@ components:
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
     MaterialIndexedEvent:
-      description: "PROPUESTO — resultado aún no emitido por llm-service. Key `material_id`."
+      description: "Resultado terminal exitoso de la ingesta, publicado por el outbox. Key `material_id`."
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -222,8 +222,8 @@ components:
                 chunk_count: { type: integer, minimum: 0 }
     MaterialIndexingFailedEvent:
       description: >
-        PROPUESTO — fallo terminal aún no emitido por llm-service. Key `material_id`. El registro
-        previsto guarda el motivo, nunca el contenido.
+        Fallo terminal de la ingesta, publicado por el outbox. Key `material_id`. El registro
+        guarda el motivo, nunca el contenido.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object

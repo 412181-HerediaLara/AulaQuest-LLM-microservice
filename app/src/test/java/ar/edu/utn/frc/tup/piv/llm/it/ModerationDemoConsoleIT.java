@@ -55,7 +55,7 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         return request
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "chat-service")
-                .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
+                .header(IdentityHeaders.SERVICE_SCOPES, "llm.moderation.decide")
                 .contentType(MediaType.APPLICATION_JSON);
     }
 
@@ -230,7 +230,7 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         throw new AssertionError("the simulated providers did not finish completing their answers in 20 s");
     }
 
-    /** No identity, or chat's identity without the {@code moderation:decide} scope: nothing is read or changed. */
+    /** No identity, or chat's identity without the {@code llm.moderation.decide} scope: nothing is read or changed. */
     @Test
     void theConsoleRequiresTheModerationDecideScope() throws Exception {
         mvc.perform(get(CONSOLE + "/state"))

@@ -146,6 +146,31 @@ Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohor
   valor viejo deben actualizarse.
 - La alerta `RagWorkerStalled` exige trabajo `RUNNING` **y** ninguna transición terminal en 30
   minutos; una cola ocupada pero sana no la dispara.
+- Las series de detalle `llm.rag.ingestion.material.*` llevan `materialId` y `version` para los
+  trabajos por referencia. No reemplazan las métricas agregadas `llm.rag.ingestion.*`: ambas se
+  exponen en `/actuator/prometheus`.
+- Para proteger Prometheus, el detalle admite por instancia hasta **1.000** pares activos durante
+  **24 horas** de inactividad. Se configuran con `LLM_RAG_MATERIAL_METRICS_MAX_PAIRS` y
+  `LLM_RAG_MATERIAL_METRICS_IDLE_TTL` (`PT24H`); al alcanzar el límite se conserva el agregado y
+  se incrementa `llm.rag.ingestion.material.detail.omitted{reason="capacity"}`. La alerta
+  `RagMaterialMetricDetailSaturated` y el panel "Capacidad del detalle por material y versión"
+  muestran esa condición. Ajustar el límite sólo después de revisar la memoria y la capacidad de
+  series de Prometheus.
+- Los resultados terminales por referencia son `MATERIAL_INDEXED` o
+  `MATERIAL_INDEXING_FAILED`; este último usa solamente los ocho códigos canónicos del contrato.
+  Ambos se persisten primero en el outbox con `material_id`, `version`, `course_cohort_id` y la
+  correlación en `snake_case`.
+- `RagIngestionObservationWorker` compara sólo trabajos terminales por referencia contra el
+  outbox. Espera cinco minutos por defecto (`LLM_RAG_INGESTION_OBSERVATION_RESULT_GRACE`) y observa
+  las últimas 24 horas (`LLM_RAG_INGESTION_OBSERVATION_LOOKBACK`); excluye trabajos retirados y
+  versiones superadas por un resultado posterior. Un evento en outbox sin `published_at` no es un
+  resultado ausente: se mide como demora con `LLM_RAG_INGESTION_OBSERVATION_OUTBOX_DELAY`.
+- Los gauges `llm.rag.ingestion.observation.*` no llevan etiquetas de material. Cuando detecta una
+  ausencia, el worker registra `materialId`, versión, cohorte, `requestId` y `traceparent`; el
+  outbox conserva la evidencia. Las alertas `RagMaterialIndexingFailed`,
+  `RagMaterialResultMissing`, `RagMaterialResultOutboxDelayed` y
+  `RagIngestionObservationUnhealthy` separan fallo terminal, ausencia, demora de Kafka y salud del
+  monitor.
 - El OCR corre en un pool acotado de 2 hilos; Tesseract es una llamada nativa no interrumpible, así
   que una página que vence por timeout queda sin texto, el reporte de calidad se marca
   `passed=false` (regla `OCR_BUDGET_EXHAUSTED`) y se incrementa `llm.rag.ingestion.ocr.truncated`.

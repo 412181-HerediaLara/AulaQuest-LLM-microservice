@@ -100,6 +100,8 @@ class DocumentUploadValidatorTest {
   void validatePdfMediaTypeAcceptsOnlyPdf() {
     assertThatCode(() -> validator.validatePdfMediaType("application/pdf"))
         .doesNotThrowAnyException();
+    assertThatCode(() -> validator.validatePdfMediaType("Application/PDF"))
+        .doesNotThrowAnyException();
     assertThatThrownBy(() -> validator.validatePdfMediaType("application/msword"))
         .isInstanceOfSatisfying(
             MaterialRejectionException.class,

@@ -44,7 +44,7 @@ class ModerationReplayIT extends AbstractIntegrationIT {
         return request
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "chat-service")
-                .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
+                .header(IdentityHeaders.SERVICE_SCOPES, "llm.moderation.decide")
                 .contentType(MediaType.APPLICATION_JSON);
     }
 

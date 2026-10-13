@@ -8,7 +8,8 @@ Qué se leyó, sin modificarlo:
 
 - Repositorio de Tema 05, rama `develop`. La primera lectura fue en `0cd6ed86` (2026-10-11) y se
   repitió en `7097874c` (2026-10-12), después de que pasaran sus eventos a `snake_case`.
-- Su rama del cambio de metadatos del tutor, en `1c4d3355`, todavía sin integrar.
+- Su rama del cambio de metadatos del tutor, en `1c4d3355`, todavía sin integrar. Entró a su
+  `develop` el 2026-10-12 (`9599b8a9`), y se volvió a leer ahí el 2026-10-13.
 - `llm-service`, rama `develop`. La revisión se hizo sobre `35333b7a` más la rama del cambio de
   metadatos del tutor, que en ese momento no estaba integrada. Ese cambio entró a `develop` el
   2026-10-12 (`59e6364b`, contrato 3.9.0): `origin`, `incident_reason` y el valor
@@ -18,8 +19,8 @@ Qué se leyó, sin modificarlo:
 ## Conclusión
 
 El formato es compatible en el tutor y en el evaluador. Lo que impide probar en el servidor es
-configuración e infraestructura, no código de `llm-service`. Hay dos riesgos que conviene
-acordar con Tema 05.
+configuración e infraestructura, no código de `llm-service`. Se detectaron dos riesgos para
+acordar con Tema 05; el de la lista cerrada de motivos quedó resuelto el 2026-10-13.
 
 ## Tutor (HTTP)
 
@@ -35,18 +36,19 @@ acordar con Tema 05.
 | `429` | Lee `Retry-After` si viene | Solo la cuota diaria lo trae | Sí |
 | Identidad | Se presenta como `practical-challenge-service`, audiencia `llm-service`, scope `llm.tutor.interact` | Valor por defecto `practice-service` | **Requiere configuración** |
 
-### Riesgo: lista cerrada de motivos
+### Riesgo resuelto: lista cerrada de motivos
 
-El cliente nuevo de Tema 05 valida `origin` e `incident_reason` contra listas cerradas y rechaza
-la respuesta entera si llega un valor que no conoce. El contrato de `llm-service` dice que
-`incident_reason` puede sumar valores y que uno desconocido debe tratarse como una intervención
-sin clasificar.
+En la primera lectura, el cliente nuevo de Tema 05 validaba `origin` e `incident_reason` contra
+listas cerradas y rechazaba la respuesta entera si llegaba un valor que no conocía. El contrato
+de `llm-service` dice que `incident_reason` puede sumar valores y que uno desconocido debe
+tratarse como una intervención sin clasificar. Tema 07 les pidió que toleraran ese caso.
 
-Hoy los nueve valores coinciden y funciona. Si `llm-service` suma un motivo sin coordinarlo, el
-tutor deja de funcionar para Tema 05.
+Releído en su `develop` (`9599b8a9`) el 2026-10-13: un `incident_reason` que no conocen lo
+guardan como `unclassified` y la respuesta del tutor sigue. `origin` continúa siendo una lista
+cerrada de los cuatro valores acordados: un valor distinto lo tratan como error de contrato.
 
-Posición de Tema 07: pedirles que toleren el valor desconocido. Mientras no lo confirmen, **no
-agregar un motivo nuevo sin avisarles antes**.
+Queda vigente: **no agregar un valor de `origin` sin coordinarlo antes con Tema 05**. Un motivo
+nuevo ya no rompe su cliente, pero conviene avisarles para que lo clasifiquen.
 
 ## Evaluador (Kafka)
 

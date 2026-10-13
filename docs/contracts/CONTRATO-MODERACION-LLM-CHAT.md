@@ -104,8 +104,12 @@ Reglas de este recorrido:
   sin el prefijo `/api/llm`.
 - Llamada **síncrona**, hecha **antes** de publicar el mensaje.
 - Identidad: principal de **servicio**. El Gateway inyecta `X-Principal-Type: service`,
-  `X-Service-Id: chat-service` y `X-Service-Scopes: moderation:decide`. Este servicio no valida JWT.
+  `X-Service-Id: chat-service` y `X-Service-Scopes: llm.moderation.decide`. Este servicio no valida JWT.
   Sin identidad o sin el scope, la respuesta es `401`.
+- **Esos headers los pone el Gateway, no chat.** Chat pide un token de servicio a la plataforma con el scope
+  `llm.moderation.decide` y lo manda como `Authorization: Bearer`. Los `X-*` que arme el llamador se descartan
+  en el Gateway (anti-spoofing). El `X-Service-Id` que llega es el del cliente registrado en la plataforma
+  (hoy `notifications-service`); este endpoint autoriza por el scope, no por ese valor.
 - Trazabilidad: chat envía `traceparent` (W3C) y `X-Request-Id`, como exige la plataforma. Hoy no
   rechazamos el pedido si faltan, pero los propagamos a logs y eventos cuando llegan.
 
@@ -193,7 +197,7 @@ Formato RFC 7807 (`application/problem+json`) con `error` (código corto) y `req
 | HTTP | `error` | Cuándo | Qué hace chat |
 |---|---|---|---|
 | `400` | `validation_error` | Pedido inválido (falta un campo, excede un tope, posición repetida) | Es un bug de chat. Tratar el mensaje como `PENDING` y registrar el error. No reintentar igual |
-| `401` | — | Sin identidad o sin el scope `moderation:decide` | Bug de configuración. Tratar como `PENDING` |
+| `401` | — | Sin identidad o sin el scope `llm.moderation.decide` | Bug de configuración. Tratar como `PENDING` |
 | `422` | `idempotency_key_reused` | Misma clave con otro `candidate` | Bug de chat: debía usar un `message_id` nuevo |
 | `5xx`, `429`, timeout de red | — | Falla de infraestructura (base de datos, Gateway). **Un proveedor caído no genera error**: devolvemos `PENDING` | Tratar como `PENDING` y reintentar (§4.3) |
 
@@ -497,6 +501,10 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 - **OpenAPI** pasa de `2.0.0` a **`3.0.0`** (cambio incompatible: severidad en inglés, `category` nueva,
   `course_cohort_id` obligatorio, `sender_role` eliminado). Nadie integró todavía el borrador 1.2.0.
+- **OpenAPI `4.0.0`:** el scope pasa de `moderation:decide` a **`llm.moderation.decide`**. El registro de la
+  plataforma solo admite scopes `segmento.recurso.verbo` y rechazaba el nombre anterior, así que nunca se pudo
+  emitir un token con él. No cambia el pedido ni la respuesta. Al 2026-10-13 no había ninguna decisión en
+  producción, por eso no rompe a nadie.
 - **AsyncAPI** sube su versión mayor: `severity` pasa a `LOW/MEDIUM/HIGH` en `MODERATION_DECISION_RESOLVED`,
   se agrega `category` y se suman `MODERATION_DECISION_EXPIRED` y `MODERATION_DECISION_REVERSED`. El valor
   de severidad cambia antes de que exista un consumidor real (`INT-03` pendiente), por eso no rompe a nadie.
@@ -634,4 +642,4 @@ cambia, hay que subir su versión y actualizar esta fila en el mismo cambio, y a
 
 | Archivo | Versión | SHA-256 |
 |---|---|---|
-| `llm-service-v1-moderacion.openapi.yaml` | 3.0.0 | `06c4336bf8e7c34a4fe54ea88fcdecaf50dc4f3209464033621a7565c7745652` |
+| `llm-service-v1-moderacion.openapi.yaml` | 4.0.0 | `4e6daba9935b6f3e626ecb817601d66b6949a8387a86b2df6bbe37a557361fbe` |
