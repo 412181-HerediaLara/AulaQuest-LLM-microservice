@@ -212,20 +212,6 @@ public class EventOutboxRepository {
     return pending == null ? 0L : pending;
   }
 
-  /** Advisory lock transaccional por (eventType, materialId, version) que
-   * serializa el chequeo de idempotencia y el insert del resultado (#7611).
-   * Se libera al commit: invocarlo dentro de la transacción del llamador.
-   * @param eventType tipo del resultado
-   * @param materialId material (message key)
-   * @param version versión reportada */
-  public void lockMaterialResult(String eventType, String materialId, int version) {
-    String key = eventType + ':' + materialId + ':' + version;
-    jdbc.query(
-        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
-        (org.springframework.jdbc.core.RowCallbackHandler) row -> { },
-        key);
-  }
-
   private String toJson(Object payload) {
     try {
       return mapper.writeValueAsString(payload);

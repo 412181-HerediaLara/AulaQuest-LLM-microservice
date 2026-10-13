@@ -98,10 +98,9 @@ public class RagIngestionFailureReporter {
     }
     // Idempotencia de publicación por material y versión (#7611): reprocesar una
     // versión ya anunciada no inserta un segundo MATERIAL_INDEXED en el outbox.
-    // El advisory lock serializa el chequeo y el insert ante publicaciones
-    // concurrentes del mismo resultado.
-    eventProducer.lockMaterialResult(
-        RagIngestionJobWorker.MATERIAL_INDEXED, job.contentId(), reportedVersion);
+    // La barrera dura es el índice único parcial de V98 junto al ON CONFLICT del
+    // insert; este chequeo previo es best-effort y evita el enqueue y la métrica
+    // duplicada en el caso secuencial.
     if (eventProducer.alreadyEnqueuedResult(
         RagIngestionJobWorker.MATERIAL_INDEXED, job.contentId(), reportedVersion)) {
       return true;
@@ -173,10 +172,8 @@ public class RagIngestionFailureReporter {
   private void publish(RagIngestionJob job, String details) {
     // Idempotencia de publicación por material y versión (#7611): un reproceso o
     // reintento no encola un segundo MATERIAL_INDEXING_FAILED para el mismo par.
-    // El advisory lock serializa el chequeo y el insert ante publicaciones
-    // concurrentes del mismo resultado.
-    eventProducer.lockMaterialResult(
-        RagIngestionJobWorker.MATERIAL_INDEXING_FAILED, job.contentId(), job.version());
+    // La barrera dura es el índice único parcial de V98 junto al ON CONFLICT del
+    // insert; este chequeo previo es best-effort.
     if (eventProducer.alreadyEnqueuedResult(
         RagIngestionJobWorker.MATERIAL_INDEXING_FAILED, job.contentId(), job.version())) {
       return;

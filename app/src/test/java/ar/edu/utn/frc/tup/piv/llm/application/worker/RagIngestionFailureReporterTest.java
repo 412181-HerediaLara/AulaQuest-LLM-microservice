@@ -173,8 +173,6 @@ class RagIngestionFailureReporterTest {
 
     assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
 
-    verify(eventProducer).lockMaterialResult(
-        RagIngestionJobWorker.MATERIAL_INDEXED, job.contentId(), job.version());
     verify(eventProducer, never()).enqueue(any(), any(), any(), any());
   }
 
@@ -189,9 +187,6 @@ class RagIngestionFailureReporterTest {
     reporter.discardAndReport(job, 1, "causa", "SOURCE_REJECTED");
 
     verify(jobs).markDeadLetter(job.id(), 1, "causa");
-    verify(eventProducer)
-        .lockMaterialResult(
-            RagIngestionJobWorker.MATERIAL_INDEXING_FAILED, job.contentId(), job.version());
     verify(eventProducer, never()).enqueue(any(), any(), any(), any());
   }
 
