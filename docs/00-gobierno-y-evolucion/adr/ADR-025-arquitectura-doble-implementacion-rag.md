@@ -9,12 +9,10 @@
   `feature/ep09-documentacion-contrato-y-spike`. Insumo: el informe comparado del spike `04`.
 - **Relación con otros ADR:** se relaciona con el
   [ADR-006](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api)
-  ("Embeddings locales, no por API"): la preferencia de soberanía sigue vigente, pero **este ADR no
-  confirma el proveedor local**; si la medición de RAM/CPU lo desaconseja, adoptar embeddings cloud
-  exige revisar/superseder el ADR-006. **Actualización (2026-10-13):** esa suspensión **ya ocurrió de
-  forma transitoria** para la ruta de embeddings del RAG — [ADR-026](ADR-026-proveedor-embeddings-rag-gemini.md)
-  suspende ADR-006 mientras Gemini esté asignado, **sin derogarlo** (recupera plena vigencia al
-  revertir). Se apoya en
+  ("Embeddings locales, no por API"): **este ADR confirma el proveedor local** (ver `Decisión`); la
+  preferencia de soberanía de ADR-006 queda satisfecha y ADR-006 **recobra plena vigencia**.
+  [ADR-026](ADR-026-proveedor-embeddings-rag-gemini.md) (Gemini por M1) fue una **medida
+  transitoria** que este ADR **manda revertir** (ver `Pendientes` #14). Se apoya en
   [ADR-004](../02-decisiones-y-pendientes.md) (pgvector en el Postgres existente),
   [ADR-005](../02-decisiones-y-pendientes.md) (Java exclusivo),
   [ADR-016](../02-decisiones-y-pendientes.md) (langchain4j en los adapters) y
@@ -72,7 +70,7 @@ Restricciones que enmarcan la decisión (verificadas en el repositorio):
 | Hecho | Evidencia |
 |---|---|
 | `pgvector` ya está habilitado y `rag_chunks.embedding` es `vector(768)` con índice HNSW coseno | `V28__tutor_conversations_and_rag.sql` |
-| Existe una implementación de embeddings local en proceso (ONNX, multilingual-e5-base, 768 dims), **apagada por defecto y sin modelo distribuido**; su adopción depende de la medición de RAM/CPU | `provider-onnx-local`, [ADR-023](ADR-023-proveedor-de-embeddings-rag.md) (`Pendientes` #2) |
+| Existe una implementación de embeddings local en proceso (ONNX, multilingual-e5-base, 768 dims), **apagada por defecto y sin modelo distribuido**; el equipo **la adoptó como default (2026-10-13)**, con la prueba de recursos en el pod pendiente de formalizar | `provider-onnx-local`, [ADR-023](ADR-023-proveedor-de-embeddings-rag.md), [`2026-10-13-onnx-default-embeddings.md`](../../registro/2026-10-13-onnx-default-embeddings.md) |
 | Ya existe infraestructura de medición de recuperación (KPIs de EP-09, aislamiento por cohorte) | `V77__rag_benchmark_tables.sql`, `RagBenchmarkService` (HU #3999) |
 | La plataforma usa Java/Spring exclusivo; toda llamada a un modelo pasa por el AI Gateway (M1) | ADR-005, ADR-001 |
 | No se crean tablas, migraciones ni dependencias nuevas en este spike | Regla del spike y `AGENTS.md` §3 |
@@ -208,29 +206,27 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
 
 2. **RAG CON IA — `pgvector` HNSW coseno + híbrido RRF + reranker opcional + LLM de síntesis por el
    AI Gateway.** Máxima calidad semántica sin sumar base de datos.
-   **El proveedor de embeddings sigue `(a medir)` para la elección final, con la medición ya
-   corrida:** se compararon local open-weights (ONNX en proceso, ya implementado como
-   `provider-onnx-local`) **vs.** cloud (Gemini/Jina; OpenAI quedó `insufficient_quota`). Sobre el
-   corpus sintético varios tocan el techo (`recall@3` 100 %: e5-base, `nomic`, Jina y Gemini; mpnet
-   93,3 %), y el **footprint** separa: el ONNX en proceso **suma ~0,21–0,62 GiB** al servicio
-   (medido en el host de desarrollo, **no** en el pod objetivo), el servicio aparte lo aísla y el
-   cloud no consume RAM local pero sale del entorno y agrega **~326–763 ms** por consulta. La
-   elección **final** de proveedor y runtime sigue pendiente de la comparación con **corpus real de
-   cátedra** (`#4000`) y de la medición en el pod objetivo. **ADR-026** (Aceptado, 2026-10-11)
-   habilita **Gemini por M1 como medida transitoria** mientras la Opción A (ONNX local) no esté
-   operativa; **no declara un ganador permanente**. **Mientras no se mida con el corpus real, no se
-   confirma ONNX como default.**
+   **El proveedor de embeddings queda decidido (2026-10-13): ONNX local en proceso**
+   (`provider-onnx-local`, `multilingual-e5-base`, 768 dims). Es la decisión del equipo sobre la
+   Opción A de ADR-023: preserva la soberanía, conserva `vector(768)` sin migración y no tiene costo
+   marginal. La respalda el barrido del spike `04` §10.7.11 (e5-base, `nomic`, Jina y Gemini en
+   `recall@3` 100 %; mpnet 93,3 %) y el footprint del ONNX (**~0,21–0,62 GiB** marginales en el host
+   de desarrollo). **ADR-026** (Gemini por M1) queda como **medida transitoria a revertir** (ver
+   `Pendientes` #14).
+   *Salvedad de evidencia.* La **prueba de recursos en el pod objetivo** la realizó **F. Soria** y
+   **no está documentada en el repo**; por eso la adopción se registra como **decisión del equipo**
+   con la **formalización de esa medición como pendiente** (`Pendientes` #3). Hasta formalizarla, este
+   ADR **no cita cifras del pod**.
    *Alternativa/fallback:* cambiar el proveedor de embeddings por configuración (misma base y mismo
-   contrato) una vez medida la calidad, la latencia y el costo de cada uno.
+   contrato); el material ya vectorizado se reindexa (worker por `embedding_model`).
 
-   **Método de decisión del proveedor (ejecutado sobre corpus sintético; resultado definitivo
-   pendiente).** La elección se hará con el **barrido propio** del spike `04` `§4.2.1` —chunking y
-   LLM de síntesis fijos, **dimensión igualada** y medición de **relevancia de fragmento**, no de
-   nDCG de MTEB—; MTEB **solo acorta la lista**. El barrido ya se corrió (spike `04` §10.7.11) pero
-   sus cifras son **relativas** mientras el corpus sea el sintético `DRAFT_PENDING_CATEDRA`. Guardar
-   los embeddings **separados del índice** es la palanca para reelegir el modelo **sin reconstruir
-   el índice**; cambiar la **dimensión** respecto de `vector(768)` exige **migración/aprobación**
-   (`AGENTS.md` §3). **Ni el proveedor ni la dimensión finales quedan decididos.**
+   **Método de decisión (ejecutado).** El **barrido propio** del spike `04` `§4.2.1` —chunking y LLM
+   de síntesis fijos, **dimensión igualada** y medición de **relevancia de fragmento**, no de nDCG de
+   MTEB— ya se corrió (spike `04` §10.7.11); MTEB **solo acorta la lista**. Con eso el **proveedor
+   local queda adoptado** y la **dimensión** se mantiene en `vector(768)` (e5-base es 768 nativo),
+   **sin migración**. Guardar los embeddings **separados del índice** sigue siendo la palanca para
+   reelegir el modelo sin reconstruir el índice; cambiar la **dimensión** respecto de `vector(768)`
+   exigiría **migración/aprobación** (`AGENTS.md` §3).
 
 3. **Capa de decisiones (JEV) — optativa y detrás de un puerto (`DecisionPort`), con JEV como uno de
    los proveedores posibles.** Se adopta **solo si su costo/latencia medidos se justifican** frente a
@@ -403,17 +399,18 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
 - Las cifras de latencia, costo y calidad siguen `(a medir)` hasta correr el set de recuperación con
   corpus real de cátedra.
 - **El embedding local (ONNX) consume RAM/CPU del pod**: la ingesta de un PDF grande compite con el
-  tutor en el mismo proceso. La medición del 2026-10-10 (host de desarrollo) da **~0,21–0,62 GiB
-  marginales** según el modelo int8 y **~14–35 ms de CPU por consulta**; falta medirlo en el **pod
-  objetivo**. Se descarta como opción por defecto si la medición no lo justifica; el cloud lo evita
-  pero traslada la soberanía. **No hay proveedor de embeddings confirmado como default todavía**
-  (ADR-026 habilita Gemini solo como **medida transitoria**).
+  tutor en el mismo proceso. Footprint de referencia (host de desarrollo, 2026-10-10): **~0,21–0,62
+  GiB** marginales según el modelo int8 y **~14–35 ms de CPU por consulta**. El equipo **adoptó ONNX
+  como default**; la **prueba de recursos en el pod (F. Soria) no está documentada** y su
+  formalización es `Pendientes` #3. Mitigación operativa: ingesta por cola interna con concurrencia
+  acotada.
 - El modo CON IA depende de red/cuota salvo que se usen embeddings locales; JEV, al ser API hosteada,
   traslada la misma consideración de soberanía que un embedding cloud.
 - **Fiabilidad medida de los embeddings cloud (2026-10-13).** En la corrida real, el **38 % de las
   llamadas de embedding** (112/291) terminó en `PROVIDER_ERROR` (666 752 tokens desperdiciados) y 2
-  en `BREAKER_OPEN`. El fallback CON IA → SIN IA debe cubrir esa degradación; conviene vigilar el
-  ratio de errores por proveedor como señal de costo y disponibilidad.
+  en `BREAKER_OPEN`. Es específico del **camino cloud (Gemini)**: con ONNX local desaparece el riesgo
+  de red/cuota del embedding (queda solo para el LLM de síntesis). El fallback CON IA → SIN IA debe
+  cubrir esa degradación; conviene vigilar el ratio de errores por proveedor.
 
 **Opciones documentadas, pendientes de medición o aprobación (no adoptadas por este ADR)**
 
@@ -460,11 +457,10 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
    estado a `Aceptado` con fecha y responsable.
 2. **Corrida del set de recuperación** con material real de la cátedra para completar las celdas
    `(a medir)` (recall@K, latencia P50/P95, costo) y confirmar/ajustar el dictamen.
-3. **Decidir el proveedor de embeddings (local ONNX vs. cloud).** El barrido ya se corrió sobre
-   corpus sintético (spike `04` §10.7.11; reportes `comparacion-embeddings-*.md`) y **ADR-026**
-   habilitó Gemini por M1 como **medida transitoria**. Falta la comparación con **corpus real de
-   cátedra** (`#4000`) y la medición de RAM/CPU y latencia en el **pod objetivo** antes de fijar el
-   default. Hasta entonces, **ONNX no está confirmado** como default.
+3. **Formalizar la medición de recursos del pod y la calidad con corpus real.** El **proveedor está
+   decidido (ONNX local)**; falta **documentar** la prueba de recursos en el pod objetivo (realizada
+   por **F. Soria**, sin reporte en el repo) y **correr el set con corpus real de cátedra** (`#4000`).
+   Mientras no exista el reporte, este ADR **no cita cifras del pod**.
 4. **BM25 real / Lucene (sólo con disparador).** Se propone sólo si la medición del baseline FTS
    arroja `recall@3 < 85 %` o el diagnóstico por modo de fallo lo justifica; implica dependencia nueva
    (aprobación `AGENTS.md` §3).
@@ -509,6 +505,10 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
     servicio graba `cost_usd = 0` (verificado el 2026-10-13, ver reporte de medición). Confirmar el
     precio de `gemini-embedding-001` con el dueño del costo y decidir si se recalculan las llamadas
     históricas que quedaron en `0`.
+14. **Revertir la medida transitoria de ADR-026 (Gemini).** Al adoptarse ONNX: reasignar
+    `function_model_config.embedding` a `onnx-local`, **reindexar** el material ya vectorizado con
+    Gemini (worker por `embedding_model`) y retirar a Google del Anexo A de los T&C. El `UPDATE`
+    masivo de reindexado requiere autorización explícita (`AGENTS.md` §3).
 
 ## Referencias
 

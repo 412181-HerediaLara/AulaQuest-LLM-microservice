@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-13 | [onnx-default-embeddings](2026-10-13-onnx-default-embeddings.md) | El equipo adopta ONNX local como proveedor de embeddings por defecto (Opción A de ADR-023): ADR-006 recobra vigencia y ADR-026 pasa a revertir; la prueba de recursos en el pod (F. Soria) queda pendiente de formalizar |
 | 2026-10-13 | [adr-025-revision-rag](2026-10-13-adr-025-revision-rag.md) | El `ADR-025` (carpeta `adr/`, doble RAG) se sincroniza con la medición de embeddings, ADR-026 y 3 de los 4 puntos del contrato con Tema 02; **no** cierra el modo SIN IA ni la decisión estructural |
 | 2026-10-13 | [numeracion-adr-colision](2026-10-13-numeracion-adr-colision.md) | Hallazgo: los `ADR-024`/`ADR-025` del registro narrado y de la carpeta `adr/` colisionan; se adopta la regla "serie + número" y se difiere la renumeración |
 | 2026-10-12 | [generador-productor-demo](2026-10-12-generador-productor-demo.md) | Tercer productor `demo` del generador: material de prueba y modelo fake para que Tema 04 pruebe la conexión; sin migraciones ni contratos |

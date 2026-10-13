@@ -9,6 +9,9 @@
   [Vigencia y reversión](#vigencia-y-reversión). No agrega migraciones. **Ojo con el reindexado:** el
   worker de reindexado (`llm.rag.reindex.enabled`, encendido por defecto) revectoriza solo los chunks
   generados con otro modelo apenas cambia la asignación (ver [Consecuencias](#consecuencias)).
+  **Actualización (2026-10-13):** el equipo **adoptó ONNX local como default**
+  ([registro](../../registro/2026-10-13-onnx-default-embeddings.md)), por lo que esta medida
+  **entra en reversión** (ver [Vigencia y reversión](#vigencia-y-reversión)).
 - **Fecha:** 2026-10-11
 - **Origen:** rama `feature/ep09-asignar-proveedor-rag` (EP-09). Continúa LLM-EP09-H03.
 - **Relación con otros ADR:** **suspende temporalmente** la restricción de ADR-006 solo para la ruta de
@@ -101,6 +104,9 @@ Esta decisión es **transitoria**: habilita la Opción B mientras no esté opera
   local (el worker lo hace solo si está encendido, ver pendiente #4); se puede retirar a Google del
   Anexo A si deja de usarse para embeddings.
 - **Dueño del cierre:** responsable de EP-09.
+- **Disparo (2026-10-13):** el equipo **adoptó ONNX local como default**, por lo que la **reversión
+  queda decidida**: reasignar `embedding` a `onnx-local`, reindexar el material y retirar a Google del
+  Anexo A. Ver [`2026-10-13-onnx-default-embeddings.md`](../../registro/2026-10-13-onnx-default-embeddings.md).
 
 ## Pendientes
 
