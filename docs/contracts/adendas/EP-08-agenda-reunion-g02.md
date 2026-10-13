@@ -60,7 +60,7 @@ devolvemos **pasa / no pasa / esperá** + **qué tan grave**. Todo lo demás (av
 
 ## 6. Cierre
 
-- Seguridad: principal de servicio `chat-service`, scope `moderation:decide`, siempre por el Gateway.
+- Seguridad: principal de servicio `chat-service`, scope `llm.moderation.decide`, siempre por el Gateway.
 - Latencia: p95 ≤ 1,2 s del lado de G02 (el nuestro corta a los 800 ms).
 - Firma: nombre + fecha en la adenda. Guardamos el SHA-256 del YAML para el chequeo en CI (`INT-02`).
 - Próximo paso: el viernes 02/10 probamos la conexión (ellos llaman por el Gateway + consumen `llm.events`).

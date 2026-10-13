@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  * parte del contrato 1.2.0 y nunca llega a producción: simula la caída de los
  * proveedores (falsos), expone el panel del Round Robin y el historial de
  * decisiones sin texto. Misma identidad que {@code POST /decisions} (scope
- * {@code moderation:decide}). */
+ * {@code llm.moderation.decide}). */
 @RestController
 @Profile("demo")
 public class ModerationDemoConsoleController {
