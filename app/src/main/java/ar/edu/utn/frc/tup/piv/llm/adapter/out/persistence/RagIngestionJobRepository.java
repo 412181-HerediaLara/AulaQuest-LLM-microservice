@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -311,10 +312,10 @@ public class RagIngestionJobRepository {
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?"
             + " and not exists (select 1 from llm.event_outbox e where e.message_key = j.content_id"
-            + " and e.event_type in ('MATERIAL_INDEXED', 'MATERIAL_INDEXING_FAILED')"
+            + " and e.event_type in (?, ?)"
             + " and (e.payload ->> 'version') = j.version::text)"
             + " and not exists (select 1 from llm.event_outbox newer where newer.message_key = j.content_id"
-            + " and newer.event_type = 'MATERIAL_INDEXED' and newer.occurred_at >= j.created_at"
+            + " and newer.event_type = ? and newer.occurred_at >= j.created_at"
             + " and (newer.payload ->> 'version')::integer > j.version)",
         (rs, rowNum) -> new MissingMaterialResult(
             rs.getObject("id", UUID.class),
@@ -325,7 +326,13 @@ public class RagIngestionJobRepository {
             rs.getString("request_id"),
             rs.getString("traceparent"),
             rs.getObject("updated_at", OffsetDateTime.class)),
-        MATERIAL_REMOVED, COURSE_RETIRED, windowStart, terminalBefore);
+        MATERIAL_REMOVED,
+        COURSE_RETIRED,
+        windowStart,
+        terminalBefore,
+        EventOutboxRepository.MATERIAL_INDEXED,
+        EventOutboxRepository.MATERIAL_INDEXING_FAILED,
+        EventOutboxRepository.MATERIAL_INDEXED);
     ResultTotals safeTotals = totals == null ? new ResultTotals(0, 0) : totals;
     return new ResultObservation(safeTotals.results(), safeTotals.failures(), missing);
   }
