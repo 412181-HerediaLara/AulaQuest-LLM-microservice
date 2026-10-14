@@ -5,18 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 
-/** HTTP projection of a visible versioned skill catalog entry.
- * @param skillVersionId identificador de versión de skill
- * @param artifactId identificador de artefacto
- * @param skillKey clave funcional de la skill
- * @param name nombre de la skill
- * @param description descripción funcional
- * @param visibility visibilidad (PUBLIC o PRIVATE)
- * @param state estado de ciclo de vida
- * @param authorId usuario autor
- * @param executionOrder orden de ejecución
- * @param tags etiquetas del catálogo */
-@SuppressWarnings("PMD.CommentSize")
+/* HTTP projection of a visible versioned skill catalog entry. */
 public record SkillCatalogEntryResponse(
     @JsonProperty("skill_version_id") UUID skillVersionId,
     @JsonProperty("artifact_id") UUID artifactId,
