@@ -160,6 +160,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
+  @SuppressWarnings("PMD.AvoidRethrowingException") // Conserva el diagnóstico de la respuesta HTTP ya clasificada por send().
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
     validate(credential);
