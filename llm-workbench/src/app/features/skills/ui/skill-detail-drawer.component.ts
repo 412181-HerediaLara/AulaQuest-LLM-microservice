@@ -135,18 +135,6 @@ export class SkillDetailDrawerComponent {
     this.cloneTargetName.set('');
   }
 
-  onSelectVersion(version: EvaluatorSkillVersion): void {
-    if (this.selectedVersion()?.skillVersionId === version.skillVersionId) {
-      this.selectedVersion.set(null);
-      this.showCloneVersionForm.set(false);
-      this.cloneVersionTargetKey.set('');
-    } else {
-      this.selectedVersion.set(version);
-      this.showCloneVersionForm.set(false);
-      this.cloneVersionTargetKey.set('');
-    }
-  }
-
   openCloneVersionForm(version: EvaluatorSkillVersion): void {
     this.selectedVersion.set(version);
     this.cloneVersionTargetKey.set(`${version.skillKey}-v${version.version}-clone`);
