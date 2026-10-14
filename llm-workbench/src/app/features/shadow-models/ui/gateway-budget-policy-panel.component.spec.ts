@@ -56,6 +56,7 @@ describe('GatewayBudgetPolicyPanelComponent', () => {
     component.cost.update((value) => ({ ...value, TUTOR: '2.123456' }));
     component.reason.update((value) => ({ ...value, TUTOR: 'Ajuste de cuota' }));
     component.submit('TUTOR');
+    component.confirm();
     const request = http.expectOne((item) => item.url.endsWith('/admin/gateway/budget-policies/TUTOR'));
     expect(request.request.body).toEqual({ max_calls: 12, max_tokens: 5000, max_cost_usd: 2.123456, reason: 'Ajuste de cuota' });
     request.flush(policy({ policy_id: 'p-1', function_key: 'TUTOR', max_calls: 12, max_tokens: 5000, max_cost_usd: 2.123456, changed_by_user_id: 'u-1' }));
@@ -158,9 +159,14 @@ describe('GatewayBudgetPolicyPanelComponent', () => {
     component.reason.update((value) => ({ ...value, TUTOR: 'motivo' }));
     fixture.detectChanges();
 
-    const buttons = Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[];
-    const saveTutor = buttons.find((button) => (button.textContent ?? '').includes('Guardar límites de TUTOR'));
+    const saveButtons = Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[];
+    const saveTutor = saveButtons.find((button) => (button.textContent ?? '').includes('Guardar límites de TUTOR'));
     (saveTutor!.querySelector('button') ?? saveTutor!).click();
+    fixture.detectChanges();
+
+    const confirmButtons = Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[];
+    const confirm = confirmButtons.find((button) => (button.textContent ?? '').trim() === 'Confirmar');
+    (confirm!.querySelector('button') ?? confirm!).click();
 
     const request = http.expectOne((item) => item.url.endsWith('/admin/gateway/budget-policies/TUTOR'));
     request.flush(policy({ policy_id: 'p-2', function_key: 'TUTOR', max_calls: 3, max_tokens: 30, max_cost_usd: 0.5, changed_by_user_id: 'u-1' }));
