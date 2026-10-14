@@ -16,6 +16,11 @@ function build(actorId = 'teacher-1'): { fixture: ReturnType<typeof TestBed.crea
   return { fixture, component: fixture.componentInstance, element: fixture.nativeElement as HTMLElement };
 }
 
+function saveButton(element: HTMLElement): HTMLButtonElement {
+  const buttons = element.querySelectorAll('.dialog-actions generic-button button');
+  return buttons[buttons.length - 1] as HTMLButtonElement;
+}
+
 describe('CaseFormDialogComponent', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
@@ -124,6 +129,45 @@ describe('CaseFormDialogComponent', () => {
     component.challenge.set('  Recursión  ');
     expect(component.conversationPrompt()).toContain('Recursión');
     expect(component.conversationPrompt()).not.toContain('[EL DOCENTE');
+  });
+
+  it('habilita Guardar solo cuando los puntajes estándar están completos', () => {
+    const { fixture, component, element } = build();
+    component.useConversationExample();
+    component.challenge.set('Desafío');
+    fixture.detectChanges();
+
+    expect(component.dimensionKeys().length).toBe(0);
+    expect(saveButton(element).disabled).toBe(true);
+
+    component.autonomy.set(80);
+    component.clarity.set(80);
+    component.compliance.set(80);
+    component.efficiency.set(80);
+    fixture.detectChanges();
+    expect(saveButton(element).disabled).toBe(true);
+
+    component.progression.set(80);
+    fixture.detectChanges();
+    expect(saveButton(element).disabled).toBe(false);
+  });
+
+  it('habilita Guardar solo cuando los puntajes de dimensión del pack están completos', () => {
+    const { fixture, component, element } = build();
+    fixture.componentRef.setInput('dimensionKeys', ['FOCO', 'RIGOR']);
+    component.useConversationExample();
+    component.challenge.set('Desafío');
+    fixture.detectChanges();
+
+    expect(saveButton(element).disabled).toBe(true);
+
+    component.updateCustomScore('FOCO', 70);
+    fixture.detectChanges();
+    expect(saveButton(element).disabled).toBe(true);
+
+    component.updateCustomScore('RIGOR', 90);
+    fixture.detectChanges();
+    expect(saveButton(element).disabled).toBe(false);
   });
 
   it('emite un caso completo por la rama de puntajes estándar', () => {
