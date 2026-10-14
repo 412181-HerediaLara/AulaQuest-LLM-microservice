@@ -1,0 +1,72 @@
+:host {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex: 0 0 64px;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.sidebar {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  width: 64px;
+  height: 100%;
+  padding: 8px 8px 20px;
+  background-color: var(--sidebar-bg);
+  border-right: 1px solid var(--border-subtle);
+  box-shadow: 2px 0 10px var(--tpi-shadow-color, transparent);
+  overscroll-behavior: contain;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 40px;
+  font-family: var(--font-retro);
+  font-size: var(--fs-h2-px);
+  color: var(--sidebar-text);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+:host-context([data-appearance='sober']) .brand {
+  font-family: var(--font-body);
+  font-size: var(--fs-h3);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(20px, 3.4vh, 44px);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group.secondary {
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--tpi-color-border, currentColor);
+}
+
+/* Keyboard users get the same label tooltip that pointer users get on hover. */
+.tpi-rail-item:focus-visible::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* The shell swaps the rail for the bottom bar on small screens. */
+@media (width <= 820px) {
+  :host {
+    display: none;
+  }
+}

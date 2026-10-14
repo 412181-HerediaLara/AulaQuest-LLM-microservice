@@ -1,0 +1,41 @@
+<nav class="bottom-nav" aria-label="Navegación principal del Workbench">
+  @for (item of items(); track item.path) {
+    <a class="item" [routerLink]="item.path" [attr.aria-current]="isActive(item) ? 'page' : null">
+      <svg class="tpi-icon" aria-hidden="true" focusable="false">
+        <use [attr.href]="'#nav-' + item.icon" />
+      </svg>
+      <span>{{ item.label }}</span>
+    </a>
+  }
+  @if (secondary().length) {
+    <button
+      type="button"
+      class="item"
+      aria-controls="bottom-nav-more"
+      [attr.aria-expanded]="moreOpen()"
+      (click)="moreOpen.set(!moreOpen())"
+    >
+      <svg class="tpi-icon" aria-hidden="true" focusable="false">
+        <use href="#nav-more" />
+      </svg>
+      <span>Más</span>
+    </button>
+  }
+</nav>
+@if (moreOpen()) {
+  <nav id="bottom-nav-more" class="more-panel" aria-label="Configuración">
+    @for (item of secondary(); track item.path) {
+      <a
+        class="more-link"
+        [routerLink]="item.path"
+        [attr.aria-current]="isActive(item) ? 'page' : null"
+        (click)="moreOpen.set(false)"
+      >
+        <svg class="tpi-icon" aria-hidden="true" focusable="false">
+          <use [attr.href]="'#nav-' + item.icon" />
+        </svg>
+        <span>{{ item.label }}</span>
+      </a>
+    }
+  </nav>
+}

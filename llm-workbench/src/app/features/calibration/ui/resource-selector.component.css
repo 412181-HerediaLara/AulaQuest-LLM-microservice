@@ -1,0 +1,120 @@
+.wb-resource-selector {
+  margin: 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+}
+
+.wb-resource-selector__legend {
+  padding: 0 0.4rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.wb-resource-selector__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.wb-resource-selector__item {
+  border: 1px solid var(--border-default);
+  border-radius: 0.6rem;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.wb-resource-selector__item--selected {
+  border-color: var(--text-primary);
+  background: var(--bg-surface-alt);
+}
+
+.wb-resource-selector__item--disabled {
+  opacity: 0.65;
+}
+
+.wb-resource-selector__label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.85rem;
+  cursor: pointer;
+}
+
+.wb-resource-selector__item--disabled .wb-resource-selector__label {
+  cursor: not-allowed;
+}
+
+.wb-resource-selector__radio {
+  margin-top: 0.2rem;
+}
+
+.wb-resource-selector__content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.wb-resource-selector__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.wb-resource-selector__name {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wb-resource-selector__version {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.wb-resource-selector__state {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.wb-resource-selector__state--published {
+  color: var(--accent-success-fill);
+}
+
+.wb-resource-selector__state--draft {
+  color: var(--accent-gold-fill);
+}
+
+.wb-resource-selector__state--superseded {
+  color: var(--text-muted);
+}
+
+.wb-resource-selector__description {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.wb-resource-selector__reason {
+  font-size: 0.8rem;
+  color: var(--accent-gold-fill);
+}
+
+.wb-resource-selector__inherited {
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: var(--border-default);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+}

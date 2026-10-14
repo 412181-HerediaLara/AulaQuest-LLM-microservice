@@ -1,0 +1,17 @@
+<!-- TODO(ui-kit): GenericStepper no distingue los tonos visuales del desenlace (aprobada, no aprobada o fallida). -->
+<generic-stepper [steps]="kitSteps()" [currentIndex]="currentIndex()" orientation="horizontal" />
+
+<dl class="wb-run-timeline__meta">
+  <div class="wb-run-timeline__meta-item">
+    <dt>Creada</dt>
+    <dd>{{ createdAt() | dateEs }}</dd>
+  </div>
+  <div class="wb-run-timeline__meta-item">
+    <dt>Última actualización</dt>
+    <dd>{{ updatedAt() | dateEs }}</dd>
+  </div>
+  <div class="wb-run-timeline__meta-item">
+    <dt>Duración</dt>
+    <dd data-testid="wb-run-timeline-duration">{{ elapsedLabel() }}</dd>
+  </div>
+</dl>

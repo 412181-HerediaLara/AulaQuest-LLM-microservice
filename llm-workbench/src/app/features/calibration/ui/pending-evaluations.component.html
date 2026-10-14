@@ -1,0 +1,56 @@
+<section class="wb-pending-evaluations">
+  <header class="wb-pending-evaluations__header">
+    <div>
+      <h2 class="wb-pending-evaluations__title">Evaluaciones pendientes</h2>
+      <p class="wb-pending-evaluations__subtitle">
+        Entregas encoladas a la espera de que se active una calibración.
+      </p>
+    </div>
+    <button genericButton variant="secondary"
+      type="button"
+      class="wb-pending-evaluations__refresh"
+      [disabled]="loading()"
+      (click)="refresh()"
+    >
+      Refrescar
+    </button>
+  </header>
+
+  @if (error(); as problem) {
+    <generic-callout tone="danger" title="No se pudieron cargar las evaluaciones">
+      {{ problem.detail ?? 'Revisá la conexión e intentá nuevamente.' }}
+      @if (problem.requestId) { <small>Solicitud: {{ problem.requestId }}</small> }
+      <button genericButton action variant="secondary" (click)="dismissError()">Cerrar</button>
+    </generic-callout>
+  }
+
+  @if (loading()) { <generic-spinner label="Cargando pendientes…" /> }
+
+  @if (hasPending()) {
+    <p class="wb-pending-evaluations__summary">
+      <strong>{{ totalPending() }}</strong> evaluaciones en espera · mayor espera:
+      <strong>{{ longestWaitLabel() }}</strong>
+    </p>
+  }
+
+  @if (!hasPending()) {
+    <generic-empty-state title="Sin evaluaciones pendientes" description="No hay entregas esperando una calibración activa." />
+  } @else {
+    <div class="wb-pending-evaluations__table-wrap">
+      <generic-table [columns]="tableColumns" [rows]="tableRows()" [searchable]="false">
+        <ng-template genericTableCell="evaluationLabel" let-row>
+          <code [title]="row['evaluationId']">{{ row['evaluationLabel'] }}</code>
+        </ng-template>
+        <ng-template genericTableCell="challengeLabel" let-row>
+          <code [title]="row['challengeId']">{{ row['challengeLabel'] }}</code>
+        </ng-template>
+        <ng-template genericTableCell="attemptLabel" let-row>
+          <code [title]="row['attemptId']">{{ row['attemptLabel'] }}</code>
+        </ng-template>
+        <ng-template genericTableCell="waitLabel" let-row>
+          <generic-badge tone="gold">{{ row['waitLabel'] }}</generic-badge>
+        </ng-template>
+      </generic-table>
+    </div>
+  }
+</section>

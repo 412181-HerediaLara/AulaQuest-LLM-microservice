@@ -1,0 +1,119 @@
+.admin-calibration-page {
+  padding: 1.5rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.admin-calibration-page .page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 1.5rem;
+}
+.admin-calibration-page .page-header h2 {
+  margin: 0.5rem 0 0.25rem 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--tpi-text);
+}
+.admin-calibration-page .page-header .subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--tpi-text-muted);
+}
+.admin-calibration-page .admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-bottom: 2px solid var(--tpi-border-subtle);
+  margin-bottom: 1.5rem;
+}
+.admin-calibration-page .admin-tabs generic-button.active {
+  color: var(--tpi-text);
+  border-bottom: 2px solid var(--tpi-text);
+}
+.admin-calibration-page .tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.admin-calibration-page .card-desc {
+  margin: 0 0 1.25rem 0;
+  font-size: 0.875rem;
+  color: var(--tpi-text-muted);
+}
+.admin-calibration-page .form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.admin-calibration-page .form-row {
+  display: flex;
+  gap: 1rem;
+}
+.admin-calibration-page .form-row.search-row {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+}
+.admin-calibration-page .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.admin-calibration-page .form-group.flex-1 {
+  flex: 1;
+}
+.admin-calibration-page .separator {
+  border: none;
+  border-top: 1px solid var(--tpi-border-subtle);
+  margin: 1.5rem 0;
+}
+.admin-calibration-page .card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.admin-calibration-page .detail-panel .card-header-flex {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.admin-calibration-page .detail-panel .card-header-flex h4 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.admin-calibration-page .detail-panel .dimension-errors-list {
+  margin: 0.5rem 0 0 1.25rem;
+  padding: 0;
+  font-size: 0.875rem;
+}
+.admin-calibration-page .total-hint,
+.admin-calibration-page .muted {
+  font-size: 0.85rem;
+  color: var(--tpi-text-muted);
+  margin-top: 0.75rem;
+}
+.admin-calibration-page .card-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.admin-calibration-page .card-header-row h3,
+.admin-calibration-page .card-header-row h4 {
+  margin: 0;
+}
+.admin-calibration-page .text-danger {
+  color: var(--tpi-danger-text);
+  font-weight: 600;
+}
+.admin-calibration-page .empty-hint {
+  color: var(--tpi-text-muted);
+  font-style: italic;
+  margin: 1rem 0 0.5rem 0;
+}

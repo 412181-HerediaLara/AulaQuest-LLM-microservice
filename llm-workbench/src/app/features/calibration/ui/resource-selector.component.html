@@ -1,0 +1,15 @@
+<fieldset class="wb-resource-selector">
+  @if (hasResources()) {
+    <!-- TODO(ui-kit): GenericRadioGroup presenta opciones accesibles, pero no ofrece insignias ni jerarquía para metadatos de recursos. -->
+    <generic-radio-group
+      [name]="'resource-' + legend()"
+      [label]="legend()"
+      [options]="radioOptions()"
+      [value]="selectedId() ?? undefined"
+      (valueChange)="selectId($event)"
+    />
+  } @else {
+    <legend class="wb-resource-selector__legend">{{ legend() }}</legend>
+    <generic-empty-state [description]="emptyMessage()" />
+  }
+</fieldset>

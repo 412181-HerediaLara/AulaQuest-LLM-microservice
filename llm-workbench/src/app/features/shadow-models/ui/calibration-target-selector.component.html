@@ -1,0 +1,46 @@
+<generic-card class="target-selector">
+  <div class="card-header">
+    <div class="header-titles">
+      <h4>Modelo Objetivo de Calibración</h4>
+      <p class="subtitle">Define qué modelo candidato recibirá las corridas de calibración y ajustes de hiperparámetros.</p>
+    </div>
+
+    @if (currentTarget(); as target) {
+      <generic-badge tone="success" appearance="soft">
+        <span class="active-target__label">ACTIVO:</span>
+        <span class="active-target__model">{{ target.providerKey }}/{{ target.modelId }}</span>
+      </generic-badge>
+    } @else {
+      <generic-badge tone="neutral" appearance="outline">Sin objetivo asignado</generic-badge>
+    }
+  </div>
+
+  <div class="selector-body">
+    <div class="select-row">
+      <div class="select-group">
+        <generic-select
+          label="Seleccionar Modelo Candidato:"
+          placeholder="-- Elige un modelo candidato --"
+          [options]="candidateOptions()"
+          [value]="selectedModelId()"
+          (valueChange)="selectedModelId.set($event)"
+        />
+
+        <generic-button
+          type="button"
+          [disabled]="!selectedModelId() || loading()"
+          (click)="onSelectTarget()"
+        >
+          {{ loading() ? 'Fijando...' : 'Fijar como Objetivo' }}
+        </generic-button>
+      </div>
+    </div>
+
+    <div class="register-hint">
+      <span class="register-hint__text">¿No encuentras tu modelo?</span>
+      <generic-button type="button" (click)="requestRegister()">
+        + Registrar nueva credencial
+      </generic-button>
+    </div>
+  </div>
+</generic-card>

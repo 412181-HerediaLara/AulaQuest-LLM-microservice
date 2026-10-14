@@ -1,0 +1,94 @@
+<main class="skills-page">
+  <header class="page-header">
+    <div class="header-text">
+      <h2>Skills del Evaluador</h2>
+      <p class="subtitle">Catálogo de capacidades especializadas inyectables en el contexto del modelo de calibración.</p>
+    </div>
+    <generic-button (click)="showCreateForm.set(true)">+ Nuevo Skill</generic-button>
+  </header>
+
+  @if (showCreateForm()) {
+    <generic-card class="create-skill-card" padding="md">
+      <h3>Registrar Nuevo Skill en el Catálogo</h3>
+      <generic-card class="assistant-guide" aria-label="Ayuda para crear una skill con IA" padding="md">
+        <div>
+          <h4>Prepará el contenido con tu IA</h4>
+          <p>Pedile una propuesta y copiá los campos revisados en el formulario. El contenido se guarda como Markdown.</p>
+        </div>
+        <div class="guide-actions">
+          <generic-button variant="secondary" (click)="copyGuide(skillPrompt)">Copiar prompt modelo</generic-button>
+          <generic-button variant="secondary" (click)="copyGuide(skillExample)">Copiar plantilla JSON</generic-button>
+        </div>
+        <generic-disclosure title="Ver prompt y plantilla">
+          <pre>{{ skillPrompt }}</pre>
+          <pre>{{ skillExample }}</pre>
+        </generic-disclosure>
+        @if (guideMessage(); as message) {
+          <generic-callout tone="info">{{ message }}</generic-callout>
+        }
+      </generic-card>
+      <div class="form-grid">
+        <generic-input label="Nombre de la skill:" placeholder="ej. Detección de Refactorización" [required]="true" [(value)]="newSkillName" />
+        <generic-textarea class="full-width" label="Descripción Funcional:" placeholder="Explica qué evalúa o aporta este skill..." [rows]="2" [(value)]="newSkillDesc" />
+        <generic-textarea class="full-width" label="Contenido (Markdown del prompt del evaluador):" placeholder="### Directiva&#10;Instrucciones que se inyectan en el contexto del modelo..." [rows]="4" [required]="true" [(value)]="newSkillContent" />
+      </div>
+      <div class="form-actions">
+        <generic-button [disabled]="!newSkillName().trim() || !newSkillContent().trim()" (click)="onCreateSkill()">Guardar Skill</generic-button>
+        <generic-button variant="secondary" (click)="showCreateForm.set(false)">Cancelar</generic-button>
+      </div>
+    </generic-card>
+  }
+
+  <generic-tabs [tabs]="tabs()" [(activeId)]="activeTab" />
+
+  @if (activeTab() === 'catalog') {
+    <section class="catalog-view" aria-label="Catálogo de skills">
+      @if (availableTags().length > 0) {
+        <generic-select label="Filtrar por etiqueta" [options]="tagOptions()" [value]="selectedTag() ?? ''" (valueChange)="onSelectTag($event)" />
+      }
+      <div class="catalog-grid">
+        @if (loading() && catalog().length === 0) {
+          <div class="loading-state"><generic-spinner label="Cargando catálogo de skills..." /></div>
+        } @else if (filteredCatalog().length === 0) {
+          <generic-empty-state title="No se encontraron skills" description="No se encontraron skills con el filtro seleccionado." />
+        } @else {
+          @for (skill of filteredCatalog(); track skill.skillKey) {
+            <generic-card class="skill-card" padding="md">
+              <div class="card-top">
+                @if (skill.isFavorite) { <generic-badge tone="gold">Skill frecuente</generic-badge> }
+              </div>
+              <h3>{{ skill.name }}</h3>
+              <p class="desc">{{ skill.description }}</p>
+              <div class="card-tags" aria-label="Etiquetas">
+                @for (tag of skill.tags; track tag) { <generic-badge tone="neutral">{{ tag }}</generic-badge> }
+              </div>
+              <generic-button variant="secondary" (click)="onOpenSkill(skill)">Ver versiones y prompts</generic-button>
+            </generic-card>
+          }
+        }
+      </div>
+    </section>
+  } @else {
+    <wb-course-skills-attachment-panel
+      [catalog]="catalog()"
+      [attachedSkills]="courseSkills()"
+      [contextEstimate]="contextEstimate()"
+      [canSave]="!store.courseSkillsLoadFailed()"
+      [loadError]="store.error()"
+      (selectionChange)="onSelectionChange($event)"
+      (updateAttachments)="onUpdateAttachments($event)"
+    />
+  }
+
+  <wb-skill-detail-drawer
+    [skill]="selectedSkill()"
+    [versions]="store.selectedSkillVersions()"
+    [isOpen]="drawerOpen()"
+    (closed)="onCloseDrawer()"
+    (transitionState)="onTransitionState($event)"
+    (createVersion)="onCreateVersion($event)"
+    (editMetadata)="onEditMetadata($event)"
+    (cloneSkill)="onCloneSkill($event)"
+    (cloneVersion)="onCloneVersion($event)"
+  />
+</main>

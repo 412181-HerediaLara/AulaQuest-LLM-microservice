@@ -1,0 +1,21 @@
+<generic-card class="mining-card">
+  <header class="mining-header">
+    <h4>Minería de Interacciones de Tutoría</h4>
+    <generic-badge tone="neutral">{{ interactions().length }} interacciones elegibles</generic-badge>
+  </header>
+  @if (interactions().length === 0) {
+    <generic-empty-state title="Sin interacciones elegibles" description="No hay interacciones elegibles registradas en este curso." />
+  } @else {
+    <div class="interactions-list">
+      @for (item of interactions(); track item.interactionId) {
+        <article class="interaction-row">
+          <div class="interaction-info">
+            <span class="challenge-tag">Desafío: {{ item.challengeName }}</span>
+            <p class="preview-text">"{{ item.interactionSummary }}"</p>
+          </div>
+          <generic-button (click)="promote.emit(item)">Promover a Caso</generic-button>
+        </article>
+      }
+    </div>
+  }
+</generic-card>

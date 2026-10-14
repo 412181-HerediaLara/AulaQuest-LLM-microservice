@@ -1,0 +1,25 @@
+<div class="wb-lab-session">
+  <generic-select
+    id="wb-lab-session-selector"
+    label="Sesión de laboratorio"
+    placeholder="Sin sesión"
+    [options]="personaOptions"
+    [value]="session.personaId() ?? ''"
+    [disabled]="session.isLoading()"
+    (valueChange)="onPersonaChange($event)"
+  />
+
+  @if (session.persona(); as activePersona) {
+    <span class="wb-lab-session__role" data-testid="lab-session-role">
+      {{ activePersona.roles.join(', ') }}
+    </span>
+  }
+
+  @if (session.isLoading()) {
+    <span class="wb-lab-session__status" role="status">Cambiando sesión…</span>
+  }
+
+  @if (session.errorMessage(); as message) {
+    <span class="wb-lab-session__error" role="alert">{{ message }}</span>
+  }
+</div>

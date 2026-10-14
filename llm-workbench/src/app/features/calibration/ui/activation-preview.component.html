@@ -1,0 +1,59 @@
+@if (preview(); as current) {
+  <section class="wb-activation-preview" [class.wb-activation-preview--stale]="stale()">
+    <div class="wb-activation-preview__group">
+      <header class="wb-activation-preview__header">
+        <h4 class="wb-activation-preview__title">
+          Desafíos que migrarán ({{ migrableIds().length }})
+        </h4>
+        @if (hasMigrable()) {
+          <button genericButton variant="secondary" size="sm"
+            type="button"
+            class="wb-activation-preview__toggle-all"
+            (click)="toggleAll()"
+          >
+            {{ allSelected() ? 'Deseleccionar todos' : 'Seleccionar todos' }}
+          </button>
+        }
+      </header>
+
+      @if (hasMigrable()) {
+        <ul class="wb-activation-preview__list" aria-label="Desafíos migrables">
+          @for (challengeId of migrableIds(); track challengeId) {
+            <li class="wb-activation-preview__item">
+              <generic-checkbox
+                class="wb-activation-preview__checkbox"
+                [label]="challengeId"
+                [checked]="isSelected(challengeId)"
+                [disabled]="stale()"
+                (checkedChange)="toggle(challengeId)"
+              />
+            </li>
+          }
+        </ul>
+      } @else {
+        <generic-empty-state title="Sin desafíos migrables" description="No hay desafíos migrables para esta calibración." />
+      }
+    </div>
+
+    <div class="wb-activation-preview__group">
+      <h4 class="wb-activation-preview__title">
+        Desafíos bloqueados ({{ lockedIds().length }})
+      </h4>
+
+      @if (hasLocked()) {
+        <ul class="wb-activation-preview__list" aria-label="Desafíos bloqueados">
+          @for (challengeId of lockedIds(); track challengeId) {
+            <li class="wb-activation-preview__item wb-activation-preview__item--locked">
+              <generic-badge class="wb-activation-preview__locked-icon" tone="gold"
+                [attr.aria-label]="lockedTooltip()">Bloqueado</generic-badge>
+              <code class="wb-activation-preview__id">{{ challengeId }}</code>
+              <span class="wb-activation-preview__tooltip">{{ lockedTooltip() }}</span>
+            </li>
+          }
+        </ul>
+      } @else {
+        <generic-empty-state title="Sin desafíos bloqueados" description="No hay desafíos bloqueados." />
+      }
+    </div>
+  </section>
+}

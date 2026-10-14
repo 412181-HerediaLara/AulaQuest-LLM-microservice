@@ -1,0 +1,216 @@
+<section class="wb-wizard">
+  <header class="wb-wizard__header">
+    <div>
+      <h2 class="wb-wizard__title">
+        {{ isChallengeWizard() ? 'Subcalibración del desafío' : 'Nueva calibración de curso' }}
+      </h2>
+      <p class="wb-wizard__hint">
+        @if (isChallengeWizard()) {
+          El desafío {{ challengeTitle() }} parte del perfil global del curso. Podés reemplazar la rúbrica,
+          el Golden Set y las skills para este desafío.
+        } @else {
+          Elegí la rúbrica, el Golden Set y, si querés, skills adicionales. Se evalúa con el modelo que
+          fijaste como objetivo en «Modelos &amp; Shadow».
+        }
+      </p>
+    </div>
+  </header>
+
+  <generic-stepper [steps]="stepItems()" [currentIndex]="step() - 1" (stepClick)="goTo($event.index + 1)" />
+
+  <div class="wb-wizard__body">
+    @if (catalogError(); as error) {
+      <generic-callout tone="danger" title="No se pudo cargar el catálogo" role="alert">{{ error }}</generic-callout>
+    }
+    @if (catalogLoading()) {
+      <p role="status">Cargando los recursos publicados del curso…</p>
+    }
+    @if (targetLoading()) {
+      <p role="status">Cargando el modelo objetivo de calibración…</p>
+    }
+    @if (estimateLoading()) {
+      <p role="status">Calculando el presupuesto del modelo con el contenido seleccionado…</p>
+    }
+    @if (estimateError(); as error) {
+      <generic-callout tone="danger" title="No se pudo calcular el presupuesto" role="alert">
+        {{ error }}
+        <generic-button variant="secondary" (click)="retryContextEstimate()">Reintentar estimación</generic-button>
+      </generic-callout>
+    }
+    @switch (step()) {
+      @case (1) {
+        <div class="wb-wizard__resource-actions">
+          <p class="wb-wizard__hint">
+            Creá una rúbrica o editá sus ponderaciones antes de elegirla para esta calibración.
+          </p>
+          <a class="wb-wizard__resource-link" routerLink="/rubrics">Gestionar rúbricas</a>
+        </div>
+        <wb-resource-selector
+          legend="Paso 1 · Rúbrica publicada"
+          [resources]="rubrics()"
+          [selectedId]="selectedRubricId()"
+          emptyMessage="No hay rúbricas publicadas para este curso."
+          (selected)="selectRubric($event)"
+        />
+        @if (isChallengeWizard()) {
+          <p class="wb-wizard__inheritance">{{ rubricInheritanceLabel() }}</p>
+        }
+        <p class="wb-wizard__resource-help">
+          Las rúbricas publicadas se mantienen como historial. Para cambiar una, abrila en Rúbricas,
+          creá una nueva versión, ajustá los pesos hasta sumar 100 % y publicala.
+        </p>
+      }
+      @case (2) {
+        <wb-resource-selector
+          legend="Paso 2 · Golden Set publicado"
+          [resources]="goldenSets()"
+          [minCases]="3"
+          [selectedId]="selectedGoldenSetId()"
+          emptyMessage="No hay Golden Sets publicados para este curso."
+          (selected)="selectGoldenSet($event)"
+        />
+        @if (isChallengeWizard()) {
+          <p class="wb-wizard__inheritance">{{ goldenSetInheritanceLabel() }}</p>
+        }
+      }
+      @case (3) {
+        <div class="wb-wizard__skills">
+          <h3 class="wb-wizard__section-title">Paso 3 · Skills adjuntas</h3>
+          <p class="wb-wizard__hint">El orden define la prioridad de las instrucciones adjuntas.</p>
+          @if (isChallengeWizard()) {
+            <p class="wb-wizard__inheritance">{{ skillsInheritanceLabel() }}</p>
+          }
+
+          @if (skills().length === 0) {
+            <generic-empty-state
+              title="Sin skills disponibles"
+              description="El curso no tiene skills configuradas para adjuntar."
+            />
+          } @else {
+            <ul class="wb-wizard__skill-list">
+              @for (skill of skills(); track skill.id) {
+                <li><generic-card class="wb-wizard__skill">
+                  <div class="wb-wizard__skill-label">
+                    <generic-checkbox
+                      [label]="skill.name + ' v' + skill.version"
+                      [checked]="isSkillSelected(skill.id)"
+                      (checkedChange)="toggleSkill(skill.id)"
+                    />
+                  </div>
+                  @if (skill.description) {
+                    <p class="wb-wizard__skill-desc">{{ skill.description }}</p>
+                  }
+                </generic-card></li>
+              }
+            </ul>
+
+            @if (orderedSkills().length > 0) {
+              <div class="wb-wizard__order">
+                <h4 class="wb-wizard__order-title">Orden de aplicación</h4>
+                <ol class="wb-wizard__order-list">
+                  @for (skill of orderedSkills(); track skill.id; let index = $index) {
+                    <li class="wb-wizard__order-item">
+                      <span>{{ index + 1 }}. {{ skill.name }}</span>
+                      <span class="wb-wizard__order-actions">
+                        <generic-button
+      variant="secondary"
+                          type="button"
+                          [disabled]="index === 0"
+                          (click)="moveSkill(skill.id, -1)"
+                        >
+                          Subir
+                        </generic-button>
+                        <generic-button
+      variant="secondary"
+                          type="button"
+                          [disabled]="index === orderedSkills().length - 1"
+                          (click)="moveSkill(skill.id, 1)"
+                        >
+                          Bajar
+                        </generic-button>
+                      </span>
+                    </li>
+                  }
+                </ol>
+              </div>
+            }
+          }
+        </div>
+      }
+      @case (4) {
+        <div class="wb-wizard__review">
+          <wb-profile-preview
+            [rubric]="selectedRubric()"
+            [goldenSet]="selectedGoldenSet()"
+            [cases]="goldenSetCases()"
+            [skills]="orderedSkills()"
+          />
+          <wb-token-estimate
+            [estimate]="contextEstimate()"
+            [warningLimitTokens]="warningLimitTokens()"
+            [hardLimitTokens]="hardLimitTokens()"
+          />
+        </div>
+      }
+    }
+  </div>
+
+  @if (problem(); as currentProblem) {
+    <div class="wb-wizard__problem" role="alert">
+      <strong class="wb-wizard__problem-title">Error {{ currentProblem.status }}</strong>
+      <span class="wb-wizard__problem-detail">{{ problemMessage() }}</span>
+    </div>
+  }
+
+  <footer class="wb-wizard__footer">
+    <generic-button type="button" variant="secondary" [disabled]="isFirstStep()" (click)="back()">
+      Atrás
+    </generic-button>
+
+    @if (!isLastStep()) {
+      <generic-button
+      variant="secondary"
+        type="button"
+        [disabled]="!canAdvance()"
+        (click)="next()"
+      >
+        Siguiente
+      </generic-button>
+    } @else {
+      @if (isChallengeWizard()) {
+        <div class="wb-wizard__challenge-actions">
+          <p class="wb-wizard__execution-note" role="note">
+            La ejecución por desafío todavía no está disponible en el backend. Podés guardar el borrador.
+          </p>
+          <generic-button
+      variant="secondary"
+            type="button"
+            [disabled]="!canSaveChallenge()"
+            (click)="saveChallengeDraft()"
+          >
+            {{ subcalibrationSaving() ? 'Guardando…' : 'Guardar subcalibración' }}
+          </generic-button>
+          <generic-button type="button" variant="secondary" disabled aria-disabled="true">
+            Iniciar calibración
+          </generic-button>
+        </div>
+      } @else {
+        <generic-button
+      variant="secondary"
+          type="button"
+          [disabled]="!canStart()"
+          (click)="start()"
+        >
+          {{ loading() ? 'Iniciando…' : 'Iniciar Calibración' }}
+        </generic-button>
+      }
+    }
+  </footer>
+
+  @if (subcalibrationError(); as error) {
+    <p class="wb-wizard__problem" role="alert">{{ error }}</p>
+  }
+  @if (subcalibrationSavedAt(); as savedAt) {
+    <p class="wb-wizard__saved" role="status">Subcalibración guardada {{ savedAt }}.</p>
+  }
+</section>
