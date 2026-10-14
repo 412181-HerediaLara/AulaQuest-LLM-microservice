@@ -294,4 +294,32 @@ describe('EvaluatorSkillApiService', () => {
     expect(reqFavDel.request.method).toBe('DELETE');
     reqFavDel.flush(null);
   });
+
+  it('12. devuelve [] cuando las respuestas paginadas no traen items', () => {
+    let catalog: readonly EvaluatorSkillSummary[] | undefined;
+    service.getCatalog().subscribe((res) => (catalog = res));
+    controller.expectOne((r) => r.url.endsWith('/evaluator-skills')).flush({});
+    expect(catalog).toEqual([]);
+
+    let versions: readonly EvaluatorSkillVersion[] | undefined;
+    service.getSkillVersions('rubric-checker').subscribe((res) => (versions = res));
+    controller
+      .expectOne((r) => r.url.endsWith('/evaluator-skills/rubric-checker/versions'))
+      .flush({});
+    expect(versions).toEqual([]);
+
+    let courseSkills: readonly CourseSkillAttachment[] | undefined;
+    service.getCourseSkills('course-1').subscribe((res) => (courseSkills = res));
+    controller.expectOne((r) => r.url.endsWith('/courses/course-1/evaluator-skills')).flush({});
+    expect(courseSkills).toEqual([]);
+  });
+
+  it('13. updateMetadata omite If-Match cuando no se provee revisión', () => {
+    service.updateMetadata('rubric-checker', { name: 'Sin concurrencia' }).subscribe();
+
+    const req = controller.expectOne((r) => r.url.endsWith('/evaluator-skills/rubric-checker'));
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.headers.has('If-Match')).toBe(false);
+    req.flush(mockSkillVersion);
+  });
 });
