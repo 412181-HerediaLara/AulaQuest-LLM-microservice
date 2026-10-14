@@ -223,6 +223,13 @@ describe('GoldenSetApiService', () => {
     req.flush({ items: mockInteractions });
 
     expect(result).toEqual(mockInteractions);
+
+    let empty: readonly EligibleInteraction[] | undefined;
+    service.getEligibleInteractions('course-1').subscribe((res) => {
+      empty = res;
+    });
+    controller.expectOne((r) => r.url.endsWith('/courses/course-1/eligible-interactions')).flush({});
+    expect(empty).toEqual([]);
   });
 
   it('generateSyntheticCase realiza POST a /synthetic-golden-set-cases', () => {

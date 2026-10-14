@@ -21,4 +21,23 @@ describe('generateUuidV4', () => {
 
     expect(isUuidV4(generateUuidV4())).toBe(true);
   });
+
+  it('cae a Math.random cuando no hay crypto ni getRandomValues', () => {
+    vi.stubGlobal('crypto', undefined);
+    expect(isUuidV4(generateUuidV4())).toBe(true);
+
+    vi.stubGlobal('crypto', {});
+    const value = generateUuidV4();
+    expect(isUuidV4(value)).toBe(true);
+    expect(value.charAt(14)).toBe('4');
+    expect(['8', '9', 'a', 'b']).toContain(value.charAt(19).toLowerCase());
+  });
+
+  it('isUuidV4 rechaza valores que no son el formato canónico', () => {
+    expect(isUuidV4(null)).toBe(false);
+    expect(isUuidV4(42)).toBe(false);
+    expect(isUuidV4('no-es-uuid')).toBe(false);
+    expect(isUuidV4('12345678-1234-1234-1234-123456789012')).toBe(false);
+    expect(isUuidV4('12345678-1234-4234-8234-123456789012')).toBe(true);
+  });
 });
