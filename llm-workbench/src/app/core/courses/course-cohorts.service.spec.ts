@@ -104,6 +104,39 @@ describe('CourseCohortsService', () => {
     expect(service.cohorts()).toEqual([]);
   });
 
+  it('mapea etiqueta con una sola parte y cae al id si faltan curso y cohorte', () => {
+    service.load();
+    controller.expectOne('/api/course/course-cohorts/me').flush([
+      { id: 'solo-curso', course_name: 'Programación I' },
+      { id: 'sin-partes' }
+    ]);
+
+    expect(service.cohorts()).toEqual([
+      { courseCohorteId: 'solo-curso', label: 'Programación I' },
+      { courseCohorteId: 'sin-partes', label: 'sin-partes' }
+    ]);
+  });
+
+  it('un error de red deja la lista vacía y reporta status 0', () => {
+    service.load();
+    controller.expectOne('/api/course/course-cohorts/me').error(new ProgressEvent('network'));
+    expect(service.status()).toBe('error');
+    expect(service.errorStatus()).toBe(0);
+    expect(service.cohorts()).toEqual([]);
+  });
+
+  it('reload descarta la carga en vuelo y vuelve a pedir las cohortes', () => {
+    service.load();
+    controller.expectOne('/api/course/course-cohorts/me');
+    service.reload();
+
+    controller.expectOne('/api/course/course-cohorts/me').flush([REAL_COHORTS_BODY[1]]);
+    expect(service.cohorts()).toEqual([
+      { courseCohorteId: '00000000-0000-4000-8000-000000000203', label: 'Bases de datos · 2025-2' }
+    ]);
+    expect(service.status()).toBe('ready');
+  });
+
   it('503 queda en error y permite reintentar con una nueva petición', () => {
     service.load();
     controller

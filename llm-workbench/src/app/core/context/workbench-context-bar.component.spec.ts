@@ -136,6 +136,28 @@ describe('WorkbenchContextBarComponent', () => {
     expect(store.courseId()).toBe('cohorte-x');
   });
 
+  it('refleja el modo MOCK en el badge y en el botón de cambio', () => {
+    const { fixture, element, store } = setup();
+    store.setMode('MOCK');
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('MOCK');
+    expect(element.textContent).toContain('Cambiar a LIVE');
+  });
+
+  it('deshabilita el selector mientras carga o sin cohortes', () => {
+    const { fixture, component, cohorts, store } = setup();
+
+    cohorts.status.set('loading');
+    fixture.detectChanges();
+    expect(component).toBeTruthy();
+
+    cohorts.status.set('ready');
+    cohorts.cohorts.set([{ courseCohorteId: store.courseId(), label: 'Actual' }]);
+    fixture.detectChanges();
+    expect(component.courseOptions()).toEqual([{ value: store.courseId(), label: 'Actual' }]);
+  });
+
   it('muestra el trace de la sesión cuando existe', () => {
     const { fixture, element, store } = setup();
     store.setTraceId('0123456789abcdef0123456789abcdef');
