@@ -20,7 +20,6 @@ import org.slf4j.LoggerFactory;
 /**
  * Ejecutor de invocación con fallback de despliegues para funciones de IA.
  */
-@SuppressWarnings("PMD.CommentSize")
 public class FallbackInvocationExecutor {
   /** Registrador de diagnóstico. */
   private static final Logger LOG = LoggerFactory.getLogger(FallbackInvocationExecutor.class);
@@ -39,6 +38,20 @@ public class FallbackInvocationExecutor {
    * @param requireExplanation whether explanations are mandatory
    */
   public record EvaluatorValidation(String profileHash, boolean requireExplanation) { }
+
+  /** @param function función solicitada
+   * @param primaryDeployment despliegue principal
+   * @param systemPrompt instrucciones del sistema
+   * @param timeout tiempo de espera
+   * @param userPrompt prompt de usuario
+   * @param expectedScoreKeys claves esperadas */
+  public record InvocationInput(
+      ModelFunction function,
+      ModelDeploymentSummary primaryDeployment,
+      String systemPrompt,
+      Duration timeout,
+      String userPrompt,
+      List<String> expectedScoreKeys) { }
 
   /**
    * Crea el ejecutor de fallbacks.
@@ -59,61 +72,31 @@ public class FallbackInvocationExecutor {
     this.fallbacks = fallbacksParam;
   }
 
-  /** Invoca con fallback de despliegues.
-   * @param function función solicitada
-   * @param primaryDeployment despliegue principal
-   * @param systemPrompt instrucciones del sistema
-   * @param timeout tiempo de espera
-   * @param userPrompt prompt de usuario
-   * @param expectedScoreKeys claves esperadas
+  /** @param input datos de la invocación
    * @return resultado validado */
-  @SuppressWarnings("PMD.CommentSize")
-  public ModelInvocationResult invokeWithFallback(
-      ModelFunction function,
-      ModelDeploymentSummary primaryDeployment,
-      String systemPrompt,
-      Duration timeout,
-      String userPrompt,
-      List<String> expectedScoreKeys) {
-    return invokeWithFallback(function, primaryDeployment, systemPrompt, timeout, userPrompt,
-        expectedScoreKeys, (String) null);
+  public ModelInvocationResult invokeWithFallback(InvocationInput input) {
+    return invokeWithFallback(input, (String) null);
   }
 
-  /** Invokes with the expected profile hash for strict EVALUATOR validation.
-   * @param function configured function
-   * @param primaryDeployment primary model deployment
-   * @param systemPrompt system instructions
-   * @param timeout invocation timeout
-   * @param userPrompt request payload
-   * @param expectedScoreKeys rubric unit IDs
-   * @param expectedProfileHash persisted profile hash
-   * @return validated invocation result */
-  public ModelInvocationResult invokeWithFallback(
-      ModelFunction function, ModelDeploymentSummary primaryDeployment, String systemPrompt,
-      Duration timeout, String userPrompt, List<String> expectedScoreKeys,
-      String expectedProfileHash) {
-    return invokeWithFallback(function, primaryDeployment, systemPrompt, timeout, userPrompt,
-        expectedScoreKeys, new EvaluatorValidation(expectedProfileHash, true));
+  /** @param input datos de la invocación
+   * @param expectedProfileHash hash del perfil efectivo persistido
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithFallback(InvocationInput input, String expectedProfileHash) {
+    return invokeWithFallback(input, new EvaluatorValidation(expectedProfileHash, true));
   }
 
-  /** Invokes with explicit EVALUATOR validation options.
-   * @param function configured function
-   * @param primaryDeployment primary model deployment
-   * @param systemPrompt system instructions
-   * @param timeout invocation timeout
-   * @param userPrompt request payload
-   * @param expectedScoreKeys rubric unit IDs
-   * @param validation profile hash and explanation requirement
-   * @return validated invocation result */
+  /** @param input datos de la invocación
+   * @param validation hash del perfil y explicación requerida
+   * @return resultado validado */
   public ModelInvocationResult invokeWithFallback(
-      ModelFunction function, ModelDeploymentSummary primaryDeployment, String systemPrompt,
-      Duration timeout, String userPrompt, List<String> expectedScoreKeys,
-      EvaluatorValidation validation) {
+      InvocationInput input, EvaluatorValidation validation) {
+    ModelFunction function = input.function();
+    ModelDeploymentSummary primaryDeployment = input.primaryDeployment();
     String expectedProfileHash = validation.profileHash();
     try {
       return withDeployment(function,
-          executeDeployment(function, primaryDeployment, systemPrompt, userPrompt, timeout,
-              expectedScoreKeys, validation),
+          executeDeployment(function, primaryDeployment, input.systemPrompt(), input.userPrompt(),
+              input.timeout(), input.expectedScoreKeys(), validation),
           primaryDeployment.id(), expectedProfileHash);
     } catch (RuntimeException primaryFailure) {
       if (function == ModelFunction.EVALUATOR || fallbacks == null) {
@@ -126,8 +109,8 @@ public class FallbackInvocationExecutor {
         }
         try {
           ModelInvocationResult result =
-              executeDeployment(function, fallbackDeployment, systemPrompt, userPrompt, timeout,
-                  expectedScoreKeys, validation);
+              executeDeployment(function, fallbackDeployment, input.systemPrompt(),
+                  input.userPrompt(), input.timeout(), input.expectedScoreKeys(), validation);
           fallbacks.recordSwitch(
               function,
               "FALLBACK",

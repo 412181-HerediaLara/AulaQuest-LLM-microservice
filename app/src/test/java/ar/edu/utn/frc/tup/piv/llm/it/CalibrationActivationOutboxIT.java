@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEven
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.Suspension;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationChallengeMigration;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationSkillsVersions;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationBaselinePersistence;
@@ -208,7 +209,7 @@ class CalibrationActivationOutboxIT extends AbstractIntegrationIT {
         .thenReturn(Optional.of(new CalibrationRunTargets(UUID.randomUUID(), UUID.randomUUID())));
     when(runs.find(fixture.course(), fixture.runId())).thenReturn(Optional.of(run(fixture)));
     return new CalibrationActivationService(
-        workflow, assignments, confirmations, audit,
+        workflow, new CalibrationChallengeMigration(assignments, confirmations), audit,
         mock(CalibrationSkillsVersions.class), mock(CalibrationExpirationService.class),
         new CalibrationBaselinePersistence(runs, hierarchy, eventPort));
   }
