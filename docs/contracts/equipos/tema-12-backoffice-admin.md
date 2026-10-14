@@ -20,7 +20,7 @@
 | Elemento | Regla |
 |---|---|
 | Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. |
-| Autenticación | Back Office llama por el API Gateway con token M2M y el Gateway lo marca como servicio **`backoffice-service`** (`X-Service-Id`); agrega `X-Delegated-User` (UUID del administrador) y **no** inyecta `X-User-Roles` en tokens de servicio. Nunca se envían ni se confían los headers `X-*`. Scope estándar `llm.golden-set.manage` para rúbricas de curso, Golden Sets, calibración, evidencia, credenciales y despliegues; `llm.rubric-template.manage` para plantillas institucionales; `llm.institutional-calibration.manage` para la calibración institucional; `llm.model-assignment.manage` para las asignaciones de modelo. `traceparent` y `X-Request-Id` obligatorios. Ver §1.1 para el rol ADMIN. |
+| Autenticación | Back Office llama por el API Gateway con token M2M y el Gateway lo marca como servicio **`backoffice-service`** (`X-Service-Id`); agrega `X-Delegated-User` (UUID del administrador) y **no** inyecta `X-User-Roles` en tokens de servicio. Nunca se envían ni se confían los headers `X-*`. Scope estándar `llm.golden-set.manage` para rúbricas de curso, Golden Sets, calibración, evidencia, credenciales, despliegues y observabilidad del AI Gateway (`GET /admin/gateway/usage` y `/admin/gateway/calls`); `llm.rubric-template.manage` para plantillas institucionales; `llm.institutional-calibration.manage` para la calibración institucional; `llm.model-assignment.manage` para las asignaciones de modelo. `traceparent` y `X-Request-Id` obligatorios. Ver §1.1 para el rol ADMIN. |
 | Idempotencia | Toda escritura que el OpenAPI declara con `Idempotency-Key` (UUID) la exige: misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. Las asignaciones de modelo exigen el header por compatibilidad administrativa, pero todavía no implementan replay ni deduplicación persistente. |
 | Errores | RFC 7807. `404` recurso inexistente, `409` conflicto de estado/idempotencia (p. ej. preview vencido), `422` entrada inválida. |
 | Secretos | Credenciales de proveedor son `writeOnly` en el request y vienen enmascaradas en toda respuesta; nunca se filtran en eventos ni en logs. |
@@ -131,7 +131,24 @@ incompatible con el estado actual devuelve `409`.
 { "provider_key": "groq", "display_name": "Groq producción", "configuration": { "baseUrl": "https://api.groq.com/openai/v1" }, "secrets": { "apiKey": "gsk_..." } }
 ```
 
-### 2.4 Skills y calibración jerárquica — propuesto, no ejecutable todavía
+Las respuestas administrativas están tipadas en OpenAPI 3.13.0: `/admin/providers` devuelve
+`ProviderPage` con descriptores, campos de credencial y capacidades; los endpoints de
+`provider-credentials` usan `CredentialPage`, `CredentialSummary`, `ModelPage` o `Deployment`
+según la operación. Los despliegues incluyen `candidate_slot`, `chat_verified_at`, los datos de
+credencial y `capabilities`. El uso devuelve `input_tokens`, `output_tokens`, `admin_tests` y
+`evaluations`. El perfil institucional y sus corridas usan `InstitutionalProfile`, `CalibrationPage`
+y `InstitutionalRunDetail`; `CalibrationRun` documenta también motivo, detalle de fallo y
+`expiration_reason`. Los grupos de estabilidad se describen por `StabilityPage` y sus corridas.
+
+### 2.4 Observabilidad del AI Gateway
+
+El servicio Back Office consulta `GET /admin/gateway/usage` para el resumen por función y el estado de cuotas, y `GET /admin/gateway/calls?limit=50` para llamadas recientes. Ambas operaciones requieren principal de servicio con el scope estándar `llm.golden-set.manage`; `limit` acepta de 1 a 200. La configuración versionada de políticas (`GET /admin/gateway/budget-policies` y `PUT /admin/gateway/budget-policies/{functionKey}`) sigue siendo humana ADMIN.
+
+### Reproceso administrativo de incidentes de skills
+
+`POST /api/llm/admin/skill-incidents/{incidentId}/reprocess` es una operación manual exclusiva de una sesión humana con rol ADMIN. Requiere `Idempotency-Key`, `X-Request-Id` y `traceparent`, y recibe `origin_skill_version_id`, `target_attempt_id`, `reason` y `target_skill_version_id` opcional. Responde `202` con `reprocessing_run_id` y `status`; un intento `RETRY_EXHAUSTED` queda `AWAITING_ORIGIN_RESEND`, porque solo el servicio de origen puede reenviar la transcripción descartada. Errores: `400`, `401`, `403`, `404` y `409` si el incidente no está resuelto o ya tiene una corrida abierta.
+
+### 2.5 Skills y calibración jerárquica — propuesto, no ejecutable todavía
 
 Las rutas de Skills, borradores de calibración jerárquica y verificación/reanudación
 administrativa están **propuestas**, no en el OpenAPI vigente. Detalle completo en
