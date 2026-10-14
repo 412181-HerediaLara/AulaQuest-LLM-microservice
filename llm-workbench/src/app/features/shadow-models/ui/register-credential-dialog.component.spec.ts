@@ -607,4 +607,3 @@ describe('RegisterCredentialDialogComponent · render de la plantilla', () => {
     expect(component.modelId()).toBe('');
   });
 });
-
