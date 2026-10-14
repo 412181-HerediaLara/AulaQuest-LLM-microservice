@@ -48,6 +48,9 @@ export class CaseFormDialogComponent implements OnInit {
     [this.autonomy(), this.clarity(), this.compliance(), this.efficiency(), this.progression()]
       .every((score) => score !== null && Number.isInteger(score) && score >= 0 && score <= 100)
   );
+  readonly scoresComplete = computed(() => this.dimensionKeys().length > 0
+    ? this.customScoresComplete()
+    : this.standardScoresComplete());
 
   ngOnInit(): void {
     const current = this.initialCase();
@@ -89,10 +92,7 @@ export class CaseFormDialogComponent implements OnInit {
 
   onSubmit(): void {
     const transcript = this.transcript();
-    const scoresComplete = this.dimensionKeys().length > 0
-      ? this.customScoresComplete()
-      : this.standardScoresComplete();
-    if (!this.canSave() || !this.challenge().trim() || !scoresComplete) {
+    if (!this.canSave() || !this.challenge().trim() || !this.scoresComplete()) {
       return;
     }
 
