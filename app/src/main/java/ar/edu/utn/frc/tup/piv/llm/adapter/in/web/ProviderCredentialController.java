@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
@@ -165,11 +166,19 @@ public class ProviderCredentialController {
                 false)));
   }
 
+  /** Admin humano con su regla; los servicios conservan la de develop.
+   * @return la identidad resuelta del llamador. */
+  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
+    return authorization.isHumanCaller()
+        ? authorization.requireHumanAdmin()
+        : authorization.require();
+  }
+
   /** Lista los adaptadores de proveedor instalados.
    * @return página con los proveedores disponibles. */
   @GetMapping("/providers")
   public ProviderPage providers() {
-    authorization.require();
+    authorize();
     return new ProviderPage(
         registry.descriptors().stream().map(ProviderDescriptorResponse::from).toList());
   }
@@ -178,7 +187,7 @@ public class ProviderCredentialController {
    * @return página con las credenciales configuradas. */
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
-    authorization.require();
+    authorize();
     return new CredentialPage(
         repository.list().stream().map(ProviderCredentialController::toSummary).toList());
   }
@@ -191,7 +200,7 @@ public class ProviderCredentialController {
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(
       @Valid @RequestBody CreateCredential request) {
-    var actor = authorization.require();
+    var actor = authorize();
     var adapter = registry.required(request.providerKey());
     Map<String, String> configuration =
         request.configuration() == null ? Map.of() : Map.copyOf(request.configuration());
@@ -200,7 +209,11 @@ public class ProviderCredentialController {
     var material =
         new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
             adapter.descriptor().key(), configuration, secrets);
-    adapter.validate(material);
+    try {
+      adapter.validate(material);
+    } catch (ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException failure) {
+      throw ProviderInvocationGateway.redacted(failure, material);
+    }
     String encrypted;
     try {
       encrypted = json.writeValueAsString(secrets);
@@ -231,7 +244,7 @@ public class ProviderCredentialController {
    */
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
-    authorization.require();
+    authorize();
     repository.disable(id);
   }
 
@@ -241,13 +254,17 @@ public class ProviderCredentialController {
    * @throws IllegalStateException si la credencial no está activa. */
   @PostMapping("/provider-credentials/{id}/discover-models")
   public ModelPage discover(@PathVariable UUID id) {
-    authorization.require();
+    authorize();
     var credential = credential(id);
-    return new ModelPage(
-        registry.required(credential.providerKey()).discoverModels(gateway.material(credential))
-            .stream()
-            .map(ModelDescriptorResponse::from)
-            .toList());
+    var material = gateway.material(credential);
+    try {
+      return new ModelPage(
+          registry.required(credential.providerKey()).discoverModels(material).stream()
+              .map(ModelDescriptorResponse::from)
+              .toList());
+    } catch (RuntimeException failure) {
+      throw ProviderInvocationGateway.redacted(failure, material);
+    }
   }
 
   /** Prueba la conexión con un modelo candidato enviándole un mensaje fijo.
@@ -259,22 +276,26 @@ public class ProviderCredentialController {
   public ChatResponse testModel(
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
-    authorization.require();
+    authorize();
     var credential = credential(id);
     String prueba = "Respondé únicamente: conexión operativa.";
-    var reply =
-        viaGateway(
-            credential.providerKey(),
-            request.modelId().trim(),
-            prueba,
-            TEST_MODEL_TIMEOUT_SECONDS,
-            () ->
-                gateway.invoke(
-                    credential,
-                    request.modelId().trim(),
-                    prueba,
-                    defaults(),
-                    Duration.ofSeconds(TEST_MODEL_TIMEOUT_SECONDS)));
+    var material = gateway.material(credential);
+    ProviderReply reply;
+    try {
+      reply = viaGateway(
+          credential.providerKey(),
+          request.modelId().trim(),
+          prueba,
+          TEST_MODEL_TIMEOUT_SECONDS,
+          () -> gateway.invoke(
+              credential,
+              request.modelId().trim(),
+              prueba,
+              defaults(),
+              Duration.ofSeconds(TEST_MODEL_TIMEOUT_SECONDS)));
+    } catch (RuntimeException failure) {
+      throw ProviderInvocationGateway.redacted(failure, material);
+    }
     return new ChatResponse(reply.text(), reply.inputTokens(), reply.outputTokens());
   }
 
@@ -287,7 +308,7 @@ public class ProviderCredentialController {
   public DeploymentResponse deployment(
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
-    authorization.require();
+    authorize();
     var credential = credential(id);
     var adapter = registry.required(credential.providerKey());
     var model =
@@ -304,7 +325,7 @@ public class ProviderCredentialController {
    * @return página con los modelos candidatos. */
   @GetMapping("/evaluator-models")
   public DeploymentPage deployments() {
-    authorization.require();
+    authorize();
     return new DeploymentPage(
         repository.deployments().stream().map(ProviderCredentialController::toDeployment).toList());
   }
@@ -313,7 +334,7 @@ public class ProviderCredentialController {
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
-    authorization.require();
+    authorize();
     return ResponseEntity.ok(
         repository.active().map(ProviderCredentialController::toDeployment).orElse(null));
   }
@@ -322,7 +343,7 @@ public class ProviderCredentialController {
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
-    authorization.require();
+    authorize();
     return ResponseEntity.ok(
         repository.calibrationTarget().map(ProviderCredentialController::toDeployment).orElse(null));
   }
@@ -332,7 +353,7 @@ public class ProviderCredentialController {
    * @return el emitter suscrito. */
   @GetMapping(value = "/evaluator-models/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter subscribeToEvents() {
-    authorization.require();
+    authorize();
     return events.subscribe();
   }
 
@@ -345,7 +366,7 @@ public class ProviderCredentialController {
   public ChatResponse chat(
       @PathVariable UUID id,
       @Valid @RequestBody ChatRequest request) {
-    authorization.require();
+    authorize();
     var deployment =
         repository
             .deployment(id)
@@ -357,12 +378,10 @@ public class ProviderCredentialController {
             request.message().trim(),
             CHAT_TIMEOUT_SECONDS,
             () ->
-                gateway.invoke(
-                    credential(deployment.credentialId()),
-                    deployment.modelId(),
-                    request.message().trim(),
-                    defaults(),
-                    Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)));
+                gateway.invoke(id, credential(deployment.credentialId()),
+                    new ProviderInvocation(
+                        deployment.modelId(), request.message().trim(), defaults(),
+                        Duration.ofSeconds(CHAT_TIMEOUT_SECONDS))));
     repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
     return new ChatResponse(reply.text(), reply.inputTokens(), reply.outputTokens());
   }
@@ -378,7 +397,7 @@ public class ProviderCredentialController {
   public SseEmitter streamChat(
       @PathVariable UUID id,
       @Valid @RequestBody ChatRequest request) {
-    authorization.require();
+    authorize();
     var deployment =
         repository
             .deployment(id)
@@ -396,6 +415,7 @@ public class ProviderCredentialController {
                         STREAM_CHAT_TIMEOUT_LABEL_SECONDS,
                         () ->
                             gateway.stream(
+                                id,
                                 credential(deployment.credentialId()),
                                 new ProviderInvocationGateway.StreamInvocation(
                                     deployment.modelId(),
@@ -422,7 +442,7 @@ public class ProviderCredentialController {
   @PostMapping("/evaluator-models/{id}/activate")
   public DeploymentResponse activate(
       @PathVariable UUID id) {
-    authorization.require();
+    authorize();
     repository.activate(id);
     var active = repository.deployment(id).orElseThrow();
     DeploymentResponse response = toDeployment(active);
@@ -435,7 +455,7 @@ public class ProviderCredentialController {
    */
   @DeleteMapping("/evaluator-models/{id}")
   public void archiveCandidate(@PathVariable UUID id) {
-    authorization.require();
+    authorize();
     repository.archiveCandidate(id);
   }
 
@@ -445,7 +465,7 @@ public class ProviderCredentialController {
   @PostMapping("/evaluator-models/{id}/select-for-calibration")
   public DeploymentResponse selectForCalibration(
       @PathVariable UUID id) {
-    authorization.require();
+    authorize();
     repository.selectForCalibration(id);
     return toDeployment(repository.deployment(id).orElseThrow());
   }
@@ -456,7 +476,7 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models/{id}/usage")
   public UsageResponse usage(
       @PathVariable UUID id) {
-    authorization.require();
+    authorize();
     return toUsage(repository.usage(id));
   }
 

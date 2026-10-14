@@ -44,7 +44,7 @@ class ModelInvocationRoutingAuditTest {
   private final ModelInvocationPort adapter = mock(ModelInvocationPort.class);
   private final RoutingAuditPort audit = mock(RoutingAuditPort.class);
   private final CallerIdentity actor = new CallerIdentity("chat-service", UUID.randomUUID(), "ABC", null);
-  private final ModelInvocationService service = new ModelInvocationService(
+  private final ModelInvocationService service = ModelInvocationServiceTestFactory.create(
       mock(FunctionModelConfigRepository.class), mock(ModelDeploymentRepository.class),
       List.of(adapter), GatewayExecutor.disabled(),
       new TutorRoutingDependencies(chains, eligibility,

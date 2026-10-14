@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentRetirementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialRetirementQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseRetirement;
 import java.util.UUID;
@@ -20,9 +20,9 @@ public class RagMaterialRetirementService {
   private static final Logger LOG = LoggerFactory.getLogger(RagMaterialRetirementService.class);
 
   /** Versiones del material a retirar. */
-  private final RagDocumentRepository documents;
+  private final RagDocumentRetirementPort documents;
   /** Cola de ingesta, para descartar lo pendiente. */
-  private final RagIngestionJobRepository jobs;
+  private final RagMaterialRetirementQueuePort jobs;
   /** Retiro auditado de cada versión. */
   private final RagVersionActivationService versions;
 
@@ -30,8 +30,8 @@ public class RagMaterialRetirementService {
    * @param jobsParam cola de ingesta
    * @param versionsParam retiro auditado de versiones */
   public RagMaterialRetirementService(
-      RagDocumentRepository documentsParam,
-      RagIngestionJobRepository jobsParam,
+      RagDocumentRetirementPort documentsParam,
+      RagMaterialRetirementQueuePort jobsParam,
       RagVersionActivationService versionsParam) {
     this.documents = documentsParam;
     this.jobs = jobsParam;

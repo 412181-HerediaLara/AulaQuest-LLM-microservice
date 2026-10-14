@@ -20,4 +20,21 @@ public record GatewayCallerDetails(
   public static GatewayCallerDetails empty() {
     return new GatewayCallerDetails(null, null, null, Set.of(), Set.of());
   }
+
+  /** Constructor del contrato del Gateway, que no trae cursos del docente.
+   * @param authenticatedUser usuario autenticado de {@code X-User-Id}
+   * @param requestIdParam id de correlación
+   * @param traceparentParam contexto de traza W3C
+   * @param roles roles del usuario, sin prefijo */
+  public GatewayCallerDetails(
+      String authenticatedUser, String requestIdParam, String traceparentParam, Set<String> roles) {
+    this(authenticatedUser, requestIdParam, traceparentParam, Set.of(), roles);
+  }
+
+  /** Usuario autenticado de {@code X-User-Id}: nombre del contrato del Gateway
+   * para el mismo dato que {@link #delegatedUser()}.
+   * @return id del usuario autenticado, sin parsear */
+  public String authenticatedUser() {
+    return delegatedUser;
+  }
 }

@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
@@ -101,7 +101,7 @@ public class RagIngestionJobWorker {
   private static final Duration STALE_JOB_AFTER = Duration.ofMinutes(15);
 
   /** Cola interna de trabajos de ingesta. */
-  private final RagIngestionJobRepository jobs;
+  private final RagIngestionWorkerQueuePort jobs;
 
   /** Indexa el texto extraído reutilizando el pipeline RAG. */
   private final RagMaterialIndexer ingestion;
@@ -197,7 +197,7 @@ public class RagIngestionJobWorker {
    * @param failures descarte transaccional con su evento de aviso
    * @param metrics métricas de observabilidad RAG */
   public record Dependencies(
-      RagIngestionJobRepository jobs,
+      RagIngestionWorkerQueuePort jobs,
       RagMaterialIndexer ingestion,
       Extractors extractors,
       RagIngestionFailureReporter failures,

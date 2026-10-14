@@ -10,8 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -34,8 +34,8 @@ class FundsBookkeepingTest {
       new CallerIdentity("backoffice-service", ADMIN, "req-1", "00-abc-def-01");
   private static final String OPERATION = "consumption.provider-funds.declare";
 
-  private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
-  private final AuditRepository audit = mock(AuditRepository.class);
+  private final VerificationIdempotencyPort idempotency = mock(VerificationIdempotencyPort.class);
+  private final ProviderFundsAuditPort audit = mock(ProviderFundsAuditPort.class);
   private final TransactionOperations transactions = mock(TransactionOperations.class);
   private final ObjectMapper mapper = new ObjectMapper();
   private final FundsBookkeeping bookkeeping =

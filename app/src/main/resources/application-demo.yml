@@ -1,5 +1,7 @@
 # EP-08 / H07-03 — validation console: a simulated outage must recover in seconds, not minutes.
 llm:
+  workbench:
+    enabled: false
   moderation:
     resilience:
       # Breaker opens after the usual 5 calls but tries again (half-open) after 5 s instead of 30 s.

@@ -10,7 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
@@ -30,10 +31,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void embedsWhenTheFunctionIsEnabled() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg1 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg1));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg1));
     var adapter = port();
     when(adapter.embed("hola"))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
@@ -46,9 +47,9 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void failsWhenTheFunctionHasNoModelAssigned() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.empty());
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.empty());
     var adapter = port();
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
 
@@ -58,10 +59,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void failsWhenTheFunctionIsDisabled() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg2 = asignado(deployments, "fake", "fake-embedding-768", "1", false);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg2));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg2));
     var adapter = port();
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
 
@@ -71,10 +72,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void rejectsANullVectorForASingleEmbed() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg3 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg3));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg3));
     var adapter = port();
     when(adapter.embed(any())).thenReturn(new EmbeddingResult(null, "fake", "fake-embedding-768"));
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
@@ -85,10 +86,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void rejectsAVectorWithTheWrongDimension() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg4 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg4));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg4));
     var adapter = port();
     when(adapter.embed(any()))
         .thenReturn(new EmbeddingResult(new float[10], "fake", "fake-embedding-768"));
@@ -100,10 +101,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void embedBatchToleratesIndividualNullVectors() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg5 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg5));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg5));
     var adapter = port();
     when(adapter.embedBatch(any()))
         .thenReturn(
@@ -120,10 +121,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void cutsTheCallWhenTheAdapterExceedsTheConfiguredTimeout() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg6 = asignado(deployments, "fake", "fake-embedding-768", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg6));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg6));
     var adapter = port();
     when(adapter.embed(any()))
         .thenAnswer(
@@ -139,7 +140,7 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void embedBatchOfAnEmptyListReturnsEmptyWithoutCallingTheAdapter() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var adapter = port();
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
@@ -149,10 +150,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void passesTheResolvedDeploymentToThePort() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg = asignado(deployments, "onnx-local", "multilingual-e5-base", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
     var adapter = port();
     when(adapter.embedQuery(any(), eq("hola")))
         .thenReturn(new EmbeddingResult(new float[768], "onnx-local", "multilingual-e5-base"));
@@ -175,10 +176,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void embedBatchRejectsAVectorWithTheWrongDimension() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg = asignado(deployments, "onnx-local", "otro-modelo", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
     var adapter = port();
     when(adapter.embedBatch(any()))
         .thenReturn(
@@ -194,10 +195,10 @@ class EmbeddingInvocationServiceTest {
 
   @Test
   void embedBatchToleratesEmptyVectorsForChunksThatCouldNotBeVectorized() {
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
     var adapter = port();
     java.util.ArrayList<EmbeddingResult> batch = new java.util.ArrayList<>();
     batch.add(new EmbeddingResult(new float[0], "fake", "fake-embedding-768"));
@@ -221,7 +222,7 @@ class EmbeddingInvocationServiceTest {
    * leen de {@code ModelDeploymentRepository}. Registra el despliegue en el mock y devuelve el
    * Config correspondiente.
    */
-  private static FunctionModelConfigRepository.Config asignado(
+  private static FunctionModelConfiguration asignado(
       ModelDeploymentRepository deployments,
       String provider,
       String modelId,
@@ -236,6 +237,6 @@ class EmbeddingInvocationServiceTest {
                     deploymentId, provider, modelId, modelVersion, "ENABLED")))
         .when(deployments)
         .byId(deploymentId);
-    return new FunctionModelConfigRepository.Config(deploymentId, enabled);
+    return new FunctionModelConfiguration(deploymentId, enabled);
   }
 }

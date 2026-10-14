@@ -1,26 +1,50 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import static ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.eventId;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.Correlation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.RecalibrationRequired;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.Suspension;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationExpirationPort;
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.util.Objects;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Expira calibraciones activas cuando cambia la rúbrica, el golden set o las
- * skills del curso, o cuando vencen por tiempo. */
+ * skills del curso, o cuando vencen por tiempo, y registra el hecho de
+ * suspensión en el outbox de la misma transacción (D-165). */
 @Service
 public class CalibrationExpirationService {
-  /** Acceso JDBC para las consultas de detección de corridas a expirar. */
-  private final JdbcTemplate jdbc;
-  /** Repositorio de corridas de calibración, usado para marcar. */
-  private final CalibrationRunRepository runs;
+  /** Razón de expiración/suspensión por nueva versión de rúbrica. */
+  private static final String NEW_RUBRIC_VERSION = "NEW_RUBRIC_VERSION";
+  /** Razón de expiración/suspensión por nueva versión de golden set. */
+  private static final String NEW_GOLDEN_SET_VERSION = "NEW_GOLDEN_SET_VERSION";
+  /** Razón de expiración/suspensión por límite de días excedido. */
+  private static final String TIME_LIMIT_EXCEEDED = "TIME_LIMIT_EXCEEDED";
 
-  /** @param jdbcParam acceso JDBC para las consultas de detección de corridas
-   * @param runsParam repositorio de corridas de calibración */
-  public CalibrationExpirationService(JdbcTemplate jdbcParam, CalibrationRunRepository runsParam) {
-    this.jdbc = jdbcParam;
-    this.runs = runsParam;
+  /** Fábrica única de correlación: este camino no recibe cabeceras de request. */
+  private final CorrelationFactory correlationFactory;
+  /** Loads and expires affected calibration runs. */
+  private final CalibrationExpirationPort expirations;
+  /** Publica el hecho de suspensión en el outbox de la misma transacción. */
+  private final CalibrationActivationEventPort events;
+
+  /** @param expirationsParam persistence port for affected calibration runs
+   * @param eventsParam publisher for suspension events
+   * @param correlationFactoryParam correlation factory */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CalibrationExpirationService(
+      CalibrationExpirationPort expirationsParam,
+      CalibrationActivationEventPort eventsParam,
+      CorrelationFactory correlationFactoryParam) {
+    this.correlationFactory = Objects.requireNonNull(correlationFactoryParam, "correlationFactory es obligatorio");
+    this.expirations = Objects.requireNonNull(expirationsParam, "expirations es obligatorio");
+    this.events = Objects.requireNonNull(eventsParam, "events es obligatorio");
   }
 
   /** Expira las calibraciones activas o de plataforma cuya familia de rúbrica
@@ -28,21 +52,7 @@ public class CalibrationExpirationService {
    * @param rubricFamilyId id de la familia de rúbrica cuya nueva versión */
   @Transactional
   public void expireByRubric(UUID rubricFamilyId) {
-    jdbc.queryForList(
-            """
-            select r.id from llm.calibration_runs r
-            join llm.active_calibrations a on a.calibration_run_id = r.id
-            join llm.rubric_version_v2 v on v.id = r.rubric_version_id
-            where v.family_id = ? and r.state = 'PASSED'
-            union
-            select r.id from llm.calibration_runs r
-            join llm.rubric_version_v2 v on v.id = r.rubric_version_id
-            where v.family_id = ? and r.stage = 'PLATFORM' and r.state = 'PASSED'
-            """,
-            UUID.class,
-            rubricFamilyId,
-            rubricFamilyId)
-        .forEach(id -> runs.expire(id, "NEW_RUBRIC_VERSION"));
+    expirations.byRubricFamily(rubricFamilyId).forEach(id -> suspend(id, NEW_RUBRIC_VERSION));
   }
 
   /** Expira las calibraciones activas o de plataforma cuya familia de golden
@@ -50,36 +60,14 @@ public class CalibrationExpirationService {
    * @param goldenSetFamilyId id de la familia de golden set cuya nueva */
   @Transactional
   public void expireByGoldenSet(UUID goldenSetFamilyId) {
-    jdbc.queryForList(
-            """
-            select r.id from llm.calibration_runs r
-            join llm.active_calibrations a on a.calibration_run_id = r.id
-            join llm.golden_set_versions v on v.id = r.golden_set_version_id
-            where v.family_id = ? and r.state = 'PASSED'
-            union
-            select r.id from llm.calibration_runs r
-            join llm.golden_set_versions v on v.id = r.golden_set_version_id
-            where v.family_id = ? and r.stage = 'PLATFORM' and r.state = 'PASSED'
-            """,
-            UUID.class,
-            goldenSetFamilyId,
-            goldenSetFamilyId)
-        .forEach(id -> runs.expire(id, "NEW_GOLDEN_SET_VERSION"));
+    expirations.byGoldenSetFamily(goldenSetFamilyId).forEach(id -> suspend(id, NEW_GOLDEN_SET_VERSION));
   }
 
   /** Expira la calibración activa de un curso cuyo conjunto de skills cambió.
    * @param courseId curso cuyas skills activas cambiaron */
   @Transactional
   public void expireBySkills(UUID courseId) {
-    jdbc.queryForList(
-            """
-            select r.id from llm.calibration_runs r
-            join llm.active_calibrations a on a.calibration_run_id = r.id
-            where a.course_id = ? and r.state = 'PASSED'
-            """,
-            UUID.class,
-            courseId)
-        .forEach(id -> runs.expire(id, "SKILLS_CHANGED"));
+    expirations.byCourseSkills(courseId).forEach(id -> suspend(id, "SKILLS_CHANGED"));
   }
 
   /** Expira una corrida concreta cuyo conjunto de skills dejó de ser el del
@@ -88,7 +76,7 @@ public class CalibrationExpirationService {
    * @param runId corrida a expirar */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void expireRunBySkills(UUID runId) {
-    runs.expire(runId, "SKILLS_CHANGED");
+    expirations.expire(runId, "SKILLS_CHANGED");
   }
 
   /** Expira las calibraciones activas o de plataforma cuya antigüedad superó el
@@ -96,24 +84,72 @@ public class CalibrationExpirationService {
    * curso no tiene uno propio). */
   @Transactional
   public void expireByTimeLimit() {
-    jdbc.queryForList(
-            """
-select r.id from llm.calibration_runs r
-join llm.active_calibrations a on a.calibration_run_id = r.id
-left join llm.course_calibration_profiles cp on cp.course_id = a.course_id
-cross join llm.institutional_calibration_profiles ip
-where r.state = 'PASSED' and r.finished_at is not null
-  and (
-    (cp.expiration_days is not null and extract(day from now() - r.finished_at) >= cp.expiration_days)
-    or (cp.expiration_days is null and ip.expiration_days is not null and extract(day from now() - r.finished_at) >= ip.expiration_days)
-  )
-union
-select r.id from llm.calibration_runs r
-cross join llm.institutional_calibration_profiles ip
-where r.stage = 'PLATFORM' and r.state = 'PASSED' and r.finished_at is not null
-  and ip.expiration_days is not null and extract(day from now() - r.finished_at) >= ip.expiration_days
-""",
-            UUID.class)
-        .forEach(id -> runs.expire(id, "TIME_LIMIT_EXCEEDED"));
+    expirations.byTimeLimit().forEach(id -> suspend(id, TIME_LIMIT_EXCEEDED));
+  }
+
+  /** Marca la corrida como expirada y, si es la calibración activa de un curso,
+   * registra la suspensión de esa activación en el outbox transaccional (D-165).
+   * Las corridas de plataforma sin curso activo no tienen activación que
+   * suspender, pero sí emiten el hecho de recalibración requerida.
+   * @param runId corrida a expirar
+   * @param reason código del motivo de expiración/suspensión */
+  private void suspend(UUID runId, String reason) {
+    expirations.expire(runId, reason);
+    if (events == null) {
+      return;
+    }
+    UUID courseId = expirations.activeCourse(runId);
+    if (courseId == null) {
+      emitPlatformRecalibration(runId, reason);
+      return;
+    }
+    expirations.stage(runId)
+        .ifPresent(
+            stage -> {
+              UUID activationId = expirations.activeActivation(courseId, runId);
+              UUID eventId = eventId(activationId, "CALIBRATION_SUSPENDED");
+              events.suspended(
+                  new Suspension(
+                      eventId, activationId, courseId, stage, null, reason, OffsetDateTime.now()),
+                  correlation(eventId));
+            });
+  }
+
+  /** Emite el hecho de recalibración requerida cuando la corrida expirada es de
+   * plataforma; las corridas de curso sin activación siguen siendo no-op
+   * (defensivo).
+   * @param runId corrida expirada
+   * @param reason motivo de expiración */
+  private void emitPlatformRecalibration(UUID runId, String reason) {
+    expirations.stage(runId)
+        .filter("PLATFORM"::equals)
+        .ifPresent(
+            stage -> {
+              UUID eventId = recalibrationEventId(runId, reason);
+              events.recalibrationRequired(
+                  new RecalibrationRequired(runId, "PLATFORM", reason, OffsetDateTime.now()),
+                  correlation(eventId));
+            });
+  }
+
+  /** Identidad determinista del hecho de recalibración: misma corrida y motivo
+   * producen el mismo id, de modo que un reintento colisione en el outbox.
+   * @param runId corrida que requiere recalibración
+   * @param reason motivo de expiración
+   * @return UUID estable derivado de la identidad de negocio del hecho */
+  private static UUID recalibrationEventId(UUID runId, String reason) {
+    return UUID.nameUUIDFromBytes(
+        ("llm.calibration-event.v1/CALIBRATION_RECALIBRATION_REQUIRED/" + runId + "/" + reason)
+            .getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** Inicia la correlación en el origen del hecho: este camino no recibe
+   * cabeceras de request, así que la fábrica la deriva determinísticamente de la
+   * identidad de la suspensión, de modo que un reintento conserve el trace-id.
+   * @param eventId identidad determinista del hecho de suspensión
+   * @return correlación válida para el puerto de eventos */
+  private Correlation correlation(UUID eventId) {
+    CorrelationFactory.Correlation resolved = correlationFactory.resolve(null, null, eventId);
+    return new Correlation(resolved.requestId(), resolved.traceparent());
   }
 }

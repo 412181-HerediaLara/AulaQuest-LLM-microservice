@@ -58,12 +58,33 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
+  void teacherRouteCanUseTrustedServiceWithDelegatedTeacher() {
+    UUID delegatedTeacher = UUID.randomUUID();
+    authenticateAs("gateway-service", "llm:admin", delegatedTeacher.toString());
+
+    var identity = authorization.requireHumanTeacherOrService();
+
+    assertThat(identity.serviceId()).isEqualTo("gateway-service");
+    assertThat(identity.delegatedUserId()).isEqualTo(delegatedTeacher);
+  }
+
+  @Test
   void allowsTemplateManagersWithTheirOwnScope() {
     authenticateAs("gateway-service", "llm:templates", UUID.randomUUID().toString());
 
     var identity = authorization.requireTemplateManager();
 
     assertThat(identity.serviceId()).isEqualTo("gateway-service");
+  }
+
+  @Test
+  void templateRouteCanUseTrustedServiceWithItsDedicatedScope() {
+    UUID delegatedAdmin = UUID.randomUUID();
+    authenticateAs("gateway-service", "llm:templates", delegatedAdmin.toString());
+
+    var identity = authorization.requireHumanAdminOrTemplateManager();
+
+    assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
   }
 
   @Test
@@ -136,6 +157,16 @@ class GoldenSetAuthorizationTest {
 
     assertThat(identity.serviceId()).isEqualTo("backoffice-service");
     assertThat(identity.delegatedUserId()).isEqualTo(teacher);
+  }
+
+  @Test
+  void institutionalRouteCanUseDelegatingServiceWithItsDedicatedScope() {
+    UUID delegatedAdmin = UUID.randomUUID();
+    authenticateAs("backoffice-service", "llm.institutional-calibration.manage", delegatedAdmin.toString());
+
+    var identity = delegating.requireHumanAdminOrInstitutionalManager();
+
+    assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
   }
 
   @Test

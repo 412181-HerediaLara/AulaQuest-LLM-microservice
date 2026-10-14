@@ -61,7 +61,7 @@ public class ShadowRunController {
       @PathVariable UUID courseId,
       @RequestBody Request request,
       @RequestHeader("Idempotency-Key") UUID key) {
-    var actor = auth(courseId);
+    var actor = authMutation(courseId);
     return ResponseEntity.accepted()
         .body(
             ShadowRunResponse.from(
@@ -90,8 +90,14 @@ public class ShadowRunController {
   }
 
   private CallerIdentity auth(UUID courseId) {
-    var actor = authorization.require();
-    courses.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacher();
+    courses.requireCourseTeacher(courseId, actor);
+    return actor;
+  }
+
+  private CallerIdentity authMutation(UUID courseId) {
+    var actor = authorization.requireHumanTeacher();
+    courses.requireCourseMutation(courseId, actor);
     return actor;
   }
 

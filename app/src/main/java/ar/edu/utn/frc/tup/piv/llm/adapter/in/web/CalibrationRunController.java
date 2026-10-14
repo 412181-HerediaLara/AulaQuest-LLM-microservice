@@ -4,15 +4,17 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunR
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.StabilityGroupResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.StabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Endpoints de consulta y disparo de corridas de calibración del curso. */
 @RestController
@@ -33,6 +36,8 @@ public class CalibrationRunController {
 
   /** Verifica que el llamador sea docente del curso. */
   private final CourseAuthorization courseAuthorization;
+  /** Central authorization policy used by current course-scoped flows. */
+  private final CalibrationResourceAuthorization resourceAuthorization;
 
   /** Fuente del modelo candidato asignado para calibrar. */
   private final ProviderCredentialRepository deployments;
@@ -46,10 +51,28 @@ public class CalibrationRunController {
       GoldenSetAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
       ProviderCredentialRepository deploymentsParam) {
+    this(serviceParam, authorizationParam, courseAuthorizationParam, deploymentsParam, null);
+  }
+
+  /** Constructor with the shared calibration authorization policy.
+   * @param serviceParam calibration runs service
+   * @param authorizationParam caller identity resolver
+   * @param courseAuthorizationParam compatibility course authorization
+   * @param deploymentsParam candidate deployment repository
+   * @param resourceAuthorizationParam centralized policy
+   */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CalibrationRunController(
+      CalibrationRunService serviceParam,
+      GoldenSetAuthorization authorizationParam,
+      CourseAuthorization courseAuthorizationParam,
+      ProviderCredentialRepository deploymentsParam,
+      CalibrationResourceAuthorization resourceAuthorizationParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
     this.deployments = deploymentsParam;
+    this.resourceAuthorization = resourceAuthorizationParam;
   }
 
   /** Lista las corridas de calibración del curso.
@@ -80,7 +103,7 @@ public class CalibrationRunController {
       @PathVariable UUID courseId,
       @RequestBody Request request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     UUID target =
         deployments
             .calibrationTarget()
@@ -102,6 +125,25 @@ public class CalibrationRunController {
                         actor))));
   }
 
+  /** Rejects cancellation without changing the current run state.
+   * @param courseId course scope
+   * @param runId run identifier
+   * @param requestId request correlation
+   * @param traceparent distributed trace correlation
+   * @return RFC 7807 conflict response
+   */
+  @PostMapping("/{runId}/cancellation")
+  public ResponseEntity<Void> cancel(
+      @PathVariable UUID courseId,
+      @PathVariable UUID runId,
+      @RequestHeader("X-Request-Id") String requestId,
+      @RequestHeader(value = "traceparent", required = false) String traceparent) {
+    authorizeHumanMutation(courseId);
+    service.get(courseId, runId);
+    throw new ResponseStatusException(HttpStatus.CONFLICT, "CALIBRATION_CANCELLATION_UNSUPPORTED");
+  }
+
+
   /** Obtiene una corrida de calibración puntual.
    * @param courseId curso propietario de la corrida.
    * @param runId corrida a consultar.
@@ -114,12 +156,36 @@ public class CalibrationRunController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    if (resourceAuthorization != null) {
+      resourceAuthorization.requireCourseTeacher(courseId, actor);
+    } else {
+      courseAuthorization.requireCourseTeacher(courseId, actor);
+    }
     return actor;
   }
 
-  private static CalibrationRunResponse toRunResponse(Run run) {
+  private CallerIdentity authorizeMutation(UUID courseId) {
+    var actor = authorization.requireHumanTeacherOrService();
+    if (resourceAuthorization != null) {
+      resourceAuthorization.requireCourseMutation(courseId, actor);
+    } else {
+      courseAuthorization.requireCourseMutation(courseId, actor);
+    }
+    return actor;
+  }
+
+  private CallerIdentity authorizeHumanMutation(UUID courseId) {
+    var actor = authorization.requireHumanTeacher();
+    if (resourceAuthorization != null) {
+      resourceAuthorization.requireCourseMutation(courseId, actor);
+    } else {
+      courseAuthorization.requireCourseMutation(courseId, actor);
+    }
+    return actor;
+  }
+
+  private static CalibrationRunResponse toRunResponse(CalibrationRunView run) {
     return new CalibrationRunResponse(
         run.id(),
         run.courseId(),
@@ -139,11 +205,11 @@ public class CalibrationRunController {
         run.expirationReason());
   }
 
-  private static List<CalibrationRunResponse> toRunResponses(List<Run> runs) {
+  private static List<CalibrationRunResponse> toRunResponses(List<CalibrationRunView> runs) {
     return runs.stream().map(CalibrationRunController::toRunResponse).toList();
   }
 
-  private static StabilityGroupResponse toStabilityGroupResponse(StabilityGroup group) {
+  private static StabilityGroupResponse toStabilityGroupResponse(CalibrationStabilityGroup group) {
     return new StabilityGroupResponse(
         group.id(),
         group.state(),
@@ -154,7 +220,7 @@ public class CalibrationRunController {
   }
 
   private static List<StabilityGroupResponse> toStabilityGroupResponses(
-      List<StabilityGroup> groups) {
+      List<CalibrationStabilityGroup> groups) {
     return groups.stream().map(CalibrationRunController::toStabilityGroupResponse).toList();
   }
 

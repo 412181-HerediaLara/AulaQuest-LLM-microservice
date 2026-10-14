@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeCalibrationAssignmentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeCalibrationAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CourseBaseline;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -11,39 +14,51 @@ import org.springframework.transaction.annotation.Transactional;
 /** Activa una calibración y migra los desafíos confirmados por el docente a esa
  * versión. */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class CalibrationActivationService {
   /** Marca la corrida de calibración como activa para el curso. */
   private final CalibrationWorkflowService workflow;
   /** Migra las asignaciones calibración↔desafío de los desafíos aprobados. */
-  private final ChallengeCalibrationAssignmentRepository assignments;
+  private final ChallengeCalibrationAssignmentPort assignments;
   /** Valida y consume el token de confirmación de la migración. */
   private final CalibrationMigrationConfirmation confirmations;
   /** Registro de auditoría de la migración de desafíos. */
-  private final AuditRepository audit;
+  private final AuditRecordPort audit;
   /** Versión de skills con la que corrió cada calibración. */
   private final CalibrationSkillsVersions skillsVersions;
   /** Expiración de calibraciones. */
   private final CalibrationExpirationService expiration;
+  /** Corridas de calibración, para leer los targets rubric/golden del run activado. */
+  private final ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort runs;
+  /** Persistencia de la baseline inmutable del curso. */
+  private final CalibrationHierarchyPort hierarchy;
 
   /** @param workflowParam servicio de flujo de calibración, para activar
    * @param assignmentsParam repositorio de asignaciones calibración↔desafío
    * @param confirmationsParam validador/consumidor del token de confirmación
    * @param auditParam repositorio de auditoría
    * @param skillsVersionsParam versión de skills de cada corrida
-   * @param expirationParam expiración de calibraciones */
+   * @param expirationParam expiración de calibraciones
+   * @param baselineParam corridas, baseline del curso y publicación del hecho de activación */
+  @org.springframework.beans.factory.annotation.Autowired
   public CalibrationActivationService(
       CalibrationWorkflowService workflowParam,
-      ChallengeCalibrationAssignmentRepository assignmentsParam,
+      ChallengeCalibrationAssignmentPort assignmentsParam,
       CalibrationMigrationConfirmation confirmationsParam,
-      AuditRepository auditParam,
+      AuditRecordPort auditParam,
       CalibrationSkillsVersions skillsVersionsParam,
-      CalibrationExpirationService expirationParam) {
-    this.workflow = workflowParam;
-    this.assignments = assignmentsParam;
-    this.confirmations = confirmationsParam;
-    this.audit = auditParam;
-    this.skillsVersions = skillsVersionsParam;
-    this.expiration = expirationParam;
+      CalibrationExpirationService expirationParam,
+      CalibrationBaselinePersistence baselineParam) {
+    this.workflow = Objects.requireNonNull(workflowParam, "workflow es obligatorio");
+    this.assignments = Objects.requireNonNull(assignmentsParam, "assignments es obligatorio");
+    this.confirmations = Objects.requireNonNull(confirmationsParam, "confirmations es obligatorio");
+    this.audit = Objects.requireNonNull(auditParam, "audit es obligatorio");
+    this.skillsVersions = Objects.requireNonNull(skillsVersionsParam, "skillsVersions es obligatorio");
+    this.expiration = Objects.requireNonNull(expirationParam, "expiration es obligatorio");
+    CalibrationBaselinePersistence requiredBaseline =
+        Objects.requireNonNull(baselineParam, "baseline es obligatorio");
+    this.runs = Objects.requireNonNull(requiredBaseline.runs(), "baseline.runs es obligatorio");
+    this.hierarchy = Objects.requireNonNull(requiredBaseline.hierarchy(), "baseline.hierarchy es obligatorio");
   }
 
   /** Activa la calibración indicada para el curso y migra a ella los desafíos.
@@ -70,6 +85,7 @@ public class CalibrationActivationService {
     Set<UUID> approvedChallenges =
         confirmations.consume(confirmationToken, courseId, runId, selectedChallenges);
     workflow.activate(courseId, runId, actor);
+    persistCourseBaseline(courseId, runId, actor);
     int migrated = assignments.migrate(courseId, runId, approvedChallenges);
     audit.record(
         "calibration.challenges-migrated",
@@ -83,5 +99,29 @@ public class CalibrationActivationService {
             + ",\"migratedCount\":"
             + migrated
             + "}");
+  }
+
+  /** Crea la baseline inmutable del curso a partir de los targets rubric/golden
+   * del run activado y la persiste con el docente autenticado como actor.
+   * @param courseId id del curso/cohorte
+   * @param runId id de la corrida ya activada
+   * @param actor docente que confirma la activación */
+  private void persistCourseBaseline(
+      UUID courseId, UUID runId, CallerIdentity actor) {
+    var run =
+        runs.findTargets(courseId, runId)
+            .orElseThrow(() -> new IllegalStateException("CALIBRATION_RUN_NOT_FOUND"));
+    if (run.rubricVersionId() == null || run.goldenSetVersionId() == null) {
+      throw new IllegalStateException("CALIBRATION_RUN_TARGETS_MISSING");
+    }
+    hierarchy.saveBaseline(
+        new CourseBaseline(
+            UUID.randomUUID(),
+            courseId,
+            runId,
+            run.rubricVersionId(),
+            run.goldenSetVersionId(),
+            null),
+        actor);
   }
 }

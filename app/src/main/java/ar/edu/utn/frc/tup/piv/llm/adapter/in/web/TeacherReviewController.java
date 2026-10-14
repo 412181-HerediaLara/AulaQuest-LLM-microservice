@@ -62,7 +62,7 @@ public class TeacherReviewController {
       @RequestParam(required = false) String status,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    authorize(courseId);
+    authorizeTeacher(courseId);
     return AppealPageResponse.from(appeals.list(courseId, status, page, size));
   }
 
@@ -77,14 +77,20 @@ public class TeacherReviewController {
       @PathVariable UUID courseId,
       @PathVariable UUID attemptId,
       @RequestBody CorrectionRequest request) {
-    CallerIdentity actor = authorize(courseId);
+    CallerIdentity actor = authorizeMutation(courseId);
     return CorrectionResponse.from(
         corrections.correct(courseId, attemptId, actor.delegatedUserId(), request.toCommand()));
   }
 
-  private CallerIdentity authorize(UUID courseId) {
+  private CallerIdentity authorizeTeacher(UUID courseId) {
     var actor = identity.require();
-    courses.requireTeacher(courseId, actor);
+    courses.requireCourseTeacher(courseId, actor);
+    return actor;
+  }
+
+  private CallerIdentity authorizeMutation(UUID courseId) {
+    var actor = identity.require();
+    courses.requireCourseMutation(courseId, actor);
     return actor;
   }
 }

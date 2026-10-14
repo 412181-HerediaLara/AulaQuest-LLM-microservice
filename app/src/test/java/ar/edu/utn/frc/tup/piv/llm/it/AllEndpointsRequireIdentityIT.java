@@ -1,0 +1,499 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.DefaultParameterNameDiscoverer;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+/**
+ * Defensa estructural contra F1/F16: ningún endpoint real de {@code /api/llm/**} puede responder
+ * algo distinto de 401/403 sin identidad válida, ni aceptar un principal del tipo equivocado.
+ *
+ * <p>Las operaciones se descubren en runtime desde el {@link RequestMappingHandlerMapping}, no desde
+ * fuentes. La clasificación humano/servicio se lee de {@code clasificacion-endpoints-m2m.md}; las
+ * filas ambiguas no se usan para afirmar nada y se registran en el log con su motivo.
+ */
+// `demo` activa la consola de moderación (@Profile("demo")); el trabajo de generación necesita su
+// property y un GeneratorMaterialPort (como AbstractGenerationIT). Sin ellos esos 12 endpoints no
+// existen en el contexto de prueba y el descubrimiento quedaría corto.
+@ActiveProfiles("demo")
+@TestPropertySource(
+    properties = {"llm.generator.jobs.enabled=true", "llm.generator.jobs.poll-delay-ms=3600000"})
+@Import(AbstractGenerationIT.Config.class)
+class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
+
+  private static final String DOC_CLASIFICACION =
+      "docs/07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/"
+          + "clasificacion-endpoints-m2m.md";
+  // 193 + 7 rutas de CourseRubricPackController (packs de rúbrica configurables)
+  // + 1 ruta nueva POST .../rubric-packs/{versionId}/derive-golden-set (wizard)
+  // + 1 ruta POST /admin/skill-incidents/{incidentId}/reprocess (reproceso admin).
+  private static final int INVENTARIO_ESPERADO = 239;
+  private static final int TOLERANCIA_INVENTARIO = 3;
+  private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
+  private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");
+  private static final String VALOR_UUID = "00000000-0000-4000-8000-0000000000ab";
+  private static final String TRACEPARENT =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+  private static final UUID USUARIO_PRUEBA = UUID.fromString("00000000-0000-4000-8000-0000000000cd");
+  private static final String SIN_VERIFICAR = "sin verificar";
+
+  /** Únicas operaciones que pueden responder sin identidad: lista explícita y justificada. */
+  private static final Map<String, String> PUBLICAS =
+      Map.of(
+          "GET /api/llm/public/ping",
+          "Diagnóstico público del gateway (`GatewayDiagnosticsController`), `permitAll` bajo"
+              + " `app.api.public-path`");
+
+  /**
+   * Operaciones que responden 400 por validación antes de que su guard de identidad se evalúe. Son
+   * HALLAZGOS: la autorización debería ir primero. Cualquier 400 con principal equivocado fuera de
+   * esta lista hace fallar el IT, y una entrada que deja de responder 400 también.
+   */
+  private static final Map<String, String> VALIDA_ANTES =
+      Map.ofEntries(
+          Map.entry("PATCH /api/llm/courses/{courseId}/calibration-drafts/{draftId}",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PATCH /api/llm/evaluator-skills/{skillKey}/visibility",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/calibration-activations/{activationId}/verifications",
+              "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/evaluator-models/{id}/chat",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/evaluator-models/{id}/chat/stream",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/provider-credentials",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/provider-credentials/{id}/deployments",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/provider-credentials/{id}/test-model",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/rag/benchmark/cases",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/admin/rag/benchmark/runs",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/courses/{courseId}/calibration-activations",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/courses/{courseId}/calibration-drafts",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/courses/{courseId}/calibration-verifications",
+              "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/courses/{courseId}/calibrations/{runId}/reactivate",
+              "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/courses/{courseId}/challenges/{challengeId}/rubric-overlay",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/courses/{courseId}/evaluator-skill-attachments",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/courses/{courseId}/rubrics",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/evaluation-presets",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/evaluator-skill-tags/promote",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/evaluator-skill-versions/{skillVersionId}/clones",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/evaluator-skill-versions/{skillVersionId}/replacements",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/evaluator-skill-versions/{skillVersionId}/transitions",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/evaluator-skills",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/evaluator-skills/{skillKey}/versions",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PUT /api/llm/admin/calibration-verification-policy",
+              "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PUT /api/llm/admin/rag/support-policy",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PUT /api/llm/courses/{courseId}/evaluator-skill-catalog/order",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PUT /api/llm/model-assignments/{function}/candidates",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"));
+
+  @Autowired private RequestMappingHandlerMapping mapeo;
+
+  @Test
+  void descubreElInventarioRealDelServicio() throws IOException {
+    List<Operacion> operaciones = descubrir();
+    int diferencia = operaciones.size() - INVENTARIO_ESPERADO;
+
+    System.out.println(
+        "[AllEndpointsRequireIdentityIT] operaciones descubiertas="
+            + operaciones.size()
+            + " inventario="
+            + INVENTARIO_ESPERADO
+            + " diferencia="
+            + diferencia);
+    System.out.println(
+        "[AllEndpointsRequireIdentityIT] sin verificar A/C (doc): "
+            + clasificacionDelDoc().entrySet().stream()
+                .filter(e -> SIN_VERIFICAR.equals(e.getValue().clase()))
+                .map(e -> e.getKey() + " [" + e.getValue().celda() + "]")
+                .toList());
+
+    assertThat(Math.abs(diferencia))
+        .as("El descubrimiento en runtime debe estar dentro de ±%d del inventario", TOLERANCIA_INVENTARIO)
+        .isLessThanOrEqualTo(TOLERANCIA_INVENTARIO);
+    assertThat(operaciones.stream().map(Operacion::clave))
+        .as("Las rutas públicas declaradas deben existir en el servicio (exención no vencida)")
+        .containsAll(PUBLICAS.keySet());
+  }
+
+  @Test
+  void todasLasOperacionesSinCredencialesResponden401o403() throws Exception {
+    List<String> fallos = new ArrayList<>();
+    for (Operacion op : descubrir()) {
+      if (PUBLICAS.containsKey(op.clave())) {
+        continue;
+      }
+      Respuesta r = ejecutar(op, UnaryOperator.identity());
+      if (r.status() != 401 && r.status() != 403) {
+        fallos.add(op.clave() + " -> " + r);
+      }
+    }
+    assertThat(fallos)
+        .as("Operaciones no públicas que respondieron algo distinto de 401/403 sin credenciales")
+        .isEmpty();
+  }
+
+  @Test
+  void laOperacionPublicaRespondeSinIdentidad() throws Exception {
+    for (String clave : PUBLICAS.keySet()) {
+      Operacion op =
+          descubrir().stream().filter(o -> o.clave().equals(clave)).findFirst().orElseThrow();
+      int status = ejecutar(op, UnaryOperator.identity()).status();
+      assertThat(status).as("Exención pública %s", clave).isBetween(200, 299);
+    }
+  }
+
+  @Test
+  void operacionesHumanasNoAceptanPrincipalDeServicio() throws Exception {
+    Map<String, Clasificacion> doc = clasificacionDelDoc();
+    List<String> fallos = new ArrayList<>();
+    Set<String> validanAntes = new TreeSet<>();
+    for (Operacion op : descubrir()) {
+      Clasificacion clasificacion = doc.get(op.normalizada());
+      if (clasificacion == null || !"A".equals(clasificacion.clase())) {
+        continue;
+      }
+      Respuesta r =
+          ejecutar(op, s -> GatewayHeaders.serviceAs("it-servicio-no-humano", "it:todos").apply(s));
+      if (r.status() == 400 && VALIDA_ANTES.containsKey(op.clave())) {
+        validanAntes.add(op.clave());
+      } else if (r.status() != 401 && r.status() != 403) {
+        fallos.add(op.clave() + " -> " + r);
+      } else if (VALIDA_ANTES.containsKey(op.clave())) {
+        fallos.add(op.clave() + " figura en validaEntes pero respondió " + r);
+      }
+    }
+    System.out.println(
+        "[AllEndpointsRequireIdentityIT] humanas (A) validan antes de autorizar ("
+            + validanAntes.size()
+            + "): "
+            + validanAntes);
+    assertThat(fallos)
+        .as("Operaciones humanas (A) que aceptaron o validaron un principal de servicio")
+        .isEmpty();
+  }
+
+  @Test
+  void operacionesDeServicioConSujetoNoAceptanUsuario() throws Exception {
+    Map<String, Clasificacion> doc = clasificacionDelDoc();
+    List<String> fallos = new ArrayList<>();
+    for (Operacion op : descubrir()) {
+      Clasificacion clasificacion = doc.get(op.normalizada());
+      if (clasificacion == null || !"C".equals(clasificacion.clase())) {
+        continue;
+      }
+      Respuesta r =
+          ejecutar(
+              op,
+              s ->
+                  GatewayHeaders.humanAs(USUARIO_PRUEBA, "ADMIN", "TEACHER", "PROFESSOR").apply(s));
+      if (r.status() == 400 && VALIDA_ANTES.containsKey(op.clave())) {
+        continue;
+      }
+      if (r.status() != 401 && r.status() != 403) {
+        fallos.add(op.clave() + " -> " + r);
+      }
+    }
+    assertThat(fallos)
+        .as("Operaciones de servicio con sujeto (C) que aceptaron un principal de usuario")
+        .isEmpty();
+  }
+
+  /** Operaciones de los controllers del servicio: método HTTP, patrón de ruta y handler real. */
+  private List<Operacion> descubrir() {
+    List<Operacion> operaciones = new ArrayList<>();
+    for (Map.Entry<RequestMappingInfo, HandlerMethod> entrada :
+        mapeo.getHandlerMethods().entrySet()) {
+      Class<?> controller = entrada.getValue().getBeanType();
+      if (!controller.isAnnotationPresent(RestController.class)
+          || !controller.getPackageName().startsWith(PAQUETE_SERVICIO)) {
+        continue;
+      }
+      Set<String> patrones = entrada.getKey().getPatternValues();
+      Set<RequestMethod> metodos = entrada.getKey().getMethodsCondition().getMethods();
+      Set<MediaType> consumibles = entrada.getKey().getConsumesCondition().getConsumableMediaTypes();
+      for (String patron : patrones) {
+        for (RequestMethod metodo : metodos) {
+          operaciones.add(new Operacion(metodo.name(), patron, entrada.getValue(), consumibles));
+        }
+      }
+    }
+    return operaciones.stream()
+        .distinct()
+        .sorted(Comparator.comparing(Operacion::clave))
+        .toList();
+  }
+
+  /** Ejecuta la operación con la identidad indicada; devuelve status y detalle del ProblemDetail. */
+  private Respuesta ejecutar(Operacion op, UnaryOperator<MockHttpServletRequestBuilder> identidad)
+      throws Exception {
+    var respuesta = mvc.perform(peticion(op, identidad)).andReturn().getResponse();
+    return new Respuesta(respuesta.getStatus(), detalleDe(respuesta.getContentAsString()));
+  }
+
+  /**
+   * Construye la petición según la firma real del handler: variables de ruta tipadas, headers y
+   * parámetros requeridos, archivos si consume multipart, y cuerpo {@code {}} en escrituras JSON. Así
+   * un 400 que sobreviva significa validación de cuerpo o de tipos, no un parámetro que el harness
+   * olvidó. La identidad se agrega al final con {@link GatewayHeaders}.
+   */
+  private MockHttpServletRequestBuilder peticion(
+      Operacion op, UnaryOperator<MockHttpServletRequestBuilder> identidad) {
+    List<MethodParameter> parametros = parametrosDe(op.handler());
+    String uri = op.patron();
+    for (MethodParameter p : parametros) {
+      if (p.hasParameterAnnotation(PathVariable.class)) {
+        PathVariable pv = p.getParameterAnnotation(PathVariable.class);
+        String nombre = nombreDe(pv.value(), pv.name(), p);
+        uri =
+            uri.replaceAll(
+                "\\{" + Pattern.quote(nombre) + "(:[^}]*)?}",
+                Matcher.quoteReplacement(valorPara(p.getParameterType())));
+      }
+    }
+    uri = VARIABLE_DE_RUTA.matcher(uri).replaceAll(VALOR_UUID);
+
+    HttpMethod metodo = HttpMethod.valueOf(op.metodo());
+    boolean multipart =
+        op.consumibles().stream().anyMatch(MediaType.MULTIPART_FORM_DATA::includes)
+            || parametros.stream().anyMatch(AllEndpointsRequireIdentityIT::esParteMultipart);
+    MockHttpServletRequestBuilder builder =
+        multipart
+            ? armarMultipart(metodo, uri, parametros)
+            : MockMvcRequestBuilders.request(metodo, uri);
+    builder
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .header("X-Request-Id", UUID.randomUUID().toString())
+        .header("traceparent", TRACEPARENT);
+
+    for (MethodParameter p : parametros) {
+      if (p.hasParameterAnnotation(RequestHeader.class)) {
+        RequestHeader rh = p.getParameterAnnotation(RequestHeader.class);
+        String nombre = nombreDe(rh.value(), rh.name(), p);
+        if (rh.required() && !CORRELACION.contains(nombre.toLowerCase(Locale.ROOT))) {
+          builder.header(nombre, valorPara(p.getParameterType()));
+        }
+      } else if (p.hasParameterAnnotation(RequestParam.class)
+          && !MultipartFile.class.isAssignableFrom(p.getParameterType())) {
+        RequestParam rp = p.getParameterAnnotation(RequestParam.class);
+        if (rp.required()) {
+          builder.param(nombreDe(rp.value(), rp.name(), p), valorPara(p.getParameterType()));
+        }
+      }
+    }
+    if (!multipart
+        && (metodo == HttpMethod.POST || metodo == HttpMethod.PUT || metodo == HttpMethod.PATCH)) {
+      builder.contentType(MediaType.APPLICATION_JSON).content("{}");
+    }
+    return identidad.apply(builder);
+  }
+
+  /** Nombres de parámetros como los ve Spring MVC (requiere compilación con `-parameters`). */
+  private static List<MethodParameter> parametrosDe(HandlerMethod handler) {
+    var descubridor = new DefaultParameterNameDiscoverer();
+    return java.util.Arrays.stream(handler.getMethodParameters())
+        .peek(p -> p.initParameterNameDiscovery(descubridor))
+        .toList();
+  }
+
+  /** Headers de correlación que el harness ya envía en cada petición. */
+  private static final Set<String> CORRELACION =
+      Set.of("idempotency-key", "x-request-id", "traceparent");
+
+  /** Un parámetro de archivo o parte solo llega con multipart, aunque el mapping no lo declare. */
+  private static boolean esParteMultipart(MethodParameter p) {
+    return p.hasParameterAnnotation(RequestPart.class)
+        || MultipartFile.class.isAssignableFrom(p.getParameterType());
+  }
+
+  /** Arma la petición multipart con un archivo o parte JSON por cada parámetro de archivo. */
+  private static MockMultipartHttpServletRequestBuilder armarMultipart(
+      HttpMethod metodo, String uri, List<MethodParameter> parametros) {
+    MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart(metodo, uri);
+    for (MethodParameter p : parametros) {
+      if (p.hasParameterAnnotation(RequestPart.class)) {
+        RequestPart rp = p.getParameterAnnotation(RequestPart.class);
+        builder.file(
+            new MockMultipartFile(
+                nombreDe(rp.value(), rp.name(), p), "", "application/json", "{}".getBytes()));
+      } else if (p.hasParameterAnnotation(RequestParam.class)
+          && MultipartFile.class.isAssignableFrom(p.getParameterType())) {
+        RequestParam rp = p.getParameterAnnotation(RequestParam.class);
+        builder.file(
+            new MockMultipartFile(
+                nombreDe(rp.value(), rp.name(), p),
+                "fixture.bin",
+                "application/octet-stream",
+                new byte[] {1}));
+      }
+    }
+    return builder;
+  }
+
+  private static String nombreDe(String valor, String alias, MethodParameter p) {
+    if (!valor.isBlank()) {
+      return valor;
+    }
+    if (!alias.isBlank()) {
+      return alias;
+    }
+    return Objects.requireNonNull(
+        p.getParameterName(), "Falta -parameters para el parámetro " + p.getParameterIndex());
+  }
+
+  /** Valor válido para un tipo de ruta o parámetro: número, booleano, enum, o UUID por defecto. */
+  private static String valorPara(Class<?> tipo) {
+    if (tipo == int.class || tipo == Integer.class || tipo == long.class || tipo == Long.class) {
+      return "1";
+    }
+    if (tipo == boolean.class || tipo == Boolean.class) {
+      return "true";
+    }
+    if (tipo.isEnum()) {
+      return ((Enum<?>) tipo.getEnumConstants()[0]).name();
+    }
+    return VALOR_UUID;
+  }
+
+  /** Status HTTP y `detail` del ProblemDetail, para que cada fallo diga por qué respondió así. */
+  private record Respuesta(int status, String detalle) {
+    @Override
+    public String toString() {
+      return status + (detalle.isBlank() ? "" : " (" + detalle + ")");
+    }
+  }
+
+  private String detalleDe(String cuerpo) {
+    try {
+      var nodo = json.readTree(cuerpo);
+      return nodo == null ? "" : nodo.path("detail").asText("");
+    } catch (IOException noEsJson) {
+      return "";
+    }
+  }
+
+  /** Clasificación de una fila del doc: clase A/B/C o {@link #SIN_VERIFICAR}. */
+  private record Clasificacion(String clase, String celda) {}
+
+  /**
+   * Lee la tabla de §5 del doc: columnas `#`, método, ruta, controller y clase. Las rutas se
+   * normalizan reemplazando cada variable por `{}` para comparar sin depender de sus nombres.
+   */
+  private static Map<String, Clasificacion> clasificacionDelDoc() throws IOException {
+    Path doc = localizarDoc();
+    Map<String, Clasificacion> mapa = new LinkedHashMap<>();
+    for (String linea : Files.readAllLines(doc)) {
+      if (!linea.matches("^\\|\\s*\\d+\\s*\\|.*")) {
+        continue;
+      }
+      String[] celdas = linea.split("\\|", -1);
+      String metodo = celdas[2].trim();
+      String ruta = celdas[3].trim().replace("`", "");
+      String celdaClase = celdas[5].trim();
+      String clase = celdaClase.replace("*", "");
+      String tipo = clase.matches("[ABC]") ? clase : SIN_VERIFICAR;
+      mapa.put(
+          metodo + " " + VARIABLE_DE_RUTA.matcher(ruta).replaceAll("{}"),
+          new Clasificacion(tipo, celdaClase));
+    }
+    return mapa;
+  }
+
+  /** Busca el doc subiendo desde el directorio de trabajo, para no depender de dónde corre Maven. */
+  private static Path localizarDoc() throws IOException {
+    for (Path base = Path.of("").toAbsolutePath(); base != null; base = base.getParent()) {
+      Path candidato = base.resolve(DOC_CLASIFICACION);
+      if (Files.isRegularFile(candidato)) {
+        return candidato;
+      }
+    }
+    throw new IOException("No se encontró " + DOC_CLASIFICACION + " subiendo desde el módulo");
+  }
+
+  /**
+   * Operación HTTP concreta del inventario: método, patrón de ruta de Spring, handler real y los
+   * tipos que consume (para elegir multipart o JSON).
+   */
+  private record Operacion(
+      String metodo, String patron, HandlerMethod handler, Set<MediaType> consumibles) {
+
+    String clave() {
+      return metodo + " " + patron;
+    }
+
+    /** Clave comparable con el doc: variables de ruta normalizadas a `{}`. */
+    String normalizada() {
+      return metodo + " " + VARIABLE_DE_RUTA.matcher(patron).replaceAll("{}");
+    }
+
+    @Override
+    public boolean equals(Object otro) {
+      return otro instanceof Operacion o && metodo.equals(o.metodo) && patron.equals(o.patron);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(metodo, patron);
+    }
+  }
+}

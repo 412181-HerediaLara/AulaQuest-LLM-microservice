@@ -2,6 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ChallengeOverlayRow;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeRubricOverlayPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
@@ -18,7 +22,9 @@ import org.springframework.stereotype.Repository;
 
 /** Persistence boundary for course-scoped rubric versions. */
 @Repository
-public class RubricVersionRepository {
+public class RubricVersionRepository
+    implements EffectiveRubricConfigurationPort, ChallengeRubricOverlayPort,
+        RubricVersionManagementPort {
   /** Columna `family_id` de `rubric_version_v2`. */
   private static final String COL_FAMILY_ID = "family_id";
   /** Columna `version_no` de `rubric_version_v2`. */
@@ -53,6 +59,7 @@ public class RubricVersionRepository {
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión en borrador a consultar.
    * @return las dimensiones y sus pesos. */
+  @Override
   public List<DimensionDefinition> dimensionsOfDraft(UUID courseId, UUID versionId) {
     return jdbc.query(
         """
@@ -72,6 +79,7 @@ where v.id = ? and f.course_id = ? and f.scope = 'COURSE' and v.state = 'DRAFT' 
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a publicar.
    * @return {@code true} si se publicó (existía, era del curso y estaba */
+  @Override
   public boolean publishDraft(UUID courseId, UUID versionId) {
     return jdbc.update(
             """
@@ -86,6 +94,7 @@ where v.family_id = f.id and v.id = ? and f.course_id = ? and f.scope = 'COURSE'
   /** Lista las versiones de rúbrica del curso, con sus dimensiones.
    * @param courseId curso a consultar.
    * @return las versiones del curso, más recientes primero. */
+  @Override
   public List<RubricVersion> list(UUID courseId) {
     return jdbc.query(
         """
@@ -107,6 +116,7 @@ where f.course_id = ? and f.scope = 'COURSE' order by v.name, v.version_no desc
 
   /** Lista las plantillas institucionales de rúbrica, con sus dimensiones.
    * @return las plantillas, más recientes primero. */
+  @Override
   public List<RubricVersion> listTemplates() {
     return jdbc.query(
         """
@@ -128,6 +138,7 @@ where f.scope = 'PLATFORM' and f.course_id is null order by v.name, v.version_no
   /** Busca una plantilla institucional de rúbrica por id.
    * @param versionId plantilla a buscar.
    * @return la plantilla si existe. */
+  @Override
   public Optional<RubricVersion> findTemplate(UUID versionId) {
     return jdbc
         .query(
@@ -154,6 +165,7 @@ where f.scope = 'PLATFORM' and f.course_id is null and v.id = ?
    * @param input nombre y dimensiones de la plantilla.
    * @param actorId usuario que crea la plantilla.
    * @return la plantilla creada. */
+  @Override
   public RubricVersion createTemplateDraft(RubricInput input, UUID actorId) {
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
@@ -178,6 +190,7 @@ where f.scope = 'PLATFORM' and f.course_id is null and v.id = ?
    * @param versionId plantilla a actualizar.
    * @param expectedRevision revisión esperada actual.
    * @return {@code true} si se avanzó (la revisión coincidía). */
+  @Override
   public boolean advanceTemplateRevision(UUID versionId, long expectedRevision) {
     return jdbc.update(
             """
@@ -192,6 +205,7 @@ where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DR
   /** Publica un borrador de plantilla institucional.
    * @param versionId plantilla a publicar.
    * @return {@code true} si se publicó (existía y estaba en borrador). */
+  @Override
   public boolean publishTemplateDraft(UUID versionId) {
     return jdbc.update(
             """
@@ -206,6 +220,7 @@ where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DR
    * @param publishedVersionId plantilla publicada de la que se parte.
    * @param actorId usuario que crea el borrador.
    * @return el nuevo borrador, si la plantilla base existe y está publicada. */
+  @Override
   public Optional<RubricVersion> createNextTemplateDraft(UUID publishedVersionId, UUID actorId) {
     var source =
         findTemplate(publishedVersionId).filter(version -> "PUBLISHED".equals(version.state()));
@@ -244,6 +259,7 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a buscar.
    * @return la versión si existe y es del curso. */
+  @Override
   public Optional<RubricVersion> find(UUID courseId, UUID versionId) {
     return jdbc
         .query(
@@ -273,6 +289,7 @@ where f.course_id = ? and f.scope = 'COURSE' and v.id = ?
    * @param name nombre de la nueva rúbrica.
    * @param actorId usuario que crea el borrador.
    * @return el borrador creado, si la plantilla existe y está publicada. */
+  @Override
   public Optional<RubricVersion> createDraftFromPublishedTemplate(
       UUID courseId, UUID templateVersionId, String name, UUID actorId) {
     var template =
@@ -319,6 +336,7 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
    * @param publishedVersionId versión publicada de la que se parte.
    * @param actorId usuario que crea el borrador.
    * @return el nuevo borrador, si la versión base existe, está publicada */
+  @Override
   public Optional<RubricVersion> createNextDraft(
       UUID courseId, UUID publishedVersionId, UUID actorId) {
     var reservation =
@@ -366,6 +384,7 @@ from llm.rubric_dimension_v2 where rubric_version_id = ?
    * @param versionId versión a actualizar.
    * @param expectedRevision revisión esperada actual.
    * @return {@code true} si se avanzó (la revisión coincidía). */
+  @Override
   public boolean advanceRevision(UUID courseId, UUID versionId, long expectedRevision) {
     return jdbc.update(
             """
@@ -382,6 +401,7 @@ where v.family_id = f.id and f.course_id = ? and f.scope = 'COURSE' and v.id = ?
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a actualizar.
    * @param name nuevo nombre. */
+  @Override
   public void updateVersionName(UUID courseId, UUID versionId, String name) {
     jdbc.update(
         """
@@ -396,6 +416,7 @@ where v.family_id = f.id and v.id = ? and f.course_id = ? and f.scope = 'COURSE'
   /** Actualiza el nombre de un borrador de plantilla institucional.
    * @param versionId plantilla a actualizar.
    * @param name nuevo nombre. */
+  @Override
   public void updateTemplateVersionName(UUID versionId, String name) {
     jdbc.update(
         """
@@ -409,6 +430,7 @@ where v.family_id = f.id and v.id = ? and f.course_id = ? and f.scope = 'COURSE'
   /** Reemplaza las dimensiones estándar de una versión de rúbrica.
    * @param versionId versión cuyas dimensiones se reemplazan.
    * @param dimensions nuevas dimensiones. */
+  @Override
   public void replaceDimensions(UUID versionId, List<DimensionInput> dimensions) {
     jdbc.update("delete from llm.rubric_dimension_v2 where rubric_version_id = ?", versionId);
     for (var dimension : dimensions) {
@@ -432,6 +454,7 @@ values (?, ?, ?, ?, cast(? as jsonb), ?)
    * ni por estado DRAFT.
    * @param rubricVersionId versión de rúbrica publicada a consultar.
    * @return las dimensiones y pesos de la versión. */
+  @Override
   public List<DimensionInput> weightsAndPrompts(UUID rubricVersionId) {
     return dimensions(rubricVersionId);
   }
@@ -440,6 +463,7 @@ values (?, ?, ?, ?, cast(? as jsonb), ?)
    * Si es DEFAULT_INSTITUTIONAL usa dimensions() o weightsAndPrompts().
    * @param rubricVersionId versión de rúbrica a resolver
    * @return dimensiones efectivas de la rúbrica */
+  @Override
   public List<DimensionCustomInput> effectiveDimensions(UUID rubricVersionId) {
     String kind = rubricKindOf(rubricVersionId);
     if (KIND_MODULAR_CUSTOM.equalsIgnoreCase(kind)) {
@@ -464,6 +488,7 @@ values (?, ?, ?, ?, cast(? as jsonb), ?)
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío a consultar.
    * @return las versiones de overlay del desafío, más recientes primero. */
+  @Override
   public List<RubricVersion> listByChallenge(UUID courseId, UUID challengeId) {
     return jdbc.query(
         """
@@ -513,6 +538,16 @@ order by f.challenge_id, v.version_no desc
         courseId);
   }
 
+  /** Lists active challenge overlays belonging to a course.
+   * @param courseId owning course
+   * @return challenge identifiers paired with active overlays */
+  @Override
+  public List<ChallengeOverlayRow> findOverlaysByCourse(UUID courseId) {
+    return listOverlaysByCourse(courseId).stream()
+        .map(row -> new ChallengeOverlayRow(row.challengeId(), row.version()))
+        .toList();
+  }
+
   /** @param challengeId desafío propietario del overlay.
    * @param version versión de overlay. */
   public record ChallengeRow(UUID challengeId, RubricVersion version) { }
@@ -522,6 +557,7 @@ order by f.challenge_id, v.version_no desc
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a buscar.
    * @return la versión si existe. */
+  @Override
   public Optional<RubricVersion> findChallenge(UUID courseId, UUID challengeId, UUID versionId) {
     return jdbc
         .query(
@@ -553,6 +589,7 @@ where f.course_id = ? and f.challenge_id = ? and f.scope = 'CHALLENGE' and v.id 
    * @param baselineVersionId versión de rúbrica sobre la que se basa
    * @param actorId usuario que crea el borrador.
    * @return el borrador creado. */
+  @Override
   public Optional<RubricVersion> createDraftForChallenge(
       UUID courseId, UUID challengeId, String name, UUID baselineVersionId, UUID actorId) {
     UUID familyId = UUID.randomUUID();
@@ -608,6 +645,7 @@ from llm.rubric_version_v2 v where v.id = ?
    * @param versionId versión del overlay a actualizar.
    * @param expectedRevision revisión esperada actual.
    * @return {@code true} si se avanzó (la revisión coincidía). */
+  @Override
   public boolean advanceChallengeRevision(
       UUID courseId, UUID challengeId, UUID versionId, long expectedRevision) {
     return jdbc.update(
@@ -630,6 +668,7 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a actualizar.
    * @param name nuevo nombre. */
+  @Override
   public void updateChallengeVersionName(
       UUID courseId, UUID challengeId, UUID versionId, String name) {
     jdbc.update(
@@ -651,6 +690,7 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a actualizar.
    * @param userPrompt nuevo prompt de usuario. */
+  @Override
   public void updateChallengePrompt(
       UUID courseId, UUID challengeId, UUID versionId, String userPrompt) {
     jdbc.update(
@@ -670,6 +710,7 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
   /** Reemplaza las dimensiones custom de un overlay.
    * @param versionId versión del overlay cuyas dimensiones se reemplazan.
    * @param dimensions nuevas dimensiones, en el orden en que deben */
+  @Override
   public void replaceChallengeCustomDimensions(
       UUID versionId, List<DimensionCustomInput> dimensions) {
     jdbc.update("delete from llm.rubric_custom_dimensions where rubric_version_id = ?", versionId);
@@ -696,6 +737,7 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a publicar.
    * @return {@code true} si se publicó (existía, era del desafío y estaba */
+  @Override
   public boolean publishChallengeDraft(UUID courseId, UUID challengeId, UUID versionId) {
     return jdbc.update(
             """
@@ -717,6 +759,7 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
    * @param publishedVersionId versión publicada de la que se parte.
    * @param actorId usuario que crea el borrador.
    * @return el nuevo borrador, si la versión base existe y está publicada. */
+  @Override
   public Optional<RubricVersion> createNextChallengeDraft(
       UUID courseId, UUID challengeId, UUID publishedVersionId, UUID actorId) {
     var published = findChallenge(courseId, challengeId, publishedVersionId);
@@ -787,6 +830,7 @@ from llm.rubric_version_v2 v where v.id = ?
   /** Obtiene las dimensiones custom de una versión de overlay.
    * @param versionId versión del overlay a consultar.
    * @return las dimensiones custom, en orden de despliegue. */
+  @Override
   public List<DimensionCustomInput> challengeCustomDimensions(UUID versionId) {
     return jdbc.query(
         """
@@ -804,6 +848,185 @@ from llm.rubric_version_v2 v where v.id = ?
                 rs.getObject("weight", BigDecimal.class)),
         versionId);
   }
+
+  /**
+   * Lista los packs modulares activos de un curso.
+   * @param courseId curso propietario
+   * @return versiones de packs activas
+   */
+  public List<CoursePackVersion> listCoursePacks(UUID courseId) {
+    return jdbc.query(
+        """
+        select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision
+        from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
+        where f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null
+          and v.rubric_kind = 'MODULAR_CUSTOM'
+        order by v.name, v.version_no desc
+        """,
+        (rs, row) -> coursePackRow(rs), courseId);
+  }
+
+  /**
+   * Busca un pack modular activo dentro de su curso.
+   * @param courseId curso propietario
+   * @param versionId versión a localizar
+   * @return pack si pertenece al curso y permanece activo
+   */
+  public Optional<CoursePackVersion> findCoursePack(UUID courseId, UUID versionId) {
+    return jdbc.query(
+        """
+        select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision
+        from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
+        where f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null and v.id = ?
+          and v.rubric_kind = 'MODULAR_CUSTOM'
+        """,
+        (rs, row) -> coursePackRow(rs), courseId, versionId).stream().findFirst();
+  }
+
+  /**
+   * Crea una familia de pack modular y su primer borrador.
+   * @param courseId curso propietario
+   * @param name nombre visible
+   * @param dimensions dimensiones iniciales
+   * @param actorId docente creador
+   * @return versión inicial en borrador
+   */
+  public CoursePackVersion createCoursePack(
+      UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
+    UUID familyId = UUID.randomUUID();
+    UUID versionId = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id)"
+            + " values (?, 'COURSE', ?, ?, 2, ?)", familyId, courseId, name, actorId);
+    jdbc.update(
+        """
+        insert into llm.rubric_version_v2
+          (id, family_id, version_no, name, rubric_kind, user_prompt, created_by_user_id)
+        values (?, ?, 1, ?, 'MODULAR_CUSTOM', '', ?)
+        """,
+        versionId, familyId, name, actorId);
+    replaceCoursePackDimensions(versionId, dimensions);
+    return new CoursePackVersion(versionId, familyId, 1, name, STATE_DRAFT, 1, dimensions);
+  }
+
+  /**
+   * @param courseId curso propietario
+   * @param versionId versión a actualizar
+   * @param revision revisión esperada
+   * @param name nombre nuevo
+   * @param dimensions dimensiones nuevas
+   * @return si actualizó
+   */
+  public boolean updateCoursePack(
+      UUID courseId, UUID versionId, long revision, String name, List<DimensionCustomInput> dimensions) {
+    if (!advanceCoursePackRevision(courseId, versionId, revision)) {
+      return false;
+    }
+    jdbc.update(
+        """
+        update llm.rubric_version_v2 v set name = ? from llm.rubric_families f
+        where v.family_id = f.id and f.course_id = ? and f.scope = 'COURSE'
+          and f.deleted_at is null and v.id = ? and v.state = 'DRAFT'
+        """, name, courseId, versionId);
+    jdbc.update(
+        "update llm.rubric_families set name = ? where id = (select family_id from llm.rubric_version_v2 where id = ?)",
+        name, versionId);
+    replaceCoursePackDimensions(versionId, dimensions);
+    return true;
+  }
+
+  private boolean advanceCoursePackRevision(UUID courseId, UUID versionId, long revision) {
+    return jdbc.update(
+        """
+        update llm.rubric_version_v2 v set revision = revision + 1 from llm.rubric_families f
+        where v.family_id = f.id and f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null
+          and v.id = ? and v.rubric_kind = 'MODULAR_CUSTOM' and v.state = 'DRAFT' and v.revision = ?
+        """, courseId, versionId, revision) == 1;
+  }
+
+  /**
+   * Publica un borrador modular de curso.
+   * @param courseId curso propietario
+   * @param versionId versión a publicar
+   * @return si la transición de estado ocurrió
+   */
+  public boolean publishCoursePack(UUID courseId, UUID versionId) {
+    return jdbc.update(
+        """
+        update llm.rubric_version_v2 v set state = 'PUBLISHED', published_at = now()
+        from llm.rubric_families f where v.family_id = f.id and f.course_id = ?
+          and f.scope = 'COURSE' and f.deleted_at is null and v.id = ?
+          and v.rubric_kind = 'MODULAR_CUSTOM' and v.state = 'DRAFT'
+        """, courseId, versionId) == 1;
+  }
+
+  /**
+   * Clona una versión publicada del pack junto con sus dimensiones dinámicas.
+   * @param courseId curso propietario
+   * @param versionId versión publicada origen
+   * @param actorId docente que crea la nueva versión
+   * @return nuevo borrador si el origen era publicable
+   */
+  public Optional<CoursePackVersion> createNextCoursePack(UUID courseId, UUID versionId, UUID actorId) {
+    var source = findCoursePack(courseId, versionId).filter(pack -> "PUBLISHED".equals(pack.state()));
+    if (source.isEmpty()) {
+      return Optional.empty();
+    }
+    CoursePackVersion pack = source.get();
+    Integer next = jdbc.queryForObject(
+        "update llm.rubric_families set next_version = next_version + 1 where id = ? returning next_version - 1",
+        Integer.class, pack.familyId());
+    UUID nextId = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into llm.rubric_version_v2
+          (id, family_id, version_no, name, rubric_kind, user_prompt, based_on_version_id, created_by_user_id)
+        values (?, ?, ?, ?, 'MODULAR_CUSTOM', '', ?, ?)
+        """, nextId, pack.familyId(), next, pack.name(), versionId, actorId);
+    jdbc.update(
+        """
+        insert into llm.rubric_custom_dimensions
+          (rubric_version_id, dimension_key, label, criterion, anchors, weight, display_order)
+        select ?, dimension_key, label, criterion, anchors, weight, display_order
+        from llm.rubric_custom_dimensions where rubric_version_id = ?
+        """, nextId, versionId);
+    return findCoursePack(courseId, nextId);
+  }
+
+  /**
+   * Retira lógicamente una familia sólo si su único borrador no tiene usos.
+   * @param courseId curso propietario
+   * @param versionId versión perteneciente a la familia
+   * @param actorId docente que solicita el retiro
+   * @return si el retiro lógico se realizó
+   */
+  public boolean retireUnusedCoursePack(UUID courseId, UUID versionId, UUID actorId) {
+    return jdbc.update(
+        """
+        update llm.rubric_families f set deleted_at = now(), deleted_by_user_id = ?
+        where f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null
+          and f.id = (select family_id from llm.rubric_version_v2 where id = ?)
+          and not exists (select 1 from llm.rubric_version_v2 v where v.family_id = f.id and v.state <> 'DRAFT')
+          and not exists (select 1 from llm.calibration_runs r join llm.rubric_version_v2 v
+            on v.id = r.rubric_version_id where v.family_id = f.id)
+          and not exists (select 1 from llm.published_evaluations e join llm.rubric_version_v2 v
+            on v.id = e.rubric_version_id where v.family_id = f.id)
+        """, actorId, courseId, versionId) == 1;
+  }
+
+  private void replaceCoursePackDimensions(UUID versionId, List<DimensionCustomInput> dimensions) {
+    replaceChallengeCustomDimensions(versionId, dimensions);
+  }
+
+  private CoursePackVersion coursePackRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+    UUID id = rs.getObject("id", UUID.class);
+    return new CoursePackVersion(id, rs.getObject(COL_FAMILY_ID, UUID.class),
+        rs.getInt(COL_VERSION_NO), rs.getString(COL_NAME), rs.getString(COL_STATE),
+        rs.getLong(COL_REVISION), challengeCustomDimensions(id));
+  }
+
+  public record CoursePackVersion(UUID id, UUID familyId, int version, String name, String state,
+      long revision, List<DimensionCustomInput> dimensions) { }
 
   private RubricVersion versionRow(
       UUID id,
@@ -839,6 +1062,7 @@ from llm.rubric_version_v2 v where v.id = ?
    * ChallengeRubricOverlayService).
    * @param versionId versión a consultar.
    * @return la versión base del overlay, o {@code null} si no tiene/existe */
+  @Override
   public UUID baselineVersionIdOf(UUID versionId) {
     return jdbc
         .query(
@@ -854,6 +1078,7 @@ from llm.rubric_version_v2 v where v.id = ?
   /** Public accessor: rubric_kind of a rubric version.
    * @param versionId versión a consultar.
    * @return el tipo de rúbrica, o "DEFAULT_INSTITUTIONAL" si no existe. */
+  @Override
   public String rubricKindOf(UUID versionId) {
     return jdbc
         .query(
@@ -868,6 +1093,7 @@ from llm.rubric_version_v2 v where v.id = ?
   /** Public accessor: user_prompt of a rubric version.
    * @param versionId versión a consultar.
    * @return el prompt de usuario, o cadena vacía si no existe. */
+  @Override
   public String userPromptOf(UUID versionId) {
     return jdbc
         .query(

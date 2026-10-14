@@ -35,7 +35,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
 
     var created =
         mvc.perform(
-                asTeacher(post(BASE), source)
+                asHumanTeacher(post(BASE), source)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .content(publishBody(title, "PUBLIC", rubric, goldenSet)))
             .andExpect(status().isCreated())
@@ -120,7 +120,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     assertThat(goldenSetCasesInCourse(target)).isEqualTo(4);
 
     // Ni la plantilla ni la rúbrica de origen cambian.
-    JsonNode again = body(mvc.perform(asTeacher(get(BASE + "/" + presetId), source)).andExpect(status().isOk()));
+    JsonNode again = body(mvc.perform(asHumanTeacher(get(BASE + "/" + presetId), source)).andExpect(status().isOk()));
     assertThat(again.path("rubric_snapshot")).isEqualTo(preset.path("rubric_snapshot"));
     assertThat(jdbc.queryForObject(
             "select state::text from llm.rubric_version_v2 where id = ?", String.class, rubric))
@@ -133,7 +133,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     UUID rubric = publishedModularRubric(source);
     String title = "Privada " + UUID.randomUUID();
     String presetId =
-        body(mvc.perform(asTeacher(post(BASE), source)
+        body(mvc.perform(asHumanTeacher(post(BASE), source)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .content(publishBody(title, "PRIVATE", rubric, null)))
                 .andExpect(status().isCreated()))
@@ -151,15 +151,15 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     assertThat(rubricsInCourse(target)).isZero();
 
     JsonNode ownView =
-        body(mvc.perform(asTeacher(get(BASE).param("q", title), source)).andExpect(status().isOk()));
+        body(mvc.perform(asHumanTeacher(get(BASE).param("q", title), source)).andExpect(status().isOk()));
     assertThat(ownView.path("total").asInt()).isEqualTo(1);
     assertThat(ownView.path("items").get(0).path("golden_set_case_count").asInt()).isZero();
-    JsonNode detail = body(mvc.perform(asTeacher(get(BASE + "/" + presetId), source)).andExpect(status().isOk()));
+    JsonNode detail = body(mvc.perform(asHumanTeacher(get(BASE + "/" + presetId), source)).andExpect(status().isOk()));
     assertThat(detail.hasNonNull("golden_set_snapshot")).isFalse();
 
     // El autor sí puede clonar su plantilla privada; sin Golden Set no se crea ninguno.
     UUID ownTarget = UUID.randomUUID();
-    mvc.perform(asTeacher(post(BASE + "/" + presetId + "/clone-to-course/" + ownTarget), ownTarget)
+    mvc.perform(asHumanTeacher(post(BASE + "/" + presetId + "/clone-to-course/" + ownTarget), ownTarget)
             .header("Idempotency-Key", UUID.randomUUID().toString()))
         .andExpect(status().isCreated());
     assertThat(rubricsInCourse(ownTarget)).isEqualTo(1);
@@ -170,7 +170,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
   void cloneByANonTeacherOfTheTargetCourseIs403AndCreatesNothing() throws Exception {
     UUID source = UUID.randomUUID();
     String presetId =
-        body(mvc.perform(asTeacher(post(BASE), source)
+        body(mvc.perform(asHumanTeacher(post(BASE), source)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .content(publishBody("Pública", "PUBLIC", publishedModularRubric(source), null)))
                 .andExpect(status().isCreated()))
@@ -179,7 +179,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
 
     UUID target = UUID.randomUUID();
     // asTeacher declara la matrícula en otro curso: en el destino no es docente.
-    mvc.perform(asTeacher(post(BASE + "/" + presetId + "/clone-to-course/" + target), UUID.randomUUID())
+    mvc.perform(asHumanTeacher(post(BASE + "/" + presetId + "/clone-to-course/" + target), UUID.randomUUID())
             .header("Idempotency-Key", UUID.randomUUID().toString()))
         .andExpect(status().isForbidden());
     assertThat(rubricsInCourse(target)).isZero();
@@ -192,40 +192,39 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     int before = presetCount();
 
     // Quien no es docente del curso de origen no puede publicar su rúbrica.
-    mvc.perform(asTeacher(post(BASE), UUID.randomUUID())
+    mvc.perform(asHumanTeacher(post(BASE), UUID.randomUUID())
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .content(publishBody("T", "PUBLIC", rubric, null)))
         .andExpect(status().isForbidden());
     // Una rúbrica en borrador no se puede publicar como plantilla.
-    mvc.perform(asTeacher(post(BASE), source)
+    mvc.perform(asHumanTeacher(post(BASE), source)
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .content(publishBody("T", "PUBLIC", draftModularRubric(source), null)))
         .andExpect(status().isUnprocessableEntity());
     // El Golden Set debe ser del mismo curso que la rúbrica.
-    mvc.perform(asTeacher(post(BASE), source)
+    mvc.perform(asHumanTeacher(post(BASE), source)
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .content(publishBody("T", "PUBLIC", rubric, publishedGoldenSet(UUID.randomUUID(), 1))))
         .andExpect(status().isUnprocessableEntity());
     // Campos obligatorios.
-    mvc.perform(asTeacher(post(BASE), source)
+    mvc.perform(asHumanTeacher(post(BASE), source)
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .content("{\"visibility\":\"PUBLIC\",\"source_rubric_version_id\":\"" + rubric + "\"}"))
         .andExpect(status().isBadRequest());
     // Sin el scope del gateway no hay identidad.
     mvc.perform(get(BASE)
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "backoffice-service")
-            .header("X-Service-Scopes", "otro.scope")
-            .header("X-Delegated-User", TEACHER.toString()))
-        .andExpect(status().isUnauthorized());
+            .header("X-Service-Id", "admin-service")
+            .header("X-Service-Scopes", "otro.scope"))
+        .andExpect(status().isForbidden());
     assertThat(presetCount()).isEqualTo(before);
 
     // La misma Idempotency-Key con otro cuerpo se rechaza.
     String key = UUID.randomUUID().toString();
-    mvc.perform(asTeacher(post(BASE), source).header("Idempotency-Key", key)
+    mvc.perform(asHumanTeacher(post(BASE), source).header("Idempotency-Key", key)
             .content(publishBody("Uno", "PUBLIC", rubric, null)))
         .andExpect(status().isCreated());
-    mvc.perform(asTeacher(post(BASE), source).header("Idempotency-Key", key)
+    mvc.perform(asHumanTeacher(post(BASE), source).header("Idempotency-Key", key)
             .content(publishBody("Otro", "PUBLIC", rubric, null)))
         .andExpect(status().isUnprocessableEntity());
     assertThat(presetCount()).isEqualTo(before + 1);
@@ -237,11 +236,8 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     CURSOS_DEL_DOCENTE.clear();
     CURSOS_DEL_DOCENTE.add(courseId);
     return request
-        .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "backoffice-service")
-        .header("X-Service-Scopes", "llm.golden-set.manage")
-        .header("X-Delegated-User", user.toString())
-        .header("X-Actor-Id", user.toString())
+        .header("X-Principal-Type", "user")
+        .header("X-User-Id", user.toString())
         .header("X-User-Roles", "TEACHER")
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }

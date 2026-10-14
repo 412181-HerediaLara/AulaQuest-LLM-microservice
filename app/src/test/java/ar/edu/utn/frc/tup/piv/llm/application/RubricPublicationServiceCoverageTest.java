@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricPublicationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor;
@@ -27,10 +27,10 @@ class RubricPublicationServiceCoverageTest {
 
   @Test
   void refusesPublishWithoutDimensions() {
-    var rubrics = mock(RubricVersionRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
     var service =
         new RubricPublicationService(
-            rubrics, mock(AuditRepository.class), mock(CalibrationExpirationService.class));
+            rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
     assertThatThrownBy(() -> service.publish(course, version, actor))
@@ -40,10 +40,10 @@ class RubricPublicationServiceCoverageTest {
 
   @Test
   void refusesPublishWhenVersionIsMissing() {
-    var rubrics = mock(RubricVersionRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
     var service =
         new RubricPublicationService(
-            rubrics, mock(AuditRepository.class), mock(CalibrationExpirationService.class));
+            rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(validDefinitions());
     when(rubrics.find(course, version)).thenReturn(Optional.empty());
@@ -54,8 +54,8 @@ class RubricPublicationServiceCoverageTest {
 
   @Test
   void publishesDraftExpiringCalibrationsAndAuditing() {
-    var rubrics = mock(RubricVersionRepository.class);
-    var audit = mock(AuditRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var audit = mock(RubricPublicationAuditPort.class);
     var expirations = mock(CalibrationExpirationService.class);
     var service = new RubricPublicationService(rubrics, audit, expirations);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
@@ -75,10 +75,10 @@ class RubricPublicationServiceCoverageTest {
 
   @Test
   void rejectsPublishWhenDraftChangedConcurrently() {
-    var rubrics = mock(RubricVersionRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
     var service =
         new RubricPublicationService(
-            rubrics, mock(AuditRepository.class), mock(CalibrationExpirationService.class));
+            rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(validDefinitions());
     when(rubrics.find(course, version)).thenReturn(Optional.of(versionWith(family, version)));

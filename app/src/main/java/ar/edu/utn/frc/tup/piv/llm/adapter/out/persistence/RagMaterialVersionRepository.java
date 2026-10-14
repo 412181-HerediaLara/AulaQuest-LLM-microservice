@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialVersionQueryPort;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -13,7 +14,7 @@ import org.springframework.stereotype.Repository;
  * {@code rag_documents} y las que siguen en ingesta, de sus trabajos sin
  * documento. El estado se deriva con {@link MaterialVersionState}. */
 @Repository
-public class RagMaterialVersionRepository {
+public class RagMaterialVersionRepository implements RagMaterialVersionQueryPort {
   /** Versiones indexadas más las que todavía no tienen documento. */
   private static final String VERSIONS =
       "select d.id as document_id, d.version, null as job_state, d.active,"
@@ -36,6 +37,7 @@ public class RagMaterialVersionRepository {
   /** @param courseCohortId cohorte propietaria
    * @param contentId identidad del material en Tema 02
    * @return las versiones del material, de la más nueva a la más vieja */
+  @Override
   public List<MaterialVersion> findVersions(UUID courseCohortId, String contentId) {
     return jdbc.query(
         VERSIONS,

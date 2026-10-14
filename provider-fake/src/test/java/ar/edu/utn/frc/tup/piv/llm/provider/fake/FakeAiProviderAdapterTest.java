@@ -312,6 +312,28 @@ class FakeAiProviderAdapterTest {
     assertThat(reply.text()).contains("\"autonomy\"").contains("\"clarity\"").contains("\"progression\"").contains("\"compliance\"").contains("\"efficiency\"");
   }
 
+  @Test
+  void evaluatorWithProfileHashReturnsWp10EnvelopeAndMetadata() throws Exception {
+    String profileHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    String prompt = "{\"profileHash\":\"" + profileHash + "\"}\n"
+        + "Eres un evaluador... {\"justification\":true}\n"
+        + "- clarity (peso 1.0): criterio";
+
+    var evaluatorInvocation = invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, prompt);
+    String firstReply = adapter.invoke(credential, evaluatorInvocation).text();
+    String secondReply = adapter.invoke(credential, evaluatorInvocation).text();
+    JsonNode response = mapper.readTree(firstReply);
+
+    assertThat(secondReply).isEqualTo(firstReply);
+    assertThat(response.path("schemaVersion").asText()).isEqualTo("1.0");
+    assertThat(response.path("profileHash").asText()).isEqualTo(profileHash);
+    assertThat(response.path("scores").size()).isEqualTo(1);
+    assertThat(response.path("scores").get(0).path("unitId").asText()).isEqualTo("clarity");
+    assertThat(response.path("metadata").path("justification").path("clarity").asText())
+        .isNotBlank();
+    assertThat(response.path("metadata").path("confidence").asDouble()).isEqualTo(0.8);
+  }
+
   private ProviderInvocation invocation(String modelId, String prompt) {
     return new ProviderInvocation(modelId, prompt, settings, Duration.ofSeconds(1));
   }

@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -31,7 +31,7 @@ public class RagVersionActivationService {
   private static final Logger LOG = LoggerFactory.getLogger(RagVersionActivationService.class);
 
   /** Repositorio de documentos RAG, dueño del switch atómico. */
-  private final RagDocumentRepository documents;
+  private final RagVersionActivationPort documents;
   /** Caché de respuestas a invalidar tras cada cambio de versión. */
   private final RagQueryGuardrail guardrail;
   /** Auditoría de transiciones de versión (#3986), o {@code null} sin ella. */
@@ -42,7 +42,7 @@ public class RagVersionActivationService {
    * @param auditParam auditoría de transiciones de versión */
   @Autowired
   public RagVersionActivationService(
-      RagDocumentRepository documentsParam,
+      RagVersionActivationPort documentsParam,
       RagQueryGuardrail guardrailParam,
       RagVersionAuditPort auditParam) {
     this.documents = documentsParam;
@@ -54,7 +54,7 @@ public class RagVersionActivationService {
    * @param documentsParam repositorio de documentos RAG
    * @param guardrailParam guardarraíl con la caché de respuestas por cohorte */
   public RagVersionActivationService(
-      RagDocumentRepository documentsParam, RagQueryGuardrail guardrailParam) {
+      RagVersionActivationPort documentsParam, RagQueryGuardrail guardrailParam) {
     this(documentsParam, guardrailParam, null);
   }
 

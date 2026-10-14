@@ -60,10 +60,11 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
     var settings = new InferenceSettings(
         "runtime-v2", null, null, null, null, false, DEFAULT_MAX_OUTPUT_TOKENS);
-    var reply = remaining == null
-        ? gateway.invoke(credential, deployment.modelId(), prompt, settings, timeout)
-        : gateway.invoke(credential, new ProviderInvocation(deployment.modelId(), prompt,
-            settings, timeout, remaining, request.providerRetriesAllowed()));
+    ProviderInvocation providerInvocation = remaining == null
+        ? new ProviderInvocation(deployment.modelId(), prompt, settings, timeout)
+        : new ProviderInvocation(deployment.modelId(), prompt, settings, timeout, remaining,
+            request.providerRetriesAllowed());
+    var reply = gateway.invoke(deployment.id(), credential, providerInvocation);
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId());
   }
 

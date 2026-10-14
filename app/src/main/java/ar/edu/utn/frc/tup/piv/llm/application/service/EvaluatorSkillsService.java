@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorCourseSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion.Skill;
 import java.util.Collection;
@@ -13,14 +13,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class EvaluatorSkillsService {
   /** Catálogo de skills y su activación por curso. */
-  private final EvaluatorSkillRepository repository;
+  private final EvaluatorCourseSkillsPort repository;
   /** Expiración de las calibraciones activas. */
   private final CalibrationExpirationService expiration;
 
   /** @param repositoryParam catálogo de skills y activación por curso
    * @param expirationParam expiración de calibraciones activas */
   public EvaluatorSkillsService(
-      EvaluatorSkillRepository repositoryParam, CalibrationExpirationService expirationParam) {
+      EvaluatorCourseSkillsPort repositoryParam, CalibrationExpirationService expirationParam) {
     this.repository = repositoryParam;
     this.expiration = expirationParam;
   }
@@ -33,9 +33,20 @@ public class EvaluatorSkillsService {
    * @return true si el conjunto de skills activas cambió */
   @Transactional
   public boolean replaceCourseSkills(UUID courseId, Collection<String> activeKeys) {
+    return replaceCourseSkills(courseId, activeKeys, null);
+  }
+
+  /** Replaces course skills visible to the acting teacher.
+   * @param courseId course to update
+   * @param activeKeys keys to activate
+   * @param callerUserId acting teacher, or null for public-only callers
+   * @return true when the effective skill set changed
+   */
+  @Transactional
+  public boolean replaceCourseSkills(UUID courseId, Collection<String> activeKeys, UUID callerUserId) {
     repository.lockCourse(courseId);
     EvaluatorSkillSetVersion before = versionOf(courseId);
-    repository.updateCourseSkills(courseId, activeKeys);
+    repository.updateCourseSkills(courseId, activeKeys, callerUserId);
     boolean changed = !before.equals(versionOf(courseId));
     if (changed) {
       expiration.expireBySkills(courseId);
@@ -45,7 +56,7 @@ public class EvaluatorSkillsService {
 
   private EvaluatorSkillSetVersion versionOf(UUID courseId) {
     return EvaluatorSkillSetVersion.of(
-        repository.findActiveByCourse(courseId).stream()
+        repository.findActiveSkills(courseId).stream()
             .map(s -> new Skill(s.skillKey(), s.systemInstruction()))
             .toList());
   }

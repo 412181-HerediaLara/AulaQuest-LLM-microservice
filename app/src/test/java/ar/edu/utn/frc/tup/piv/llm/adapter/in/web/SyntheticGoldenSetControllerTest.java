@@ -1,7 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.assertWriteForbidden;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.readOnlyTeacher;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,7 +31,7 @@ class SyntheticGoldenSetControllerTest {
     UUID courseId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.require()).thenReturn(actor);
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
 
     var mapper = new ObjectMapper();
     var proposal =
@@ -47,6 +52,20 @@ class SyntheticGoldenSetControllerTest {
     assertThat(response.getStatusCode().value()).isEqualTo(202);
     assertThat(response.getBody().items()).hasSize(1);
     assertThat(response.getBody().items().get(0).author()).isEqualTo("Generador Asistido / LLM");
-    verify(courses).requireTeacher(courseId, actor);
+    verify(courses).requireCourseMutation(courseId, actor);
+  }
+
+  @Test
+  void aReadOnlyTeacherCannotRequestSyntheticProposals() {
+    var service = mock(SyntheticGoldenSetProposalService.class);
+    var auth = mock(GoldenSetAuthorization.class);
+    var controller = new SyntheticGoldenSetController(service, auth, readOnlyTeacher());
+    UUID courseId = UUID.randomUUID();
+    when(auth.requireHumanTeacherOrService())
+        .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
+
+    assertWriteForbidden(
+        () -> controller.propose(courseId, new SyntheticGoldenSetController.ProposeRequest(2)));
+    verify(service, never()).propose(any(), anyInt());
   }
 }

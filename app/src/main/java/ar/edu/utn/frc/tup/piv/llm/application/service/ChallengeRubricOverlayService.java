@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeRubricOverlayPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator;
 import java.util.List;
 import java.util.UUID;
@@ -16,14 +16,14 @@ public class ChallengeRubricOverlayService {
   public static final String OVERLAY_KIND = "MODULAR_CUSTOM";
 
   /** Repositorio de versiones de rúbrica, incluyendo los overlays. */
-  private final RubricVersionRepository rubrics;
+  private final ChallengeRubricOverlayPort rubrics;
   /** Resuelve el perfil efectivo de dimensiones combinando baseline. */
   private final EffectiveRubricResolver resolver;
 
   /** @param rubricsParam repositorio de versiones de rúbrica
    * @param resolverParam resolución del perfil efectivo de dimensiones */
   public ChallengeRubricOverlayService(
-      RubricVersionRepository rubricsParam, EffectiveRubricResolver resolverParam) {
+      ChallengeRubricOverlayPort rubricsParam, EffectiveRubricResolver resolverParam) {
     this.rubrics = rubricsParam;
     this.resolver = resolverParam;
   }
@@ -66,7 +66,7 @@ public class ChallengeRubricOverlayService {
    * @return un ítem por desafío con overlay y su versión más relevante */
   @Transactional(readOnly = true)
   public List<CourseOverlayItem> listAllByCourse(UUID courseId) {
-    return rubrics.listOverlaysByCourse(courseId).stream()
+    return rubrics.findOverlaysByCourse(courseId).stream()
         .map(row -> toCourseOverlayItem(row.challengeId(), row.version()))
         .toList();
   }

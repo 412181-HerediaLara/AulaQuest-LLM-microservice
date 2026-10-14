@@ -29,7 +29,6 @@ import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.exception.TimeoutException;
 import dev.langchain4j.exception.UnresolvedModelServerException;
 import dev.langchain4j.model.googleai.GoogleAiEmbeddingModel;
-import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -39,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /** Adapter para el proveedor Google Gemini, vía LangChain4j + HTTP directo
  * para el descubrimiento de modelos. */
@@ -65,12 +65,19 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API de Gemini. */
   private final ObjectMapper json;
+  /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
+  private final Function<HttpRequest, String> responseTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
   GeminiProviderAdapter(ObjectMapper jsonParam) {
+    this(jsonParam, null);
+  }
+
+  GeminiProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
     this.json = jsonParam;
+    this.responseTransport = transport == null ? this::send : transport;
   }
 
   @Override
@@ -122,34 +129,44 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     validate(credential);
     try {
       InferenceSettings settings = invocation.settings();
-      var builder =
-          GoogleAiGeminiChatModel.builder()
-              .apiKey(credential.secret(API_KEY_FIELD))
-              .modelName(invocation.modelId())
-              .maxOutputTokens(settings.maxOutputTokens())
-              .timeout(invocation.effectiveTimeout())
-              .logRequests(false)
-              .logResponses(false);
+      var payload = json.createObjectNode();
+      payload.putArray("contents").addObject().putArray("parts").addObject()
+          .put("text", invocation.prompt());
+      var generation = payload.putObject("generationConfig");
+      generation.put("maxOutputTokens", settings.maxOutputTokens());
       if (settings.temperature() != null) {
-        builder.temperature(settings.temperature());
+        generation.put("temperature", settings.temperature());
       }
       if (settings.topP() != null) {
-        builder.topP(settings.topP());
+        generation.put("topP", settings.topP());
       }
       if (settings.topK() != null) {
-        builder.topK(settings.topK());
+        generation.put("topK", settings.topK());
       }
       if (settings.seed() != null) {
-        builder.seed(Math.toIntExact(settings.seed()));
+        generation.put("seed", settings.seed());
       }
-      if (!invocation.providerRetriesAllowed()) {
-        builder.maxRetries(0);
-      }
-      return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
+      String key = URLEncoder.encode(credential.secret(API_KEY_FIELD), StandardCharsets.UTF_8);
+      String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
+      HttpRequest request = HttpRequest.newBuilder(URI.create(
+          "https://generativelanguage.googleapis.com/v1beta/models/" + model
+              + ":generateContent?key=" + key))
+          .timeout(invocation.effectiveTimeout()).header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
+      JsonNode response = json.readTree(responseTransport.apply(request));
+      String text = response.path("candidates").path(0).path("content").path("parts")
+          .findValuesAsText("text").stream().collect(java.util.stream.Collectors.joining());
+      JsonNode usage = response.path("usageMetadata");
+      return new ProviderReply(text, usage.path("promptTokenCount").asInt(0),
+          usage.path("candidatesTokenCount").asInt(0), normalized(response.path("modelVersion").asText(null)));
     } catch (Exception exception) {
       throw ProviderFailureNormalizer.normalize(
           "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
     }
+  }
+
+  private static String normalized(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
   }
 
   @Override
@@ -193,6 +210,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
 
   private static ProviderFailure sdkSignal(Throwable cause) {
     return switch (cause) {
+      case ProviderException provider -> provider.metadata();
       case HttpException http -> ProviderFailure.http(http.statusCode());
       case AuthenticationException access -> ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED);
       case ModelNotFoundException missing -> ProviderFailure.of(ProviderFailureCategory.RESOURCE_NOT_FOUND);
@@ -212,7 +230,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
           || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
         throw new ProviderException(
             "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor respondió HTTP " + response.statusCode());
+            "El proveedor respondió HTTP " + response.statusCode(), null,
+            ProviderFailure.http(response.statusCode()));
       }
       return response.body();
     } catch (java.io.IOException exception) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetImportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.GoldenSetImportRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetUpdateProposalRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
@@ -40,7 +41,7 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   private java.util.Optional<ImportBatch> createBatch(
       UUID course, UUID version, String format, UUID key, UUID actor, List<JsonNode> rows) {
     return imports.create(
-        new GoldenSetImportRepository.CreateRequest(course, version, format, key, actor, rows));
+        new GoldenSetImportRequest(course, version, format, key, actor, rows));
   }
 
   /** Crea una familia PLATFORM con una versión PUBLISHED y n casos; devuelve el id de versión. */

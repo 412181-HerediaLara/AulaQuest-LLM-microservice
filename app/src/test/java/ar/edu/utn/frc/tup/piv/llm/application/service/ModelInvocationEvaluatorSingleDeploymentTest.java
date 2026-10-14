@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -34,12 +35,12 @@ class ModelInvocationEvaluatorSingleDeploymentTest {
     var adapter = mock(ModelInvocationPort.class);
     var chains = mock(ModelCandidateChainPort.class);
     var eligibility = mock(CandidateEligibilityService.class);
-    when(configs.find(ModelFunction.EVALUATOR))
-        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(deploymentId, true)));
+    when(configs.findConfiguration(ModelFunction.EVALUATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deploymentId, true)));
     when(deployments.byId(deploymentId)).thenReturn(Optional.of(
         new ModelDeploymentSummary(deploymentId, "fake", "evaluator", "1", "ENABLED")));
     when(adapter.invoke(any(ResolvedModelInvocation.class))).thenThrow(failure());
-    var service = new ModelInvocationService(configs, deployments, java.util.List.of(adapter),
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, java.util.List.of(adapter),
         GatewayExecutor.disabled(), chains, eligibility);
 
     assertThatThrownBy(() -> service.invoke(ModelFunction.EVALUATOR, "system", "input", Duration.ofSeconds(1)))

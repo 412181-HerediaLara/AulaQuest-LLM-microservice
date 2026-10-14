@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
@@ -81,11 +81,11 @@ public class RagIngestionService {
    * marcar fragmentos con patrones de instrucción (#3960). */
   private final InputGuard inputGuard = new InputGuard();
   /** Repositorio de documentos RAG. */
-  private final RagDocumentRepository documents;
+  private final RagDocumentIngestionPort documents;
   /** Vectorización de los chunks del documento. */
   private final EmbeddingInvocationService embeddings;
   /** Repositorio de idempotencia, para no duplicar la subida en reintentos. */
-  private final IdempotencyRepository idempotency;
+  private final VerificationIdempotencyPort idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
   /** Divide el texto extraído en fragmentos indexables. */
@@ -125,7 +125,7 @@ public class RagIngestionService {
    * siempre usados juntos.
    * @param idempotency repositorio de idempotencia
    * @param mapper mapper Jackson para el payload idempotente */
-  public record IdempotentUpload(IdempotencyRepository idempotency, ObjectMapper mapper) { }
+  public record IdempotentUpload(VerificationIdempotencyPort idempotency, ObjectMapper mapper) { }
 
   /** @param vectorStore almacén vectorial de indexación
    * @param documents repositorio de documentos RAG
@@ -134,7 +134,7 @@ public class RagIngestionService {
    * @param postProcessing clasificación de páginas y calidad */
   public record Indexing(
       VectorStorePort vectorStore,
-      RagDocumentRepository documents,
+      RagDocumentIngestionPort documents,
       EmbeddingInvocationService embeddings,
       TextChunker chunker,
       PostProcessing postProcessing) {
@@ -147,7 +147,7 @@ public class RagIngestionService {
      * @param qualityParam evalúa y persiste la calidad */
     public Indexing(
         VectorStorePort vectorStoreParam,
-        RagDocumentRepository documentsParam,
+        RagDocumentIngestionPort documentsParam,
         EmbeddingInvocationService embeddingsParam,
         TextChunker chunkerParam,
         PageClassificationService pageClassificationParam,

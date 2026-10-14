@@ -3,18 +3,20 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationCaseResultRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationEvaluationRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.EvaluatorInvocationOptions;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -41,15 +43,12 @@ class CalibrationEvaluationRunnerTest {
   private final UUID goldenSetVersionId = UUID.randomUUID();
 
   @Test
-  void aRunWhoseModelScoresAreCloseToHumanScoresEndsPassed() throws Exception {
-    var caseResults = mock(CalibrationCaseResultRepository.class);
+  void aRunWhoseModelScoresAreCloseToHumanScoresEndsPassed() {
+    var caseResults = mock(CalibrationCaseResultPort.class);
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
-        .thenReturn(
-            new ModelInvocationResult(
-                "{\"autonomy\":71,\"clarity\":71,\"progression\":71,\"compliance\":71,\"efficiency\":71}",
-                "fake",
-                "fake-evaluator-v1"));
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            structuredScores(71, invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1"));
     var workflow = mock(CalibrationWorkflowService.class);
     var runner = runnerWith(caseResults, models, workflow, humanScoresAllSeventy());
 
@@ -61,14 +60,11 @@ class CalibrationEvaluationRunnerTest {
 
   @Test
   void aRunWhoseModelScoresDeviateFarFromHumanScoresEndsFailed() {
-    var caseResults = mock(CalibrationCaseResultRepository.class);
+    var caseResults = mock(CalibrationCaseResultPort.class);
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
-        .thenReturn(
-            new ModelInvocationResult(
-                "{\"autonomy\":10,\"clarity\":10,\"progression\":10,\"compliance\":10,\"efficiency\":10}",
-                "fake",
-                "fake-evaluator-v1"));
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            structuredScores(10, invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1"));
     var workflow = mock(CalibrationWorkflowService.class);
     var runner = runnerWith(caseResults, models, workflow, humanScoresAllSeventy());
 
@@ -79,9 +75,9 @@ class CalibrationEvaluationRunnerTest {
 
   @Test
   void aModelInvocationFailureEndsTheRunFailedInsteadOfHangingInRunning() {
-    var caseResults = mock(CalibrationCaseResultRepository.class);
+    var caseResults = mock(CalibrationCaseResultPort.class);
     var models = mock(ModelInvocationService.class);
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
         .thenThrow(new InvalidModelResponseException("boom"));
     var workflow = mock(CalibrationWorkflowService.class);
     var runner = runnerWith(caseResults, models, workflow, humanScoresAllSeventy());
@@ -93,17 +89,30 @@ class CalibrationEvaluationRunnerTest {
   }
 
   @Test
+  void rejectsProfileHashMismatchInsteadOfRecordingCalibrationScores() {
+    var caseResults = mock(CalibrationCaseResultPort.class);
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            wrongProfileScores(71, invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1"));
+    var workflow = mock(CalibrationWorkflowService.class);
+    runnerWith(caseResults, models, workflow, humanScoresAllSeventy()).run(runId);
+    verify(workflow).finish(runId, false);
+    verify(caseResults, never()).record(any());
+  }
+
+  @Test
   void aRunThatDisappearedBeforeEvaluationIsSkippedSilently() {
-    var runs = mock(CalibrationRunRepository.class);
+    var runs = mock(CalibrationRunProgressPort.class);
     when(runs.findById(runId)).thenReturn(Optional.empty());
     var workflow = mock(CalibrationWorkflowService.class);
     var runner =
         new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
                 runs,
-                mock(CalibrationCaseResultRepository.class),
-                mock(RubricVersionRepository.class),
-                mock(CourseGoldenSetRepository.class)),
+                mock(CalibrationCaseResultPort.class),
+                mock(EffectiveRubricConfigurationPort.class),
+                mock(GoldenSetCasesPort.class)),
             mock(ModelInvocationService.class),
             workflow,
             mapper,
@@ -115,17 +124,17 @@ class CalibrationEvaluationRunnerTest {
   }
 
   private CalibrationEvaluationRunner runnerWith(
-      CalibrationCaseResultRepository caseResults,
+      CalibrationCaseResultPort caseResults,
       ModelInvocationService models,
       CalibrationWorkflowService workflow,
       String humanScoresJson) {
-    var runs = mock(CalibrationRunRepository.class);
+    var runs = mock(CalibrationRunProgressPort.class);
     when(runs.findById(runId))
         .thenReturn(
             Optional.of(
                 new CalibrationRun(runId, "RUNNING", 0, rubricVersionId, goldenSetVersionId, UUID.randomUUID(), 0.0, 1, "mock", java.time.Instant.now(), java.time.Instant.now())));
 
-    var rubrics = mock(RubricVersionRepository.class);
+    var rubrics = mock(EffectiveRubricConfigurationPort.class);
     when(rubrics.weightsAndPrompts(rubricVersionId))
         .thenReturn(
             List.of(
@@ -135,7 +144,7 @@ class CalibrationEvaluationRunnerTest {
                 dimension(Dimension.COMPLIANCE, 15),
                 dimension(Dimension.EFFICIENCY, 10)));
 
-    var goldenSets = mock(CourseGoldenSetRepository.class);
+    var goldenSets = mock(GoldenSetCasesPort.class);
     try {
       var testCase =
           new GoldenSetCaseDetail(
@@ -160,6 +169,28 @@ class CalibrationEvaluationRunnerTest {
     return "{\"autonomy\":70,\"clarity\":70,\"progression\":70,\"compliance\":70,\"efficiency\":70}";
   }
 
+  private String structuredScores(int value, String hash) {
+    return "{\"schemaVersion\":\"1.0\",\"profileHash\":\"" + hash
+        + "\",\"scores\":[{\"unitId\":\"autonomy\",\"score\":" + value
+        + "},{\"unitId\":\"clarity\",\"score\":" + value
+        + "},{\"unitId\":\"progression\",\"score\":" + value
+        + "},{\"unitId\":\"compliance\",\"score\":" + value
+        + "},{\"unitId\":\"efficiency\",\"score\":" + value + "}]}";
+  }
+
+  private String wrongProfileScores(int value, String expectedHash) {
+    return structuredScores(value, expectedHash).replaceFirst(expectedHash, "f".repeat(64));
+  }
+
+  private String sha256(String value) {
+    try {
+      return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+          .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    } catch (java.security.NoSuchAlgorithmException exception) {
+      throw new IllegalStateException(exception);
+    }
+  }
+
   private RubricDraftService.DimensionInput dimension(Dimension key, int weight) {
     return new RubricDraftService.DimensionInput(
         key,
@@ -172,24 +203,40 @@ class CalibrationEvaluationRunnerTest {
         BigDecimal.valueOf(weight));
   }
   @Test
-  void aModularCustomRubricFailsFastWithAClearMessage() {
-    var rubrics = mock(RubricVersionRepository.class);
+  void aModularCustomRubricExecutesWithFreeDimensionKeys() throws Exception {
+    var rubrics = mock(EffectiveRubricConfigurationPort.class);
     when(rubrics.rubricKindOf(any())).thenReturn("MODULAR_CUSTOM");
-    var runs = mock(CalibrationRunRepository.class);
+    when(rubrics.effectiveDimensions(rubricVersionId)).thenReturn(List.of(
+        new RubricDraftService.DimensionCustomInput(
+            "argumentacion", "Argumentación", "Sostiene sus decisiones", null, BigDecimal.valueOf(60)),
+        new RubricDraftService.DimensionCustomInput(
+            "evidencia", "Evidencia", "Usa evidencia verificable", null, BigDecimal.valueOf(40))));
+    var runs = mock(CalibrationRunProgressPort.class);
     when(runs.findById(runId))
         .thenReturn(
             Optional.of(
                 new CalibrationRun(runId, "RUNNING", 0, rubricVersionId, goldenSetVersionId, UUID.randomUUID(), 0.0, 1, "mock", java.time.Instant.now(), java.time.Instant.now())));
 
     var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(
+        eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            modularScores(invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()),
+            "fake", "fake-evaluator-v1"));
     var workflow = mock(CalibrationWorkflowService.class);
+    var goldenSets = mock(GoldenSetCasesPort.class);
+    var testCase = new GoldenSetCaseDetail(
+        UUID.randomUUID(), mapper.readTree("[{\"role\":\"alumno\",\"content\":\"hola\"}]"),
+        mapper.readTree("{\"desafioId\":\"d1\"}"),
+        mapper.readTree("{\"argumentacion\":70,\"evidencia\":70}"));
+    when(goldenSets.casesOf(goldenSetVersionId)).thenReturn(List.of(testCase));
 
     var runner = new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
                 runs,
-                mock(CalibrationCaseResultRepository.class),
+                mock(CalibrationCaseResultPort.class),
                 rubrics,
-                mock(CourseGoldenSetRepository.class)),
+                goldenSets),
             models,
             workflow,
             mapper,
@@ -197,7 +244,14 @@ class CalibrationEvaluationRunnerTest {
 
     runner.run(runId);
 
-    verify(workflow).finish(runId, false);
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(workflow).finish(runId, true);
+    verify(models).invokeEvaluator(
+        eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class));
+  }
+
+  private String modularScores(String hash) {
+    return "{\"schemaVersion\":\"1.0\",\"profileHash\":\"" + hash
+        + "\",\"scores\":[{\"unitId\":\"argumentacion\",\"score\":70},"
+        + "{\"unitId\":\"evidencia\",\"score\":70}]}";
   }
 }

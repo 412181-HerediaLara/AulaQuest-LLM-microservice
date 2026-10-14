@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagBenchmarkRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkDocumentQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -48,9 +48,9 @@ public class RagBenchmarkService {
   /** Política de respaldo vigente cuando la corrida no provee una. */
   private final SupportPolicyPort supportPolicies;
   /** Repositorio de documentos activos de la cohorte. */
-  private final RagDocumentRepository documents;
+  private final RagBenchmarkDocumentQueryPort documents;
   /** Persistencia de casos y corridas del benchmark. */
-  private final RagBenchmarkRepository repository;
+  private final RagBenchmarkPort repository;
   /** Timeout de generación del embedding de cada consulta. */
   private final Duration embeddingTimeout;
 
@@ -65,8 +65,8 @@ public class RagBenchmarkService {
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam,
       SupportPolicyPort supportPoliciesParam,
-      RagDocumentRepository documentsParam,
-      RagBenchmarkRepository repositoryParam,
+      RagBenchmarkDocumentQueryPort documentsParam,
+      RagBenchmarkPort repositoryParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMsParam) {
     this.embeddings = embeddingsParam;
     this.vectorStore = vectorStoreParam;

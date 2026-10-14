@@ -22,8 +22,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.StabilityGroup;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
@@ -75,8 +75,12 @@ class AdminControllersCoverageTest {
         UUID.randomUUID(), UUID.randomUUID(), 1, "Rúbrica", "DRAFT", 1L, null, List.of());
   }
 
-  private static Run run() {
-    return new Run(UUID.randomUUID(), "RUNNING", 0);
+  private static CalibrationRunRepository.Run run() {
+    return new CalibrationRunRepository.Run(UUID.randomUUID(), "RUNNING", 0);
+  }
+
+  private static CalibrationRunView runView() {
+    return new CalibrationRunView(UUID.randomUUID(), "RUNNING", 0);
   }
 
   // ---------------------------------------------------------------------------
@@ -592,18 +596,18 @@ class AdminControllersCoverageTest {
     var controller =
         new CalibrationRunController(
             service, auth(), courseAuth(), mock(ProviderCredentialRepository.class));
-    when(service.list(any(UUID.class))).thenReturn(List.of(run()));
+    when(service.list(any(UUID.class))).thenReturn(List.of(runView()));
     when(service.stabilityGroups(any(UUID.class)))
         .thenReturn(
             List.of(
-                new StabilityGroup(
+                new CalibrationStabilityGroup(
                     UUID.randomUUID(),
                     "STABLE",
                     BigDecimal.ONE,
                     Instant.now(),
                     Instant.now(),
-                    List.of(run()))));
-    when(service.get(any(UUID.class), any(UUID.class))).thenReturn(run());
+                    List.of(runView()))));
+    when(service.get(any(UUID.class), any(UUID.class))).thenReturn(runView());
 
     var page = controller.list(UUID.randomUUID());
     var groups = controller.groups(UUID.randomUUID());
@@ -621,7 +625,7 @@ class AdminControllersCoverageTest {
     var controller = new CalibrationRunController(service, auth(), courseAuth(), deployments);
     when(deployments.calibrationTarget()).thenReturn(Optional.of(deployment()));
     when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class)))
-        .thenReturn(run());
+        .thenReturn(runView());
 
     var response =
         controller.create(
@@ -656,9 +660,11 @@ class AdminControllersCoverageTest {
 
   private static GoldenSetAuthorization auth() {
     var auth = mock(GoldenSetAuthorization.class);
-    when(auth.require()).thenReturn(actor());
-    when(auth.requireInstitutionalManager()).thenReturn(actor());
-    when(auth.requireTemplateManager()).thenReturn(actor());
+    when(auth.requireHumanTeacher()).thenReturn(actor());
+    when(auth.requireHumanAdmin()).thenReturn(actor());
+    when(auth.requireHumanAdminOrTemplateManager()).thenReturn(actor());
+    when(auth.requireHumanAdminOrInstitutionalManager()).thenReturn(actor());
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor());
     return auth;
   }
 

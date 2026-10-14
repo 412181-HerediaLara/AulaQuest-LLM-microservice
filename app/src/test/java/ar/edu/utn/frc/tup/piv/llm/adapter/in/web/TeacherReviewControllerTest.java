@@ -49,7 +49,7 @@ class TeacherReviewControllerTest {
 
     var order = inOrder(identity, courses, appeals);
     order.verify(identity).require();
-    order.verify(courses).requireTeacher(course, actor);
+    order.verify(courses).requireCourseTeacher(course, actor);
     order.verify(appeals).list(course, "OPEN", 1, 5);
     assertThat(response.items()).isEmpty();
     assertThat(response.page()).isEqualTo(1);
@@ -74,7 +74,7 @@ class TeacherReviewControllerTest {
 
     var order = inOrder(identity, courses, corrections);
     order.verify(identity).require();
-    order.verify(courses).requireTeacher(course, actor);
+    order.verify(courses).requireCourseMutation(course, actor);
     order.verify(corrections).correct(course, attempt, teacher, request.toCommand());
     assertThat(response.correctionId()).isEqualTo(saved.id());
     assertThat(response.previousScore()).isEqualTo(70);
@@ -84,7 +84,10 @@ class TeacherReviewControllerTest {
   @Test
   void aNonTeacherIsRejectedBeforeAnythingIsLookedUp() {
     when(identity.require()).thenReturn(actor);
-    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(courses).requireTeacher(course, actor);
+    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+        .when(courses).requireCourseMutation(course, actor);
+    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+        .when(courses).requireCourseTeacher(course, actor);
     var request = new CorrectionRequest(CorrectionOrigin.APPEAL, CorrectionOutcome.UPHELD, null, null, "m");
 
     assertThatThrownBy(() -> controller.correct(course, attempt, request))

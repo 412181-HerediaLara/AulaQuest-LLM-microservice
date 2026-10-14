@@ -1,6 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionJobQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionObservationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIngestionQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialRetirementQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIndexerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
@@ -23,7 +30,10 @@ import org.springframework.transaction.annotation.Transactional;
  * DEAD_LETTER} de esta misma tabla, más la traza append-only en {@code
  * event_dead_letter} (CA2). */
 @Repository
-public class RagIngestionJobRepository {
+public class RagIngestionJobRepository
+    implements RagIngestionJobQueryPort, RagIngestionObservationPort,
+        RagMaterialIngestionQueuePort, RagMaterialRetirementQueuePort,
+        RagIngestionFailurePort, RagIngestionWorkerQueuePort, RagMaterialIndexerQueuePort {
   /** Logger de esta clase. */
   private static final Logger LOG = LoggerFactory.getLogger(RagIngestionJobRepository.class);
 
@@ -32,6 +42,9 @@ public class RagIngestionJobRepository {
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
           + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic";
+
+  /** Prefijo común de las consultas de lectura de trabajos. */
+  private static final String SELECT_COLUMNS = "select " + COLUMNS;
 
   /** Causa registrada para un trabajo que quedó {@code RUNNING} sin cerrar. */
   private static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
@@ -67,6 +80,7 @@ public class RagIngestionJobRepository {
    * @param source datos del material a procesar
    * @return el trabajo encolado, o vacío si ya había uno pendiente */
   @Transactional
+  @Override
   public Optional<RagIngestionJob> enqueue(
       UUID courseCohortId, RagIngestionJob.Source source) {
     UUID id = UUID.randomUUID();
@@ -120,11 +134,11 @@ public class RagIngestionJobRepository {
    * modo que dos workers no tomen el mismo trabajo.
    * @return el trabajo reclamado y marcado {@code RUNNING}, si había alguno. */
   @Transactional
+  @Override
   public Optional<RagIngestionJob> claimNextQueued() {
     List<RagIngestionJob> rows =
         jdbc.query(
-            "select "
-                + COLUMNS
+            SELECT_COLUMNS
                 + " from llm.rag_ingestion_jobs where state = 'QUEUED' and next_attempt_at <="
                 + " now() order by next_attempt_at for update skip locked limit 1",
             (rs, rowNum) -> mapRow(rs));
@@ -145,6 +159,7 @@ public class RagIngestionJobRepository {
    * @param retryDelay espera antes del siguiente intento de los reencolados
    * @return los trabajos descartados por haber agotado sus intentos */
   @Transactional
+  @Override
   public List<RagIngestionJob> recoverStaleRunning(
       OffsetDateTime staleBefore, int maxAttempts, Duration retryDelay) {
     List<RagIngestionJob> discarded =
@@ -187,6 +202,7 @@ public class RagIngestionJobRepository {
    * @param documentId documento indexado.
    * @return {@code false} si el trabajo ya no estaba RUNNING (retirado o
    *     cerrado por otro proceso) */
+  @Override
   public boolean markSucceeded(UUID id, UUID documentId) {
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'SUCCEEDED', document_id = ?, url = null,"
@@ -204,6 +220,7 @@ public class RagIngestionJobRepository {
    * @param reason causa legible del descarte.
    * @return {@code false} si ya no estaba RUNNING (retirado o cerrado) */
   @Transactional
+  @Override
   public boolean markDeadLetter(UUID id, int attempts, String reason) {
     int updated =
         jdbc.update(
@@ -226,6 +243,7 @@ public class RagIngestionJobRepository {
    * @param attempts intentos consumidos hasta el fallo
    * @param reason causa legible del fallo
    * @return {@code false} si el trabajo ya no estaba RUNNING */
+  @Override
   public boolean markFailed(UUID id, int attempts, String reason) {
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'FAILED', attempts = ?, last_error = ?,"
@@ -242,6 +260,7 @@ public class RagIngestionJobRepository {
    * Cursos republique el evento con una URL prefirmada fresca.
    * @param id trabajo a reintentar
    * @return {@code true} si el trabajo estaba en FAILED y se reencoló */
+  @Override
   public boolean retryFailed(UUID id) {
     return jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
@@ -269,6 +288,7 @@ public class RagIngestionJobRepository {
    * @param attempts intentos consumidos.
    * @param nextAttemptAt instante en que vuelve a estar listo.
    * @param reason causa del fallo, conservada para diagnóstico. */
+  @Override
   public void requeue(UUID id, int attempts, OffsetDateTime nextAttemptAt, String reason) {
     jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = ?, next_attempt_at = ?,"
@@ -281,10 +301,11 @@ public class RagIngestionJobRepository {
 
   /** @param id trabajo a buscar
    * @return el trabajo, si existe */
+  @Override
   public Optional<RagIngestionJob> findById(UUID id) {
     return jdbc
         .query(
-            "select " + COLUMNS + " from llm.rag_ingestion_jobs where id = ?",
+            SELECT_COLUMNS + " from llm.rag_ingestion_jobs where id = ?",
             (rs, rowNum) -> mapRow(rs),
             id)
         .stream()
@@ -295,7 +316,8 @@ public class RagIngestionJobRepository {
    * @param windowStart inicio de la ventana
    * @param terminalBefore límite de gracia
    * @return totales y resultados ausentes */
-  public ResultObservation observeMaterialResults(
+  @Override
+  public RagIngestionObservationPort.ResultObservation observeMaterialResults(
       OffsetDateTime windowStart, OffsetDateTime terminalBefore) {
     ResultTotals totals = jdbc.queryForObject(
         "select count(*) as results, count(*) filter (where state in ('FAILED', 'DEAD_LETTER'))"
@@ -305,9 +327,8 @@ public class RagIngestionJobRepository {
             + " and updated_at >= ? and updated_at < ?",
         (rs, rowNum) -> new ResultTotals(rs.getLong("results"), rs.getLong("failures")),
         MATERIAL_REMOVED, COURSE_RETIRED, windowStart, terminalBefore);
-    List<MissingMaterialResult> missing = jdbc.query(
-        "select id, course_cohort_id, content_id, version, state, request_id, traceparent, updated_at"
-            + " from llm.rag_ingestion_jobs j where media_type is not null"
+    List<RagIngestionJob> missing = jdbc.query(
+        SELECT_COLUMNS + " from llm.rag_ingestion_jobs j where media_type is not null"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?"
@@ -317,15 +338,7 @@ public class RagIngestionJobRepository {
             + " and not exists (select 1 from llm.event_outbox newer where newer.message_key = j.content_id"
             + " and newer.event_type = ? and newer.occurred_at >= j.created_at"
             + " and (newer.payload ->> 'version')::integer > j.version)",
-        (rs, rowNum) -> new MissingMaterialResult(
-            rs.getObject("id", UUID.class),
-            rs.getObject("course_cohort_id", UUID.class),
-            rs.getString("content_id"),
-            rs.getInt("version"),
-            RagJobState.valueOf(rs.getString("state")),
-            rs.getString("request_id"),
-            rs.getString("traceparent"),
-            rs.getObject("updated_at", OffsetDateTime.class)),
+        (rs, rowNum) -> mapRow(rs),
         MATERIAL_REMOVED,
         COURSE_RETIRED,
         windowStart,
@@ -334,28 +347,9 @@ public class RagIngestionJobRepository {
         EventOutboxRepository.MATERIAL_INDEXING_FAILED,
         EventOutboxRepository.MATERIAL_INDEXED);
     ResultTotals safeTotals = totals == null ? new ResultTotals(0, 0) : totals;
-    return new ResultObservation(safeTotals.results(), safeTotals.failures(), missing);
+    return new RagIngestionObservationPort.ResultObservation(
+        safeTotals.results(), safeTotals.failures(), missing);
   }
-
-  /**
-   * Datos agregados y evidencia individual que usa el monitor de ingesta.
-   *
-   * @param results trabajos terminales observados
-   * @param failures trabajos terminales fallidos
-   * @param missing trabajos sin resultado persistido
-   */
-  public record ResultObservation(long results, long failures, List<MissingMaterialResult> missing) { }
-
-  // Trabajo terminal sin resultado en outbox, con la identidad del material.
-  public record MissingMaterialResult(
-      UUID jobId,
-      UUID courseCohortId,
-      String materialId,
-      int version,
-      RagJobState state,
-      String requestId,
-      String traceparent,
-      OffsetDateTime completedAt) { }
 
   /**
    * Totales de resultados por referencia en la ventana observada.
@@ -370,6 +364,7 @@ public class RagIngestionJobRepository {
    * @param courseCohortId cohorte propietaria
    * @param contentId material retirado
    * @return cantidad de trabajos descartados */
+  @Override
   public int cancelOpenFor(UUID courseCohortId, String contentId) {
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
@@ -385,6 +380,7 @@ public class RagIngestionJobRepository {
    * retirado.
    * @param courseCohortId cohorte cuyo material se retira
    * @return cantidad de trabajos descartados */
+  @Override
   public int cancelOpenForCourse(UUID courseCohortId) {
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
@@ -398,9 +394,10 @@ public class RagIngestionJobRepository {
    * Acotado a los más recientes para no devolver todo el histórico de la cohorte.
    * @param courseCohortId cohorte propietaria
    * @return los trabajos ordenados por fecha de creación decreciente */
+  @Override
   public List<RagIngestionJob> findByCourseCohortId(UUID courseCohortId) {
     return jdbc.query(
-        "select " + COLUMNS
+        SELECT_COLUMNS
             + " from llm.rag_ingestion_jobs where course_cohort_id = ?"
             + " order by created_at desc limit " + MAX_JOBS_LISTED,
         (rs, rowNum) -> mapRow(rs),
@@ -412,6 +409,7 @@ public class RagIngestionJobRepository {
    *
    * @param id trabajo que el worker tiene reclamado
    * @return {@code true} si nadie lo descartó y su indexación sigue vigente */
+  @Override
   public boolean isRunning(UUID id) {
     return !jdbc.queryForList(
             "select id from llm.rag_ingestion_jobs where id = ? and state = 'RUNNING' for update",

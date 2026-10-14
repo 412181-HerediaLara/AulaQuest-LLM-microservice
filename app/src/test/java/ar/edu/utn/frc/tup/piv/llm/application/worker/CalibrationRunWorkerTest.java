@@ -6,7 +6,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RealCalibrationExecutor;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,11 +15,10 @@ import org.junit.jupiter.api.Test;
 class CalibrationRunWorkerTest {
   @Test
   void dispatchesAClaimedQueuedRunToTheExecutor() {
-    var runs = mock(CalibrationRunRepository.class);
+    var runs = mock(CalibrationRunQueuePort.class);
     var executor = mock(RealCalibrationExecutor.class);
     UUID runId = UUID.randomUUID();
-    when(runs.claimNextQueued())
-        .thenReturn(Optional.of(new CalibrationRunRepository.Run(runId, "QUEUED", 0)));
+    when(runs.claimNextQueuedRunId()).thenReturn(Optional.of(runId));
 
     new CalibrationRunWorker(runs, executor).dispatch();
 
@@ -28,9 +27,9 @@ class CalibrationRunWorkerTest {
 
   @Test
   void skipsWhenNoRunIsClaimable() {
-    var runs = mock(CalibrationRunRepository.class);
+    var runs = mock(CalibrationRunQueuePort.class);
     var executor = mock(RealCalibrationExecutor.class);
-    when(runs.claimNextQueued()).thenReturn(Optional.empty());
+    when(runs.claimNextQueuedRunId()).thenReturn(Optional.empty());
 
     new CalibrationRunWorker(runs, executor).dispatch();
 

@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.EligibleInteractionResponse;
@@ -23,6 +25,24 @@ class EligibleInteractionsControllerCoverageTest {
   private final HttpHeaders headers = new HttpHeaders();
   private final CallerIdentity actor =
       new CallerIdentity("workbench", UUID.randomUUID(), null, null);
+
+  @Test
+  void servesTheHumanTeacherWithTheHumanRuleAndTheRealCourseRoles() {
+    var service = mock(EligibleInteractionsService.class);
+    var auth = mock(GoldenSetAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var controller = new EligibleInteractionsController(service, auth, courses);
+    UUID courseId = UUID.randomUUID();
+    when(auth.isHumanCaller()).thenReturn(true);
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(service.listEligible(courseId)).thenReturn(List.of());
+
+    controller.list(courseId);
+
+    verify(auth).requireHumanTeacherOrService();
+    verify(auth, never()).require();
+    verify(courses).requireCourseTeacher(courseId, actor);
+  }
 
   @Test
   void includesTheServiceSummariesInThePage() {

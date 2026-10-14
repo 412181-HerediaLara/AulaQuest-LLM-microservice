@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository.MissingMaterialResult;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionObservationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,7 +31,7 @@ public class RagIngestionObservationWorker {
   private static final Logger LOG = LoggerFactory.getLogger(RagIngestionObservationWorker.class);
 
   /** Repositorio de trabajos de ingesta. */
-  private final RagIngestionJobRepository jobs;
+  private final RagIngestionObservationPort jobs;
   /** Repositorio de evidencia persistida antes del relay Kafka. */
   private final EventOutboxRepository outbox;
   /** Instrumentación agregada del monitor. */
@@ -60,7 +60,7 @@ public class RagIngestionObservationWorker {
    * @param clockParam tiempo
    * @param windowsParam ventanas de observación */
   public RagIngestionObservationWorker(
-      RagIngestionJobRepository jobsParam,
+      RagIngestionObservationPort jobsParam,
       EventOutboxRepository outboxParam,
       RagMetrics metricsParam,
       Clock clockParam,
@@ -95,16 +95,16 @@ public class RagIngestionObservationWorker {
     }
   }
 
-  private void logMissingResults(java.util.List<MissingMaterialResult> missing) {
+  private void logMissingResults(java.util.List<RagIngestionJob> missing) {
     Set<UUID> current = new HashSet<>();
-    for (MissingMaterialResult result : missing) {
-      current.add(result.jobId());
-      if (alreadyReportedMissing.add(result.jobId())) {
+    for (RagIngestionJob result : missing) {
+      current.add(result.id());
+      if (alreadyReportedMissing.add(result.id())) {
         LOG.error(
             "Ingesta terminal sin resultado en outbox [jobId={}, materialId={}, version={}, "
                 + "state={}, courseCohortId={}, requestId={}, traceparent={}, completedAt={}]",
-            result.jobId(), result.materialId(), result.version(), result.state(),
-            result.courseCohortId(), result.requestId(), result.traceparent(), result.completedAt());
+            result.id(), result.contentId(), result.version(), result.state(),
+            result.courseCohortId(), result.requestId(), result.traceparent(), result.updatedAt());
       }
     }
     alreadyReportedMissing.retainAll(current);
