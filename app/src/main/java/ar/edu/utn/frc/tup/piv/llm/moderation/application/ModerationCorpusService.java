@@ -148,7 +148,8 @@ public class ModerationCorpusService {
    * @param change motivo y ADMIN que lo piden
    * @return el caso borrado y la versión nueva
    * @throws CorpusCaseNotFoundException si el caso no existe
-   * @throws CorpusRuleViolation si es del golden o el último */
+   * @throws ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusRuleViolation
+   *     si es del golden o el último */
   @Transactional
   public CorpusWrite delete(UUID id, ChangeContext change) {
     int version = corpus.lockForWrite();
