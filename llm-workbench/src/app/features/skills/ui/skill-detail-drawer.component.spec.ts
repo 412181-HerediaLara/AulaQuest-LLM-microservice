@@ -265,14 +265,21 @@ describe('SkillDetailDrawerComponent · render', () => {
     expect(component.showCloneVersionForm()).toBe(false);
   });
 
-  it('alterna la selección de versión y protege las acciones sin skill o sin motivo', () => {
+  it('no expone selección directa de versión: solo la acción de clonado fija la versión elegida', () => {
     const { component } = renderDrawer(sampleSkill(), [sampleVersion('v1', 'AVAILABLE')]);
     const version = sampleVersion('v1', 'AVAILABLE');
 
-    component.onSelectVersion(version);
+    expect((component as unknown as Record<string, unknown>)['onSelectVersion']).toBeUndefined();
+
+    component.openCloneVersionForm(version);
     expect(component.selectedVersion()).toEqual(version);
-    component.onSelectVersion(version);
+
+    component.onClose();
     expect(component.selectedVersion()).toBeNull();
+  });
+
+  it('protege las acciones sin skill o sin motivo', () => {
+    const { component } = renderDrawer(sampleSkill(), [sampleVersion('v1', 'AVAILABLE')]);
 
     const emitted: unknown[] = [];
     component.transitionState.subscribe((event) => emitted.push(event));
