@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessing
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.AttemptSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.IncidentSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.PendingReprocessingRun;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.ReenqueueRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.ReprocessingRun;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.SkillVersionSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.ReprocessingStatus;
@@ -47,7 +47,7 @@ class SkillIncidentReprocessingServiceTest {
     UUID course = UUID.randomUUID();
     UUID snapshotId = UUID.randomUUID();
     givenNewRun(incident, origin, attempt, runId, course, snapshotId);
-    when(port.reenqueueAttempt(any(), any(), any(), any(), any(), any())).thenReturn(true);
+    when(port.reenqueueAttempt(any())).thenReturn(true);
 
     ReprocessingResult result = service.reprocess(command(incident, origin, null, attempt));
 
@@ -81,7 +81,7 @@ class SkillIncidentReprocessingServiceTest {
     assertThat(result.status()).isEqualTo(ReprocessingStatus.AWAITING_ORIGIN_RESEND);
     verify(port).markRunning(runId);
     verify(port).markAwaitingOriginResend(runId);
-    verify(port, never()).reenqueueAttempt(any(), any(), any(), any(), any(), any());
+    verify(port, never()).reenqueueAttempt(any());
     verify(port, never()).markCompleted(runId);
   }
 
@@ -101,7 +101,7 @@ class SkillIncidentReprocessingServiceTest {
         .thenReturn(Optional.of(new AttemptSnapshot(course, null, null, "hash-xyz", "DEFERRED")));
     when(port.insertPending(any()))
         .thenReturn(Optional.of(new ReprocessingRun(runId, "PENDING")));
-    when(port.reenqueueAttempt(any(), any(), any(), any(), any(), any())).thenReturn(true);
+    when(port.reenqueueAttempt(any())).thenReturn(true);
 
     service.reprocess(command(incident, origin, null, attempt));
 
@@ -130,7 +130,7 @@ class SkillIncidentReprocessingServiceTest {
     assertThat(result.status()).isEqualTo(ReprocessingStatus.COMPLETED);
     assertThat(result.idempotencyKey()).isEqualTo("fixed-key");
     verify(port, never()).insertPending(any());
-    verify(port, never()).reenqueueAttempt(any(), any(), any(), any(), any(), any());
+    verify(port, never()).reenqueueAttempt(any());
   }
 
   @Test
@@ -145,7 +145,7 @@ class SkillIncidentReprocessingServiceTest {
         .thenReturn(Optional.of(new ReprocessingRun(runId, "PENDING")));
     when(port.findAttempt(attempt))
         .thenReturn(Optional.of(new AttemptSnapshot(UUID.randomUUID(), null, null, "h", "DEFERRED")));
-    when(port.reenqueueAttempt(any(), any(), any(), any(), any(), any())).thenReturn(true);
+    when(port.reenqueueAttempt(any())).thenReturn(true);
 
     ReprocessingResult result = service.reprocess(
         new ReprocessSkillIncidentCommand(
@@ -156,7 +156,7 @@ class SkillIncidentReprocessingServiceTest {
     assertThat(result.status()).isEqualTo(ReprocessingStatus.COMPLETED);
     verify(port).markRunning(runId);
     verify(port).reenqueueAttempt(
-        eq(attempt), eq(incident), eq("Motivo"), eq("fixed-key"), eq("req-1"), eq("trace-1"));
+        new ReenqueueRequest(attempt, incident, "Motivo", "fixed-key", "req-1", "trace-1"));
   }
 
   @Test
@@ -174,7 +174,7 @@ class SkillIncidentReprocessingServiceTest {
 
     assertThat(result.created()).isFalse();
     assertThat(result.status()).isEqualTo(ReprocessingStatus.RUNNING);
-    verify(port, never()).reenqueueAttempt(any(), any(), any(), any(), any(), any());
+    verify(port, never()).reenqueueAttempt(any());
   }
 
   @Test
@@ -279,7 +279,7 @@ class SkillIncidentReprocessingServiceTest {
     UUID attempt = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
     givenNewRun(incident, origin, attempt, runId, UUID.randomUUID(), null);
-    when(port.reenqueueAttempt(any(), any(), any(), any(), any(), any())).thenReturn(false);
+    when(port.reenqueueAttempt(any())).thenReturn(false);
 
     assertThatThrownBy(() -> service.reprocess(command(incident, origin, null, attempt)))
         .isInstanceOf(SkillIncidentReprocessingException.class)
@@ -310,7 +310,7 @@ class SkillIncidentReprocessingServiceTest {
 
     assertThat(result.created()).isFalse();
     assertThat(result.reprocessingRunId()).isEqualTo(runId);
-    verify(port, never()).reenqueueAttempt(any(), any(), any(), any(), any(), any());
+    verify(port, never()).reenqueueAttempt(any());
   }
 
   @Test

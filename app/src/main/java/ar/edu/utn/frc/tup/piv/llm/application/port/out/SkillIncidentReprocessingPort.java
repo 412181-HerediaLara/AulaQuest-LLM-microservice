@@ -6,7 +6,6 @@ import java.util.UUID;
 /** Puerto de persistencia del reproceso durable de una evaluación afectada por
  * un incidente de skill (D-132). Separa el servicio de aplicación del esquema
  * JDBC para poder probar la orquestación sin base de datos. */
-@SuppressWarnings("PMD.CommentSize")
 public interface SkillIncidentReprocessingPort {
 
   /** Busca el incidente de skill a reprocesar.
@@ -70,20 +69,13 @@ public interface SkillIncidentReprocessingPort {
 
   /** Dispara la nueva subcorrida reencolando la obligación con una época nueva,
    * sin pisar el snapshot ni el contador de reintentos históricos.
-   * @param attemptId intento a reencolar
-   * @param originIncidentId incidente que originó el reproceso
-   * @param reason motivo auditado del reproceso
-   * @param idempotencyKey clave idempotente de la solicitud
-   * @param requestId identificador de solicitud para trazabilidad
-   * @param traceparent contexto W3C recibido con la solicitud
+   * @param request datos del reintento de reencolado
    * @return {@code true} si se actualizó exactamente una fila */
-  boolean reenqueueAttempt(
-      UUID attemptId,
-      UUID originIncidentId,
-      String reason,
-      String idempotencyKey,
-      String requestId,
-      String traceparent);
+  boolean reenqueueAttempt(ReenqueueRequest request);
+
+  // Reintento de reencolado con motivo y trazabilidad.
+  record ReenqueueRequest(UUID attemptId, UUID originIncidentId, String reason,
+      String idempotencyKey, String requestId, String traceparent) { }
 
   /** Estado y motivo ciego de un incidente.
    * @param status {@code OPEN} o {@code RESOLVED}
@@ -107,17 +99,7 @@ public interface SkillIncidentReprocessingPort {
       String transcriptHash,
       String state) { }
 
-  /** Fila PENDING a registrar.
-   * @param originIncidentId incidente de origen
-   * @param originSkillVersionId versión de skill insegura que originó el incidente
-   * @param targetSkillVersionId versión segura a invocar, puede ser nula
-   * @param targetAttemptId intento afectado a reprocesar
-   * @param courseCohortId partición curso/cohorte
-   * @param idempotencyKey clave determinista del reproceso
-   * @param profileSnapshotId snapshot inmutable reutilizado, si lo hay
-   * @param snapshotContent JSON del snapshot seguro de la evaluación previa
-   * @param requestId id de correlación propagado
-   * @param traceparent contexto de traza W3C propagado */
+  // Fila PENDING a registrar con su trazabilidad.
   record PendingReprocessingRun(
       UUID originIncidentId,
       UUID originSkillVersionId,
