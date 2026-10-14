@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import type { RubricTemplateSummary } from '../models/rubric.models';
 import { RubricApiService } from './rubric-api.service';
 
 describe('RubricApiService', () => {
@@ -42,5 +43,22 @@ describe('RubricApiService', () => {
     expect(req.request.headers.get('If-Match')).toBe('7');
     expect(req.request.body).toEqual({ name: 'Mi rúbrica', dimensions: [] });
     req.flush({});
+  });
+
+  it('listTemplates acepta arreglo plano, página con items o respuesta vacía', () => {
+    let plain: readonly RubricTemplateSummary[] | undefined;
+    service.listTemplates().subscribe((res) => (plain = res));
+    controller.expectOne((r) => r.url.endsWith('/rubric-templates')).flush([{ id: 'tpl-a', name: 'A' }]);
+    expect(plain).toEqual([{ id: 'tpl-a', name: 'A' }]);
+
+    let paged: readonly RubricTemplateSummary[] | undefined;
+    service.listTemplates().subscribe((res) => (paged = res));
+    controller.expectOne((r) => r.url.endsWith('/rubric-templates')).flush({ items: [{ id: 'tpl-b', name: 'B' }] });
+    expect(paged).toEqual([{ id: 'tpl-b', name: 'B' }]);
+
+    let empty: readonly RubricTemplateSummary[] | undefined;
+    service.listTemplates().subscribe((res) => (empty = res));
+    controller.expectOne((r) => r.url.endsWith('/rubric-templates')).flush({});
+    expect(empty).toEqual([]);
   });
 });

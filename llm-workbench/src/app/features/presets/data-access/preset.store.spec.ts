@@ -1,7 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkbenchContextStore } from '../../../core/context/workbench-context.store';
 import type {
@@ -207,5 +208,98 @@ describe('PresetStore', () => {
     store.clearFeedback();
     expect(store.feedbackMessage()).toBeNull();
     expect(store.error()).toBeNull();
+  });
+
+  it('setSearchQuery propaga el texto y lo envía como parámetro q', async () => {
+    store.setSearchQuery('algebra');
+
+    const promise = store.loadPresets();
+    const req = controller.expectOne((r) => r.url.endsWith('/evaluation-presets'));
+    expect(req.request.params.get('q')).toBe('algebra');
+    req.flush(mockPageWire);
+    await promise;
+
+    expect(store.searchQuery()).toBe('algebra');
+  });
+
+  it('loadPresets registra un mensaje humano cuando la API responde con error HTTP', async () => {
+    const promise = store.loadPresets();
+
+    controller
+      .expectOne((r) => r.url.endsWith('/evaluation-presets'))
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+
+    await promise;
+
+    expect(store.loading()).toBe(false);
+    expect(store.error()).toBeTruthy();
+  });
+
+  it('loadPresets usa el mensaje de respaldo ante un error no HTTP', async () => {
+    const api = TestBed.inject(PresetApiService);
+    vi.spyOn(api, 'listPresets').mockReturnValue(throwError(() => new Error('red caída')));
+
+    await store.loadPresets();
+
+    expect(store.error()).toBe('Error al cargar presets comunitarios');
+  });
+
+  it('selectPreset devuelve null y registra el error cuando falla', async () => {
+    const promise = store.selectPreset('pre-inexistente');
+
+    controller
+      .expectOne((r) => r.url.endsWith('/evaluation-presets/pre-inexistente'))
+      .flush({ detail: 'not found' }, { status: 404, statusText: 'Not Found' });
+
+    const detail = await promise;
+
+    expect(detail).toBeNull();
+    expect(store.selectedPreset()).toBeNull();
+    expect(store.error()).toBeTruthy();
+  });
+
+  it('cloneToActiveCourse exige preset y curso activos', async () => {
+    context.setCourseId('');
+
+    const result = await store.cloneToActiveCourse();
+
+    expect(result).toBeNull();
+    expect(store.error()).toBe('Debe seleccionar un preset y tener un curso activo en el contexto');
+  });
+
+  it('cloneToActiveCourse registra el error cuando falla la clonación', async () => {
+    const promise = store.cloneToActiveCourse('pre-pub');
+
+    controller
+      .expectOne((r) => r.url.endsWith('/evaluation-presets/pre-pub/clone-to-course/curso-test-202'))
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+
+    const result = await promise;
+
+    expect(result).toBeNull();
+    expect(store.cloning()).toBe(false);
+    expect(store.error()).toBeTruthy();
+  });
+
+  it('publishPreset registra el error cuando falla la publicación', async () => {
+    const request: PublishPresetRequest = {
+      title: 'Plantilla rota',
+      description: 'Desc',
+      authorName: 'Profesor X',
+      visibility: 'PUBLIC',
+      sourceRubricVersionId: 'rub-1'
+    };
+
+    const promise = store.publishPreset(request);
+
+    controller
+      .expectOne((r) => r.url.endsWith('/evaluation-presets') && r.method === 'POST')
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+
+    const result = await promise;
+
+    expect(result).toBeNull();
+    expect(store.publishing()).toBe(false);
+    expect(store.error()).toBeTruthy();
   });
 });

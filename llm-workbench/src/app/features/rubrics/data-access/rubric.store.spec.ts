@@ -289,4 +289,52 @@ describe('RubricStore', () => {
     expect(res).toEqual(nextVer);
     expect(store.selectedRubric()?.id).toBe('rub-2');
   });
+
+  it('registra el error al fallar loadRubrics', async () => {
+    const promise = store.loadRubrics();
+    controller
+      .expectOne((r) => r.url.endsWith('/courses/curso-rubric-999/rubrics'))
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+
+    await promise;
+
+    expect(store.loading()).toBe(false);
+    expect(store.error()).toBeTruthy();
+  });
+
+  it('deja la lista de plantillas vacía cuando falla loadTemplates', async () => {
+    const promise = store.loadTemplates();
+    controller
+      .expectOne((r) => r.url.endsWith('/rubric-templates'))
+      .flush({ detail: 'boom' }, { status: 503, statusText: 'Service Unavailable' });
+
+    await promise;
+
+    expect(store.templates()).toEqual([]);
+  });
+
+  it('tolera dimensiones sin peso declarado al calcular totalWeight', async () => {
+    const withoutWeight: RubricVersion = {
+      ...mockDetail,
+      dimensions: [{ ...mockDimensions[0], weight: undefined as unknown as number }]
+    };
+
+    const promise = store.selectRubric('rub-1');
+    controller.expectOne((r) => r.url.endsWith('/courses/curso-rubric-999/rubrics/rub-1')).flush(withoutWeight);
+    await promise;
+
+    expect(store.totalWeight()).toBe(0);
+  });
+
+  it('registra el error al fallar selectRubric', async () => {
+    const promise = store.selectRubric('rub-missing');
+    controller
+      .expectOne((r) => r.url.endsWith('/courses/curso-rubric-999/rubrics/rub-missing'))
+      .flush({ detail: 'not found' }, { status: 404, statusText: 'Not Found' });
+
+    await promise;
+
+    expect(store.selectedRubric()).toBeNull();
+    expect(store.error()).toBeTruthy();
+  });
 });
