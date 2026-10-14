@@ -8,7 +8,6 @@ import java.util.UUID;
  * invocará el listener de incidentes de skill y, eventualmente, el endpoint
  * {@code POST /api/llm/v1/evaluator-incidents/{incidentId}/reprocess}. No crea
  * rutas HTTP por sí mismo. */
-@SuppressWarnings("PMD.CommentSize")
 public interface ReprocessSkillIncidentUseCase {
 
   /** Registra y despacha una subcorrida nueva y segura para un intento afectado.
@@ -18,15 +17,6 @@ public interface ReprocessSkillIncidentUseCase {
    * @return la subcorrida creada o la ya existente para esa clave */
   ReprocessingResult reprocess(ReprocessSkillIncidentCommand command);
 
-  /** Comando de reproceso.
-   * @param incidentId incidente de skill ya resuelto
-   * @param originSkillVersionId versión de skill insegura que originó el incidente
-   * @param targetSkillVersionId versión segura a invocar; si es nula se usa la de origen
-   * @param targetAttemptId intento afectado a reprocesar
-   * @param reason motivo acotado del reproceso
-   * @param idempotencyKey clave de idempotencia; si es nula se deriva de forma determinista
-   * @param requestId id de correlación propagado
-   * @param traceparent contexto de traza W3C propagado */
   record ReprocessSkillIncidentCommand(
       UUID incidentId,
       UUID originSkillVersionId,

@@ -7,7 +7,6 @@ import java.util.UUID;
 /** Publica los hechos de activación y suspensión de calibración en el outbox
  * transaccional, en la misma transacción que el cambio de estado (D-165).
  * El contrato AsyncAPI queda diferido al sync final. */
-@SuppressWarnings("PMD.CommentSize") // Checkstyle requires a Javadoc tag for every event component.
 public interface CalibrationActivationEventPort {
   /** Produce un ID de evento estable para el mismo hecho de activación.
    * @param activationId identidad durable de la activación
@@ -39,23 +38,9 @@ public interface CalibrationActivationEventPort {
    * @return {@code true} si se insertó una fila nueva en el outbox */
   boolean recalibrationRequired(RecalibrationRequired event, Correlation correlation);
 
-  /** @param eventId identidad única del evento
-   * @param activationId identidad durable de la activación
-   * @param courseId curso propietario
-   * @param scope alcance COURSE o PLATFORM
-   * @param calibrationRunId corrida activada
-   * @param challengeId desafío, si aplica
-   * @param occurredAt instante del evento */
   record Activation(UUID eventId, UUID activationId, UUID courseId, String scope, UUID calibrationRunId,
       UUID challengeId, OffsetDateTime occurredAt) { }
 
-  /** @param eventId identidad única del evento
-   * @param activationId activación suspendida
-   * @param courseId curso propietario
-   * @param scope alcance COURSE o PLATFORM
-   * @param challengeId desafío, si aplica
-   * @param reasonCode motivo seguro
-   * @param occurredAt instante del evento */
   record Suspension(UUID eventId, UUID activationId, UUID courseId, String scope, UUID challengeId,
       String reasonCode, OffsetDateTime occurredAt) { }
 
