@@ -42,6 +42,14 @@ public class GatewayBudget {
   private static final BigDecimal GENERATOR_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;
+  /** Tope diario de llamadas para la moderación social del chat. */
+  private static final int SOCIAL_MODERATION_MAX_CALLS = 20000;
+  /** Tope diario de costo (USD) para la moderación social del chat. */
+  private static final BigDecimal SOCIAL_MODERATION_MAX_COST_USD = BigDecimal.valueOf(5);
+  /** Tope diario de llamadas para la moderación social en lote. */
+  private static final int SOCIAL_MODERATION_BATCH_MAX_CALLS = 5000;
+  /** Tope diario de costo (USD) para la moderación social en lote. */
+  private static final BigDecimal SOCIAL_MODERATION_BATCH_MAX_COST_USD = BigDecimal.valueOf(2);
   /** Plantilla clonada por función para su contador de llamadas en cero. */
   private static final int[] EMPTY_CALL_COUNTER = new int[1];
   /** Fracción del tope de costo a partir de la cual se alerta. */
@@ -75,6 +83,12 @@ public class GatewayBudget {
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
     limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, BigDecimal.valueOf(2)));
+    limits.put(
+        ModelFunction.SOCIAL_MODERATION,
+        new Limit(SOCIAL_MODERATION_MAX_CALLS, SOCIAL_MODERATION_MAX_COST_USD));
+    limits.put(
+        ModelFunction.SOCIAL_MODERATION_BATCH,
+        new Limit(SOCIAL_MODERATION_BATCH_MAX_CALLS, SOCIAL_MODERATION_BATCH_MAX_COST_USD));
     for (ModelFunction f : ModelFunction.values()) {
       calls.put(f, EMPTY_CALL_COUNTER.clone());
       cost.put(f, BigDecimal.ZERO);
