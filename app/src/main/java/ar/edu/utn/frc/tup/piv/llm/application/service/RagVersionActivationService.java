@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Coordina el ciclo de vida de las versiones (HU #4008): activación atómica
  * y retiro, purgando la caché de la cohorte (Tarea #4664) y auditando cada
  * transición en la misma transacción (#3986). El switch y sus validaciones
- * viven en {@link RagDocumentRepository#activate}.
+ * viven en {@link ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository#activate}.
  *
  * <p>La purga por cohorte es refuerzo: la garantía la da el docKey. */
 @Service

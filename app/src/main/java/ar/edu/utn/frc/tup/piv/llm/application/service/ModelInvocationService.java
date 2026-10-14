@@ -37,7 +37,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** El caso de uso de `LLM-S01-H10` y `LLM-EP02-H02`: resuelve la función contra
- * {@link FunctionModelConfigRepository}, selecciona el despliegue persistido
+ * {@link ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository}, selecciona
+ * el despliegue persistido
  * y lo invoca con el {@link ModelInvocationPort} runtime a través del
  * {@link GatewayExecutor} (presupuesto, breaker, timeout, reintentos, registro
  * de uso), validando la respuesta contra el schema.

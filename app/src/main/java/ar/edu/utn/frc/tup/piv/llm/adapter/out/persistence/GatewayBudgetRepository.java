@@ -104,11 +104,16 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
     String function = request.function().name();
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
         function + ":" + period);
+    Instant now = Instant.now(clock);
     if (request.calibrationRunId() != null) {
       Optional<BudgetReservation> held = findByRunAndStatus(request.calibrationRunId(),
           BudgetReservation.Status.HELD);
       if (held.isPresent()) {
-        return held.get();
+        BudgetReservation reservation = held.get();
+        if (reservation.leaseUntil() == null || !reservation.leaseUntil().isBefore(now)) {
+          return reservation;
+        }
+        expireHold(reservation.reservationId(), now);
       }
       Optional<BudgetReservation> consumed = findByRunAndStatus(request.calibrationRunId(),
           BudgetReservation.Status.CONSUMED);
@@ -146,7 +151,6 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
       throw new BudgetExceededException(request.function(), "Reserva preventiva rechazada: cuota agregada excedida");
     }
     UUID id = UUID.randomUUID();
-    Instant now = Instant.now(clock);
     Timestamp heldAtTimestamp = Timestamp.from(now);
     Timestamp leaseUntilTimestamp = request.leaseUntil() != null ? Timestamp.from(request.leaseUntil()) : null;
     try {
@@ -292,6 +296,13 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         + "from llm.gateway_budget_reservations where calibration_run_id=? and status=? "
         + "order by held_at desc limit 1", this::map, runId, status.name())
         .stream().findFirst();
+  }
+
+  private void expireHold(UUID reservationId, Instant now) {
+    Timestamp timestamp = Timestamp.from(now);
+    jdbc.update("update llm.gateway_budget_reservations set status='EXPIRED', finalized_at=? "
+        + "where reservation_id=? and status='HELD' and lease_until is not null and lease_until < ?",
+        timestamp, reservationId, timestamp);
   }
 
   private BudgetReservation map(ResultSet rs, int row) throws SQLException {

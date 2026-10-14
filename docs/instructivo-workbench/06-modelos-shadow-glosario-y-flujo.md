@@ -119,7 +119,7 @@ Las recomendaciones son `PROCEED_TO_CALIBRATION` (seguir a calibración para eva
 
 ## 4. Administración de Calibración y Auditoría
 
-Esta pantalla se abre con **⚙️ Admin Calibración & Auditoría →** y empieza en la pestaña **🏛️ Calibración Institucional**. Es administración de plataforma, no la calibración docente por curso. Sus pestañas son **🏛️ Calibración Institucional**, **🛡️ Política de Verificación**, **📑 Drafts Globales (Admin)**, **🔍 Auditoría de Eventos** y **⚡ Gateway Usage**.
+Esta pantalla se abre con **⚙️ Admin Calibración & Auditoría →** y empieza en la pestaña **🏛️ Calibración Institucional**. Es administración de plataforma, no la calibración docente por curso. Sus pestañas son **🏛️ Calibración Institucional**, **🛡️ Política de Verificación**, **📑 Drafts Globales (Admin)**, **🔍 Auditoría de Eventos** y **⚡ Gateway Usage**. Para una sesión ADMIN aparece además la pestaña **Presupuesto del gateway**, que no ven los demás roles.
 
 ### Calibración Institucional
 
@@ -168,6 +168,45 @@ Consulta metadata minimizada de borradores y requiere motivo. Escribí **Motivo 
 En **Gateway Usage**, `Llamadas` es cantidad de llamadas; `Errores` muestra fallos; `Tokens (In / Out)` son tokens de entrada/salida; `Latencia Prom.` es milisegundos promedio; `Costo USD` es costo reportado. **Límite Diario (Llamadas / Costo)** compara consumo con topes. En **Estado de Cuotas Diarias (Budgets)**, `Período`, consumo y límites detallan cada función. En **Últimas Llamadas Registradas (Buffer en Memoria)**, `Resultado` indica `OK` u otro resultado, `Latencia` está en ms y `Intentos` es cantidad de intentos informados. Los datos pueden estar vacíos porque el reporte y el buffer son del gateway en memoria. La pantalla no tiene campos de búsqueda para esta pestaña; **🔄 Refrescar** es su acción.
 
 Los contratos de los filtros y resultados se reflejan en la implementación, pero el flujo visual de ambas pestañas puede variar según el panel de datos del entorno. Si una tabla está vacía, primero comprobá que seleccionaste la pestaña y que la sesión es ADMIN; las consultas fallidas aparecen en el banner superior.
+
+### Presupuesto del gateway
+
+La pestaña **Presupuesto del gateway** (visible solo para una sesión ADMIN) administra la **política de presupuesto diario por función** del AI Gateway. Las funciones configurables están fijas en el código y son dos: **EVALUATOR** y **TUTOR**. La pantalla muestra una tarjeta por función con la política **Vigente** y un bloque **Historial de versiones**.
+
+El encabezado del panel aclara que son **políticas diarias por función en UTC** y que **cada guardado crea una nueva versión**. Una política no se edita en su lugar: al guardar se emite una nueva versión con `effectiveFrom` propio, la anterior pasa a tener `effectiveTo` y el historial conserva quién la cambió (`changedByUserId`), el motivo y los tres topes. La versión en curso es la que tiene `effectiveTo` nulo.
+
+1. Elegí la tarjeta de la función (**EVALUATOR** o **TUTOR**).
+2. Si ya existe una política vigente, la tarjeta muestra **Vigente: N llamadas · N tokens · $N**; si no, **Sin política vigente.**
+3. Completá **Llamadas máximas**, **Tokens máximos**, **Costo máximo USD** y **Motivo del cambio**.
+4. Tocá **Guardar límites de EVALUATOR** (o de **TUTOR**). Mientras se guarda, el botón pasa a **Guardando…** y los botones de guardado quedan deshabilitados durante el envío.
+5. Al terminar, el panel muestra **Presupuesto de EVALUATOR actualizado.** (o de **TUTOR**). La nueva versión queda arriba en el historial de esa función.
+
+| Rótulo | Obligatorio | Qué escribir | Ejemplo concreto | Límites/validaciones reales de la UI |
+|---|---|---|---|---|
+| Llamadas máximas | Sí | Entero de llamadas permitidas por día | `10000` | Debe ser **entero mayor o igual a 0**. Se rechaza lo que no matchee solo dígitos o exceda el rango entero seguro. |
+| Tokens máximos | Sí | Entero de tokens permitidos por día | `2000000` | Debe ser **entero mayor o igual a 0**, con la misma validación que las llamadas. |
+| Costo máximo USD | Sí | Monto máximo diario en dólares | `25.5` | Debe ser **número mayor o igual a 0, con hasta 6 decimales**. No se aceptan signos, notación científica ni más de 6 decimales. |
+| Motivo del cambio | Sí | Justificación auditable del cambio | `Ajuste de presupuesto del evaluador para el semestre` | **Obligatorio** y de hasta **500 caracteres**. |
+
+Validaciones y errores observables (los textos son los que muestra el componente):
+
+- **Llamadas/tokens:** `Las llamadas deben ser un entero mayor o igual a 0.` y `Los tokens deben ser un entero mayor o igual a 0.`
+- **Costo:** `El costo debe ser un número mayor o igual a 0, con hasta 6 decimales.`
+- **Motivo:** `El motivo es obligatorio y admite hasta 500 caracteres.`
+- Al editar un campo se limpia el mensaje de validación previo de esa función.
+- La carga inicial muestra **Cargando políticas…**; sin políticas, **No hay políticas de presupuesto configuradas.** y **El historial está vacío.**; una función sin versión vigente muestra **Sin política vigente.** y **Sin versiones.**
+
+Errores del servidor que reporta la pantalla (según el estado HTTP de la respuesta):
+
+| HTTP | Mensaje que muestra la UI | Significado |
+|---|---|---|
+| 400 | `El motivo del cambio es obligatorio y debe tener entre 1 y 500 caracteres.` | El motivo enviado no cumple la longitud exigida. |
+| 401 | `Tu sesión venció. Iniciá sesión como ADMIN para continuar.` | No hay sesión válida. |
+| 403 | `No tenés permiso para administrar el presupuesto del gateway. Se requiere ADMIN.` | La sesión no tiene rol administrador. |
+| 422 | `La función indicada no es compatible. Solo se admiten EVALUATOR y TUTOR.` | La función no es una de las dos admitidas. |
+| 0 | `No se pudo conectar con el servidor.` | No hubo respuesta del servidor. |
+
+Para cualquier otro estado se muestran los textos genéricos de carga (`No se pudo cargar el historial de presupuestos.`) o de guardado (`No se pudo guardar el presupuesto.`). No hay validación de "confirmación" adicional antes de guardar: el guardado se dispara al tocar el botón, siempre que pase la validación local.
 
 ## 5. Permisos
 
