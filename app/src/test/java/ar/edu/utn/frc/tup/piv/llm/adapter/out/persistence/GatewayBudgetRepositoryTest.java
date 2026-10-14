@@ -314,6 +314,82 @@ class GatewayBudgetRepositoryTest {
   }
 
   @Test
+  void reserve_reusesHeldReservationWithinLease() throws SQLException {
+    UUID runId = UUID.randomUUID();
+    UUID resId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+
+    ResultSet rs = budgetRow(resId, runId, cohortId, "HELD", now.plusSeconds(60));
+    when(jdbc.query(contains("calibration_run_id=?"), any(RowMapper.class), eq(runId), eq("HELD")))
+        .thenAnswer(inv -> {
+          RowMapper<BudgetReservation> mapper = inv.getArgument(1);
+          return List.of(mapper.mapRow(rs, 1));
+        });
+
+    BudgetReservation res = repository.reserve(request(runId, cohortId));
+
+    assertThat(res.reservationId()).isEqualTo(resId);
+    assertThat(res.calibrationRunId()).isEqualTo(runId);
+  }
+
+  @Test
+  void reserve_doesNotReuseExpiredHeldReservation() throws SQLException {
+    UUID runId = UUID.randomUUID();
+    UUID staleId = UUID.randomUUID();
+    UUID freshId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+
+    ResultSet staleRs = budgetRow(staleId, runId, cohortId, "HELD", now.minusSeconds(60));
+    when(jdbc.query(contains("calibration_run_id=?"), any(RowMapper.class), eq(runId), eq("HELD")))
+        .thenAnswer(inv -> {
+          RowMapper<BudgetReservation> mapper = inv.getArgument(1);
+          return List.of(mapper.mapRow(staleRs, 1));
+        });
+    when(jdbc.query(contains("calibration_run_id=?"), any(RowMapper.class), eq(runId), eq("CONSUMED")))
+        .thenReturn(List.of());
+
+    when(jdbc.queryForObject(anyString(), eq(Long.class), anyString())).thenReturn(1L);
+    when(jdbc.queryForObject(contains("gateway_budget_policies"), any(RowMapper.class), eq("EVALUATOR")))
+        .thenAnswer(inv -> {
+          RowMapper<?> mapper = inv.getArgument(1);
+          ResultSet rs = mock(ResultSet.class);
+          when(rs.getLong(1)).thenReturn(1000L);
+          when(rs.getLong(2)).thenReturn(100000L);
+          when(rs.getDouble(3)).thenReturn(100.0);
+          return mapper.mapRow(rs, 1);
+        });
+    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq("EVALUATOR"), any(LocalDate.class)))
+        .thenAnswer(inv -> {
+          RowMapper<?> mapper = inv.getArgument(1);
+          ResultSet rs = mock(ResultSet.class);
+          when(rs.getLong(1)).thenReturn(0L);
+          when(rs.getLong(2)).thenReturn(0L);
+          when(rs.getLong(3)).thenReturn(0L);
+          when(rs.getLong(4)).thenReturn(0L);
+          when(rs.getDouble(5)).thenReturn(0.0);
+          when(rs.getDouble(6)).thenReturn(0.0);
+          return mapper.mapRow(rs, 1);
+        });
+
+    when(jdbc.update(contains("set status='EXPIRED'"), any(Timestamp.class), any(UUID.class), any(Timestamp.class)))
+        .thenReturn(1);
+    when(jdbc.update(contains("insert into llm.gateway_budget_reservations"), any(Object[].class)))
+        .thenReturn(1);
+
+    ResultSet freshRs = budgetRow(freshId, runId, cohortId, "HELD", now.plusSeconds(60));
+    when(jdbc.query(contains("reservation_id="), any(RowMapper.class), any(UUID.class)))
+        .thenAnswer(inv -> {
+          RowMapper<BudgetReservation> mapper = inv.getArgument(1);
+          return List.of(mapper.mapRow(freshRs, 1));
+        });
+
+    BudgetReservation res = repository.reserve(request(runId, cohortId));
+
+    assertThat(res.reservationId()).isEqualTo(freshId);
+    verify(jdbc).update(contains("set status='EXPIRED'"), any(Timestamp.class), any(UUID.class), any(Timestamp.class));
+  }
+
+  @Test
   void expireHeldReservations_updatesExpiredReservations() {
     when(jdbc.update(contains("update llm.gateway_budget_reservations set status='EXPIRED'"), eq(Timestamp.from(now)), eq(Timestamp.from(now))))
         .thenReturn(3);
@@ -321,5 +397,37 @@ class GatewayBudgetRepositoryTest {
     int expired = repository.expireHeldReservations();
     assertThat(expired).isEqualTo(3);
     verify(jdbc).update(contains("update llm.gateway_budget_reservations set status='EXPIRED'"), eq(Timestamp.from(now)), eq(Timestamp.from(now)));
+  }
+
+  private ResultSet budgetRow(UUID resId, UUID runId, UUID cohortId, String status, Instant leaseUntil)
+      throws SQLException {
+    ResultSet rs = mock(ResultSet.class);
+    when(rs.getObject(1, UUID.class)).thenReturn(resId);
+    when(rs.getString(2)).thenReturn("EVALUATOR");
+    when(rs.getObject(3, LocalDate.class)).thenReturn(LocalDate.of(2026, 10, 6));
+    when(rs.getObject(4, UUID.class)).thenReturn(null);
+    when(rs.getObject(5, UUID.class)).thenReturn(runId);
+    when(rs.getObject(6, UUID.class)).thenReturn(cohortId);
+    when(rs.getString(7)).thenReturn(status);
+    when(rs.getInt(8)).thenReturn(1);
+    when(rs.getLong(9)).thenReturn(1000L);
+    when(rs.getDouble(10)).thenReturn(0.01);
+    when(rs.getTimestamp(11)).thenReturn(Timestamp.from(now));
+    when(rs.getTimestamp(12)).thenReturn(leaseUntil == null ? null : Timestamp.from(leaseUntil));
+    return rs;
+  }
+
+  private ReservationRequest request(UUID runId, UUID cohortId) {
+    return new ReservationRequest(
+        ModelFunction.EVALUATOR,
+        null,
+        runId,
+        cohortId,
+        1,
+        1000L,
+        0.01,
+        null,
+        "req-1",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
   }
 }
