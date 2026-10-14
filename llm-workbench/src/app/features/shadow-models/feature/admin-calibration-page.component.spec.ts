@@ -692,4 +692,13 @@ describe('AdminCalibrationPageComponent', () => {
     const fixture = create();
     expect(fixture.componentInstance.isAdmin()).toBe(false);
   });
+
+  it('limpia el perfil cuando falla su carga pero mantiene las corridas', () => {
+    const fixture = create();
+    const component = fixture.componentInstance;
+    api.getInstitutionalProfile.mockReturnValueOnce(throwError(() => error(500)));
+    component.loadInstitutionalData();
+    expect(component.profile()).toBeNull();
+    expect(component.runs()).toEqual([RUN]);
+  });
 });
