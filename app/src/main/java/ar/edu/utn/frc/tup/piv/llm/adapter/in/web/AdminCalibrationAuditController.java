@@ -30,7 +30,6 @@ import org.springframework.web.server.ResponseStatusException;
 /** Read-only ADMIN calibration audit query. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin")
-@SuppressWarnings("PMD.CommentSize")
 public class AdminCalibrationAuditController {
   /** HTTP correlation header names. */
   private static final String REQUEST_ID_HEADER = "X-Request-Id";
@@ -126,14 +125,12 @@ public class AdminCalibrationAuditController {
   }
 
   /**
-   * Lists minimized private draft metadata after validating the access purpose.
    * @param reason mandatory purpose
    * @param page page number
    * @param size page size
    * @param requestId request correlation
    * @param traceparent trace context
-   * @return minimized draft page
-   */
+   * @return minimized draft page */
   @GetMapping("/calibration-drafts")
   public AdminDraftPageResponse listDrafts(
       @RequestParam String reason,
@@ -235,17 +232,7 @@ public class AdminCalibrationAuditController {
     }
   }
 
-  /**
-   * Wire-safe minimized metadata for one administrative draft.
-   * @param draftId draft identifier
-   * @param courseId course scope
-   * @param challengeId optional challenge scope
-   * @param targetType scope target
-   * @param revision optimistic version
-   * @param state lifecycle
-   * @param createdAt creation time
-   * @param updatedAt update time
-   */
+  /* Wire-safe minimized metadata for one administrative draft. */
   public record AdminDraftResponse(
       @JsonProperty("draft_id") UUID draftId, @JsonProperty("course_id") UUID courseId,
       @JsonProperty("challenge_id") UUID challengeId, @JsonProperty("target_type") String targetType,
@@ -322,21 +309,7 @@ public class AdminCalibrationAuditController {
     }
   }
 
-  /**
-   * Safe audit projection with identifiers, action, correlation, and timestamp.
-   * @param eventId event identifier
-   * @param courseId course scope
-   * @param challengeId challenge scope
-   * @param calibrationRunId run identifier
-   * @param actorId actor identifier
-   * @param actorRole actor role
-   * @param action audit action
-   * @param reasonCode safe reason
-   * @param requestId request correlation
-   * @param traceparent trace context
-   * @param details safe identifiers and codes
-   * @param occurredAt event time
-   */
+  /* Safe audit projection: identifiers, action, correlation, and timestamp. */
   public record AuditItem(
       @JsonProperty("event_id") UUID eventId,
       @JsonProperty("course_id") UUID courseId,
