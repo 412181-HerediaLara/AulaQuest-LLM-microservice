@@ -75,6 +75,51 @@ describe('ProfilePreviewComponent', () => {
     expect(element.querySelector('.wb-profile-preview__table tbody tr:last-child td:last-child')?.textContent?.trim()).toBe('—');
   });
 
+  it('calcula si la rúbrica y el Golden Set se heredan o reemplazan', () => {
+    const fixture = TestBed.createComponent(ProfilePreviewComponent);
+    fixture.componentRef.setInput('rubric', { id: 'r', name: 'Normal', version: 1, state: 'PUBLISHED' });
+    fixture.componentRef.setInput('goldenSet', { id: 'g', name: 'Demo', version: 1, state: 'PUBLISHED' });
+    expect(fixture.componentInstance.rubricStatus()).toBeNull();
+    expect(fixture.componentInstance.goldenSetStatus()).toBeNull();
+
+    fixture.componentRef.setInput('inheritedRubricId', 'r');
+    fixture.componentRef.setInput('inheritedGoldenSetId', 'g');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.rubricStatus()).toBe('Heredada');
+    expect(fixture.componentInstance.goldenSetStatus()).toBe('Heredado');
+
+    fixture.componentRef.setInput('inheritedRubricId', 'otra');
+    fixture.componentRef.setInput('inheritedGoldenSetId', 'otro');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.rubricStatus()).toBe('Reemplazada');
+    expect(fixture.componentInstance.goldenSetStatus()).toBe('Reemplazado');
+    const badges = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.wb-profile-preview__status'));
+    expect(badges.map((badge) => badge.textContent?.trim())).toEqual(['Reemplazada', 'Reemplazado']);
+  });
+
+  it('ordena las skills por prioridad y manda al final las que no la declaran', () => {
+    const fixture = TestBed.createComponent(ProfilePreviewComponent);
+    fixture.componentRef.setInput('rubric', { id: 'r', name: 'Normal', version: 1, state: 'PUBLISHED' });
+    fixture.componentRef.setInput('goldenSet', { id: 'g', name: 'Demo', version: 1, state: 'PUBLISHED' });
+    fixture.componentRef.setInput('skills', [
+      { id: 'sin-orden', name: 'Sin orden', version: 1, enabledByDefault: false, isActive: true },
+      { id: 'segunda', name: 'Segunda', version: 1, enabledByDefault: false, isActive: true, order: 2 },
+      { id: 'primera', name: 'Primera', version: 1, enabledByDefault: false, isActive: true, order: 1 }
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.orderedSkills().map((skill) => skill.id)).toEqual(['primera', 'segunda', 'sin-orden']);
+  });
+
+  it('muestra el estado de perfil incompleto sin rúbrica o sin Golden Set', () => {
+    const fixture = TestBed.createComponent(ProfilePreviewComponent);
+    fixture.componentRef.setInput('rubric', { id: 'r', name: 'Normal', version: 1, state: 'PUBLISHED' });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.hasProfile()).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).querySelector('generic-empty-state')?.textContent).toContain('Perfil incompleto');
+  });
+
   it('sigue mostrando solo la etiqueta mientras no hay detalle', () => {
     const fixture = TestBed.createComponent(ProfilePreviewComponent);
     fixture.componentRef.setInput('rubric', { id: 'r', name: 'Normal', version: 1, state: 'PUBLISHED' });
