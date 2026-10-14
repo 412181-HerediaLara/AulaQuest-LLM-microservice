@@ -3,21 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.requiredresource;
 import java.time.Instant;
 import java.util.UUID;
 
-/** A course or challenge explicitly registered by the Courses service.
- * @param resourceId local identity
- * @param resourceType source resource kind
- * @param externalResourceId source identity
- * @param courseCohortId cohort identity
- * @param sourceActive source activity flag
- * @param requiresCalibration source requirement flag
- * @param sourceVersion source version
- * @param lastSourceEventId last source event
- * @param registeredAt registration time
- * @param updatedAt last update time
- * @param deactivatedAt deactivation time
- * @param reactivatedAt reactivation time
- */
-@SuppressWarnings("PMD.CommentSize")
+// A course or challenge explicitly registered by the Courses service.
 public record RequiredResource(
     UUID resourceId,
     ResourceType resourceType,

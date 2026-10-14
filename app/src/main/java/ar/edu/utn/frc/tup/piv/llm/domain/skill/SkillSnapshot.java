@@ -3,19 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.skill;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Historical copy of the exact skill content used by a calibration run.
- * @param snapshotId snapshot identifier
- * @param calibrationRunId calibration run identifier
- * @param skillVersionId exact version identifier
- * @param skillKey compatibility key
- * @param versionNumber family version number
- * @param displayName historical display name
- * @param contentMarkdown snapshotted Markdown
- * @param contentHash snapshotted content hash
- * @param executionOrder deterministic order
- * @param capturedAt capture timestamp
- */
-@SuppressWarnings("PMD.CommentSize")
+// Historical copy of the exact skill content used by a calibration run.
 public record SkillSnapshot(
     UUID snapshotId,
     UUID calibrationRunId,
@@ -27,17 +15,7 @@ public record SkillSnapshot(
     String contentHash,
     int executionOrder,
     Instant capturedAt) {
-  /** Validates snapshot invariants.
-   * @param snapshotId snapshot identifier
-   * @param calibrationRunId calibration run identifier
-   * @param skillVersionId exact version identifier
-   * @param skillKey compatibility key
-   * @param versionNumber family version number
-   * @param displayName historical display name
-   * @param contentMarkdown snapshotted Markdown
-   * @param contentHash snapshotted content hash
-   * @param executionOrder deterministic order
-   * @param capturedAt capture timestamp */
+  /** Validates snapshot invariants. */
   public SkillSnapshot {
     if (snapshotId == null || calibrationRunId == null || skillVersionId == null) {
       throw new IllegalArgumentException("Skill snapshot identity is required");

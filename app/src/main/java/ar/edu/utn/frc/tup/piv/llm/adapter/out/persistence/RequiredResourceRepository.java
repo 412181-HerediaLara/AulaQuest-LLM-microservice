@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** JDBC adapter for the service-owned required-resource registry. */
 @Repository
-@SuppressWarnings("PMD.DesignForExtension")
 public class RequiredResourceRepository implements RequiredResourceRegistryPort {
   /** Projection columns selected by registry reads. */
   private static final String RESOURCE_COLUMNS = "resource_id,resource_type,external_resource_id,"

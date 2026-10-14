@@ -2,16 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.requiredresource;
 
 import java.util.UUID;
 
-/** ID-only source event data; names deliberately do not cross this boundary.
- * @param resourceType source resource kind
- * @param resourceId source identity
- * @param courseCohortId cohort identity
- * @param sourceActive source activity flag
- * @param requiresCalibration source requirement flag
- * @param sourceVersion source version
- * @param eventId source event identity
- */
-@SuppressWarnings("PMD.CommentSize")
+// ID-only source event data; names do not cross this boundary.
 public record RequiredResourceEventData(
     RequiredResource.ResourceType resourceType,
     UUID resourceId,

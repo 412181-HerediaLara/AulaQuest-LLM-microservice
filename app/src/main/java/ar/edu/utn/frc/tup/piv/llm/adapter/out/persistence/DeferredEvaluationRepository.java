@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
  * Guarda la transcripción solo mientras haga falta para reintentar: al
  * completarse o agotar los reintentos la fila la pone en {@code NULL}. */
 @Repository
-@SuppressWarnings("PMD.CommentSize") // Checkstyle requires a Javadoc tag for every record component.
 public class DeferredEvaluationRepository {
   /** Bounds exponential retry calculations to a safe shift width. */
   private static final int MAX_BACKOFF_EXPONENT = 16;
@@ -434,13 +433,7 @@ public class DeferredEvaluationRepository {
    * @param nextRetryAt desde cuándo se puede reintentar, si corresponde */
   public record RetrySchedule(Instant lastAttemptAt, Instant nextRetryAt) { }
 
-  /** @param attempt intento diferido
-   * @param retryCount reintentos realizados
-   * @param maxRetries límite de reintentos
-   * @param state estado actual
-   * @param lastReason último motivo de falla
-   * @param schedule reintento anterior y próximo
-   * @param leaseId lease de procesamiento vigente */
+  // Fila de la cola con su estado de reintento y lease.
   public record DeferredEvaluationEntry(
       DeferredAttempt attempt,
       int retryCount,
