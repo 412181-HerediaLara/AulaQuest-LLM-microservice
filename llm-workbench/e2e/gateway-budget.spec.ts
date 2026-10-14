@@ -21,6 +21,8 @@ test('ADMIN can view and version the gateway budget policy in MOCK', async ({ pa
   await page.getByLabel('Costo máximo USD').nth(0).fill('12.345678');
   await page.getByLabel('Motivo del cambio').nth(0).fill('Ajuste desde smoke e2e');
   await page.getByRole('button', { name: 'Guardar límites de EVALUATOR' }).click();
+  await expect(page.getByText('Confirmar cambio de presupuesto de EVALUATOR')).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmar' }).click();
   await expect(page.getByText('Presupuesto de EVALUATOR actualizado.', { exact: true })).toBeVisible();
   await expect(page.getByText('Ajuste desde smoke e2e')).toBeVisible();
 });

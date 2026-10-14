@@ -64,6 +64,70 @@ describe('GatewayBudgetPolicyPanelComponent', () => {
     expect(component.current('TUTOR')?.maxTokens).toBe(5000);
   });
 
+  it('pide confirmación y muestra función, valores anteriores y nuevos antes de enviar', () => {
+    component.store.load();
+    http.expectOne((request) => request.url.endsWith('/admin/gateway/budget-policies')).flush([policy()]);
+    component.calls.update((value) => ({ ...value, EVALUATOR: '12' }));
+    component.tokens.update((value) => ({ ...value, EVALUATOR: '5000' }));
+    component.cost.update((value) => ({ ...value, EVALUATOR: '2.5' }));
+    component.reason.update((value) => ({ ...value, EVALUATOR: 'Nueva cuota' }));
+    component.submit('EVALUATOR');
+
+    http.expectNone((request) => request.method === 'PUT');
+    expect(component.pendingFor('EVALUATOR')).toMatchObject({ maxCalls: 12, maxTokens: 5000, maxCostUsd: 2.5, reason: 'Nueva cuota' });
+
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Confirmar cambio de presupuesto de EVALUATOR');
+    expect(text).toContain('9 llamadas · 99 tokens · $0.5');
+    expect(text).toContain('12 llamadas · 5000 tokens · $2.5');
+    expect(text).toContain('Nueva cuota');
+  });
+
+  it('cancelar descarta la confirmación sin llamar al store y conserva lo escrito', () => {
+    component.calls.update((value) => ({ ...value, TUTOR: '7' }));
+    component.tokens.update((value) => ({ ...value, TUTOR: '700' }));
+    component.cost.update((value) => ({ ...value, TUTOR: '1.5' }));
+    component.reason.update((value) => ({ ...value, TUTOR: 'motivo conservado' }));
+    component.submit('TUTOR');
+    expect(component.pendingFor('TUTOR')).not.toBeNull();
+
+    component.cancel();
+
+    expect(component.pendingFor('TUTOR')).toBeNull();
+    http.expectNone((request) => request.method === 'PUT');
+    expect(component.calls().TUTOR).toBe('7');
+    expect(component.reason().TUTOR).toBe('motivo conservado');
+  });
+
+  it('el botón Cancelar del panel no envía y Confirmar sí envía', () => {
+    component.calls.update((value) => ({ ...value, TUTOR: '8' }));
+    component.tokens.update((value) => ({ ...value, TUTOR: '800' }));
+    component.cost.update((value) => ({ ...value, TUTOR: '3' }));
+    component.reason.update((value) => ({ ...value, TUTOR: 'confirmación ui' }));
+    fixture.detectChanges();
+
+    const clickButton = (label: string): void => {
+      const buttons = Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[];
+      const target = buttons.find((button) => (button.textContent ?? '').trim() === label);
+      (target!.querySelector('button') ?? target!).click();
+      fixture.detectChanges();
+    };
+
+    clickButton('Guardar límites de TUTOR');
+    http.expectNone((request) => request.method === 'PUT');
+    clickButton('Cancelar');
+    expect(component.pendingFor('TUTOR')).toBeNull();
+    http.expectNone((request) => request.method === 'PUT');
+
+    clickButton('Guardar límites de TUTOR');
+    clickButton('Confirmar');
+    const request = http.expectOne((item) => item.url.endsWith('/admin/gateway/budget-policies/TUTOR'));
+    expect(request.request.body).toEqual({ max_calls: 8, max_tokens: 800, max_cost_usd: 3, reason: 'confirmación ui' });
+    request.flush(policy({ policy_id: 'p-3', function_key: 'TUTOR', max_calls: 8, max_tokens: 800, max_cost_usd: 3, changed_by_user_id: 'u-1' }));
+    expect(component.store.success()).toContain('TUTOR actualizado');
+  });
+
   it.each([
     [400, 'motivo del cambio'],
     [401, 'sesión venció'],
