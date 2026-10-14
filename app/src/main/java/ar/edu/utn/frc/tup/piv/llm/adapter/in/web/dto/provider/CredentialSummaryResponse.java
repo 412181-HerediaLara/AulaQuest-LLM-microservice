@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-// DTO de frontera HTTP para CredentialSummary; componentes en snake_case.
+// Tarjeta de un proveedor (ADR-027): datos, máscara de la key,
+// "Cargada el / Rotada el", modelos registrados y "Usado por".
 public record CredentialSummaryResponse(
     UUID id,
     @JsonProperty("provider_key") String providerKey,
@@ -13,4 +15,21 @@ public record CredentialSummaryResponse(
     Map<String, String> configuration,
     String mask,
     String state,
-    @JsonProperty("created_at") Instant createdAt) { }
+    @JsonProperty("created_at") Instant createdAt,
+    @JsonProperty("rotated_at") Instant rotatedAt,
+    List<Model> models,
+    List<Usage> usage) {
+
+  /** @param id modelo registrado
+   * @param modelId modelo del proveedor
+   * @param kind {@code chat} o {@code embedding} */
+  public record Model(UUID id, @JsonProperty("model_id") String modelId, String kind) { }
+
+  /** @param function función, por ejemplo {@code TUTOR}
+   * @param role {@code principal}, {@code respaldo N} o {@code candidato}
+   * @param deploymentId modelo registrado
+   * @param modelId modelo del proveedor */
+  public record Usage(
+      String function, String role, @JsonProperty("deployment_id") UUID deploymentId,
+      @JsonProperty("model_id") String modelId) { }
+}

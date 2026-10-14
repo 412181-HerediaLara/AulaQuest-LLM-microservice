@@ -141,32 +141,29 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 
 ## F4 — ABM completo global
 
-**Aprobación:** 0.5 (OpenAPI).
+> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`, a medida de la maqueta del front. El
+> detalle de cada endpoint y botón está en el Diseño §8.1.
 
-1. `PATCH /admin/provider-credentials/{id}`: nombre y configuración. Valida la unicidad de §6.1.
-2. `PUT /admin/provider-credentials/{id}/secret`:
-   1. valida con el adapter;
-   2. escribe una versión nueva;
-   3. actualiza `secret_version` y `rotated_at`;
-   4. invalida la caché.
-   
-   Usa `Idempotency-Key`. Si la credencial era `LOCAL`, la migra a `VAULT` y limpia las columnas cifradas.
-3. `DELETE /admin/provider-credentials/{id}`: 409 con la lista de funciones y cursos que la usan.
-   Si está libre, la pasa a `DISABLED` y la borra del vault.
-4. `DELETE /admin/model-deployments/{id}`: 409 si está asignado.
-5. `GET /admin/provider-credentials` suma `scope`, `secretSource`, `secretVersion`, `rotatedAt` y `usage`.
-6. `GET /admin/secret-store/status`.
-7. **Regla de respaldos del Tutor por credencial:** en `ModelAssignmentService`, comparar
-   `credentialId` en lugar de `provider_key`.
-8. **Límite de 3 modelos por credencial:** hoy existe la constante `MAX_DEPLOYMENT_SLOT`, pero no
-   está claro dónde se valida. Ubicar la validación o agregarla, con test.
-9. Actualizar `contracts/llm-service.openapi.yaml` y avisar al front.
+1. `ProviderCredentialAdminController` (nuevo, no depende de persistencia) y
+   `ProviderCredentialAdminService`. El código sirve para cualquier protocolo: los campos, la
+   máscara y la prueba de conexión salen de cada adapter (OpenAI compatible, Anthropic, Gemini,
+   ONNX local, fake).
+2. Endpoints nuevos: editar, "Probar y rotar", probar conexión (antes de guardar y de uno guardado),
+   modelos por proveedor (hasta 3), quitar un modelo y el estado del Vault. El listado ahora trae
+   `models`, `usage` y `rotated_at`, y la baja responde 409 si el proveedor está en uso.
+3. Nombre y URL repetidos: 409 `credential_duplicated` con `field`. La regla la aplica la API y no la
+   base (ver Diseño §6.1).
+4. Respaldos del Tutor: se comparan por credencial (`ModelAssignmentService`). El test anterior,
+   que exigía protocolos distintos, se reescribió con la regla nueva y suma el caso de dos
+   credenciales del mismo protocolo.
+5. OpenAPI actualizado (`ProviderCredentialCard`, `ProviderConnectionTest`, `ProviderProblem`, …).
 
 **Verificación:**
-- Rotar una credencial asignada al EVALUATOR activo: el deployment, la asignación y la calibración
-  no cambian, y la invocación siguiente usa la key nueva sin reiniciar.
-- Un nombre repetido devuelve 409.
-- Una key inválida devuelve 422 y no escribe nada.
+- `ProviderCredentialAdminIT` corre contra Postgres real, por HTTP como usuario ADMIN del Gateway.
+  Cubre la pantalla completa: alta, probar, 3 modelos y 409 al cuarto, asignar al Moderador,
+  "Usado por", 409 al quitar en uso, rotar, editar, nombre y URL repetidos, quitar uno libre,
+  estado y 403 para el docente.
+- Hay tests unitarios del servicio y del controlador, con ejemplos de Anthropic y Gemini.
 
 ---
 

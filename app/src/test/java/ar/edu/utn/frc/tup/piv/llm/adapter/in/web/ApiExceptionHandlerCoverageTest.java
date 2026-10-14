@@ -15,6 +15,38 @@ class ApiExceptionHandlerCoverageTest {
   private final MockHttpServletRequest request = requestWith(REQUEST_ID);
 
   @Test
+  void aRepeatedNameOrUrlIsA409WithTheFieldToMark() {
+    var problem = handler.credentialConflict(
+        new ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException(
+            "baseUrl", "Ya hay un proveedor con esa URL."),
+        request);
+
+    assertThat(problem.getStatus()).isEqualTo(409);
+    assertThat(problem.getProperties()).containsEntry("error", "credential_duplicated").containsEntry("field", "baseUrl");
+  }
+
+  @Test
+  void aProviderInUseIsA409ListingWhoUsesIt() {
+    var problem = handler.credentialInUse(
+        new ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException(
+            "No se puede quitar mientras una función lo use.", java.util.List.of("TUTOR · principal · llama")),
+        request);
+
+    assertThat(problem.getStatus()).isEqualTo(409);
+    assertThat(problem.getProperties()).containsEntry("error", "credential_in_use")
+        .containsEntry("usages", java.util.List.of("TUTOR · principal · llama"));
+  }
+
+  @Test
+  void aProviderWithThreeModelsIsA409() {
+    var problem = handler.modelLimit(
+        new ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException("Ya tiene 3 modelos."), request);
+
+    assertThat(problem.getStatus()).isEqualTo(409);
+    assertThat(problem.getProperties()).containsEntry("error", "model_limit");
+  }
+
+  @Test
   void anUnreachableVaultIsA503WithoutInternalDetail() {
     var problem =
         handler.secretStoreUnavailable(

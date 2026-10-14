@@ -121,8 +121,8 @@ public class ProviderCredentialRepository {
   public List<CredentialSummary> list() {
     return jdbc.query(
         "select"
-            + " id,provider_key,display_name,public_configuration::text,secret_mask,state::text,created_at"
-            + " from llm.provider_credentials order by created_at desc",
+            + " id,provider_key,display_name,public_configuration::text,secret_mask,state::text,created_at,rotated_at"
+            + " from llm.provider_credentials where scope='GLOBAL' order by created_at desc",
         (rs, row) ->
             new CredentialSummary(
                 new CredentialIdentity(
@@ -131,7 +131,8 @@ public class ProviderCredentialRepository {
                     map(rs.getString("public_configuration")),
                     rs.getString("secret_mask"),
                     rs.getString("state"),
-                    rs.getTimestamp("created_at").toInstant())));
+                    rs.getTimestamp("created_at").toInstant(),
+                    instant(rs.getTimestamp("rotated_at")))));
   }
 
   /** Obtiene una credencial por id, con sus secretos aún cifrados.
@@ -404,6 +405,10 @@ public class ProviderCredentialRepository {
     }
   }
 
+  private static Instant instant(java.sql.Timestamp value) {
+    return value == null ? null : value.toInstant();
+  }
+
   private Credential credentialOf(ResultSet rs) throws SQLException {
     var rotatedAt = rs.getTimestamp("rotated_at");
     return new Credential(
@@ -572,9 +577,20 @@ public class ProviderCredentialRepository {
   /** @param configuration configuración pública (no sensible)
    * @param mask máscara mostrable de los secretos
    * @param state estado de la credencial
-   * @param createdAt fecha de creación */
+   * @param createdAt fecha de creación
+   * @param rotatedAt última rotación, o {@code null} */
   public record CredentialSummaryDetails(
-      Map<String, String> configuration, String mask, String state, Instant createdAt) { }
+      Map<String, String> configuration, String mask, String state, Instant createdAt, Instant rotatedAt) {
+    /** Sin rotaciones.
+     * @param configurationParam configuración pública
+     * @param maskParam máscara
+     * @param stateParam estado
+     * @param createdAtParam fecha de creación */
+    public CredentialSummaryDetails(
+        Map<String, String> configurationParam, String maskParam, String stateParam, Instant createdAtParam) {
+      this(configurationParam, maskParam, stateParam, createdAtParam, null);
+    }
+  }
 
   /** Resumen de una credencial, sin exponer sus secretos.
    * @param identity id, proveedor y nombre visible
@@ -615,6 +631,11 @@ public class ProviderCredentialRepository {
     /** @return fecha de creación */
     public Instant createdAt() {
       return details.createdAt();
+    }
+
+    /** @return última rotación de la key, o {@code null} */
+    public Instant rotatedAt() {
+      return details.rotatedAt();
     }
   }
 

@@ -66,7 +66,8 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway,
       GoldenSetAuthorization auth,
       EvaluatorModelEvents events,
-      ObjectMapper json) {
+      ObjectMapper json,
+      ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService adminService) {
     static Harness build() {
       return build(new ObjectMapper());
     }
@@ -78,6 +79,8 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
       GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
       EvaluatorModelEvents events = mock(EvaluatorModelEvents.class);
+      var admin = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository.class);
+      var adminService = mock(ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.class);
       when(auth.requireModelAdmin())
           .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
       var controller =
@@ -86,15 +89,17 @@ class ProviderCredentialControllerCoverageTest {
                   repository,
                   new ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService(
                       repository,
+                      admin,
                       new ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LocalEncryptedSecretStore(crypto, json),
                       registry),
                   registry,
-                  gateway),
+                  gateway,
+                  adminService),
               auth,
               events,
               json);
       return new Harness(
-          controller, repository, crypto, registry, gateway, auth, events, json);
+          controller, repository, crypto, registry, gateway, auth, events, json, adminService);
     }
   }
 
@@ -247,7 +252,8 @@ class ProviderCredentialControllerCoverageTest {
 
     h.controller().disable(id);
 
-    verify(h.repository()).disable(id);
+    // ADR-027: quitar pasa por la regla de uso y borra la key del Vault.
+    verify(h.adminService()).remove(id);
   }
 
   @Test

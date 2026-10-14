@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.StoredCredential;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
@@ -32,6 +34,9 @@ public class ProviderCredentialService {
   /** Credenciales y modelos por proveedor. */
   private final ProviderCredentialRepository repository;
 
+  /** Unicidad de nombre y URL por alcance. */
+  private final ProviderCredentialAdminRepository admin;
+
   /** Dónde se guardan las API keys. */
   private final ProviderSecretStorePort secrets;
 
@@ -39,12 +44,14 @@ public class ProviderCredentialService {
   private final ProviderRegistry registry;
 
   /** @param repositoryParam credenciales y modelos
+   * @param adminParam unicidad de nombre y URL
    * @param secretsParam almacén de API keys
    * @param registryParam protocolos instalados */
   public ProviderCredentialService(
-      ProviderCredentialRepository repositoryParam, ProviderSecretStorePort secretsParam,
-      ProviderRegistry registryParam) {
+      ProviderCredentialRepository repositoryParam, ProviderCredentialAdminRepository adminParam,
+      ProviderSecretStorePort secretsParam, ProviderRegistry registryParam) {
     this.repository = repositoryParam;
+    this.admin = adminParam;
     this.secrets = secretsParam;
     this.registry = registryParam;
   }
@@ -58,6 +65,7 @@ public class ProviderCredentialService {
     var adapter = registry.required(command.providerKey());
     ProviderDescriptor descriptor = adapter.descriptor();
     adapter.validate(new ProviderCredentialMaterial(descriptor.key(), command.configuration(), command.secrets()));
+    ensureUnique(command.courseCohortId(), descriptor.key(), command.displayName(), command.configuration(), null);
     UUID id = UUID.randomUUID();
     var handle = secrets.store(new SecretSlot(id, command.courseCohortId()), command.secrets());
     try {
@@ -73,6 +81,22 @@ public class ProviderCredentialService {
         LOG.warn("No se pudo borrar la key de la credencial {} tras fallar el alta", id, compensation);
       }
       throw failure;
+    }
+  }
+
+  /** Nombre o URL ya usados en el alcance: CredentialConflictException.
+   * @param course curso del alcance, o {@code null} si es global
+   * @param providerKey protocolo
+   * @param name nombre pedido
+   * @param configuration configuración pedida (puede traer {@code baseUrl})
+   * @param excludeId credencial que se edita, o {@code null} en un alta */
+  void ensureUnique(UUID course, String providerKey, String name, Map<String, String> configuration, UUID excludeId) {
+    if (admin.nameTaken(course, name, excludeId)) {
+      throw new CredentialConflictException("display_name", "Ya hay un proveedor con ese nombre.");
+    }
+    String baseUrl = configuration.get("baseUrl");
+    if (baseUrl != null && !baseUrl.isBlank() && admin.endpointTaken(course, providerKey, baseUrl, excludeId)) {
+      throw new CredentialConflictException("baseUrl", "Ya hay un proveedor con esa URL.");
     }
   }
 

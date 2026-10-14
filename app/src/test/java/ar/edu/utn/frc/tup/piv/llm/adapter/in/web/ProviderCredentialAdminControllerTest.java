@@ -1,0 +1,89 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** ADR-027: cada endpoint del controlador exige ADMIN y devuelve lo que pinta la maqueta. */
+class ProviderCredentialAdminControllerTest {
+  private static final UUID ID = UUID.randomUUID();
+  private static final UUID ACTOR = UUID.randomUUID();
+
+  private final ProviderCredentialAdminService service = mock(ProviderCredentialAdminService.class);
+  private final GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
+  private final ProviderCredentialAdminController controller =
+      new ProviderCredentialAdminController(service, authorization);
+
+  @BeforeEach
+  void setUp() {
+    when(authorization.requireModelAdmin()).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
+  }
+
+  private static ProviderCredentialAdminService.CredentialView view(Instant rotatedAt) {
+    return new ProviderCredentialAdminService.CredentialView(ID, "anthropic", "Anthropic", Map.of(), "sk-a••••7Qx2",
+        "ACTIVE", Instant.parse("2026-09-03T10:00:00Z"), rotatedAt);
+  }
+
+  @Test
+  void editingAndRotatingReturnTheFullCardWithModelsAndUsage() {
+    UUID deployment = UUID.randomUUID();
+    when(service.update(ID, "Claude", null, ACTOR)).thenReturn(view(null));
+    when(service.rotate(ID, Map.of("apiKey", "sk-ant-nueva"), ACTOR)).thenReturn(view(Instant.parse("2026-10-14T12:00:00Z")));
+    when(service.models(ID)).thenReturn(List.of(new ProviderCredentialAdminService.RegisteredModel(deployment, "claude-haiku-5-5", "chat")));
+    when(service.usages(ID)).thenReturn(List.of(new ProviderCredentialAdminService.Usage("TUTOR", "respaldo 1", deployment, "claude-haiku-5-5")));
+
+    var edited = controller.update(ID, new ProviderCredentialAdminController.UpdateCredential("Claude", null));
+    var rotated = controller.rotate(ID, new ProviderCredentialAdminController.RotateSecret(Map.of("apiKey", "sk-ant-nueva")));
+
+    assertThat(edited.mask()).isEqualTo("sk-a••••7Qx2");
+    assertThat(edited.models()).extracting(m -> m.modelId()).containsExactly("claude-haiku-5-5");
+    assertThat(edited.usage()).extracting(u -> u.function() + " · " + u.role()).containsExactly("TUTOR · respaldo 1");
+    assertThat(rotated.rotatedAt()).isEqualTo(Instant.parse("2026-10-14T12:00:00Z"));
+  }
+
+  @Test
+  void connectionTestsReturnLatencyAndModelsWithTheirKind() {
+    var result = new ProviderCredentialAdminService.ConnectionResult(321,
+        List.of(new ProviderCredentialAdminService.DiscoveredModel("text-embedding-004", "Embedding", "embedding")));
+    when(service.testConnection("gemini", Map.of(), Map.of())).thenReturn(result);
+    when(service.testConnection(ID)).thenReturn(result);
+
+    var fresh = controller.testNew(new ProviderCredentialAdminController.ConnectionTestRequest("gemini", null, null));
+    var stored = controller.testExisting(ID);
+
+    assertThat(fresh.latencyMs()).isEqualTo(321);
+    assertThat(fresh.models()).extracting(ProviderCredentialAdminController.DiscoveredModel::kind).containsExactly("embedding");
+    assertThat(stored).isEqualTo(fresh);
+  }
+
+  @Test
+  void modelsAndStatus() {
+    UUID deployment = UUID.randomUUID();
+    when(service.registerModel(ID, "gpt-4.1-mini", null))
+        .thenReturn(new ProviderCredentialAdminService.RegisteredModel(deployment, "gpt-4.1-mini", "chat"));
+    when(service.status()).thenReturn(new ProviderCredentialAdminService.SecretStoreStatus("VAULT", true));
+
+    var model = controller.registerModel(ID, new ProviderCredentialAdminController.RegisterModel("gpt-4.1-mini", null));
+    controller.removeModel(deployment);
+    var status = controller.status();
+
+    assertThat(model.id()).isEqualTo(deployment);
+    verify(service).removeModel(deployment);
+    assertThat(status.store()).isEqualTo("VAULT");
+    assertThat(status.reachable()).isTrue();
+    verify(authorization, org.mockito.Mockito.times(3)).requireModelAdmin();
+    verify(service, org.mockito.Mockito.never()).testConnection(any(UUID.class));
+  }
+}

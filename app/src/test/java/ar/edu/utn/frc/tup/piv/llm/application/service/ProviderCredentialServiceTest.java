@@ -38,6 +38,8 @@ class ProviderCredentialServiceTest {
           new ProviderCapabilities(true, true, true, false, false, false, false, false));
 
   private final ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
+  private final ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository admin =
+      mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository.class);
   private final ProviderSecretStorePort secrets = mock(ProviderSecretStorePort.class);
   private final ProviderRegistry registry = mock(ProviderRegistry.class);
   private final AiProviderAdapter adapter = mock(AiProviderAdapter.class);
@@ -48,7 +50,7 @@ class ProviderCredentialServiceTest {
   void setUp() {
     when(registry.required("openai-compatible")).thenReturn(adapter);
     when(adapter.descriptor()).thenReturn(GROQ);
-    service = new ProviderCredentialService(repository, secrets, registry);
+    service = new ProviderCredentialService(repository, admin, secrets, registry);
   }
 
   private static ProviderCredentialService.NewCredentialCommand groq(UUID course) {

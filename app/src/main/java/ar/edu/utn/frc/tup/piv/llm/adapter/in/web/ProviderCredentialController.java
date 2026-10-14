@@ -6,12 +6,11 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorRes
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.UsageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LocalEncryptedSecretStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
@@ -90,31 +89,20 @@ public class ProviderCredentialController {
    * prueba. */
   private final GatewayExecutor executor;
 
-  /** Colaboradores de infraestructura de proveedores, agrupados para no inflar
-   * el constructor.
-   * @param repository credenciales y modelos desplegados por proveedor.
+  /** Usos, modelos y baja de proveedores (ADR-027). */
+  private final ProviderCredentialAdminService adminService;
+
+  /** @param repository credenciales y modelos desplegados por proveedor.
    * @param credentials alta de credenciales con la key en el Vault.
    * @param registry catálogo de adaptadores de proveedor instalados.
-   * @param gateway invocación de modelos de proveedor para pruebas */
+   * @param gateway invocación de modelos de proveedor para pruebas
+   * @param admin usos, modelos y baja de proveedores (ADR-027) */
   public record ProviderStack(
       ProviderCredentialRepository repository,
       ProviderCredentialService credentials,
       ProviderRegistry registry,
-      ProviderInvocationGateway gateway) {
-    /** Atajo con el cifrado local (tests y workbench).
-     * @param repositoryParam credenciales y modelos
-     * @param crypto cifrado con la clave maestra
-     * @param registryParam protocolos instalados
-     * @param gatewayParam invocación de modelos */
-    public ProviderStack(
-        ProviderCredentialRepository repositoryParam, EncryptedSecretService crypto, ProviderRegistry registryParam,
-        ProviderInvocationGateway gatewayParam) {
-      this(repositoryParam,
-          new ProviderCredentialService(
-              repositoryParam, new LocalEncryptedSecretStore(crypto, new ObjectMapper()), registryParam),
-          registryParam, gatewayParam);
-    }
-  }
+      ProviderInvocationGateway gateway,
+      ProviderCredentialAdminService admin) { }
 
   /** @param providers colaboradores de infraestructura de proveedores.
    * @param authorizationParam resolución de identidad del llamador.
@@ -131,6 +119,7 @@ public class ProviderCredentialController {
     this.repository = providers.repository();
     this.executor = executorParam;
     this.credentialService = providers.credentials();
+    this.adminService = providers.admin();
     this.registry = providers.registry();
     this.gateway = providers.gateway();
     this.authorization = authorizationParam;
@@ -195,8 +184,7 @@ public class ProviderCredentialController {
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
     authorization.requireModelAdmin();
-    return new CredentialPage(
-        repository.list().stream().map(ProviderCredentialController::toSummary).toList());
+    return new CredentialPage(repository.list().stream().map(this::toSummary).toList());
   }
 
   /** Crea una nueva credencial de proveedor, validándola contra el adaptador
@@ -224,16 +212,20 @@ public class ProviderCredentialController {
         saved.configuration(),
         saved.mask(),
         saved.state(),
-        saved.createdAt());
+        saved.createdAt(),
+        null,
+        List.of(),
+        List.of());
   }
 
-  /** Deshabilita una credencial de proveedor.
-   * @param id credencial a deshabilitar.
+  /** Quita un proveedor que ninguna función usa (409 si alguna lo usa): borra
+   * su key del Vault, archiva sus modelos y lo deshabilita (ADR-027).
+   * @param id proveedor a quitar.
    */
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
     authorization.requireModelAdmin();
-    repository.disable(id);
+    adminService.remove(id);
   }
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
@@ -461,8 +453,7 @@ public class ProviderCredentialController {
     return toUsage(repository.usage(id));
   }
 
-  private static CredentialSummaryResponse toSummary(
-      ProviderCredentialRepository.CredentialSummary summary) {
+  private CredentialSummaryResponse toSummary(ProviderCredentialRepository.CredentialSummary summary) {
     return new CredentialSummaryResponse(
         summary.id(),
         summary.providerKey(),
@@ -470,7 +461,13 @@ public class ProviderCredentialController {
         summary.configuration(),
         summary.mask(),
         summary.state(),
-        summary.createdAt());
+        summary.createdAt(),
+        summary.rotatedAt(),
+        adminService.models(summary.id()).stream()
+            .map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
+        adminService.usages(summary.id()).stream()
+            .map(u -> new CredentialSummaryResponse.Usage(u.function(), u.role(), u.deploymentId(), u.modelId()))
+            .toList());
   }
 
   private static DeploymentResponse toDeployment(

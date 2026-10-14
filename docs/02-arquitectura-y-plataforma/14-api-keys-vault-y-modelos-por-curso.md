@@ -232,21 +232,27 @@ llm-service decide con esta tabla:
 
 Todas las rutas van bajo `/api/llm`. ✅ = ya existe; 🆕 = nueva; ✏️ = cambia de forma compatible.
 
-### 8.1 Global (ADMIN)
+### 8.1 Global (ADMIN) — ✅ implementado (F4)
 
-| Método y ruta | Estado | Qué hace |
+La fuente de verdad del contrato es `contracts/llm-service.openapi.yaml`. Esta tabla es el resumen.
+
+| Método y ruta | Botón de la maqueta | Qué hace |
 |---|---|---|
-| `GET /admin/providers` | ✅ | Protocolos instalados y sus `CredentialField` |
-| `GET /admin/provider-credentials` | ✏️ | Agrega `scope`, `secretSource`, `secretVersion`, `rotatedAt` y `usage` (modelos y funciones que la usan) |
-| `POST /admin/provider-credentials` | ✏️ | Mismo body. En modo vault escribe en el vault. Responde 503 si el vault no está disponible. |
-| `PATCH /admin/provider-credentials/{id}` | 🆕 | `displayName`, `configuration`. No toca el secreto. |
-| `PUT /admin/provider-credentials/{id}/secret` | 🆕 | Rota: `{"secrets": {...}}` y header `Idempotency-Key`. Valida antes de escribir. Si la credencial era `LOCAL`, la migra a `VAULT`. |
-| `DELETE /admin/provider-credentials/{id}` | ✏️ | 409 si alguna función (global o de un curso) la usa. Si no, la pasa a `DISABLED` y borra el secreto del vault. |
-| `POST /admin/provider-credentials/{id}/discover-models` · `/test-model` · `/deployments` | ✅ | Sin cambios |
-| `DELETE /admin/model-deployments/{id}` | 🆕 | Quita un modelo de un proveedor. 409 si está asignado. |
-| `GET/PUT /model-assignments/{function}` · `/{function}/candidates` | ✅ | Configuración global. La regla "proveedores distintos" pasa a comparar por **credencial**, no por `provider_key` (§9.1). |
-| `GET /admin/course-model-overrides?function=` | 🆕 | Qué cursos reemplazan cada función, para el indicador del front |
-| `GET /admin/secret-store/status` | 🆕 | `{"store": "VAULT", "reachable": true}`. Alimenta la línea de estado del front. |
+| `GET /admin/providers` | Paso 1 de "Agregar proveedor" | Protocolos instalados y sus `CredentialField` |
+| `GET /admin/provider-credentials` | Las tarjetas | `ProviderCredentialCard`: `mask`, `created_at`, `rotated_at`, `models` (con `kind`) y `usage` (función, rol y modelo). Solo proveedores globales. |
+| `POST /admin/provider-credentials/connection-test` | "Probar conexión" del alta | Prueba la key sin guardar nada. Devuelve `latency_ms` y los modelos con su `kind`. 422 si el proveedor la rechaza. |
+| `POST /admin/provider-credentials` | "Agregar proveedor" | La key va al Vault. 409 `credential_duplicated` (`field`: `display_name` o `baseUrl`). 503 con el Vault caído. |
+| `POST /admin/provider-credentials/{id}/connection-test` | Menú → "Probar conexión" | Igual que la anterior, con la key del Vault |
+| `PATCH /admin/provider-credentials/{id}` | Menú → "Editar" | Nombre y configuración. No toca la key. 409 por nombre o URL repetidos. |
+| `PUT /admin/provider-credentials/{id}/secret` | Menú → "Probar y rotar" | Prueba la key nueva contra el proveedor. Si la rechaza, 422 y sigue la actual. Si no, escribe una versión nueva en la misma ruta. |
+| `DELETE /admin/provider-credentials/{id}` | Menú → "Quitar proveedor" | 409 `credential_in_use` con `usages`. Si nadie lo usa, borra la key del Vault, archiva sus modelos y lo deshabilita. |
+| `POST /admin/provider-credentials/{id}/models` | Elegir un modelo en Modelos LLM | Registra el modelo (hasta 3 por proveedor). 409 `model_limit`. `kind` es opcional y, si falta, se infiere del nombre. |
+| `DELETE /admin/model-deployments/{id}` | Quitar un modelo que ya no se usa | 409 si una función lo usa |
+| `GET /admin/secret-store/status` | Línea "Vault conectado" | `{store, reachable}` |
+| `GET/PUT /model-assignments/{function}` · `/{function}/candidates` | Tarjetas de Modelos LLM | Sin cambios de forma. La regla de respaldos del Tutor compara por **proveedor configurado** (credencial). |
+
+- No hace falta `Idempotency-Key` para rotar: repetir la rotación con la misma key solo crea otra versión con el mismo valor.
+- Que cada modelo registrado tenga su `kind` evita que la tarjeta de Embeddings ofrezca modelos de chat. Se guarda en `model_deployments.capabilities`, así que no requiere migración.
 
 ### 8.2 Curso (docente del curso o ADMIN)
 

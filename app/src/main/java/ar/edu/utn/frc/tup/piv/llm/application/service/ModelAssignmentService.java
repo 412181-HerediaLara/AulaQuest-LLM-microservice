@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
@@ -128,7 +127,7 @@ public class ModelAssignmentService {
     if (deployments.size() != sorted.size()) {
       throw new IllegalArgumentException("El deployment no existe");
     }
-    var providerKeys = new HashSet<String>();
+    var credentials = new HashSet<UUID>();
     for (var deployment : deployments) {
       if (!"ENABLED".equals(deployment.deploymentState()) || !"ACTIVE".equals(deployment.credentialState())
           || !same(deployment.providerKey(), deployment.credentialProviderKey())) {
@@ -137,7 +136,8 @@ public class ModelAssignmentService {
       if (!providers.isInstalled(deployment.providerKey())) {
         throw new IllegalArgumentException("El provider del deployment no está instalado");
       }
-      if (!providerKeys.add(deployment.providerKey().toLowerCase(Locale.ROOT))) {
+      // ADR-027: proveedor = credencial; Groq y OpenRouter son distintos.
+      if (!credentials.add(deployment.credentialId())) {
         throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
       }
     }

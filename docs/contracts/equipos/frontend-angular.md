@@ -39,6 +39,126 @@ ingeniería §6–§7](../../06-operacion-calidad-y-pruebas/01-operacion-e-ingen
 El Front End debe implementar esos valores literalmente, incluyendo el indicador `pensando`, los
 mensajes genéricos de rechazo y el contador de cuota; no debe crear una variante local.
 
+## Proveedores y modelos LLM (ADR-027)
+
+Contrato de las pantallas **Backoffice → IA → Proveedores LLM** y **Modelos LLM**, y de la futura
+**IA del curso**. La fuente de verdad de los esquemas es
+[`llm-service.openapi.yaml`](../llm-service.openapi.yaml). Acá se explica cómo lo consume el front,
+pantalla por pantalla, tal como lo muestra la maqueta del front.
+
+### Camino de la llamada
+
+```
+Angular ──JWT──▶ API Gateway ──X-User-Id / X-User-Roles──▶ llm-service
+   /api/llm/admin/...        valida el token             /api/llm/admin/... (sin reescritura)
+```
+
+- **URL:** el front llama `${environment.apiUrl}/llm/...`, que es `/api/llm/...`, con
+  `HttpGenericService`. Nunca usa `/api/backoffice/llm/...`: esa ruta va a `backoffice-service`, que
+  no está desplegado.
+- **Qué manda el front:** solo `Authorization: Bearer <jwt>`, que ya agrega el interceptor de sesión,
+  y `Content-Type: application/json`.
+  - No manda `X-User-*` ni `X-Principal-*`: el Gateway los reemplaza.
+  - Tampoco hace falta `Idempotency-Key`, salvo en `PUT /api/llm/model-assignments/**`, que ya lo
+    exigía.
+- **Quién autoriza:** el Gateway valida el JWT y llm-service exige el rol `ADMIN`. Las rutas de
+  curso (F5/F6) van a aceptar también al docente activo del curso.
+- **Nombres de campos:** todo el JSON va en `snake_case`.
+- **Secretos:** la API key se manda **una sola vez** (alta o rotación) en `secrets` y nunca vuelve.
+  Las respuestas traen solo `mask`. El front no la guarda en ningún signal, store ni `localStorage`
+  después de enviarla.
+
+### Errores: quién los genera y qué mostrar
+
+| HTTP | Quién | Cuándo | Qué muestra el front |
+|---|---|---|---|
+| 401 | Gateway | JWT ausente o vencido | El interceptor de sesión (re-login) |
+| 403 | llm-service | El usuario no es ADMIN | La página de acceso denegado que ya existe |
+| 404 | llm-service | El proveedor o el modelo no existe o ya se quitó | Refrescar la lista y avisar con un toast |
+| 409 `credential_duplicated` | llm-service | Nombre o URL repetidos | Error en el campo indicado por `field` (`display_name` o `baseUrl`): "Ya hay un proveedor con ese nombre." / "…con esa URL." |
+| 409 `credential_in_use` | llm-service | Quitar un proveedor o un modelo en uso | Modal con `usages` (por ejemplo `TUTOR · principal · llama-3.3-70b-versatile`) y el botón "Ir a Modelos LLM" |
+| 409 `model_limit` | llm-service | El proveedor ya tiene 3 modelos | Opción deshabilitada con "(límite de 3 del proveedor)" |
+| 422 | llm-service | El proveedor rechazó la key o la configuración (`provider_code`, por ejemplo `PROVIDER_AUTHENTICATION_FAILED`) | "La clave no es válida (422). No se guardó nada en el vault ni en la base." En una rotación: "El proveedor rechazó la clave nueva. La clave actual sigue activa." |
+| 429 | Gateway | Límite de tasa | Reintentar después de `Retry-After` |
+| 503 `secret_store_unavailable` | llm-service | El Vault no responde | "El vault no responde (503). No se guardó nada." y las acciones bloqueadas |
+| 503 / 504 | Gateway | llm-service caído o lento | Aviso genérico de servicio no disponible |
+
+Todos los errores son RFC 7807 (`ProviderProblem`) e incluyen `request_id`. El `detail` está
+escrito para el usuario y se puede mostrar tal cual.
+
+### Pantalla Proveedores LLM
+
+| Acción | Llamada | Respuesta |
+|---|---|---|
+| Cargar la pantalla | `GET /api/llm/admin/provider-credentials` y `GET /api/llm/admin/secret-store/status` | `{items: ProviderCredentialCard[]}` y `{store, reachable}` |
+| Paso 1 del alta: protocolos | `GET /api/llm/admin/providers` | Protocolos instalados y sus campos (`credential_fields`: `key`, `label`, `secret`, `required`, `hint`) |
+| Probar conexión (antes de guardar) | `POST /api/llm/admin/provider-credentials/connection-test` | `{latency_ms, models: [{model_id, display_name, kind}]}` |
+| Agregar proveedor | `POST /api/llm/admin/provider-credentials` | `ProviderCredentialCard` |
+| Menú → Probar conexión | `POST /api/llm/admin/provider-credentials/{id}/connection-test` | Igual que la prueba antes de guardar |
+| Menú → Editar | `PATCH /api/llm/admin/provider-credentials/{id}` `{display_name?, configuration?}` | `ProviderCredentialCard` |
+| Menú → Probar y rotar | `PUT /api/llm/admin/provider-credentials/{id}/secret` `{secrets}` | `ProviderCredentialCard` con `mask` y `rotated_at` nuevos |
+| Menú → Quitar | `DELETE /api/llm/admin/provider-credentials/{id}` | 200, o 409 `credential_in_use` |
+
+`ProviderCredentialCard` (ejemplo de Groq, ya asignado al Tutor):
+
+```json
+{
+  "id": "53023570-5910-40b2-876a-caa660f1f9f6",
+  "provider_key": "openai-compatible",
+  "display_name": "Groq",
+  "configuration": {"baseUrl": "https://api.groq.com/openai/v1"},
+  "mask": "gsk_••••a91F",
+  "state": "ACTIVE",
+  "created_at": "2026-08-11T12:00:00Z",
+  "rotated_at": "2026-10-02T09:30:00Z",
+  "models": [
+    {"id": "0c7e…", "model_id": "llama-3.3-70b-versatile", "kind": "chat"},
+    {"id": "9a1b…", "model_id": "meta-llama/llama-guard-4-12b", "kind": "chat"}
+  ],
+  "usage": [
+    {"function": "MODERATOR", "role": "principal", "deployment_id": "9a1b…", "model_id": "meta-llama/llama-guard-4-12b"},
+    {"function": "TUTOR", "role": "principal", "deployment_id": "0c7e…", "model_id": "llama-3.3-70b-versatile"}
+  ]
+}
+```
+
+- "Cargada el" es `created_at` y "Rotada el" es `rotated_at` (nulo si nunca se rotó).
+- La línea "Usado por" es `usage`. El rol puede ser `principal`, `respaldo 1`, `respaldo 2` o
+  `candidato` (evaluador a calibrar).
+
+**Cuerpo del alta según el protocolo.** Los campos salen de `credential_fields` de cada protocolo, así
+que el formulario no asume OpenAI:
+
+| Protocolo | `configuration` | `secrets` | Notas |
+|---|---|---|---|
+| `openai-compatible` (Groq, OpenAI, OpenRouter, DeepSeek, Mistral, Otro) | `{"baseUrl": "https://api.groq.com/openai/v1"}` | `{"apiKey": "gsk_…"}` | Los presets son una constante del front. La URL tiene que ser HTTPS. |
+| `anthropic` | `{}` | `{"apiKey": "sk-ant-…"}` | URL fija |
+| `gemini` | `{}` | `{"apiKey": "AIza…"}` | URL fija; tiene modelos de embeddings |
+| `onnx-local` | — | — | Viene instalado y no necesita clave (`mask`: "No necesita clave") |
+
+**Flujo "Agregar proveedor" de la maqueta:**
+1. `connection-test`. Si da 422, se muestra el error y no se guarda nada.
+2. `POST provider-credentials`.
+3. Toast "Encontramos N modelos. Asignalos en Modelos LLM.", con los modelos que devolvió el paso 1.
+
+### Pantalla Modelos LLM (por función)
+
+| Acción | Llamada |
+|---|---|
+| Opciones de cada selector | Los `models` de cada tarjeta, más los que devuelva `connection-test` del proveedor. Agrupados por proveedor y filtrados por `kind`: Embeddings solo `embedding`. |
+| Elegir un modelo que todavía no está registrado | `POST /api/llm/admin/provider-credentials/{id}/models` `{model_id, kind?}` → `{id, model_id, kind}`. Si ya existía, devuelve el mismo `id`. |
+| Guardar Moderador, Evaluador o Embeddings | `PUT /api/llm/model-assignments/{function}` `{model_deployment_id}` + `Idempotency-Key` |
+| Guardar Tutor (principal + hasta 2 respaldos) | `PUT /api/llm/model-assignments/tutor/candidates` `{principal_model_deployment_id, backups: [{model_deployment_id, priority}]}` + `Idempotency-Key`. Los modelos tienen que ser de proveedores configurados distintos (Groq y OpenRouter cuentan como distintos). |
+| Evaluador: candidato y calibración | Las rutas `/api/llm/admin/evaluator-models/**` que ya existen |
+| Quitar un modelo que ya no se usa | `DELETE /api/llm/admin/model-deployments/{id}` (204, o 409 si una función lo usa) |
+
+### IA del curso (pendiente: F5 y F6)
+
+Las rutas `/api/llm/courses/{courseId}/provider-credentials/**` y
+`/api/llm/courses/{courseId}/model-assignments/**` tienen la misma forma que las globales y las
+puede usar el docente activo del curso. Se documentan acá cuando estén implementadas. Hasta
+entonces, el front puede maquetarlas contra el `mock-server` con esta misma forma.
+
 ## Nota aparte, no es contrato
 
 `15-sincronizacion-arquitectura-y-despliegue.md` sincroniza con la unidad curricular de Front
