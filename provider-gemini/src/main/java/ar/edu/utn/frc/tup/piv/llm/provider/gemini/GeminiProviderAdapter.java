@@ -119,6 +119,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       JsonNode values = json.readTree(send(request)).path("models");
       return StreamSupport.stream(values.spliterator(), false)
           .filter(GeminiProviderAdapter::supportsGenerateContent)
+          .filter(model -> GeminiModelCatalog.isTextModel(model.path("name").asText()))
           .map(GeminiProviderAdapter::toModelDescriptor)
           .filter(model -> !model.modelId().isBlank())
           .sorted(Comparator.comparing(ModelDescriptor::modelId))
@@ -129,9 +130,9 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     }
   }
 
-  /** Google lista embeddings, audio y otros recursos junto a los modelos de
-   * chat. Solo se ofrecen candidatos que el proveedor declara invocables con
-   * {@code generateContent}, que es la operación usada por este adapter. */
+  /** Google lista recursos de imagen, audio y agentes junto a los modelos de
+   * chat. Solo se ofrecen candidatos de texto que el proveedor declara
+   * invocables con {@code generateContent}. */
   private static boolean supportsGenerateContent(JsonNode model) {
     return StreamSupport.stream(model.path("supportedGenerationMethods").spliterator(), false)
         .map(JsonNode::asText)
