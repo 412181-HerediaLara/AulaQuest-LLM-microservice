@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
@@ -111,8 +112,7 @@ public class EmbeddingInvocationService {
    * @return el deployment asignado y habilitado para la función embedding */
   private ModelDeploymentSummary requireEnabled() {
     var config =
-        configs
-            .find(ModelFunction.EMBEDDING)
+        assignment()
             .orElseThrow(
                 () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
     if (!config.enabled()) {
@@ -122,6 +122,14 @@ public class EmbeddingInvocationService {
         .byId(config.modelDeploymentId())
         .orElseThrow(
             () -> new IllegalStateException("El despliegue asignado a embedding ya no existe"));
+  }
+
+  // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el global.
+  private java.util.Optional<FunctionModelConfigRepository.Config> assignment() {
+    java.util.UUID course = AiCallScope.current().courseCohortId();
+    return course == null
+        ? configs.find(ModelFunction.EMBEDDING)
+        : configs.find(ModelFunction.EMBEDDING, course).or(() -> configs.find(ModelFunction.EMBEDDING));
   }
 
   private <T> T run(

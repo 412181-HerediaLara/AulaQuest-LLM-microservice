@@ -188,7 +188,7 @@ class ModelAssignmentServiceTest {
   private static ModelAssignmentCandidatePort.AdminDeployment deployment(
       UUID id, UUID credential, String provider, String deploymentState, String credentialState) {
     return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, credential, provider,
-        credentialState, provider);
+        credentialState, provider, null);
   }
 
   private static CallerIdentity actor() {

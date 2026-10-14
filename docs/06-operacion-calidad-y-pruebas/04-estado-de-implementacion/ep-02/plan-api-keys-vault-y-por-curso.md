@@ -169,41 +169,64 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 
 ## F5 — Credenciales por curso
 
-1. Endpoints de Diseño §8.2 para credenciales (`/courses/{courseId}/provider-credentials/**`),
-   reutilizando el servicio de F4 con `scope = COURSE`.
-2. Ruta del vault `tpi/g03/llm-providers/courses/{courseCohortId}/{id}`.
-3. Todas las consultas filtran por `scope` y `course_cohort_id`. Agregar tests de aislamiento entre
-   cursos: un docente del curso A no puede ver, usar ni borrar las keys del curso B.
-4. `GET /courses/{courseId}/model-deployments` devuelve **todos** los modelos globales habilitados
-   y los del curso, con `scope`. Es la lista entre la que el docente puede elegir.
+> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`. No necesitó migración: el alcance por
+> curso ya estaba en la V99.
 
-**Verificación:** con el JWT de un docente del curso A, una credencial creada en A no aparece en B
-y responde 404 o 403 desde B. ADMIN ve las dos.
+1. `CourseProviderCredentialController` (`/courses/{courseId}/provider-credentials/**`,
+   `/courses/{courseId}/model-deployments/{id}`). Reutiliza `ProviderCredentialService` y
+   `ProviderCredentialAdminService` con un **alcance** (`null` = global, o el curso). Un alcance
+   nunca ve ni toca las keys de otro: responde 404.
+2. Las keys del curso van al Vault en `tpi/g03/llm-providers/courses/{curso}/{id}`.
+3. `GET /courses/{courseId}/model-deployments` devuelve **todos** los modelos globales habilitados y
+   los de las keys del curso. El listado y la asignación globales excluyen las keys de curso: un
+   modelo de un curso no se puede asignar globalmente (400).
+4. "Usado por" y la regla de "en uso" cuentan también las asignaciones de los cursos, así que no se
+   puede quitar un proveedor que un curso usa.
 
 ---
 
 ## F6 — Modelos por función, por curso
 
-**Aprobación:** 0.3 (migración de §6.2).
+> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`. La migración `V100` (§6.2) se aprobó el
+> 2026-10-14.
 
-1. Migración de `course_function_model_config` y `course_function_model_backups`.
-2. `ModelInvocationRequest` suma `courseCohortId`, opcional. Agregar un constructor compatible.
-   Pasarlo desde el tutor, el evaluador, el RAG y la moderación.
-3. `ModelResolutionService`: resolver primero el curso y después lo global, sin saltar de una cadena
-   a otra (Diseño §9). Reemplaza el `loadRuntime(function)` directo de `ModelInvocationService`.
-4. Endpoints `GET /courses/{courseId}/model-assignments`, `PUT` y `DELETE …/{function}`, y
-   `GET /admin/course-model-overrides`.
-5. Se habilita por función, en este orden, con un PR por cada uno:
-   1. **Tutor:** principal y 2 respaldos con credenciales distintas.
-   2. **Moderador:** solo cambia el modelo del residuo.
-   3. **Embeddings:** solo dimensión 768. El worker de reindexado filtra por curso.
-   4. **Evaluador:** el override queda `PENDING_CALIBRATION` hasta pasar la doble calibración de
-      ADR-018. Se coordina con quien mantiene calibración antes de empezar.
+1. `V100__course_function_model_overrides.sql`: `course_function_model_config` y
+   `course_function_model_backups`.
+2. **Resolución al invocar, sin cambiar firmas:** el curso sale del `AiCallScope` que ya abren el
+   tutor, el evaluador, el RAG y el agente.
+   - `FunctionModelConfigRepository.find(función, curso)` y
+     `FunctionModelCandidateRepository.loadRuntime(función, curso)` usan la fila del curso si existe
+     y está `ACTIVE`; si no, la global.
+   - No se salta de la cadena del curso a la global.
+3. `CourseModelAssignmentService` y `CourseModelAssignmentController`
+   (`/courses/{courseId}/model-assignments/**` y `/admin/course-model-overrides`).
+   - **Funciones personalizables:** Tutor (principal + hasta 2 respaldos de proveedores configurados
+     distintos), Moderador, Evaluador y Embeddings. El Generador sigue global.
+   - **Modelos admitidos:** solo globales habilitados o de keys del mismo curso.
+   - **Tipo de modelo:** Embeddings solo acepta modelos `embedding` y el resto solo `chat`.
+   - **Evaluador:** queda `PENDING_CALIBRATION` y mientras tanto rige el anterior.
+4. **Embeddings por curso:**
+   - `ACTIVE_EMBEDDING_MODEL` pasa a ser el modelo efectivo del curso de cada documento (curso o
+     global). Lo usan la búsqueda vectorial y el reindexado.
+   - El worker de reindexado agrupa los fragmentos por curso y vectoriza cada grupo con el modelo de
+     ese curso.
+   - Las búsquedas del chat RAG y del agente vectorizan la pregunta con el modelo del curso.
+5. **Pendiente:** activar el evaluador de un curso cuando su calibración se aprueba (paso
+   `PENDING_CALIBRATION` → `ACTIVE`). Hay que engancharlo al flujo de calibración del curso y
+   coordinarlo con quien lo mantiene. Hasta entonces, el evaluador personalizado queda guardado
+   pero no rige.
+6. **Nota de costo:** al subir material, la ingesta todavía vectoriza con el modelo global. Si el
+   curso tiene su propio modelo de embeddings, el reindexado corrige esos fragmentos solo, lo que
+   cuesta una vectorización de más.
 
-**Verificación:**
-- Un curso con override de Tutor usa su modelo y otro curso sin override usa el global.
-- Hacer `DELETE` del override vuelve a la configuración global en la invocación siguiente.
-- Si falla la key del curso y no hay respaldos, el error se devuelve sin usar la key global.
+**Verificación:** `CourseProviderModelsIT` corre contra Postgres real.
+- Keys del curso aisladas de lo global y de otro curso.
+- El curso ve los modelos globales y los propios.
+- 400 al asignar globalmente un modelo de curso.
+- Moderador y Tutor del curso (con respaldo global) rigen solo para ese curso.
+- El Evaluador queda pendiente y sigue el global.
+- 409 al quitar una key que usa un curso.
+- Indicador para el ADMIN y vuelta a la global.
 
 ---
 

@@ -48,7 +48,9 @@ public class ProviderCredentialAdminController {
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
     var actor = authorization.requireModelAdmin();
-    return card(service.update(id, request.displayName(), request.configuration(), actor.delegatedUserId()));
+    return card(service.update(null, id,
+        new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
+        actor.delegatedUserId()));
   }
 
   /** "Probar y rotar": si el proveedor rechaza la key nueva, sigue la actual.
@@ -58,7 +60,7 @@ public class ProviderCredentialAdminController {
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var actor = authorization.requireModelAdmin();
-    return card(service.rotate(id, request.secrets(), actor.delegatedUserId()));
+    return card(service.rotate(null, id, request.secrets(), actor.delegatedUserId()));
   }
 
   /** "Probar conexión" del alta, antes de guardar: no guarda nada.
@@ -79,7 +81,7 @@ public class ProviderCredentialAdminController {
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID id) {
     authorization.requireModelAdmin();
-    return response(service.testConnection(id));
+    return response(service.testConnection(null, id));
   }
 
   /** Registra un modelo del proveedor para asignarlo; hasta 3 por proveedor.
@@ -90,7 +92,7 @@ public class ProviderCredentialAdminController {
   public CredentialSummaryResponse.Model registerModel(
       @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
     authorization.requireModelAdmin();
-    var saved = service.registerModel(id, request.modelId(), request.kind());
+    var saved = service.registerModel(null, id, request.modelId(), request.kind());
     return new CredentialSummaryResponse.Model(saved.id(), saved.modelId(), saved.kind());
   }
 
@@ -100,7 +102,7 @@ public class ProviderCredentialAdminController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID id) {
     authorization.requireModelAdmin();
-    service.removeModel(id);
+    service.removeModel(null, id);
   }
 
   /** Línea de estado: dónde se guardan las keys y si el Vault responde.
@@ -119,7 +121,8 @@ public class ProviderCredentialAdminController {
         service.models(view.id()).stream()
             .map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
         service.usages(view.id()).stream()
-            .map(u -> new CredentialSummaryResponse.Usage(u.function(), u.role(), u.deploymentId(), u.modelId()))
+            .map(u -> new CredentialSummaryResponse.Usage(
+                u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId()))
             .toList());
   }
 

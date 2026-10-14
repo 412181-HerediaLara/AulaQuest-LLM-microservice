@@ -254,24 +254,29 @@ La fuente de verdad del contrato es `contracts/llm-service.openapi.yaml`. Esta t
 - No hace falta `Idempotency-Key` para rotar: repetir la rotación con la misma key solo crea otra versión con el mismo valor.
 - Que cada modelo registrado tenga su `kind` evita que la tarjeta de Embeddings ofrezca modelos de chat. Se guarda en `model_deployments.capabilities`, así que no requiere migración.
 
-### 8.2 Curso (docente del curso o ADMIN)
+### 8.2 Curso (docente del curso o ADMIN) — ✅ implementado (F5 y F6)
 
-| Método y ruta | Estado | Qué hace |
-|---|---|---|
-| `GET /courses/{courseId}/provider-credentials` | 🆕 | Credenciales propias del curso (enmascaradas) |
-| `POST /courses/{courseId}/provider-credentials` | 🆕 | Alta con alcance `COURSE` |
-| `PATCH /courses/{courseId}/provider-credentials/{id}` | 🆕 | Nombre y configuración |
-| `PUT /courses/{courseId}/provider-credentials/{id}/secret` | 🆕 | Rotar |
-| `DELETE /courses/{courseId}/provider-credentials/{id}` | 🆕 | Baja (409 si está en uso) |
-| `POST /courses/{courseId}/provider-credentials/{id}/discover-models` · `/test-model` · `/deployments` | 🆕 | Igual que la versión global, limitado al curso |
-| `GET /courses/{courseId}/model-deployments` | ✏️ | Modelos globales habilitados **más** los del curso, con `scope` |
-| `GET /courses/{courseId}/model-assignments` | 🆕 | Las cuatro funciones con su modelo efectivo y `source: GLOBAL \| COURSE` |
-| `PUT /courses/{courseId}/model-assignments/{function}` | 🆕 | `{principal, backups[]}` (los respaldos solo para el Tutor) |
-| `DELETE /courses/{courseId}/model-assignments/{function}` | 🆕 | Vuelve a la configuración global |
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /courses/{courseId}/provider-credentials` | Tarjetas de las keys del curso (mismo `ProviderCredentialCard`) |
+| `POST /courses/{courseId}/provider-credentials` | Alta con alcance `COURSE`; la key va al Vault en la ruta del curso |
+| `POST /courses/{courseId}/provider-credentials/connection-test` | Probar antes de guardar |
+| `PATCH /courses/{courseId}/provider-credentials/{id}` | Nombre y configuración |
+| `PUT /courses/{courseId}/provider-credentials/{id}/secret` | Probar y rotar |
+| `DELETE /courses/{courseId}/provider-credentials/{id}` | Baja (409 si una función del curso la usa) |
+| `POST /courses/{courseId}/provider-credentials/{id}/connection-test` · `/models` | Probar con la key guardada y registrar modelos (hasta 3) |
+| `DELETE /courses/{courseId}/model-deployments/{id}` | Quitar un modelo de una key del curso |
+| `GET /courses/{courseId}/model-deployments` | Todos los modelos globales habilitados más los de las keys del curso |
+| `GET /courses/{courseId}/model-assignments` | Las cuatro funciones con `source: COURSE \| GLOBAL` y `activation_state` |
+| `PUT /courses/{courseId}/model-assignments/{function}` | `{principal_model_deployment_id, backups[]}`; los respaldos solo para el Tutor |
+| `DELETE /courses/{courseId}/model-assignments/{function}` | Vuelve a la configuración global |
+| `GET /admin/course-model-overrides` | Qué cursos personalizan cada función (solo ADMIN) |
 
 - `{courseId}` es el `course_cohort_id`, igual que en las rutas `/courses/{courseId}/…` que ya existen.
 - Las rutas de curso reutilizan los mismos servicios que las globales, pasando el alcance. No se
   duplica la lógica.
+- Los errores de regla (modelo de otro curso, tipo equivocado, proveedor repetido, demasiados
+  respaldos) responden **400**, igual que la asignación global que ya existía.
 
 ## 9. Resolución del modelo y reglas por función
 

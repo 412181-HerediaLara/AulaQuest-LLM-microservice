@@ -49,6 +49,7 @@ public class ModelAssignmentService {
   public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
     try {
       candidates.lock(function);
+      rejectCourseModels(candidates.lockDeployments(List.of(principalId)));
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
     } catch (DataAccessException exception) {
@@ -136,10 +137,18 @@ public class ModelAssignmentService {
       if (!providers.isInstalled(deployment.providerKey())) {
         throw new IllegalArgumentException("El provider del deployment no está instalado");
       }
+      rejectCourseModels(List.of(deployment));
       // ADR-027: proveedor = credencial; Groq y OpenRouter son distintos.
       if (!credentials.add(deployment.credentialId())) {
         throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
       }
+    }
+  }
+
+  // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.
+  private static void rejectCourseModels(List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
+    if (deployments.stream().anyMatch(d -> d.credentialCourseId() != null)) {
+      throw new IllegalArgumentException("Un modelo de la clave de un curso no se puede asignar globalmente");
     }
   }
 

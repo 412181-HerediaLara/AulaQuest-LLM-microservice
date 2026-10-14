@@ -29,6 +29,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -223,8 +225,7 @@ public class ModelInvocationService {
     }
     TutorOperation operation = function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
     var config =
-        configs
-            .find(function)
+        assignmentFor(function)
             .orElseThrow(
                 () ->
                     configurationFailure(function, "La función " + name(function) + " no tiene modelo asignado"));
@@ -296,13 +297,22 @@ public class ModelInvocationService {
         : executor.run(spec);
   }
 
+  // ADR-027: la asignación del curso de la llamada; si no la personalizó, la global.
+  private Optional<FunctionModelConfigRepository.Config> assignmentFor(ModelFunction function) {
+    UUID course = AiCallScope.current().courseCohortId();
+    return course == null ? configs.find(function) : configs.find(function, course).or(() -> configs.find(function));
+  }
+
   private ModelInvocationResult invokeTutor(
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
       CallerIdentity actor) {
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
     try {
-      var chain = candidateChains.loadRuntime(ModelFunction.TUTOR);
+      UUID course = AiCallScope.current().courseCohortId();
+      // ADR-027: la cadena del curso si la personalizó; sin curso, la global de siempre.
+      var courseChain = course == null ? null : candidateChains.loadRuntime(ModelFunction.TUTOR, course);
+      var chain = courseChain != null ? courseChain : candidateChains.loadRuntime(ModelFunction.TUTOR);
       if (!chain.enabled()) {
         throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
       }

@@ -39,10 +39,10 @@ class ProviderCredentialAdminControllerTest {
   @Test
   void editingAndRotatingReturnTheFullCardWithModelsAndUsage() {
     UUID deployment = UUID.randomUUID();
-    when(service.update(ID, "Claude", null, ACTOR)).thenReturn(view(null));
-    when(service.rotate(ID, Map.of("apiKey", "sk-ant-nueva"), ACTOR)).thenReturn(view(Instant.parse("2026-10-14T12:00:00Z")));
+    when(service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("Claude", null), ACTOR)).thenReturn(view(null));
+    when(service.rotate(null, ID, Map.of("apiKey", "sk-ant-nueva"), ACTOR)).thenReturn(view(Instant.parse("2026-10-14T12:00:00Z")));
     when(service.models(ID)).thenReturn(List.of(new ProviderCredentialAdminService.RegisteredModel(deployment, "claude-haiku-5-5", "chat")));
-    when(service.usages(ID)).thenReturn(List.of(new ProviderCredentialAdminService.Usage("TUTOR", "respaldo 1", deployment, "claude-haiku-5-5")));
+    when(service.usages(ID)).thenReturn(List.of(new ProviderCredentialAdminService.Usage("TUTOR", "respaldo 1", deployment, "claude-haiku-5-5", null)));
 
     var edited = controller.update(ID, new ProviderCredentialAdminController.UpdateCredential("Claude", null));
     var rotated = controller.rotate(ID, new ProviderCredentialAdminController.RotateSecret(Map.of("apiKey", "sk-ant-nueva")));
@@ -58,7 +58,7 @@ class ProviderCredentialAdminControllerTest {
     var result = new ProviderCredentialAdminService.ConnectionResult(321,
         List.of(new ProviderCredentialAdminService.DiscoveredModel("text-embedding-004", "Embedding", "embedding")));
     when(service.testConnection("gemini", Map.of(), Map.of())).thenReturn(result);
-    when(service.testConnection(ID)).thenReturn(result);
+    when(service.testConnection(null, ID)).thenReturn(result);
 
     var fresh = controller.testNew(new ProviderCredentialAdminController.ConnectionTestRequest("gemini", null, null));
     var stored = controller.testExisting(ID);
@@ -71,7 +71,7 @@ class ProviderCredentialAdminControllerTest {
   @Test
   void modelsAndStatus() {
     UUID deployment = UUID.randomUUID();
-    when(service.registerModel(ID, "gpt-4.1-mini", null))
+    when(service.registerModel(null, ID, "gpt-4.1-mini", null))
         .thenReturn(new ProviderCredentialAdminService.RegisteredModel(deployment, "gpt-4.1-mini", "chat"));
     when(service.status()).thenReturn(new ProviderCredentialAdminService.SecretStoreStatus("VAULT", true));
 
@@ -80,10 +80,10 @@ class ProviderCredentialAdminControllerTest {
     var status = controller.status();
 
     assertThat(model.id()).isEqualTo(deployment);
-    verify(service).removeModel(deployment);
+    verify(service).removeModel(null, deployment);
     assertThat(status.store()).isEqualTo("VAULT");
     assertThat(status.reachable()).isTrue();
     verify(authorization, org.mockito.Mockito.times(3)).requireModelAdmin();
-    verify(service, org.mockito.Mockito.never()).testConnection(any(UUID.class));
+    verify(service, org.mockito.Mockito.never()).testConnection(any(UUID.class), any(UUID.class));
   }
 }

@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -60,13 +61,15 @@ public class ProviderCredentialAdminService {
   }
 
   /** Edita nombre y configuración (por ejemplo la URL) sin tocar la key.
-   * @param id proveedor activo global
-   * @param displayName nombre nuevo, o {@code null} para conservarlo
-   * @param configuration configuración nueva, o {@code null} para conservarla
+   * @param course curso del alcance, o {@code null} si es global
+   * @param id proveedor activo del alcance
+   * @param edit nombre y configuración nuevos; nulos conservan los actuales
    * @param actor usuario que edita
    * @return el proveedor actualizado */
-  public CredentialView update(UUID id, String displayName, Map<String, String> configuration, UUID actor) {
-    Credential current = active(id);
+  public CredentialView update(UUID course, UUID id, CredentialEdit edit, UUID actor) {
+    Credential current = active(course, id);
+    String displayName = edit.displayName();
+    Map<String, String> configuration = edit.configuration();
     String name = displayName == null || displayName.isBlank() ? current.displayName() : displayName.trim();
     Map<String, String> config = configuration == null ? current.configuration() : Map.copyOf(configuration);
     var adapter = registry.required(current.providerKey());
@@ -74,32 +77,33 @@ public class ProviderCredentialAdminService {
         current.providerKey(), config, secrets.resolve(current.secretHandle())));
     credentials.ensureUnique(current.courseCohortId(), current.providerKey(), name, config, id);
     admin.updateDetails(id, name, config, actor);
-    return view(active(id));
+    return view(active(course, id));
   }
 
-  /** "Probar y rotar": prueba la key nueva contra el proveedor y recién ahí la
-   * guarda como versión nueva; si el proveedor la rechaza, sigue la actual.
-   * @param id proveedor activo global
+  /** "Probar y rotar": si el proveedor rechaza la key nueva, sigue la actual.
+   * @param course curso del alcance, o {@code null} si es global
+   * @param id proveedor activo del alcance
    * @param newSecrets secretos nuevos
    * @param actor usuario que rota
    * @return el proveedor con la máscara y la fecha de rotación nuevas */
-  public CredentialView rotate(UUID id, Map<String, String> newSecrets, UUID actor) {
-    Credential current = active(id);
+  public CredentialView rotate(UUID course, UUID id, Map<String, String> newSecrets, UUID actor) {
+    Credential current = active(course, id);
     var adapter = registry.required(current.providerKey());
     var material = new ProviderCredentialMaterial(current.providerKey(), current.configuration(), newSecrets);
     adapter.validate(material);
     adapter.discoverModels(material);
     var stored = secrets.store(new SecretSlot(id, current.courseCohortId()), newSecrets);
     admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
-    return view(active(id));
+    return view(active(course, id));
   }
 
   /** Quita un proveedor que ninguna función usa: borra su key del Vault,
    * archiva sus modelos y lo deshabilita.
-   * @param id proveedor activo global
+   * @param course curso del alcance, o {@code null} si es global
+   * @param id proveedor activo del alcance
    * @throws CredentialInUseException si alguna función usa sus modelos */
-  public void remove(UUID id) {
-    Credential current = global(id);
+  public void remove(UUID course, UUID id) {
+    Credential current = owned(course, id);
     if (!"ACTIVE".equals(current.state())) {
       // Compatibilidad con el contrato previo: quitar una ya quitada es 409, no 404.
       throw new IllegalStateException("La credencial no está activa");
@@ -108,7 +112,8 @@ public class ProviderCredentialAdminService {
     if (!usages.isEmpty()) {
       throw new CredentialInUseException(
           "No se puede quitar mientras una función lo use.",
-          usages.stream().map(u -> u.function() + " · " + u.role() + " · " + u.modelId()).toList());
+          usages.stream().map(u -> u.function() + " · " + u.role() + " · " + u.modelId()
+              + (u.courseCohortId() == null ? "" : " · curso " + u.courseCohortId())).toList());
     }
     if (current.secretHandle() instanceof VaultSecret) {
       secrets.destroy(current.secretHandle());
@@ -129,21 +134,23 @@ public class ProviderCredentialAdminService {
   }
 
   /** "Probar conexión" de un proveedor ya cargado, con su key del Vault.
-   * @param id proveedor activo global
+   * @param course curso del alcance, o {@code null} si es global
+   * @param id proveedor activo del alcance
    * @return latencia y modelos que ofrece el proveedor */
-  public ConnectionResult testConnection(UUID id) {
-    Credential current = active(id);
+  public ConnectionResult testConnection(UUID course, UUID id) {
+    Credential current = active(course, id);
     return probe(new ProviderCredentialMaterial(
         current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle())));
   }
 
   /** Registra un modelo del proveedor para poder asignarlo; hasta 3 por proveedor.
-   * @param id proveedor activo global
+   * @param course curso del alcance, o {@code null} si es global
+   * @param id proveedor activo del alcance
    * @param modelId modelo del proveedor
    * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre
    * @return el modelo registrado (o el que ya estaba) */
-  public RegisteredModel registerModel(UUID id, String modelId, String kind) {
-    Credential current = active(id);
+  public RegisteredModel registerModel(UUID course, UUID id, String modelId, String kind) {
+    Credential current = active(course, id);
     String model = modelId.trim();
     var existing = admin.models(id);
     var same = existing.stream().filter(m -> m.modelId().equals(model)).findFirst();
@@ -158,12 +165,15 @@ public class ProviderCredentialAdminService {
   }
 
   /** Quita un modelo registrado que ninguna función usa.
+   * @param course curso del alcance, o {@code null} si es global
    * @param deploymentId modelo registrado
    * @throws CredentialInUseException si una función lo usa */
-  public void removeModel(UUID deploymentId) {
-    if (admin.credentialOf(deploymentId) == null) {
+  public void removeModel(UUID course, UUID deploymentId) {
+    UUID credential = admin.credentialOf(deploymentId);
+    if (credential == null) {
       throw new ResourceNotFoundException("El modelo no existe");
     }
+    owned(course, credential);
     var usages = admin.deploymentUsages(deploymentId);
     if (!usages.isEmpty()) {
       throw new CredentialInUseException("No se puede quitar un modelo que una función usa.", usages);
@@ -180,8 +190,8 @@ public class ProviderCredentialAdminService {
   /** @param id proveedor
    * @return qué funciones usan sus modelos ("Usado por") */
   public List<Usage> usages(UUID id) {
-    return admin.usages(id).stream().map(u -> new Usage(u.function(), u.role(), u.deploymentId(), u.modelId()))
-        .toList();
+    return admin.usages(id).stream()
+        .map(u -> new Usage(u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId())).toList();
   }
 
   /** @return dónde se guardan las keys y si responde (línea de estado) */
@@ -216,17 +226,28 @@ public class ProviderCredentialAdminService {
         .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null))).toList());
   }
 
-  private Credential active(UUID id) {
-    Credential found = global(id);
+  /** Proveedores con sus modelos y usos, para las tarjetas de un curso.
+   * @param course curso
+   * @return las tarjetas de los proveedores activos del curso */
+  public List<CredentialCard> cards(UUID course) {
+    return admin.activeCredentialIds(course).stream()
+        .map(id -> repository.get(id).orElseThrow())
+        .map(c -> new CredentialCard(view(c), models(c.id()), usages(c.id())))
+        .toList();
+  }
+
+  private Credential active(UUID course, UUID id) {
+    Credential found = owned(course, id);
     if (!"ACTIVE".equals(found.state())) {
       throw new ResourceNotFoundException("El proveedor no existe");
     }
     return found;
   }
 
-  private Credential global(UUID id) {
+  // ADR-027: global (curso nulo) y cada curso son alcances separados.
+  private Credential owned(UUID course, UUID id) {
     return repository.get(id)
-        .filter(c -> c.courseCohortId() == null)
+        .filter(c -> Objects.equals(c.courseCohortId(), course))
         .orElseThrow(() -> new ResourceNotFoundException("El proveedor no existe"));
   }
 
@@ -238,6 +259,15 @@ public class ProviderCredentialAdminService {
   // Proveedor como lo muestra la tarjeta: datos, máscara, estado y fechas.
   public record CredentialView(UUID id, String providerKey, String displayName, Map<String, String> configuration,
       String mask, String state, Instant createdAt, Instant rotatedAt) { }
+
+  /** @param displayName nombre nuevo, o {@code null} para conservarlo
+   * @param configuration configuración nueva, o {@code null} para conservarla */
+  public record CredentialEdit(String displayName, Map<String, String> configuration) { }
+
+  /** @param view datos del proveedor
+   * @param models modelos registrados
+   * @param usages funciones que usan sus modelos */
+  public record CredentialCard(CredentialView view, List<RegisteredModel> models, List<Usage> usages) { }
 
   /** @param latencyMs cuánto tardó el proveedor en responder
    * @param models modelos que ofrece */
@@ -256,8 +286,9 @@ public class ProviderCredentialAdminService {
   /** @param function función
    * @param role {@code principal}, {@code respaldo N} o {@code candidato}
    * @param deploymentId modelo registrado
-   * @param modelId modelo del proveedor */
-  public record Usage(String function, String role, UUID deploymentId, String modelId) { }
+   * @param modelId modelo del proveedor
+   * @param courseCohortId curso que lo usa, o {@code null} si es global */
+  public record Usage(String function, String role, UUID deploymentId, String modelId, UUID courseCohortId) { }
 
   /** @param store {@code VAULT} o {@code LOCAL}
    * @param reachable si responde */

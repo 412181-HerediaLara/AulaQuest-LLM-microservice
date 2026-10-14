@@ -253,7 +253,7 @@ class ProviderCredentialControllerCoverageTest {
     h.controller().disable(id);
 
     // ADR-027: quitar pasa por la regla de uso y borra la key del Vault.
-    verify(h.adminService()).remove(id);
+    verify(h.adminService()).remove(null, id);
   }
 
   @Test

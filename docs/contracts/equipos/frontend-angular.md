@@ -152,12 +152,56 @@ que el formulario no asume OpenAI:
 | Evaluador: candidato y calibración | Las rutas `/api/llm/admin/evaluator-models/**` que ya existen |
 | Quitar un modelo que ya no se usa | `DELETE /api/llm/admin/model-deployments/{id}` (204, o 409 si una función lo usa) |
 
-### IA del curso (pendiente: F5 y F6)
+### IA del curso (Curso → Configuración → IA del curso)
 
-Las rutas `/api/llm/courses/{courseId}/provider-credentials/**` y
-`/api/llm/courses/{courseId}/model-assignments/**` tienen la misma forma que las globales y las
-puede usar el docente activo del curso. Se documentan acá cuando estén implementadas. Hasta
-entonces, el front puede maquetarlas contra el `mock-server` con esta misma forma.
+Lo usa el **docente activo del curso** o un ADMIN; llm-service lo verifica con courses-service.
+`{courseId}` es el `cohortId` de la ruta del front. Las formas son las mismas que las globales.
+
+**Claves del curso:** solo se ven y se usan en ese curso. Van al Vault en la ruta del curso.
+
+| Acción | Llamada |
+|---|---|
+| Listar | `GET /api/llm/courses/{courseId}/provider-credentials` → `{items: ProviderCredentialCard[]}` |
+| Probar antes de guardar | `POST /api/llm/courses/{courseId}/provider-credentials/connection-test` |
+| Agregar | `POST /api/llm/courses/{courseId}/provider-credentials` |
+| Editar / Probar y rotar / Quitar | `PATCH …/{id}`, `PUT …/{id}/secret`, `DELETE …/{id}` (409 si una función del curso la usa) |
+| Probar guardada / registrar modelo | `POST …/{id}/connection-test`, `POST …/{id}/models` |
+| Quitar un modelo de una clave del curso | `DELETE /api/llm/courses/{courseId}/model-deployments/{id}` |
+
+Una clave de otro curso o una global responde 404 en estas rutas.
+
+**Modelos del curso**, por función:
+
+| Acción | Llamada |
+|---|---|
+| Modelos elegibles | `GET /api/llm/courses/{courseId}/model-deployments`: todos los globales habilitados más los de las claves del curso |
+| Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → las cuatro funciones con `source` (`COURSE` o `GLOBAL`) y `activation_state` |
+| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding}` `{principal_model_deployment_id, backups?}` |
+| Volver a la global | `DELETE /api/llm/courses/{courseId}/model-assignments/{function}` |
+| Indicador en Modelos LLM (ADMIN) | `GET /api/llm/admin/course-model-overrides` |
+
+```json
+{
+  "function": "TUTOR",
+  "source": "COURSE",
+  "principal_model_deployment_id": "0c7e…",
+  "backups": [{"model_deployment_id": "9a1b…", "priority": 1}],
+  "activation_state": "ACTIVE"
+}
+```
+
+**Reglas que valida el back** (400, con el motivo en `detail` para mostrarlo tal cual):
+- solo el Tutor admite respaldos, hasta 2, y de proveedores configurados distintos;
+- solo modelos globales habilitados o de claves del mismo curso;
+- Embeddings acepta solo modelos `kind: embedding`, y el resto solo `chat`.
+
+**Evaluador del curso:** queda `PENDING_CALIBRATION` hasta que se apruebe la calibración del curso,
+y mientras tanto sigue rigiendo el anterior. Mostrar "Pendiente de calibración del curso". El paso
+a `ACTIVE` todavía no está implementado.
+
+**Consumo:** la decisión es que todo lo que use el curso cuente contra su presupuesto de IA, con su
+clave o con la de la plataforma, y que las claves propias no descuenten los fondos globales. Eso es
+la fase F7 del plan y todavía no está implementado.
 
 ## Nota aparte, no es contrato
 

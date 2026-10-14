@@ -39,6 +39,24 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
         .findFirst();
   }
 
+  /** ADR-027: la del curso si la reemplazó y está activa; si no, la global.
+   * @param function función a consultar
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la configuración que rige para ese curso */
+  public Optional<Config> find(ModelFunction function, UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return find(function);
+    }
+    var course = jdbc.query(
+            "select model_deployment_id,enabled from llm.course_function_model_config"
+                + " where course_cohort_id=? and function=? and activation_state='ACTIVE'",
+            (rs, n) -> new Config(rs.getObject(1, UUID.class), rs.getBoolean(2)),
+            courseCohortId, key(function))
+        .stream()
+        .findFirst();
+    return course.isPresent() ? course : find(function);
+  }
+
   /** {@inheritDoc} */
   @Override
   public boolean enabled(ModelFunction function) {

@@ -50,7 +50,7 @@ public class ModelDeploymentController {
   public ModelDeploymentPage listForCourse(
       @PathVariable UUID courseId) {
     courseAuthorization.requireCourseManager(courseId, authorization::require);
-    return new ModelDeploymentPage(ModelDeploymentResponse.from(service.listEnabledDeployments()));
+    return new ModelDeploymentPage(ModelDeploymentResponse.from(service.listEnabledForCourse(courseId)));
   }
 
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados

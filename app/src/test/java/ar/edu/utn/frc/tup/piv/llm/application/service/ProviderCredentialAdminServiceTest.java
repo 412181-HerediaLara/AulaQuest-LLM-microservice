@@ -81,17 +81,17 @@ class ProviderCredentialAdminServiceTest {
     when(registry.required("openai-compatible")).thenReturn(adapter);
     stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
 
-    service.update(ID, "  Groq tutor  ", null, ACTOR);
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("  Groq tutor  ", null), ACTOR);
 
     verify(admin).updateDetails(ID, "Groq tutor", Map.of("baseUrl", "https://api.groq.com/openai/v1"), ACTOR);
     verify(secrets, never()).store(any(), any());
 
     when(admin.nameTaken(null, "OpenAI", ID)).thenReturn(true);
-    assertThatThrownBy(() -> service.update(ID, "OpenAI", null, ACTOR))
+    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("OpenAI", null), ACTOR))
         .isInstanceOfSatisfying(CredentialConflictException.class, e -> assertThat(e.field()).isEqualTo("display_name"));
 
     when(admin.endpointTaken(null, "openai-compatible", "https://api.openai.com/v1", ID)).thenReturn(true);
-    assertThatThrownBy(() -> service.update(ID, null, Map.of("baseUrl", "https://api.openai.com/v1"), ACTOR))
+    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "https://api.openai.com/v1")), ACTOR))
         .isInstanceOfSatisfying(CredentialConflictException.class, e -> assertThat(e.field()).isEqualTo("baseUrl"));
   }
 
@@ -102,7 +102,7 @@ class ProviderCredentialAdminServiceTest {
     var next = new VaultSecret(CURRENT.path(), 4);
     when(secrets.store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
 
-    service.rotate(ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
 
     var order = inOrder(adapter, secrets, admin);
     order.verify(adapter).discoverModels(any());
@@ -117,7 +117,7 @@ class ProviderCredentialAdminServiceTest {
     when(adapter.discoverModels(any()))
         .thenThrow(new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "401", null));
 
-    assertThatThrownBy(() -> service.rotate(ID, Map.of("apiKey", "sk-ant-mala"), ACTOR))
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk-ant-mala"), ACTOR))
         .isInstanceOf(ProviderException.class);
     verify(secrets, never()).store(any(), any());
     verify(admin, never()).rotate(any(), any(), anyString(), any());
@@ -127,9 +127,9 @@ class ProviderCredentialAdminServiceTest {
   void aProviderInUseCannotBeRemovedAndSaysWhoUsesIt() {
     stored("anthropic", Map.of(), "ACTIVE", null);
     when(admin.usages(ID)).thenReturn(List.of(
-        new ProviderCredentialAdminRepository.Usage("TUTOR", "respaldo 1", UUID.randomUUID(), "claude-haiku-5-5")));
+        new ProviderCredentialAdminRepository.Usage("TUTOR", "respaldo 1", UUID.randomUUID(), "claude-haiku-5-5", null)));
 
-    assertThatThrownBy(() -> service.remove(ID))
+    assertThatThrownBy(() -> service.remove(null, ID))
         .isInstanceOfSatisfying(CredentialInUseException.class,
             e -> assertThat(e.usages()).containsExactly("TUTOR · respaldo 1 · claude-haiku-5-5"));
     verify(secrets, never()).destroy(any());
@@ -140,7 +140,7 @@ class ProviderCredentialAdminServiceTest {
   void removingAFreeProviderDeletesItsKeyFromTheVaultArchivesItsModelsAndDisablesIt() {
     stored("anthropic", Map.of(), "ACTIVE", null);
 
-    service.remove(ID);
+    service.remove(null, ID);
 
     var order = inOrder(secrets, admin, repository);
     order.verify(secrets).destroy(CURRENT);
@@ -151,14 +151,14 @@ class ProviderCredentialAdminServiceTest {
   @Test
   void onlyActiveGlobalProvidersCanBeManagedHere() {
     stored("anthropic", Map.of(), "DISABLED", null);
-    assertThatThrownBy(() -> service.remove(ID)).isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(() -> service.testConnection(ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
 
     stored("anthropic", Map.of(), "ACTIVE", UUID.randomUUID());
-    assertThatThrownBy(() -> service.testConnection(ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
 
     when(repository.get(ID)).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.rotate(ID, Map.of(), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of(), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test
@@ -185,7 +185,7 @@ class ProviderCredentialAdminServiceTest {
     stored("anthropic", Map.of(), "ACTIVE", null);
     when(adapter.discoverModels(any())).thenReturn(List.of());
 
-    service.testConnection(ID);
+    service.testConnection(null, ID);
 
     verify(adapter).discoverModels(org.mockito.ArgumentMatchers.argThat(
         material -> "sk-ant-actual".equals(material.secrets().get("apiKey"))));
@@ -199,11 +199,51 @@ class ProviderCredentialAdminServiceTest {
     when(admin.register(ID, "anthropic", "claude-haiku-5-5", "chat"))
         .thenReturn(new ProviderCredentialAdminRepository.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"));
 
-    assertThat(service.registerModel(ID, "claude-sonnet-5-5", null).id()).isEqualTo(sonnet.id());
-    assertThat(service.registerModel(ID, " claude-haiku-5-5 ", null).modelId()).isEqualTo("claude-haiku-5-5");
+    assertThat(service.registerModel(null, ID, "claude-sonnet-5-5", null).id()).isEqualTo(sonnet.id());
+    assertThat(service.registerModel(null, ID, " claude-haiku-5-5 ", null).modelId()).isEqualTo("claude-haiku-5-5");
 
     when(admin.models(ID)).thenReturn(List.of(sonnet, sonnet, sonnet));
-    assertThatThrownBy(() -> service.registerModel(ID, "claude-opus-5-5", null)).isInstanceOf(ModelLimitException.class);
+    assertThatThrownBy(() -> service.registerModel(null, ID, "claude-opus-5-5", null)).isInstanceOf(ModelLimitException.class);
+  }
+
+  @Test
+  void eachCourseOnlyManagesItsOwnKeysAndTheGlobalScopeIsSeparate() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", course);
+
+    assertThatThrownBy(() -> service.testConnection(UUID.randomUUID(), ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+
+    service.remove(course, ID);
+    verify(secrets).destroy(CURRENT);
+    verify(repository).disable(ID);
+  }
+
+  @Test
+  void aCourseListsItsCardsWithModelsAndUsage() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", course);
+    when(admin.activeCredentialIds(course)).thenReturn(List.of(ID));
+    when(admin.models(ID)).thenReturn(List.of());
+    when(admin.usages(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminRepository.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
+
+    var cards = service.cards(course);
+
+    assertThat(cards).hasSize(1);
+    assertThat(cards.getFirst().view().mask()).isEqualTo("sk-a••••7Qx2");
+    assertThat(cards.getFirst().usages().getFirst().courseCohortId()).isEqualTo(course);
+  }
+
+  @Test
+  void aCourseUsageIsNamedWhenTheProviderCannotBeRemoved() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(admin.usages(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminRepository.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
+
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOfSatisfying(CredentialInUseException.class,
+        e -> assertThat(e.usages()).containsExactly("TUTOR · principal · claude · curso " + course));
   }
 
   @Test
@@ -218,19 +258,20 @@ class ProviderCredentialAdminServiceTest {
 
   @Test
   void aModelInUseCannotBeRemoved() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
     UUID model = UUID.randomUUID();
     when(admin.credentialOf(model)).thenReturn(ID);
     when(admin.deploymentUsages(model)).thenReturn(List.of("TUTOR · principal"));
 
-    assertThatThrownBy(() -> service.removeModel(model)).isInstanceOf(CredentialInUseException.class);
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(CredentialInUseException.class);
     verify(repository, never()).archiveCandidate(model);
 
     when(admin.deploymentUsages(model)).thenReturn(List.of());
-    service.removeModel(model);
+    service.removeModel(null, model);
     verify(repository).archiveCandidate(model);
 
     when(admin.credentialOf(model)).thenReturn(null);
-    assertThatThrownBy(() -> service.removeModel(model)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test
@@ -238,11 +279,11 @@ class ProviderCredentialAdminServiceTest {
     UUID deployment = UUID.randomUUID();
     when(admin.models(ID)).thenReturn(List.of(new ProviderCredentialAdminRepository.Model(deployment, "m", "chat")));
     when(admin.usages(ID)).thenReturn(
-        List.of(new ProviderCredentialAdminRepository.Usage("MODERATOR", "principal", deployment, "m")));
+        List.of(new ProviderCredentialAdminRepository.Usage("MODERATOR", "principal", deployment, "m", null)));
 
     assertThat(service.models(ID)).containsExactly(new ProviderCredentialAdminService.RegisteredModel(deployment, "m", "chat"));
     assertThat(service.usages(ID))
-        .containsExactly(new ProviderCredentialAdminService.Usage("MODERATOR", "principal", deployment, "m"));
+        .containsExactly(new ProviderCredentialAdminService.Usage("MODERATOR", "principal", deployment, "m", null));
   }
 
   @Test
@@ -261,7 +302,7 @@ class ProviderCredentialAdminServiceTest {
     stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
     doThrow(new ProviderException("INVALID_CONFIGURATION", "baseUrl", null)).when(adapter).validate(any());
 
-    assertThatThrownBy(() -> service.update(ID, null, Map.of("baseUrl", "http://inseguro"), ACTOR))
+    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "http://inseguro")), ACTOR))
         .isInstanceOf(ProviderException.class);
     verify(admin, never()).updateDetails(eq(ID), anyString(), any(), any());
   }

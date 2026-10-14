@@ -102,22 +102,38 @@ public class ProviderCredentialAdminRepository {
         credentialId);
   }
 
+  /** @param course curso
+   * @return credenciales activas del curso, de la más vieja a la más nueva */
+  public List<UUID> activeCredentialIds(UUID course) {
+    return jdbc.queryForList(
+        "select id from llm.provider_credentials where state='ACTIVE' and course_cohort_id=? order by created_at",
+        UUID.class, course);
+  }
+
   /** Qué funciones usan los modelos de la credencial (columna "Usado por").
    * @param credentialId credencial
    * @return usos ordenados por función y prioridad */
   public List<Usage> usages(UUID credentialId) {
     return jdbc.query(
-        "select upper(f.function) fn,'principal' role,0 prio,d.id,d.model_id from llm.function_model_config f"
-            + " join llm.model_deployments d on d.id=f.model_deployment_id where d.credential_id=?"
-            + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id"
+        "select upper(f.function) fn,'principal' role,0 prio,d.id,d.model_id,null::uuid course"
+            + " from llm.function_model_config f join llm.model_deployments d on d.id=f.model_deployment_id"
+            + " where d.credential_id=?"
+            + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id,null"
             + " from llm.function_model_backups b join llm.model_deployments d on d.id=b.model_deployment_id"
             + " where d.credential_id=?"
-            + " union all select 'EVALUATOR','candidato',9,d.id,d.model_id from llm.model_deployments d"
+            + " union all select 'EVALUATOR','candidato',9,d.id,d.model_id,null from llm.model_deployments d"
             + " where d.credential_id=? and d.calibration_target and d.candidate_archived_at is null"
-            + " order by fn,prio",
+            + " union all select upper(f.function),'principal',0,d.id,d.model_id,f.course_cohort_id"
+            + " from llm.course_function_model_config f join llm.model_deployments d on d.id=f.model_deployment_id"
+            + " where d.credential_id=?"
+            + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id,"
+            + "b.course_cohort_id from llm.course_function_model_backups b"
+            + " join llm.model_deployments d on d.id=b.model_deployment_id where d.credential_id=?"
+            + " order by course nulls first,fn,prio",
         (rs, row) -> new Usage(
-            rs.getString("fn"), rs.getString("role"), rs.getObject("id", UUID.class), rs.getString("model_id")),
-        credentialId, credentialId, credentialId);
+            rs.getString("fn"), rs.getString("role"), rs.getObject("id", UUID.class), rs.getString("model_id"),
+            rs.getObject("course", UUID.class)),
+        credentialId, credentialId, credentialId, credentialId, credentialId);
   }
 
   /** @param deploymentId modelo registrado
@@ -126,8 +142,12 @@ public class ProviderCredentialAdminRepository {
     return jdbc.queryForList(
         "select upper(function)||' · principal' from llm.function_model_config where model_deployment_id=?"
             + " union all select upper(function)||' · respaldo '||priority from llm.function_model_backups"
-            + " where model_deployment_id=? order by 1",
-        String.class, deploymentId, deploymentId);
+            + " where model_deployment_id=?"
+            + " union all select upper(function)||' · principal · curso '||course_cohort_id"
+            + " from llm.course_function_model_config where model_deployment_id=?"
+            + " union all select upper(function)||' · respaldo '||priority||' · curso '||course_cohort_id"
+            + " from llm.course_function_model_backups where model_deployment_id=? order by 1",
+        String.class, deploymentId, deploymentId, deploymentId, deploymentId);
   }
 
   /** @param credentialId credencial
@@ -181,8 +201,9 @@ public class ProviderCredentialAdminRepository {
   /** @param function función, por ejemplo {@code TUTOR}
    * @param role {@code principal}, {@code respaldo N} o {@code candidato}
    * @param deploymentId modelo registrado
-   * @param modelId modelo del proveedor */
-  public record Usage(String function, String role, UUID deploymentId, String modelId) { }
+   * @param modelId modelo del proveedor
+   * @param courseCohortId curso que lo usa, o {@code null} si es global */
+  public record Usage(String function, String role, UUID deploymentId, String modelId, UUID courseCohortId) { }
 
   /** @param id modelo registrado
    * @param modelId modelo del proveedor

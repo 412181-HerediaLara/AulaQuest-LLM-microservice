@@ -1,0 +1,185 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.ConnectionTestRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.ConnectionTestResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.DiscoveredModel;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.RegisterModel;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.RotateSecret;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.UpdateCredential;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/** "Claves del curso" (ADR-027 §3): keys propias de un curso, en el Vault, que
+ * solo se ven y se usan en ese curso. Docente activo del curso o ADMIN. */
+@RestController
+@RequestMapping("${app.api.private-path}/courses/{courseId}")
+public class CourseProviderCredentialController {
+  /** Alta con la key en el Vault. */
+  private final ProviderCredentialService credentials;
+
+  /** Edición, rotación, baja, prueba y modelos. */
+  private final ProviderCredentialAdminService admin;
+
+  /** ADMIN o servicio delegante. */
+  private final GoldenSetAuthorization authorization;
+
+  /** Docente activo del curso. */
+  private final CourseAuthorization courses;
+
+  /** @param credentialsParam alta de credenciales
+   * @param adminParam mantenimiento de credenciales
+   * @param authorizationParam autorización base
+   * @param coursesParam autorización de docente del curso */
+  public CourseProviderCredentialController(
+      ProviderCredentialService credentialsParam, ProviderCredentialAdminService adminParam,
+      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam) {
+    this.credentials = credentialsParam;
+    this.admin = adminParam;
+    this.authorization = authorizationParam;
+    this.courses = coursesParam;
+  }
+
+  /** @param courseId curso
+   * @return las tarjetas de las keys del curso */
+  @GetMapping("/provider-credentials")
+  public CourseCredentialPage list(@PathVariable UUID courseId) {
+    courses.requireCourseManager(courseId, authorization::require);
+    return new CourseCredentialPage(admin.cards(courseId).stream()
+        .map(card -> card(card.view(), card.models(), card.usages())).toList());
+  }
+
+  /** @param courseId curso
+   * @param request protocolo, nombre, configuración y key
+   * @return la tarjeta creada */
+  @PostMapping("/provider-credentials")
+  public CredentialSummaryResponse create(@PathVariable UUID courseId, @Valid @RequestBody CreateCourseCredential request) {
+    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var saved = credentials.create(new ProviderCredentialService.NewCredentialCommand(
+        request.providerKey(), request.displayName(),
+        request.configuration() == null ? Map.of() : request.configuration(),
+        request.secrets() == null ? Map.of() : request.secrets(), courseId), actor.delegatedUserId());
+    return new CredentialSummaryResponse(saved.id(), saved.providerKey(), saved.displayName(), saved.configuration(),
+        saved.mask(), saved.state(), saved.createdAt(), null, List.of(), List.of());
+  }
+
+  /** @param courseId curso
+   * @param request protocolo, configuración y key a probar; no se guarda nada
+   * @return latencia y modelos */
+  @PostMapping("/provider-credentials/connection-test")
+  public ConnectionTestResponse testNew(@PathVariable UUID courseId, @Valid @RequestBody ConnectionTestRequest request) {
+    courses.requireCourseManager(courseId, authorization::require);
+    return response(admin.testConnection(request.providerKey(),
+        request.configuration() == null ? Map.of() : request.configuration(),
+        request.secrets() == null ? Map.of() : request.secrets()));
+  }
+
+  /** @param courseId curso
+   * @param id key del curso
+   * @return latencia y modelos */
+  @PostMapping("/provider-credentials/{id}/connection-test")
+  public ConnectionTestResponse testExisting(@PathVariable UUID courseId, @PathVariable UUID id) {
+    courses.requireCourseManager(courseId, authorization::require);
+    return response(admin.testConnection(courseId, id));
+  }
+
+  /** @param courseId curso
+   * @param id key del curso
+   * @param request nombre y/o configuración
+   * @return la tarjeta actualizada */
+  @PatchMapping("/provider-credentials/{id}")
+  public CredentialSummaryResponse update(
+      @PathVariable UUID courseId, @PathVariable UUID id, @RequestBody UpdateCredential request) {
+    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var view = admin.update(courseId, id,
+        new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
+        actor.delegatedUserId());
+    return card(view, admin.models(id), admin.usages(id));
+  }
+
+  /** @param courseId curso
+   * @param id key del curso
+   * @param request key nueva
+   * @return la tarjeta con la key rotada */
+  @PutMapping("/provider-credentials/{id}/secret")
+  public CredentialSummaryResponse rotate(
+      @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
+    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var view = admin.rotate(courseId, id, request.secrets(), actor.delegatedUserId());
+    return card(view, admin.models(id), admin.usages(id));
+  }
+
+  /** @param courseId curso
+   * @param id key del curso; 409 si una función del curso la usa */
+  @DeleteMapping("/provider-credentials/{id}")
+  public void remove(@PathVariable UUID courseId, @PathVariable UUID id) {
+    courses.requireCourseManager(courseId, authorization::require);
+    admin.remove(courseId, id);
+  }
+
+  /** @param courseId curso
+   * @param id key del curso
+   * @param request modelo y tipo
+   * @return el modelo registrado */
+  @PostMapping("/provider-credentials/{id}/models")
+  public CredentialSummaryResponse.Model registerModel(
+      @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
+    courses.requireCourseManager(courseId, authorization::require);
+    var saved = admin.registerModel(courseId, id, request.modelId(), request.kind());
+    return new CredentialSummaryResponse.Model(saved.id(), saved.modelId(), saved.kind());
+  }
+
+  /** @param courseId curso
+   * @param id modelo de una key del curso; 409 si una función lo usa */
+  @DeleteMapping("/model-deployments/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void removeModel(@PathVariable UUID courseId, @PathVariable UUID id) {
+    courses.requireCourseManager(courseId, authorization::require);
+    admin.removeModel(courseId, id);
+  }
+
+  private static CredentialSummaryResponse card(ProviderCredentialAdminService.CredentialView view,
+      List<ProviderCredentialAdminService.RegisteredModel> models, List<ProviderCredentialAdminService.Usage> usages) {
+    return new CredentialSummaryResponse(view.id(), view.providerKey(), view.displayName(), view.configuration(),
+        view.mask(), view.state(), view.createdAt(), view.rotatedAt(),
+        models.stream().map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
+        usages.stream().map(u -> new CredentialSummaryResponse.Usage(
+            u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId())).toList());
+  }
+
+  private static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
+    return new ConnectionTestResponse(result.latencyMs(), result.models().stream()
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind())).toList());
+  }
+
+  /** @param providerKey protocolo instalado
+   * @param displayName nombre visible
+   * @param configuration configuración pública
+   * @param secrets key (solo escritura) */
+  public record CreateCourseCredential(
+      @NotBlank @JsonProperty("provider_key") String providerKey,
+      @NotBlank @JsonProperty("display_name") String displayName,
+      Map<String, String> configuration, Map<String, String> secrets) { }
+
+  /** @param items keys del curso */
+  public record CourseCredentialPage(List<CredentialSummaryResponse> items) { }
+}

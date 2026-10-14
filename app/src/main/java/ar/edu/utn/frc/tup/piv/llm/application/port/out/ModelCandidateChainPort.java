@@ -11,6 +11,14 @@ public interface ModelCandidateChainPort {
    * @return cadena inmutable de candidatos */
   RuntimeChain loadRuntime(ModelFunction function);
 
+  /** ADR-027: cadena del curso si la reemplazó; si no, la global.
+   * @param function función
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la cadena que rige */
+  default RuntimeChain loadRuntime(ModelFunction function, UUID courseCohortId) {
+    return loadRuntime(function);
+  }
+
   /** @param deploymentId identificador del deployment
    * @return estado vivo del candidato */
   LiveCandidateState readLive(UUID deploymentId);

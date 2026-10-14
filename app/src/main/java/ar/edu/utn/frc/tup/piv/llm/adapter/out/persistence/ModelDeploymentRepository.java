@@ -27,7 +27,7 @@ public class ModelDeploymentRepository {
               "select d.id, c.provider_key, d.model_id, d.model_version, d.state::text "
                   + "from llm.model_deployments d "
                   + "join llm.provider_credentials c on c.id = d.credential_id "
-                  + "where d.state = 'ENABLED' order by c.provider_key, d.model_id",
+                  + "where d.state = 'ENABLED' and c.scope = 'GLOBAL' order by c.provider_key, d.model_id",
               (rs, rowNum) ->
                   new ModelDeploymentSummary(
                       rs.getObject("id", UUID.class),
@@ -43,6 +43,26 @@ public class ModelDeploymentRepository {
     }
 
     return List.of();
+  }
+
+  /** ADR-027: lo que puede elegir el docente: todos los modelos globales
+   * habilitados y los de las keys de su curso.
+   * @param courseCohortId curso
+   * @return modelos habilitados para el curso */
+  public List<ModelDeploymentSummary> listEnabledForCourse(UUID courseCohortId) {
+    return jdbc.query(
+        "select d.id, c.provider_key, d.model_id, d.model_version, d.state::text "
+            + "from llm.model_deployments d join llm.provider_credentials c on c.id = d.credential_id "
+            + "where d.state = 'ENABLED' and c.state = 'ACTIVE' and d.candidate_archived_at is null"
+            + " and (c.scope = 'GLOBAL' or c.course_cohort_id = ?) order by c.provider_key, d.model_id",
+        (rs, rowNum) ->
+            new ModelDeploymentSummary(
+                rs.getObject("id", UUID.class),
+                rs.getString("provider_key"),
+                rs.getString("model_id"),
+                rs.getString("model_version"),
+                rs.getString("state")),
+        courseCohortId);
   }
 
   /** Resuelve un despliegue por id. Desde la V26

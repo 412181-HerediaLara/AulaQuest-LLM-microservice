@@ -225,7 +225,7 @@ public class ProviderCredentialController {
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
     authorization.requireModelAdmin();
-    adminService.remove(id);
+    adminService.remove(null, id);
   }
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
@@ -466,7 +466,8 @@ public class ProviderCredentialController {
         adminService.models(summary.id()).stream()
             .map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
         adminService.usages(summary.id()).stream()
-            .map(u -> new CredentialSummaryResponse.Usage(u.function(), u.role(), u.deploymentId(), u.modelId()))
+            .map(u -> new CredentialSummaryResponse.Usage(
+                u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId()))
             .toList());
   }
 

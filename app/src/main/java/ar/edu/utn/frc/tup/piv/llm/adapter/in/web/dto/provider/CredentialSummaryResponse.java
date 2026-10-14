@@ -28,8 +28,9 @@ public record CredentialSummaryResponse(
   /** @param function función, por ejemplo {@code TUTOR}
    * @param role {@code principal}, {@code respaldo N} o {@code candidato}
    * @param deploymentId modelo registrado
-   * @param modelId modelo del proveedor */
+   * @param modelId modelo del proveedor
+   * @param courseCohortId curso que lo usa, o nulo si es la configuración global */
   public record Usage(
       String function, String role, @JsonProperty("deployment_id") UUID deploymentId,
-      @JsonProperty("model_id") String modelId) { }
+      @JsonProperty("model_id") String modelId, @JsonProperty("course_cohort_id") UUID courseCohortId) { }
 }
