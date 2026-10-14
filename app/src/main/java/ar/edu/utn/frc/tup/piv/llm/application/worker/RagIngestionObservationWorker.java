@@ -10,6 +10,7 @@ import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -44,8 +45,10 @@ public class RagIngestionObservationWorker {
   private final Duration resultGrace;
   /** Umbral para distinguir una entrega Kafka demorada. */
   private final Duration outboxDelay;
-  /** Trabajos ya registrados mientras persista la misma ausencia. */
-  private final Set<UUID> alreadyReportedMissing = new HashSet<>();
+  /** Trabajos ya registrados mientras persista la misma ausencia. Concurrente
+   * porque este worker es un singleton {@link Component} y sus ejecuciones
+   * programadas pueden solaparse. */
+  private final Set<UUID> alreadyReportedMissing = ConcurrentHashMap.newKeySet();
 
   /** Ventanas de tiempo configurables del monitor.
    * @param lookback ventana de observación
