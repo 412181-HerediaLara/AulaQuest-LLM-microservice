@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.UUID;
 
 /** Persistence boundary for auditable, version-exact skill usage facts. */
-@SuppressWarnings("PMD.CommentSize")
 public interface SkillUsagePort {
   /** @param usage auditable usage fact
    */
@@ -20,18 +19,6 @@ public interface SkillUsagePort {
     return List.of();
   }
 
-  /** Usage fact whose cohort partition is intentionally named courseId for compatibility.
-   * @param skillVersionId exact version identifier
-   * @param courseId course/cohort partition key
-   * @param challengeId optional challenge identifier
-   * @param calibrationRunId optional calibration identifier
-   * @param attemptId optional attempt identifier
-   * @param usageKind usage category
-   * @param snapshotHash hash of used snapshot
-   * @param usedAt usage timestamp
-   * @param requestId request correlation identifier
-   * @param traceparent W3C trace context
-   */
   record Usage(
       UUID skillVersionId,
       UUID courseId,
