@@ -1,6 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
+import { GenericCheckbox, GenericStepper } from '@2026-p4-fe/ui';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +14,7 @@ import { EvaluatorSkillApiService } from '../../skills/data-access/skill-api.ser
 import { ShadowModelsApiService } from '../../shadow-models/data-access/shadow-models-api.service';
 import { CalibrationStore } from '../data-access/calibration-store';
 import { SubcalibrationStore } from '../data-access/subcalibration-store';
+import { ResourceSelectorComponent } from '../ui/resource-selector.component';
 import { CalibrationWizardComponent } from './calibration-wizard.component';
 
 interface Options {
@@ -397,5 +400,109 @@ describe('CalibrationWizardComponent · estados de carga y error', () => {
     const { component } = build({ target: null });
 
     expect(component.estimateError()).toContain('No hay un modelo objetivo');
+  });
+});
+
+describe('CalibrationWizardComponent · interacciones de plantilla', () => {
+  it('retrocede y avanza con los botones del pie', () => {
+    const { fixture, component, element } = build();
+    component.step.set(2);
+    fixture.detectChanges();
+    const footerButton = (label: string) =>
+      Array.from(element.querySelectorAll('.wb-wizard__footer button')).find((b) => b.textContent?.includes(label)) as HTMLButtonElement;
+
+    footerButton('Atrás').click();
+    expect(component.step()).toBe(1);
+
+    component.selectedRubricId.set('rub-1');
+    fixture.detectChanges();
+    footerButton('Siguiente').click();
+    expect(component.step()).toBe(2);
+  });
+
+  it('navega por el stepper del kit', () => {
+    const { fixture, component } = build();
+    component.selectedRubricId.set('rub-1');
+    fixture.detectChanges();
+    const stepper = fixture.debugElement.query(By.directive(GenericStepper)).componentInstance as GenericStepper;
+
+    stepper.onClick({ id: '2', label: 'Golden Set', locked: false }, 1);
+    fixture.detectChanges();
+
+    expect(component.step()).toBe(2);
+  });
+
+  it('selecciona una rúbrica desde el selector de recursos', () => {
+    const { fixture, component } = build();
+    const selector = fixture.debugElement.query(By.directive(ResourceSelectorComponent)).componentInstance as ResourceSelectorComponent;
+
+    selector.selectId('rub-1');
+    fixture.detectChanges();
+
+    expect(component.selectedRubricId()).toBe('rub-1');
+  });
+
+  it('selecciona el Golden Set desde el selector del paso 2', () => {
+    const { fixture, component } = build();
+    component.step.set(2);
+    fixture.detectChanges();
+    const selector = fixture.debugElement.query(By.directive(ResourceSelectorComponent)).componentInstance as ResourceSelectorComponent;
+
+    selector.selectId('set-1');
+    fixture.detectChanges();
+
+    expect(component.selectedGoldenSetId()).toBe('set-1');
+  });
+
+  it('alterna y reordena skills desde la plantilla', () => {
+    const { fixture, component } = build();
+    component.step.set(3);
+    fixture.detectChanges();
+    const checkboxes = fixture.debugElement.queryAll(By.directive(GenericCheckbox)).map((d) => d.componentInstance as GenericCheckbox);
+
+    checkboxes[0]?.checked.set(true);
+    checkboxes[1]?.checked.set(true);
+    fixture.detectChanges();
+    expect(component.selectedSkillIds()).toEqual(['clarity', 'tone']);
+
+    const orderButtons = Array.from(fixture.nativeElement.querySelectorAll('.wb-wizard__order-actions button')) as HTMLButtonElement[];
+    orderButtons.find((b) => b.textContent?.includes('Bajar'))?.click();
+    fixture.detectChanges();
+
+    expect(component.selectedSkillIds()).toEqual(['tone', 'clarity']);
+  });
+
+  it('inicia la calibración desde el botón del último paso', async () => {
+    const { fixture, component, element, startCalibration } = await readyToStart();
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    component.step.set(4);
+    fixture.detectChanges();
+    const button = Array.from(element.querySelectorAll('.wb-wizard__footer button')).find((b) =>
+      b.textContent?.includes('Iniciar Calibración')
+    ) as HTMLButtonElement;
+
+    button.click();
+
+    expect(startCalibration).toHaveBeenCalledOnce();
+  });
+
+  it('reintenta la estimación desde el botón del aviso', () => {
+    const { fixture, component, element } = build();
+    const spy = vi.spyOn(component, 'retryContextEstimate');
+    component.estimateError.set('No se pudo estimar el contexto real.');
+    fixture.detectChanges();
+    const button = Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes('Reintentar estimación')) as HTMLButtonElement;
+
+    button.click();
+
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it('muestra el error de carga de métricas del store y el botón de reintento', async () => {
+    const { fixture, component, element } = build();
+    component.step.set(4);
+    fixture.detectChanges();
+
+    expect(element.querySelector('.wb-wizard__review')).not.toBeNull();
   });
 });

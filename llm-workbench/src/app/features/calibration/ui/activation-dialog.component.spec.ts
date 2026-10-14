@@ -203,6 +203,64 @@ describe('ActivationDialogComponent', () => {
     expect(closed).toHaveBeenCalledOnce();
   });
 
+  it('genera el preview al pulsar el botón del estado vacío', () => {
+    const { element, previewActivation } = build();
+    const button = element.querySelector<HTMLButtonElement>('.wb-activation-dialog__primary');
+
+    button?.click();
+
+    expect(previewActivation).toHaveBeenCalledWith('course-1', 'run-1');
+  });
+
+  it('regenera el preview desde el aviso de conflicto', () => {
+    const { fixture, component, element, previewActivation } = build();
+    component.conflictMessage.set(CONFLICT_MESSAGE);
+    fixture.detectChanges();
+    const regenerate = element.querySelector<HTMLButtonElement>('.wb-activation-dialog__regenerate');
+
+    regenerate?.click();
+
+    expect(previewActivation).toHaveBeenCalledTimes(1);
+    expect(component.conflictMessage()).toBeNull();
+  });
+
+  it('avanza a confirmación al pulsar el botón y vuelve al preview', () => {
+    const { fixture, component, element } = build();
+    component.requestPreview();
+    fixture.detectChanges();
+    element.querySelector<HTMLButtonElement>('.wb-activation-dialog__primary')?.click();
+    fixture.detectChanges();
+    expect(component.step()).toBe('CONFIRM');
+
+    element.querySelector<HTMLButtonElement>('.wb-activation-dialog__secondary')?.click();
+    fixture.detectChanges();
+    expect(component.step()).toBe('PREVIEW');
+  });
+
+  it('cancela al pulsar Cancelar', () => {
+    const { component, element } = build();
+    const closed = vi.fn();
+    component.closed.subscribe(closed);
+
+    element.querySelector<HTMLButtonElement>('.wb-activation-dialog__secondary')?.click();
+
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('confirma la activación al pulsar el botón primario en el paso 2', () => {
+    const { fixture, component, element, activateCalibration } = build();
+    component.requestPreview();
+    component.goToConfirm();
+    fixture.detectChanges();
+
+    element.querySelector<HTMLButtonElement>('.wb-activation-dialog__primary')?.click();
+
+    expect(activateCalibration).toHaveBeenCalledWith('course-1', 'run-1', {
+      previewToken: 'token-1',
+      challengeIds: ['challenge-a', 'challenge-b']
+    });
+  });
+
   it('al llegar a confirmación resume cuántos desafíos se migran', () => {
     const { fixture, component, element } = build();
     component.requestPreview();
