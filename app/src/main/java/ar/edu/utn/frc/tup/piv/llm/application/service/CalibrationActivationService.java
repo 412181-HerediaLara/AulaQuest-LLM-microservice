@@ -14,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional;
 /** Activa una calibración y migra los desafíos confirmados por el docente a esa
  * versión. */
 @Service
-@SuppressWarnings("PMD.CommentSize")
 public class CalibrationActivationService {
   /** Marca la corrida de calibración como activa para el curso. */
   private final CalibrationWorkflowService workflow;
@@ -34,24 +33,23 @@ public class CalibrationActivationService {
   private final CalibrationHierarchyPort hierarchy;
 
   /** @param workflowParam servicio de flujo de calibración, para activar
-   * @param assignmentsParam repositorio de asignaciones calibración↔desafío
-   * @param confirmationsParam validador/consumidor del token de confirmación
+   * @param migrationParam asignaciones calibración↔desafío y token de confirmación
    * @param auditParam repositorio de auditoría
    * @param skillsVersionsParam versión de skills de cada corrida
    * @param expirationParam expiración de calibraciones
-   * @param baselineParam corridas, baseline del curso y publicación del hecho de activación */
+   * @param baselineParam corridas, baseline del curso y publicación del hecho */
   @org.springframework.beans.factory.annotation.Autowired
   public CalibrationActivationService(
       CalibrationWorkflowService workflowParam,
-      ChallengeCalibrationAssignmentPort assignmentsParam,
-      CalibrationMigrationConfirmation confirmationsParam,
+      CalibrationChallengeMigration migrationParam,
       AuditRecordPort auditParam,
       CalibrationSkillsVersions skillsVersionsParam,
       CalibrationExpirationService expirationParam,
       CalibrationBaselinePersistence baselineParam) {
     this.workflow = Objects.requireNonNull(workflowParam, "workflow es obligatorio");
-    this.assignments = Objects.requireNonNull(assignmentsParam, "assignments es obligatorio");
-    this.confirmations = Objects.requireNonNull(confirmationsParam, "confirmations es obligatorio");
+    this.assignments = Objects.requireNonNull(migrationParam.assignments(), "assignments es obligatorio");
+    this.confirmations =
+        Objects.requireNonNull(migrationParam.confirmations(), "confirmations es obligatorio");
     this.audit = Objects.requireNonNull(auditParam, "audit es obligatorio");
     this.skillsVersions = Objects.requireNonNull(skillsVersionsParam, "skillsVersions es obligatorio");
     this.expiration = Objects.requireNonNull(expirationParam, "expiration es obligatorio");

@@ -149,8 +149,7 @@ class CalibrationActivationServiceCharacterizationTest {
                     new RunAudit("MANUAL", Instant.now(), null, null, null, null))));
     return new CalibrationActivationService(
         workflow,
-        assignments,
-        confirmations,
+        new CalibrationChallengeMigration(assignments, confirmations),
         audit,
         mock(CalibrationSkillsVersions.class),
         mock(CalibrationExpirationService.class),
