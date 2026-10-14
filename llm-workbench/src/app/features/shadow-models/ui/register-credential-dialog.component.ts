@@ -24,6 +24,7 @@ function problemDetail(err: unknown): string {
 /** URL base de los proveedores compatibles con OpenAI más usados. */
 export const OPENAI_COMPATIBLE_BASE_URL_PRESETS: readonly BaseUrlPreset[] = [
   { label: 'OpenAI', url: 'https://api.openai.com/v1' },
+  { label: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai' },
   { label: 'Groq', url: 'https://api.groq.com/openai/v1' },
   { label: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
   { label: 'Together AI', url: 'https://api.together.xyz/v1' },
