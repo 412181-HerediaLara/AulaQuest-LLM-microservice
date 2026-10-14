@@ -261,6 +261,19 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** El Vault no respondió: 503 sin detalle interno; no se guardó nada (ADR-027 §11).
+   * @param exception falla del almacén de claves.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 503. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException.class)
+  ProblemDetail secretStoreUnavailable(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "secret_store_unavailable");
+    return p;
+  }
+
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException.class)
   ProblemDetail providerUnavailable(
       ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException exception,

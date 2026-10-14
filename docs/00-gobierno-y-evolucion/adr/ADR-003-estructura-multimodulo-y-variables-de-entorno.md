@@ -63,7 +63,13 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 |---|---|---|
 | `SERVER_PORT` / `MANAGEMENT_PORT` | 8086 / 8087 | Puerto de la API / del actuator |
 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | ver `.env.example` | PostgreSQL 16 **con pgvector** (`pgvector/pgvector:pg16`): sin la extensión `vector` el servicio no arranca (`PgVectorRequiredCallback` corta antes de migrar) |
-| `LLM_CREDENTIALS_MASTER_KEY` | — (obligatoria en compose) | Clave AES-256 base64 para credenciales de proveedores |
+| `LLM_CREDENTIALS_MASTER_KEY` | — (obligatoria en compose) | Clave AES-256 base64. Desde ADR-027 solo descifra credenciales viejas para migrarlas al Vault y la siembra del modo fake |
+| `LLM_CREDENTIALS_STORE` | `vault` | Dónde se guardan las API keys nuevas. `local` solo con los perfiles `test` y `workbench` (ADR-027) |
+| `LLM_CREDENTIALS_CACHE_TTL` | `PT5M` | Cuánto vive en memoria una key leída del Vault; nunca más de 5 minutos |
+| `VAULT_ADDR` | — (obligatoria fuera de `test`/`workbench`) | Vault de la plataforma, por ejemplo `https://tpi-vault.tail767776.ts.net:8200` (ADR-027) |
+| `VAULT_CACERT` | vacío | PEM de la CA de la plataforma; vacío solo con el Vault de desarrollo sin TLS |
+| `LLM_VAULT_ROLE_ID_FILE` / `LLM_VAULT_SECRET_ID_FILE` | `/vault/auth/role_id` / `/vault/auth/secret_id` | Archivos del AppRole `g03` |
+| `LLM_VAULT_KV_MOUNT` / `LLM_VAULT_PATH_PREFIX` | `secret` / `tpi/g03/llm-providers` | Montaje KV v2 y prefijo de rutas dentro del espacio del equipo |
 | `EUREKA_URL` | `http://localhost:8761/eureka/` | Registro en discovery |
 | `GATEWAY_URL` | `http://api-gateway:8080` | Llamadas micro-a-micro |
 | `APP_CLIENT_ID` / `APP_CLIENT_SECRET` | `llm-service` / vacío | Credenciales M2M |

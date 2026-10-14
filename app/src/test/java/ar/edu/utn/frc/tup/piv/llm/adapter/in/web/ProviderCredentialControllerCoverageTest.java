@@ -82,7 +82,14 @@ class ProviderCredentialControllerCoverageTest {
           .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
       var controller =
           new ProviderCredentialController(
-              new ProviderCredentialController.ProviderStack(repository, crypto, registry, gateway),
+              new ProviderCredentialController.ProviderStack(
+                  repository,
+                  new ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService(
+                      repository,
+                      new ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LocalEncryptedSecretStore(crypto, json),
+                      registry),
+                  registry,
+                  gateway),
               auth,
               events,
               json);
@@ -167,7 +174,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.crypto().encrypt(anyString()))
         .thenReturn(new EncryptedSecret("enc".getBytes(), new byte[] {7}));
-    when(h.repository().create(any(ProviderCredentialRepository.NewCredential.class), any()))
+    when(h.repository().create(any(ProviderCredentialRepository.StoredCredential.class), any()))
         .thenReturn(saved);
 
     var result =
@@ -180,7 +187,13 @@ class ProviderCredentialControllerCoverageTest {
     assertThat(result.state()).isEqualTo("ACTIVE");
     assertThat(result.mask()).isEqualTo("•••• total");
     verify(h.repository())
-        .create(any(ProviderCredentialRepository.NewCredential.class), any());
+        .create(
+            org.mockito.ArgumentMatchers.argThat(
+                (ProviderCredentialRepository.StoredCredential row) ->
+                    row.secret() instanceof ar.edu.utn.frc.tup.piv.llm.application.port.out
+                            .ProviderSecretStorePort.LocalSecret
+                        && row.courseCohortId() == null),
+            any());
   }
 
   @Test
@@ -190,11 +203,11 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.crypto().encrypt(anyString()))
         .thenReturn(new EncryptedSecret("".getBytes(), new byte[] {}));
-    when(h.repository().create(any(ProviderCredentialRepository.NewCredential.class), any()))
+    when(h.repository().create(any(ProviderCredentialRepository.StoredCredential.class), any()))
         .thenAnswer(
             invocation -> {
               String displayName =
-                  invocation.<ProviderCredentialRepository.NewCredential>getArgument(0).name();
+                  invocation.<ProviderCredentialRepository.StoredCredential>getArgument(0).name();
               return new ProviderCredentialRepository.Credential(
                   new ProviderCredentialRepository.CredentialIdentity(
                       UUID.randomUUID(), "openai", displayName),

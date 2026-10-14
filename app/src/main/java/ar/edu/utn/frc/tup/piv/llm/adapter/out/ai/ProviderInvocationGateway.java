@@ -148,7 +148,7 @@ public class ProviderInvocationGateway {
     try {
       var secrets =
           secretStore.resolve(
-              new ProviderSecretStorePort.LocalSecret(credential.encryptedSecrets(), credential.nonce()));
+              credential.secretHandle());
       return new ProviderCredentialMaterial(credential.providerKey(), credential.configuration(), secrets);
     } catch (Exception exception) {
       throw new ProviderException(

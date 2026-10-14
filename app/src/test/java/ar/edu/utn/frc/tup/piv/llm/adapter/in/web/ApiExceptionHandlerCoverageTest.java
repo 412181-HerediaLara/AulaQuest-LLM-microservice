@@ -15,6 +15,19 @@ class ApiExceptionHandlerCoverageTest {
   private final MockHttpServletRequest request = requestWith(REQUEST_ID);
 
   @Test
+  void anUnreachableVaultIsA503WithoutInternalDetail() {
+    var problem =
+        handler.secretStoreUnavailable(
+            new ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException(
+                new IllegalStateException("connection refused to tpi-vault:8200")),
+            request);
+
+    assertThat(problem.getStatus()).isEqualTo(503);
+    assertThat(problem.getProperties()).containsEntry("error", "secret_store_unavailable");
+    assertThat(problem.getDetail()).doesNotContain("tpi-vault").contains("No se guardó nada");
+  }
+
+  @Test
   void goldenSetSizeMapsToConflictCarryingTheRequestId() {
     var problem = handler.goldenSetSize(new GoldenSetSizeException("too many cases"), request);
 

@@ -103,41 +103,39 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 
 ## F3 — Adapter del Vault
 
-**Aprobaciones:** 0.4 (dependencia) y 0.2 (migración, porque hacen falta `secret_source`,
-`secret_ref` y `secret_version`).
+> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`. Las aprobaciones 0.2 (migración), 0.4
+> (dependencia) y 0.5 (OpenAPI) se dieron el 2026-10-14, junto con la decisión de que **todas las API
+> keys van al Vault**.
 
-1. **Migración** de Diseño §6.1, completa en una sola versión: incluye el alcance, que se usa en F5.
-2. **Dependencia** `spring-vault-core` en `app/pom.xml`. Los adapters `provider-*` no la ven.
-3. **`VaultSecretStore`:**
-   - KV v2 con montaje y prefijo configurables;
-   - AppRole leyendo `role_id` y `secret_id` desde archivos;
-   - CA desde `VAULT_CACERT`;
-   - timeouts de 2 s de conexión y 3 s de lectura.
-4. **Configuración** `llm.credentials.store=local|vault` y las variables de Diseño §12. Actualizar
-   **ADR-003 §4 y `.env.example` en el mismo PR**, porque si no la revisión bloquea el PR.
-5. **Alta a través del puerto y en modo vault con compensación** (Diseño §5): extraer el alta del
-   controlador a `ProviderCredentialService`. Si el insert falla, se borra el secreto.
-5b. **`CachedSecretResolver`** (Diseño §4.4): caché por `(credentialId, secretVersion)` con TTL e
-   invalidación, aplicada solo a secretos `VAULT`.
-6. **Vault local para desarrollo** en `compose.yaml`:
-   - `hashicorp/vault:2.1.1` en modo dev, la misma versión que la plataforma;
-   - un contenedor init que habilita `approle`, crea una política igual a `team-g03` y deja
-     `role_id` y `secret_id` en un volumen.
-   
-   Así se prueba el mismo camino de código que en el servidor.
-7. **Tests de integración** con `org.testcontainers:vault`:
-   - alta;
-   - lectura;
-   - rotación con versión 2;
-   - borrado;
-   - vault caído (503 en el alta y fallo del candidato al invocar);
-   - token vencido con relogin.
+1. **Migración `V99__provider_credentials_vault_and_scope.sql`:** alcance, origen del secreto,
+   referencia y versión, "rotada el", "editada por" y CHECK de coherencia, más
+   `credential_id`/`credential_scope` en `ai_call_log`. Nombre y URL repetidos quedan en la API (ver
+   Diseño §6.1).
+2. **Dependencias:** `spring-vault-core` (versión del BOM de Spring Cloud, 3.2.0) y
+   `org.testcontainers:vault` (test).
+3. **`VaultSecretStore`** (`adapter/out/vault/`), con estas características:
+   - KV v2, AppRole leído de archivos y CA de la plataforma;
+   - timeouts de 2 s para conectar y 3 s para leer;
+   - `SecretCache` por ruta + versión, de 5 minutos como máximo;
+   - borrado de todas las versiones por metadata;
+   - `reachable()` para la línea de estado.
+4. **`RoutingSecretStore`:** escribe siempre en el Vault; local solo en `test`/`workbench`. Sin
+   `VAULT_ADDR`, el servicio no arranca.
+5. **`ProviderCredentialService`:**
+   - en el alta, valida con el adapter, reserva el id, escribe la key en el Vault y después la fila;
+   - si la fila falla, borra la key escrita (compensación);
+   - la máscara real es `gsk_••••a91F`.
+6. **`LegacyCredentialSecretsMigration`:** al arrancar pasa al Vault toda credencial `LOCAL`.
+7. **Vault de desarrollo** en `compose.yaml` (`vault` + `vault-init`, `lab/vault/`), con la misma
+   política `team-g03` de la plataforma. `compose.server.yaml` y `compose.mesh.yaml` apuntan al Vault
+   de la plataforma y montan `.vault/`, que está en `.gitignore`.
+8. **503** `secret_store_unavailable` con el Vault caído. ADR-003 §4 y `.env.example` actualizados.
 
-**Verificación manual en local:**
-1. `docker compose -f compose.yaml up -d`.
-2. Alta de una credencial `fake`.
-3. `vault kv get -mount=secret tpi/g03/llm-providers/global/<id>` muestra el secreto.
-4. En la base, `encrypted_secrets` es `NULL` y `secret_ref` tiene la ruta.
+**Verificación:**
+- `VaultSecretStoreIT` corre contra un Vault 2.1.1 real con el AppRole g03: escribe, lee, versiona
+  y borra, y **no puede** escribir fuera de `tpi/g03/*`.
+- `ProviderCredentialVaultSchemaIT` corre contra Postgres real: la V99, sus restricciones y la
+  migración del legado una sola vez.
 
 ---
 
@@ -258,19 +256,21 @@ y responde 404 o 403 desde B. ADMIN ve las dos.
      - ./.vault/secret_id:/vault/auth/secret_id:ro
      - ./.vault/ca.pem:/vault/tls/ca.pem:ro
    ```
-4. **Imagen nueva** con F3 y F4. Primero desplegar con `LLM_CREDENTIALS_STORE=local` y verificar
-   que no cambió nada. Después cambiar a `vault` en `.env` y reiniciar.
-5. **Migrar las credenciales que ya existen:** rotar cada una desde la pantalla, volviendo a cargar
-   su key. Eso las pasa a `VAULT`. Verificar con
-   `select secret_source, count(*) from llm.provider_credentials where state='ACTIVE' group by 1;`.
+4. **Imagen nueva** con F3 y F4. Ya no existe un modo local para probar antes: la imagen arranca
+   solo con el Vault configurado. Por eso los pasos 1 a 3 van antes del despliegue.
+5. **Las credenciales que ya existen se migran solas** al primer arranque con el Vault. Verificar con
+   `select secret_source, count(*) from llm.provider_credentials group by 1;`: tiene que quedar todo
+   en `VAULT`.
 6. **Retirar `LLM_CREDENTIALS_MASTER_KEY`** solo cuando el conteo de `LOCAL` activas sea 0, y
    **guardar una copia** de la clave por si hay que restaurar un backup viejo de la base.
-7. **Opcional, aparte:** mover los secretos fijos (`LLM_MODERATION_*_API_KEY`, la contraseña de la
-   base) a `secret/tpi/g03/env` con el Vault Agent estándar (`docs/vault-teams.md` de la plataforma).
+7. **Obligatorio (todas las API keys al Vault):** mover las keys de moderación
+   (`LLM_MODERATION_*_API_KEY` y `GROQ_API_KEY`) a `secret/tpi/g03/env` con el Vault Agent estándar
+   (`docs/vault-teams.md` de la plataforma) y sacarlas del `.env`. Lo mismo, opcionalmente, para la
+   contraseña de la base.
 
-**Rollback:** volver a `LLM_CREDENTIALS_STORE=local`. Las credenciales que ya están en `VAULT` se
-siguen leyendo del vault, así que el rollback cambia solo dónde se escriben las altas nuevas. Si
-el vault no está disponible, esas credenciales fallan y la cadena prueba el respaldo siguiente.
+**Rollback:** volver a la imagen anterior **no sirve** una vez migradas las keys, porque la imagen
+vieja no lee del Vault. Antes del despliegue, guardar un backup de `llm.provider_credentials`. Si
+hay que volver atrás, restaurar ese backup junto con la imagen anterior.
 
 ---
 

@@ -7,7 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/** Secretos cifrados en la base con {@code LLM_CREDENTIALS_MASTER_KEY}. */
+/** Secretos cifrados en la base con {@code LLM_CREDENTIALS_MASTER_KEY}. Solo
+ * para leer el legado mientras se migra al Vault y para los tests (ADR-027). */
 @Component
 public class LocalEncryptedSecretStore implements ProviderSecretStorePort {
   /** Cifra y descifra con la clave maestra. */
@@ -24,11 +25,12 @@ public class LocalEncryptedSecretStore implements ProviderSecretStorePort {
   }
 
   /** Serializa el mapa a JSON y lo cifra con un nonce nuevo.
+   * @param slot no se usa: el cifrado local no tiene rutas
    * @param secrets secretos del adapter
    * @return el JSON cifrado y su nonce
    * @throws IllegalArgumentException si el mapa no se puede serializar */
   @Override
-  public SecretHandle store(Map<String, String> secrets) {
+  public SecretHandle store(SecretSlot slot, Map<String, String> secrets) {
     try {
       var encrypted = crypto.encrypt(json.writeValueAsString(secrets));
       return new LocalSecret(encrypted.value(), encrypted.nonce());
@@ -53,5 +55,12 @@ public class LocalEncryptedSecretStore implements ProviderSecretStorePort {
     } catch (JsonProcessingException exception) {
       throw new IllegalStateException("No se pudieron leer los secretos de la credencial", exception);
     }
+  }
+
+  /** Sin efecto: el secreto local vive en la fila, que limpia el repositorio.
+   * @param handle secretos cifrados localmente */
+  @Override
+  public void destroy(SecretHandle handle) {
+    // El secreto local vive en la fila; no hay nada afuera que borrar.
   }
 }

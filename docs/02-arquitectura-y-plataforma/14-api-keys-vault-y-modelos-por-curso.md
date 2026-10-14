@@ -111,8 +111,11 @@ application/service/ModelResolutionService        curso → global, arma la cade
 adapter/in/web/LlmAdminAuthorization              ADMIN usuario | backoffice delegado | docente del curso
 ```
 
-- `LLM_CREDENTIALS_STORE` (`local` o `vault`) decide **dónde se escriben las altas nuevas**. La
-  lectura usa siempre el `secret_source` de cada fila, así que conviven credenciales viejas y nuevas.
+- **Todas las API keys van al Vault** (ADR-027 §8). `RoutingSecretStore` escribe siempre en el
+  Vault. `LLM_CREDENTIALS_STORE=local` solo se admite con los perfiles `test` y `workbench`. La
+  lectura usa el `secret_source` de cada fila. Las filas `LOCAL` que quedan se migran al arrancar
+  (`LegacyCredentialSecretsMigration`, idempotente; si el Vault está caído, reintenta en el próximo
+  arranque).
 - **Alta en modo vault:**
   1. validar con el adapter;
   2. reservar el `id`;
@@ -155,21 +158,18 @@ ALTER TABLE llm.provider_credentials
     OR (secret_source = 'VAULT' AND secret_ref IS NOT NULL AND secret_version IS NOT NULL
        AND encrypted_secrets IS NULL AND secret_nonce IS NULL));
 
--- Unicidad entre credenciales activas, dentro de cada alcance (global o un curso)
-CREATE UNIQUE INDEX provider_credentials_active_name_uq
-  ON llm.provider_credentials (scope, COALESCE(course_cohort_id, '00000000-0000-0000-0000-000000000000'::uuid),
-                               lower(display_name))
-  WHERE state = 'ACTIVE';
-CREATE UNIQUE INDEX provider_credentials_active_endpoint_uq
-  ON llm.provider_credentials (scope, COALESCE(course_cohort_id, '00000000-0000-0000-0000-000000000000'::uuid),
-                               provider_key, COALESCE(public_configuration->>'baseUrl', ''))
-  WHERE state = 'ACTIVE';
+-- Nombre y URL repetidos: los controla la API (409), no la base (ver abajo).
 CREATE INDEX provider_credentials_course_idx
   ON llm.provider_credentials (course_cohort_id) WHERE scope = 'COURSE';
 ```
 
 - Las filas que ya existen quedan `GLOBAL` y `LOCAL` por los defaults, así que la migración no
   pierde datos.
+- **Ni el nombre ni la URL repetidos son índices de la base.** En el servidor ya conviven dos
+  credenciales de Groq con la misma URL (relevado el 2026-10-14), las bases de desarrollo y los
+  tests repiten nombres, y un índice haría fallar la migración. Las reglas "Ya hay un proveedor con
+  ese nombre" y "Ya hay un proveedor con esa URL" de la maqueta las aplica la API (409), dentro de
+  cada alcance, al crear o editar.
 - **No** se pone un índice único sobre `provider_key` solo. Groq, OpenAI y OpenRouter comparten
   `openai-compatible` y tienen que poder convivir. La unicidad es por nombre y por
   `(protocolo, baseUrl)` dentro de cada alcance.
@@ -343,8 +343,8 @@ Ningún mensaje de error incluye la key: `ProviderInvocationGateway.redacted` se
 
 | Variable | Default | Uso |
 |---|---|---|
-| `LLM_CREDENTIALS_STORE` | `local` | Dónde se escriben las altas nuevas: `local` o `vault` |
-| `VAULT_ADDR` | — | `https://tpi-vault.tail767776.ts.net:8200`. Mismo nombre que usa la plataforma. |
+| `LLM_CREDENTIALS_STORE` | `vault` | `local` solo con los perfiles `test` y `workbench`; fuera de ellos el servicio no arranca |
+| `VAULT_ADDR` | — (obligatoria) | `https://tpi-vault.tail767776.ts.net:8200`. Mismo nombre que usa la plataforma. En local, `http://vault:8200` (Vault de desarrollo del compose). |
 | `VAULT_CACERT` | `/vault/tls/ca.pem` | CA de la plataforma, montada de solo lectura |
 | `LLM_VAULT_ROLE_ID_FILE` | `/vault/auth/role_id` | Archivo del alta del equipo |
 | `LLM_VAULT_SECRET_ID_FILE` | `/vault/auth/secret_id` | Ídem |

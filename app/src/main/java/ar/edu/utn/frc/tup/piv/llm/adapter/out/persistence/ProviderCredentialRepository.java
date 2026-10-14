@@ -1,10 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -54,20 +59,61 @@ public class ProviderCredentialRepository {
    * @return la credencial creada. */
   public Credential create(NewCredential input, UUID actor) {
     UUID id = UUID.randomUUID();
+    var encrypted = input.encrypted();
+    return create(
+        new StoredCredential(
+            new CredentialIdentity(id, input.providerKey(), input.name()), null, input.configuration(),
+            new LocalSecret(encrypted.value(), encrypted.nonce()), input.mask()),
+        actor);
+  }
+
+  /** Alta con los secretos ya guardados: en el Vault, o cifrados (ADR-027).
+   * @param input id reservado, curso, datos y referencia al secreto
+   * @param actor usuario que crea la credencial
+   * @return la credencial creada */
+  public Credential create(StoredCredential input, UUID actor) {
+    SecretColumns columns = SecretColumns.of(input.secret());
     jdbc.update(
         "insert into"
             + " llm.provider_credentials(id,provider_key,display_name,public_configuration,"
-            + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id)"
-            + " values(?,?,?,cast(? as jsonb),?,?,?,?)",
-        id,
-        input.providerKey(),
+            + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,scope,course_cohort_id,"
+            + "secret_source,secret_ref,secret_version)"
+            + " values(?,?,?,cast(? as jsonb),?,?,?,?,cast(? as llm.provider_credential_scope),?,"
+            + "cast(? as llm.provider_secret_source),?,?)",
+        input.id(),
+        input.identity().providerKey(),
         input.name(),
         write(input.configuration()),
-        input.encrypted().value(),
-        input.encrypted().nonce(),
+        columns.encrypted(),
+        columns.nonce(),
         input.mask(),
-        actor);
-    return get(id).orElseThrow();
+        actor,
+        input.courseCohortId() == null ? "GLOBAL" : "COURSE",
+        input.courseCohortId(),
+        columns.source(),
+        columns.ref(),
+        columns.version());
+    return get(input.id()).orElseThrow();
+  }
+
+  /** @return ids de las credenciales que todavía tienen el secreto cifrado en la base */
+  public List<UUID> localSecretCredentialIds() {
+    return jdbc.queryForList(
+        "select id from llm.provider_credentials where secret_source='LOCAL' order by created_at", UUID.class);
+  }
+
+  /** Pasa el secreto de una credencial local al Vault y borra el cifrado.
+   * @param id credencial a migrar
+   * @param vault referencia ya escrita en el Vault
+   * @return si se migró (falso si otra instancia ya lo hizo) */
+  public boolean moveSecretToVault(UUID id, VaultSecret vault) {
+    return jdbc.update(
+            "update llm.provider_credentials set secret_source='VAULT',secret_ref=?,secret_version=?,"
+                + "encrypted_secrets=null,secret_nonce=null,updated_at=now() where id=? and secret_source='LOCAL'",
+            vault.path(),
+            vault.version(),
+            id)
+        == EXPECTED_UPDATED_ROWS;
   }
 
   /** Lista las credenciales de proveedor configuradas, sin exponer sus.
@@ -95,19 +141,10 @@ public class ProviderCredentialRepository {
     return jdbc
         .query(
             "select"
-                + " id,provider_key,display_name,public_configuration::text,"
-                + "encrypted_secrets,secret_nonce,secret_mask,state::text,created_at"
+                + " id,provider_key,display_name,public_configuration::text,encrypted_secrets,secret_nonce,"
+                + "secret_mask,state::text,created_at,secret_ref,secret_version,course_cohort_id,rotated_at"
                 + " from llm.provider_credentials where id=?",
-            (rs, row) ->
-                new Credential(
-                    new CredentialIdentity(
-                        rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name")),
-                    new CredentialSecrets(
-                        rs.getBytes("encrypted_secrets"), rs.getBytes("secret_nonce"), rs.getString("secret_mask")),
-                    new CredentialStatus(
-                        map(rs.getString("public_configuration")),
-                        rs.getString("state"),
-                        rs.getTimestamp("created_at").toInstant())),
+            (rs, row) -> credentialOf(rs),
             id)
         .stream()
         .findFirst();
@@ -341,7 +378,7 @@ public class ProviderCredentialRepository {
         + " c.id=d.credential_id";
   }
 
-  private Deployment deploymentRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+  private Deployment deploymentRow(ResultSet rs) throws SQLException {
     return new Deployment(
         new DeploymentIdentity(
             rs.getObject("id", UUID.class),
@@ -367,6 +404,25 @@ public class ProviderCredentialRepository {
     }
   }
 
+  private Credential credentialOf(ResultSet rs) throws SQLException {
+    var rotatedAt = rs.getTimestamp("rotated_at");
+    return new Credential(
+        new CredentialIdentity(
+            rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name")),
+        new CredentialSecrets(
+            rs.getBytes("encrypted_secrets"),
+            rs.getBytes("secret_nonce"),
+            rs.getString("secret_mask"),
+            rs.getString("secret_ref"),
+            rs.getObject("secret_version", Integer.class)),
+        new CredentialStatus(
+            map(rs.getString("public_configuration")),
+            rs.getString("state"),
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getObject("course_cohort_id", UUID.class),
+            rotatedAt == null ? null : rotatedAt.toInstant()));
+  }
+
   private String write(Object value) {
     try {
       return json.writeValueAsString(value);
@@ -381,15 +437,76 @@ public class ProviderCredentialRepository {
    * @param displayName nombre visible de la credencial */
   public record CredentialIdentity(UUID id, String providerKey, String displayName) { }
 
-  /** @param encryptedSecrets secretos cifrados
-   * @param nonce nonce usado para cifrar los secretos
-   * @param mask máscara mostrable de los secretos */
-  public record CredentialSecrets(byte[] encryptedSecrets, byte[] nonce, String mask) { }
+  /** @param encryptedSecrets secretos cifrados (solo legado local)
+   * @param nonce nonce usado para cifrar los secretos (solo legado local)
+   * @param mask máscara mostrable de los secretos
+   * @param secretRef ruta en el Vault, o {@code null} si es local
+   * @param secretVersion versión en el Vault, o {@code null} si es local */
+  public record CredentialSecrets(
+      byte[] encryptedSecrets, byte[] nonce, String mask, String secretRef, Integer secretVersion) {
+    /** Secretos cifrados localmente (legado).
+     * @param encryptedParam secretos cifrados
+     * @param nonceParam nonce usado para cifrar
+     * @param maskParam máscara mostrable */
+    public CredentialSecrets(byte[] encryptedParam, byte[] nonceParam, String maskParam) {
+      this(encryptedParam, nonceParam, maskParam, null, null);
+    }
+
+    /** @return dónde leer los secretos: el Vault si hay ruta, si no el cifrado local */
+    public SecretHandle handle() {
+      return secretRef == null ? new LocalSecret(encryptedSecrets, nonce) : new VaultSecret(secretRef, secretVersion);
+    }
+  }
 
   /** @param configuration configuración pública (no sensible)
    * @param state estado de la credencial
-   * @param createdAt fecha de creación */
-  public record CredentialStatus(Map<String, String> configuration, String state, Instant createdAt) { }
+   * @param createdAt fecha de creación
+   * @param courseCohortId curso dueño, o {@code null} si es global
+   * @param rotatedAt última rotación de la clave, o {@code null} */
+  public record CredentialStatus(
+      Map<String, String> configuration, String state, Instant createdAt, UUID courseCohortId, Instant rotatedAt) {
+    /** Credencial global sin rotaciones.
+     * @param configurationParam configuración pública
+     * @param stateParam estado de la credencial
+     * @param createdAtParam fecha de creación */
+    public CredentialStatus(Map<String, String> configurationParam, String stateParam, Instant createdAtParam) {
+      this(configurationParam, stateParam, createdAtParam, null, null);
+    }
+  }
+
+  /** @param identity id reservado antes de escribir el secreto, protocolo y nombre
+   * @param courseCohortId curso dueño, o {@code null} si es global
+   * @param configuration configuración pública
+   * @param secret referencia al secreto guardado
+   * @param mask máscara mostrable */
+  public record StoredCredential(
+      CredentialIdentity identity, UUID courseCohortId, Map<String, String> configuration, SecretHandle secret,
+      String mask) {
+    /** @return id reservado de la credencial */
+    public UUID id() {
+      return identity.id();
+    }
+
+    /** @return nombre visible */
+    public String name() {
+      return identity.displayName();
+    }
+  }
+
+  /** Columnas de la fila según dónde está el secreto.
+   * @param encrypted secretos cifrados, solo si es local
+   * @param nonce nonce del cifrado, solo si es local
+   * @param source {@code LOCAL} o {@code VAULT}
+   * @param ref ruta en el Vault, solo si es del Vault
+   * @param version versión en el Vault, solo si es del Vault */
+  private record SecretColumns(byte[] encrypted, byte[] nonce, String source, String ref, Integer version) {
+    static SecretColumns of(SecretHandle handle) {
+      return switch (handle) {
+        case LocalSecret local -> new SecretColumns(local.encryptedSecrets(), local.nonce(), "LOCAL", null, null);
+        case VaultSecret vault -> new SecretColumns(null, null, "VAULT", vault.path(), vault.version());
+      };
+    }
+  }
 
   /** Credencial completa, con sus secretos ya cifrados.
    * @param identity id, proveedor y nombre visible
@@ -429,6 +546,16 @@ public class ProviderCredentialRepository {
     /** @return máscara mostrable de los secretos */
     public String mask() {
       return secrets.mask();
+    }
+
+    /** @return dónde leer los secretos de la credencial */
+    public SecretHandle secretHandle() {
+      return secrets.handle();
+    }
+
+    /** @return curso dueño, o {@code null} si es global */
+    public UUID courseCohortId() {
+      return status.courseCohortId();
     }
 
     /** @return estado de la credencial */

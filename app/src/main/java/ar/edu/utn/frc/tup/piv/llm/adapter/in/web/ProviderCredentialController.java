@@ -7,10 +7,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptor
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.UsageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LocalEncryptedSecretStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -65,8 +67,8 @@ public class ProviderCredentialController {
   /** Credenciales y modelos desplegados por proveedor. */
   private final ProviderCredentialRepository repository;
 
-  /** Cifra los secretos de las credenciales antes de persistirlos. */
-  private final EncryptedSecretService crypto;
+  /** Alta de credenciales: la API key va al Vault. */
+  private final ProviderCredentialService credentialService;
 
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
@@ -91,14 +93,28 @@ public class ProviderCredentialController {
   /** Colaboradores de infraestructura de proveedores, agrupados para no inflar
    * el constructor.
    * @param repository credenciales y modelos desplegados por proveedor.
-   * @param crypto cifrado de secretos de credenciales.
+   * @param credentials alta de credenciales con la key en el Vault.
    * @param registry catálogo de adaptadores de proveedor instalados.
    * @param gateway invocación de modelos de proveedor para pruebas */
   public record ProviderStack(
       ProviderCredentialRepository repository,
-      EncryptedSecretService crypto,
+      ProviderCredentialService credentials,
       ProviderRegistry registry,
-      ProviderInvocationGateway gateway) { }
+      ProviderInvocationGateway gateway) {
+    /** Atajo con el cifrado local (tests y workbench).
+     * @param repositoryParam credenciales y modelos
+     * @param crypto cifrado con la clave maestra
+     * @param registryParam protocolos instalados
+     * @param gatewayParam invocación de modelos */
+    public ProviderStack(
+        ProviderCredentialRepository repositoryParam, EncryptedSecretService crypto, ProviderRegistry registryParam,
+        ProviderInvocationGateway gatewayParam) {
+      this(repositoryParam,
+          new ProviderCredentialService(
+              repositoryParam, new LocalEncryptedSecretStore(crypto, new ObjectMapper()), registryParam),
+          registryParam, gatewayParam);
+    }
+  }
 
   /** @param providers colaboradores de infraestructura de proveedores.
    * @param authorizationParam resolución de identidad del llamador.
@@ -114,7 +130,7 @@ public class ProviderCredentialController {
       GatewayExecutor executorParam) {
     this.repository = providers.repository();
     this.executor = executorParam;
-    this.crypto = providers.crypto();
+    this.credentialService = providers.credentials();
     this.registry = providers.registry();
     this.gateway = providers.gateway();
     this.authorization = authorizationParam;
@@ -192,29 +208,14 @@ public class ProviderCredentialController {
   public CredentialSummaryResponse create(
       @Valid @RequestBody CreateCredential request) {
     var actor = authorization.requireModelAdmin();
-    var adapter = registry.required(request.providerKey());
-    Map<String, String> configuration =
-        request.configuration() == null ? Map.of() : Map.copyOf(request.configuration());
-    Map<String, String> secrets =
-        request.secrets() == null ? Map.of() : Map.copyOf(request.secrets());
-    var material =
-        new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
-            adapter.descriptor().key(), configuration, secrets);
-    adapter.validate(material);
-    String encrypted;
-    try {
-      encrypted = json.writeValueAsString(secrets);
-    } catch (Exception exception) {
-      throw new IllegalArgumentException("secrets inválidos", exception);
-    }
     var saved =
-        repository.create(
-            new ProviderCredentialRepository.NewCredential(
-                adapter.descriptor().key(),
-                request.displayName().trim(),
-                configuration,
-                crypto.encrypt(encrypted),
-                "•••• configurada"),
+        credentialService.create(
+            new ProviderCredentialService.NewCredentialCommand(
+                request.providerKey(),
+                request.displayName(),
+                request.configuration() == null ? Map.of() : request.configuration(),
+                request.secrets() == null ? Map.of() : request.secrets(),
+                null),
             actor.delegatedUserId());
     return new CredentialSummaryResponse(
         saved.id(),

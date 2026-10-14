@@ -94,9 +94,18 @@
      ADMIN para lo del curso.
    - La delegación por `backoffice-service` se mantiene, para no romper a ese consumidor.
 
-8. **Las credenciales locales siguen funcionando.** `secret_source = LOCAL | VAULT` permite que
-   convivan. Rotar una credencial local la migra al vault. `LLM_CREDENTIALS_MASTER_KEY` se retira
-   cuando no queda ninguna credencial `LOCAL`.
+8. **Todas las API keys van al Vault, sin excepción** (decidido el 2026-10-14).
+   - No hay modo local para keys nuevas. `LLM_CREDENTIALS_STORE=local` solo se admite con los
+     perfiles `test` y `workbench`, y fuera de ellos el servicio no arranca. Tampoco arranca sin
+     `VAULT_ADDR`.
+   - Las credenciales que siguen cifradas en la base (`secret_source = LOCAL`) se **migran solas**
+     al arrancar (`LegacyCredentialSecretsMigration`): se descifran, se escriben en el Vault y se
+     borra el cifrado. No hace falta volver a cargar ninguna key.
+   - Las keys de moderación que hoy llegan por variable de entorno (`LLM_MODERATION_*_API_KEY`,
+     `GROQ_API_KEY`) pasan a `secret/tpi/g03/env` con el Vault Agent estándar de la plataforma
+     (plan, F8).
+   - `LLM_CREDENTIALS_MASTER_KEY` sigue siendo necesaria mientras exista la siembra del modo fake y
+     haya filas por migrar. Retirarla es un paso aparte (plan, F8).
 
 ## Alternativas descartadas
 

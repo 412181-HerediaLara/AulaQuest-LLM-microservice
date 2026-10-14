@@ -57,6 +57,18 @@ management:
         enabled: true
       show-details: never
 llm:
+  # ADR-027: todas las API keys de proveedores van al Vault de la plataforma. "local" (cifrado con
+  # LLM_CREDENTIALS_MASTER_KEY) solo se admite con los perfiles test y workbench.
+  credentials:
+    store: ${LLM_CREDENTIALS_STORE:vault}
+    cache-ttl: ${LLM_CREDENTIALS_CACHE_TTL:PT5M}
+  vault:
+    uri: ${VAULT_ADDR:}
+    ca-cert: ${VAULT_CACERT:}
+    role-id-file: ${LLM_VAULT_ROLE_ID_FILE:/vault/auth/role_id}
+    secret-id-file: ${LLM_VAULT_SECRET_ID_FILE:/vault/auth/secret_id}
+    kv-mount: ${LLM_VAULT_KV_MOUNT:secret}
+    path-prefix: ${LLM_VAULT_PATH_PREFIX:tpi/g03/llm-providers}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.

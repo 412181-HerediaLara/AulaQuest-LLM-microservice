@@ -23,13 +23,26 @@ import org.junit.jupiter.api.Test;
 class LocalEncryptedSecretStoreTest {
   private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
 
+  private static final ProviderSecretStorePort.SecretSlot SLOT =
+      new ProviderSecretStorePort.SecretSlot(UUID.randomUUID(), null);
+
   private final EncryptedSecretService crypto = new EncryptedSecretService(KEY);
+
+  @Test
+  void destroyingALocalSecretTouchesNothingOutsideTheRow() {
+    var store = new LocalEncryptedSecretStore(crypto, new ObjectMapper());
+    var handle = store.store(SLOT, Map.of("apiKey", "gsk_secreto"));
+
+    store.destroy(handle);
+
+    assertThat(store.resolve(handle)).containsEntry("apiKey", "gsk_secreto");
+  }
 
   @Test
   void storesTheSecretsEncryptedAndResolvesThemBack() {
     var store = new LocalEncryptedSecretStore(crypto, new ObjectMapper());
 
-    var handle = (LocalSecret) store.store(Map.of("apiKey", "gsk_secreto"));
+    var handle = (LocalSecret) store.store(SLOT, Map.of("apiKey", "gsk_secreto"));
 
     assertThat(new String(handle.encryptedSecrets(), StandardCharsets.ISO_8859_1)).doesNotContain("gsk_secreto");
     assertThat(handle.nonce()).hasSize(12);
@@ -57,7 +70,7 @@ class LocalEncryptedSecretStoreTest {
     var json = mock(ObjectMapper.class);
     when(json.writeValueAsString(any())).thenThrow(new JsonProcessingException("roto") { });
 
-    assertThatThrownBy(() -> new LocalEncryptedSecretStore(crypto, json).store(Map.of("apiKey", "x")))
+    assertThatThrownBy(() -> new LocalEncryptedSecretStore(crypto, json).store(SLOT, Map.of("apiKey", "x")))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("secrets inválidos");
   }
