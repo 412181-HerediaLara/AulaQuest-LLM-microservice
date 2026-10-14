@@ -52,6 +52,12 @@ F1 no depende de F2 ni de F3. Conviene hacerla primero, porque destraba al front
 
 ## F1 — Autorización por usuario (front → Gateway → llm-service)
 
+> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso` (commit `ee44499ea`). Implementado en
+> `GatewayUserSupport`, `GoldenSetAuthorization.requireModelAdmin()` y
+> `CourseAuthorization.requireCourseManager(...)`. **A verificar:** `isActiveTeacher()` acepta los
+> roles `TEACHER` y `DOCENTE` pero no `PROFESSOR`. Ya era así antes de F1, pero puede dejar afuera
+> al docente cuando cargue keys del curso (F5). Hay que confirmarlo contra courses-service.
+
 **Objetivo:** que un usuario ADMIN que llega por el Gateway pueda usar los endpoints de
 credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 
@@ -78,13 +84,20 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 
 ## F2 — Puerto de secretos, sin cambio de comportamiento
 
-1. Crear `ProviderSecretStorePort` (`store`, `resolve`, `destroy`) en `application/port/out/`.
-2. Crear `LocalEncryptedSecretStore`, que envuelve `EncryptedSecretService` sin cambiar el formato.
-3. `ProviderInvocationGateway.material()` y el alta de `ProviderCredentialController` pasan a usar el puerto.
-4. Crear `CachedSecretResolver` (Diseño §4.4) con TTL configurable.
+> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`.
 
-**Verificación:** toda la suite actual en verde, sin tocar tests existentes. Agregar tests unitarios
-del puerto y de la caché (vencimiento e invalidación).
+1. `ProviderSecretStorePort` (`store`, `resolve`) en `application/port/out/`, con
+   `SecretHandle` sellado. Por ahora solo existe `LocalSecret`; F3 suma `VaultSecret`.
+2. `LocalEncryptedSecretStore` en `adapter/out/ai/`, junto a `EncryptedSecretService`. Envuelve el
+   cifrado sin cambiar el formato: las credenciales cifradas antes siguen leyéndose igual.
+3. `ProviderInvocationGateway.material()` lee los secretos solo a través del puerto. El constructor
+   anterior se mantiene como atajo al almacén local, para no tocar los tests existentes.
+4. **Pasan a F3**, porque recién ahí tienen sentido:
+   - la caché (`CachedSecretResolver`), ya que descifrar localmente no necesita caché;
+   - el alta a través del puerto, que se mueve junto con la extracción del servicio de credenciales.
+
+**Verificación:** la suite actual pasa sin tocar sus aserciones, más `LocalEncryptedSecretStoreTest`
+(ida y vuelta, formato anterior, errores y el gateway leyendo por el puerto).
 
 ---
 
@@ -102,7 +115,10 @@ del puerto y de la caché (vencimiento e invalidación).
    - timeouts de 2 s de conexión y 3 s de lectura.
 4. **Configuración** `llm.credentials.store=local|vault` y las variables de Diseño §12. Actualizar
    **ADR-003 §4 y `.env.example` en el mismo PR**, porque si no la revisión bloquea el PR.
-5. **Alta en modo vault con compensación** (Diseño §5): si el insert falla, se borra el secreto.
+5. **Alta a través del puerto y en modo vault con compensación** (Diseño §5): extraer el alta del
+   controlador a `ProviderCredentialService`. Si el insert falla, se borra el secreto.
+5b. **`CachedSecretResolver`** (Diseño §4.4): caché por `(credentialId, secretVersion)` con TTL e
+   invalidación, aplicada solo a secretos `VAULT`.
 6. **Vault local para desarrollo** en `compose.yaml`:
    - `hashicorp/vault:2.1.1` en modo dev, la misma versión que la plataforma;
    - un contenedor init que habilita `approle`, crea una política igual a `team-g03` y deja

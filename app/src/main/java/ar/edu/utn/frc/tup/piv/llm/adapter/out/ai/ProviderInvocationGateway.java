@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
@@ -8,11 +9,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
-import java.util.Map;
 import java.util.function.Consumer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Core gateway: decrypts only at the boundary and delegates to the selected
@@ -22,20 +22,24 @@ public class ProviderInvocationGateway {
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
 
-  /** Descifra los secretos de las credenciales al momento de invocar. */
-  private final EncryptedSecretService secrets;
-
-  /** Deserializa los secretos descifrados de la credencial. */
-  private final ObjectMapper json;
+  /** Único camino para leer en claro los secretos de una credencial. */
+  private final ProviderSecretStorePort secretStore;
 
   /** @param registryParam catálogo de adaptadores de proveedor instalados.
+   * @param secretStoreParam almacén de secretos de las credenciales. */
+  @Autowired
+  public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam) {
+    this.registry = registryParam;
+    this.secretStore = secretStoreParam;
+  }
+
+  /** Atajo con el almacén local (secretos cifrados con la clave maestra).
+   * @param registryParam catálogo de adaptadores de proveedor instalados.
    * @param secretsParam servicio de descifrado de secretos.
    * @param jsonParam deserializador de secretos. */
   public ProviderInvocationGateway(
       ProviderRegistry registryParam, EncryptedSecretService secretsParam, ObjectMapper jsonParam) {
-    this.registry = registryParam;
-    this.secrets = secretsParam;
-    this.json = jsonParam;
+    this(registryParam, new LocalEncryptedSecretStore(secretsParam, jsonParam));
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)
@@ -142,12 +146,10 @@ public class ProviderInvocationGateway {
    * @throws ProviderException si no se puede descifrar o deserializar */
   public ProviderCredentialMaterial material(ProviderCredentialRepository.Credential credential) {
     try {
-      Map<String, String> decrypted =
-          json.readValue(
-              secrets.decrypt(credential.encryptedSecrets(), credential.nonce()),
-              new TypeReference<>() { });
-      return new ProviderCredentialMaterial(
-          credential.providerKey(), credential.configuration(), decrypted);
+      var secrets =
+          secretStore.resolve(
+              new ProviderSecretStorePort.LocalSecret(credential.encryptedSecrets(), credential.nonce()));
+      return new ProviderCredentialMaterial(credential.providerKey(), credential.configuration(), secrets);
     } catch (Exception exception) {
       throw new ProviderException(
           "INVALID_CREDENTIAL", "No se pudo preparar la credencial del proveedor", exception);
