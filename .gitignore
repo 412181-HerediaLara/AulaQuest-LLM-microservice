@@ -48,6 +48,7 @@ llm-workbench/.angular/
 llm-workbench/out-tsc/
 llm-workbench/test-results/
 llm-workbench/playwright-report/
+llm-workbench/coverage/
 labs/**/node_modules/
 labs/**/dist/
 labs/**/.angular/
