@@ -33,7 +33,7 @@ Ejecuta siempre las verificaciones pertinentes antes de dar una tarea por finali
 ./mvnw jacoco:report
 
 # ==========================================
-# Frontend: Angular 21 (Septiembre 2026)
+# Frontend: Angular 22 (Septiembre 2026)
 # ==========================================
 # ⚠️ No aplica a este repo: no hay package.json ni frontend en este checkout.
 # El monolito Angular compartido vive en su propio repo; estos comandos y la
@@ -67,7 +67,7 @@ docker compose -f compose.yaml logs -f llm-service
   `rag_documents`, EP-09); no asumir soporte adicional (índices, dimensiones) más allá de lo que
   la migración vigente define, salvo instrucción explícita.
 - **Mensajería Asíncrona:** Apache Kafka (bus de eventos de plataforma proveído por Tema 11) + cola interna con PostgreSQL (`SKIP LOCKED`) para workers diferidos.
-- **Frontend:** Monolito compartido Angular 21 (Septiembre 2026), TypeScript estricto, servido por Nginx en el borde.
+- **Frontend:** Monolito compartido Angular 22 (Septiembre 2026), TypeScript estricto, servido por Nginx en el borde.
 - **AI Gateway Interno (Módulo M1):** Componente Java interno que envuelve toda interacción con modelos de lenguaje. **Ningún controller, worker o servicio frontend llama a un proveedor LLM de forma directa.**
 - **Política de Lenguaje (ADR-005):** **Java Spring Boot exclusivo.** No se utiliza Python como microservicio en la plataforma.
 - **Trazabilidad y Contexto Transversal:**
@@ -114,7 +114,7 @@ Debes detener la ejecución y formular una pregunta clara al usuario si:
 
 ## 4. Estándares de Código y Buenas Prácticas (Senior Style)
 
-### A. Frontend: Angular 21 (Septiembre 2026)
+### A. Frontend: Angular 22 (Septiembre 2026)
 
 > ⚠️ **No aplica a este repo.** `llm-service` es hoy backend puro (sin `package.json` ni carpeta de
 > frontend en este checkout). Esta subsección documenta el estilo del monolito Angular compartido,
@@ -135,7 +135,7 @@ Debes detener la ejecución y formular una pregunta clara al usuario si:
 4. **ChangeDetection OnPush:** Todo componente debe declarar `changeDetection: ChangeDetectionStrategy.OnPush`.
 5. **Componentes 100% Standalone:** Cero módulos `NgModule`. Rutas hijas en el `.routes.ts` propio de Tema 07.
 
-#### Ejemplo Frontend (Angular 21):
+#### Ejemplo Frontend (Angular 22):
 
 ```typescript
 // ✅ BUENO: Standalone, templateUrl/styleUrl, Signals, inject(), OnPush
