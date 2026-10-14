@@ -21,9 +21,15 @@ export class GatewayBudgetPolicyPanelComponent {
   readonly cost = signal<Record<GatewayBudgetFunction, string>>({ EVALUATOR: '', TUTOR: '' });
   readonly reason = signal<Record<GatewayBudgetFunction, string>>({ EVALUATOR: '', TUTOR: '' });
   readonly validation = signal<Record<GatewayBudgetFunction, string>>({ EVALUATOR: '', TUTOR: '' });
+  // Lista fija de funciones del panel. Si el backend llegara a admitir una tercera
+  // función de presupuesto, esta pantalla no la listaría ni la mostraría: solo
+  // renderiza (y valida) EVALUATOR y TUTOR.
   readonly functions: readonly GatewayBudgetFunction[] = ['EVALUATOR', 'TUTOR'];
 
   constructor() {
+    // Este effect() solo HIDRATA los inputs con la política vigente cuando los tres
+    // campos de la función están vacíos. Es intencional: si el usuario ya escribió
+    // algo (aunque la política se recargue o llegue después), no se pisa lo que tipeó.
     effect(() => {
       for (const key of this.functions) {
         const current = this.current(key);
