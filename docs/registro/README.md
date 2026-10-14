@@ -10,6 +10,9 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-13 | [onnx-default-embeddings](2026-10-13-onnx-default-embeddings.md) | El equipo adopta ONNX local como proveedor de embeddings por defecto (Opción A de ADR-023): ADR-006 recobra vigencia y ADR-026 pasa a revertir; la prueba de recursos en el pod (F. Soria) queda pendiente de formalizar |
+| 2026-10-13 | [adr-025-revision-rag](2026-10-13-adr-025-revision-rag.md) | El `ADR-025` (carpeta `adr/`, doble RAG) se sincroniza con la medición de embeddings, ADR-026 y 3 de los 4 puntos del contrato con Tema 02; **no** cierra el modo SIN IA ni la decisión estructural |
+| 2026-10-13 | [numeracion-adr-colision](2026-10-13-numeracion-adr-colision.md) | Hallazgo: los `ADR-024`/`ADR-025` del registro narrado y de la carpeta `adr/` colisionan; se adopta la regla "serie + número" y se difiere la renumeración |
 | 2026-10-12 | [tutor-privacidad-de-la-solucion-de-referencia](2026-10-12-tutor-privacidad-de-la-solucion-de-referencia.md) | Pruebas P01 a P08 pedidas por Tema 05: la solución de referencia no llega al modelo ni queda en historial, auditoría, idempotencia ni logs; el log de fallas del modelo deja de incluir el mensaje del proveedor |
 | 2026-10-12 | [generador-productor-demo](2026-10-12-generador-productor-demo.md) | Tercer productor `demo` del generador: material de prueba y modelo fake para que Tema 04 pruebe la conexión; sin migraciones ni contratos |
 | 2026-10-12 | [tutor-smoke-desplegado](2026-10-12-tutor-smoke-desplegado.md) | Script para comprobar el tutor ya desplegado, con el modelo real, por el servicio o por el API Gateway; no es de solo lectura; ejecutado en local con el bot y con el modelo real, todavía no en el servidor |

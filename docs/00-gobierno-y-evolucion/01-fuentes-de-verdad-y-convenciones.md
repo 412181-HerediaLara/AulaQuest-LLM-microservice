@@ -95,7 +95,7 @@ Los service IDs canónicos son `practice-service`, `challenges-service`, `course
 | `practice-service` | `llm.tutor.interact`; desde el 2026-09-13 también publica el cierre de intento y consume el score del evaluador (🟡 nombre de scope todavía no acordado) |
 | `challenges-service` | — ya no llama directo a `llm-service` (🟡 retirado; antes `llm.evaluation.read`). La nota y la apelación del alumno las llama `practice-service` (`llm.evaluation.read`, `llm.evaluation.appeal`) |
 | `courses-service` | `llm.calibration.read`, `llm.pending.read` |
-| `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025) |
+| `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025 del registro narrado) |
 
 - `practice-service` invoca tutoría por M2M. Desde el 2026-09-13, también publica el cierre de
   intento (con la transcripción) y recibe el resultado del evaluador — reemplaza en ambos roles a
