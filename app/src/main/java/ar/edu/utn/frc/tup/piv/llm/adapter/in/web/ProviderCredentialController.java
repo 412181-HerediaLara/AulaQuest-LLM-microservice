@@ -340,10 +340,12 @@ public class ProviderCredentialController {
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
+   * Los docentes pueden leerlo para calcular y ejecutar la calibración de su
+   * curso; la administración del modelo conserva la autorización de ADMIN.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
-    authorize();
+    authorization.requireHumanTeacherOrService();
     return ResponseEntity.ok(
         repository.calibrationTarget().map(ProviderCredentialController::toDeployment).orElse(null));
   }

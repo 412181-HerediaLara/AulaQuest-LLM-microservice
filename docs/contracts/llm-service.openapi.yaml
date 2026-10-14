@@ -832,6 +832,7 @@ paths:
   /admin/evaluator-models/calibration-target:
     get:
       summary: Get the candidate selected for calibration
+      description: Read-only endpoint available to an authenticated teacher or ADMIN so the course calibration flow can estimate context with the selected model. Managing credentials, candidates, activation, and selection remains ADMIN-only.
       operationId: getCalibrationTarget
       security: [{gatewayUser: []}]
       responses: {'200': {description: Despliegue objetivo de calibración, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
