@@ -72,8 +72,8 @@ describe('RegisterCredentialDialogComponent · probar conexión', () => {
 });
 
 describe('RegisterCredentialDialogComponent · URLs base sugeridas', () => {
-  it('ofrece cinco URL base HTTPS', () => {
-    expect(OPENAI_COMPATIBLE_BASE_URL_PRESETS).toHaveLength(5);
+  it('ofrece seis URL base HTTPS', () => {
+    expect(OPENAI_COMPATIBLE_BASE_URL_PRESETS).toHaveLength(6);
     expect(OPENAI_COMPATIBLE_BASE_URL_PRESETS.every((p) => p.url.startsWith('https://'))).toBe(true);
   });
 
