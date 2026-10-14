@@ -82,13 +82,12 @@ public class RequiredResourceRepository implements RequiredResourceRegistryPort 
 
   /** Persists a complete-sync audit record, tolerating a repeated batch. */
   @Override
-  public void saveSyncBatch(UUID syncBatchId, long snapshotVersion, String requestId,
-      String traceparent, int itemCount, int appliedCount, int rejectedCount) {
+  public void saveSyncBatch(SyncBatch batch) {
     jdbc.update("insert into llm.calibration_required_resource_sync_batches (sync_batch_id,"
             + "snapshot_version,request_id,traceparent,item_count,applied_count,rejected_count)"
             + " values (?,?,?,?,?,?,?) on conflict do nothing",
-        syncBatchId, snapshotVersion, requestId, traceparent, itemCount, appliedCount,
-        rejectedCount);
+        batch.syncBatchId(), batch.snapshotVersion(), batch.requestId(), batch.traceparent(),
+        batch.itemCount(), batch.appliedCount(), batch.rejectedCount());
   }
 
   private static Timestamp instant(Instant value) {

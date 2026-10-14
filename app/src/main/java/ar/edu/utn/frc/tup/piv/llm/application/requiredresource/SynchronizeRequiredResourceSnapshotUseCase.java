@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.requiredresource;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RequiredResourceRegistryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RequiredResourceRegistryPort.SyncBatch;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import java.time.Instant;
 import java.util.List;
@@ -29,8 +30,8 @@ public class SynchronizeRequiredResourceSnapshotUseCase {
     for (SyncItem item : command.items()) {
       applied += applyItem(item) ? 1 : 0;
     }
-    registry.saveSyncBatch(command.syncBatchId(), command.snapshotVersion(), command.requestId(),
-        command.traceparent(), command.items().size(), applied, 0);
+    registry.saveSyncBatch(new SyncBatch(command.syncBatchId(), command.snapshotVersion(),
+        command.requestId(), command.traceparent(), command.items().size(), applied, 0));
     return applied;
   }
 
