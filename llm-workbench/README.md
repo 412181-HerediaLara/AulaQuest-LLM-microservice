@@ -7,6 +7,26 @@ Workbench Angular 21 del Tema 07 (sesión de laboratorio, cohortes, rúbricas, p
 - Node.js compatible con Angular 21.
 - Dependencias instaladas con `npm install` (no hay `package-lock.json` versionado en esta carpeta).
 
+## Instalación del UI kit privado
+
+Este Workbench depende del paquete de componentes `@2026-p4-fe/ui`, publicado en **GitHub Packages** como paquete **privado**. `npm install` falla con un 404 de registro si no tenés configurado el acceso, porque el paquete no está en el registro público de npm.
+
+Antes de `npm install`:
+
+1. **Acceso a la organización:** tu cuenta de GitHub debe pertenecer a la organización `2026-P4-FE` (quien publica y posee el paquete). Sin membresía, el token no puede leer el paquete aunque tenga el permiso correcto.
+2. **Personal Access Token (classic):** creá un token de GitHub con el permiso `read:packages`. Exportalo en el entorno como `NPM_TOKEN` antes de instalar:
+
+   ```bash
+   export NPM_TOKEN=<tu_token_con_permiso_read:packages>
+   npm install
+   ```
+
+3. La configuración del registro para el scope `@2026-p4-fe` debe apuntar a GitHub Packages (`https://npm.pkg.github.com`). Si el repo no trae esa configuración en un `.npmrc`, agregala vos (o configurá el registro con `npm config`) usando `NPM_TOKEN` como credencial; nunca dejes el token escrito en el repo.
+
+El detalle de publicación, versiones y uso de los componentes está en el README del kit: <https://github.com/2026-P4-FE/2026-PIV-TPI-UI-KIT>.
+
+> Esta sección no incluye ningún token ni credencial real: `NPM_TOKEN` se provee por variable de entorno, fuera del repositorio.
+
 ## Scripts disponibles
 
 | Comando | Qué hace |
