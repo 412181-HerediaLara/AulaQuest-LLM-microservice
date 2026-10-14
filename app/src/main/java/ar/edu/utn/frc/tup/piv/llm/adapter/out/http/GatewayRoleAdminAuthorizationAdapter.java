@@ -12,10 +12,12 @@ import org.springframework.stereotype.Component;
 /** Resolves administrative authority from Gateway identity headers. */
 @Component
 public class GatewayRoleAdminAuthorizationAdapter implements SkillAuthorizationPort {
-  /** Explicit constructor required by the configured PMD rules for component classes. */
-  @SuppressWarnings("PMD.UnnecessaryConstructor") // Spring creates this stateless component.
+  /** Rol de plataforma que habilita la administración. */
+  private final String adminRole;
+
+  /** Fija el rol administrativo exigido por el adaptador. */
   public GatewayRoleAdminAuthorizationAdapter() {
-    // Spring creates this stateless component without collaborators.
+    this.adminRole = "ADMIN";
   }
 
   /** {@inheritDoc} */
@@ -26,6 +28,6 @@ public class GatewayRoleAdminAuthorizationAdapter implements SkillAuthorizationP
         || !userId.toString().equals(authentication.getName())) {
       return false;
     }
-    return GatewayIdentitySupport.detailsOf(authentication).userRoles().contains("ADMIN");
+    return GatewayIdentitySupport.detailsOf(authentication).userRoles().contains(adminRole);
   }
 }

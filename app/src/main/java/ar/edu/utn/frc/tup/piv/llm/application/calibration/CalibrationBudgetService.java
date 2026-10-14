@@ -27,7 +27,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Calculates safe estimates and reserves Gateway quota for calibration runs. */
 @Service
-@SuppressWarnings("PMD.CommentSize")
 public class CalibrationBudgetService {
   /** Minimum reservation lease accepted by the service. */
   private static final long MIN_RESERVATION_LEASE_SECONDS = 1;
@@ -266,16 +265,6 @@ public class CalibrationBudgetService {
    */
   private record OptionalCollaborators(CalibrationAuditPort audit, SkillManagementUseCase skills) { }
 
-  /** Immutable inputs for a quota hold.
-   * @param draftId draft
-   * @param runId run
-   * @param deploymentId deployment
-   * @param calls calls
-   * @param tokens tokens
-   * @param costUsd cost
-   * @param leaseUntil expiry
-   * @param actor caller
-   */
   public record ReservationCommand(UUID draftId, UUID runId, UUID deploymentId, int calls,
       long tokens, double costUsd, Instant leaseUntil, CallerIdentity actor) { }
 

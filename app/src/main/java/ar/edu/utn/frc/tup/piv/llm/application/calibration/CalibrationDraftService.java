@@ -27,7 +27,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Calibration draft use cases and authorization-aware selection checks. */
 @Service
-@SuppressWarnings("PMD.CommentSize")
 public class CalibrationDraftService {
   /** Maximum administrator page size. */
   private static final int MAX_ADMIN_PAGE_SIZE = 100;
@@ -55,16 +54,8 @@ public class CalibrationDraftService {
   private final ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
       skillProfileSnapshots;
 
-  /** @param authorizationParam resource authorization
-   * @param draftsParam draft lookup
-   * @param auditParam audit boundary
-   * @param skillsParam skill use case
-   * @param budgetParam budget validation
-   * @param runDispatcherParam run dispatcher
-   * @param skillProfileSnapshotsParam skill profile snapshot orchestration
-   */
   @org.springframework.beans.factory.annotation.Autowired
-  public CalibrationDraftService(
+  CalibrationDraftService(
       CalibrationResourceAuthorization authorizationParam,
       CalibrationDraftPort draftsParam,
       CalibrationAuditPort auditParam,
@@ -82,7 +73,7 @@ public class CalibrationDraftService {
     this.skillProfileSnapshots = skillProfileSnapshotsParam;
   }
 
-  /** Compatibility constructor for tests and existing direct callers.
+  /**
    * @param authorizationParam resource authorization
    * @param draftsParam draft lookup
    * @param auditParam audit boundary
@@ -137,16 +128,6 @@ public class CalibrationDraftService {
    */
   public record DraftSkillUploadResult(UUID skillVersionId, long revision) { }
 
-  /** Inputs for an atomic draft skill upload.
-   * @param courseId course scope
-   * @param draftId owned draft
-   * @param expectedRevision optimistic draft revision
-   * @param skillKey stable skill key
-   * @param name display name
-   * @param description safe metadata description
-   * @param markdown uploaded Markdown
-   * @param actor trusted caller identity
-   */
   public record DraftSkillUploadCommand(UUID courseId, UUID draftId, long expectedRevision,
       String skillKey, String name, String description, String markdown, CallerIdentity actor) { }
 
@@ -186,7 +167,7 @@ public class CalibrationDraftService {
     return selection;
   }
 
-  /** Creates a private draft without starting a run or invoking a provider.
+  /**
    * @param courseId course/cohort scope
    * @param challengeId optional challenge scope
    * @param baseline safe JSON baseline
@@ -211,7 +192,7 @@ public class CalibrationDraftService {
     return created;
   }
 
-  /** Updates an editable private draft using optimistic revision control.
+  /**
    * @param draftId draft identifier
    * @param expectedRevision submitted revision
    * @param baseline safe JSON baseline
@@ -317,7 +298,7 @@ public class CalibrationDraftService {
     return abandoned;
   }
 
-  /** Reads minimized draft metadata for a confirmed administrator and audits the access.
+  /** Reads minimized administrator draft metadata.
    * @param page zero-based page
    * @param size bounded page size
    * @param reason mandatory administrative purpose
@@ -366,16 +347,6 @@ public class CalibrationDraftService {
             Map.of("draftId", draft.draftId().toString()), Instant.now()))));
   }
 
-  /** Minimized administrator-facing draft metadata.
-   * @param draftId draft identifier
-   * @param courseId course scope
-   * @param challengeId challenge scope
-   * @param targetType target type
-   * @param revision revision
-   * @param state state
-   * @param createdAt creation timestamp
-   * @param updatedAt update timestamp
-   */
   public record AdminDraft(UUID draftId, UUID courseId, UUID challengeId,
       String targetType, long revision, String state, Instant createdAt, Instant updatedAt) {
     private static AdminDraft from(CalibrationDraft draft) {

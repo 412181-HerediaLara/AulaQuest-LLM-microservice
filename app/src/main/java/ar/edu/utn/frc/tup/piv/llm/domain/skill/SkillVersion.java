@@ -3,19 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.skill;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Immutable Markdown version belonging to a skill artifact.
- * @param skillVersionId immutable version identifier
- * @param artifactId owning artifact
- * @param versionNumber family version number
- * @param contentMarkdown validated Markdown
- * @param contentHash SHA-256 content hash
- * @param state lifecycle state
- * @param createdByUserId author identifier
- * @param createdAt creation timestamp
- * @param publishedAt publication timestamp
- * @param sourceSkillVersionId source for a clone, when applicable
- */
-@SuppressWarnings("PMD.CommentSize")
+// Immutable Markdown version belonging to a skill artifact.
 public record SkillVersion(
     UUID skillVersionId,
     UUID artifactId,
@@ -27,17 +15,7 @@ public record SkillVersion(
     Instant createdAt,
     Instant publishedAt,
     UUID sourceSkillVersionId) {
-  /** Validates immutable version invariants.
-   * @param skillVersionId immutable version identifier
-   * @param artifactId owning artifact
-   * @param versionNumber family version number
-   * @param contentMarkdown validated Markdown
-   * @param contentHash SHA-256 content hash
-   * @param state lifecycle state
-   * @param createdByUserId author identifier
-   * @param createdAt creation timestamp
-   * @param publishedAt publication timestamp
-   * @param sourceSkillVersionId source for a clone, when applicable */
+  /** Validates immutable version invariants. */
   public SkillVersion {
     if (skillVersionId == null || artifactId == null) {
       throw new IllegalArgumentException("Skill version identity is required");

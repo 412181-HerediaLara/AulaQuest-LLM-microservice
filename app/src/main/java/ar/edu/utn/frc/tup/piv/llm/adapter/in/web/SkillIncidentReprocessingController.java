@@ -20,7 +20,6 @@ import org.springframework.web.server.ResponseStatusException;
 /** Administrative HTTP entry point for safe skill incident reprocessing. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/skill-incidents")
-@SuppressWarnings("PMD.CommentSize")
 public class SkillIncidentReprocessingController {
   /** Longitud máxima admitida de {@code Idempotency-Key}. */
   private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 255;
@@ -38,7 +37,7 @@ public class SkillIncidentReprocessingController {
     this.reprocessor = reprocessorParam;
   }
 
-  /** Starts or resumes safe reprocessing for one affected attempt.
+  /**
    * @param incidentId resolved incident to process
    * @param idempotencyKey request idempotency key
    * @param requestId correlation identifier

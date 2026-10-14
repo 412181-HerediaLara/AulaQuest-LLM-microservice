@@ -28,7 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Persistencia de las skills de evaluador habilitadas por curso y su catálogo. */
 @Repository
-@SuppressWarnings("PMD.CommentSize")
 public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     CalibrationEvaluatorSkillsPort, EvaluatorCourseSkillsPort {
 
@@ -223,7 +222,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
 
   /** Indica si el curso ya tiene una selección explícita de skills.
    * @param courseId curso a consultar
-   * @return true cuando existe al menos una configuración, incluso si todas están inactivas
+   * @return true cuando existe una configuración, aunque todas estén inactivas
    */
   public boolean hasCourseSkillAssignments(UUID courseId) {
     Boolean assigned = jdbc.queryForObject(
@@ -314,17 +313,12 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         skill.isAuditFlagged());
   }
 
-  /** Clona una skill existente creando una copia privada ligada al usuario destino.
-   * Sólo se clonan skills públicas (D-120) y la clave destino debe estar libre:
-   * {@link #saveSkill} hace upsert, así que sin esta comprobación clonar sobre una
-   * clave existente **sobrescribía** la skill de otro autor en lugar de fallar.
+  /** Clona una skill pública como copia privada del usuario destino (D-120).
    * @param originKey clave de la skill origen.
    * @param targetKey nueva clave de la skill clonada.
    * @param targetName nuevo nombre visible.
    * @param targetAuthorId id del autor de la copia.
-   * @return la nueva skill clonada.
-   * @throws IllegalArgumentException si el origen no es público o la clave destino
-   *     ya existe. */
+   * @return la nueva skill clonada; falla si el origen no es público. */
   @Transactional
   public EvaluatorSkill cloneSkill(String originKey, String targetKey, String targetName, UUID targetAuthorId) {
     EvaluatorSkill origin = findByKey(originKey)
@@ -699,24 +693,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     lockCourse(courseId);
   }
 
-  /** Definición de una skill del evaluador con metadatos y versionado.
-   * @param skillKey clave única de la skill.
-   * @param name nombre visible de la skill.
-   * @param description descripción de la skill.
-   * @param toolType tipo de herramienta que implementa la skill.
-   * @param systemInstruction instrucción de sistema asociada a la skill.
-   * @param enabledByDefault si está habilitada por defecto.
-   * @param authorId docente creador de la skill.
-   * @param version número de versión.
-   * @param visibility visibilidad PUBLIC o PRIVATE.
-   * @param state estado de ciclo de vida.
-   * @param publishedAt fecha de publicación.
-   * @param contentHash hash sha256 del contenido.
-   * @param executionOrder orden de ejecución.
-   * @param clonedFromSkillKey clave de la skill origen si es clon.
-   * @param clonedFromVersion versión de la skill origen.
-   * @param isAuditFlagged si está marcada para auditoría.
-   */
+  // Skill del evaluador con metadatos y versionado.
   public record EvaluatorSkill(
       String skillKey,
       String name,
@@ -735,8 +712,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
       Integer clonedFromVersion,
       boolean isAuditFlagged) {
 
-    /** Constructor con campos mínimos.
-     * @param paramSkillKey clave de la skill.
+    /** @param paramSkillKey clave de la skill.
      * @param paramName nombre visible.
      * @param paramDescription descripción.
      * @param paramToolType tipo de herramienta.
@@ -769,20 +745,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     }
   }
 
-  /** Vista de una skill del evaluador para un curso específico.
-   * @param skillKey clave única de la skill.
-   * @param name nombre visible de la skill.
-   * @param description descripción de la skill.
-   * @param toolType tipo de herramienta que implementa la skill.
-   * @param systemInstruction instrucción de sistema asociada a la skill.
-   * @param isActive si la skill está activa para el curso.
-   * @param authorId docente creador de la skill.
-   * @param version número de versión.
-   * @param visibility PUBLIC o PRIVATE.
-   * @param state estado de ciclo de vida.
-   * @param publishedAt fecha de publicación.
-   * @param contentHash hash sha256 del contenido.
-   * @param executionOrder orden de ejecución. */
+  // Skill del evaluador con su estado de activación en un curso.
   public record CourseSkillView(
       String skillKey,
       String name,
@@ -798,8 +761,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
       String contentHash,
       int executionOrder) {
 
-    /** Constructor con campos mínimos.
-     * @param paramSkillKey clave de la skill.
+    /** @param paramSkillKey clave de la skill.
      * @param paramName nombre visible.
      * @param paramDescription descripción.
      * @param paramToolType tipo de herramienta.
@@ -829,15 +791,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     }
   }
 
-  /** Vista de una skill marcada como favorita por un usuario.
-   * @param userId usuario que marcó el favorito.
-   * @param skillKey clave de la skill.
-   * @param version versión a la que quedó fijado el favorito.
-   * @param name nombre visible.
-   * @param description descripción.
-   * @param currentSkillVersion versión actual disponible en el catálogo.
-   * @param isVersionMatching si la versión fijada coincide con la actual.
-   * @param isAvailable si la skill sigue disponible para el usuario. */
+  // Skill marcada como favorita por un usuario.
   public record SkillFavoriteView(
       UUID userId,
       String skillKey,

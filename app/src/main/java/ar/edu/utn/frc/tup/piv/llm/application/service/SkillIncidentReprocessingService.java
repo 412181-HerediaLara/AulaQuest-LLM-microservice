@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessing
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.AttemptSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.IncidentSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.PendingReprocessingRun;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.ReenqueueRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.ReprocessingRun;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.SkillVersionSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.ReprocessingStatus;
@@ -239,12 +240,13 @@ public class SkillIncidentReprocessingService implements ReprocessSkillIncidentU
       }
       boolean reenqueued =
           reprocessing.reenqueueAttempt(
-              command.targetAttemptId(),
-              command.incidentId(),
-              command.reason(),
-              idempotencyKey,
-              command.requestId(),
-              command.traceparent());
+              new ReenqueueRequest(
+                  command.targetAttemptId(),
+                  command.incidentId(),
+                  command.reason(),
+                  idempotencyKey,
+                  command.requestId(),
+                  command.traceparent()));
       if (!reenqueued) {
         throw new IllegalStateException(
             "El intento " + command.targetAttemptId() + " no se pudo reencolar");

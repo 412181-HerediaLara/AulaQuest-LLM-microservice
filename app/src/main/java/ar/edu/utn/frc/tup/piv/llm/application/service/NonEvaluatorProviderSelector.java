@@ -13,14 +13,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Implementa la selección de fallback SOLO para funciones distintas de EVALUATOR (D-89, D-90).
- * Filtra deployment habilitado/capacidad, recorre prioridad de FunctionFallbackRepository,
- * registra la decisión (FALLBACK) en la auditoría existente de conmutación de proveedor,
- * y propaga traceparent/X-Request-Id.
- * Rechaza con RFC 7807 EVALUATOR_FALLBACK_FORBIDDEN si se intenta usar para EVALUATOR.
+ * Selección de fallback SOLO para funciones distintas de EVALUATOR
+ * (D-89, D-90). Filtra deployment habilitado, recorre prioridades y
+ * audita la decisión FALLBACK, propagando traceparent/X-Request-Id.
+ * Rechaza con EVALUATOR_FALLBACK_FORBIDDEN si se usa para EVALUATOR.
  */
 @Service
-@SuppressWarnings("PMD.CommentSize")
 public class NonEvaluatorProviderSelector {
 
   /** Registrador de eventos de diagnóstico. */
@@ -31,10 +29,8 @@ public class NonEvaluatorProviderSelector {
   /** Puerto de proveedores de función y resolución de disponibilidad. */
   private final FunctionProviderPort functionProviderPort;
 
-  /**
-   * @param fallbackRepositoryParam repositorio de prioridades y auditoría de fallbacks
-   * @param functionProviderPortParam puerto de resolución de despliegues y disponibilidad
-   */
+  /** @param fallbackRepositoryParam repositorio de fallbacks
+   * @param functionProviderPortParam puerto de proveedores */
   public NonEvaluatorProviderSelector(
       FunctionFallbackPort fallbackRepositoryParam,
       FunctionProviderPort functionProviderPortParam) {
@@ -42,17 +38,12 @@ public class NonEvaluatorProviderSelector {
     this.functionProviderPort = Objects.requireNonNull(functionProviderPortParam, "functionProviderPort is required");
   }
 
-  /**
-   * Selecciona el primer deployment de fallback habilitado y disponible para una función no evaluadora.
-   *
-   * @param function función de IA solicitada (NO EVALUATOR)
+  /** @param function función de IA solicitada (NO EVALUATOR)
    * @param primaryDeploymentId id del deployment principal fallido
    * @param reason motivo seguro del fallo
    * @param requestId identificador de correlación HTTP
    * @param traceparent identificador de traza W3C
-   * @return deployment de fallback seleccionado, o empty si no hay ninguno elegible
-   * @throws IllegalStateException con EVALUATOR_FALLBACK_FORBIDDEN si function es EVALUATOR
-   */
+   * @return deployment de fallback, o empty si no hay elegible */
   public Optional<ModelDeploymentSummary> selectFallback(
       ModelFunction function,
       UUID primaryDeploymentId,

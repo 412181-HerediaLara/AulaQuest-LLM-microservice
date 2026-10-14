@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Course owned rubric pack persistence operations. */
-@SuppressWarnings("PMD.CommentSize")
 public interface CourseRubricPackPort {
   /** @param courseId course owner
    * @return active packs
@@ -57,16 +56,6 @@ public interface CourseRubricPackPort {
    */
   boolean retireUnused(UUID courseId, UUID versionId, UUID actorId);
 
-  /** Stored pack version.
-   * @param id version identifier
-   * @param familyId family identifier
-   * @param version version number
-   * @param name display name
-   * @param state lifecycle state
-   * @param revision optimistic-lock revision
-   * @param dimensions configured dimensions
-   */
-  @SuppressWarnings("PMD.CommentSize")
   record PackVersion(UUID id, UUID familyId, int version, String name, String state,
       long revision, List<DimensionCustomInput> dimensions) { }
 }

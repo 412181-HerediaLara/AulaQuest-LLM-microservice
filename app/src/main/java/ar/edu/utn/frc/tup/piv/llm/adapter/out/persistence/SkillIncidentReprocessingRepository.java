@@ -231,18 +231,17 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
   }
 
   /** {@inheritDoc}
-   * @param attemptId intento a reencolar
-   * @param originIncidentId incidente que originó el reproceso
+   * @param request datos del reintento de reencolado
    * @return {@code true} si se actualizó exactamente una fila */
   @Override
   @Transactional
-  public boolean reenqueueAttempt(
-      UUID attemptId,
-      UUID originIncidentId,
-      String reason,
-      String idempotencyKey,
-      String requestId,
-      String traceparent) {
+  public boolean reenqueueAttempt(ReenqueueRequest request) {
+    UUID attemptId = request.attemptId();
+    UUID originIncidentId = request.originIncidentId();
+    String reason = request.reason();
+    String idempotencyKey = request.idempotencyKey();
+    String requestId = request.requestId();
+    String traceparent = request.traceparent();
     return jdbc.update(
         """
         with resumed as (

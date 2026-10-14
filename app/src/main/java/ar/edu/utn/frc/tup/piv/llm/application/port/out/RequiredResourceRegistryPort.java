@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Persistence port for the ID-only required-resource registry. */
-@SuppressWarnings("PMD.CommentSize")
 public interface RequiredResourceRegistryPort {
   /** Finds a source projection.
    * @param type resource kind
@@ -37,14 +36,10 @@ public interface RequiredResourceRegistryPort {
       String traceparent);
 
   /** Persists complete-sync audit data.
-   * @param syncBatchId batch id
-   * @param snapshotVersion source snapshot version
-   * @param requestId request id
-   * @param traceparent trace context
-   * @param itemCount item count
-   * @param appliedCount applied count
-   * @param rejectedCount rejected count
-   */
-  void saveSyncBatch(UUID syncBatchId, long snapshotVersion, String requestId, String traceparent,
-      int itemCount, int appliedCount, int rejectedCount);
+   * @param batch sync batch audit record */
+  void saveSyncBatch(SyncBatch batch);
+
+  // Complete-sync audit data: batch, snapshot, trace and counters.
+  record SyncBatch(UUID syncBatchId, long snapshotVersion, String requestId, String traceparent,
+      int itemCount, int appliedCount, int rejectedCount) { }
 }

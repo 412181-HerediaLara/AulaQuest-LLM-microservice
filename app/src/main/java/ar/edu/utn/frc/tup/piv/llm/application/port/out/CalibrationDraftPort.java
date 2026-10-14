@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Persistence boundary for private calibration drafts. */
-@SuppressWarnings("PMD.CommentSize")
 public interface CalibrationDraftPort {
   /** @param draftId draft identifier
    * @return draft if it exists
@@ -64,19 +63,6 @@ public interface CalibrationDraftPort {
    */
   CalibrationDraft abandon(UUID draftId, long expectedRevision);
 
-  /**
-   * @param id run identifier
-   * @param state lifecycle state
-   * @param stage current stage
-   * @param rubricVersionId rubric version
-   * @param goldenSetVersionId Golden Set version
-   * @param progress run progress
-   * @param maeFinal final MAE
-   * @param maxIndividualError maximum error
-   * @param failureCode stable failure code
-   * @param createdAt creation time
-   * @param finishedAt completion time
-   */
   record CalibrationRunSummary(
       UUID id, String state, String stage, UUID rubricVersionId, UUID goldenSetVersionId,
       int progress, java.math.BigDecimal maeFinal, Integer maxIndividualError, String failureCode,
