@@ -1,5 +1,4 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -123,6 +122,7 @@ describe('RubricPackListPageComponent · carga y tarjetas', () => {
     const { element, component, api, goldenSets } = await render({
       packs: [draftIncomplete, draftReady, publishedReady, draftWithBase],
       sets: [
+        goldenSet({ id: 'gs-draft', preparedForRubricVersionId: 'p-draft', preparedDimensionKeys: ['foco'] }),
         goldenSet({ id: 'gs-published', preparedForRubricVersionId: 'p-published', preparedDimensionKeys: ['foco'] }),
         goldenSet({ id: 'gs-base', state: 'DRAFT', preparedForRubricVersionId: 'p-base' }),
         goldenSet({ id: 'gs-other', preparedForRubricVersionId: 'p-otro', preparedDimensionKeys: ['foco'] })
@@ -134,11 +134,12 @@ describe('RubricPackListPageComponent · carga y tarjetas', () => {
 
     const cards = component.cards();
     expect(cards.map((card) => card.goldenSetStatus)).toEqual([
-      'SIN ASIGNAR', 'SIN ASIGNAR', 'LISTO', 'EN PREPARACIÓN'
+      'SIN ASIGNAR', 'LISTO', 'LISTO', 'EN PREPARACIÓN'
     ]);
     expect(cards[0]?.readiness).toContain('Faltan dimensiones');
     expect(cards[0]?.nextAction).toBe('Completar dimensiones');
-    expect(cards[1]?.nextAction).toBe('Preparar Golden Set');
+    expect(cards[1]?.readiness).toBe('Listo para publicar.');
+    expect(cards[1]?.nextAction).toBe('Publicar pack');
     expect(cards[2]?.readiness).toBe('Listo para calibrar.');
     expect(cards[2]?.nextAction).toBe('Ver calibración');
     expect(cards[3]?.readiness).toBe('Golden Set: en preparación.');

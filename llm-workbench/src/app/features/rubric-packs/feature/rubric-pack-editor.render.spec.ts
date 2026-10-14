@@ -287,3 +287,56 @@ describe('RubricPackEditorComponent · navegación y resumen', () => {
     expect(built.component.isStepComplete(4)).toBe(false);
   });
 });
+
+describe('RubricPackEditorComponent · ramas defensivas', () => {
+  it('tolera un pack todavía sin cargar', async () => {
+    const built = build();
+
+    expect(built.component.dimensionKeys()).toEqual([]);
+    expect(built.component.totalWeight()).toBe(0);
+    expect(built.component.duplicateKeys()).toBe(false);
+    expect(built.component.dimensionsReady()).toBe(false);
+    expect(await built.component.save()).toBe(false);
+
+    await built.component.nextVersion();
+    await built.component.retire();
+    await built.component.publish();
+    expect(built.api.nextVersion).not.toHaveBeenCalled();
+    expect(built.api.retire).not.toHaveBeenCalled();
+  });
+
+  it('evalúa cada paso del asistente según su estado', async () => {
+    const built = build();
+    await init(built);
+
+    expect(built.component.isStepComplete(1)).toBe(true);
+    expect(built.component.isStepComplete(2)).toBe(false);
+    built.component.selectedGoldenSetId.set('gs-1');
+    expect(built.component.isStepComplete(2)).toBe(true);
+    expect(built.component.isStepComplete(3)).toBe(false);
+  });
+
+  it('un pack publicado evalúa el paso 3 y no muta dimensiones', async () => {
+    const built = build(pack({ state: 'PUBLISHED' }));
+    await init(built);
+
+    expect(built.component.isStepComplete(3)).toBe(true);
+    const before = built.component.pack()?.dimensions.length;
+    built.component.addDimension();
+    built.component.removeDimension(0);
+    built.component.updateDimension(0, 'label', 'X');
+    built.component.updateAnchor(0, 'low', 'behavior', 'Y');
+    expect(built.component.pack()?.dimensions.length).toBe(before);
+    built.component.back();
+    expect(built.component.step()).toBe(1);
+  });
+
+  it('refleja el estado de guardado en curso', async () => {
+    const built = build();
+    await init(built);
+
+    built.component.saving.set(true);
+    built.fixture.detectChanges();
+    expect(built.element.textContent).toContain('Guardando…');
+  });
+});
