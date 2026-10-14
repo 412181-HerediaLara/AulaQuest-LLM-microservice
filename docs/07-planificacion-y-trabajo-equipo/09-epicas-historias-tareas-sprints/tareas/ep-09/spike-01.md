@@ -182,7 +182,7 @@ Depende de: T2, T3 · Traza: CA3; Escenarios B4, D1.
 El informe está publicado y las historias derivadas quedan propuestas.
 
 **Estado:** 🟢 Hecha — informe consolidado en el spike `04`, con las **historias derivadas
-propuestas** en §11 (HU-A `LLM-EP09-H10` —modo SIN IA, consolida ex-HU-A y HU-B— y HU-C `LLM-EP09-H12` —calidad—, sin cargar en Taiga). Las mediciones
+propuestas** en §11 (HU-A `LLM-EP09-H10` —modo SIN IA, consolida ex-HU-A y HU-B—, sin cargar en Taiga). Las mediciones
 pendientes viven en T2–T4.
 
 **Estimación y dependencias**

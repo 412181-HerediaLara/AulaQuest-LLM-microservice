@@ -60,7 +60,7 @@ consumidos en vano. Es una señal a vigilar contra el riesgo de "red/cuota" del 
 
 **Hallazgo de implementación:** `RagBenchmarkService.rankFor` **acota la búsqueda del acierto al
 top-3** (`RECALL_K = 3`), así que `rag_benchmark_case_results.rank_found` solo vale `0..3`. El spike
-`04` §11 (HU-C/T3) describe la vista K/MRR "desde `rank_found`", pero **`recall@5` y el MRR real no se
+`04` §11 describe la vista K/MRR "desde `rank_found`", pero **`recall@5` y el MRR real no se
 pueden derivar de esa columna**. El dato que sí lo permite es
 `rag_benchmark_case_results.retrieved_chunk_ids` (lista ordenada de fragmentos recuperados), que ya se
 persiste: cruzando ese orden con la expectativa del caso y la metadata del chunk

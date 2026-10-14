@@ -31,8 +31,8 @@
 - **Alcance de esta revisión (2026-10-09):** incorpora material ampliado del spike `04`
   (`§1.2`/`§4.9` contexto largo vs. recuperación, `§4.2.1` selección de embeddings, `§4.5`
   estrategias de recuperación, `§6`/`§6.1`/`§6.2` decisiones estructurales y de chunking, `§9.2`
-  evidencia *IR ≠ RAG*, `§10` plan de medición por capas y `§10.6` casos límite de español, más
-  `§11` HU-C). Todo lo incorporado queda como **método u opción documentada**: el proveedor de
+  evidencia *IR ≠ RAG*, `§10` plan de medición por capas y `§10.6` casos límite de español). Todo lo
+  incorporado queda como **método u opción documentada**: el proveedor de
   embeddings, la dimensión, el filtrado por metadatos, la granularidad, la cuantización, el chunking,
   la búsqueda agéntica/GraphRAG, el contexto largo y la capa de jueces **siguen pendientes de
   medición o de aprobación** (`AGENTS.md` §3). Este ADR **no cierra** ninguna de esas decisiones.
@@ -256,8 +256,8 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
    organiza en tres capas: (1) métricas **ya medidas** por el benchmark (`recall@3` KPI fijo,
    `citation_rate`, `abstention_rate`, cruces de cohorte; HU #3999), que se **reutilizan**; (2)
    **calidad de recuperación** con juez LLM (relevancia de fragmento/contexto, precision, fidelidad,
-   cobertura) sobre **muestra**, propuesta como **HU-C `LLM-EP09-H12`**; y (3) **operativa por modo**
-   (latencia P50/P95, RAM/CPU, storage, costo). Ninguna capa se implementa en este ADR.
+   cobertura) sobre **muestra**; y (3) **operativa por modo** (latencia P50/P95, RAM/CPU, storage,
+   costo). Ninguna capa se implementa en este ADR.
 
 ### Proceso operativo del modo SIN IA
 
@@ -382,7 +382,7 @@ El modo SIN IA queda **especificado por completo** para implementarse; no quedan
 **Estado de implementación: Pendiente.** Ninguna tarea del modo SIN IA está construida hoy; el
 servicio sólo tiene el camino vectorial. La historia de ejecución es **HU-A `LLM-EP09-H10`** (modo
 SIN IA: indexado + consulta + conmutación; **consolida las ex-HU-A y HU-B**), detallada en el spike
-`04` `§11`; la evaluación de calidad con juez LLM es **HU-C `LLM-EP09-H12`**.
+`04` `§11`.
 
 #### Acoplamiento al contrato vigente (estricto)
 
@@ -491,14 +491,12 @@ y la migración del índice. `section_title`/`idioma`/`visibility`/`instruction_
    (aprobación `AGENTS.md` §3).
 5. Si se adopta JEV, **aprobación de la dependencia/proveedor** y del cambio de contrato de
    consumidor; si no, quedarse con un clasificador local detrás de `DecisionPort`.
-6. **Historias de implementación derivadas propuestas** (no cargadas en Taiga): **HU-A
+6. **Historia de implementación derivada propuesta** (no cargada en Taiga): **HU-A
    `LLM-EP09-H10`** (modo SIN IA: indexado con y sin IA, `LexicalIndexPort`, consulta con contrato
-   único, selector de modalidad y fallback trazable — **consolida las ex-HU-A y HU-B**) y
-   **HU-C `LLM-EP09-H12`** (evaluación de la calidad de recuperación con juez LLM, Capa 2 de `§10.1`,
-   sin tocar el runner del benchmark). Se detallan en el spike `04` §11; extienden H01/H02/H08.
-   **No activan cambio de contrato OpenAPI** (el modo SIN IA reutiliza `RagChatResponse`); sí activan
-   aprobaciones de `AGENTS.md` §3: migración del índice léxico y de la persistencia del juez,
-   dependencias BM25/Lucene (solo si se adoptan) y llamadas al modelo juez vía AI Gateway.
+   único, selector de modalidad y fallback trazable — **consolida las ex-HU-A y HU-B**), detallada en
+   el spike `04` §11; extiende H01/H02. **No activa cambio de contrato OpenAPI** (el modo SIN IA
+   reutiliza `RagChatResponse`); sí activa la aprobación de `AGENTS.md` §3 de la migración del índice
+   léxico, y la de dependencias BM25/Lucene (solo si se adoptan).
 7. **Dimensión y almacenamiento de embeddings.** Decidir dimensión y separación del índice con el
    barrido `§4.2.1`, **ya corrido** (spike `04` §10.7.11): los finalistas medibles por el pipeline
    real entran en `vector(768)` **sin migración**. Si la dimensión elegida difiere de `vector(768)`,

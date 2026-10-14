@@ -1512,9 +1512,8 @@ el filtrado por metadatos rinde más que el *fine-tuning*).
 - **El spike documenta** las definiciones y el método (Capas 1–3). **No implementa** ninguna.
 - **Reutiliza** el benchmark existente (Capa 1) **sin modificarlo**, y no crea tablas, columnas,
   migraciones ni dependencias.
-- **Queda como historia derivada** (no cargada en Taiga): el **evaluador LLM-as-judge** de la Capa 2
-  (`LLM-EP09-H12`, §11) y, si se persisten sus resultados, la **migración** correspondiente
-  (aprobación §3 de `AGENTS.md`).
+- **Queda como opción documentada** (no cargada en Taiga): el **evaluador LLM-as-judge** de la Capa 2
+  y, si se persisten sus resultados, la **migración** correspondiente (aprobación §3 de `AGENTS.md`).
 - Las celdas cuantitativas siguen `(a medir)` hasta correr el set sobre corpus real de cátedra (`#4000`).
 
 ### 10.5. Riesgos y supuestos
@@ -1961,28 +1960,8 @@ corpus de cátedra). Detalle en
 - **Bloqueantes de §3:** el modo SIN IA **no cambia el contrato**; la **migración** del índice es la
   única aprobación. Habilitar BM25/Lucene sí suma **dependencias nuevas**.
 
-### HU-C · LLM-EP09-H12 — Evaluación de la calidad de recuperación con evaluador LLM (Capa 2)
-
-- **Como** equipo de calidad del RAG · **Quiero** medir relevancia de fragmento, relevancia de
-  contexto, context precision, fidelidad y cobertura sobre una **muestra** del set · **Para** decidir
-  con evidencia las palancas de mejora (metadatos, reranking, granularidad) sin tocar el runner del
-  benchmark.
-- **Relación:** extiende la Capa 1 de `LLM-EP09-H08` (benchmark #3999) y consume el set de §10.1.
-- **Métricas cubiertas:** las cinco de la Capa 2 (§10.1) sobre muestra; la **vista parametrizable de
-  K** (recall@1/@3/@5 y MRR) se calcula de `rank_found` **sin migración** y sin alterar el KPI.
-- **Criterios de aceptación:** corre sobre una **muestra** del set (no por consulta de producción);
-  registra el juicio con su **versión/prompt**; **no altera** los KPIs existentes; admite ambos modos
-  (SIN IA / CON IA); reutiliza `CitationCheck` para la parte verificable de fidelidad.
-- **Tareas:** T1 contrato del evaluador (juicio por consulta/fragmento); T2 corrida sobre muestra +
-  reporte por modo; T3 vista parametrizable de K y MRR desde `rank_found`; T4 persistencia **solo si
-  se aprueba** (→ migración, aprobación §3); T5 pruebas con juicio simulado (`fake`), sin red en CI;
-  T6 volcado en el reporte de #4006.
-- **Bloqueantes de §3:** persistir resultados = **migración** (aprobación explícita); usar un modelo
-  juez = llamada a proveedor → **por el AI Gateway (M1)**.
-
 > **HU-A** (modo SIN IA) es una **capacidad del sistema** ("Como sistema"): no acredita la **V** de
-> INVEST como funcionalidad de usuario, igual que este spike. **HU-C** es una **capacidad de
-> calidad/medición** ("Como equipo de calidad"). Ninguna se carga en Taiga (Escenario D2).
+> INVEST como funcionalidad de usuario, igual que este spike. No se carga en Taiga (Escenario D2).
 
 ---
 
