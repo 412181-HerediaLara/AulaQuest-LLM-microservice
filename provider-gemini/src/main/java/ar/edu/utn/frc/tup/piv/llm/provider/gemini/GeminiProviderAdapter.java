@@ -160,7 +160,6 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
-  @SuppressWarnings("PMD.AvoidRethrowingException") // Conserva el diagnóstico de la respuesta HTTP ya clasificada por send().
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
     validate(credential);
@@ -196,14 +195,21 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       JsonNode usage = response.path("usageMetadata");
       return new ProviderReply(text, usage.path("promptTokenCount").asInt(0),
           usage.path("candidatesTokenCount").asInt(0), normalized(response.path("modelVersion").asText(null)));
-    } catch (ProviderException failure) {
-      // La respuesta HTTP ya fue clasificada por send(); no la conviertas en
-      // PROVIDER_INVOCATION_FAILED porque se perdería el diagnóstico útil.
-      throw failure;
     } catch (Exception exception) {
-      throw ProviderFailureNormalizer.normalize(
-          "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
+      throw translateFailure(exception);
     }
+  }
+
+  /** Conserva la clasificación HTTP de send(); normaliza solo lo demás.
+   * @param exception fallo capturado durante la invocación
+   * @return la excepción original si ya es SPI, o su normalización */
+  private static RuntimeException translateFailure(Exception exception) {
+    // La respuesta HTTP ya viene clasificada por send(): se conserva.
+    if (exception instanceof ProviderException providerException) {
+      return providerException;
+    }
+    return ProviderFailureNormalizer.normalize(
+        "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
   }
 
   private static String normalized(String value) {
