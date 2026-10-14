@@ -36,13 +36,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/** El caso de uso de `LLM-S01-H10` y `LLM-EP02-H02`: resuelve la función contra
- * {@link ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository}, selecciona
- * el despliegue persistido
- * y lo invoca con el {@link ModelInvocationPort} runtime a través del
+/** El caso de uso de `LLM-S01-H10` y `LLM-EP02-H02`: resuelve la función
+ * contra {@link FunctionModelAssignmentPort} y su despliegue persistido, y lo
+ * invoca con el {@link ModelInvocationPort} runtime a través del
  * {@link GatewayExecutor} (presupuesto, breaker, timeout, reintentos, registro
- * de uso), validando la respuesta contra el schema.
- * Permite alternar proveedores en runtime sin redespliegue (CA2). */
+ * de uso), validando la respuesta contra el schema. Permite alternar
+ * proveedores en runtime sin redespliegue (CA2). */
 @Service
 public class ModelInvocationService {
   /** Prefijo para mensajes de configuración ligados a una función. */
