@@ -36,6 +36,7 @@ build/
 # --- del backend llm-service ---
 **/target/
 **/.DS_Store
+*.class
 .idea/
 .env
 .env.*
@@ -44,6 +45,9 @@ build/
 llm-workbench/node_modules/
 llm-workbench/dist/
 llm-workbench/.angular/
+llm-workbench/out-tsc/
+llm-workbench/test-results/
+llm-workbench/playwright-report/
 labs/**/node_modules/
 labs/**/dist/
 labs/**/.angular/
@@ -54,3 +58,13 @@ labs/**/.angular/
 # grabaciones locales de respuestas de proveedores del moderador (H05-04): no se versionan hasta que un
 # proveedor cumpla las metas (H05-05); ahí se agrega el archivo con `git add -f` o se quita esta línea
 app/src/test/resources/moderation/recorded/
+
+/docs/auditoria-calibracion/
+/.claude/
+/.agents/
+/.github/skills/
+/.github/agents/
+/.github/hooks/
+/HANDOFF.md
+/compose.raspi-db.yaml
+/Plan_skills_calibracion.md
