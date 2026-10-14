@@ -149,6 +149,11 @@ llm:
         # ejemplo qwen): el precio por modelo y por tipo de token queda para #5013.
         # Ver ep-05/medicion-modelo-real.md.
         openai-compatible: 0.0006
+        # MOD-H08: moderación social. Claves propias del gateway (no las del tutor), así que cada
+        # breaker y cada costo son independientes. Groq: cota conservadora, la misma tarifa de salida
+        # que arriba. 0.0 en OpenAI es deliberado (se asume gratuita la API de moderaciones; verificar contra su facturación).
+        groq-moderation: 0.0006
+        openai-moderation: 0.0
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -340,6 +345,12 @@ llm:
     trusted-service: chat-service
     required-scope: llm.moderation.decide
     timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
+    # MOD-H08: apagado, los clasificadores se llaman directo con el breaker propio de moderación;
+    # prendido, corren dentro del AI Gateway (funciones SOCIAL_MODERATION y SOCIAL_MODERATION_BATCH)
+    # y su breaker, presupuesto y registro de uso son los del gateway. Apagarlo para revertir.
+    via-gateway: ${LLM_MODERATION_VIA_GATEWAY:false}
+    gateway:
+      batch-timeout-ms: ${LLM_MODERATION_GATEWAY_BATCH_TIMEOUT_MS:10000}  # calibración, vista previa y corpus
     contextual:
       base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}

@@ -1,0 +1,42 @@
+package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** Traduce el id de proveedor de moderación a la clave con la que el AI Gateway
+ * lleva su circuit breaker, su costo y su registro de uso. La clave es propia
+ * de moderación, así que un proveedor de moderación caído no abre el breaker
+ * del tutor (que usa la clave del proveedor de su deployment), ni al revés.
+ * Los ids de proveedor de moderación no cambian: severidad, grabaciones y
+ * eventos siguen usando {@code llama-guard} y {@code omni-moderation}. */
+public final class ModerationGatewayProviders {
+
+  /** Clave del safeguard de Groq en el gateway. */
+  public static final String GROQ_KEY = "groq-moderation";
+  /** Clave de omni-moderation de OpenAI en el gateway. */
+  public static final String OPENAI_KEY = "openai-moderation";
+  /** Sufijo de la clave de un proveedor de moderación sin mapeo. */
+  private static final String FALLBACK_SUFFIX = "-moderation";
+  /** Id de proveedor de moderación → clave del gateway. */
+  private static final Map<String, String> KEYS =
+      Map.of("llama-guard", GROQ_KEY, "omni-moderation", OPENAI_KEY);
+
+  private ModerationGatewayProviders() { }
+
+  /** @return los ids de proveedor de moderación con clave propia */
+  public static List<String> knownProviders() {
+    return KEYS.keySet().stream().sorted().toList();
+  }
+
+  /** @param providerId id del proveedor de moderación
+   * @return su clave en el gateway; un id sin mapeo recibe una clave propia
+   *     derivada del id (nunca la de otro), y uno vacío la genérica */
+  public static String keyOf(String providerId) {
+    if (providerId == null || providerId.isBlank()) {
+      return "unknown" + FALLBACK_SUFFIX;
+    }
+    String normalized = providerId.strip().toLowerCase(Locale.ROOT);
+    return KEYS.getOrDefault(normalized, normalized + FALLBACK_SUFFIX);
+  }
+}

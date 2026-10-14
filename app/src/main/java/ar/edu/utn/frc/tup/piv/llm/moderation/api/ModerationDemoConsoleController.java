@@ -5,7 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQ
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.DemoModerationClassifiers.DemoProviderState;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoutingProperties;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationDecisionHistoryQuery;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationBreakerStatePort;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
@@ -38,7 +38,7 @@ public class ModerationDemoConsoleController {
   /** Interruptor de caída y contador de llamadas de los proveedores falsos. */
   private final DemoProviderState providers;
   /** Resiliencia por proveedor, de donde sale el estado de cada breaker. */
-  private final ModerationProviderResilience resilience;
+  private final ModerationBreakerStatePort resilience;
   /** Cola de re-moderación, para contar los trabajos pendientes. */
   private final ModerationRemoderationQueuePort queue;
   /** Consulta del historial de decisiones sin texto. */
@@ -55,7 +55,7 @@ public class ModerationDemoConsoleController {
   public ModerationDemoConsoleController(
       ModerationGatewayAuthorization authorizationParam,
       DemoProviderState providersParam,
-      ModerationProviderResilience resilienceParam,
+      ModerationBreakerStatePort resilienceParam,
       ModerationRemoderationQueuePort queueParam,
       ModerationDecisionHistoryQuery historyParam,
       ModerationRoutingProperties routingParam) {
@@ -109,7 +109,7 @@ public class ModerationDemoConsoleController {
                         p,
                         providers.isDown(p),
                         providers.calls(p),
-                        resilience.stateOf(p).name(),
+                        resilience.breakerState(p),
                         routing.getOrder().indexOf(p) + 1,
                         routing.getCallTimeoutMs().get(p)))
             .toList();

@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationProvidersPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway.ModerationGatewayFactory;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Los proveedores de moderación según el ruteo configurado (MOD-H10b): el
@@ -18,13 +20,27 @@ public class ModerationProvidersAdapter implements ModerationProvidersPort {
   /** Modo de ruteo. */
   private final ModerationRoutingMode mode;
 
-  /** @param classifiers clasificadores registrados
+  /** Sin el AI Gateway: los clasificadores se llaman directo.
+   * @param classifiers clasificadores registrados
    * @param routing modo y orden de ruteo */
   public ModerationProvidersAdapter(
       ObjectProvider<ModerationClassifierPort> classifiers, ModerationRoutingProperties routing) {
+    this(classifiers, routing, null);
+  }
+
+  /** @param classifiers clasificadores registrados
+   * @param routing modo y orden de ruteo
+   * @param gateway envoltura en el AI Gateway (MOD-H08), o null si está apagado:
+   *     calibración, vista previa y grabación del corpus pasan como lote */
+  @Autowired
+  public ModerationProvidersAdapter(
+      ObjectProvider<ModerationClassifierPort> classifiers,
+      ModerationRoutingProperties routing,
+      @Autowired(required = false) ModerationGatewayFactory gateway) {
     List<String> order = routing.getOrder();
     this.ordered = classifiers.stream()
         .sorted(Comparator.comparingInt(c -> rank(order, c.providerId())))
+        .map(c -> gateway == null ? c : gateway.batch(c))
         .toList();
     this.mode = routing.getMode();
   }
