@@ -94,12 +94,18 @@ public class SkillIncidentReprocessingService implements ReprocessSkillIncidentU
     }
 
     requireResolvedIncident(command.incidentId());
-    requireSkillVersion(command.originSkillVersionId());
+    SkillVersionSnapshot origin =
+        requireSkillVersion(command.originSkillVersionId(), "La versión de skill no existe");
     UUID targetSkillVersionId =
         command.targetSkillVersionId() != null
             ? command.targetSkillVersionId()
             : command.originSkillVersionId();
-    requireInvocableSkillVersion(targetSkillVersionId);
+    SkillVersionSnapshot target =
+        targetSkillVersionId.equals(command.originSkillVersionId())
+            ? origin
+            : requireSkillVersion(
+                targetSkillVersionId, "La versión de skill objetivo no existe");
+    requireInvocableSkillVersion(target);
     AttemptSnapshot attempt = requireAttempt(command.targetAttemptId());
 
     PendingReprocessingRun pending =
@@ -173,23 +179,16 @@ public class SkillIncidentReprocessingService implements ReprocessSkillIncidentU
     }
   }
 
-  private void requireSkillVersion(UUID skillVersionId) {
-    reprocessing
+  private SkillVersionSnapshot requireSkillVersion(UUID skillVersionId, String missingMessage) {
+    return reprocessing
         .findSkillVersion(skillVersionId)
         .orElseThrow(
             () ->
                 new SkillIncidentReprocessingException(
-                    SKILL_VERSION_NOT_FOUND, "La versión de skill no existe"));
+                    SKILL_VERSION_NOT_FOUND, missingMessage));
   }
 
-  private void requireInvocableSkillVersion(UUID skillVersionId) {
-    SkillVersionSnapshot snapshot =
-        reprocessing
-            .findSkillVersion(skillVersionId)
-            .orElseThrow(
-                () ->
-                    new SkillIncidentReprocessingException(
-                        SKILL_VERSION_NOT_FOUND, "La versión de skill objetivo no existe"));
+  private void requireInvocableSkillVersion(SkillVersionSnapshot snapshot) {
     if (!SkillStateMachine.canUse(SkillState.valueOf(snapshot.state()))) {
       throw new SkillIncidentReprocessingException(
           SKILL_VERSION_NOT_INVOCABLE,
