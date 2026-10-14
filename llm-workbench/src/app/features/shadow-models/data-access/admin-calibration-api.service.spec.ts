@@ -298,6 +298,38 @@ describe('AdminCalibrationApiService', () => {
     }]);
   });
 
+  it('omite los filtros opcionales ausentes en la auditoría y acepta corridas paginadas', () => {
+    service.listAuditEvents({ reason: 'solo motivo', page: 0, size: 10 }).subscribe();
+    const auditReq = controller.expectOne((r) => r.url.endsWith('/admin/audit-events'));
+    expect(auditReq.request.params.has('from')).toBe(false);
+    expect(auditReq.request.params.has('to')).toBe(false);
+    expect(auditReq.request.params.has('action')).toBe(false);
+    auditReq.flush({ items: [], page: 0, size: 10, totalElements: 0 });
+
+    const mockRun: InstitutionalCalibrationRun = {
+      id: 'irun-2',
+      stage: 'COMPLETED',
+      state: 'PASSED',
+      progress: 100,
+      createdAt: '2026-01-01'
+    };
+    let listRes: readonly InstitutionalCalibrationRun[] | undefined;
+    service.listInstitutionalRuns().subscribe((res) => { listRes = res; });
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/institutional-calibration/runs'))
+      .flush({ items: [mockRun] });
+    expect(listRes).toEqual([mockRun]);
+  });
+
+  it('devuelve una lista vacía cuando la respuesta paginada de corridas no trae items', () => {
+    let listRes: readonly InstitutionalCalibrationRun[] | undefined;
+    service.listInstitutionalRuns().subscribe((res) => { listRes = res; });
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/institutional-calibration/runs'))
+      .flush({});
+    expect(listRes).toEqual([]);
+  });
+
   it('lee y actualiza políticas versionadas usando el casing camelCase de la aplicación', () => {
     let policies: readonly import('../models/admin-calibration.models').GatewayBudgetPolicy[] | undefined;
     service.listGatewayBudgetPolicies().subscribe((value) => { policies = value; });

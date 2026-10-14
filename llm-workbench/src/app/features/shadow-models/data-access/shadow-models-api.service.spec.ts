@@ -278,4 +278,67 @@ describe('ShadowModelsApiService', () => {
 
     expect(result).toEqual(reply);
   });
+
+  it('13. normaliza respuestas paginadas y campos legacy de los despliegues', () => {
+    let modelsRes: readonly ModelDeployment[] | undefined;
+    service.listEvaluatorModels().subscribe((res) => { modelsRes = res; });
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/evaluator-models'))
+      .flush({
+        items: [
+          {
+            id: 'dep-legacy',
+            providerKey: 'openai',
+            modelId: 'gpt-4o',
+            state: 'READY',
+            createdAt: '2026-01-01T00:00:00Z'
+          }
+        ]
+      });
+    expect(modelsRes?.[0]?.evaluatorState).toBe('READY');
+    expect(modelsRes?.[0]?.calibrationTarget).toBe(false);
+
+    let runsRes: readonly ShadowRun[] | undefined;
+    service.listShadowRuns('course-1').subscribe((res) => { runsRes = res; });
+    controller.expectOne((r) => r.url.endsWith('/courses/course-1/shadow-runs')).flush([mockShadowRun]);
+    expect(runsRes).toEqual([mockShadowRun]);
+
+    let providersRes: readonly ProviderDescriptor[] | undefined;
+    service.listProviders().subscribe((res) => { providersRes = res; });
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/providers'))
+      .flush({ items: [mockProvider] });
+    expect(providersRes).toEqual([mockProvider]);
+
+    let discoveredRes: readonly DiscoveredModel[] | undefined;
+    service.discoverModels('cred-1').subscribe((res) => { discoveredRes = res; });
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/provider-credentials/cred-1/discover-models'))
+      .flush({ items: [{ modelId: 'gpt-4o' }] });
+    expect(discoveredRes).toEqual([{ modelId: 'gpt-4o' }]);
+  });
+
+  it('14. devuelve listas vacías cuando las respuestas paginadas no traen items', () => {
+    let modelsRes: readonly ModelDeployment[] | undefined;
+    service.listEvaluatorModels().subscribe((res) => { modelsRes = res; });
+    controller.expectOne((r) => r.url.endsWith('/admin/evaluator-models')).flush({});
+    expect(modelsRes).toEqual([]);
+
+    let runsRes: readonly ShadowRun[] | undefined;
+    service.listShadowRuns('course-1').subscribe((res) => { runsRes = res; });
+    controller.expectOne((r) => r.url.endsWith('/courses/course-1/shadow-runs')).flush({});
+    expect(runsRes).toEqual([]);
+
+    let providersRes: readonly ProviderDescriptor[] | undefined;
+    service.listProviders().subscribe((res) => { providersRes = res; });
+    controller.expectOne((r) => r.url.endsWith('/admin/providers')).flush({});
+    expect(providersRes).toEqual([]);
+
+    let discoveredRes: readonly DiscoveredModel[] | undefined;
+    service.discoverModels('cred-1').subscribe((res) => { discoveredRes = res; });
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/provider-credentials/cred-1/discover-models'))
+      .flush({});
+    expect(discoveredRes).toEqual([]);
+  });
 });
