@@ -36,9 +36,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.StreamSupport;
 
 /** Adapter para el proveedor Google Gemini, vía LangChain4j + HTTP directo
  * para el descubrimiento de modelos. */
@@ -111,16 +113,39 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .GET()
               .build();
       JsonNode values = json.readTree(send(request)).path("models");
-      return values.findValuesAsText("name").stream()
-          .map(value -> value.replaceFirst("^models/", ""))
-          .filter(value -> !value.isBlank())
-          .sorted()
-          .map(value -> new ModelDescriptor(value, value, null, CAPABILITIES, Map.of()))
+      return StreamSupport.stream(values.spliterator(), false)
+          .filter(GeminiProviderAdapter::supportsGenerateContent)
+          .map(GeminiProviderAdapter::toModelDescriptor)
+          .filter(model -> !model.modelId().isBlank())
+          .sorted(Comparator.comparing(ModelDescriptor::modelId))
           .toList();
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
     }
+  }
+
+  /** Google lista embeddings, audio y otros recursos junto a los modelos de
+   * chat. Solo se ofrecen candidatos que el proveedor declara invocables con
+   * {@code generateContent}, que es la operación usada por este adapter. */
+  private static boolean supportsGenerateContent(JsonNode model) {
+    return StreamSupport.stream(model.path("supportedGenerationMethods").spliterator(), false)
+        .map(JsonNode::asText)
+        .anyMatch("generateContent"::equals);
+  }
+
+  /** Conserva la etiqueta y revisión del catálogo para que el selector pueda
+   * diferenciar los modelos compatibles sin inventar capacidades. */
+  private static ModelDescriptor toModelDescriptor(JsonNode model) {
+    String id = model.path("name").asText().replaceFirst("^models/", "").trim();
+    String displayName = model.path("displayName").asText().trim();
+    String revision = model.path("version").asText().trim();
+    return new ModelDescriptor(
+        id,
+        displayName.isBlank() ? id : displayName,
+        revision.isBlank() ? null : revision,
+        CAPABILITIES,
+        Map.of("generation_method", "generateContent"));
   }
 
   @Override
