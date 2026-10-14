@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom, type Observable } from 'rxjs';
-import { GenericBadge, GenericButton, GenericCallout, GenericCard, GenericDisclosure, GenericEmptyState } from '@2026-p4-fe/ui';
+import { GenericBadge, GenericButton, GenericCallout, GenericCard, GenericEmptyState } from '@2026-p4-fe/ui';
 
 import { WorkbenchContextStore } from '../../../core/context/workbench-context.store';
 import { buildProblemDetail, humanMessageFor } from '../../../core/http/problem-detail.model';
@@ -22,7 +22,7 @@ const MODULAR_DIMENSION_KEYS: Readonly<Record<string, string>> = {
 
 @Component({
   selector: 'wb-rubric-pack-list-page',
-  imports: [GenericBadge, GenericButton, GenericCallout, GenericCard, GenericDisclosure, GenericEmptyState],
+  imports: [GenericBadge, GenericButton, GenericCallout, GenericCard, GenericEmptyState],
   templateUrl: './rubric-pack-list-page.component.html',
   styleUrl: './rubric-pack-list-page.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush
