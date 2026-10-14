@@ -5,13 +5,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.config.RagChunkingProperties;
+import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.config.RagIndexProperties;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.config.RagPageClassifierProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -19,7 +20,11 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 /** Arma los records de parámetros agrupados de {@link RagIngestionService} a
  * partir de sus beans. */
 @Configuration
-@EnableConfigurationProperties({RagChunkingProperties.class, RagPageClassifierProperties.class})
+@EnableConfigurationProperties({
+  RagChunkingProperties.class,
+  RagPageClassifierProperties.class,
+  RagIndexProperties.class
+})
 public class RagIngestionServiceConfig {
 
   /** Timeout por defecto de la generación de embeddings, en milisegundos. */
@@ -76,7 +81,7 @@ public class RagIngestionServiceConfig {
         pageClassification, quality, metrics != null ? metrics : new RagMetrics());
   }
 
-  /** @param vectorStoreParam almacén vectorial de indexación
+  /** @param materialIndexParam indexación configurable (vectores y/o léxico)
    * @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam vectorización de los fragmentos
    * @param chunkerParam segmentador de texto configurado
@@ -84,13 +89,13 @@ public class RagIngestionServiceConfig {
    * @return colaboradores de indexación agrupados */
   @Bean
   public RagIngestionService.Indexing ragIngestionIndexing(
-      VectorStorePort vectorStoreParam,
+      MaterialIndexPort materialIndexParam,
       RagDocumentRepository documentsParam,
       EmbeddingInvocationService embeddingsParam,
       TextChunker chunkerParam,
       RagIngestionService.PostProcessing postProcessingParam) {
     return new RagIngestionService.Indexing(
-        vectorStoreParam, documentsParam, embeddingsParam, chunkerParam, postProcessingParam);
+        materialIndexParam, documentsParam, embeddingsParam, chunkerParam, postProcessingParam);
   }
 
   /** @param documentProcessing extracción, tablas, OCR y almacenamiento de imágenes

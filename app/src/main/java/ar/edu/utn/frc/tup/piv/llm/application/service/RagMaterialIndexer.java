@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -51,8 +52,8 @@ public class RagMaterialIndexer {
   /** Largo máximo del nombre visible (columna VARCHAR(255)). */
   private static final int FILE_NAME_MAX_LENGTH = 255;
 
-  /** Almacén vectorial donde se indexan los chunks. */
-  private final VectorStorePort vectorStore;
+  /** Almacén de indexación configurable (vectores y/o léxico). */
+  private final MaterialIndexPort materialIndex;
   /** Repositorio de documentos RAG. */
   private final RagDocumentRepository documents;
   /** Clasifica y persiste las páginas del material (HU #3989). */
@@ -85,18 +86,17 @@ public class RagMaterialIndexer {
       RagVersionAuditPort audit) { }
 
   /** Almacenes y post-proceso que escribe el indexador.
-   * @param vectorStore almacén vectorial
+   * @param materialIndex indexación configurable (vectores y/o léxico)
    * @param documents repositorio de documentos RAG
    * @param ingestionJobs cola de ingesta, para confirmar que el job sigue vigente
    * @param writers clasificación, calidad y auditoría */
   public record Stores(
-      VectorStorePort vectorStore,
+      MaterialIndexPort materialIndex,
       RagDocumentRepository documents,
       RagIngestionJobRepository ingestionJobs,
       Writers writers) {
 
-    /** Sin auditoría de versiones (pruebas que no la ejercitan).
-     * @param vectorStoreParam almacén vectorial
+    /** @param vectorStoreParam almacén vectorial
      * @param documentsParam repositorio de documentos RAG
      * @param ingestionJobsParam cola de ingesta
      * @param pageClassificationParam clasifica y persiste las páginas
@@ -108,7 +108,7 @@ public class RagMaterialIndexer {
         PageClassificationService pageClassificationParam,
         RagQualityService qualityParam) {
       this(
-          vectorStoreParam,
+          MaterialIndexPort.vectorsOnly(vectorStoreParam),
           documentsParam,
           ingestionJobsParam,
           new Writers(pageClassificationParam, qualityParam, null));
@@ -134,7 +134,7 @@ public class RagMaterialIndexer {
       RagVisualIndexer visualIndexerParam,
       PlatformTransactionManager transactionManagerParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs) {
-    this.vectorStore = stores.vectorStore();
+    this.materialIndex = stores.materialIndex();
     this.documents = stores.documents();
     this.ingestionJobs = stores.ingestionJobs();
     this.pageClassification = stores.writers().pageClassification();
@@ -214,8 +214,10 @@ public class RagMaterialIndexer {
         text.length() > PREVIEW_LENGTH ? text.substring(0, PREVIEW_LENGTH) + "..." : text;
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
     // La red (embeddings) queda FUERA de la transacción. Se vectoriza por lotes:
-    // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job.
-    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts);
+    // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job. En
+    // modo léxico no se invoca al proveedor (LLM-EP09-H10, CA2).
+    List<EmbeddingResult> chunkEmbeddings =
+        RagEmbeddingPolicy.whenEnabled(materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts));
 
     boolean replacing = !documents.findActiveByContent(courseCohortId, contentId).isEmpty();
     RagDocument document =
@@ -255,7 +257,7 @@ public class RagMaterialIndexer {
           } else {
             quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
           }
-          vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+          materialIndex.indexChunks(documentId, chunks, chunkEmbeddings);
           auditIndexed(toWrite, contentId, version);
           return toWrite;
         });

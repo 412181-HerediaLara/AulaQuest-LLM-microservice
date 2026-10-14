@@ -73,6 +73,15 @@ public final class RagMetrics {
   /** Páginas escaneadas omitidas por agotar el presupuesto de OCR (HU #3989, B1). */
   static final String INGESTION_OCR_TRUNCATED = "llm.rag.ingestion.ocr.truncated";
 
+  /** Artefactos de recuperación escritos por la indexación (LLM-EP09-H10, T6). */
+  static final String INDEX_ARTIFACTS = "llm.rag.index.artifacts";
+
+  /** Duración de la escritura del índice por motor (LLM-EP09-H10, T6). */
+  static final String INDEX_DURATION = "llm.rag.index.duration";
+
+  /** Nombre del tag de motor de indexación. */
+  static final String TAG_MOTOR = "motor";
+
   /** Métricas de detalle por material y versión, acotadas por instancia (#7619). */
   static final String MATERIAL_PREFIX = "llm.rag.ingestion.material.";
 
@@ -345,6 +354,34 @@ public final class RagMetrics {
   public void recordOcrTruncated() {
     if (meters != null) {
       meters.counter(INGESTION_OCR_TRUNCATED).increment();
+    }
+  }
+
+  /** Registra los artefactos escritos por la indexación, por motor
+   * (LLM-EP09-H10, tarea T6).
+   * @param motor motor que escribió el artefacto (vector, lexical)
+   * @param count cantidad de fragmentos indexados
+   * @param status resultado de la escritura (success, failure) */
+  public void recordIndexArtifacts(String motor, int count, String status) {
+    if (meters != null && count > 0) {
+      meters.counter(
+          INDEX_ARTIFACTS,
+          TAG_MOTOR, normalizeTag(motor),
+          TAG_STATUS, normalizeTag(status))
+          .increment(count);
+    }
+  }
+
+  /** Registra la duración de la escritura del índice de un motor
+   * (LLM-EP09-H10, tarea T6).
+   * @param motor motor de indexación
+   * @param duration tiempo transcurrido */
+  public void recordIndexDuration(String motor, Duration duration) {
+    if (meters != null && duration != null) {
+      Timer.builder(INDEX_DURATION)
+          .tag(TAG_MOTOR, normalizeTag(motor))
+          .register(meters)
+          .record(duration);
     }
   }
 
