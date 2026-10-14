@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BatchImportDialogComponent } from './batch-import-dialog.component';
@@ -116,6 +117,55 @@ describe('BatchImportDialogComponent', () => {
     component.cancelRequested.subscribe(cancel);
 
     (element.querySelector('.dialog-actions generic-button') as HTMLElement).click();
+    expect(cancel).toHaveBeenCalled();
+  });
+});
+
+describe('BatchImportDialogComponent · eventos de plantilla', () => {
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+  });
+
+  it('conecta copiar prompt, copiar plantilla y usar plantilla', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const { fixture, component } = build();
+
+    const buttons = fixture.debugElement.queryAll(By.css('.guide-actions generic-button'));
+    (buttons[0]?.nativeElement as HTMLElement).click();
+    await Promise.resolve();
+    expect(writeText).toHaveBeenCalledWith(component.generationPrompt);
+
+    (buttons[1]?.nativeElement as HTMLElement).click();
+    await Promise.resolve();
+    expect(writeText).toHaveBeenCalledWith(component.exampleJson);
+
+    (buttons[2]?.nativeElement as HTMLElement).click();
+    expect(component.jsonContent()).toBe(component.exampleJson);
+  });
+
+  it('deshabilita validar sin contenido y lo envía con contenido', () => {
+    const { fixture, component } = build();
+    const emit = vi.fn();
+    component.importData.subscribe(emit);
+
+    const validate = () => fixture.debugElement.queryAll(By.css('.dialog-actions generic-button'))[1];
+    (validate()?.nativeElement as HTMLElement).click();
+    expect(emit).not.toHaveBeenCalled();
+
+    fixture.debugElement.query(By.css('generic-textarea')).triggerEventHandler('valueChange', '[{"a":1}]');
+    expect(component.jsonContent()).toBe('[{"a":1}]');
+    fixture.detectChanges();
+    (validate()?.nativeElement as HTMLElement).click();
+    expect(emit).toHaveBeenCalledWith({ format: 'JSON', rows: [{ a: 1 }] });
+  });
+
+  it('ejecuta el cierre del drawer', () => {
+    const { fixture, component } = build();
+    const cancel = vi.fn();
+    component.cancelRequested.subscribe(cancel);
+    fixture.debugElement.query(By.css('generic-drawer')).triggerEventHandler('closed', undefined);
     expect(cancel).toHaveBeenCalled();
   });
 });

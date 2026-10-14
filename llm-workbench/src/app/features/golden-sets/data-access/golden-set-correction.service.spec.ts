@@ -49,6 +49,14 @@ describe('planCaseUpdates', () => {
     expect(update?.input.challengeContext).toEqual({ challenge: 'Caso demo 3' });
   });
 
+  it('parte de justificaciones vacías cuando el caso no tenía ninguna', () => {
+    const sinJustificaciones = set('v2', 2, [caseDetail('d-0', 0, { COMPLIANCE: 60, CLARITY: 60 })]);
+    const [update] = planCaseUpdates(base, sinJustificaciones, [
+      { caseId: 'b-0', dimension: 'COMPLIANCE', from: 90, to: 70, reason: 'ajuste' }
+    ]);
+    expect(update?.input.referenceFeedback).toEqual({ COMPLIANCE: 'ajuste' });
+  });
+
   it('guarda el motivo sin pisar las justificaciones que el caso ya tenía', () => {
     const [update] = planCaseUpdates(base, draft, [correction]);
 

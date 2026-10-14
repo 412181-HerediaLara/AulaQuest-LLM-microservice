@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -203,5 +204,60 @@ describe('GoldenSetEditorComponent', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(component.importError()).toContain('No se pudo completar la importación');
+  });
+});
+
+describe('GoldenSetEditorComponent · eventos de plantilla', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('abre importación y caso nuevo, y navega con el botón volver', () => {
+    const { fixture, component, router } = setup(makeDetail());
+
+    fixture.debugElement.query(By.css('.header-left generic-button')).nativeElement.click();
+    expect(router.navigate).toHaveBeenCalledWith(['/golden-sets']);
+
+    const headerButtons = fixture.debugElement.queryAll(By.css('.header-actions generic-button'));
+    (headerButtons[0]?.nativeElement as HTMLElement).click();
+    expect(component.showImportDialog()).toBe(true);
+
+    fixture.detectChanges();
+    (headerButtons[1]?.nativeElement as HTMLElement).click();
+    expect(component.showCaseDialog()).toBe(true);
+  });
+
+  it('publica desde el botón del header cuando la regla se cumple', () => {
+    const { fixture, component, store } = setup(makeDetail({
+      cases: [makeCase('c1', 0), makeCase('c2', 1), makeCase('c3', 2)]
+    }));
+
+    const publishButton = fixture.debugElement.queryAll(By.css('.header-actions generic-button'))[2];
+    (publishButton?.nativeElement as HTMLElement).click();
+    expect(store.publish).toHaveBeenCalledWith('gs-1');
+    expect(component).toBeTruthy();
+  });
+
+  it('propaga el guardado y la cancelación del diálogo de caso', () => {
+    const { fixture, store } = setup(makeDetail());
+    fixture.componentInstance.showCaseDialog.set(true);
+    fixture.detectChanges();
+
+    const dialog = fixture.debugElement.query(By.css('wb-case-form-dialog'));
+    const input = { transcript: [], author: 'teacher-1', referenceScores: { AUTONOMY: 80 } };
+    dialog.triggerEventHandler('save', { caseId: null, input });
+    expect(store.addCase).toHaveBeenCalled();
+
+    dialog.triggerEventHandler('cancelRequested', undefined);
+    expect(fixture.componentInstance.showCaseDialog()).toBe(false);
+  });
+
+  it('cancela la importación limpiando el error', () => {
+    const { fixture, component } = setup(makeDetail());
+    component.showImportDialog.set(true);
+    component.importError.set('fallo previo');
+    fixture.detectChanges();
+
+    fixture.debugElement.query(By.css('wb-batch-import-dialog')).triggerEventHandler('cancelRequested', undefined);
+    expect(component.showImportDialog()).toBe(false);
+    expect(component.importError()).toBeNull();
   });
 });

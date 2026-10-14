@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkbenchContextStore } from '../../../core/context/workbench-context.store';
@@ -269,5 +270,70 @@ describe('CaseFormDialogComponent', () => {
     expect(save).not.toHaveBeenCalled();
 
     fixture.destroy();
+  });
+});
+
+describe('CaseFormDialogComponent · eventos de plantilla', () => {
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+  });
+
+  it('ejecuta las acciones de las guías y el cierre del drawer', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const { fixture, component, element } = build();
+    const cancel = vi.fn();
+    component.cancelRequested.subscribe(cancel);
+
+    const guideButtons = fixture.debugElement.queryAll(By.css('.guide-actions generic-button'));
+    (guideButtons[1]?.nativeElement as HTMLElement).click();
+    expect(component.conversation()).toBe(component.conversationExample);
+
+    (guideButtons[0]?.nativeElement as HTMLElement).click();
+    await Promise.resolve();
+    expect(writeText).toHaveBeenCalled();
+
+    fixture.debugElement.query(By.css('generic-drawer')).triggerEventHandler('closed', undefined);
+    expect(cancel).toHaveBeenCalled();
+    expect(element).toBeTruthy();
+  });
+
+  it('propaga cambios de los textareas y de los puntajes estándar', () => {
+    const { fixture, component } = build();
+
+    const textareas = fixture.debugElement.queryAll(By.css('generic-textarea'));
+    textareas[0]?.triggerEventHandler('valueChange', 'Desafío desde textarea');
+    expect(component.challenge()).toBe('Desafío desde textarea');
+    textareas[1]?.triggerEventHandler('valueChange', 'ESTUDIANTE: uno\nTUTOR: dos');
+    expect(component.transcript()).toHaveLength(2);
+
+    const inputs = fixture.debugElement.queryAll(By.css('.scores-section generic-input'));
+    inputs.forEach((input) => input.triggerEventHandler('valueChange', ''));
+    expect(component.standardScoresComplete()).toBe(false);
+
+    const values = [88, 89, 90, 91, 92];
+    inputs.forEach((input, index) => input.triggerEventHandler('valueChange', values[index]));
+    expect(component.autonomy()).toBe(88);
+    expect(component.clarity()).toBe(89);
+    expect(component.compliance()).toBe(90);
+    expect(component.efficiency()).toBe(91);
+    expect(component.progression()).toBe(92);
+    expect(component.standardScoresComplete()).toBe(true);
+
+    inputs[0]?.triggerEventHandler('valueChange', '');
+    expect(component.autonomy()).toBeNull();
+  });
+
+  it('propaga cambios de los puntajes de dimensión del pack', () => {
+    const { fixture, component } = build();
+    fixture.componentRef.setInput('dimensionKeys', ['FOCO', 'RIGOR']);
+    fixture.detectChanges();
+
+    const inputs = fixture.debugElement.queryAll(By.css('.custom-dimension-scores generic-input'));
+    expect(inputs).toHaveLength(2);
+    inputs[0]?.triggerEventHandler('valueChange', '77');
+    inputs[1]?.triggerEventHandler('valueChange', 66);
+    expect(component.customScores()).toEqual({ FOCO: 77, RIGOR: 66 });
   });
 });

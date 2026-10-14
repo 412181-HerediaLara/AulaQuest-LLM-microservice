@@ -7,7 +7,13 @@ import {
   matchMockRoute,
   resetMockRouterState
 } from './mock-router';
-import { FIXTURE_RUN_FAILED_ID, FIXTURE_RUN_ID, FIXTURE_RUN_QUEUED_ID, FIXTURE_STALE_PREVIEW_TOKEN } from './fixtures.calibration';
+import {
+  FIXTURE_RUN_FAILED_ID,
+  FIXTURE_RUN_ID,
+  FIXTURE_RUN_QUEUED_ID,
+  FIXTURE_RUN_RUNNING_ID,
+  FIXTURE_STALE_PREVIEW_TOKEN
+} from './fixtures.calibration';
 
 describe('mock router skill routes', () => {
   it('reads Golden Set batch IDs from the snake_case wire contract', () => {
@@ -176,6 +182,8 @@ describe('matchMockRoute · progreso de calibraciones', () => {
       .toMatchObject({ state: 'PASSED' });
     expect(matchMockRoute({ method: 'GET', url: `/courses/c1/calibrations/${FIXTURE_RUN_FAILED_ID}` })?.body)
       .toMatchObject({ state: 'FAILED' });
+    expect(matchMockRoute({ method: 'GET', url: `/courses/c1/calibrations/${FIXTURE_RUN_RUNNING_ID}` })?.body)
+      .toMatchObject({ state: 'RUNNING' });
   });
 
   it('responde 422 al iniciar una corrida sin los ids requeridos', () => {
@@ -197,6 +205,16 @@ describe('matchMockRoute · progreso de calibraciones', () => {
 });
 
 describe('matchMockRoute · políticas de presupuesto', () => {
+  it('rechaza con 400 una política sin motivo', () => {
+    const response = matchMockRoute({
+      method: 'PUT',
+      url: '/admin/gateway/budget-policies/EVALUATOR',
+      body: { maxCalls: 1, maxTokens: 1, maxCostUsd: 0 }
+    });
+    expect(response?.status).toBe(400);
+    expect(response?.body).toMatchObject({ code: 'INVALID_REASON' });
+  });
+
   it('rechaza un motivo demasiado largo con 400', () => {
     const longReason = 'a'.repeat(501);
     const response = matchMockRoute({

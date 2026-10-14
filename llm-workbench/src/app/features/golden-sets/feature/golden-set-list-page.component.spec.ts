@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -198,5 +199,54 @@ describe('GoldenSetListPageComponent', () => {
     fixture.detectChanges();
     expect(element.querySelector('.sets-grid')?.classList.contains('list-view')).toBe(true);
     expect(element.textContent).toContain('2 versiones');
+  });
+});
+
+describe('GoldenSetListPageComponent · eventos de plantilla', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('conecta búsqueda, filtro, presentación y paginación', () => {
+    const many = Array.from({ length: 8 }, (_unused, index) =>
+      set({ id: `s-${index}`, familyId: `fam-${index}`, name: `Set ${index}` })
+    );
+    const { fixture, component } = setup(many);
+
+    fixture.debugElement.query(By.css('generic-search-field')).triggerEventHandler('valueChange', 'Set 1');
+    expect(component.query()).toBe('Set 1');
+
+    fixture.debugElement.query(By.css('generic-segmented')).triggerEventHandler('valueChange', 'DRAFT');
+    expect(component.stateFilter()).toBe('DRAFT');
+
+    fixture.debugElement.query(By.css('generic-view-toggle')).triggerEventHandler('modeChange', 'list');
+    expect(component.viewMode()).toBe('list');
+
+    const pagination = fixture.debugElement.query(By.css('generic-pagination'));
+    pagination.triggerEventHandler('pageChange', 1);
+    expect(component.page()).toBe(1);
+    pagination.triggerEventHandler('pageSizeChange', 12);
+    expect(component.pageSize()).toBe(12);
+    expect(component.page()).toBe(0);
+  });
+
+  it('abre y cancela el formulario de creación y abre el editor desde la tarjeta', () => {
+    const { fixture, element, component } = setup([set({ id: 'gs-9' })]);
+
+    fixture.debugElement.query(By.css('.set-card generic-button')).nativeElement.click();
+    expect(component).toBeTruthy();
+
+    (element.querySelector('.page-header generic-button') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(component.showCreateForm()).toBe(true);
+
+    const createInput = fixture.debugElement.query(By.css('.create-card generic-input'));
+    createInput.triggerEventHandler('valueChange', 'Nombre escrito');
+    expect(component.newSetName()).toBe('Nombre escrito');
+    fixture.detectChanges();
+    expect(component.newSetName().trim().length).toBeGreaterThan(0);
+
+    const cardButtons = fixture.debugElement.queryAll(By.css('.create-card generic-button'));
+    (cardButtons[1]?.nativeElement as HTMLElement).click();
+    fixture.detectChanges();
+    expect(component.showCreateForm()).toBe(false);
   });
 });
