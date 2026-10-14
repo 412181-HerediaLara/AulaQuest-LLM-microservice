@@ -8,6 +8,17 @@ describe('problem detail helpers', () => {
       .toBe('server-req');
   });
 
+  it('translates an unavailable provider as a temporary failure and suggests retrying', () => {
+    const problem = buildProblemDetail({
+      status: 503,
+      body: { status: 503, provider_code: 'PROVIDER_HTTP_503' }
+    });
+
+    expect(humanMessageFor(problem)).toBe(
+      'El proveedor no está disponible temporalmente. Reintentá la operación en unos minutos.'
+    );
+  });
+
   it('does not treat inherited object properties as known problem codes', () => {
     expect(isKnownProblemCode('toString')).toBe(false);
     expect(isKnownProblemCode('constructor')).toBe(false);
