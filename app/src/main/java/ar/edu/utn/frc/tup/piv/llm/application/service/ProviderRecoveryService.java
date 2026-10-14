@@ -16,12 +16,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Servicio de recuperación de proveedores no evaluadores cuando vuelven a estar disponibles (D-91).
- * Consulta health del principal no evaluador, conmuta una vez bajo lock lógico cuando vuelve a
- * estar disponible, y registra RECOVERY. Si ya está activo, NO duplica auditoría (idempotente).
+ * Recuperación de proveedores no evaluadores al volver a estar
+ * disponibles (D-91). Consulta health del principal, conmuta una
+ * vez bajo lock lógico y registra RECOVERY sin duplicar auditoría.
  */
 @Service
-@SuppressWarnings("PMD.CommentSize")
 public class ProviderRecoveryService {
 
   /** Registrador de eventos de diagnóstico. */
@@ -37,11 +36,9 @@ public class ProviderRecoveryService {
   /** Locks lógicos por función para garantizar conmutación atómica / única. */
   private final Map<ModelFunction, Object> functionLocks = new ConcurrentHashMap<>();
 
-  /**
-   * @param fallbackRepositoryParam repositorio de fallbacks y auditoría
-   * @param functionModelConfigRepositoryParam repositorio de configuración función->modelo
-   * @param functionProviderPortParam puerto de proveedores de función
-   */
+  /** @param fallbackRepositoryParam repositorio de fallbacks
+   * @param functionModelConfigRepositoryParam config función->modelo
+   * @param functionProviderPortParam puerto de proveedores */
   public ProviderRecoveryService(
       FunctionFallbackPort fallbackRepositoryParam,
       FunctionModelAssignmentPort functionModelConfigRepositoryParam,
@@ -52,16 +49,12 @@ public class ProviderRecoveryService {
     this.functionProviderPort = Objects.requireNonNull(functionProviderPortParam, "functionProviderPort is required");
   }
 
-  /**
-   * Intenta recuperar el deployment principal para una función no evaluadora si se encuentra saludable.
-   *
-   * @param function función a recuperar (NO EVALUATOR)
-   * @param fallbackDeploymentId deployment de fallback que está actualmente en uso
-   * @param principalDeploymentId deployment principal que se desea restaurar
+  /** @param function función a recuperar (NO EVALUATOR)
+   * @param fallbackDeploymentId deployment de fallback en uso
+   * @param principalDeploymentId deployment principal a restaurar
    * @param reason motivo seguro de la recuperación
-   * @param caller identidad del llamador con requestId y traceparent
-   * @return {@code true} si se ejecutó la recuperación hacia el principal; {@code false} si no aplicó o ya estaba activo
-   */
+   * @param caller identidad con requestId y traceparent
+   * @return true si se recuperó el principal; false si no aplicó */
   public boolean recoverIfAvailable(
       ModelFunction function,
       UUID fallbackDeploymentId,
