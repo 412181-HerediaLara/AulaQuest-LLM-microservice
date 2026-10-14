@@ -186,6 +186,8 @@ function providerMessage(code: string | undefined): string | undefined {
       return 'El modelo ya no está disponible para esta API key. Volvé a descubrir modelos y elegí otro.';
     case 'PROVIDER_HTTP_429':
       return 'El proveedor alcanzó su cuota o límite de solicitudes. Esperá un momento o revisá la cuota de la API key.';
+    case 'PROVIDER_HTTP_503':
+      return 'El proveedor no está disponible temporalmente. Reintentá la operación en unos minutos.';
     default:
       return undefined;
   }
