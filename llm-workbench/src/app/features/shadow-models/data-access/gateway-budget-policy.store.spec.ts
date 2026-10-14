@@ -159,4 +159,3 @@ describe('GatewayBudgetPolicyStore · errores no HTTP', () => {
     expect(isolated.error()).toBe('No se pudo guardar el presupuesto.');
   });
 });
-
