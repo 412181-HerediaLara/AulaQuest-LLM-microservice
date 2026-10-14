@@ -128,6 +128,33 @@ describe('RubricPackGoldenSetStepComponent · modo selección', () => {
     expect(built.component.mode()).toBe('complete-cases');
   });
 
+  it('monta el input del nombre dentro del empty state y habilita crear con ese nombre', async () => {
+    const built = build();
+    await init(built);
+
+    const emptyState = built.element.querySelector('generic-empty-state') as HTMLElement;
+    expect(emptyState).not.toBeNull();
+
+    const nameInput = emptyState.querySelector('.gs-step__create generic-input');
+    expect(nameInput).not.toBeNull();
+
+    const createButton = buttonWithText(built.element, 'Crear Golden Set para este pack');
+    const nativeButton = createButton.querySelector('button') as HTMLButtonElement;
+    expect(nativeButton.disabled).toBe(true);
+
+    typeInto(nameInput as Element, 'Golden Set del pack');
+    built.fixture.detectChanges();
+
+    expect(built.component.newGoldenSetName()).toBe('Golden Set del pack');
+    expect(nativeButton.disabled).toBe(false);
+
+    nativeButton.click();
+    await built.fixture.whenStable();
+    built.fixture.detectChanges();
+
+    expect(built.store.createDraft).toHaveBeenCalledWith({ name: 'Golden Set del pack' });
+  });
+
   it('distingue los Golden Sets listos de los que sirven como base y permite crear uno nuevo', async () => {
     const readyView = view('gs-ready', 'Completo');
     const baseView = view('gs-base', 'Base');

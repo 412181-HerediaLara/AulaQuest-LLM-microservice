@@ -55,7 +55,7 @@ ESTUDIANTE: siguiente consulta</pre>
   </div>
   <div footer class="dialog-actions">
     <generic-button variant="secondary" (click)="cancelRequested.emit()">Cancelar</generic-button>
-    <generic-button [disabled]="!canSave() || !challenge().trim() || !customScoresComplete()" (click)="onSubmit()">Guardar Caso</generic-button>
+    <generic-button [disabled]="!canSave() || !challenge().trim() || !scoresComplete()" (click)="onSubmit()">Guardar Caso</generic-button>
   </div>
 </generic-drawer>
 </div>

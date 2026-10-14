@@ -7,10 +7,12 @@
     @case ('select') {
       @if (!loadedAnySets() || publishedSets().length === 0) {
         <generic-empty-state title="Todavía no hay Golden Sets en este curso" description="Creá el primero con las claves de este pack.">
-          <generic-input label="Nombre del Golden Set" placeholder="Nombre del Golden Set" [value]="newGoldenSetName()" (valueChange)="newGoldenSetName.set($event)" />
-          <generic-button action [disabled]="busy() || !newGoldenSetName().trim()" (click)="createNew()">
-            Crear Golden Set para este pack
-          </generic-button>
+          <div action class="gs-step__create">
+            <generic-input label="Nombre del Golden Set" placeholder="Nombre del Golden Set" [value]="newGoldenSetName()" (valueChange)="newGoldenSetName.set($event)" />
+            <generic-button [disabled]="busy() || !newGoldenSetName().trim()" (click)="createNew()">
+              Crear Golden Set para este pack
+            </generic-button>
+          </div>
         </generic-empty-state>
       } @else {
         @if (readySets().length > 0) {
