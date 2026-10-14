@@ -186,7 +186,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
 
   private String baseUrl(ProviderCredentialMaterial credential) {
     String value = credential.configuration("baseUrl").replaceFirst("/+$", "");
-    return value.endsWith("/v1") ? value : value + "/v1";
+    return value.endsWith("/v1") || value.endsWith("/openai") ? value : value + "/v1";
   }
 
   private String send(HttpRequest request) {
