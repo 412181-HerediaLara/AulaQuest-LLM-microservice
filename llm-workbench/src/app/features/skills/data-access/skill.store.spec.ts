@@ -357,4 +357,31 @@ describe('EvaluatorSkillStore', () => {
     expect(res).toEqual(mockEstimate);
     expect(store.contextEstimate()).toEqual(mockEstimate);
   });
+
+  it('registra el error y apaga el loading cuando falla loadCatalog', async () => {
+    const promise = store.loadCatalog();
+    expect(store.loading()).toBe(true);
+
+    controller
+      .expectOne((r) => r.url.endsWith('/evaluator-skills'))
+      .flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+
+    await promise;
+
+    expect(store.loading()).toBe(false);
+    expect(store.error()).toBeTruthy();
+  });
+
+  it('registra un error específico cuando falla selectSkill', async () => {
+    const promise = store.selectSkill('missing-skill');
+
+    controller
+      .expectOne((r) => r.url.endsWith('/evaluator-skills/missing-skill/versions'))
+      .flush({ detail: 'not found' }, { status: 404, statusText: 'Not Found' });
+
+    await promise;
+
+    expect(store.error()).toContain('No se pudieron cargar las versiones de missing-skill');
+    expect(store.loading()).toBe(false);
+  });
 });

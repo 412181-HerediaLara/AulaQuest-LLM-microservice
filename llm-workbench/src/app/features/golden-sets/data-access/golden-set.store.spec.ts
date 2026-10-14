@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { WorkbenchContextStore } from '../../../core/context/workbench-context.store';
@@ -193,6 +194,29 @@ describe('GoldenSetStore', () => {
     expect(store.selectedDetail()).toEqual(mockDetail);
   });
 
+  it('updateCase actualiza un caso y refresca detalle y lista', async () => {
+    const caseInput: GoldenSetCaseInput = {
+      transcript: [{ role: 'TUTOR', content: 'Nueva respuesta' }],
+      author: 'docente-1',
+      referenceScores: { dim1: 70 }
+    };
+
+    const promise = store.updateCase('gs-1', 'case-1', caseInput);
+
+    const reqUpdate = controller.expectOne((r) =>
+      r.url.endsWith('/courses/curso-test-101/golden-sets/gs-1/cases/case-1') && r.method === 'PATCH'
+    );
+    reqUpdate.flush({ id: 'case-1' });
+    await new Promise((r) => setTimeout(r, 0));
+
+    controller.expectOne((r) => r.url.endsWith('/courses/curso-test-101/golden-sets/gs-1')).flush(mockDetail);
+    await new Promise((r) => setTimeout(r, 0));
+    controller.expectOne((r) => r.url.endsWith('/courses/curso-test-101/golden-sets')).flush({ items: [mockSet] });
+
+    await promise;
+    expect(store.selectedDetail()).toEqual(mockDetail);
+  });
+
   it('publish publica la versión y refresca detalle y lista', async () => {
     const promise = store.publish('gs-1');
 
@@ -309,5 +333,38 @@ describe('GoldenSetStore', () => {
     await promise;
 
     expect(store.currentBatch()).toBeNull();
+  });
+});
+
+describe('GoldenSetStore · errores sin mensaje', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  function setupWithApi(failing: 'list' | 'detail') {
+    const api = {
+      listGoldenSets: () => (failing === 'list' ? throwError(() => 'sin-detalle') : throwError(() => new Error('detalle'))),
+      getGoldenSetDetail: () => (failing === 'detail' ? throwError(() => 'sin-detalle') : throwError(() => new Error('detalle')))
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: GoldenSetApiService, useValue: api },
+        { provide: WorkbenchContextStore, useValue: { courseId: () => 'c1' } },
+        GoldenSetStore
+      ]
+    });
+    return TestBed.inject(GoldenSetStore);
+  }
+
+  it('usa el mensaje de respaldo al cargar la lista si el error no trae mensaje', async () => {
+    const store = setupWithApi('list');
+    await store.loadSets();
+    expect(store.error()).toBe('Error al cargar Golden Sets');
+    expect(store.loading()).toBe(false);
+  });
+
+  it('usa el mensaje de respaldo al seleccionar un set si el error no trae mensaje', async () => {
+    const store = setupWithApi('detail');
+    await store.selectSet('gs-1');
+    expect(store.error()).toBe('Error al cargar detalle');
+    expect(store.loading()).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, type TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkbenchContextStore } from '../context/workbench-context.store';
 import type { ProblemDetail } from '../http/problem-detail.model';
@@ -153,5 +153,82 @@ describe('LabSessionService', () => {
     expect(headerNames).not.toContain('authorization');
     expect(headerNames.some((name) => name.startsWith('x-'))).toBe(false);
     req.flush(null);
+  });
+
+  it('ignora el logout mientras hay una operación en curso', () => {
+    service.login('profesor');
+    service.logout();
+    controller.expectNone('/lab/logout');
+    controller.expectOne('/lab/login').flush(null);
+  });
+
+  it('un 500 al iniciar sesión queda en error con el mensaje de respaldo', () => {
+    service.login('profesor');
+    controller.expectOne('/lab/login').flush(null, { status: 500, statusText: 'Server Error' });
+
+    expect(service.status()).toBe('error');
+    expect(service.errorMessage()).toBe('No se pudo iniciar la sesión de laboratorio');
+  });
+
+  it('un fallo de logout reporta el error de respaldo', () => {
+    service.login('profesor');
+    controller.expectOne('/lab/login').flush(null);
+    service.logout();
+    controller.expectOne('/lab/logout').flush(null, { status: 500, statusText: 'Server Error' });
+    expect(service.errorMessage()).toBe('No se pudo cerrar la sesión de laboratorio');
+  });
+});
+
+describe('LabSessionService · restauración de sesión', () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  function configure(): { service: LabSessionService; controller: HttpTestingController } {
+    installLocalStorage();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([wireCaseInterceptor])),
+        provideHttpClientTesting()
+      ]
+    });
+    return { service: TestBed.inject(LabSessionService), controller: TestBed.inject(HttpTestingController) };
+  }
+
+  it('restaura la persona recordada al construir el servicio', () => {
+    installLocalStorage();
+    localStorage.setItem('wb.lab-session.persona', 'profesor');
+    const { service, controller } = configure();
+
+    const req = controller.expectOne('/lab/login');
+    expect(req.request.body).toEqual({ personaId: 'profesor' });
+    req.flush(null);
+
+    expect(service.status()).toBe('active');
+    expect(service.personaId()).toBe('profesor');
+    controller.verify();
+  });
+
+  it('tolera que el almacenamiento falle al leer la persona recordada', () => {
+    installLocalStorage();
+    vi.spyOn(globalThis.localStorage, 'getItem').mockImplementation(() => {
+      throw new Error('bloqueado');
+    });
+    const { service, controller } = configure();
+
+    controller.expectNone('/lab/login');
+    expect(service.status()).toBe('anonymous');
+  });
+
+  it('tolera que el almacenamiento falle al guardar la persona', () => {
+    const { service, controller } = configure();
+    vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('cuota');
+    });
+    service.login('profesor');
+    controller.expectOne('/lab/login').flush(null);
+    expect(service.status()).toBe('active');
   });
 });

@@ -23,7 +23,7 @@ import type {
   StartCalibrationRequest
 } from '../models/calibration.models';
 import { CalibrationApiService } from './calibration-api.service';
-import { CalibrationStore, friendlyStatusMessage } from './calibration-store';
+import { CalibrationStore, friendlyStatusMessage, isOverlayMissing } from './calibration-store';
 
 describe('CalibrationStore', () => {
   let store: CalibrationStore;
@@ -518,6 +518,23 @@ describe('CalibrationStore', () => {
       expect(store.error()?.status).toBe(500);
       expect(store.error()?.detail).toBe('El servicio tuvo un error temporal. Reintentá en unos instantes.');
       expect(store.error()?.detail).not.toContain('http');
+    });
+
+    it('conserva el código y el requestId del ProblemDetail al informar el error', async () => {
+      const done = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1')).catch(() => null);
+      controller.expectOne(overlayUrl).flush(
+        { detail: 'Algo falló', code: 'CALIBRATION_ERROR', requestId: 'req-1' },
+        { status: 500, statusText: 'Server Error' }
+      );
+      await done;
+
+      expect(store.error()?.code).toBe('CALIBRATION_ERROR');
+      expect(store.error()?.requestId).toBe('req-1');
+    });
+
+    it('un error que no es HTTP no se considera una subcalibración faltante', () => {
+      expect(isOverlayMissing(new Error('boom'))).toBe(false);
+      expect(isOverlayMissing({ status: 404 })).toBe(false);
     });
 
     it('al cargar bien guarda la subcalibración y limpia el aviso de inexistente', async () => {

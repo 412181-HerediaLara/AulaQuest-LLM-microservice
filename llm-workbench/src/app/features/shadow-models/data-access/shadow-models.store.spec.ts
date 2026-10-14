@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { WorkbenchContextStore } from '../../../core/context/workbench-context.store';
@@ -337,5 +338,112 @@ describe('ShadowModelsStore', () => {
 
     expect(store.error()).not.toBe(ADMIN_REQUIRED_MESSAGE);
     expect(store.error()).toContain('503');
+  });
+
+  it('loadAssignments deja null ambas asignaciones cuando el backend falla', async () => {
+    const promise = store.loadAssignments();
+    controller
+      .expectOne((r) => r.url.endsWith('/model-assignments/evaluator'))
+      .flush({ detail: 'x' }, { status: 500, statusText: 'error' });
+    await Promise.resolve();
+    controller
+      .expectOne((r) => r.url.endsWith('/model-assignments/tutor'))
+      .flush({ detail: 'x' }, { status: 500, statusText: 'error' });
+    await promise;
+
+    expect(store.evaluatorAssignment()).toBeNull();
+    expect(store.tutorAssignment()).toBeNull();
+  });
+
+  it('setAssignment asigna el rol tutor y loadShadowRuns/loadProviders toleran errores', async () => {
+    const tutorAssignment: FunctionAssignment = { modelDeploymentId: 'dep-2' };
+    const assignPromise = store.setAssignment('tutor', 'dep-2', 'idem-2');
+    controller.expectOne((r) => r.url.endsWith('/model-assignments/tutor')).flush(tutorAssignment);
+    await assignPromise;
+    expect(store.tutorAssignment()).toEqual(tutorAssignment);
+
+    const runsPromise = store.loadShadowRuns();
+    controller
+      .expectOne((r) => r.url.endsWith('/courses/course-shadow-101/shadow-runs'))
+      .flush({ detail: 'x' }, { status: 500, statusText: 'error' });
+    await runsPromise;
+    expect(store.shadowRuns()).toEqual([]);
+
+    const providersPromise = store.loadProviders();
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/providers'))
+      .flush({ detail: 'x' }, { status: 500, statusText: 'error' });
+    await providersPromise;
+    expect(store.providers()).toEqual([]);
+  });
+
+  it('propaga y registra los errores de alta de credencial, discovery y deployment', async () => {
+    const credPromise = store.createCredential({
+      providerKey: 'openai',
+      displayName: 'X',
+      configuration: {},
+      secrets: {}
+    });
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/provider-credentials'))
+      .flush({ detail: 'x' }, { status: 500, statusText: 'error' });
+    await expect(credPromise).rejects.toBeTruthy();
+    expect(store.error()).toContain('Http failure');
+
+    const discoverPromise = store.discoverModelsFor('cred-1');
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/provider-credentials/cred-1/discover-models'))
+      .flush({ detail: 'x' }, { status: 500, statusText: 'error' });
+    await expect(discoverPromise).resolves.toEqual([]);
+
+    const deployPromise = store.createDeployment('cred-1', 'gpt-4o', 1);
+    controller
+      .expectOne((r) => r.url.endsWith('/admin/provider-credentials/cred-1/deployments'))
+      .flush({ detail: 'x' }, { status: 500, statusText: 'error' });
+    await expect(deployPromise).rejects.toBeTruthy();
+    expect(store.error()).toContain('Http failure');
+  });
+});
+
+describe('ShadowModelsStore · errores sin forma HTTP', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  function isolated() {
+    const fakeApi = {
+      listEvaluatorModels: () => throwError(() => ({})),
+      getCalibrationTarget: () => throwError(() => ({})),
+      selectCalibrationTarget: () => throwError(() => ({})),
+      getFunctionAssignment: () => throwError(() => ({})),
+      setFunctionAssignment: () => throwError(() => ({})),
+      listShadowRuns: () => throwError(() => ({})),
+      startShadowRun: () => throwError(() => ({})),
+      listProviders: () => throwError(() => ({})),
+      createProviderCredential: () => throwError(() => ({})),
+      discoverModels: () => throwError(() => ({})),
+      testModel: () => throwError(() => ({})),
+      createModelDeployment: () => throwError(() => ({}))
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ShadowModelsApiService, useValue: fakeApi },
+        { provide: WorkbenchContextStore, useValue: { courseId: () => 'course-1' } },
+        ShadowModelsStore
+      ]
+    });
+    return TestBed.inject(ShadowModelsStore);
+  }
+
+  it('usa los mensajes por defecto cuando el error no expone status ni message', async () => {
+    const store = isolated();
+
+    await store.loadModels();
+    expect(store.error()).toBe('Error al cargar modelos');
+
+    await expect(store.createCredential({ providerKey: 'x', displayName: 'y', configuration: {}, secrets: {} }))
+      .rejects.toEqual({});
+    expect(store.error()).toBe('Error al registrar la credencial');
+
+    await expect(store.createDeployment('cred-1', 'gpt-4o', 1)).rejects.toEqual({});
+    expect(store.error()).toBe('Error al registrar el modelo');
   });
 });

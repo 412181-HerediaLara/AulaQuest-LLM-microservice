@@ -2,7 +2,12 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 
 import type { CalibrationMetricsResponse } from '../models/calibration.models';
-import { MetricsTableComponent, formatDecimal } from './metrics-table.component';
+import {
+  MetricsTableComponent,
+  buildDimensionChart,
+  formatDecimal,
+  toDimensionRows
+} from './metrics-table.component';
 
 const failingOnIndividualError: CalibrationMetricsResponse = {
   runId: 'run-1',
@@ -61,6 +66,22 @@ describe('MetricsTableComponent', () => {
 
   it('muestra el estado vacío sin métricas', () => {
     expect(render(null).textContent).toContain('Sin métricas disponibles');
+  });
+
+  it('cae a valores neutros cuando no hay métricas', () => {
+    const fixture = TestBed.createComponent(MetricsTableComponent);
+    fixture.componentRef.setInput('metrics', null);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    expect(component.hasMetrics()).toBe(false);
+    expect(component.maeFinal()).toBeNull();
+    expect(component.maxIndividualError()).toBeNull();
+    expect(component.rows()).toEqual([]);
+    expect(component.backendPassed()).toBe(false);
+    expect(component.chart().height).toBe(0);
+    expect(toDimensionRows(undefined)).toEqual([]);
+    expect(buildDimensionChart([], 0).height).toBe(0);
   });
 
   it('formatea los decimales con coma y tolera la ausencia de dato', () => {

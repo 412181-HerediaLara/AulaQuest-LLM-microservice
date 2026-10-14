@@ -131,6 +131,31 @@ describe('SubcalibrationStore', () => {
     expect(localStorage.getItem('wb.subcalibration-draft.teacher-1.c-1.ch-1')).toBeNull();
   });
 
+  it('tolera recursos sin rúbrica ni Golden Set', async () => {
+    localStorage.setItem('wb.subcalibration-draft.teacher-1.c-1.ch-1', 'd-1');
+    const { store } = build({ getResources: vi.fn(() => of({})) });
+
+    await store.load('c-1', 'ch-1');
+
+    expect(store.selection()).toEqual({ rubricVersionId: null, goldenSetVersionId: null, skillKeys: ['clarity'] });
+  });
+
+  it('explica un fallo no HTTP al guardar', async () => {
+    const { store } = build({ createDraft: vi.fn(() => throwError(() => new Error('boom'))) });
+
+    expect(await store.save('c-1', 'ch-1', selection)).toBe(false);
+    expect(store.error()).toBe('No se pudo guardar la subcalibración.');
+  });
+
+  it('propaga un fallo de actualización que no sea un conflicto de revisión', async () => {
+    const updateDraft = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 500, statusText: 'Server Error' })));
+    const { store } = build({ updateDraft });
+    await store.save('c-1', 'ch-1', selection);
+
+    expect(await store.save('c-1', 'ch-1', selection)).toBe(false);
+    expect(store.error()).toContain('error temporal');
+  });
+
   it('un borrador ilegible no bloquea: se olvida y se empieza de cero', async () => {
     TestBed.resetTestingModule();
     localStorage.setItem('wb.subcalibration-draft.teacher-1.c-1.ch-1', 'd-9');
