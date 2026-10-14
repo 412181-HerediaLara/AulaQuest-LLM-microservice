@@ -162,6 +162,7 @@ Lo usa el **docente activo del curso** o un ADMIN; llm-service lo verifica con c
 | Acción | Llamada |
 |---|---|
 | Listar | `GET /api/llm/courses/{courseId}/provider-credentials` → `{items: ProviderCredentialCard[]}` |
+| Línea del Vault y paso 1 del alta | `GET /api/llm/courses/{courseId}/secret-store/status` y `GET /api/llm/courses/{courseId}/providers`: las mismas respuestas que las globales, para el docente |
 | Probar antes de guardar | `POST /api/llm/courses/{courseId}/provider-credentials/connection-test` |
 | Agregar | `POST /api/llm/courses/{courseId}/provider-credentials` |
 | Editar / Probar y rotar / Quitar | `PATCH …/{id}`, `PUT …/{id}/secret`, `DELETE …/{id}` (409 si una función del curso la usa) |

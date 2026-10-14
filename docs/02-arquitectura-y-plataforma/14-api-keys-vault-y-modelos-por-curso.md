@@ -258,6 +258,8 @@ La fuente de verdad del contrato es `contracts/llm-service.openapi.yaml`. Esta t
 
 | Método y ruta | Qué hace |
 |---|---|
+| `GET /courses/{courseId}/providers` | Paso 1 del alta: los mismos protocolos que `/admin/providers`, porque el docente no puede leer la ruta de ADMIN |
+| `GET /courses/{courseId}/secret-store/status` | Línea del Vault en "Claves del curso": el mismo `{store, reachable}` que la global |
 | `GET /courses/{courseId}/provider-credentials` | Tarjetas de las keys del curso (mismo `ProviderCredentialCard`) |
 | `POST /courses/{courseId}/provider-credentials` | Alta con alcance `COURSE`; la key va al Vault en la ruta del curso |
 | `POST /courses/{courseId}/provider-credentials/connection-test` | Probar antes de guardar |

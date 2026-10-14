@@ -503,6 +503,18 @@ paths:
       operationId: listCourseModelDeployments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {$ref: '#/components/responses/ApiPage'}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/providers:
+    get:
+      summary: 'Installed protocols and the fields each one asks for, for step 1 of adding a course key (ADR-027). Same body as /admin/providers; active teacher of the course or ADMIN'
+      operationId: listCourseProviders
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {$ref: '#/components/responses/ApiPage'}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/secret-store/status:
+    get:
+      summary: 'Vault status line of the course keys screen (ADR-027). Same body as /admin/secret-store/status; active teacher of the course or ADMIN'
+      operationId: getCourseSecretStoreStatus
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials:
     get:
       summary: 'Course keys as cards (ADR-027): only visible and usable inside this course. Active teacher of the course or ADMIN'

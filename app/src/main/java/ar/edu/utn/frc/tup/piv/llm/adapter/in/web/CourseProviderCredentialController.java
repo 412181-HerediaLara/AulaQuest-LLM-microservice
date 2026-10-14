@@ -5,10 +5,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminControll
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.DiscoveredModel;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.RegisterModel;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.RotateSecret;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.SecretStoreStatusResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.UpdateCredential;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.ProviderPage;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -46,17 +50,43 @@ public class CourseProviderCredentialController {
   /** Docente activo del curso. */
   private final CourseAuthorization courses;
 
+  /** Protocolos instalados. */
+  private final ProviderRegistry registry;
+
   /** @param credentialsParam alta de credenciales
    * @param adminParam mantenimiento de credenciales
    * @param authorizationParam autorización base
-   * @param coursesParam autorización de docente del curso */
+   * @param coursesParam autorización de docente del curso
+   * @param registryParam protocolos instalados */
   public CourseProviderCredentialController(
       ProviderCredentialService credentialsParam, ProviderCredentialAdminService adminParam,
-      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam) {
+      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam, ProviderRegistry registryParam) {
     this.credentials = credentialsParam;
     this.admin = adminParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
+    this.registry = registryParam;
+  }
+
+  /** Paso 1 del alta de una clave del curso: el docente no puede leer la ruta
+   * de ADMIN, así que el curso expone los mismos protocolos.
+   * @param courseId curso
+   * @return los protocolos instalados y los campos que pide cada uno */
+  @GetMapping("/providers")
+  public ProviderPage providers(@PathVariable UUID courseId) {
+    courses.requireCourseManager(courseId, authorization::require);
+    return new ProviderPage(registry.descriptors().stream().map(ProviderDescriptorResponse::from).toList());
+  }
+
+  /** Línea de estado del Vault en "Claves del curso": con el Vault caído se
+   * bloquean el alta y la rotación.
+   * @param courseId curso
+   * @return almacén y disponibilidad */
+  @GetMapping("/secret-store/status")
+  public SecretStoreStatusResponse status(@PathVariable UUID courseId) {
+    courses.requireCourseManager(courseId, authorization::require);
+    var status = admin.status();
+    return new SecretStoreStatusResponse(status.store(), status.reachable());
   }
 
   /** @param courseId curso

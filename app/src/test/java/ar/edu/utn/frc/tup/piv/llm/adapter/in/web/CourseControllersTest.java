@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseModelAssignmentService;
@@ -34,8 +35,9 @@ class CourseControllersTest {
   private final CourseModelAssignmentService assignments = mock(CourseModelAssignmentService.class);
   private final GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
+  private final ProviderRegistry registry = mock(ProviderRegistry.class);
   private final CourseProviderCredentialController keys =
-      new CourseProviderCredentialController(credentials, admin, authorization, courses);
+      new CourseProviderCredentialController(credentials, admin, authorization, courses, registry);
   private final CourseModelAssignmentController models =
       new CourseModelAssignmentController(assignments, authorization, courses);
 
@@ -105,5 +107,18 @@ class CourseControllersTest {
     assertThat(models.list(COURSE).items()).hasSize(1);
     assertThat(models.overrides().items().getFirst().courseCohortId()).isEqualTo(COURSE);
     assertThatThrownBy(() -> models.reset(COURSE, "imagenes")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void theTeacherSeesTheInstalledProtocolsAndTheVaultStatusOfTheCourse() {
+    when(registry.descriptors()).thenReturn(List.of());
+    when(admin.status()).thenReturn(new ProviderCredentialAdminService.SecretStoreStatus("VAULT", false));
+
+    assertThat(keys.providers(COURSE).items()).isEmpty();
+    var status = keys.status(COURSE);
+
+    assertThat(status.store()).isEqualTo("VAULT");
+    assertThat(status.reachable()).isFalse();
+    verify(courses, org.mockito.Mockito.times(2)).requireCourseManager(eq(COURSE), any());
   }
 }

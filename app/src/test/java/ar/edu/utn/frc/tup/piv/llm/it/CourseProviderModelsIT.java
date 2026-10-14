@@ -51,6 +51,8 @@ class CourseProviderModelsIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     UUID other = UUID.randomUUID();
     String base = "/api/llm/courses/" + course;
+    assertThat(call(get(base + "/providers"), 200).get("items").toString()).contains("\"fake\"");
+    assertThat(call(get(base + "/secret-store/status"), 200).has("reachable")).isTrue();
 
     String key = call(post(base + "/provider-credentials").content(
         "{\"provider_key\":\"fake\",\"display_name\":\"Fake del curso\",\"configuration\":{},\"secrets\":{}}"), 200)
