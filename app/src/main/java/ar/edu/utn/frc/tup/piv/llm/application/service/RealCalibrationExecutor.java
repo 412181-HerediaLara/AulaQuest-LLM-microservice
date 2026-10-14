@@ -58,7 +58,6 @@ public class RealCalibrationExecutor {
   /** Cuota agregada del evaluador. */
   private final CalibrationQuotaReservation quota;
 
-  @org.springframework.beans.factory.annotation.Autowired
   RealCalibrationExecutor(
       CalibrationRunExecutionPort runsParam,
       CalibrationCredentialPort usageParam,
