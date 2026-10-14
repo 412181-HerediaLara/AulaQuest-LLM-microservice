@@ -1,0 +1,264 @@
+# Plan — API keys en el Vault y configuración por curso
+
+> **Estado: plan, nada implementado (2026-10-14).**
+> Decisión: [ADR-027](../../../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md).
+> Diseño: [14 — API keys en el Vault y modelos por curso](../../../02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md).
+> Front: `docs/llm-api-keys/README.md` en `2026-PIV-TPI-FE`.
+
+## Cómo usar este plan
+
+- Cada fase es una rama y un PR desde `develop`, siguiendo la regla de una rama por HU. Las fases
+  van en orden, salvo las que dicen que son independientes.
+- Cada paso tiene: **qué** se hace, **dónde**, **aprobación** (si toca base, dependencias u
+  OpenAPI) y **cómo se verifica**.
+- **Definición de hecho, en todos los PRs:**
+  - `./mvnw verify` en verde, con Checkstyle, PMD y cobertura ≥ 90 %;
+  - casos 2xx, 4xx y 5xx probados;
+  - errores en formato RFC 7807;
+  - ningún secreto en logs;
+  - sin `git push` por parte de agentes.
+- Si un paso necesita algo que no está en el diseño, se frena y se consulta (AGENTS.md §3).
+
+## Orden y dependencias
+
+```mermaid
+flowchart LR
+  F0[F0 Aprobaciones] --> F2[F2 Puerto de secretos]
+  F1[F1 Autorización por usuario] --> F4
+  F2 --> F3[F3 Adapter Vault] --> F4[F4 ABM completo global]
+  F4 --> F5[F5 Credenciales por curso] --> F6[F6 Modelos por curso]
+  F6 --> F7[F7 Costos]
+  F3 --> F8[F8 Despliegue en servidor]
+  F4 --> F8
+```
+
+F1 no depende de F2 ni de F3. Conviene hacerla primero, porque destraba al front.
+
+---
+
+## F0 — Aprobaciones (sin código)
+
+| # | Qué | Quién | Resultado |
+|---|---|---|---|
+| 0.1 | Revisar y aceptar ADR-027 | Equipo G03 | El estado del ADR pasa a "Aceptado" |
+| 0.2 | Aprobar la migración de credenciales (Diseño §6.1) | Dueño del repo | OK explícito antes de escribir el SQL |
+| 0.3 | Aprobar la migración de overrides por curso (Diseño §6.2) | Dueño del repo | Ídem |
+| 0.4 | Aprobar `spring-vault-core` y `org.testcontainers:vault` (test) | Dueño del repo | Ídem |
+| 0.5 | Aprobar los cambios de OpenAPI (Diseño §8) | Dueño del repo y quien consuma la API (front) | Ídem |
+| 0.6 | Pedirle a Identity la entrega del AppRole `g03` para el servidor | G03 → Identity | `role_id`, un `secret_id` envuelto y `ca.pem` |
+| 0.7 | Resolver las decisiones abiertas (Diseño §14) | Equipo | Anotadas en el ADR |
+
+---
+
+## F1 — Autorización por usuario (front → Gateway → llm-service)
+
+**Objetivo:** que un usuario ADMIN que llega por el Gateway pueda usar los endpoints de
+credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
+
+1. **`LlmAdminAuthorization`** en `adapter/in/web/security/`:
+   - `requireAdmin()` acepta un usuario con rol `ADMIN` (`detailsOf(auth).userRoles()`) **o** la
+     delegación actual de `backoffice-service` con scope;
+   - `requireCourseManager(courseId)` acepta un usuario `ADMIN` o un docente activo del curso
+     (`CourseAuthorization.requireTeacher`).
+2. Usarla en `ProviderCredentialController`, `ModelAssignmentController` y
+   `ModelDeploymentController`. No cambiar golden set, calibración ni consumo.
+3. Tests de seguridad:
+   - usuario ADMIN → 2xx;
+   - usuario sin ADMIN → 403;
+   - sin identidad → 401;
+   - `backoffice-service` delegado → 2xx (compatibilidad);
+   - docente de otro curso → 403.
+4. Documentar la regla en `06-gateway-y-discovery` y en el contrato del front
+   (`contracts/equipos/frontend-angular.md`).
+
+**Verificación:** prueba por el Gateway con un JWT de ADMIN contra
+`GET /api/llm/admin/provider-credentials`. Hoy devuelve 401 y tiene que pasar a 200.
+
+---
+
+## F2 — Puerto de secretos, sin cambio de comportamiento
+
+1. Crear `ProviderSecretStorePort` (`store`, `resolve`, `destroy`) en `application/port/out/`.
+2. Crear `LocalEncryptedSecretStore`, que envuelve `EncryptedSecretService` sin cambiar el formato.
+3. `ProviderInvocationGateway.material()` y el alta de `ProviderCredentialController` pasan a usar el puerto.
+4. Crear `CachedSecretResolver` (Diseño §4.4) con TTL configurable.
+
+**Verificación:** toda la suite actual en verde, sin tocar tests existentes. Agregar tests unitarios
+del puerto y de la caché (vencimiento e invalidación).
+
+---
+
+## F3 — Adapter del Vault
+
+**Aprobaciones:** 0.4 (dependencia) y 0.2 (migración, porque hacen falta `secret_source`,
+`secret_ref` y `secret_version`).
+
+1. **Migración** de Diseño §6.1, completa en una sola versión: incluye el alcance, que se usa en F5.
+2. **Dependencia** `spring-vault-core` en `app/pom.xml`. Los adapters `provider-*` no la ven.
+3. **`VaultSecretStore`:**
+   - KV v2 con montaje y prefijo configurables;
+   - AppRole leyendo `role_id` y `secret_id` desde archivos;
+   - CA desde `VAULT_CACERT`;
+   - timeouts de 2 s de conexión y 3 s de lectura.
+4. **Configuración** `llm.credentials.store=local|vault` y las variables de Diseño §12. Actualizar
+   **ADR-003 §4 y `.env.example` en el mismo PR**, porque si no la revisión bloquea el PR.
+5. **Alta en modo vault con compensación** (Diseño §5): si el insert falla, se borra el secreto.
+6. **Vault local para desarrollo** en `compose.yaml`:
+   - `hashicorp/vault:2.1.1` en modo dev, la misma versión que la plataforma;
+   - un contenedor init que habilita `approle`, crea una política igual a `team-g03` y deja
+     `role_id` y `secret_id` en un volumen.
+   
+   Así se prueba el mismo camino de código que en el servidor.
+7. **Tests de integración** con `org.testcontainers:vault`:
+   - alta;
+   - lectura;
+   - rotación con versión 2;
+   - borrado;
+   - vault caído (503 en el alta y fallo del candidato al invocar);
+   - token vencido con relogin.
+
+**Verificación manual en local:**
+1. `docker compose -f compose.yaml up -d`.
+2. Alta de una credencial `fake`.
+3. `vault kv get -mount=secret tpi/g03/llm-providers/global/<id>` muestra el secreto.
+4. En la base, `encrypted_secrets` es `NULL` y `secret_ref` tiene la ruta.
+
+---
+
+## F4 — ABM completo global
+
+**Aprobación:** 0.5 (OpenAPI).
+
+1. `PATCH /admin/provider-credentials/{id}`: nombre y configuración. Valida la unicidad de §6.1.
+2. `PUT /admin/provider-credentials/{id}/secret`:
+   1. valida con el adapter;
+   2. escribe una versión nueva;
+   3. actualiza `secret_version` y `rotated_at`;
+   4. invalida la caché.
+   
+   Usa `Idempotency-Key`. Si la credencial era `LOCAL`, la migra a `VAULT` y limpia las columnas cifradas.
+3. `DELETE /admin/provider-credentials/{id}`: 409 con la lista de funciones y cursos que la usan.
+   Si está libre, la pasa a `DISABLED` y la borra del vault.
+4. `DELETE /admin/model-deployments/{id}`: 409 si está asignado.
+5. `GET /admin/provider-credentials` suma `scope`, `secretSource`, `secretVersion`, `rotatedAt` y `usage`.
+6. `GET /admin/secret-store/status`.
+7. **Regla de respaldos del Tutor por credencial:** en `ModelAssignmentService`, comparar
+   `credentialId` en lugar de `provider_key`.
+8. **Límite de 3 modelos por credencial:** hoy existe la constante `MAX_DEPLOYMENT_SLOT`, pero no
+   está claro dónde se valida. Ubicar la validación o agregarla, con test.
+9. Actualizar `contracts/llm-service.openapi.yaml` y avisar al front.
+
+**Verificación:**
+- Rotar una credencial asignada al EVALUATOR activo: el deployment, la asignación y la calibración
+  no cambian, y la invocación siguiente usa la key nueva sin reiniciar.
+- Un nombre repetido devuelve 409.
+- Una key inválida devuelve 422 y no escribe nada.
+
+---
+
+## F5 — Credenciales por curso
+
+1. Endpoints de Diseño §8.2 para credenciales (`/courses/{courseId}/provider-credentials/**`),
+   reutilizando el servicio de F4 con `scope = COURSE`.
+2. Ruta del vault `tpi/g03/llm-providers/courses/{courseCohortId}/{id}`.
+3. Todas las consultas filtran por `scope` y `course_cohort_id`. Agregar tests de aislamiento entre
+   cursos: un docente del curso A no puede ver, usar ni borrar las keys del curso B.
+4. `GET /courses/{courseId}/model-deployments` devuelve los modelos globales habilitados y los del
+   curso, con `scope`.
+
+**Verificación:** con el JWT de un docente del curso A, una credencial creada en A no aparece en B
+y responde 404 o 403 desde B. ADMIN ve las dos.
+
+---
+
+## F6 — Modelos por función, por curso
+
+**Aprobación:** 0.3 (migración de §6.2).
+
+1. Migración de `course_function_model_config` y `course_function_model_backups`.
+2. `ModelInvocationRequest` suma `courseCohortId`, opcional. Agregar un constructor compatible.
+   Pasarlo desde el tutor, el evaluador, el RAG y la moderación.
+3. `ModelResolutionService`: resolver primero el curso y después lo global, sin saltar de una cadena
+   a otra (Diseño §9). Reemplaza el `loadRuntime(function)` directo de `ModelInvocationService`.
+4. Endpoints `GET /courses/{courseId}/model-assignments`, `PUT` y `DELETE …/{function}`, y
+   `GET /admin/course-model-overrides`.
+5. Se habilita por función, en este orden, con un PR por cada uno:
+   1. **Tutor:** principal y 2 respaldos con credenciales distintas.
+   2. **Moderador:** solo cambia el modelo del residuo.
+   3. **Embeddings:** solo dimensión 768. El worker de reindexado filtra por curso.
+   4. **Evaluador:** el override queda `PENDING_CALIBRATION` hasta pasar la doble calibración de
+      ADR-018. Se coordina con quien mantiene calibración antes de empezar.
+
+**Verificación:**
+- Un curso con override de Tutor usa su modelo y otro curso sin override usa el global.
+- Hacer `DELETE` del override vuelve a la configuración global en la invocación siguiente.
+- Si falla la key del curso y no hay respaldos, el error se devuelve sin usar la key global.
+
+---
+
+## F7 — Costos y consumo
+
+1. `ai_call_log` suma `credential_id` y `credential_scope`. Si se aprobó, va en la migración de F3;
+   si no, en una aparte, con su aprobación.
+2. `ai_provider_funds` descuenta solo las llamadas con credenciales `GLOBAL`.
+3. Aplicar la regla de presupuesto por curso según la decisión abierta #1 del Diseño §14.
+4. En el reporte de consumo, mostrar "key propia del curso" como origen.
+
+---
+
+## F8 — Despliegue en el servidor (`186.182.86.167`, `~/llm-service`)
+
+> El `compose.server.yaml` del servidor está **atrasado** respecto del de `develop`: le faltan,
+> entre otras cosas, `LLM_EVALUATION_*_TRUSTED_SERVICE` y `LLM_GENERATOR_JOBS_DAILY_QUOTA`, y
+> tiene finales de línea CRLF. Hay que partir del archivo del repo, no del que está en el servidor.
+
+1. **Credenciales del Vault** (paso 0.6):
+   ```bash
+   mkdir -p ~/llm-service/.vault && chmod 700 ~/llm-service/.vault
+   # role_id y ca.pem los entrega Identity; el secret_id llega envuelto (10 min, un solo uso):
+   VAULT_ADDR=https://tpi-vault.tail767776.ts.net:8200 VAULT_CACERT=~/llm-service/.vault/ca.pem \
+     vault unwrap -field=secret_id <wrapping_token> > ~/llm-service/.vault/secret_id
+   chmod 400 ~/llm-service/.vault/*
+   ```
+   El usuario del contenedor tiene que poder leerlos. Ajustar el dueño si la imagen no corre como root.
+2. **Prueba de conectividad**, antes de cambiar la imagen:
+   ```bash
+   docker exec llm-service wget -qO- https://tpi-vault.tail767776.ts.net:8200/v1/sys/health
+   ```
+   El 2026-10-14 respondió `initialized: true` y `sealed: false`.
+3. **`compose.server.yaml`** (desde el repo), en el servicio `llm-service`:
+   ```yaml
+   environment:
+     LLM_CREDENTIALS_STORE: "${LLM_CREDENTIALS_STORE:-local}"
+     VAULT_ADDR: "${VAULT_ADDR:-https://tpi-vault.tail767776.ts.net:8200}"
+     VAULT_CACERT: /vault/tls/ca.pem
+     LLM_VAULT_ROLE_ID_FILE: /vault/auth/role_id
+     LLM_VAULT_SECRET_ID_FILE: /vault/auth/secret_id
+   volumes:
+     - ./.vault/role_id:/vault/auth/role_id:ro
+     - ./.vault/secret_id:/vault/auth/secret_id:ro
+     - ./.vault/ca.pem:/vault/tls/ca.pem:ro
+   ```
+4. **Imagen nueva** con F3 y F4. Primero desplegar con `LLM_CREDENTIALS_STORE=local` y verificar
+   que no cambió nada. Después cambiar a `vault` en `.env` y reiniciar.
+5. **Migrar las credenciales que ya existen:** rotar cada una desde la pantalla, volviendo a cargar
+   su key. Eso las pasa a `VAULT`. Verificar con
+   `select secret_source, count(*) from llm.provider_credentials where state='ACTIVE' group by 1;`.
+6. **Retirar `LLM_CREDENTIALS_MASTER_KEY`** solo cuando el conteo de `LOCAL` activas sea 0, y
+   **guardar una copia** de la clave por si hay que restaurar un backup viejo de la base.
+7. **Opcional, aparte:** mover los secretos fijos (`LLM_MODERATION_*_API_KEY`, la contraseña de la
+   base) a `secret/tpi/g03/env` con el Vault Agent estándar (`docs/vault-teams.md` de la plataforma).
+
+**Rollback:** volver a `LLM_CREDENTIALS_STORE=local`. Las credenciales que ya están en `VAULT` se
+siguen leyendo del vault, así que el rollback cambia solo dónde se escriben las altas nuevas. Si
+el vault no está disponible, esas credenciales fallan y la cadena prueba el respaldo siguiente.
+
+---
+
+## Checklist de documentación por PR
+
+- [ ] OpenAPI actualizado (`contracts/llm-service.openapi.yaml`)
+- [ ] ADR-003 §4 y `.env.example`, si hay variables nuevas
+- [ ] `model-deployments.md` y `runbook-ai-gateway.md` de esta carpeta, si cambia la resolución
+- [ ] La fase de este plan anotada como hecha, con el número de PR
+- [ ] Aviso al front si cambia un contrato que consume

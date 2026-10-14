@@ -1,0 +1,138 @@
+# ADR-027 — API keys de proveedores en el Vault de la plataforma, con configuración global y por curso
+
+- **Estado:** Propuesto (2026-10-14). Pasa a Aceptado cuando se aprueben, por separado, la
+  migración, la dependencia `spring-vault-core` y los cambios de OpenAPI (ver
+  [Aprobaciones](#aprobaciones-pendientes)). Hasta entonces no se escribe código.
+- **Fecha:** 2026-10-14
+- **Autores:** equipo G03
+- **Épica:** EP-02 (AI Gateway, modelos y resiliencia)
+- **Relación con otros ADR:** deja sin efecto la **etapa 2** del
+  [borrador de adenda con Tema 12](../../contracts/equipos/tema-12-adenda-secretos-por-referencia-borrador.md)
+  (Tema 12 escribiendo en el vault). Agrega variables de entorno, así que el mismo PR actualiza
+  [ADR-003](ADR-003-estructura-multimodulo-y-variables-de-entorno.md) §4. Extiende la selección
+  de modelo por curso de ADR-018 del
+  [registro consolidado](../02-decisiones-y-pendientes.md) a las API keys.
+- **Numeración:** ID local de la carpeta `adr/`. Se toma 027 porque 001–026 ya están usados.
+- **Detalle técnico:** [Diseño](../../02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md).
+  **Pasos de implementación:** [Plan](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/plan-api-keys-vault-y-por-curso.md).
+
+## Contexto
+
+### En el código (`origin/develop`, `310ff4be2`)
+
+- Las credenciales de proveedor viven en `llm.provider_credentials`. El secreto se cifra con
+  AES-256-GCM bajo `LLM_CREDENTIALS_MASTER_KEY` (`EncryptedSecretService`) y se descifra en un
+  único lugar: `ProviderInvocationGateway.material()`.
+- El ABM no tiene modificación: no hay `PUT` ni `PATCH`. Rotar una key obliga a crear una
+  credencial nueva. Como `model_deployments.credential_id` tiene `ON DELETE RESTRICT`, eso implica
+  recrear los deployments, reasignar las funciones y recalibrar el evaluador.
+- Credenciales y asignaciones son **solo globales**:
+  - `provider_credentials` no tiene curso;
+  - `function_model_config` tiene `function` como clave primaria;
+  - `GET /courses/{courseId}/model-deployments` devuelve la misma lista global para todos los cursos.
+- Todos los endpoints de administración de modelos y credenciales exigen como llamador a
+  `backoffice-service` con un scope M2M (`GatewayIdentitySupport.requireTrusted`). Un usuario ADMIN
+  que llama desde el front a través del Gateway recibe 401.
+
+### En la plataforma (servidor relevado el 2026-10-14)
+
+- **Ya existe un Vault compartido.** Es HashiCorp Vault 2.1.1 con almacenamiento Raft y TLS
+  firmado por una CA propia de la plataforma. Escucha en
+  `https://tpi-vault.tail767776.ts.net:8200`, tiene KV v2 montado en `secret/`, autenticación
+  AppRole y log de auditoría. Lo opera Identity desde `tpi-system-compose`. Desde el contenedor de
+  llm-service responde inicializado y sin sellar. El nombre corto `tpi-vault` no resuelve desde el
+  sidecar `mesh-llm`, así que hay que usar el FQDN.
+- **G03 ya está dado de alta** (`registry/services.yml`: `llm-service`, `team: g03`).
+  - Tiene la política `team-g03`: crear, leer, modificar y borrar en `secret/data/tpi/g03/*`, y leer, listar y borrar en `secret/metadata/tpi/g03/*`.
+  - Tiene el AppRole `g03`: token de 1 h renovable hasta 4 h y `secret_id` sin vencimiento.
+  - Nadie más puede leer ese espacio. Tampoco los operadores de Identity.
+- El Vault Agent estándar del equipo solo vuelca `secret/tpi/g03/env` a un archivo `app.env`, y el
+  servicio lo lee **al arrancar**. Sirve para secretos fijos, no para keys que cambian en runtime.
+- `backoffice-service` (Tema 12) no está desplegado: el Gateway responde
+  `No servers available for service: backoffice-service`.
+
+## Decisión
+
+1. **Las API keys se guardan en el Vault de la plataforma, y quien las escribe es `llm-service`.**
+   - El front manda la key una sola vez, en `secrets` (`writeOnly`).
+   - llm-service la valida con el adapter, la escribe en KV v2 y en la base guarda solo la referencia, la versión y la máscara.
+   - Rutas:
+     - `secret/tpi/g03/llm-providers/global/{credentialId}`;
+     - `secret/tpi/g03/llm-providers/courses/{courseCohortId}/{credentialId}`.
+
+2. **llm-service usa la API HTTP del Vault con el AppRole `g03`** (`spring-vault-core`).
+   - El Vault Agent no se usa para las keys de proveedor.
+   - Sí puede usarse, más adelante, para mover a `secret/tpi/g03/env` los secretos fijos de
+     arranque (`LLM_CREDENTIALS_MASTER_KEY`, claves de moderación, contraseña de la base).
+
+3. **Cada credencial tiene un alcance: `GLOBAL` o `COURSE`.**
+   - Las globales las administra ADMIN.
+   - Las de un curso las administra el docente activo de ese curso o ADMIN.
+   - Una credencial de curso y sus modelos solo se pueden usar en ese curso.
+
+4. **La asignación de modelos por función tiene una configuración global y un override por curso.**
+   - Aplica a TUTOR, MODERATOR, EVALUATOR y EMBEDDING.
+   - Al invocar, primero se busca la configuración del curso y, si no hay, la global.
+   - Un curso puede usar modelos globales habilitados por ADMIN o modelos de sus propias credenciales.
+   - `GENERATOR` sigue siendo solo global.
+
+5. **No hay fallback silencioso de una clave de curso a la clave global.**
+   - Si el modelo de un curso falla, se prueban solo los respaldos que el curso configuró.
+   - El curso puede elegir un modelo global como respaldo de forma explícita.
+   - Así se evita que el consumo de un curso termine pagándolo la plataforma sin que nadie lo decida.
+
+6. **Rotar conserva el `id` de la credencial.**
+   - Rotar escribe una versión nueva en la misma ruta del vault.
+   - Deployments, asignaciones y calibración quedan intactos.
+   - Se agrega la "M" del ABM:
+     - `PATCH` para nombre y configuración;
+     - `PUT …/{id}/secret` para rotar.
+
+7. **El front llama a llm-service a través del Gateway** (`/api/llm/**`), con el JWT del usuario.
+   - llm-service autoriza por usuario: rol `ADMIN` para lo global, docente activo del curso o
+     ADMIN para lo del curso.
+   - La delegación por `backoffice-service` se mantiene, para no romper a ese consumidor.
+
+8. **Las credenciales locales siguen funcionando.** `secret_source = LOCAL | VAULT` permite que
+   convivan. Rotar una credencial local la migra al vault. `LLM_CREDENTIALS_MASTER_KEY` se retira
+   cuando no queda ninguna credencial `LOCAL`.
+
+## Alternativas descartadas
+
+| Alternativa | Por qué no |
+|---|---|
+| Tema 12 escribe en el vault y nos manda `secret_ref` (etapa 2 del borrador) | La política del Vault solo deja escribir en `secret/tpi/g03/*` al AppRole de G03; Tema 12 necesitaría nuestras credenciales. Además, Tema 12 no está desplegado y el ABM es nuestro. |
+| Leer las keys con el Vault Agent (`app.env`) | El archivo se lee al arrancar. Cada alta o rotación exigiría reiniciar el servicio. |
+| Agregar `course_cohort_id` a `function_model_config` | Cambia la clave primaria de una tabla que usan el gateway, los respaldos y la calibración. Una tabla aparte de overrides no toca lo que ya funciona. |
+| Fallback automático de la clave del curso a la global | Traslada costos sin decisión explícita y oculta que la key del curso está rota. |
+
+## Consecuencias
+
+- **Positivas:**
+  - la key no queda copiada en nuestra base;
+  - rotar no rompe nada;
+  - cada curso puede usar su propia cuenta de proveedor;
+  - el front deja de depender de `backoffice-service`;
+  - E-30 ("quién provee el gestor de secretos") queda resuelto para el entorno compartido: es el Vault de la plataforma.
+- **Negativas:**
+  - aparece una dependencia síncrona nueva con el Vault, mitigada con una caché con TTL de 5 minutos como máximo y con 503 explícito en las escrituras;
+  - hay más superficie de autorización, porque los docentes pueden cargar keys;
+  - hay más estados que probar.
+- **Costos:** las llamadas hechas con una credencial `COURSE` se registran en `ai_call_log` con el
+  alcance de la credencial y **no descuentan** los fondos globales de `ai_provider_funds`. Si
+  cuentan o no contra `course_ai_budget` es una decisión abierta (ver Diseño §10).
+- **Límites conocidos:**
+  - la política `team-g03` no permite escribir metadata de KV, así que `max_versions` es el default del montaje;
+  - un `secret_id` filtrado no se revoca solo: hay que pedirle a Identity un `secret_id` nuevo y revocar el anterior.
+
+## Aprobaciones pendientes
+
+AGENTS.md §3 pide consultar antes de hacer cualquiera de estos cambios:
+
+1. Migración de credenciales: alcance, origen del secreto, referencia y versión. Ver Diseño §6.1.
+2. Migración de overrides por curso: `course_function_model_config` y
+   `course_function_model_backups`. Ver Diseño §6.2.
+3. Dependencias: `org.springframework.vault:spring-vault-core` en `app`, y
+   `org.testcontainers:vault` con scope `test`.
+4. OpenAPI: campos aditivos en la respuesta de credenciales y endpoints nuevos (Diseño §8).
+5. Autorización por usuario en los endpoints de administración (Diseño §7).

@@ -1,0 +1,373 @@
+# 14 — API keys en el Vault y modelos por curso
+
+> **Estado: diseño propuesto (2026-10-14).** Decisión: [ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md).
+> Pasos: [Plan de implementación](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/plan-api-keys-vault-y-por-curso.md).
+> Front: `docs/llm-api-keys/README.md` en `2026-PIV-TPI-FE`.
+> Nada de lo marcado como **nuevo** existe todavía. Las migraciones de §6 son propuestas y no
+> están escritas.
+
+## 1. Resumen
+
+- El ADMIN carga las API keys **globales**. El docente de un curso, o el ADMIN, puede cargar keys
+  **propias del curso**.
+- Las keys se guardan en el Vault de la plataforma. En nuestra base queda solo la referencia.
+- Cada función (Tutor, Moderador, Evaluador, Embeddings) tiene un modelo global, y cada curso
+  puede reemplazarlo.
+- Rotar una key no cambia el `id` de la credencial, así que no se rompen los modelos, las
+  asignaciones ni la calibración.
+- El front llama siempre a través del Gateway: `/api/llm/**`.
+
+## 2. Qué existe hoy
+
+| Tema | Estado en `develop` (`310ff4be2`) |
+|---|---|
+| Alta y listado de credenciales | `POST`/`GET /api/llm/admin/provider-credentials`. Formulario dinámico a partir de `GET /admin/providers` (`CredentialField`). |
+| Baja | `DELETE /admin/provider-credentials/{id}` pasa la credencial a `DISABLED`. |
+| Modificación y rotación | **No existen.** |
+| Dónde está la key | `provider_credentials.encrypted_secrets` (AES-256-GCM, `LLM_CREDENTIALS_MASTER_KEY`). Se descifra solo en `ProviderInvocationGateway.material()`. |
+| Modelos por credencial | `POST …/{id}/deployments`, hasta 3 (`MAX_DEPLOYMENT_SLOT`). |
+| Asignación por función | `GET/PUT /api/llm/model-assignments/{function}` y `/{function}/candidates` (principal + 2 respaldos del Tutor). Solo global. |
+| Por curso | Solo lectura: `GET /courses/{courseId}/model-deployments` devuelve la lista global. |
+| Autorización | Exige que llame `backoffice-service` con scope (`GatewayIdentitySupport.requireTrusted`). El ADMIN desde el front recibe 401. |
+| Front | `09-llm-providers` y `10-llm-models` llaman a `/api/backoffice/llm/**`, que el Gateway enruta a `backoffice-service`, y ese servicio no está desplegado. |
+
+## 3. Arquitectura
+
+```mermaid
+flowchart LR
+  FE[Front Angular<br/>Backoffice / Curso] -->|JWT usuario<br/>/api/llm/**| GW[API Gateway]
+  GW -->|X-User-Id, X-User-Roles| LLM[llm-service]
+  LLM -->|AppRole g03<br/>KV v2 HTTPS| V[(Vault plataforma<br/>tpi-vault.tail767776.ts.net:8200)]
+  LLM --> DB[(Postgres llm<br/>solo referencias)]
+  LLM -->|M1 AI Gateway| P[Proveedores LLM]
+  LLM -->|membresía docente| GW
+```
+
+- El front **nunca** recibe una key en claro. Las respuestas traen solo la máscara.
+- El único lugar que lee el secreto sigue siendo M1, cuando arma el `ProviderCredentialMaterial`
+  (regla 7 de "Parte 5 — Secretos" en `01-operacion-e-ingenieria.md`).
+
+## 4. Vault
+
+### 4.1 Datos de la plataforma
+
+| Dato | Valor |
+|---|---|
+| Dirección | `https://tpi-vault.tail767776.ts.net:8200` (usar el FQDN: `tpi-vault` a secas no resuelve desde `mesh-llm`) |
+| TLS | CA propia de la plataforma. Se entrega como `ca.pem` en el alta del equipo. |
+| Motor | KV v2, montado en `secret/` |
+| Auth | AppRole `g03` (`role_id` + `secret_id`). Token de 1 h, renovable hasta 4 h. `secret_id` sin vencimiento. |
+| Política | `team-g03`: en `secret/data/tpi/g03/*` permite `create`, `read`, `update`, `patch` y `delete`. En `secret/metadata/tpi/g03/*` permite `read`, `list` y `delete`. |
+| Operador | Identity (`tpi-system-compose`, `docs/vault-teams.md`) |
+
+### 4.2 Rutas
+
+| Alcance | Ruta KV (relativa al montaje `secret/`) |
+|---|---|
+| Global | `tpi/g03/llm-providers/global/{credentialId}` |
+| Curso | `tpi/g03/llm-providers/courses/{courseCohortId}/{credentialId}` |
+
+- **Contenido:** el mapa de secretos que pide el adapter, por ejemplo `{"apiKey": "…"}`. La
+  configuración pública (como `baseUrl`) sigue en `public_configuration`.
+- **En la base:**
+  - `secret_ref`: la ruta;
+  - `secret_version`: la versión que devolvió el `PUT`;
+  - `secret_mask`: la máscara.
+- **Rotar:** se escribe en la misma ruta y KV v2 crea la versión siguiente.
+- **Dar de baja:** se borra la metadata, lo que elimina todas las versiones. La fila queda `DISABLED`.
+- **`max_versions`:** la política no permite escribir metadata, así que rige el default del
+  montaje. Si hiciera falta limitarlo, lo configura Identity.
+
+### 4.3 Cliente
+
+- Se usa `spring-vault-core` con `AppRoleAuthentication` y la gestión de sesión de la librería,
+  que renueva el token y vuelve a hacer login al llegar al máximo de 4 h.
+- `role_id` y `secret_id` se leen de **archivos**, no de variables. Es el mismo formato que entrega
+  Identity: `.vault/role_id` y `.vault/secret_id`.
+- La CA se carga desde `VAULT_CACERT`. No se desactiva la verificación TLS.
+- Timeouts cortos: conexión de 2 s y lectura de 3 s.
+
+### 4.4 Caché
+
+- `CachedSecretResolver` envuelve al puerto.
+- La clave de la caché es `(credentialId, secretVersion)` y el TTL es `LLM_CREDENTIALS_CACHE_TTL`
+  (5 minutos por defecto, nunca más).
+- Al rotar o dar de baja se invalida en la instancia que atendió el pedido. Las demás instancias
+  se ponen al día al vencer el TTL o cuando ven una `secret_version` nueva en la base.
+- El valor vive en memoria y nunca se escribe en logs ni en disco.
+
+## 5. Componentes en llm-service
+
+```
+application/port/out/ProviderSecretStorePort      store(scope, id, Map) → SecretHandle
+                                                  resolve(SecretHandle) → Map
+                                                  destroy(SecretHandle)
+adapter/out/secrets/LocalEncryptedSecretStore     envuelve EncryptedSecretService (lo de hoy)
+adapter/out/secrets/VaultSecretStore              spring-vault-core, KV v2, AppRole
+adapter/out/secrets/CachedSecretResolver          caché con TTL e invalidate(id)
+application/service/ProviderCredentialService     alta, edición, rotación y baja (global y curso)
+application/service/CourseModelAssignmentService  overrides por curso
+application/service/ModelResolutionService        curso → global, arma la cadena de candidatos
+adapter/in/web/LlmAdminAuthorization              ADMIN usuario | backoffice delegado | docente del curso
+```
+
+- `LLM_CREDENTIALS_STORE` (`local` o `vault`) decide **dónde se escriben las altas nuevas**. La
+  lectura usa siempre el `secret_source` de cada fila, así que conviven credenciales viejas y nuevas.
+- **Alta en modo vault:**
+  1. validar con el adapter;
+  2. reservar el `id`;
+  3. escribir en el vault;
+  4. insertar la fila.
+  
+  Si el insert falla, se borra lo escrito en el vault (compensación).
+- `ProviderInvocationGateway.material()` pasa a resolver por el puerto, en vez de llamar directo a
+  `EncryptedSecretService`.
+
+## 6. Modelo de datos (propuesta, requiere aprobación)
+
+El número de versión final es el próximo libre cuando se abra el PR. Hoy el último es `V98`.
+
+### 6.1 Credenciales: alcance y origen del secreto
+
+```sql
+CREATE TYPE llm.provider_secret_source AS ENUM ('LOCAL', 'VAULT');
+CREATE TYPE llm.provider_credential_scope AS ENUM ('GLOBAL', 'COURSE');
+
+ALTER TABLE llm.provider_credentials
+  ADD COLUMN scope llm.provider_credential_scope NOT NULL DEFAULT 'GLOBAL',
+  ADD COLUMN course_cohort_id UUID,
+  ADD COLUMN secret_source llm.provider_secret_source NOT NULL DEFAULT 'LOCAL',
+  ADD COLUMN secret_ref VARCHAR(255),
+  ADD COLUMN secret_version INTEGER,
+  ADD COLUMN rotated_at TIMESTAMPTZ,
+  ADD COLUMN updated_at TIMESTAMPTZ,
+  ADD COLUMN updated_by_user_id UUID,
+  ALTER COLUMN encrypted_secrets DROP NOT NULL,
+  ALTER COLUMN secret_nonce DROP NOT NULL;
+
+ALTER TABLE llm.provider_credentials
+  ADD CONSTRAINT provider_credentials_scope_chk CHECK (
+    (scope = 'GLOBAL' AND course_cohort_id IS NULL)
+    OR (scope = 'COURSE' AND course_cohort_id IS NOT NULL)),
+  ADD CONSTRAINT provider_credentials_secret_source_chk CHECK (
+    (secret_source = 'LOCAL' AND encrypted_secrets IS NOT NULL AND secret_nonce IS NOT NULL
+       AND secret_ref IS NULL)
+    OR (secret_source = 'VAULT' AND secret_ref IS NOT NULL AND secret_version IS NOT NULL
+       AND encrypted_secrets IS NULL AND secret_nonce IS NULL));
+
+-- Unicidad entre credenciales activas, dentro de cada alcance (global o un curso)
+CREATE UNIQUE INDEX provider_credentials_active_name_uq
+  ON llm.provider_credentials (scope, COALESCE(course_cohort_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                               lower(display_name))
+  WHERE state = 'ACTIVE';
+CREATE UNIQUE INDEX provider_credentials_active_endpoint_uq
+  ON llm.provider_credentials (scope, COALESCE(course_cohort_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                               provider_key, COALESCE(public_configuration->>'baseUrl', ''))
+  WHERE state = 'ACTIVE';
+CREATE INDEX provider_credentials_course_idx
+  ON llm.provider_credentials (course_cohort_id) WHERE scope = 'COURSE';
+```
+
+- Las filas que ya existen quedan `GLOBAL` y `LOCAL` por los defaults, así que la migración no
+  pierde datos.
+- **No** se pone un índice único sobre `provider_key` solo. Groq, OpenAI y OpenRouter comparten
+  `openai-compatible` y tienen que poder convivir. La unicidad es por nombre y por
+  `(protocolo, baseUrl)` dentro de cada alcance.
+- Los deployments heredan el alcance de su credencial (`model_deployments.credential_id`), así que
+  esa tabla no cambia.
+
+### 6.2 Overrides por curso
+
+```sql
+CREATE TABLE llm.course_function_model_config (
+  course_cohort_id    UUID        NOT NULL,
+  function            VARCHAR(32) NOT NULL
+    CHECK (function IN ('tutor', 'evaluator', 'moderator', 'embedding')),
+  model_deployment_id UUID        NOT NULL REFERENCES llm.model_deployments(id) ON DELETE RESTRICT,
+  enabled             BOOLEAN     NOT NULL DEFAULT true,
+  activation_state    VARCHAR(24) NOT NULL DEFAULT 'ACTIVE'
+    CHECK (activation_state IN ('ACTIVE', 'PENDING_CALIBRATION')),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by_user_id  UUID,
+  PRIMARY KEY (course_cohort_id, function)
+);
+
+CREATE TABLE llm.course_function_model_backups (
+  course_cohort_id    UUID        NOT NULL,
+  function            VARCHAR(32) NOT NULL,
+  priority            SMALLINT    NOT NULL CHECK (priority BETWEEN 1 AND 2),
+  model_deployment_id UUID        NOT NULL REFERENCES llm.model_deployments(id) ON DELETE RESTRICT,
+  PRIMARY KEY (course_cohort_id, function, priority),
+  UNIQUE (course_cohort_id, function, model_deployment_id),
+  FOREIGN KEY (course_cohort_id, function)
+    REFERENCES llm.course_function_model_config (course_cohort_id, function) ON DELETE CASCADE
+);
+```
+
+- Sin fila para un curso y una función, ese curso usa la configuración global. "Volver a la
+  global" es borrar la fila.
+- `activation_state = PENDING_CALIBRATION` se usa solo para el Evaluador (§9.3).
+- Una regla que la base no puede expresar y valida el servicio, con lock: el deployment tiene que ser
+  - de una credencial `GLOBAL` habilitada por ADMIN, o
+  - de una credencial `COURSE` del **mismo** curso.
+
+## 7. Autorización
+
+El Gateway valida el JWT y reemplaza los headers de identidad (`X-User-Id`, `X-User-Roles`).
+llm-service decide con esta tabla:
+
+| Recurso | Quién puede |
+|---|---|
+| `/api/llm/admin/**` de credenciales, modelos y asignaciones globales | Usuario con rol `ADMIN`, o `backoffice-service` con el scope actual y un ADMIN delegado (compatibilidad) |
+| `/api/llm/courses/{courseId}/provider-credentials/**` y `/model-assignments/**` | Docente activo del curso (`CourseAuthorization.requireTeacher`) o usuario `ADMIN` |
+| `GET /api/llm/courses/{courseId}/model-deployments` | Igual que hoy (docente del curso), y también ADMIN |
+
+- Se implementa como un `LlmAdminAuthorization` nuevo que reutiliza
+  `GatewayIdentitySupport.detailsOf(auth).userRoles()`.
+- **Hoy `requireAdminAndScope` exige además que llame `backoffice-service`. Esa condición se
+  afloja solo para estos recursos**, no para golden set ni calibración.
+- Se sigue respondiendo 401 sin identidad y 403 si falta el rol o la membresía.
+
+## 8. API
+
+Todas las rutas van bajo `/api/llm`. ✅ = ya existe; 🆕 = nueva; ✏️ = cambia de forma compatible.
+
+### 8.1 Global (ADMIN)
+
+| Método y ruta | Estado | Qué hace |
+|---|---|---|
+| `GET /admin/providers` | ✅ | Protocolos instalados y sus `CredentialField` |
+| `GET /admin/provider-credentials` | ✏️ | Agrega `scope`, `secretSource`, `secretVersion`, `rotatedAt` y `usage` (modelos y funciones que la usan) |
+| `POST /admin/provider-credentials` | ✏️ | Mismo body. En modo vault escribe en el vault. Responde 503 si el vault no está disponible. |
+| `PATCH /admin/provider-credentials/{id}` | 🆕 | `displayName`, `configuration`. No toca el secreto. |
+| `PUT /admin/provider-credentials/{id}/secret` | 🆕 | Rota: `{"secrets": {...}}` y header `Idempotency-Key`. Valida antes de escribir. Si la credencial era `LOCAL`, la migra a `VAULT`. |
+| `DELETE /admin/provider-credentials/{id}` | ✏️ | 409 si alguna función (global o de un curso) la usa. Si no, la pasa a `DISABLED` y borra el secreto del vault. |
+| `POST /admin/provider-credentials/{id}/discover-models` · `/test-model` · `/deployments` | ✅ | Sin cambios |
+| `DELETE /admin/model-deployments/{id}` | 🆕 | Quita un modelo de un proveedor. 409 si está asignado. |
+| `GET/PUT /model-assignments/{function}` · `/{function}/candidates` | ✅ | Configuración global. La regla "proveedores distintos" pasa a comparar por **credencial**, no por `provider_key` (§9.1). |
+| `GET /admin/course-model-overrides?function=` | 🆕 | Qué cursos reemplazan cada función, para el indicador del front |
+| `GET /admin/secret-store/status` | 🆕 | `{"store": "VAULT", "reachable": true}`. Alimenta la línea de estado del front. |
+
+### 8.2 Curso (docente del curso o ADMIN)
+
+| Método y ruta | Estado | Qué hace |
+|---|---|---|
+| `GET /courses/{courseId}/provider-credentials` | 🆕 | Credenciales propias del curso (enmascaradas) |
+| `POST /courses/{courseId}/provider-credentials` | 🆕 | Alta con alcance `COURSE` |
+| `PATCH /courses/{courseId}/provider-credentials/{id}` | 🆕 | Nombre y configuración |
+| `PUT /courses/{courseId}/provider-credentials/{id}/secret` | 🆕 | Rotar |
+| `DELETE /courses/{courseId}/provider-credentials/{id}` | 🆕 | Baja (409 si está en uso) |
+| `POST /courses/{courseId}/provider-credentials/{id}/discover-models` · `/test-model` · `/deployments` | 🆕 | Igual que la versión global, limitado al curso |
+| `GET /courses/{courseId}/model-deployments` | ✏️ | Modelos globales habilitados **más** los del curso, con `scope` |
+| `GET /courses/{courseId}/model-assignments` | 🆕 | Las cuatro funciones con su modelo efectivo y `source: GLOBAL \| COURSE` |
+| `PUT /courses/{courseId}/model-assignments/{function}` | 🆕 | `{principal, backups[]}` (los respaldos solo para el Tutor) |
+| `DELETE /courses/{courseId}/model-assignments/{function}` | 🆕 | Vuelve a la configuración global |
+
+- `{courseId}` es el `course_cohort_id`, igual que en las rutas `/courses/{courseId}/…` que ya existen.
+- Las rutas de curso reutilizan los mismos servicios que las globales, pasando el alcance. No se
+  duplica la lógica.
+
+## 9. Resolución del modelo y reglas por función
+
+`ModelInvocationRequest` suma un `courseCohortId` opcional. Todos los que invocan ya lo tienen,
+porque es la clave de partición obligatoria según AGENTS.md §2.
+
+```
+resolver(función, curso):
+  si curso != null y hay override ACTIVE y enabled para (curso, función):
+      cadena = principal del curso + respaldos del curso
+  si no:
+      cadena = principal global + respaldos globales
+  para cada candidato: la credencial tiene que estar ACTIVE y ser GLOBAL o COURSE del mismo curso
+  sin salto de la cadena del curso a la global (ADR-027 §5)
+```
+
+### 9.1 Tutor
+
+- Principal y hasta 2 respaldos, igual que en la configuración global.
+- **La regla "de proveedores distintos" compara credenciales.** Hoy `ModelAssignmentService`
+  compara `provider_key`, y con eso Groq y OpenRouter cuentan como el mismo proveedor. Tiene que
+  quedar igual en lo global y en lo del curso.
+
+### 9.2 Moderador
+
+- El curso solo cambia el modelo que resuelve el residuo.
+- La técnica clásica, la política y el corpus de moderación siguen siendo globales (ADR-012).
+
+### 9.3 Evaluador
+
+- Si un curso elige un modelo, la fila queda `PENDING_CALIBRATION` y **no se usa** hasta que
+  pase la doble calibración de ADR-018: la base y la del curso, contra su golden set
+  (`golden_set_families` con `scope = 'COURSE'`).
+- Mientras tanto se sigue usando el evaluador que estaba: el del curso o el global.
+- El índice `model_deployments_one_global_evaluator_active` sigue mandando sobre el evaluador
+  **global**. Lo del curso vive en la tabla de overrides.
+
+### 9.4 Embeddings
+
+- Solo se pueden elegir deployments con capacidad `embedding` y dimensión 768: `rag_documents` es
+  `vector(768)`.
+- Al cambiar el modelo de un curso se reindexan **solo los chunks de ese curso**. El worker de
+  reindexado (`llm.rag.reindex.enabled`, ADR-026) tiene que filtrar por `course_cohort_id`.
+
+### 9.5 Generador
+
+Sigue siendo global en esta etapa.
+
+## 10. Costos y consumo
+
+- `ai_call_log` suma `credential_id` y `credential_scope` (en la misma migración que §6.1, si se aprueba).
+- `ai_provider_funds` (fondos globales por proveedor) **descuenta solo las llamadas hechas con
+  credenciales `GLOBAL`**.
+- **Decisión abierta:** si las llamadas con la key propia de un curso cuentan contra
+  `course_ai_budget`. La propuesta es que se registren y se muestren, pero que no bloqueen por
+  presupuesto, porque las paga el curso.
+
+## 11. Errores (RFC 7807)
+
+| Situación | HTTP | `type` sugerido |
+|---|---|---|
+| Key rechazada por el proveedor, o campos que faltan | 422 | `…/credential-invalid` |
+| Nombre o `(protocolo, baseUrl)` repetido en el mismo alcance | 409 | `…/credential-duplicated` |
+| Baja o quitar un modelo que una función usa | 409 | `…/credential-in-use` (con la lista de funciones y cursos) |
+| Deployment de otro curso en un override | 422 | `…/deployment-out-of-scope` |
+| Respaldos del Tutor con la misma credencial | 422 | `…/tutor-backups-same-credential` |
+| Vault no disponible en un alta o una rotación | 503 | `…/secret-store-unavailable` (sin escribir nada) |
+| Vault no disponible al invocar y sin caché | — | Falla ese candidato y se prueba el siguiente de la cadena. Se registra en `ai_call_log`. |
+
+Ningún mensaje de error incluye la key: `ProviderInvocationGateway.redacted` se mantiene.
+
+## 12. Configuración (actualizar ADR-003 §4 y `.env.example` en el mismo PR)
+
+| Variable | Default | Uso |
+|---|---|---|
+| `LLM_CREDENTIALS_STORE` | `local` | Dónde se escriben las altas nuevas: `local` o `vault` |
+| `VAULT_ADDR` | — | `https://tpi-vault.tail767776.ts.net:8200`. Mismo nombre que usa la plataforma. |
+| `VAULT_CACERT` | `/vault/tls/ca.pem` | CA de la plataforma, montada de solo lectura |
+| `LLM_VAULT_ROLE_ID_FILE` | `/vault/auth/role_id` | Archivo del alta del equipo |
+| `LLM_VAULT_SECRET_ID_FILE` | `/vault/auth/secret_id` | Ídem |
+| `LLM_VAULT_KV_MOUNT` | `secret` | Montaje KV v2 |
+| `LLM_VAULT_PATH_PREFIX` | `tpi/g03/llm-providers` | Prefijo de rutas |
+| `LLM_CREDENTIALS_CACHE_TTL` | `PT5M` | TTL de la caché; nunca más de 5 minutos |
+| `LLM_CREDENTIALS_MASTER_KEY` | — | Sigue siendo obligatoria mientras haya credenciales `LOCAL` |
+
+## 13. Seguridad
+
+- La key entra una sola vez (`writeOnly`), se valida, se escribe en el vault y se descarta. No se
+  guarda en logs, en métricas ni en la caché del navegador.
+- `role_id`, `secret_id` y `ca.pem` no se commitean nunca. En el servidor viven en
+  `~/llm-service/.vault/`, con permisos `0400`.
+- Una credencial de curso solo se puede ver, usar o modificar desde ese curso. Toda consulta filtra
+  por `scope` y `course_cohort_id`.
+- Las altas, rotaciones y bajas quedan en la auditoría del Vault y en `updated_by_user_id` y
+  `rotated_at` de la fila.
+- Si se filtra un `secret_id`, se le pide a Identity uno nuevo y se revoca el viejo. Volver a hacer
+  el alta del equipo **no** revoca las copias anteriores (`docs/vault-teams.md` de la plataforma).
+
+## 14. Decisiones abiertas
+
+| # | Pregunta | Propuesta |
+|---|---|---|
+| 1 | ¿Las llamadas con la key del curso cuentan contra `course_ai_budget`? | Se registran y se muestran, pero no bloquean. |
+| 2 | ¿El docente puede elegir para su curso **cualquier** modelo global o solo los que el ADMIN marque como disponibles para cursos? | Solo los habilitados (`state = 'ENABLED'`), como hoy. Una marca aparte, si hace falta, va en otro paso. |
+| 3 | ¿Quién entrega el `role_id` y el `secret_id` del servidor? | Pedirle a Identity una entrega para esa máquina (`vault-onboard-team.sh g03`). |
