@@ -35,6 +35,7 @@ export interface ProblemDetail {
   readonly instance?: string;
   readonly code?: string;
   readonly error?: string;
+  readonly providerCode?: string;
   readonly requestId?: string;
   readonly missing_references?: readonly string[];
 }
@@ -123,6 +124,7 @@ export function buildProblemDetail(input: {
   const type = readString(source, 'type');
   const code = readString(source, 'code');
   const error = readString(source, 'error');
+  const providerCode = readString(source, 'provider_code') ?? readString(source, 'providerCode');
   const instance = readString(source, 'instance') ?? input.instance;
   const requestId = readString(source, 'requestId') ?? readString(source, 'request_id') ?? input.requestId;
   const missingReferences = readMissingReferences(source);
@@ -135,6 +137,7 @@ export function buildProblemDetail(input: {
     ...(instance === undefined ? {} : { instance }),
     ...(code === undefined ? {} : { code }),
     ...(error === undefined ? {} : { error }),
+    ...(providerCode === undefined ? {} : { providerCode }),
     ...(requestId === undefined ? {} : { requestId }),
     ...(missingReferences === undefined ? {} : { missing_references: missingReferences })
   };
@@ -155,13 +158,37 @@ export function humanMessageFor(problem: ProblemDetail | null | undefined): stri
   }
 
   const known = isKnownProblemCode(problem.code) ? PROBLEM_MESSAGES[problem.code] : undefined;
-  const base = known ?? problem.detail ?? problem.title ?? DEFAULT_PROBLEM_MESSAGE;
+  const base = providerMessage(problem.providerCode)
+    ?? known
+    ?? problem.detail
+    ?? problem.title
+    ?? DEFAULT_PROBLEM_MESSAGE;
 
   const references = problem.missing_references;
   if (references !== undefined && references.length > 0) {
     return `${base} Referencias faltantes: ${references.join(', ')}.`;
   }
   return base;
+}
+
+/** Traduce categorías seguras del adaptador sin exponer la respuesta del proveedor. */
+function providerMessage(code: string | undefined): string | undefined {
+  switch (code) {
+    case 'PROVIDER_HTTP_400':
+    case 'PROVIDER_INVALID_REQUEST':
+      return 'El proveedor rechazó la solicitud para este modelo. Elegí otro modelo compatible o revisá su disponibilidad en tu cuenta.';
+    case 'PROVIDER_HTTP_401':
+    case 'PROVIDER_HTTP_403':
+    case 'PROVIDER_AUTHENTICATION_FAILED':
+      return 'El proveedor rechazó la credencial. Revisá la API key y que tenga acceso a Gemini API.';
+    case 'PROVIDER_HTTP_404':
+    case 'PROVIDER_MODEL_NOT_FOUND':
+      return 'El modelo ya no está disponible para esta API key. Volvé a descubrir modelos y elegí otro.';
+    case 'PROVIDER_HTTP_429':
+      return 'El proveedor alcanzó su cuota o límite de solicitudes. Esperá un momento o revisá la cuota de la API key.';
+    default:
+      return undefined;
+  }
 }
 
 /** Indica si un código corresponde a un mensaje humano conocido. */
