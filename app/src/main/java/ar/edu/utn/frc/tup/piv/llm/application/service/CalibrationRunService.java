@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Encola, activa y consulta corridas de calibración de curso. */
 @Service
-@SuppressWarnings("PMD.CommentSize") // Checkstyle requires complete constructor parameter documentation.
 public class CalibrationRunService {
   /** Cantidad mínima de casos que debe tener el golden set para encolar una
    * calibración. */
@@ -70,15 +69,7 @@ public class CalibrationRunService {
     }
   }
 
-  /** Builds the service with its application ports and snapshot support.
-   * @param runsParam calibration runs
-   * @param artifactsParam reproducibility artifacts
-   * @param auditParam audit port
-   * @param jsonParam JSON mapper
-   * @param goldenSetsParam golden-set reference port
-   * @param rubricsParam effective rubric configuration port
-   * @param skillProfileSnapshotsParam skill snapshots */
-  public CalibrationRunService(
+  CalibrationRunService(
       CalibrationRunManagementPort runsParam,
       CalibrationReproducibilityPort artifactsParam,
       AuditRecordPort auditParam,

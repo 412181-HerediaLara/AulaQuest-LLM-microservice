@@ -20,16 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Reactivación de una corrida histórica (D-103, D-140, D-141).
- * Exige actor autorizado, estado PASSED (no descartada, no fallida),
- * resuelve el deployment evaluador activo vía EvaluatorDeploymentPort bajo lock,
- * compara deployment/configuración/fingerprint contra el histórico,
- * consulta SkillSafetyPort: si la skill está insegura o el deployment no es vigente,
- * rechaza con RFC 7807 REACTIVATION_PRECONDITION_FAILED (422) o
- * HISTORICAL_CALIBRATION_NOT_REACTIVATABLE (409) según corresponda,
- * SIN mutar el historial ni el active pointer si rechaza.
+ * Exige actor autorizado y estado PASSED, resuelve el deployment
+ * evaluador activo y verifica fingerprint y seguridad de skills,
+ * sin mutar el historial si rechaza.
  */
 @Service
-@SuppressWarnings("PMD.CommentSize")
 public class HistoricalCalibrationActivationService {
 
   /** Registrador de eventos de diagnóstico. */
@@ -55,14 +50,12 @@ public class HistoricalCalibrationActivationService {
   private final SkillSnapshotPort skillSnapshotPort;
 
 
-  /**
-   * @param historicalCalibrationPortParam puerto de consulta histórica y estado activo
-   * @param calibrationWorkflowServiceParam servicio de workflow de calibración
-   * @param evaluatorDeploymentPortParam puerto del deployment evaluador
-   * @param deploymentVerificationPortParam puerto de verificación observada de deployment
-   * @param skillSafetyPortParam puerto de seguridad de skills
-   * @param skillSnapshotPortParam puerto de snapshots de skills
-   */
+  /** @param historicalCalibrationPortParam puerto histórico
+   * @param calibrationWorkflowServiceParam workflow de calibración
+   * @param evaluatorDeploymentPortParam deployment evaluador
+   * @param deploymentVerificationPortParam verificación observada
+   * @param skillSafetyPortParam seguridad de skills
+   * @param skillSnapshotPortParam snapshots de skills */
   public HistoricalCalibrationActivationService(
       HistoricalCalibrationPort historicalCalibrationPortParam,
       CalibrationWorkflowService calibrationWorkflowServiceParam,
@@ -84,18 +77,12 @@ public class HistoricalCalibrationActivationService {
         skillSnapshotPortParam, "skillSnapshotPort is required");
   }
 
-  /**
-   * Reactiva una corrida histórica aprobada para un curso/cohorte.
-   *
-   * @param courseId id del curso/cohorte
+  /** @param courseId id del curso/cohorte
    * @param runId id de la corrida histórica
    * @param reason motivo no vacío de la reactivación
-   * @param actor identidad del docente/actor autorizado
-   * @param requestContext requestId/traceparent propagados a la auditoría
-   * @return ActiveCalibration resultante si fue exitosa
-   * @throws IllegalArgumentException con REACTIVATION_PRECONDITION_FAILED (422) si deployment/skills fallan
-   * @throws IllegalStateException con HISTORICAL_CALIBRATION_NOT_REACTIVATABLE (409) si corrida no es PASSED
-   */
+   * @param actor identidad del docente autorizado
+   * @param requestContext requestId/traceparent de auditoría
+   * @return calibración activa resultante */
   @Transactional
   public ActiveCalibration reactivateHistoricalCalibration(
       UUID courseId,
