@@ -28,7 +28,6 @@ import org.springframework.web.multipart.MultipartFile;
 /** Private, owner-scoped calibration draft routes. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/calibration-drafts")
-@SuppressWarnings("PMD.CommentSize")
 public class CalibrationDraftController {
   /** Number of random hexadecimal characters used in generated draft keys. */
   private static final int DRAFT_KEY_SUFFIX_LENGTH = 25;
@@ -62,26 +61,16 @@ public class CalibrationDraftController {
     this.authorization = authorizationParam;
   }
 
-  /** Resuelve la identidad del docente y exige permiso de escritura en el curso antes de mutar.
-   * @param courseId curso sobre el que se muta.
-   * @return identidad del docente con permiso de escritura.
-   */
+  /* Resuelve la identidad docente y exige permiso de escritura en el curso. */
   private CallerIdentity requireMutationActor(UUID courseId) {
     var actor = identity.requireHumanTeacher();
     authorization.requireCourseMutation(courseId, actor);
     return actor;
   }
 
-  /** Creates a partial draft without invoking a model provider.
-   * @param courseId academic scope
-   * @param request request payload
-   * @param idempotencyKey mutation correlation key
-   * @param requestId request correlation header
-   * @param traceparent optional W3C trace context
-   * @return created draft and location
-   */
+  /* Creates a partial draft without invoking a model provider. */
   @PostMapping
-  public ResponseEntity<DraftResponse> create(
+  final ResponseEntity<DraftResponse> create(
       @PathVariable UUID courseId,
       @Valid @RequestBody CreateDraftRequest request,
       @RequestHeader(HEADER_IDEMPOTENCY_KEY) String idempotencyKey,
@@ -130,17 +119,9 @@ public class CalibrationDraftController {
     return DraftResourcesResponse.from(drafts.getResourceSelection(draftId, actor));
   }
 
-  /** Replaces draft resource references with optimistic revision control.
-   * @param courseId academic scope
-   * @param draftId owner-private draft
-   * @param request resource selection and revision
-   * @param idempotencyKey mutation key
-   * @param requestId request correlation
-   * @param traceparent trace context
-   * @return updated draft
-   */
+  /* Replaces draft resource references with optimistic revision control. */
   @PatchMapping("/{draftId}/resources")
-  public DraftResponse updateResources(
+  final DraftResponse updateResources(
       @PathVariable UUID courseId, @PathVariable UUID draftId,
       @Valid @RequestBody ResourceUpdateRequest request,
       @RequestHeader(HEADER_IDEMPOTENCY_KEY) String idempotencyKey,
@@ -154,17 +135,9 @@ public class CalibrationDraftController {
     return DraftResponse.from(updated);
   }
 
-  /** Replaces a draft baseline and selections with optimistic revision.
-   * @param courseId academic scope
-   * @param draftId private draft identifier
-   * @param request update body
-   * @param idempotencyKey mutation key
-   * @param requestId request correlation
-   * @param traceparent trace context
-   * @return updated draft
-   */
+  /* Replaces a draft baseline and selections with optimistic revision. */
   @PatchMapping("/{draftId}")
-  public DraftResponse update(
+  final DraftResponse update(
       @PathVariable UUID courseId,
       @PathVariable UUID draftId,
       @Valid @RequestBody UpdateDraftRequest request,
@@ -178,18 +151,9 @@ public class CalibrationDraftController {
         request.selection() == null ? null : request.selection().toPort(), actor));
   }
 
-  /** Sanitizes and attaches an uploaded skill to the draft atomically.
-   * @param courseId academic scope
-   * @param draftId owner-private draft
-   * @param file uploaded skill
-   * @param revision optimistic revision
-   * @param idempotencyKey mutation key
-   * @param requestId request correlation
-   * @param traceparent trace context
-   * @return skill version reference and new draft revision
-   */
+  /* Sanitizes and attaches an uploaded skill to the draft atomically. */
   @PostMapping(value = "/{draftId}/skills", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public ResponseEntity<SkillUploadResponse> uploadSkill(
+  final ResponseEntity<SkillUploadResponse> uploadSkill(
       @PathVariable UUID courseId,
       @PathVariable UUID draftId,
       @RequestParam("file") MultipartFile file,
@@ -223,16 +187,9 @@ public class CalibrationDraftController {
     return "draft-" + draft + "-" + unique;
   }
 
-  /** Starts one calibration run from a complete private draft.
-   * @param courseId course scope
-   * @param draftId private draft
-   * @param idempotencyKey retry-safe mutation key
-   * @param requestId request correlation
-   * @param traceparent W3C trace context
-   * @return queued run and location
-   */
+  /* Starts one calibration run from a complete private draft. */
   @PostMapping("/{draftId}/runs")
-  public ResponseEntity<ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse>
+  final ResponseEntity<ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse>
       startRun(
           @PathVariable UUID courseId,
           @PathVariable UUID draftId,
@@ -296,17 +253,7 @@ public class CalibrationDraftController {
     }
   }
 
-  /** Safe projection of the caller's own draft.
-   * @param draftId draft id
-   * @param courseId course id
-   * @param challengeId optional challenge
-   * @param targetType target type
-   * @param revision optimistic revision
-   * @param state lifecycle
-   * @param baseline opaque draft baseline
-   * @param createdAt creation instant
-   * @param updatedAt update instant
-   */
+  /* Safe projection of the caller's own draft. */
   public record DraftResponse(
       @JsonProperty("draft_id") UUID draftId,
       @JsonProperty("course_id") UUID courseId,
