@@ -132,7 +132,10 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
 
   /** Google lista recursos de imagen, audio y agentes junto a los modelos de
    * chat. Solo se ofrecen candidatos de texto que el proveedor declara
-   * invocables con {@code generateContent}. */
+   * invocables con {@code generateContent}.
+   *
+   * @param model recurso del catálogo devuelto por el proveedor
+   * @return {@code true} si el modelo admite {@code generateContent} */
   private static boolean supportsGenerateContent(JsonNode model) {
     return StreamSupport.stream(model.path("supportedGenerationMethods").spliterator(), false)
         .map(JsonNode::asText)
@@ -140,7 +143,10 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   }
 
   /** Conserva la etiqueta y revisión del catálogo para que el selector pueda
-   * diferenciar los modelos compatibles sin inventar capacidades. */
+   * diferenciar los modelos compatibles sin inventar capacidades.
+   *
+   * @param model recurso del catálogo devuelto por el proveedor
+   * @return descriptor normalizado del modelo con sus capacidades */
   private static ModelDescriptor toModelDescriptor(JsonNode model) {
     String id = model.path("name").asText().replaceFirst("^models/", "").trim();
     String displayName = model.path("displayName").asText().trim();
