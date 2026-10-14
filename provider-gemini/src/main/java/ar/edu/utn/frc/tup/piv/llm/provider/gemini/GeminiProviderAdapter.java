@@ -188,6 +188,10 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       JsonNode usage = response.path("usageMetadata");
       return new ProviderReply(text, usage.path("promptTokenCount").asInt(0),
           usage.path("candidatesTokenCount").asInt(0), normalized(response.path("modelVersion").asText(null)));
+    } catch (ProviderException failure) {
+      // La respuesta HTTP ya fue clasificada por send(); no la conviertas en
+      // PROVIDER_INVOCATION_FAILED porque se perdería el diagnóstico útil.
+      throw failure;
     } catch (Exception exception) {
       throw ProviderFailureNormalizer.normalize(
           "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
