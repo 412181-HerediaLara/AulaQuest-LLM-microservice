@@ -1,13 +1,30 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { wireCaseInterceptor } from '../../../core/http/wire-case.interceptor';
 import { GatewayBudgetPolicyPanelComponent } from './gateway-budget-policy-panel.component';
 
+function policy(overrides: Record<string, unknown> = {}) {
+  return {
+    policy_id: 'p-1',
+    function_key: 'EVALUATOR',
+    period_kind: 'UTC_DAY',
+    max_calls: 9,
+    max_tokens: 99,
+    max_cost_usd: 0.5,
+    effective_from: '2026-10-01T00:00:00Z',
+    effective_to: null,
+    changed_by_user_id: null,
+    reason: 'Inicial',
+    ...overrides
+  };
+}
+
 describe('GatewayBudgetPolicyPanelComponent', () => {
   let component: GatewayBudgetPolicyPanelComponent;
+  let fixture: ComponentFixture<GatewayBudgetPolicyPanelComponent>;
   let http: HttpTestingController;
 
   beforeEach(() => {
@@ -15,7 +32,8 @@ describe('GatewayBudgetPolicyPanelComponent', () => {
       imports: [GatewayBudgetPolicyPanelComponent],
       providers: [provideHttpClient(withInterceptors([wireCaseInterceptor])), provideHttpClientTesting()]
     });
-    component = TestBed.createComponent(GatewayBudgetPolicyPanelComponent).componentInstance;
+    fixture = TestBed.createComponent(GatewayBudgetPolicyPanelComponent);
+    component = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
     http.expectOne((request) => request.url.endsWith('/admin/gateway/budget-policies')).flush([]);
   });
@@ -40,7 +58,7 @@ describe('GatewayBudgetPolicyPanelComponent', () => {
     component.submit('TUTOR');
     const request = http.expectOne((item) => item.url.endsWith('/admin/gateway/budget-policies/TUTOR'));
     expect(request.request.body).toEqual({ max_calls: 12, max_tokens: 5000, max_cost_usd: 2.123456, reason: 'Ajuste de cuota' });
-    request.flush({ policy_id: 'p-1', function_key: 'TUTOR', period_kind: 'UTC_DAY', max_calls: 12, max_tokens: 5000, max_cost_usd: 2.123456, effective_from: '2026-10-02T00:00:00Z', effective_to: null, changed_by_user_id: 'u-1', reason: 'Ajuste de cuota' });
+    request.flush(policy({ policy_id: 'p-1', function_key: 'TUTOR', max_calls: 12, max_tokens: 5000, max_cost_usd: 2.123456, changed_by_user_id: 'u-1' }));
     expect(component.store.success()).toContain('TUTOR actualizado');
     expect(component.current('TUTOR')?.maxTokens).toBe(5000);
   });
@@ -54,5 +72,99 @@ describe('GatewayBudgetPolicyPanelComponent', () => {
     component.store.update('EVALUATOR', { maxCalls: 1, maxTokens: 1, maxCostUsd: 1, reason: 'Cambio' });
     http.expectOne((request) => request.method === 'PUT').flush({ status }, { status, statusText: 'error' });
     expect(component.store.error()).toContain(expected);
+  });
+
+  it('renderiza el vacío, las tarjetas sin política vigente y el historial vacío', () => {
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('No hay políticas de presupuesto configuradas.');
+    expect(text).toContain('Sin política vigente.');
+    expect(text).toContain('El historial está vacío.');
+    expect(fixture.nativeElement.querySelectorAll('generic-card.function-card').length).toBe(2);
+  });
+
+  it('hidrata los inputs con la política vigente y muestra la versión vigente', () => {
+    component.store.load();
+    http.expectOne((request) => request.url.endsWith('/admin/gateway/budget-policies')).flush([
+      policy({ effective_to: null }),
+      policy({ policy_id: 'p-0', effective_to: '2026-09-30T00:00:00Z', changed_by_user_id: 'u-1' })
+    ]);
+    fixture.detectChanges();
+
+    expect(component.calls().EVALUATOR).toBe('9');
+    expect(component.tokens().EVALUATOR).toBe('99');
+    expect(component.cost().EVALUATOR).toBe('0.5');
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Vigente: 9 llamadas');
+    expect(text).toContain('hasta');
+    expect(text).toContain('Por u-1');
+    expect(text).toContain('Por usuario no informado');
+  });
+
+  it('muestra carga, error y mensaje de validación en la plantilla', () => {
+    component.store.loading.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Cargando políticas…');
+
+    component.store.loading.set(false);
+    component.store.error.set('No se pudo cargar');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No se pudo cargar');
+
+    component.store.error.set(null);
+    component.calls.update((value) => ({ ...value, EVALUATOR: '' }));
+    component.validation.update((value) => ({ ...value, EVALUATOR: 'Las llamadas deben ser un entero' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Las llamadas deben ser un entero');
+  });
+
+  it('actualiza campos y limpia la validación al tipear en la UI', () => {
+    fixture.detectChanges();
+    const inputs = fixture.nativeElement.querySelectorAll('generic-input input') as NodeListOf<HTMLInputElement>;
+
+    inputs[0].value = '5';
+    inputs[0].dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    inputs[1].value = '50';
+    inputs[1].dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    inputs[2].value = '1.25';
+    inputs[2].dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const textarea = fixture.nativeElement.querySelector('generic-textarea textarea') as HTMLTextAreaElement;
+    textarea.value = 'motivo ui';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(component.calls().EVALUATOR).toBe('5');
+    expect(component.tokens().EVALUATOR).toBe('50');
+    expect(component.cost().EVALUATOR).toBe('1.25');
+    expect(component.reason().EVALUATOR).toBe('motivo ui');
+    expect(component.validation().EVALUATOR).toBe('');
+  });
+
+  it('muestra la etiqueta Guardando cuando la función está guardándose', () => {
+    component.store.saving.set('EVALUATOR');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Guardando…');
+  });
+
+  it('envía el formulario por el botón Guardar y muestra éxito', () => {
+    fixture.detectChanges();
+    component.calls.update((value) => ({ ...value, TUTOR: '3' }));
+    component.tokens.update((value) => ({ ...value, TUTOR: '30' }));
+    component.cost.update((value) => ({ ...value, TUTOR: '0.5' }));
+    component.reason.update((value) => ({ ...value, TUTOR: 'motivo' }));
+    fixture.detectChanges();
+
+    const buttons = Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[];
+    const saveTutor = buttons.find((button) => (button.textContent ?? '').includes('Guardar límites de TUTOR'));
+    (saveTutor!.querySelector('button') ?? saveTutor!).click();
+
+    const request = http.expectOne((item) => item.url.endsWith('/admin/gateway/budget-policies/TUTOR'));
+    request.flush(policy({ policy_id: 'p-2', function_key: 'TUTOR', max_calls: 3, max_tokens: 30, max_cost_usd: 0.5, changed_by_user_id: 'u-1' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Presupuesto de TUTOR actualizado.');
   });
 });
