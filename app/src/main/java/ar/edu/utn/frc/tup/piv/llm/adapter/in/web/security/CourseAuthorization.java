@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,6 +55,21 @@ public class CourseAuthorization {
       throw new ResponseStatusException(
           HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
     }
+  }
+
+  /** IA del curso: un usuario ADMIN pasa; si no, docente activo (ADR-027).
+   * @param courseId curso sobre el que se exige el rol.
+   * @param serviceRule autorización vigente para servicios.
+   * @return la identidad del llamador autorizado.
+   * @throws ResponseStatusException 403 si no es ADMIN ni docente activo. */
+  public CallerIdentity requireCourseManager(UUID courseId, Supplier<CallerIdentity> serviceRule) {
+    Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
+    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+      return user.get();
+    }
+    CallerIdentity actor = user.orElseGet(serviceRule);
+    requireTeacher(courseId, actor);
+    return actor;
   }
 
   /**

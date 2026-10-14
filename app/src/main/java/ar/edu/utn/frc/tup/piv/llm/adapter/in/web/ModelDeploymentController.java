@@ -49,8 +49,7 @@ public class ModelDeploymentController {
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-deployments")
   public ModelDeploymentPage listForCourse(
       @PathVariable UUID courseId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    courseAuthorization.requireCourseManager(courseId, authorization::require);
     return new ModelDeploymentPage(ModelDeploymentResponse.from(service.listEnabledDeployments()));
   }
 
@@ -59,7 +58,7 @@ public class ModelDeploymentController {
    * @return página con los adaptadores y sus modelos. */
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
-    authorization.require();
+    authorization.requireModelAdmin();
     var deployments = service.listEnabledDeployments();
     return new ModelAdapterPage(
         providers.descriptors().stream()

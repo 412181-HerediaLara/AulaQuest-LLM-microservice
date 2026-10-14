@@ -85,6 +85,13 @@ public class GoldenSetAuthorization {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
+  /** Proveedores y modelos: usuario ADMIN o servicio con scope (ADR-027).
+   * @return la identidad del usuario ADMIN o la delegada por el servicio.
+   * @throws org.springframework.web.server.ResponseStatusException 403/401 */
+  public CallerIdentity requireModelAdmin() {
+    return GatewayUserSupport.requireAdminUserOr(this::require);
+  }
+
   /** Exige el scope estándar (curso/golden set) e identidad delegada.
    * @return la identidad delegada resuelta.
    * @throws org.springframework.web.server.ResponseStatusException 401/403

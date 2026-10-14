@@ -6,9 +6,15 @@
 
 ## Relación
 
-No hay un endpoint que Front End consuma directo de nosotros — es una relación de UI: ellos
-construyen las pantallas que exponen lo que nuestros endpoints/eventos devuelven. Todo lo que
-falta de este lado está en [`pendientes.md`](../../07-planificacion-y-trabajo-equipo/11-equipos/frontend-angular/pendientes.md).
+Front End construye las pantallas que exponen lo que nuestros endpoints y eventos devuelven. Todo
+lo que falta de este lado está en [`pendientes.md`](../../07-planificacion-y-trabajo-equipo/11-equipos/frontend-angular/pendientes.md).
+
+**Desde ADR-027 (2026-10-14), las pantallas de proveedores, credenciales y modelos LLM consumen a
+llm-service directo, a través del Gateway**, con la sesión del usuario: `/api/llm/admin/**` y
+`/api/llm/model-assignments/**` para ADMIN, y `/api/llm/courses/{courseId}/…` para el docente del
+curso o ADMIN. Ya no pasan por `/api/backoffice/llm/**`. Regla de autorización:
+[Gateway §5](../../02-arquitectura-y-plataforma/06-gateway-y-discovery/04-seguridad-y-pipeline-de-filtros.md#5-usuario-del-gateway-en-la-administración-de-ia-adr-027).
+Endpoints y errores: [diseño 14 §8 y §11](../../02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md).
 
 ## Estados que las pantallas tienen que poder mostrar
 

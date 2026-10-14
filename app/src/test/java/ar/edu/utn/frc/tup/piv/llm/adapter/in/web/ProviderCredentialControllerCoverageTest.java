@@ -78,7 +78,7 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
       GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
       EvaluatorModelEvents events = mock(EvaluatorModelEvents.class);
-      when(auth.require())
+      when(auth.requireModelAdmin())
           .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
       var controller =
           new ProviderCredentialController(
