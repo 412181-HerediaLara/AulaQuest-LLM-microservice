@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActiv
 import ar.edu.utn.frc.tup.piv.llm.application.service.ManualVerificationRequestService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -35,7 +36,6 @@ import org.springframework.web.bind.annotation.RestController;
 /** HTTP boundary for scheduled and manual calibration verification. */
 @RestController
 @RequestMapping("${app.api.private-path}")
-@SuppressWarnings("PMD.CommentSize")
 public class CalibrationVerificationController {
   /** Idempotency operation name for historical calibration reactivation. */
   private static final String REACTIVATE_OPERATION = "calibration_verification.reactivate";
@@ -188,13 +188,12 @@ public class CalibrationVerificationController {
         result == null ? null : offset(result.observedAt()));
   }
 
-  /** Reactivates a previously approved historical calibration.
+  /**
    * @param courseId course cohort identifier
    * @param runId historical calibration run
    * @param body reactivation reason
    * @param idempotencyKey request idempotency key
-   * @param requestId correlation id propagated to the audit trail
-   * @param traceparent W3C trace context propagated to the audit trail
+   * @param request optional correlation and trace headers
    * @return activated calibration */
   @PostMapping("/courses/{courseId}/calibrations/{runId}/reactivate")
   @Transactional
@@ -202,8 +201,7 @@ public class CalibrationVerificationController {
       @PathVariable UUID runId,
       @Valid @RequestBody CalibrationVerificationDtos.ReactivateCalibrationRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader(value = "X-Request-Id", required = false) String requestId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent) {
+      HttpServletRequest request) {
     CallerIdentity actor = authorizeCourseMutation(courseId);
     String requestHash = sha256(courseId + "|" + runId + "|" + body.reason());
     var replay = idempotency.replay(REACTIVATE_OPERATION, actor, idempotencyKey, requestHash);
@@ -212,7 +210,8 @@ public class CalibrationVerificationController {
     }
     try {
       var active = historicalActivations.reactivateHistoricalCalibration(courseId, runId,
-          body.reason(), actor, context(actor, requestId, traceparent));
+          body.reason(), actor, context(actor, request.getHeader("X-Request-Id"),
+              request.getHeader("traceparent")));
       var response = ActiveCalibrationResponse.from(active);
       idempotency.complete(REACTIVATE_OPERATION, actor, idempotencyKey,
           response.calibrationRunId(), response);

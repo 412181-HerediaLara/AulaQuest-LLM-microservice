@@ -53,8 +53,7 @@ public final class RequiredResourceTestSupport {
     }
 
     @Override
-    public void saveSyncBatch(UUID syncBatchId, long snapshotVersion, String requestId,
-        String traceparent, int itemCount, int appliedCount, int rejectedCount) {
+    public void saveSyncBatch(SyncBatch batch) {
       syncBatches++;
     }
 

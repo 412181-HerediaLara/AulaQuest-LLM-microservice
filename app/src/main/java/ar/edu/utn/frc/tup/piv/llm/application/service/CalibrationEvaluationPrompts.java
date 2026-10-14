@@ -9,7 +9,6 @@ import java.util.Map;
 
 /** Arma los prompts de evaluación (rúbrica estándar y modular) y parsea la
  * respuesta JSON del proveedor a puntajes por dimensión. */
-@SuppressWarnings("PMD.CommentSize") // Checkstyle requires docs for all prompt parameters.
 final class CalibrationEvaluationPrompts {
 
   /** Initial builder capacity for modular evaluation prompts. */
@@ -56,14 +55,6 @@ final class CalibrationEvaluationPrompts {
     return promptModular(rubric, item, skills, userPrompt, profileHash, null);
   }
 
-  /** Builds a modular prompt from an immutable compiled profile.
-   * @param rubric effective rubric text
-   * @param item golden-set case
-   * @param skills legacy skills for compatibility runs
-   * @param userPrompt teacher instructions
-   * @param profileHash compiled profile digest
-   * @param effectiveProfile canonical compiled profile
-   * @return evaluation prompt */
   String promptModular(
       String rubric,
       CalibrationCase item,

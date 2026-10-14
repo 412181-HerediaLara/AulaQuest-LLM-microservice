@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Persistencia de fallbacks por función de IA y auditoría de conmutación. */
 @Repository
-@SuppressWarnings("PMD.CommentSize")
 public class FunctionFallbackRepository implements FunctionFallbackPort {
 
   /** Acceso JDBC a la base del servicio. */
@@ -51,10 +50,8 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
         key(function));
   }
 
-  /** Reemplaza la lista ordenada de fallbacks para una función. Una función sin
-   * cadena de respaldo se rechaza con {@code 400} en vez de llegar al motor y
-   * devolver {@code 500} por violación del CHECK: {@code embedding} no pertenece
-   * al CHECK de la tabla porque no tiene conmutación de proveedor posible.
+  /** Reemplaza la lista ordenada de fallbacks para una función.
+   * Rechaza funciones sin cadena de respaldo posible antes de tocar el motor.
    * @param function función a configurar.
    * @param deploymentIds lista ordenada de IDs de despliegue.
    * @throws IllegalArgumentException si la función no admite cadena de respaldo. */
@@ -138,14 +135,7 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
     return function.name().toLowerCase(Locale.ROOT);
   }
 
-  /** Registro de conmutación de proveedor.
-   * @param id identificador del registro.
-   * @param function función de IA.
-   * @param direction FALLBACK o RECOVERY.
-   * @param previousDeploymentId despliegue saliente.
-   * @param newDeploymentId despliegue entrante.
-   * @param reason motivo.
-   * @param occurredAt momento de la conmutación. */
+  // Registro de conmutación de proveedor.
   public record ProviderSwitchRecord(
       UUID id,
       String function,

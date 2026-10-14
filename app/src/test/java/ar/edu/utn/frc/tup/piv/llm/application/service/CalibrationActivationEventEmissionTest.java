@@ -107,8 +107,7 @@ class CalibrationActivationEventEmissionTest {
       CalibrationHierarchyPort hierarchy) {
     return new CalibrationActivationService(
         workflow,
-        assignments,
-        confirmations,
+        new CalibrationChallengeMigration(assignments, confirmations),
         audit,
         mock(CalibrationSkillsVersions.class),
         mock(CalibrationExpirationService.class),

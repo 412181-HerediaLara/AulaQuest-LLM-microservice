@@ -175,11 +175,14 @@ La pestaña **Presupuesto del gateway** (visible solo para una sesión ADMIN) ad
 
 El encabezado del panel aclara que son **políticas diarias por función en UTC** y que **cada guardado crea una nueva versión**. Una política no se edita en su lugar: al guardar se emite una nueva versión con `effectiveFrom` propio, la anterior pasa a tener `effectiveTo` y el historial conserva quién la cambió (`changedByUserId`), el motivo y los tres topes. La versión en curso es la que tiene `effectiveTo` nulo.
 
+Los valores **1000 llamadas / 2 000 000 tokens / USD 20 por día** del **EVALUATOR** son los **defaults del backend** (`LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS`, `LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS`, `LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD`), no topes máximos: se editan desde el panel y admiten cualquier valor dentro de las validaciones de cada campo. No hay un límite superior impuesto por la UI ni por los valores por defecto.
+
 1. Elegí la tarjeta de la función (**EVALUATOR** o **TUTOR**).
 2. Si ya existe una política vigente, la tarjeta muestra **Vigente: N llamadas · N tokens · $N**; si no, **Sin política vigente.**
 3. Completá **Llamadas máximas**, **Tokens máximos**, **Costo máximo USD** y **Motivo del cambio**.
-4. Tocá **Guardar límites de EVALUATOR** (o de **TUTOR**). Mientras se guarda, el botón pasa a **Guardando…** y los botones de guardado quedan deshabilitados durante el envío.
-5. Al terminar, el panel muestra **Presupuesto de EVALUATOR actualizado.** (o de **TUTOR**). La nueva versión queda arriba en el historial de esa función.
+4. Tocá **Guardar límites de EVALUATOR** (o de **TUTOR**). El panel **no envía nada todavía**: abre un paso de confirmación en línea que muestra la función, los valores **Anterior** (la política vigente o **Sin política vigente.**) y **Nuevo** (lo que se va a aplicar), el **Motivo** y los botones **Cancelar** y **Confirmar**.
+5. **Confirmar** aplica el cambio (es el único camino que llama al backend); mientras se guarda, el botón pasa a **Guardando…** y los botones de guardado quedan deshabilitados durante el envío. **Cancelar** descarta la confirmación sin tocar el backend y **conserva lo que escribiste** en los campos.
+6. Al terminar, el panel muestra **Presupuesto de EVALUATOR actualizado.** (o de **TUTOR**). La nueva versión queda arriba en el historial de esa función.
 
 | Rótulo | Obligatorio | Qué escribir | Ejemplo concreto | Límites/validaciones reales de la UI |
 |---|---|---|---|---|
@@ -206,7 +209,7 @@ Errores del servidor que reporta la pantalla (según el estado HTTP de la respue
 | 422 | `La función indicada no es compatible. Solo se admiten EVALUATOR y TUTOR.` | La función no es una de las dos admitidas. |
 | 0 | `No se pudo conectar con el servidor.` | No hubo respuesta del servidor. |
 
-Para cualquier otro estado se muestran los textos genéricos de carga (`No se pudo cargar el historial de presupuestos.`) o de guardado (`No se pudo guardar el presupuesto.`). No hay validación de "confirmación" adicional antes de guardar: el guardado se dispara al tocar el botón, siempre que pase la validación local.
+Para cualquier otro estado se muestran los textos genéricos de carga (`No se pudo cargar el historial de presupuestos.`) o de guardado (`No se pudo guardar el presupuesto.`). Antes de enviar cualquier cambio, el panel exige una **confirmación explícita** (paso en línea con **Confirmar**/**Cancelar**): la validación local corre al tocar **Guardar límites**, pero el backend recién se llama desde **Confirmar**.
 
 ## 5. Permisos
 

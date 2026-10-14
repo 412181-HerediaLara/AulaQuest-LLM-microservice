@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.AttemptSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.IncidentSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.ReenqueueRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.ReprocessingRun;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort.SkillVersionSnapshot;
 import java.sql.ResultSet;
@@ -147,9 +148,11 @@ class SkillIncidentReprocessingRepositoryTest {
     UUID attempt = UUID.randomUUID();
     when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any())).thenReturn(1, 0);
 
-    assertThat(repository.reenqueueAttempt(attempt, origin, "reason", "key", "request", "trace"))
+    assertThat(repository.reenqueueAttempt(
+            new ReenqueueRequest(attempt, origin, "reason", "key", "request", "trace")))
         .isTrue();
-    assertThat(repository.reenqueueAttempt(attempt, origin, "reason", "key", "request", "trace"))
+    assertThat(repository.reenqueueAttempt(
+            new ReenqueueRequest(attempt, origin, "reason", "key", "request", "trace")))
         .isFalse();
     ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
     verify(jdbc, times(2)).update(sql.capture(), any(), any(), any(), any(), any(), any());

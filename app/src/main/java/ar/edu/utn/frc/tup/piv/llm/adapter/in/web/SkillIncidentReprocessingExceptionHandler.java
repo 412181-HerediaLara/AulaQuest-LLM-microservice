@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SkillIncidentReprocessingException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.SkillIncidentReprocessingService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -12,9 +13,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = SkillIncidentReprocessingController.class)
 public class SkillIncidentReprocessingExceptionHandler {
   /** Creates the RFC 7807 advice for the reprocessing endpoint. */
-  @SuppressWarnings("PMD.UnnecessaryConstructor") // Spring creates this stateless advice.
+  @Autowired
   public SkillIncidentReprocessingExceptionHandler() {
-    // Stateless advice.
   }
 
   /** Maps stable use case failures to the public HTTP contract.

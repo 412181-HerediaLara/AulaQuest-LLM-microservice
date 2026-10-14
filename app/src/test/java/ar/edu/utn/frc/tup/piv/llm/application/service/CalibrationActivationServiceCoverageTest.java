@@ -43,7 +43,8 @@ class CalibrationActivationServiceCoverageTest {
     assertThatThrownBy(
             () ->
                 new CalibrationActivationService(
-                        workflow, assignments, confirmations, audit, skillsVersions, expiration,
+                        workflow, new CalibrationChallengeMigration(assignments, confirmations),
+                        audit, skillsVersions, expiration,
                         new CalibrationBaselinePersistence(runs, hierarchy, events))
                     .activateAndMigrate(
                         courseId, runId, actor, "wrong-token", Set.of(UUID.randomUUID())))
@@ -74,7 +75,8 @@ class CalibrationActivationServiceCoverageTest {
     when(runs.find(courseId, runId)).thenReturn(Optional.of(run(courseId, runId)));
 
     new CalibrationActivationService(
-            workflow, assignments, confirmations, audit, skillsVersions, expiration, new CalibrationBaselinePersistence(runs, hierarchy, events))
+            workflow, new CalibrationChallengeMigration(assignments, confirmations), audit,
+            skillsVersions, expiration, new CalibrationBaselinePersistence(runs, hierarchy, events))
         .activateAndMigrate(courseId, runId, actor, token, Set.of(first, second));
 
     verify(workflow).activate(courseId, runId, actor);
@@ -107,7 +109,8 @@ class CalibrationActivationServiceCoverageTest {
     assertThatThrownBy(
             () ->
                 new CalibrationActivationService(
-                        workflow, assignments, confirmations, audit, skillsVersions, expiration,
+                        workflow, new CalibrationChallengeMigration(assignments, confirmations),
+                        audit, skillsVersions, expiration,
                         new CalibrationBaselinePersistence(runs, hierarchy, events))
                     .activateAndMigrate(courseId, runId, actor, token, Set.of(challenge)))
         .isInstanceOf(IllegalStateException.class)
@@ -145,7 +148,8 @@ class CalibrationActivationServiceCoverageTest {
     when(runs.find(courseId, runId)).thenReturn(Optional.of(run(courseId, runId, rubric, golden)));
 
     new CalibrationActivationService(
-            workflow, assignments, confirmations, audit, skillsVersions, expiration, new CalibrationBaselinePersistence(runs, hierarchy, events))
+            workflow, new CalibrationChallengeMigration(assignments, confirmations), audit,
+            skillsVersions, expiration, new CalibrationBaselinePersistence(runs, hierarchy, events))
         .activateAndMigrate(courseId, runId, actor, token, Set.of(challenge));
 
     ArgumentCaptor<CourseBaseline> baseline = ArgumentCaptor.forClass(CourseBaseline.class);
@@ -176,7 +180,8 @@ class CalibrationActivationServiceCoverageTest {
     assertThatThrownBy(
             () ->
                 new CalibrationActivationService(
-                        workflow, assignments, confirmations, audit, skillsVersions, expiration,
+                        workflow, new CalibrationChallengeMigration(assignments, confirmations),
+                        audit, skillsVersions, expiration,
                         new CalibrationBaselinePersistence(runs, hierarchy, events))
                     .activateAndMigrate(courseId, runId, actor, token, Set.of()))
         .isInstanceOf(IllegalStateException.class)

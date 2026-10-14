@@ -172,7 +172,8 @@ public class ModelInvocationService {
       InvocationOptions options) {
     if (fallbackExecutor.isPresent() && function != ModelFunction.TUTOR) {
       ModelInvocationResult result = fallbackExecutor.orElseThrow().invokeWithFallback(
-          function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys,
+          new FallbackInvocationExecutor.InvocationInput(
+              function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys),
           new FallbackInvocationExecutor.EvaluatorValidation(
               options.profileHash(), options.requireExplanation()));
       return withDeployment(function, result, result.deploymentId() == null
@@ -263,7 +264,8 @@ public class ModelInvocationService {
             : new ModelResponseSchema();
     if (function != ModelFunction.TUTOR && fallbackExecutor.isPresent()) {
       return fallbackExecutor.orElseThrow().invokeWithFallback(
-          function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys);
+          new FallbackInvocationExecutor.InvocationInput(
+              function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys));
     }
     Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
