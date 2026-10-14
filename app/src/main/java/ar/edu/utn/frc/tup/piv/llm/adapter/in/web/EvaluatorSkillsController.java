@@ -28,7 +28,6 @@ import org.springframework.web.server.ResponseStatusException;
 /** Consulta y edición de las skills de evaluador habilitadas por curso. */
 @RestController
 @RequestMapping("${app.api.private-path}")
-@SuppressWarnings("PMD.CommentSize")
 public class EvaluatorSkillsController {
 
   /** Catálogo de skills del evaluador y su activación por curso. */
@@ -318,20 +317,7 @@ public class EvaluatorSkillsController {
     return actor;
   }
 
-  /** @param skillKey clave única de la skill.
-   * @param name nombre visible de la skill.
-   * @param description descripción de la skill.
-   * @param toolType tipo de herramienta que implementa la skill.
-   * @param isActive si la skill está activa (habilitada por defecto
-   * @param authorId docente creador de la skill.
-   * @param version número de versión de la skill.
-   * @param visibility visibilidad (PUBLIC o PRIVATE).
-   * @param state estado de ciclo de vida.
-   * @param publishedAt fecha de publicación.
-   * @param contentHash hash sha256 del contenido.
-   * @param executionOrder orden de ejecución configurado.
-   * @param tags etiquetas asociadas a la skill.
-   * @param isFavorite si el usuario llamador la tiene como favorita. */
+  /* Proyección HTTP de una skill de evaluador con su estado y metadatos. */
   public record EvaluatorSkillResponse(
       @JsonProperty("skill_key") String skillKey, String name, String description,
       @JsonProperty("tool_type") String toolType, @JsonProperty("is_active") boolean isActive,
@@ -345,8 +331,7 @@ public class EvaluatorSkillsController {
       List<String> tags,
       @JsonProperty("is_favorite") boolean isFavorite) {
 
-    /** Constructor de compatibilidad con los campos mínimos: los callers y tests
-     * que ya usaban cinco argumentos siguen compilando sin cambios.
+    /** Constructor de compatibilidad con los campos mínimos (cinco argumentos).
      * @param paramSkillKey clave de la skill.
      * @param paramName nombre visible.
      * @param paramDescription descripción.
@@ -397,16 +382,7 @@ public class EvaluatorSkillsController {
       int version,
       @JsonProperty("content_hash") String contentHash) { }
 
-  /** HTTP response for a user's pinned skill favorite.
-   * @param userId user who pinned the favorite
-   * @param skillKey skill identity
-   * @param version pinned version
-   * @param name display name
-   * @param description skill description
-   * @param currentSkillVersion current catalog version
-   * @param isVersionMatching whether pinned and current versions match
-   * @param isAvailable whether the skill remains available
-   */
+  /* HTTP response for a user's pinned skill favorite. */
   public record SkillFavoriteResponse(
       @JsonProperty("user_id") UUID userId,
       @JsonProperty("skill_key") String skillKey,
