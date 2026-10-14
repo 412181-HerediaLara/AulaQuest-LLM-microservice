@@ -319,9 +319,11 @@ Sigue siendo global en esta etapa.
 - `ai_call_log` suma `credential_id` y `credential_scope` (en la misma migración que §6.1, si se aprueba).
 - `ai_provider_funds` (fondos globales por proveedor) **descuenta solo las llamadas hechas con
   credenciales `GLOBAL`**.
-- **Decisión abierta:** si las llamadas con la key propia de un curso cuentan contra
-  `course_ai_budget`. La propuesta es que se registren y se muestren, pero que no bloqueen por
-  presupuesto, porque las paga el curso.
+- **Decidido (2026-10-14):** todo el consumo de un curso cuenta contra su `course_ai_budget`, con
+  la key de la plataforma y con la key propia del curso. Se aplican las mismas reglas de
+  presupuesto y de asignación por alumno (`student_ai_allocation`) en los dos casos.
+- El reporte de consumo distingue el origen de la key ("Plataforma" o "Key propia del curso") a
+  partir de `credential_scope`.
 
 ## 11. Errores (RFC 7807)
 
@@ -364,10 +366,10 @@ Ningún mensaje de error incluye la key: `ProviderInvocationGateway.redacted` se
 - Si se filtra un `secret_id`, se le pide a Identity uno nuevo y se revoca el viejo. Volver a hacer
   el alta del equipo **no** revoca las copias anteriores (`docs/vault-teams.md` de la plataforma).
 
-## 14. Decisiones abiertas
+## 14. Decisiones
 
-| # | Pregunta | Propuesta |
+| # | Pregunta | Respuesta |
 |---|---|---|
-| 1 | ¿Las llamadas con la key del curso cuentan contra `course_ai_budget`? | Se registran y se muestran, pero no bloquean. |
-| 2 | ¿El docente puede elegir para su curso **cualquier** modelo global o solo los que el ADMIN marque como disponibles para cursos? | Solo los habilitados (`state = 'ENABLED'`), como hoy. Una marca aparte, si hace falta, va en otro paso. |
-| 3 | ¿Quién entrega el `role_id` y el `secret_id` del servidor? | Pedirle a Identity una entrega para esa máquina (`vault-onboard-team.sh g03`). |
+| 1 | ¿Las llamadas con la key del curso cuentan contra `course_ai_budget`? | ✅ **Sí** (2026-10-14). Todo el consumo del curso cuenta, sea cual sea la key (§10). |
+| 2 | ¿Qué modelos puede elegir el docente para su curso? | ✅ **Cualquier modelo global habilitado** (deployment `ENABLED` de una credencial `GLOBAL` activa) **y los que cargue con las keys de su curso** (2026-10-14). No hay una marca extra de "disponible para cursos". |
+| 3 | ¿Quién entrega el `role_id` y el `secret_id` del servidor? | ⬜ G03 se dio de alta en el Vault el 2026-09-24. Primero, averiguar quién de G03 recibió esa entrega. Si nadie la tiene, pedirle a Identity (Tema 01, que opera el Vault) que corra `vault-onboard-team.sh g03`. |

@@ -73,7 +73,8 @@
 4. **La asignación de modelos por función tiene una configuración global y un override por curso.**
    - Aplica a TUTOR, MODERATOR, EVALUATOR y EMBEDDING.
    - Al invocar, primero se busca la configuración del curso y, si no hay, la global.
-   - Un curso puede usar modelos globales habilitados por ADMIN o modelos de sus propias credenciales.
+   - El docente puede elegir para su curso **cualquier modelo global habilitado** y los modelos
+     de las keys que cargue en su curso. No hay una marca extra de "disponible para cursos".
    - `GENERATOR` sigue siendo solo global.
 
 5. **No hay fallback silencioso de una clave de curso a la clave global.**
@@ -118,9 +119,10 @@
   - aparece una dependencia síncrona nueva con el Vault, mitigada con una caché con TTL de 5 minutos como máximo y con 503 explícito en las escrituras;
   - hay más superficie de autorización, porque los docentes pueden cargar keys;
   - hay más estados que probar.
-- **Costos:** las llamadas hechas con una credencial `COURSE` se registran en `ai_call_log` con el
-  alcance de la credencial y **no descuentan** los fondos globales de `ai_provider_funds`. Si
-  cuentan o no contra `course_ai_budget` es una decisión abierta (ver Diseño §10).
+- **Costos:**
+  - todo el consumo de un curso cuenta contra su `course_ai_budget`, sea con la key de la plataforma o con la key propia del curso;
+  - las llamadas con una credencial `COURSE` **no descuentan** los fondos globales de `ai_provider_funds`;
+  - `ai_call_log` registra el alcance de la credencial (Diseño §10).
 - **Límites conocidos:**
   - la política `team-g03` no permite escribir metadata de KV, así que `max_versions` es el default del montaje;
   - un `secret_id` filtrado no se revoca solo: hay que pedirle a Identity un `secret_id` nuevo y revocar el anterior.

@@ -45,8 +45,8 @@ F1 no depende de F2 ni de F3. Conviene hacerla primero, porque destraba al front
 | 0.3 | Aprobar la migración de overrides por curso (Diseño §6.2) | Dueño del repo | Ídem |
 | 0.4 | Aprobar `spring-vault-core` y `org.testcontainers:vault` (test) | Dueño del repo | Ídem |
 | 0.5 | Aprobar los cambios de OpenAPI (Diseño §8) | Dueño del repo y quien consuma la API (front) | Ídem |
-| 0.6 | Pedirle a Identity la entrega del AppRole `g03` para el servidor | G03 → Identity | `role_id`, un `secret_id` envuelto y `ca.pem` |
-| 0.7 | Resolver las decisiones abiertas (Diseño §14) | Equipo | Anotadas en el ADR |
+| 0.6 | Conseguir el AppRole `g03`. G03 se dio de alta el 2026-09-24: averiguar quién del equipo recibió la entrega. Si nadie la tiene, pedirla a Identity (Tema 01). | G03 (→ Identity) | `role_id`, `secret_id` y `ca.pem` |
+| 0.7 | ~~Resolver las decisiones abiertas~~: presupuesto y modelos elegibles decididos el 2026-10-14 (Diseño §14) | Equipo | ✅ |
 
 ---
 
@@ -163,8 +163,8 @@ del puerto y de la caché (vencimiento e invalidación).
 2. Ruta del vault `tpi/g03/llm-providers/courses/{courseCohortId}/{id}`.
 3. Todas las consultas filtran por `scope` y `course_cohort_id`. Agregar tests de aislamiento entre
    cursos: un docente del curso A no puede ver, usar ni borrar las keys del curso B.
-4. `GET /courses/{courseId}/model-deployments` devuelve los modelos globales habilitados y los del
-   curso, con `scope`.
+4. `GET /courses/{courseId}/model-deployments` devuelve **todos** los modelos globales habilitados
+   y los del curso, con `scope`. Es la lista entre la que el docente puede elegir.
 
 **Verificación:** con el JWT de un docente del curso A, una credencial creada en A no aparece en B
 y responde 404 o 403 desde B. ADMIN ve las dos.
@@ -201,8 +201,11 @@ y responde 404 o 403 desde B. ADMIN ve las dos.
 1. `ai_call_log` suma `credential_id` y `credential_scope`. Si se aprobó, va en la migración de F3;
    si no, en una aparte, con su aprobación.
 2. `ai_provider_funds` descuenta solo las llamadas con credenciales `GLOBAL`.
-3. Aplicar la regla de presupuesto por curso según la decisión abierta #1 del Diseño §14.
-4. En el reporte de consumo, mostrar "key propia del curso" como origen.
+3. **Todo el consumo del curso cuenta contra `course_ai_budget`**, también el hecho con la key
+   propia del curso. Verificar que el control de presupuesto y `student_ai_allocation` actúen
+   igual con las dos keys. Test: un curso con la key propia y el presupuesto agotado recibe el
+   mismo bloqueo que con la key de la plataforma.
+4. En el reporte de consumo, mostrar el origen de la key: "Plataforma" o "Key propia del curso".
 
 ---
 
