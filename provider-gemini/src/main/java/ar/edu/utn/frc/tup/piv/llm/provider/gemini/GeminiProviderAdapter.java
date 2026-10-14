@@ -47,6 +47,10 @@ import java.util.stream.StreamSupport;
 final class GeminiProviderAdapter implements AiProviderAdapter {
   /** Nombre del campo de credencial que guarda la API key. */
   private static final String API_KEY_FIELD = "apiKey";
+  /** Cabecera documentada por Google para autenticar llamadas a Gemini API. */
+  private static final String API_KEY_HEADER = "x-goog-api-key";
+  /** URL base de la API REST de Gemini, incluida la versión beta de previews. */
+  private static final String API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, true, true);
@@ -105,11 +109,11 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
     validate(credential);
     try {
-      String key = URLEncoder.encode(credential.secret(API_KEY_FIELD), StandardCharsets.UTF_8);
       HttpRequest request =
           HttpRequest.newBuilder(
-                  URI.create("https://generativelanguage.googleapis.com/v1beta/models?key=" + key))
+                  URI.create(API_BASE_URL + "/models"))
               .timeout(Duration.ofSeconds(MODEL_DISCOVERY_TIMEOUT_SECONDS))
+              .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
               .GET()
               .build();
       JsonNode values = json.readTree(send(request)).path("models");
@@ -171,12 +175,12 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       if (settings.seed() != null) {
         generation.put("seed", settings.seed());
       }
-      String key = URLEncoder.encode(credential.secret(API_KEY_FIELD), StandardCharsets.UTF_8);
       String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
-      HttpRequest request = HttpRequest.newBuilder(URI.create(
-          "https://generativelanguage.googleapis.com/v1beta/models/" + model
-              + ":generateContent?key=" + key))
-          .timeout(invocation.effectiveTimeout()).header("Content-Type", "application/json")
+      HttpRequest request = HttpRequest.newBuilder(
+          URI.create(API_BASE_URL + "/models/" + model + ":generateContent"))
+          .timeout(invocation.effectiveTimeout())
+          .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
+          .header("Content-Type", "application/json")
           .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
       JsonNode response = json.readTree(responseTransport.apply(request));
       String text = response.path("candidates").path(0).path("content").path("parts")
