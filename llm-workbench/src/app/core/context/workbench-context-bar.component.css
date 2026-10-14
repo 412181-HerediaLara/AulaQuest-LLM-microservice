@@ -1,0 +1,29 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
+.course-select {
+  min-width: 220px;
+}
+
+generic-badge {
+  align-self: flex-end;
+  margin-bottom: 8px;
+}
+
+.trace {
+  align-self: flex-end;
+  margin-bottom: 8px;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-muted);
+}

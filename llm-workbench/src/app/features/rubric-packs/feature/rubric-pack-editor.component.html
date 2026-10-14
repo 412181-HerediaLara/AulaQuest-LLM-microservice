@@ -1,0 +1,81 @@
+<section class="pack-wizard">
+  @if (pack(); as current) {
+    <header><div><h2>{{ current.name }}</h2><p>Versión {{ current.version }} · {{ current.state }}</p></div><a routerLink="/rubric-packs">Volver a la lista</a></header>
+
+    <generic-stepper [steps]="steps()" [currentIndex]="step() - 1" (stepClick)="goTo($event.index + 1)" />
+
+    @if (error(); as problem) { <generic-callout tone="danger">{{ problem }}</generic-callout> }
+
+    <div class="pack-wizard__body">
+      @switch (step()) {
+        @case (1) {
+          <generic-card class="pack-wizard__setup">
+            <div><p class="pack-wizard__eyebrow">Paso 1 de 3</p><h3>Definí cómo se evalúa</h3><p>Agregá dimensiones y describí qué se espera en cada nivel de desempeño.</p></div>
+            <generic-input label="Nombre del pack" [value]="current.name" (valueChange)="pack.set({...current, name: $event})" [disabled]="current.state !== 'DRAFT'" />
+          </generic-card>
+          @for (dimension of current.dimensions; track $index) {
+            <generic-card class="dimension-editor">
+              <header class="dimension-editor__header"><span>Dimensión {{ $index + 1 }}</span><generic-button variant="ghost" (click)="removeDimension($index)" [disabled]="current.state !== 'DRAFT'">Quitar</generic-button></header>
+              <div class="dimension-editor__fields">
+                <generic-input label="Nombre" [value]="dimension.label" (valueChange)="updateDimension($index, 'label', $event)" />
+                <generic-input label="Clave técnica" [value]="dimension.key" (valueChange)="updateDimension($index, 'key', $event)" />
+                <!-- TODO(ui-kit): exponer min, max y step en GenericInput para preservar límites de campos numéricos. -->
+                <generic-input label="Peso (%)" type="number" [value]="dimension.weight + ''" (valueChange)="updateDimension($index, 'weight', +$event)" />
+                <generic-textarea class="dimension-editor__criterion" label="Criterio" placeholder="¿Qué debe demostrar el estudiante?" [value]="dimension.criterion" (valueChange)="updateDimension($index, 'criterion', $event)" />
+              </div>
+              <div class="dimension-editor__anchors">
+                @for (level of anchorLevels; track level; let index = $index) {
+                  <fieldset><legend>{{ anchorLabels[index] }}</legend>
+                    <generic-input label="Comportamiento" [value]="dimension.anchors[level].behavior" (valueChange)="updateAnchor($index, level, 'behavior', $event)" />
+                    <generic-input label="Ejemplo" [value]="dimension.anchors[level].example" (valueChange)="updateAnchor($index, level, 'example', $event)" />
+                    <generic-input label="Puntaje" type="number" [value]="dimension.anchors[level].referenceScore + ''" (valueChange)="updateAnchor($index, level, 'referenceScore', +$event)" />
+                  </fieldset>
+                }
+              </div>
+            </generic-card>
+          }
+          @if (duplicateKeys()) { <p role="alert">Las claves de dimensión deben ser únicas.</p> }
+          @if (totalWeight() !== 100) { <p role="alert">Los pesos deben sumar 100 (actual: {{ totalWeight() }}).</p> }
+          @if (current.state === 'DRAFT') {
+            <div class="pack-wizard__step-actions"><generic-button variant="secondary" (click)="addDimension()">＋ Agregar dimensión</generic-button><generic-button (click)="save()" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar borrador' }}</generic-button></div>
+          }
+        }
+        @case (2) {
+          <wb-rubric-pack-golden-set-step
+            [packVersionId]="current.id"
+            [dimensionKeys]="dimensionKeys()"
+            (ready)="onGoldenSetReady($event)"
+          />
+        }
+        @case (3) {
+          <h3>Resumen</h3>
+          <ul class="pack-wizard__summary">
+            @for (dimension of current.dimensions; track dimension.key) {
+              <li>{{ dimension.label }} ({{ dimension.key }}) — peso {{ dimension.weight }}</li>
+            }
+          </ul>
+          <p>Golden Set elegido: {{ selectedGoldenSetId() }}</p>
+          @if (current.state === 'DRAFT') {
+            <generic-button [disabled]="!selectedGoldenSetId() || saving()" (click)="publish()">Publicar</generic-button>
+          } @else {
+            <p class="pack-wizard__published">Pack publicado.</p>
+          }
+          <div class="pack-wizard__step-actions">
+            @if (current.state === 'DRAFT') {
+              <generic-button variant="danger" (click)="retire()">Retirar</generic-button>
+            } @else {
+              <generic-button (click)="nextVersion()">Nueva versión</generic-button>
+            }
+          </div>
+        }
+      }
+    </div>
+
+    <footer class="pack-wizard__nav">
+      <generic-button variant="secondary" (click)="back()" [disabled]="isFirstStep()">Atrás</generic-button>
+      @if (!isLastStep()) {
+        <generic-button (click)="next()" [disabled]="!canAdvance()">Siguiente</generic-button>
+      }
+    </footer>
+  }
+</section>

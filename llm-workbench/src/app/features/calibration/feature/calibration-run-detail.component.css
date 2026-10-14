@@ -1,0 +1,46 @@
+.wb-run-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+
+.wb-run-detail__success {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--tpi-success);
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--tpi-success) 12%, var(--tpi-surface));
+  color: var(--tpi-success);
+}
+
+.wb-run-detail__corrections {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--tpi-border);
+  border-radius: 0.5rem;
+  background: var(--tpi-bg);
+  color: var(--tpi-text);
+}
+
+.wb-run-detail__corrections-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.wb-run-detail__corrections-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.wb-run-detail__corrections-note {
+  margin: 0.5rem 0;
+  font-size: 0.82rem;
+}
+
+.wb-run-detail__corrections-error {
+  margin: 0.5rem 0;
+  color: var(--tpi-danger);
+  font-weight: 700;
+}
