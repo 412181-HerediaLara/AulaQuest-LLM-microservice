@@ -1,5 +1,5 @@
 -- Infraestructura económica interna. No crea tarifas, pagadores ni presupuesto operativo.
--- V138 libre en develop y PRs #174/#177/#182 al 2026-10-15; revalidar antes de integrar.
+-- Versión económica propia posterior a V138/V139 de #182 (baseline develop 2f4cf94a).
 CREATE TABLE llm.gateway_economic_accounts (
   id UUID PRIMARY KEY,
   kind VARCHAR(16) NOT NULL CHECK (kind IN ('STUDENT','COURSE')),
