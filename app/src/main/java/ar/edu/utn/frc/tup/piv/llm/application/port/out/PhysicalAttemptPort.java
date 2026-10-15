@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
@@ -25,6 +26,30 @@ public interface PhysicalAttemptPort {
    * @param limit tamaño acotado
    * @return cantidad actualizada */
   int recoverPhysical(int limit);
+
+
+  /** Resuelve precio físico desconocido sin modificar tarifa o pagador.
+   * @param resolution snapshot histórico y referencia auditable */
+  void reconcilePrice(PriceResolution resolution);
+
+  /** Corrección explícita de precio inicialmente desconocido.
+   * @param attemptId identidad del hecho físico
+   * @param price snapshot histórico comprobado
+   * @param evidenceReference referencia de evidencia, sin contenido sensible */
+  record PriceResolution(UUID attemptId, PriceSnapshot price, String evidenceReference) {
+    /** Longitud de la referencia auditable. */
+    private static final int MAX_REFERENCE = 128;
+
+    /** No permite resolver sin referencia explícita. */
+    public PriceResolution {
+      Objects.requireNonNull(attemptId, "attemptId");
+      Objects.requireNonNull(price, "price");
+      if (evidenceReference == null || evidenceReference.isBlank() || evidenceReference.length() > MAX_REFERENCE
+          || evidenceReference.chars().anyMatch(Character::isISOControl)) {
+        throw new IllegalArgumentException("Referencia de precio inválida");
+      }
+    }
+  }
 
   /** Correlación de la operación, independiente de cualquier cuenta.
    * @param id identidad estable compartida por sus candidatos

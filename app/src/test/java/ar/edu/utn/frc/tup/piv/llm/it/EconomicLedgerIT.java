@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.ReservationState;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -37,6 +38,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -199,7 +201,9 @@ class EconomicLedgerIT extends AbstractIntegrationIT {
     doThrow(new DataAccessResourceFailureException("synthetic-event-failure")).when(spied)
         .update(startsWith("insert into llm.gateway_economic_events"), any(), any(), any(), any());
     var broken = adapter(spied);
-    assertThrows(DataAccessResourceFailureException.class, () -> broken.authorize(held.claim(), attempt(1, "A", price())));
+    var failure = assertThrows(EconomicFailure.class, () -> broken.authorize(held.claim(), attempt(1, "A", price())));
+    assertEquals(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE, failure.reason());
+    assertInstanceOf(DataAccessResourceFailureException.class, failure.getCause());
     assertEquals("HELD", state(held.operationId()));
     assertEquals(0, countAttempts(held.operationId()));
   }
@@ -234,6 +238,9 @@ class EconomicLedgerIT extends AbstractIntegrationIT {
     var attempt = attempt(1, "A", price());
     first.authorize(reservation.claim(), attempt);
     var valid = evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 2, TokenUsage.Quality.REPORTED));
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, new TokenUsage(1, 2, TokenUsage.Quality.REPORTED)));
+    second.record(attempt.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    assertEquals(1, jdbc.queryForObject("select input_tokens from llm.ai_call_log where id = ?", Integer.class, attempt.id()));
     first.record(attempt.id(), valid);
     second.record(attempt.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
     assertEquals("VALID", jdbc.queryForObject("select outcome from llm.ai_call_log where id = ?", String.class, attempt.id()));
@@ -256,6 +263,9 @@ class EconomicLedgerIT extends AbstractIntegrationIT {
     assertNull(jdbc.queryForObject("select output_tokens from llm.ai_call_log where id = ?", Integer.class, attempt.id()));
     assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
     assertFalse(second.prepare(request));
+    second.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(null, 3, TokenUsage.Quality.REPORTED)));
+    assertEquals(new BigDecimal("0.01500000"),
+        jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
   }
 
   @Test
@@ -347,6 +357,74 @@ class EconomicLedgerIT extends AbstractIntegrationIT {
         () -> jdbc.update("update llm.gateway_economic_operations set claim_token = ?, generation = generation + 1 where id = ?",
             UUID.randomUUID(), held.operationId()));
     assertEquals("EXPOSED", state(held.operationId()));
+  }
+
+
+  @Test
+  void unknownPhysicalPriceCanBeReconciledOnceWithoutAnotherLogicalCharge() throws Exception {
+    var held = reserve();
+    var attempt = attempt(1, "A", null);
+    first.authorize(held.claim(), attempt);
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(100, 20, TokenUsage.Quality.REPORTED)));
+    first.confirm(held.claim(), attempt.id());
+    var resolution = new PhysicalAttemptPort.PriceResolution(attempt.id(), price(), "synthetic-invoice-1");
+    var outcomes = race(() -> {
+      first.reconcilePrice(resolution);
+      return "ok";
+    }, () -> {
+      second.reconcilePrice(resolution);
+      return "ok";
+    });
+    assertEquals(List.of("ok", "ok"), outcomes);
+    assertEquals(new BigDecimal("0.14000000"),
+        jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertEquals("CONFIRMED", state(held.operationId()));
+    assertEquals(1, countOperations());
+    assertEquals(1, countAttempts(held.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where attempt_id = ? and event_type = 'PRICE_RESOLVED'", Integer.class, attempt.id()));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> first.reconcilePrice(new PhysicalAttemptPort.PriceResolution(attempt.id(), price(), "different-reference")));
+  }
+
+  @Test
+  void priceReconciliationRejectsFutureSnapshotsAndCannotOverwriteKnownPrices() {
+    var held = reserve();
+    var attempt = attempt(1, "A", null);
+    first.authorize(held.claim(), attempt);
+    var futurePrice = new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "future-synthetic", Instant.now().plusSeconds(3600));
+    assertReason(EconomicFailure.Reason.INVALID_EVIDENCE,
+        () -> first.reconcilePrice(new PhysicalAttemptPort.PriceResolution(attempt.id(), futurePrice, "future-reference")));
+    first.reconcilePrice(new PhysicalAttemptPort.PriceResolution(attempt.id(), price(), "synthetic-invoice"));
+    assertThrows(DataAccessException.class,
+        () -> jdbc.update("update llm.ai_call_log set price_source = 'changed' where id = ?", attempt.id()));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertEquals(Boolean.TRUE, jdbc.queryForObject("select success from llm.flyway_schema_history where version = '139'", Boolean.class));
+  }
+
+
+  @Test
+  void lockContentionTimesOutWithoutCreatingReservation() throws Exception {
+    try (var blocker = jdbc.getDataSource().getConnection(); var executor = Executors.newSingleThreadExecutor()) {
+      blocker.setAutoCommit(false);
+      try (var statement = blocker.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+        statement.setString(1, course.toString());
+        statement.execute();
+      }
+      try {
+        var waiting = executor.submit(() -> assertThrows(EconomicFailure.class,
+            () -> second.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1))));
+        var timeout = waiting.get(10, TimeUnit.SECONDS);
+        assertEquals(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE, timeout.reason());
+        var dataFailure = assertInstanceOf(DataAccessException.class, timeout.getCause());
+        var sqlFailure = assertInstanceOf(SQLException.class, dataFailure.getMostSpecificCause());
+        assertEquals("57014", sqlFailure.getSQLState());
+        assertEquals(0, countOperations());
+      } finally {
+        blocker.rollback();
+      }
+    }
+    assertNotNull(reserve().claim());
   }
 
   private JdbcEconomicLedgerAdapter adapter(JdbcTemplate template) {

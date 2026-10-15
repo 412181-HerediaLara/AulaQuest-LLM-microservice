@@ -16,6 +16,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 /** Frontera durable anterior al SDK. No invoca proveedores en transacciones. */
 final class EconomicAttempts {
+  /** Una identidad única debe afectar exactamente una fila. */
+  private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Insert económico en la bitácora física existente. */
   private static final String INSERT_SQL = """
       insert into llm.ai_call_log
@@ -95,46 +97,60 @@ final class EconomicAttempts {
   }
 
   void record(UUID id, PhysicalEvidence evidence) {
-    var initial = find(id).orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
-    StoredEconomicOperation operation = null;
-    if (initial.operationId() == null) {
-      sql.lockPhysical(initial.request().operation().id());
-    } else {
-      operation = operations.lock(initial.operationId());
-    }
+    var operation = lockOwner(id);
     var stored = find(id).orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
-    if ("OBSERVED".equals(stored.state()) && stored.evidence().equals(evidence)) {
+    var refined = stored.evidence().refine(evidence);
+    if ("OBSERVED".equals(stored.state()) && stored.evidence().equals(refined)) {
       return;
     }
-    if (ignoreWeaker(stored, evidence)) {
-      return;
-    }
-    var usage = evidence.usage();
-    var cost = evidence.cost(stored.attempt().price());
+    var usage = refined.usage();
+    var cost = refined.cost(stored.attempt().price());
     String costQuality = cost == null ? "UNKNOWN" : usage.quality() == TokenUsage.Quality.REPORTED ? "CALCULATED" : "ESTIMATED";
     jdbc.update("update llm.ai_call_log set attempt_state = 'OBSERVED', input_tokens = ?, output_tokens = ?, cost_usd = ?,"
         + " usage_quality = ?, cost_quality = ?, latency_ms = ?, outcome = ?, observed_at = clock_timestamp() where id = ?",
         usage.inputTokens(), usage.outputTokens(), cost, usage.quality().name(), costQuality,
-        evidence.latencyMs(), evidence.outcome().name(), id);
+        refined.latencyMs(), refined.outcome().name(), id);
     if (operation == null) {
-      sql.physicalEvent(id, "PHYSICAL_" + evidence.outcome().name());
+      sql.physicalEvent(id, "PHYSICAL_" + refined.outcome().name());
     } else {
-      sql.event(operation.id(), "PHYSICAL_" + evidence.outcome().name(), operation.claim().generation(), id.toString());
+      sql.event(operation.id(), "PHYSICAL_" + refined.outcome().name(), operation.claim().generation(), id.toString());
     }
   }
 
-  private boolean ignoreWeaker(StoredPhysicalAttempt stored, PhysicalEvidence evidence) {
-    if (evidence.outcome() == PhysicalEvidence.Outcome.UNKNOWN
-        && stored.evidence().outcome() != PhysicalEvidence.Outcome.UNKNOWN) {
-      return true;
+
+  void reconcilePrice(PhysicalAttemptPort.PriceResolution resolution) {
+    lockOwner(resolution.attemptId());
+    var stored = find(resolution.attemptId()).orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
+    var price = resolution.price();
+    if (stored.attempt().price() != null) {
+      String previousReference = jdbc.queryForObject("select price_resolution_reference from llm.ai_call_log where id = ?",
+          String.class, resolution.attemptId());
+      if (resolution.evidenceReference().equals(previousReference) && stored.hasPrice(price)) {
+        return;
+      }
+      throw EconomicSql.failure(Reason.IDEMPOTENCY_CONFLICT);
     }
-    if (!"OBSERVED".equals(stored.state()) || stored.isWeak()) {
-      return false;
+    var cost = stored.evidence().cost(price);
+    String quality = cost == null ? "UNKNOWN"
+        : stored.evidence().usage().quality() == TokenUsage.Quality.REPORTED ? "CALCULATED" : "ESTIMATED";
+    int updated = jdbc.update("update llm.ai_call_log set price_input_per_1k = ?, price_output_per_1k = ?,"
+        + " price_source = ?, price_effective_from = ?, price_resolution_reference = ?, cost_usd = ?, cost_quality = ?"
+        + " where id = ? and price_source is null and ? <= occurred_at",
+        price.inputPerThousandUsd(), price.outputPerThousandUsd(), price.source(), Timestamp.from(price.effectiveFrom()),
+        resolution.evidenceReference(), cost, quality, resolution.attemptId(), Timestamp.from(price.effectiveFrom()));
+    if (updated != EXPECTED_UPDATED_ROWS) {
+      throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
     }
-    if (evidence.outcome() == PhysicalEvidence.Outcome.TIMEOUT || evidence.outcome() == PhysicalEvidence.Outcome.UNKNOWN) {
-      return true;
+    sql.physicalEvent(resolution.attemptId(), "PRICE_RESOLVED");
+  }
+
+  private StoredEconomicOperation lockOwner(UUID id) {
+    var initial = find(id).orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
+    if (initial.operationId() == null) {
+      sql.lockPhysical(initial.request().operation().id());
+      return null;
     }
-    throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
+    return operations.lock(initial.operationId());
   }
 
   void confirm(EconomicClaim claim, UUID winner) {

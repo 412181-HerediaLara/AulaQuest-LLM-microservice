@@ -9,6 +9,8 @@ public final class EconomicFailure extends RuntimeException {
   public enum Reason {
     /** Falta cuenta, corte, tarifa o configuración requerida. */
     MISSING_CONFIGURATION,
+    /** La base no permite completar o conocer el resultado del comando. */
+    PERSISTENCE_UNAVAILABLE,
     /** El importe no cabe en el disponible. */
     INSUFFICIENT_BALANCE,
     /** La clave ya identifica otro comando. */

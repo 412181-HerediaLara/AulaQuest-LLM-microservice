@@ -54,6 +54,10 @@ record StoredPhysicalAttempt(UUID operationId, PhysicalAttemptPort.Request reque
         && request.deadline().equals(other.deadline().truncatedTo(ChronoUnit.MICROS));
   }
 
+  boolean hasPrice(PriceSnapshot price) {
+    return samePrice(attempt().price(), price);
+  }
+
   private static boolean samePrice(PriceSnapshot first, PriceSnapshot second) {
     if (first == null || second == null) {
       return first == null && second == null;
@@ -64,7 +68,4 @@ record StoredPhysicalAttempt(UUID operationId, PhysicalAttemptPort.Request reque
         && first.effectiveFrom().equals(second.effectiveFrom().truncatedTo(ChronoUnit.MICROS));
   }
 
-  boolean isWeak() {
-    return evidence.outcome() == PhysicalEvidence.Outcome.UNKNOWN || evidence.outcome() == PhysicalEvidence.Outcome.TIMEOUT;
-  }
 }

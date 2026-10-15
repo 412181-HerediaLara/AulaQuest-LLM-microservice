@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -78,6 +79,19 @@ class EconomicModelsTest {
     assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Key(" ", "op", UUID.randomUUID(), "a".repeat(64)));
     assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Trace("bad\nrequest", "trace"));
     assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Trace("a".repeat(129), "trace"));
+  }
+
+  @Test
+  void resolvingUnknownPriceRequiresAnExplicitAuditReference() {
+    var snapshot = new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "synthetic", Instant.EPOCH);
+    UUID attemptId = UUID.randomUUID();
+    assertEquals("synthetic-invoice", new PhysicalAttemptPort.PriceResolution(attemptId, snapshot, "synthetic-invoice")
+        .evidenceReference());
+    assertThrows(IllegalArgumentException.class, () -> new PhysicalAttemptPort.PriceResolution(attemptId, snapshot, ""));
+    assertThrows(IllegalArgumentException.class, () -> new PhysicalAttemptPort.PriceResolution(attemptId, snapshot, "bad\nreference"));
+    assertThrows(IllegalArgumentException.class,
+        () -> new PhysicalAttemptPort.PriceResolution(attemptId, snapshot, "a".repeat(129)));
+    assertThrows(NullPointerException.class, () -> new PhysicalAttemptPort.PriceResolution(attemptId, null, "synthetic"));
   }
 
   @Test
