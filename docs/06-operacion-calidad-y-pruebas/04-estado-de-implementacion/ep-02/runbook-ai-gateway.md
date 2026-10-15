@@ -259,3 +259,81 @@ son distintos de la auditoría durable del routing.
 La matriz A directo, A→B, A→B→C, agotamiento, exclusión de EVALUATOR, deadline, clasificación,
 breaker y recovery está reunida en [US #4925](us4925-failover-smoke.md). Ese documento contiene el
 comando focalizado, el smoke local y la distinción entre evidencia determinista y proveedor real.
+
+
+## Incremento económico de Sprint 3 (rama de desarrollo)
+
+El [núcleo económico durable](economia-durable.md) agrega infraestructura interna desactivada.
+Su [evidencia y matriz](economia-durable-pruebas.md) distingue el PostgreSQL probado de las integraciones funcionales
+pendientes. No es una instrucción de activación ni modifica la política productiva del runbook.
+
+Diagnóstico de lectura en un entorno aislado que haya aplicado las migraciones económicas
+locales de esta rama. Sus versiones V138/V139 colisionan ahora con #182 integrada y requieren
+coordinación antes de aplicar en un entorno compartido. La V138 de Picco no crea estas tablas;
+no se presumen presentes en producción:
+
+~~~sql
+SELECT state, count(*)
+FROM llm.gateway_economic_operations
+GROUP BY state;
+
+SELECT attempt_state, usage_quality, cost_quality, count(*)
+FROM llm.ai_call_log
+WHERE gateway_operation_id IS NOT NULL
+GROUP BY attempt_state, usage_quality, cost_quality;
+~~~
+
+Revisar primero la identidad de operación y su
+historial; no consultar ni copiar claim_token para diagnosticar. El puerto Java interno ofrece
+pending(limit), recover(limit), recoverPhysical(limit) y reconcile(...). No hay endpoint,
+scheduler ni consola administrativa nuevos.
+
+Un HELD vencido puede recuperarse sin gasto autorizado. Un EXPOSED o intento UNKNOWN requiere
+evidencia: no liberar por TTL, no reenviar con la misma identidad y no usar SUM(cost_usd) como
+prueba de costo total cuando hay valores desconocidos. Conservar la referencia que justifica
+cada reconciliación. La aprobación de su política y de una interfaz operativa queda pendiente.
+
+Ante una falla de persistencia, el permiso no habilita SDK si la preparación no terminó. Si la
+falla ocurre después del proveedor, la fila pendiente permite reconocer incertidumbre; no prueba
+que pueda reconstruirse el uso sin colaboración del proveedor. No hay spool alternativo con
+contenido ni claves. Mantener el cobro apagado y diagnosticar la base por los mecanismos del
+entorno; este incremento no despliega ni reconfigura infraestructura.
+
+
+Las fallas del adaptador se clasifican internamente como PERSISTENCE_UNAVAILABLE y conservan
+la causa. Una falla al recibir el resultado del commit puede dejar autorización durable: no
+deducir rollback, no repetir el callback y no liberar fondos por esa excepción. Consultar
+identidad/estado y conciliar con evidencia. El IT de pérdida de acknowledgement prueba este caso
+sobre un commit PostgreSQL real.
+
+La métrica llm.gateway.economy.rejections etiqueta solamente command
+(RESERVE/AUTHORIZE/PREPARE/CONFIRM) y reason tipado. Sirve para distinguir falta de capacidad,
+claim obsoleto, conflicto y persistencia; no reemplaza las filas ni permite calcular saldo.
+Los flags apagados se rechazan antes de consultar el ledger. Las métricas no registran causas
+arbitrarias, tokens de claim, credenciales ni datos de estudiantes.
+
+
+Diagnóstico agregado de la bitácora nueva, sin confundir costo desconocido con cero:
+
+~~~sql
+SELECT count(*) AS attempts,
+       count(*) FILTER (WHERE cost_quality = 'UNKNOWN') AS unknown_cost_attempts,
+       sum(cost_usd) AS known_cost_subtotal
+FROM llm.ai_call_log
+WHERE attempt_state <> 'LEGACY';
+~~~
+
+known_cost_subtotal es solamente el subtotal disponible; no representa gasto total cuando
+unknown_cost_attempts es mayor que cero. No usar el contador Micrometer de costo calculado como
+fuente de liquidación o de reconstrucción después de un reinicio.
+
+| Motivo interno | Diagnóstico del núcleo |
+|---|---|
+| IDEMPOTENCY_CONFLICT | Comparar comando/fingerprint y cuenta originales; una clave no puede cambiar de significado. |
+| STALE_CLAIM | El dueño perdió capacidad; revisar el estado durable antes de continuar con otro claim. |
+| ATTEMPT_IN_FLIGHT / UNCERTAIN_RESULT | No reenviar por TTL ni por replay; conservar exposición y buscar evidencia del intento. |
+| PERSISTENCE_UNAVAILABLE | Distinguir fallo previo al despacho de respuesta de commit perdida; consultar identidad estable cuando la base vuelva a responder. |
+| INSUFFICIENT_BALANCE | La reserva no cabe en la capacidad vigente; no se fabrica tarifa ni una asignación alternativa. |
+
+Estos motivos no fijan códigos HTTP públicos. La operación de apertura o conciliación y su
+autorización humana requieren el procedimiento acordado antes de activar el incremento.

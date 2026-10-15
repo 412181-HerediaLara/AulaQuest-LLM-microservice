@@ -9,6 +9,8 @@ SDK. La operación TUTOR además cuenta con routing A→B→C y failover control
 
 | Documento | Rol | Estado frente a `develop` |
 |---|---|---|
+| [economia-durable](economia-durable.md) | Núcleo económico de Sprint 3, aislado y desactivado | En esta rama; pendiente de PostgreSQL y acuerdos de activación |
+| [economia-durable-pruebas](economia-durable-pruebas.md) | Matriz y ejecución del incremento económico | Evidencia local; no implica integración en develop |
 | [runbook-ai-gateway](runbook-ai-gateway.md) | Arquitectura operativa, routing TUTOR, límites, normalización, breaker y auditoría | 🟢 vigente |
 | [us4925-failover-smoke](us4925-failover-smoke.md) | Evidencia reproducible y smoke local del bloque de failover | 🟢 vigente |
 | [model-deployments](model-deployments.md) | Catálogo de providers/deployments y su superficie administrativa | 🟢 vigente |
@@ -26,6 +28,7 @@ SDK. La operación TUTOR además cuenta con routing A→B→C y failover control
 | Failover, deadline global y recuperación natural del principal | 🟢 | `ModelInvocationService`, `TutorOperation`, `TutorGatewayExecution` y `ProviderBreakers` |
 | EVALUATOR de deployment único, sin failover | 🟢 | D-88 y `ModelInvocationEvaluatorSingleDeploymentTest` |
 | Auditoría durable y métricas de routing TUTOR | 🟢 con semántica fail-open | `RoutingObservability`, `JdbcRoutingAuditAdapter` y `RoutingAuditPersistenceIT` |
+| Núcleo económico interno de Sprint 3 | Desactivado; PostgreSQL probado en baseline propio, esquema bloqueado por #182 | `GatewayEconomicExecutor`, V138 y [matriz](economia-durable-pruebas.md) |
 | Presupuesto y bitácora general de uso | 🟡 | `GatewayBudget` y `GatewayUsageLog` siguen en memoria; no confundirlos con la auditoría durable de routing |
 
 ## Alcance de Sprint 2 y trazabilidad
@@ -59,4 +62,7 @@ externa no se infiere aquí.
 - Para las razones de producto que excluyen al evaluador: consultar D-88 a D-91 en
   [arquitectura](../../../02-arquitectura-y-plataforma/08-limites-seguridad-de-skills-y-evaluador.md).
 
-No se modificaron contratos, código ni migraciones para producir esta documentación.
+La documentación de Sprint 2 refleja el baseline integrado. El núcleo económico de Sprint 3
+corresponde a esta rama, conserva flags apagados y tiene validación PostgreSQL local en su baseline. La revalidación final de develop detectó
+colisión V138/V139 con #182; integrar el esquema y conectar funcionalidades siguen pendientes.
+Su diseño, estado y límites de activación se registran en los documentos económicos del índice.

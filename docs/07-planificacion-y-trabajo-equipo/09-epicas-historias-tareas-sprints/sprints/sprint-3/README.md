@@ -50,3 +50,30 @@ Regresión completa de todo lo construido en S1 y S2, cobertura de integración 
 ## Demo de S3
 
 Todas las suites de todas las épicas (EP-01 a EP-07 + EP-09 completa) en verde contra el proveedor real. Cobertura ≥ 95% en todos los módulos nuevos.
+
+
+## Bloque AI Gateway autorizado el 15/10/2026
+
+El responsable del Gateway autorizó un incremento técnico aislado de economía durable sobre
+develop, con cobros apagados y sin modificar módulos de otros equipos. Esta incorporación no
+replanifica sus tareas ni convierte los hallazgos de una auditoría en compromisos del equipo.
+
+La [guía de ejecución e invariantes](../../../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable.md)
+y la [matriz de pruebas](../../../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable-pruebas.md)
+registran las fases F0–F4 del núcleo y sus límites. Se recuperan selectivamente conceptos de
+#7903, sin tocar el worktree original ni importar su contrato HTTP o migración V97.
+
+Pendientes de coordinación: G177/F5 (una sola autoridad presupuestaria por función/día),
+compatibilidad con #182, pagadores/tarifas/corte histórico y alcance de conexión funcional.
+No se modifica Taiga desde este incremento ni se presume que una historia esté cerrada.
+La trazabilidad de gestión se completará con las tareas existentes después de la aprobación
+correspondiente; no se crean identificadores de historias o ADRs ficticios.
+
+El gate aplicable es el vigente en AGENTS.md: Checkstyle, PMD y cobertura mínima de 90%, junto
+con pruebas económicas específicas. El porcentaje no sustituye la evidencia PostgreSQL de
+concurrencia, fencing, recuperación y migraciones.
+
+Revalidación de cierre: #182 se integró en develop 2f4cf94a durante los tests y ocupa V138/V139.
+Los borradores económicos locales colisionan; su integración exige acordar versiones propias
+y el contexto de credencial por intento con Picco. Los resultados de esta rama no prueban el
+esquema combinado. No se mezcla el baseline ni se activa una política de ADR-027 por ese merge.
