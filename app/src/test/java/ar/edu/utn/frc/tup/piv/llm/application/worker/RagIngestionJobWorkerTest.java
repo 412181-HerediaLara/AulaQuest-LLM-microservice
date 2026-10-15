@@ -594,6 +594,26 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void anImageWhoseOcrTimesOutOnItsSecondAttemptIsNotRetriedAgain() {
+    // Tesseract sigue corriendo tras un timeout: más reintentos solo ocupan los hilos del OCR.
+    RagIngestionJob first = fileJob("https://storage/obj?sig=1", "image/png", "pizarron.png");
+    RagIngestionJob png = new RagIngestionJob(
+        new RagIngestionJob.Identity(first.id(), cohort), first.source(),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+    onlyOneJob(png);
+    byte[] bytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0};
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.recognizeImage(any(), any())).thenThrow(new OcrTimeoutException("lento"));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .reportFailed(eq(png), eq(2), any(), eq(RagIngestionJobWorker.QUALITY_BELOW_THRESHOLD));
+  }
+
+  @Test
   void aDeclaredDocxWhoseContentIsAWorkbookIsRejectedAsInvalidFile() throws Exception {
     // La firma solo distingue ZIP de OLE2: el tipo real lo da la detección por contenido.
     RagIngestionJob docx =
