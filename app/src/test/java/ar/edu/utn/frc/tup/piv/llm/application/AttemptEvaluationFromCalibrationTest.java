@@ -97,17 +97,12 @@ class AttemptEvaluationFromCalibrationTest {
 
   private AttemptEvaluationService service(boolean fromCalibration, boolean modular) {
     return new AttemptEvaluationService(
-        new PromptSources(rubrics, NO_SKILLS, calibrated),
+        new PromptSources(rubrics, NO_SKILLS, fromCalibration ? calibrated : null),
         models,
         published,
         mapper,
         new EvaluationConfig(
-            configuredVersion,
-            Duration.ofSeconds(1),
-            Duration.ofMinutes(30),
-            modular,
-            40,
-            fromCalibration),
+            configuredVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), modular, 40),
         outcomes);
   }
 

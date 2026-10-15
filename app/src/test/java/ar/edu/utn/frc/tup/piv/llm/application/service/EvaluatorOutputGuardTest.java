@@ -267,7 +267,7 @@ class EvaluatorOutputGuardTest {
   @Test
   void theConfigurationBeanCarriesTheThreshold() {
     var fromBean =
-        new AttemptEvaluationServiceConfig().attemptEvaluationConfig(rubricVersionId, 8000, 30, false, 55, false);
+        new AttemptEvaluationServiceConfig().attemptEvaluationConfig(rubricVersionId, 8000, 30, false, 55);
 
     assertThat(fromBean.minLeakChars()).isEqualTo(55);
   }

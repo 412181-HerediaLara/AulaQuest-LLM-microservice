@@ -28,8 +28,8 @@ fija cuando se enciende un interruptor nuevo; con el interruptor apagado (por de
 ## 3. Código
 
 - `CalibratedRubricPort` / `CalibratedRubricAdapter` (JDBC, solo lectura).
-- `AttemptEvaluationService`: `EvaluationConfig` suma `rubricFromCalibration`, `PromptSources` suma `calibrated`
-  (constructores secundarios conservan la firma anterior).
+- `AttemptEvaluationService`: `PromptSources` suma `calibrated`; `null` (flag apagado) evalúa con la rúbrica
+  configurada. El interruptor se lee en `AttemptEvaluationServiceConfig`; `EvaluationConfig` no cambia.
 - Tests: `AttemptEvaluationFromCalibrationTest` (desafío, solo curso, sin calibración, 2 dimensiones, modular con
   interruptor apagado, interruptor apagado) y `CalibratedRubricAdapterIT` (precedencia y estados contra Postgres).
 
